@@ -2,17 +2,22 @@ import {
   BufferAttribute,
   BufferGeometry,
   createSystem,
+  Group,
   Mesh,
+  SphereGeometry,
   MeshBasicMaterial,
   Pressed,
   Quaternion,
   Vector3,
   VisibilityState,
   type Entity,
+  type Sprite,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
-import { worldToPlan } from '../core/alignment.js';
+import { planToWorld, worldToPlan } from '../core/alignment.js';
+import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
+import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import {
   addOpening,
@@ -26,11 +31,11 @@ import {
   openingOverlaps,
   wallEnds,
 } from '../core/ops.js';
-import { pickNode, pickWall, type NodePick, type Ray3, type WallPick } from '../core/pick.js';
+import { pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap } from '../core/snapping.js';
-import { formatLength } from '../core/units.js';
+import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
@@ -39,20 +44,25 @@ const DOOR_HEIGHT = 80;
 const DRAG_START_IN = 1;
 /** Frames a press must be held (with no panel pressed) before it becomes a drag. */
 const HOLD_FRAMES = 3;
-/** Pressing a wall this close to one of its ends grabs that corner. */
-const CORNER_GRAB_IN = 8;
+/** Handle radius, meters; aiming tolerance grows with distance. */
+const HANDLE_R_M = 0.035;
+const HANDLE_COLOR = 0x38bdf8;
+const HANDLE_HOVER = 0xfacc15;
 
 type Drag =
-  | { kind: 'node'; nodeId: string; moved: boolean }
-  | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean }
-  | { kind: 'door'; openingId: string; wallId: string; moved: boolean };
+  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; reach: number; offset: Vec2 }
+  | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean; reach: number }
+  | { kind: 'door'; openingId: string; wallId: string; moved: boolean; reach: number; grabAlong: number; startOffset: number };
 
 /**
  * Doors, Select and Delete tools. All aim with the right ray at walls,
  * doors and corners:
  * - Doors: preview a door where the ray meets a wall; pinch to add it.
- * - Select: pinch a wall or door to select it; hold and move to drag a
- *   corner, slide a wall, or slide a door along its wall.
+ * - Select: pinch a wall or door to select it. A selected wall shows a
+ *   handle at each end (move that corner) and one in the middle (slide the
+ *   wall); a selected door shows one at its center. Only handles drag, so a
+ *   stray pinch never moves anything. Moves snap to whole inches and show
+ *   live dimensions; the thumbstick nudges the selection an inch at a time.
  * - Delete: pinch a wall or door to remove it.
  */
 export class EditToolsSystem extends createSystem({
@@ -67,21 +77,36 @@ export class EditToolsSystem extends createSystem({
   private d = new Vector3();
   private hoverKey = '';
   private wallHit: WallPick | null = null;
-  private nodeHit: NodePick | null = null;
   /** What was under the ray when the press began; acted on at release or as a drag. */
-  private armed: { wall: WallPick | null; node: NodePick | null } | null = null;
+  private armed: { wall: WallPick | null; handle: Handle | null } | null = null;
+  private handles: Handle[] = [];
+  private handlesKey = '';
+  private handleGroup!: Group;
+  private handleGeo!: SphereGeometry;
+  private handleMats: MeshBasicMaterial[] = [];
+  private hoverHandle: Handle | null = null;
+  private labels!: Group;
+  private labelsKey = '';
+  private right = new Vector3();
   private drag: Drag | null = null;
   private pressUi = false;
   private held = 0;
 
   init(): void {
-    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.45, depthWrite: false });
+    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.3, depthWrite: false });
     this.highlight = new Mesh(new BufferGeometry(), this.highlightMat);
     this.highlight.name = 'EditHighlight';
     this.highlight.frustumCulled = false;
     this.highlight.renderOrder = 5;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.handleGroup = new Group();
+    this.handleGroup.name = 'SelectionHandles';
+    this.world.createTransformEntity(this.handleGroup);
+    this.handleGeo = new SphereGeometry(HANDLE_R_M, 20, 14);
+    this.labels = new Group();
+    this.labels.name = 'DragDimensions';
+    this.world.createTransformEntity(this.labels);
     // A changed plan can change what the highlight should show.
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.hoverKey = '';
@@ -97,15 +122,20 @@ export class EditToolsSystem extends createSystem({
     if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete)) {
       this.cancelDrag();
       this.setHighlight('', null);
+      this.setHandles([]);
+      this.setLabels('', []);
       return;
     }
 
     this.updateRay();
     const { session, transform } = appContext();
     const plan = session.store.plan;
+    if (tool === Tool.Select) this.refreshHandles(app);
+    else this.setHandles([]);
     if (!this.drag) {
       this.wallHit = pickWall(plan, transform, this.ray);
-      this.nodeHit = tool === Tool.Select ? pickNode(plan, transform, this.ray) : null;
+      this.setHover(tool === Tool.Select ? this.handleUnderRay() : null);
+      if (tool === Tool.Select) this.nudge(app);
     }
 
     const sel = this.input.xr.getSelectState('right');
@@ -113,21 +143,24 @@ export class EditToolsSystem extends createSystem({
     if (sel.start) {
       this.pressUi = pressed;
       this.held = 0;
-      this.armed = { wall: this.wallHit, node: this.nodeHit };
+      this.armed = { wall: this.wallHit, handle: this.hoverHandle };
     }
     if (sel.active || sel.end) {
       if (pressed) this.pressUi = true;
       this.held += 1;
-      // Holding (not a panel press) in Select starts a drag after a few frames.
-      if (this.armed && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
-        this.beginDrag(this.armed);
+      // Holding a handle (not a panel press) starts its drag after a few frames.
+      if (this.armed?.handle && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
+        this.beginDrag(this.armed.handle);
         this.armed = null;
       }
     }
-    if (this.drag && sel.active) this.continueDrag(app);
+    if (this.drag && sel.active) {
+      this.continueDrag(app);
+      this.dragLabels();
+    }
     if (sel.end) {
       if (this.drag) this.endDrag(app);
-      else if (this.armed && !this.pressUi) this.click(app, tool, this.armed);
+      else if (this.armed && !this.pressUi && !this.armed.handle) this.click(app, tool, this.armed);
       this.armed = null;
     }
 
@@ -147,6 +180,24 @@ export class EditToolsSystem extends createSystem({
     this.ray.dir.z = this.d.z;
   }
 
+  /**
+   * The point held at the grab distance along the ray, in plan inches: the
+   * grabbed thing follows your hand like it is on the end of a stick, instead
+   * of following the ray's far-off floor hit (which swings metres for a small
+   * wrist turn when aiming at something waist high).
+   */
+  private heldPoint(reach: number): Vec2 {
+    return worldToPlan(appContext().transform, {
+      x: this.ray.origin.x + this.ray.dir.x * reach,
+      z: this.ray.origin.z + this.ray.dir.z * reach,
+    });
+  }
+
+  private reachTo(h: Handle): number {
+    const w = planToWorld(appContext().transform, h);
+    return Math.hypot(w.x - this.ray.origin.x, h.z * INCH_M - this.ray.origin.y, w.z - this.ray.origin.z);
+  }
+
   /** Where the ray meets the floor, in plan inches. */
   private floorPoint(): Vec2 | null {
     if (this.ray.dir.y > -0.02) return null;
@@ -160,7 +211,7 @@ export class EditToolsSystem extends createSystem({
 
   // --- Clicks ----------------------------------------------------------------
 
-  private click(app: Entity, tool: string, at: { wall: WallPick | null; node: NodePick | null }): void {
+  private click(app: Entity, tool: string, at: { wall: WallPick | null }): void {
     const { store } = appContext().session;
     const hit = at.wall;
     if (tool === Tool.Delete) {
@@ -203,36 +254,206 @@ export class EditToolsSystem extends createSystem({
     if (app.getValue(AppState, 'selectedId') === removedId) this.selectItem(app, Selection.None, '');
   }
 
-  /** The corner to grab: one the ray passes close to, or the end of a wall pressed near its end. */
-  private cornerAt(at: { wall: WallPick | null; node: NodePick | null }): string | null {
-    if (at.node && (!at.wall || at.node.distance <= at.wall.distance + 0.1)) return at.node.nodeId;
-    const hit = at.wall;
-    if (!hit || hit.opening) return null;
-    if (hit.along <= CORNER_GRAB_IN) return hit.wall.a;
-    if (hit.along >= hit.length - CORNER_GRAB_IN) return hit.wall.b;
-    return null;
+  // --- Handles ----------------------------------------------------------------
+
+  /** Rebuild the handle spheres when the selection, plan or alignment changes. */
+  private refreshHandles(app: Entity): void {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
+    const id = app.getValue(AppState, 'selectedId') ?? '';
+    const key = `${kind}:${id}:${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}`;
+    if (key === this.handlesKey) return;
+    this.handlesKey = key;
+    this.setHandles(handlesFor(plan, kind, id));
+    let info = '';
+    const w = kind === Selection.Wall ? plan.walls.find((x) => x.id === id) : undefined;
+    if (w) {
+      const { a, b } = wallEnds(plan, w);
+      info = [a.x, a.y, b.x, b.y].map((v) => v.toFixed(2)).join(',');
+    }
+    const o = kind === Selection.Door ? plan.openings.find((x) => x.id === id) : undefined;
+    if (o) info = `${o.wallId}@${o.offset.toFixed(2)}`;
+    app.setValue(AppState, 'selectionInfo', info);
+  }
+
+  private setHandles(handles: Handle[]): void {
+    if (!handles.length && !this.handles.length) return;
+    if (!handles.length) this.handlesKey = '';
+    this.handles = handles;
+    const { transform } = appContext();
+    while (this.handleGroup.children.length > handles.length) this.handleGroup.children.at(-1)!.removeFromParent();
+    while (this.handleGroup.children.length < handles.length) {
+      const mat = this.handleMats[this.handleGroup.children.length] ??= new MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false, transparent: true, opacity: 0.9 });
+      const m = new Mesh(this.handleGeo, mat);
+      m.renderOrder = 20;
+      this.handleGroup.add(m);
+    }
+    handles.forEach((h, i) => {
+      const w = planToWorld(transform, h);
+      const m = this.handleGroup.children[i] as Mesh;
+      m.position.set(w.x, h.z * INCH_M, w.z);
+      // The wall's slide handle is a flatter disc-like blob so it reads differently from corners.
+      m.scale.set(1, h.kind === 'wall' ? 0.6 : 1, 1);
+    });
+    this.setHover(this.hoverHandle && handles.includes(this.hoverHandle) ? this.hoverHandle : null);
+  }
+
+  /** The handle the ray passes closest to, within reach (more forgiving far away). */
+  private handleUnderRay(): Handle | null {
+    const r = this.ray;
+    let best: { h: Handle; miss: number } | null = null;
+    this.handles.forEach((h, i) => {
+      const p = (this.handleGroup.children[i] as Mesh).position;
+      const vx = p.x - r.origin.x;
+      const vy = p.y - r.origin.y;
+      const vz = p.z - r.origin.z;
+      const t = vx * r.dir.x + vy * r.dir.y + vz * r.dir.z;
+      if (t <= 0) return;
+      const miss = Math.hypot(vx - r.dir.x * t, vy - r.dir.y * t, vz - r.dir.z * t);
+      const reach = HANDLE_R_M * 1.6 + t * 0.02;
+      if (miss < reach && (!best || miss < best.miss)) best = { h, miss };
+    });
+    return (best as { h: Handle } | null)?.h ?? null;
+  }
+
+  private setHover(h: Handle | null): void {
+    this.hoverHandle = h;
+    this.handles.forEach((x, i) => {
+      const m = this.handleGroup.children[i] as Mesh | undefined;
+      if (!m) return;
+      (m.material as MeshBasicMaterial).color.setHex(x === h ? HANDLE_HOVER : HANDLE_COLOR);
+      const s = x === h ? 1.35 : 1;
+      m.scale.set(s, (x.kind === 'wall' ? 0.6 : 1) * s, s);
+    });
+  }
+
+  /** Thumbstick left/right moves the selected wall or door one inch, toward that side of your view. */
+  private nudge(app: Entity): void {
+    const pad = this.input.gamepads?.right;
+    if (!pad) return;
+    const left = pad.getAxesEnteringLeft('xr-standard-thumbstick');
+    const right = pad.getAxesEnteringRight('xr-standard-thumbstick');
+    if (!left && !right) return;
+    const kind = app.getValue(AppState, 'selectedKind');
+    const id = app.getValue(AppState, 'selectedId') ?? '';
+    const { session, transform } = appContext();
+    const { store } = session;
+    const plan = store.plan;
+    // Your view's right, in plan space.
+    this.player.head.getWorldQuaternion(this.q);
+    this.right.set(1, 0, 0).applyQuaternion(this.q);
+    const o0 = worldToPlan(transform, { x: 0, z: 0 });
+    const r1 = worldToPlan(transform, { x: this.right.x, z: this.right.z });
+    const rv = { x: r1.x - o0.x, y: r1.y - o0.y };
+    const step = right ? 1 : -1;
+    if (kind === Selection.Wall) {
+      const wall = plan.walls.find((w) => w.id === id);
+      if (!wall) return;
+      const { a, b } = wallEnds(plan, wall);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      let n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+      if (n.x * rv.x + n.y * rv.y < 0) n = { x: -n.x, y: -n.y };
+      store.edit('Nudge wall', (d) => moveWall(d, id, { x: n.x * step, y: n.y * step }));
+      this.say(app, `Wall nudged 1 in. ${this.wallSummary(id)}`);
+    } else if (kind === Selection.Door) {
+      const door = plan.openings.find((o) => o.id === id);
+      const wall = door && plan.walls.find((w) => w.id === door.wallId);
+      if (!door || !wall) return;
+      const { a, b } = wallEnds(plan, wall);
+      const along = (b.x - a.x) * rv.x + (b.y - a.y) * rv.y >= 0 ? step : -step;
+      const ok = store.edit('Nudge door', (d) => moveOpening(d, id, door.offset + along));
+      const c = doorClearances(store.plan, id);
+      this.say(app, ok && c ? `Door: ${formatLength(c.fromA)} | ${formatLength(c.fromB)} to the corners.` : 'The door is at the end of its wall.');
+    }
+  }
+
+  private alongWall(wallId: string, p: Vec2): number {
+    const plan = appContext().session.store.plan;
+    const w = plan.walls.find((x) => x.id === wallId);
+    if (!w) return 0;
+    const { a, b } = wallEnds(plan, w);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len;
+  }
+
+  private wallSummary(wallId: string): string {
+    const plan = appContext().session.store.plan;
+    const w = plan.walls.find((x) => x.id === wallId);
+    if (!w) return '';
+    const { a, b } = wallEnds(plan, w);
+    return `${formatLength(Math.hypot(b.x - a.x, b.y - a.y))} long.`;
   }
 
   // --- Drags -----------------------------------------------------------------
 
-  private beginDrag(at: { wall: WallPick | null; node: NodePick | null }): void {
+  private beginDrag(h: Handle): void {
     const { store } = appContext().session;
-    // A corner wins over the wall it ends, a door over its wall.
-    const corner = this.cornerAt(at);
-    if (corner) {
-      this.drag = { kind: 'node', nodeId: corner, moved: false };
+    const plan = store.plan;
+    if (h.kind === 'node') {
+      // A corner with one wall moves like drawing that wall: angle and length snaps from its other end.
+      const walls = plan.walls.filter((w) => w.a === h.nodeId || w.b === h.nodeId);
+      let from: Vec2 | undefined;
+      if (walls.length === 1) {
+        const otherId = walls[0].a === h.nodeId ? walls[0].b : walls[0].a;
+        const other = plan.nodes.find((n) => n.id === otherId);
+        if (other) from = { x: other.x, y: other.y };
+      }
+      const reach = this.reachTo(h);
+      const held = this.heldPoint(reach);
+      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from, reach, offset: { x: h.x - held.x, y: h.y - held.y } };
       store.begin('Move corner');
-      return;
-    }
-    if (at.wall?.opening) {
-      this.drag = { kind: 'door', openingId: at.wall.opening.id, wallId: at.wall.wall.id, moved: false };
+    } else if (h.kind === 'door') {
+      const reach = this.reachTo(h);
+      const door = plan.openings.find((o) => o.id === h.openingId);
+      if (!door) return;
+      this.drag = { kind: 'door', openingId: h.openingId, wallId: h.wallId, moved: false, reach, grabAlong: this.alongWall(h.wallId, this.heldPoint(reach)), startOffset: door.offset };
       store.begin('Move door');
-      return;
-    }
-    const start = this.floorPoint();
-    if (at.wall && start) {
-      this.drag = { kind: 'wall', wallId: at.wall.wall.id, start, moved: false };
+    } else {
+      const reach = this.reachTo(h);
+      this.drag = { kind: 'wall', wallId: h.wallId, start: this.heldPoint(reach), moved: false, reach };
       store.begin('Move wall');
+    }
+  }
+
+  /** Live dimensions while dragging: wall lengths at a moving corner, distance slid, door clearances. */
+  private dragLabels(): void {
+    const drag = this.drag;
+    if (!drag || !drag.moved) return this.setLabels('', []);
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const items: { text: string; at: Vec2; z: number }[] = [];
+    const wallLabel = (wallId: string) => {
+      const w = plan.walls.find((x) => x.id === wallId);
+      if (!w) return;
+      const { a, b } = wallEnds(plan, w);
+      items.push({ text: formatLength(Math.hypot(b.x - a.x, b.y - a.y)), at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: 50 });
+    };
+    if (drag.kind === 'node') for (const w of plan.walls) if (w.a === drag.nodeId || w.b === drag.nodeId) wallLabel(w.id);
+    if (drag.kind === 'wall') {
+      wallLabel(drag.wallId);
+      for (const w of plan.walls) {
+        const own = plan.walls.find((x) => x.id === drag.wallId);
+        if (own && w.id !== own.id && (w.a === own.a || w.b === own.a || w.a === own.b || w.b === own.b)) wallLabel(w.id);
+      }
+    }
+    if (drag.kind === 'door') {
+      const c = doorClearances(plan, drag.openingId);
+      const h = handlesFor(plan, 'door', drag.openingId)[0];
+      if (c && h) items.push({ text: `${formatLength(c.fromA)} | ${formatLength(c.fromB)}`, at: h, z: 90 });
+    }
+    const key = items.map((i) => `${i.text}@${Math.round(i.at.x)},${Math.round(i.at.y)}`).join(';');
+    this.setLabels(key, items.map((i) => ({ ...i, world: planToWorld(transform, i.at) })));
+  }
+
+  private setLabels(key: string, items: { text: string; z: number; world: { x: number; z: number } }[]): void {
+    if (key === this.labelsKey) return;
+    this.labelsKey = key;
+    for (const c of [...this.labels.children]) disposeTextSprite(c as Sprite);
+    for (const i of items) {
+      const s = makeTextSprite(i.text, 0.06);
+      s.position.set(i.world.x, i.z * INCH_M, i.world.z);
+      this.labels.add(s);
     }
   }
 
@@ -242,25 +463,26 @@ export class EditToolsSystem extends createSystem({
     const { store } = session;
     const plan = store.plan;
     if (drag.kind === 'node') {
-      const raw = this.floorPoint();
-      if (!raw) return;
+      const held = this.heldPoint(drag.reach);
+      const raw = { x: held.x + drag.offset.x, y: held.y + drag.offset.y };
       const node = plan.nodes.find((n) => n.id === drag.nodeId);
       if (!node) return this.cancelDrag();
-      const snapped = snap(plan, raw, {
+      const result = snap(plan, raw, {
         ...defaultSnapOptions,
         tolerance: 3,
+        grid: 1,
+        from: drag.from,
         axisAngle: primaryAxis(plan),
         excludeNodeId: drag.nodeId,
         drawThickness: plan.settings.wallThickness,
-      }).point;
+      });
+      const snapped = { x: Math.round(result.point.x * 4) / 4, y: Math.round(result.point.y * 4) / 4 };
       if (!drag.moved && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
       drag.moved = true;
       store.edit('Move corner', (d) => moveNode(d, drag.nodeId, snapped));
-      app.setValue(AppState, 'message', 'Moving corner. Drop it on another corner to join them.');
+      app.setValue(AppState, 'message', result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
-      const p = this.floorPoint();
-      if (!p) return;
-      const delta = sub(p, drag.start);
+      const delta = sub(this.heldPoint(drag.reach), drag.start);
       // Slide only across the wall, in whole inches, so it stays parallel.
       const wall = plan.walls.find((w) => w.id === drag.wallId);
       if (!wall) return this.cancelDrag();
@@ -275,11 +497,10 @@ export class EditToolsSystem extends createSystem({
       drag.start = { x: drag.start.x + n.x * across, y: drag.start.y + n.y * across };
       app.setValue(AppState, 'message', 'Sliding wall.');
     } else {
-      const hit = pickWall(plan, transform, this.ray);
-      if (!hit || hit.wall.id !== drag.wallId) return;
       const door = plan.openings.find((o) => o.id === drag.openingId);
       if (!door) return this.cancelDrag();
-      const offset = Math.round(hit.along);
+      const offset = Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong);
+      if (offset === door.offset) return;
       if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
       drag.moved = true;
       store.edit('Move door', (d) => void moveOpening(d, drag.openingId, offset));
@@ -298,12 +519,14 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    this.setLabels('', []);
     if (!drag.moved) {
       // A press with no movement is a click: select what was under the ray.
       if (drag.kind === 'door') this.selectItem(app, Selection.Door, drag.openingId);
       else if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
     } else {
-      app.setValue(AppState, 'message', 'Moved. Undo puts it back.');
+      const summary = drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
+      app.setValue(AppState, 'message', `Moved.${summary} Undo puts it back.`);
     }
   }
 
@@ -331,7 +554,7 @@ export class EditToolsSystem extends createSystem({
       return;
     }
     const color = tool === Tool.Delete ? COLOR.delete : COLOR.select;
-    const corner = this.drag?.kind === 'node' ? this.drag.nodeId : !this.drag && tool === Tool.Select ? this.cornerAt({ wall: hit, node: this.nodeHit }) : null;
+    const corner = this.drag?.kind === 'node' ? this.drag.nodeId : null;
     if (corner) {
       const id = corner;
       const node = plan.nodes.find((n) => n.id === id);

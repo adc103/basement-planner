@@ -26,7 +26,8 @@ export function makeTextSprite(text: string, heightM = 0.045): Sprite {
   const texture = new CanvasTexture(canvas);
   texture.minFilter = LinearFilter;
   const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
-  sprite.renderOrder = 30;
+  // After the walls (-10) so labels show through them, before UI panels (0) so they never cover the menu.
+  sprite.renderOrder = -5;
   const scale = heightM / h;
   sprite.scale.set(w * scale, heightM, 1);
   sprite.userData.pxPerM = PX_PER_M;

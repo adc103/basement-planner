@@ -1,0 +1,36 @@
+// Selecting a wall opens its panel to the right of it, within reach, with
+// the wall still in view; its buttons still work. Saves a screenshot.
+import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+const app = await freshApp();
+setState(app, 'demoRequested', true);
+await sleep(500);
+await enterXR();
+setState(app, 'tool', 'select');
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+check('wall selected', state(app).selectedKind === 'wall');
+await sleep(300);
+const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
+const pos = cli(['ecs', 'query'], { entityIndex: panel }).result.components.find((c) => c.componentId === 'Transform').values.position;
+const head = cli(['xr', 'get-transform'], { device: 'headset' }).result.position;
+const reach = Math.hypot(pos[0] - head.x, pos[2] - head.z);
+check('panel within comfortable reach', reach > 0.5 && reach < 1.1, `${reach.toFixed(2)} m`);
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.6, y: 1.1, z: -1.02 } });
+await sleep(500);
+console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
+// Its Height -6 in button lowers the wall (wall-height-down). Press via its target.
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
+const undoBefore = state(app).canUndo;
+const t = cli(['xr', 'list-targets']).result.targets.find((x) => x.name === 'wall-lower');
+check('lower-height button is a target', !!t);
+if (t) {
+  await pinch(t.position, { after: 500 });
+  const s = state(app);
+  check('panel button works where it now sits', s.canUndo && !undoBefore, `canUndo ${undoBefore} -> ${s.canUndo}`);
+}
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

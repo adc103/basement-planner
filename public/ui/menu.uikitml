@@ -1,41 +1,46 @@
 <!--
-  Main menu, shown in AR above the left hand or controller. Text uses a dark
-  color plus a light :dark variant because the Horizon Panel follows the
-  color scheme.
+  Wrist dock, shown in AR above the left hand or controller. Four groups on
+  top; the strip below holds only the active group's tools and options.
+  Text uses a dark color plus a light :dark variant because the Horizon Panel
+  follows the color scheme.
 -->
 <style>
   .root {
     flex-direction: column;
-    width: 460px;
+    width: 420px;
   }
 
   .content {
     flex-direction: column;
     gap: 10px;
-    padding: 18px;
+    padding: 16px;
   }
 
-  .eyebrow {
-    color: #6b5a00;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 1.3px;
+  .groups {
+    flex-direction: row;
+    gap: 8px;
   }
 
-  .eyebrow:dark {
-    color: #f5d90a;
-  }
-
-  .row {
+  .strip {
     flex-direction: row;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
+    padding-top: 10px;
+    border-top-width: 1px;
+    border-color: #8a8d94;
+  }
+
+  .footer {
+    flex-direction: row;
+    gap: 6px;
+    align-items: center;
   }
 
   .status {
     color: #3a3b40;
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1.3;
+    flex-shrink: 1;
   }
 
   .status:dark {
@@ -44,24 +49,48 @@
 </style>
 <Panel class="root">
   <div class="content">
-    <div class="eyebrow">BASEMENT PLANNER</div>
-    <div class="row">
-      <Button id="tool-walls" variant="secondary">
+    <div class="groups">
+      <Button id="group-draw" variant="secondary">
         <ButtonIcon>
           <PencilRuler></PencilRuler>
         </ButtonIcon>
-        <ButtonLabel>Walls</ButtonLabel>
+        <ButtonLabel>Draw</ButtonLabel>
       </Button>
-      <Button id="tool-doors" variant="secondary">
-        <ButtonIcon>
-          <DoorOpen></DoorOpen>
-        </ButtonIcon>
-        <ButtonLabel>Doors</ButtonLabel>
-      </Button>
-      <Button id="tool-select" variant="secondary">
+      <Button id="group-edit" variant="secondary">
         <ButtonIcon>
           <MousePointer2></MousePointer2>
         </ButtonIcon>
+        <ButtonLabel>Edit</ButtonLabel>
+      </Button>
+      <Button id="group-real" variant="secondary">
+        <ButtonIcon>
+          <ScanLine></ScanLine>
+        </ButtonIcon>
+        <ButtonLabel>Real</ButtonLabel>
+      </Button>
+      <Button id="group-plan" variant="secondary">
+        <ButtonIcon>
+          <House></House>
+        </ButtonIcon>
+        <ButtonLabel>Plan</ButtonLabel>
+      </Button>
+    </div>
+    <div id="strip-draw" class="strip">
+      <Button id="tool-walls" variant="secondary">
+        <ButtonLabel>Wall</ButtonLabel>
+      </Button>
+      <Button id="tool-doors" variant="secondary">
+        <ButtonLabel>Door</ButtonLabel>
+      </Button>
+      <Button id="door-size" variant="secondary">
+        <ButtonLabel id="door-size-label">32 in door</ButtonLabel>
+      </Button>
+      <Button id="finish" variant="secondary">
+        <ButtonLabel>Finish</ButtonLabel>
+      </Button>
+    </div>
+    <div id="strip-edit" class="strip">
+      <Button id="tool-select" variant="secondary">
         <ButtonLabel>Select</ButtonLabel>
       </Button>
       <Button id="tool-delete" variant="secondary">
@@ -71,46 +100,9 @@
         <ButtonLabel>Delete</ButtonLabel>
       </Button>
     </div>
-    <div class="row">
-      <Button id="undo" variant="secondary">
-        <ButtonIcon>
-          <Undo2></Undo2>
-        </ButtonIcon>
-        <ButtonLabel>Undo</ButtonLabel>
-      </Button>
-      <Button id="redo" variant="secondary">
-        <ButtonIcon>
-          <Redo2></Redo2>
-        </ButtonIcon>
-        <ButtonLabel>Redo</ButtonLabel>
-      </Button>
-      <Button id="display" variant="secondary">
-        <ButtonLabel id="display-label">Solid</ButtonLabel>
-      </Button>
-      <Button id="finish" variant="secondary">
-        <ButtonLabel>Finish</ButtonLabel>
-      </Button>
-    </div>
-    <div class="row">
-      <Button id="door-size" variant="secondary">
-        <ButtonLabel id="door-size-label">Door 32 in</ButtonLabel>
-      </Button>
-      <Button id="tool-rooms" variant="secondary">
-        <ButtonIcon>
-          <House></House>
-        </ButtonIcon>
-        <ButtonLabel>Rooms</ButtonLabel>
-      </Button>
-      <Button id="tool-align" variant="secondary">
-        <ButtonIcon>
-          <Crosshair></Crosshair>
-        </ButtonIcon>
-        <ButtonLabel>Align</ButtonLabel>
-      </Button>
-    </div>
-    <div class="row">
+    <div id="strip-real" class="strip">
       <Button id="tool-realwall" variant="secondary">
-        <ButtonLabel>Real wall</ButtonLabel>
+        <ButtonLabel>Trace wall</ButtonLabel>
       </Button>
       <Button id="tool-realdoor" variant="secondary">
         <ButtonLabel>Real door</ButtonLabel>
@@ -121,16 +113,39 @@
         </ButtonIcon>
         <ButtonLabel>Measure</ButtonLabel>
       </Button>
+      <Button id="tool-align" variant="secondary">
+        <ButtonLabel>Align</ButtonLabel>
+      </Button>
+      <Button id="import-room" variant="secondary">
+        <ButtonLabel>Import room</ButtonLabel>
+      </Button>
+    </div>
+    <div id="strip-plan" class="strip">
+      <Button id="tool-rooms" variant="secondary">
+        <ButtonLabel>Rooms</ButtonLabel>
+      </Button>
       <Button id="tool-pins" variant="secondary">
         <ButtonIcon>
           <MapPin></MapPin>
         </ButtonIcon>
         <ButtonLabel id="pin-label">Outlet</ButtonLabel>
       </Button>
-      <Button id="import-room" variant="secondary">
-        <ButtonLabel>Import room</ButtonLabel>
+      <Button id="display" variant="secondary">
+        <ButtonLabel id="display-label">Solid walls</ButtonLabel>
       </Button>
     </div>
-    <div id="menu-status" class="status">Pick a tool. Walls: pinch corners on the floor.</div>
+    <div class="footer">
+      <Button id="undo" variant="secondary">
+        <ButtonIcon>
+          <Undo2></Undo2>
+        </ButtonIcon>
+      </Button>
+      <Button id="redo" variant="secondary">
+        <ButtonIcon>
+          <Redo2></Redo2>
+        </ButtonIcon>
+      </Button>
+      <div id="menu-status" class="status">Pick Draw to start laying out walls.</div>
+    </div>
   </div>
 </Panel>

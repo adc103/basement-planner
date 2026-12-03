@@ -80,7 +80,11 @@ export class PlanStore {
   end(): void {
     const g = this.group;
     this.group = null;
-    if (g && g.patches.length) this.pushHistory(g);
+    if (g && g.patches.length) {
+      this.pushHistory(g);
+      // Undo became available only now; let listeners refresh.
+      this.emit('edit');
+    }
   }
 
   private pushHistory(entry: HistoryEntry): void {

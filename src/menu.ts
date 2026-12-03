@@ -1,4 +1,5 @@
-import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
+import { disposeTextSprite, makeTextSprite } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
@@ -7,26 +8,48 @@ import { MARKER_INFO } from './core/plan2d.js';
 
 const ABOVE_WRIST_M = 0.14;
 
+type GroupId = 'draw' | 'edit' | 'real' | 'plan';
+
+/** Dock groups and the tools in each; the first tool is the group's default. */
+const GROUPS: Record<GroupId, ToolId[]> = {
+  draw: [Tool.Walls, Tool.Doors],
+  edit: [Tool.Select, Tool.Delete],
+  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Align],
+  plan: [Tool.Rooms, Tool.Pins],
+};
+
+function groupOf(tool: string): GroupId | null {
+  for (const g of Object.keys(GROUPS) as GroupId[]) if ((GROUPS[g] as string[]).includes(tool)) return g;
+  return null;
+}
+
 const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch corners on the floor. Pinch the same spot to finish.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
-  ['tool-select', Tool.Select, 'Pinch to select. Hold and move to drag a corner, wall or door.'],
+  ['tool-select', Tool.Select, 'Pinch a wall or door to select it, then drag its round handles. Thumbstick nudges 1 in.'],
   ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall near one end, then near the other.'],
   ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
+  ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
 ];
+const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
 const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
-  { width: 30, door: true, label: 'Door 30 in' },
-  { width: 32, door: true, label: 'Door 32 in' },
-  { width: 36, door: true, label: 'Door 36 in' },
-  { width: 36, door: false, label: 'Opening 36 in' },
+  { width: 30, door: true, label: '30 in door' },
+  { width: 32, door: true, label: '32 in door' },
+  { width: 36, door: true, label: '36 in door' },
+  { width: 36, door: false, label: '36 in opening' },
 ];
 const TRACKED_MIN_Y = 0.2;
+/** The dock opens when your left wrist is within this angle of where you look, and closes past the second. */
+const SHOW_DEG = 40;
+const HIDE_DEG = 55;
+/** How long a hint stays up when the dock is closed, seconds. */
+const TOAST_S = 4;
 
 /**
  * Main menu: floats above the left hand or controller in AR (in front of you
@@ -39,6 +62,13 @@ export class MenuSystem extends createSystem({
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
   private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
+  private groupBtns: [GroupId, UIKit.Component | null | undefined][] = [];
+  private strips: [GroupId, UIKit.Component | null | undefined][] = [];
+  /** Group whose strip is showing (stays open when its tool is switched off). */
+  private group: GroupId | null = null;
+  private stripsHidden = false;
+  /** Last tool used in each group, so reopening a group resumes it. */
+  private lastInGroup: Partial<Record<GroupId, ToolId>> = {};
   private doorLabel: UIKit.Text | null | undefined;
   private pinLabel: UIKit.Text | null | undefined;
   private shown: boolean | null = null;
@@ -49,27 +79,52 @@ export class MenuSystem extends createSystem({
   private head = new Vector3();
   private headQuat = new Quaternion();
   private fwd = new Vector3();
+  private toWrist = new Vector3();
+  /** Dock open (wrist raised into view). */
+  private open = false;
+  private toast: Sprite | null = null;
+  private toastHolder!: Group;
+  private toastLeft = 0;
 
   init(): void {
+    this.toastHolder = new Group();
+    this.toastHolder.name = 'Hints';
+    this.world.createTransformEntity(this.toastHolder);
     this.panel = this.world.getSceneEntity('menu');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
+    // Name every control so tests can press them by id.
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'display', 'undo', 'redo']) {
+      const el = doc?.getElementById(id);
+      if (el) el.name = id;
+    }
 
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
       el?.addEventListener('click', fn);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
     };
-    for (const [id, tool, hint] of TOOL_BUTTONS) {
-      this.toolBtns.push([tool, doc?.getElementById(id)]);
-      on(id, () => this.withApp((app) => {
-        const next = app.getValue(AppState, 'tool') === tool ? Tool.None : tool;
-        app.setValue(AppState, 'tool', next);
-        app.setValue(AppState, 'message', next === Tool.None ? 'Tool off.' : hint);
+    for (const g of Object.keys(GROUPS) as GroupId[]) {
+      this.groupBtns.push([g, doc?.getElementById(`group-${g}`)]);
+      this.strips.push([g, doc?.getElementById(`strip-${g}`)]);
+      on(`group-${g}`, () => this.withApp((app) => {
+        // Tapping the open group closes it; otherwise open it and resume its last tool.
+        if (this.group === g) {
+          this.setGroup(null);
+          this.setTool(app, Tool.None);
+          return;
+        }
+        this.setGroup(g);
+        this.setTool(app, this.lastInGroup[g] ?? GROUPS[g][0]);
       }));
+    }
+    for (const [id, tool] of TOOL_BUTTONS) {
+      this.toolBtns.push([tool, doc?.getElementById(id)]);
+      if (tool === Tool.Pins) continue;
+      on(id, () => this.withApp((app) => this.setTool(app, app.getValue(AppState, 'tool') === tool ? Tool.None : tool)));
     }
     on('door-size', () => this.withApp((app) => {
       const width = app.getValue(AppState, 'doorWidth');
@@ -79,7 +134,8 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'doorWidth', next.width);
       app.setValue(AppState, 'doorIsDoor', next.door);
       this.doorLabel?.setProperties({ text: next.label });
-      if (app.getValue(AppState, 'tool') !== Tool.Doors) app.setValue(AppState, 'tool', Tool.Doors);
+      if (app.getValue(AppState, 'tool') !== Tool.Doors) this.setTool(app, Tool.Doors);
+      app.setValue(AppState, 'message', `${next.label}. Point at a wall and pinch to add it.`);
     }));
     on('tool-pins', () => this.withApp((app) => {
       // First press picks the Pins tool; each press after that moves to the next pin type.
@@ -88,7 +144,7 @@ export class MenuSystem extends createSystem({
         const next = types[(types.indexOf(app.getValue(AppState, 'pinType') ?? 'outlet') + 1) % types.length];
         app.setValue(AppState, 'pinType', next);
       } else {
-        app.setValue(AppState, 'tool', Tool.Pins);
+        this.setTool(app, Tool.Pins);
       }
       const type = app.getValue(AppState, 'pinType') as keyof typeof MARKER_INFO;
       this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
@@ -113,39 +169,109 @@ export class MenuSystem extends createSystem({
     }));
   }
 
+  private setTool(app: Entity, tool: ToolId): void {
+    app.setValue(AppState, 'tool', tool);
+    app.setValue(AppState, 'message', tool === Tool.None ? 'Tool off.' : (HINTS.get(tool) ?? ''));
+  }
+
+  private setGroup(g: GroupId | null): void {
+    this.group = g;
+    for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
+    for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
+  }
+
   private withApp(fn: (app: Entity) => void): void {
     const app = this.queries.app.entities.values().next().value;
     if (app) fn(app);
   }
 
-  update(): void {
+  update(delta: number): void {
+    if (!this.stripsHidden) {
+      this.stripsHidden = true;
+      this.setGroup(null);
+    }
     const app = this.queries.app.entities.values().next().value;
     if (!app || !this.panel?.object3D) return;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (inXR !== this.shown) {
-      this.shown = inXR;
-      setPanelActive(this.panel, inXR);
+    const visible = inXR && this.wristInView();
+    if (visible !== this.shown) {
+      this.shown = visible;
+      setPanelActive(this.panel, visible);
+      if (visible) this.hideToast();
     }
-    if (!inXR) return;
-
-    this.place(this.panel.object3D);
+    if (!inXR) return this.hideToast();
+    if (visible) this.place(this.panel.object3D);
 
     const message = app.getValue(AppState, 'message') ?? '';
     if (message !== this.lastMessage) {
       this.lastMessage = message;
-      if (message) this.status?.setProperties({ text: message });
+      if (message) {
+        this.status?.setProperties({ text: message });
+        if (!visible) this.showToast(message);
+      }
     }
+    this.updateToast(delta);
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     if (tool !== this.lastTool) {
       this.lastTool = tool;
+      // Follow tool changes from anywhere (keys, tests, other systems).
+      const hint = HINTS.get(tool);
+      if (hint && app.getValue(AppState, 'message') !== hint) app.setValue(AppState, 'message', hint);
+      const g = groupOf(tool);
+      if (g) {
+        this.lastInGroup[g] = tool as ToolId;
+        if (g !== this.group) this.setGroup(g);
+      }
       // Highlight the active tool button.
       for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {
       this.lastDisplay = display;
-      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Solid' : 'Ghost' });
+      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Solid walls' : 'See-through walls' });
     }
+  }
+
+  /**
+   * Like the headset's own wrist menu: the dock opens when you raise your
+   * left wrist into view and closes when you lower it, so it is never in the
+   * way of the right ray. With the left input lost it stays open in front.
+   */
+  private wristInView(): boolean {
+    this.player.head.getWorldPosition(this.head);
+    this.player.gripSpaces.left.getWorldPosition(this.grip);
+    if (this.grip.y <= TRACKED_MIN_Y) return true;
+    this.player.head.getWorldQuaternion(this.headQuat);
+    this.fwd.set(0, 0, -1).applyQuaternion(this.headQuat);
+    this.toWrist.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z).sub(this.head).normalize();
+    const deg = (Math.acos(Math.min(1, Math.max(-1, this.fwd.dot(this.toWrist)))) * 180) / Math.PI;
+    this.open = this.open ? deg < HIDE_DEG : deg < SHOW_DEG;
+    return this.open;
+  }
+
+  /** A short-lived hint low in your view while the dock is closed. */
+  private showToast(text: string): void {
+    this.hideToast();
+    this.toast = makeTextSprite(text, 0.03);
+    this.toast.name = 'HintToast';
+    this.toastHolder.add(this.toast);
+    this.toastLeft = TOAST_S;
+  }
+
+  private updateToast(delta: number): void {
+    if (!this.toast) return;
+    this.toastLeft -= delta;
+    if (this.toastLeft <= 0) return this.hideToast();
+    this.player.head.getWorldPosition(this.head);
+    this.player.head.getWorldQuaternion(this.headQuat);
+    this.fwd.set(0, -0.32, -0.9).applyQuaternion(this.headQuat);
+    this.toast.position.copy(this.head).add(this.fwd);
+  }
+
+  private hideToast(): void {
+    if (!this.toast) return;
+    disposeTextSprite(this.toast);
+    this.toast = null;
   }
 
   /** Above the left wrist, facing you; in front of you if the left input is lost. */

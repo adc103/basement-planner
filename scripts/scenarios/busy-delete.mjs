@@ -17,7 +17,9 @@ cli(['browser', 'profile'], { action: 'start', mode: 'rendering' });
 // a few bearings eat through the grid front to back.
 const bearings = [-4.5, -1.5, 0.05, 1.5, 4.5];
 for (let round = 0; round < 4; round++) {
-  for (const x of bearings) await pinch({ x, y: 0.8, z: -1.02 - round * 3.05 + (x === 0.05 ? -1.5 : 0) }, { hold: 0.05, after: 20 });
+  for (const x of bearings) {
+    await pinch({ x, y: 0.8, z: -1.02 - round * 3.05 + (x === 0.05 ? -1.5 : 0) }, { hold: 0.05, after: 20 });
+  }
 }
 const profile = cli(['browser', 'profile'], { action: 'stop' }).result;
 const frames = await framesOver(1500);

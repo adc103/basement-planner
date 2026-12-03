@@ -1,4 +1,7 @@
-import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { BufferAttribute, BufferGeometry, createSystem, LineBasicMaterial, LineSegments, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { planToWorld } from './core/alignment.js';
+import { handlesFor } from './core/handles.js';
+import { INCH_M } from './core/units.js';
 import { appContext } from './app/context.js';
 import { AppState, Selection } from './app-state-component.js';
 import {
@@ -43,8 +46,19 @@ export class InspectorSystem extends createSystem({
   private head = new Vector3();
   private quat = new Quaternion();
   private offset = new Vector3();
+  private anchor = new Vector3();
+  private leader!: LineSegments;
 
   init(): void {
+    this.leader = new LineSegments(
+      new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(6), 3)),
+      new LineBasicMaterial({ color: 0x38bdf8, depthTest: false, transparent: true, opacity: 0.8 }),
+    );
+    this.leader.name = 'InspectorLeader';
+    this.leader.renderOrder = 19;
+    this.leader.frustumCulled = false;
+    this.leader.visible = false;
+    this.world.createTransformEntity(this.leader);
     this.panel = this.world.getSceneEntity('inspector');
     this.keypad = this.world.getSceneEntity('keypad');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('inspector');
@@ -185,7 +199,9 @@ export class InspectorSystem extends createSystem({
       this.typing = false;
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
-      if (key && !wasShown) this.placeInFront();
+      this.leader.visible = key !== '';
+      void wasShown;
+      if (key) this.placeNear(kind, id);
       this.planVersion = '';
     }
     if (!key || this.typing) return;
@@ -234,7 +250,65 @@ export class InspectorSystem extends createSystem({
   }
 
   /** Front-right of your view, facing you; the keypad sits just in front of it. */
+  /**
+   * Put the panel between you and the selected thing, a little to the right
+   * of it so the thing (and its handles) stay visible, at a comfortable reach;
+   * a thin leader line ties the panel to what it describes.
+   */
+  private placeNear(kind: string, id: string): void {
+    if (!this.selectionAnchor(kind, id)) return this.placeInFront();
+    this.player.head.getWorldPosition(this.head);
+    const dx = this.anchor.x - this.head.x;
+    const dz = this.anchor.z - this.head.z;
+    const flat = Math.hypot(dx, dz);
+    if (flat < 0.3) return this.placeInFront();
+    const ux = dx / flat;
+    const uz = dz / flat;
+    const reach = Math.min(Math.max(flat - 0.35, 0.6), 0.9);
+    // Your right, across the line of sight (the dock is on your left hand).
+    const rx = -uz;
+    const rz = ux;
+    for (const [entity, nudge] of [
+      [this.panel, 0],
+      [this.keypad, 0.02],
+    ] as const) {
+      const obj = entity?.object3D;
+      if (!obj) continue;
+      obj.position.set(this.head.x + ux * reach + rx * 0.32, this.head.y - 0.18, this.head.z + uz * reach + rz * 0.32);
+      obj.lookAt(this.head);
+      obj.translateZ(nudge);
+    }
+    const p = this.panel?.object3D?.position;
+    if (!p) return;
+    const pos = this.leader.geometry.getAttribute('position') as BufferAttribute;
+    // From the panel's edge nearest the thing to the thing.
+    pos.setXYZ(0, p.x - rx * 0.2, p.y, p.z - rz * 0.2);
+    pos.setXYZ(1, this.anchor.x, this.anchor.y, this.anchor.z);
+    pos.needsUpdate = true;
+    this.leader.geometry.computeBoundingSphere();
+  }
+
+  /** World point the selection is about: wall middle or door center at handle height, room label. */
+  private selectionAnchor(kind: string, id: string): boolean {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    if (kind === Selection.Room) {
+      const r = plan.rooms.find((x) => x.id === id);
+      const face = r && faceAt(findRoomFaces(plan), r.seed);
+      if (!face) return false;
+      const w = planToWorld(transform, face.center);
+      this.anchor.set(w.x, 0.05, w.z);
+      return true;
+    }
+    const h = handlesFor(plan, kind, id).find((x) => x.kind !== 'node');
+    if (!h) return false;
+    const w = planToWorld(transform, h);
+    this.anchor.set(w.x, h.z * INCH_M, w.z);
+    return true;
+  }
+
   private placeInFront(): void {
+    this.leader.visible = false;
     this.player.head.getWorldPosition(this.head);
     this.player.head.getWorldQuaternion(this.quat);
     this.offset.set(0.25, -0.15, -0.7).applyQuaternion(this.quat);

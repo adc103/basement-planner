@@ -129,3 +129,17 @@ export function worst() {
   const s = state(entity('DevStats'), 'DevStats');
   return `${s.worstSystemMs.toFixed(1)} ms in ${s.worstSystem}`;
 }
+
+/** Press and hold select, move the aim through `path`, then release. */
+export async function dragAlong(path, { step = 150 } = {}) {
+  await aim(path[0], input.device);
+  await sleep(150);
+  cli(['xr', 'set-select-value'], { device: input.device, value: 1 });
+  await sleep(250);
+  for (const p of path.slice(1)) {
+    await aim(p, input.device);
+    await sleep(step);
+  }
+  cli(['xr', 'set-select-value'], { device: input.device, value: 0 });
+  await sleep(300);
+}

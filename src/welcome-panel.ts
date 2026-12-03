@@ -1,4 +1,5 @@
 import { createSystem, UIKitMLAsset, VisibilityState } from '@iwsdk/core';
+import { setPanelActive } from './ui/panel-active.js';
 
 /** Enter AR / Exit buttons on the welcome panel. */
 export class WelcomePanelSystem extends createSystem({}) {
@@ -23,6 +24,9 @@ export class WelcomePanelSystem extends createSystem({}) {
         const is2D = state === VisibilityState.NonImmersive;
         xrButton.setProperties({ display: is2D ? 'flex' : 'none' });
         exitButton.setProperties({ display: is2D ? 'none' : 'flex' });
+        // In AR the dock takes over; the welcome card would just hang in the room.
+        const entity = this.world.getSceneEntity('welcome-panel');
+        if (entity) setPanelActive(entity, is2D);
       }),
     );
   }

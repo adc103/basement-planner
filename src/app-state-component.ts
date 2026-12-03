@@ -45,6 +45,8 @@ export const AppState = createComponent('AppState', {
   pinType: { type: Types.String, default: 'outlet' },
   /** Set by the menu's Import room button; the room import consumes it. */
   importRequested: { type: Types.Boolean, default: false },
+  /** Where the selection is, for tests: wall "ax,ay,bx,by" or door "wallId@offset" (inches). */
+  selectionInfo: { type: Types.String, default: '' },
   /** Test hook: load the busy demo basement. Consumed by the plan view. */
   demoRequested: { type: Types.Boolean, default: false },
   /** Test hook: clear the plan (as a fresh visit). Consumed by the plan view. */
