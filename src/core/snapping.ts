@@ -104,6 +104,22 @@ function roundTo(v: number, step: number): number {
   return Math.round(v / step) * step;
 }
 
+/**
+ * A wall length along a guide: whole grid steps, but pulled to a whole foot
+ * (within 3/4 of the snap tolerance) or half foot (a quarter) when close, as
+ * CAD tools favour round numbers. Pointing from across a room is a few inches
+ * off; nobody means 9' 10".
+ */
+export function stickyLength(t: number, grid: number, tol: number): number {
+  const sign = Math.sign(t) || 1;
+  const a = Math.abs(t);
+  const foot = Math.round(a / 12) * 12;
+  if (foot > 0 && Math.abs(a - foot) <= Math.max(1, tol * 0.75)) return sign * foot;
+  const half = Math.round(a / 6) * 6;
+  if (half > 0 && Math.abs(a - half) <= Math.max(0.75, tol * 0.25)) return sign * half;
+  return sign * roundTo(a, grid);
+}
+
 /** Round a point to the grid in the room's axis frame. */
 export function gridRound(p: Vec2, axisAngle: number, step: number, origin: Vec2 = { x: 0, y: 0 }): Vec2 {
   const local = rotate(sub(p, origin), -axisAngle);
@@ -314,7 +330,7 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     // Round the distance along the guide to the grid.
     let point: Vec2;
     if (c.g.kind === 'angle' && opts.from) {
-      const t = roundTo(c.pr.t, opts.grid);
+      const t = stickyLength(c.pr.t, opts.grid, tol);
       point = add(opts.from, scale(c.g.line.d, t));
     } else {
       const origin = c.g.origin;
@@ -326,6 +342,16 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
 
   // --- Grid ---------------------------------------------------------------
   const origin = opts.from ?? (plan.nodes[0] ? { x: plan.nodes[0].x, y: plan.nodes[0].y } : { x: 0, y: 0 });
+  if (opts.from) {
+    // Drawing from a corner: each axis offset favours round feet, like lengths on guides.
+    const c = Math.cos(opts.axisAngle);
+    const s = Math.sin(opts.axisAngle);
+    const dx = raw.x - origin.x;
+    const dy = raw.y - origin.y;
+    const u = stickyLength(dx * c + dy * s, opts.grid, tol);
+    const v = stickyLength(-dx * s + dy * c, opts.grid, tol);
+    return { point: { x: origin.x + u * c - v * s, y: origin.y + u * s + v * c }, kind: 'grid', guides: [] };
+  }
   return { point: gridRound(raw, opts.axisAngle, opts.grid, origin), kind: 'grid', guides: [] };
 }
 

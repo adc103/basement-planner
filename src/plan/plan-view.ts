@@ -27,6 +27,9 @@ interface Layer {
  * plus outlines: about four draw calls however big the plan gets. Geometry is
  * rebuilt only when the plan or the plan-to-room transform changes.
  */
+/** Wall height shown in the cutaway display, inches. */
+const CUTAWAY_IN = 36;
+
 export class PlanViewSystem extends createSystem({
   app: { required: [AppState] },
 }) {
@@ -42,7 +45,7 @@ export class PlanViewSystem extends createSystem({
   init(): void {
     this.plannedMat = new MeshStandardMaterial({ color: 0xe9e4da, roughness: 0.9, metalness: 0 });
     this.realMat = new MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9, metalness: 0 });
-    this.edgeMat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.8 });
+    this.edgeMat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.9 });
     this.planned = this.makeLayer('PlannedWalls', this.plannedMat);
     this.real = this.makeLayer('RealWalls', this.realMat);
     const unsubscribe = appContext().session.store.subscribe(() => {
@@ -97,7 +100,9 @@ export class PlanViewSystem extends createSystem({
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
       if (!fp || wall.demolish) continue;
-      (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, wall, plan.openings));
+      // Cutaway: walls cut off at waist height so you can see across rooms, like a doll's house.
+      const shown = this.display === Display.Cutaway ? { ...wall, height: Math.min(wall.height, CUTAWAY_IN) } : wall;
+      (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, shown, plan.openings));
     }
     this.fill(this.planned, planned);
     this.fill(this.real, real);
@@ -123,11 +128,14 @@ export class PlanViewSystem extends createSystem({
   }
 
   private applyDisplay(display: string): void {
+    const wasCutaway = this.display === Display.Cutaway;
     this.display = display;
+    if (wasCutaway !== (display === Display.Cutaway)) this.dirty = true;
     const ghost = display === Display.Ghost;
     for (const mat of [this.plannedMat, this.realMat]) {
       mat.transparent = ghost;
-      mat.opacity = ghost ? 0.35 : 1;
+      // Light enough that standing inside a room doesn't fog the whole view.
+      mat.opacity = ghost ? 0.16 : 1;
       mat.depthWrite = !ghost;
       mat.side = ghost ? DoubleSide : FrontSide;
       mat.needsUpdate = true;

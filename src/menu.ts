@@ -36,6 +36,11 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
 ];
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
+const TOOL_NAMES: Record<string, string> = {
+  walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
+  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins',
+};
+const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
 const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
@@ -84,7 +89,14 @@ export class MenuSystem extends createSystem({
   private open = false;
   private toast: Sprite | null = null;
   private toastHolder!: Group;
+  /** Small label over the left wrist while the dock is closed: the current tool, and how to open the menu. */
+  private chip: Sprite | null = null;
+  private chipText = '';
+  private wasXR = false;
   private toastLeft = 0;
+  /** A hint that arrived while the welcome was up; shown after it. */
+  private queued: string | null = null;
+  private welcomeUp = false;
 
   init(): void {
     this.toastHolder = new Group();
@@ -164,8 +176,12 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'message', label ? `Redid: ${label}` : 'Nothing to redo.');
     }));
     on('display', () => this.withApp((app) => {
-      const ghost = app.getValue(AppState, 'display') === Display.Ghost;
-      app.setValue(AppState, 'display', ghost ? Display.Solid : Display.Ghost);
+      // See-through -> cutaway (waist high) -> solid -> see-through.
+      const order = [Display.Ghost, Display.Cutaway, Display.Solid];
+      const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
+      const next = order[(now + 1) % order.length];
+      app.setValue(AppState, 'display', next);
+      app.setValue(AppState, 'message', next === Display.Ghost ? 'Walls: see-through.' : next === Display.Cutaway ? 'Walls: cut away at waist height.' : 'Walls: solid.');
     }));
   }
 
@@ -197,17 +213,46 @@ export class MenuSystem extends createSystem({
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);
-      if (visible) this.hideToast();
+      if (visible) {
+        this.hideToast();
+        this.welcomeUp = false;
+        this.queued = null;
+      }
     }
-    if (!inXR) return this.hideToast();
+    if (!inXR) {
+      this.wasXR = false;
+      this.setChip('');
+      return this.hideToast();
+    }
+    if (!this.wasXR) {
+      // Entering AR: say how to start, once per session.
+      this.wasXR = true;
+      app.setValue(AppState, 'message', WELCOME);
+      this.lastMessage = WELCOME;
+      this.status?.setProperties({ text: WELCOME });
+      if (!visible) {
+        this.showToast(WELCOME, 6);
+        this.welcomeUp = true;
+      }
+    }
     if (visible) this.place(this.panel.object3D);
+    const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
+    this.setChip(visible ? '' : toolNow === Tool.None ? 'Menu' : `${TOOL_NAMES[toolNow] ?? toolNow}  -  menu`);
+    if (this.chip) {
+      this.player.gripSpaces.left.getWorldPosition(this.grip);
+      this.chip.position.set(this.grip.x, this.grip.y + 0.07, this.grip.z);
+      this.chip.visible = this.grip.y > TRACKED_MIN_Y;
+    }
 
     const message = app.getValue(AppState, 'message') ?? '';
     if (message !== this.lastMessage) {
       this.lastMessage = message;
       if (message) {
         this.status?.setProperties({ text: message });
-        if (!visible) this.showToast(message);
+        if (!visible) {
+          if (this.welcomeUp) this.queued = message;
+          else this.showToast(message);
+        }
       }
     }
     this.updateToast(delta);
@@ -228,7 +273,7 @@ export class MenuSystem extends createSystem({
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {
       this.lastDisplay = display;
-      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Solid walls' : 'See-through walls' });
+      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Walls: see-through' : display === Display.Cutaway ? 'Walls: cutaway' : 'Walls: solid' });
     }
   }
 
@@ -249,19 +294,38 @@ export class MenuSystem extends createSystem({
     return this.open;
   }
 
+  private setChip(text: string): void {
+    if (text === this.chipText) return;
+    this.chipText = text;
+    if (this.chip) disposeTextSprite(this.chip);
+    this.chip = null;
+    if (!text) return;
+    this.chip = makeTextSprite(text, 0.022);
+    this.chip.name = 'WristChip';
+    this.toastHolder.add(this.chip);
+  }
+
   /** A short-lived hint low in your view while the dock is closed. */
-  private showToast(text: string): void {
+  private showToast(text: string, seconds = TOAST_S): void {
     this.hideToast();
-    this.toast = makeTextSprite(text, 0.03);
+    this.toast = makeTextSprite(text, 0.038);
     this.toast.name = 'HintToast';
     this.toastHolder.add(this.toast);
-    this.toastLeft = TOAST_S;
+    this.toastLeft = seconds;
   }
 
   private updateToast(delta: number): void {
     if (!this.toast) return;
     this.toastLeft -= delta;
-    if (this.toastLeft <= 0) return this.hideToast();
+    if (this.toastLeft <= 0) {
+      this.hideToast();
+      if (this.welcomeUp) {
+        this.welcomeUp = false;
+        if (this.queued) this.showToast(this.queued);
+        this.queued = null;
+      }
+      return;
+    }
     this.player.head.getWorldPosition(this.head);
     this.player.head.getWorldQuaternion(this.headQuat);
     this.fwd.set(0, -0.32, -0.9).applyQuaternion(this.headQuat);

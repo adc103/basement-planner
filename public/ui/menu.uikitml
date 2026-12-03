@@ -131,7 +131,7 @@
         <ButtonLabel id="pin-label">Outlet</ButtonLabel>
       </Button>
       <Button id="display" variant="secondary">
-        <ButtonLabel id="display-label">Solid walls</ButtonLabel>
+        <ButtonLabel id="display-label">Walls: see-through</ButtonLabel>
       </Button>
     </div>
     <div class="footer">

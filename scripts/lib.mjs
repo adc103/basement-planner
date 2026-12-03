@@ -58,19 +58,23 @@ export async function enterXR() {
     await sleep(2500);
   }
   // Hold the controllers where a person would: right in front, left low and aside.
-  if (input.device === 'hand-right') cli(['xr', 'set-input-mode'], { mode: 'hand' });
+  cli(['xr', 'set-input-mode'], { mode: input.device === 'hand-right' ? 'hand' : 'controller' });
   const kind = input.device === 'hand-right' ? 'hand' : 'controller';
   cli(['xr', 'set-transform'], { device: `${kind}-right`, position: { x: 0.2, y: 1.2, z: -0.1 } });
   cli(['xr', 'set-transform'], { device: `${kind}-left`, position: { x: -0.3, y: 1.0, z: -0.25 } });
   await sleep(300);
 }
 
-export async function aim(target, device = 'controller-right') {
+export async function aim(target, device = RIGHT) {
   cli(['xr', 'look-at'], { device, target });
   await sleep(120);
 }
 
 export const input = { device: process.env.INPUT === 'hand' ? 'hand-right' : 'controller-right' };
+export const hands = process.env.INPUT === 'hand';
+/** Emulated input device names for the current mode (INPUT=hand runs everything with hands). */
+export const LEFT = hands ? 'hand-left' : 'controller-left';
+export const RIGHT = hands ? 'hand-right' : 'controller-right';
 
 export async function pinch(target, { hold = 0.12, after = 250 } = {}) {
   if (target) await aim(target, input.device);
@@ -134,7 +138,7 @@ export function worst() {
 export async function dragAlong(path, { step = 150 } = {}) {
   await aim(path[0], input.device);
   await sleep(150);
-  cli(['xr', 'set-select-value'], { device: input.device, value: 1 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(250);
   for (const p of path.slice(1)) {
     await aim(p, input.device);

@@ -168,6 +168,22 @@ export function setWallLength(d: Draft<Plan>, wallId: string, length: number, ke
   const moving = d.nodes.find((n) => n.id === movingId)!;
   const dir = norm(sub(moving, fixed));
   const p = add(fixed, scale(dir, length));
+  // In a square room, typing a length should keep it square: when the moving
+  // corner leads into one wall at right angles, slide that whole wall (like
+  // push/pull in CAD) instead of skewing it.
+  const others = d.walls.filter((x) => x.id !== wallId && (x.a === movingId || x.b === movingId));
+  if (others.length === 1) {
+    const o = others[0];
+    const far = d.nodes.find((n) => n.id === (o.a === movingId ? o.b : o.a))!;
+    const od = norm(sub(far, moving));
+    if (Math.abs(od.x * dir.x + od.y * dir.y) < 0.03) {
+      const delta = sub(p, moving);
+      moveWall(d, o.id, delta);
+      clampOpenings(d, wallId);
+      for (const w of d.walls) if (w.a === far.id || w.b === far.id) clampOpenings(d, w.id);
+      return true;
+    }
+  }
   moving.x = p.x;
   moving.y = p.y;
   clampOpenings(d, wallId);

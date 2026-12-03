@@ -141,3 +141,15 @@ describe('angle guides both ways', () => {
     }
   });
 });
+
+describe('stickyLength', () => {
+  it('pulls near-round lengths to the half foot', async () => {
+    const { stickyLength } = await import('../src/core/snapping');
+    expect(stickyLength(118, 1, 4.7)).toBe(120);
+    expect(stickyLength(94.6, 1, 4.7)).toBe(96);
+    expect(stickyLength(65, 1, 4.7)).toBe(66);
+    expect(stickyLength(100.2, 1, 4.7)).toBe(100);
+    expect(stickyLength(-59, 1, 3)).toBe(-60);
+    expect(stickyLength(118, 1, 1)).toBe(118);
+  });
+});

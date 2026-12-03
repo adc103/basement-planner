@@ -21,6 +21,8 @@ import { FINISHES } from './core/plan.js';
 import { FINISH_NAMES } from './core/plan2d.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
+
+const ROOM_CHIPS = ROOM_NAMES.filter((n) => n !== 'Room');
 import { setPanelActive } from './ui/panel-active.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
@@ -116,31 +118,25 @@ export class InspectorSystem extends createSystem({
         if (o) o.type = o.type === 'door' ? 'opening' : 'door';
       });
     }));
-    on(this.doc, 'room-name', edit('Rename room', (id) => {
-      const r = store().plan.rooms.find((x) => x.id === id);
-      if (!r) return;
-      const used = new Set(store().plan.rooms.filter((x) => x.id !== id).map((x) => x.name));
-      const i = ROOM_NAMES.indexOf(r.name);
-      for (let k = 1; k <= ROOM_NAMES.length; k++) {
-        const name = ROOM_NAMES[(i + k + ROOM_NAMES.length) % ROOM_NAMES.length];
-        if (!used.has(name) || name === 'Room') {
-          store().edit('Rename room', (d) => {
-            const room = d.rooms.find((x) => x.id === id);
-            if (room) room.name = name;
-          });
-          return;
-        }
-      }
-    }));
-    on(this.doc, 'room-floor', edit('Room floor', (id) => {
-      const r = store().plan.rooms.find((x) => x.id === id);
-      if (!r) return;
-      const next = FINISHES[(FINISHES.indexOf(r.finish) + 1) % FINISHES.length];
-      store().edit('Room floor', (d) => {
-        const room = d.rooms.find((x) => x.id === id);
-        if (room) room.finish = next;
-      });
-    }));
+    // Room name and floor are one tap each from a set of chips (no cycling).
+    ROOM_CHIPS.forEach((name, i) => {
+      on(this.doc, `rn-${i}`, edit('Rename room', (id) => {
+        const others = store().plan.rooms.filter((x) => x.id !== id && (x.name === name || x.name.startsWith(`${name} `)));
+        const label = others.length ? `${name} ${others.length + 1}` : name;
+        store().edit('Rename room', (d) => {
+          const room = d.rooms.find((x) => x.id === id);
+          if (room) room.name = label;
+        });
+      }));
+    });
+    for (const f of FINISHES) {
+      on(this.doc, `rf-${f}`, edit('Room floor', (id) => {
+        store().edit('Room floor', (d) => {
+          const room = d.rooms.find((x) => x.id === id);
+          if (room) room.finish = f;
+        });
+      }));
+    }
     on(this.doc, 'insp-delete', () => {
       const app = this.app();
       if (!app) return;
@@ -215,6 +211,7 @@ export class InspectorSystem extends createSystem({
     const plan = appContext().session.store.plan;
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
+    const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
@@ -225,17 +222,19 @@ export class InspectorSystem extends createSystem({
       show('wall-row-2', true);
       show('door-row', false);
       show('room-row', false);
+      show('room-floor-row', false);
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
       text('insp-title', r.name);
       text('insp-info', face ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor` : 'Walls around it are no longer closed.');
-      text('room-name-label', 'Next name');
-      text('room-floor-label', `Floor: ${FINISH_NAMES[r.finish]}`);
+      ROOM_CHIPS.forEach((n, i) => pick(`rn-${i}`, r.name === n || r.name.startsWith(`${n} `)));
+      for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
       show('wall-row-1', false);
       show('wall-row-2', false);
       show('door-row', false);
       show('room-row', true);
+      show('room-floor-row', true);
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
@@ -246,6 +245,7 @@ export class InspectorSystem extends createSystem({
       show('wall-row-2', false);
       show('door-row', true);
       show('room-row', false);
+      show('room-floor-row', false);
     }
   }
 

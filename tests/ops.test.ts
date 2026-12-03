@@ -245,3 +245,29 @@ describe('opening edits', () => {
     expect(store.plan.openings[0].hinge).not.toBe(hinge);
   });
 });
+
+describe('setWallLength keeps a square room square', () => {
+  it('slides the next wall when it meets at a right angle', async () => {
+    const { addWallBetween, setWallLength, wallEnds } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const s = new PlanStore(createEmptyPlan());
+    let front = '';
+    s.edit('room', (d) => {
+      const o = { height: 96, thickness: 4.5 };
+      front = addWallBetween(d, { x: 0, y: 0 }, { x: 118, y: 0 }, o)!;
+      addWallBetween(d, { x: 118, y: 0 }, { x: 118, y: 95 }, o);
+      addWallBetween(d, { x: 118, y: 95 }, { x: 0, y: 95 }, o);
+      addWallBetween(d, { x: 0, y: 95 }, { x: 0, y: 0 }, o);
+    });
+    s.edit('len', (d) => void setWallLength(d, front, 120));
+    for (const w of s.plan.walls) {
+      const { a, b } = wallEnds(s.plan, w);
+      // Every wall still axis-aligned.
+      expect(Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeCloseTo(0);
+    }
+    const f = s.plan.walls.find((w) => w.id === front)!;
+    const { a, b } = wallEnds(s.plan, f);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(120);
+  });
+});

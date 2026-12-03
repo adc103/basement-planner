@@ -93,7 +93,7 @@ export class EditToolsSystem extends createSystem({
   private held = 0;
 
   init(): void {
-    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.3, depthWrite: false });
+    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.14, depthWrite: false });
     this.highlight = new Mesh(new BufferGeometry(), this.highlightMat);
     this.highlight.name = 'EditHighlight';
     this.highlight.frustumCulled = false;

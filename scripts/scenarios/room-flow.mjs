@@ -1,0 +1,64 @@
+// A new user's first room: draw a rectangle (lengths land on whole feet),
+// type a new length (the room stays square), name it and pick a floor with
+// one tap each, then cycle the wall display. Saves screenshots.
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+const app = await freshApp();
+await enterXR();
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+setState(app, 'tool', 'walls');
+// Aim a little off round numbers, as a person pointing across a room would.
+const C = [{ x: -1.5, y: 0, z: -1.2 }, { x: 1.5, y: 0, z: -1.2 }, { x: 1.5, y: 0, z: -3.6 }, { x: -1.5, y: 0, z: -3.6 }];
+await pinch(C[0]);
+await pinch(C[1]);
+check('first wall lands on a whole foot', /^10' 0" wall added/.test(state(app).message), state(app).message);
+await pinch(C[2]);
+check('second wall lands on a whole foot', /^8' 0" wall added/.test(state(app).message), state(app).message);
+await pinch(C[3]);
+await pinch(C[0]);
+check('loop closes into four walls', state(app).walls === 4, `walls=${state(app).walls}`);
+
+// Type 12 ft for the front wall: the side wall slides, the room stays square.
+setState(app, 'tool', 'select');
+await pinch({ x: 0.7, y: 1.3, z: -1.2 });
+await clickUi('wall-length');
+for (const k of ['k1', 'k2', 'kft', 'kok']) await clickUi(k);
+const front = state(app).selectionInfo.split(',').map(Number);
+check('front wall is now 12 ft', Math.abs(front[2] - front[0]) === 144 || Math.abs(front[3] - front[1]) === 144, state(app).selectionInfo);
+await clickUi('insp-close');
+const sideX = front[2] * 0.0254;
+// Step round to the side so the front wall isn't in the way.
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: sideX + 1.2, y: 1.2, z: -2.4 } });
+await sleep(300);
+await pinch({ x: sideX, y: 1.3, z: -2.4 });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
+const side = state(app).selectionInfo.split(',').map(Number);
+check('side wall slid and stayed square', side[0] === side[2] && side[0] === front[2], state(app).selectionInfo);
+await clickUi('insp-close');
+
+// Name the room and pick its floor, one tap each.
+setState(app, 'tool', 'rooms');
+await pinch({ x: 0.2, y: 0, z: -2.4 });
+check('room selected', state(app).selectedKind === 'room');
+await clickUi('rn-1');
+await clickUi('rf-lvp');
+const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
+const title = JSON.stringify(cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-title' }).result);
+const info = JSON.stringify(cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-info' }).result);
+check('one tap names it Bedroom', /Bedroom/.test(title), title.slice(0, 160));
+check('one tap sets the LVP floor', /lvp/i.test(info), info.slice(0, 160));
+await clickUi('insp-close');
+
+// Display cycles see-through -> cutaway -> solid.
+setState(app, 'display', 'cutaway');
+await sleep(400);
+console.log('cutaway screenshot', cli(['browser', 'screenshot']).screenshotPath);
+setState(app, 'display', 'ghost');
+await sleep(400);
+console.log('see-through screenshot', cli(['browser', 'screenshot']).screenshotPath);
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

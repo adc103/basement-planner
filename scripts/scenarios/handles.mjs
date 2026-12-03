@@ -2,6 +2,7 @@
 // nothing, the middle handle slides the wall in whole inches, the door handle
 // slides the door, and the thumbstick-free path ends with undo restoring it.
 import { aim, cli, dragAlong, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT, hands } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -33,7 +34,7 @@ check('middle handle slides the wall about as far as the hand moved', ay1 - ay0 
 check('undo is available after the move', state(app).canUndo === true);
 
 // Corner handle at the wall's x = 0 end: drag it 15 cm sideways; a screenshot mid-drag shows handles and live lengths.
-cli(['xr', 'set-transform'], { device: 'controller-right', position: { x: 0.0, y: 1.2, z: ay1 * 0.0254 + 1.0 } });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.0, y: 1.2, z: ay1 * 0.0254 + 1.0 } });
 await sleep(300);
 const cz = ay1 * 0.0254;
 await aimHold({ x: 0, y: 0.914, z: cz });
@@ -45,12 +46,12 @@ await sleep(300);
 s = state(app);
 const ax1 = Number(s.selectionInfo.split(',')[0]);
 check('corner handle moves the corner about as far as the hand', ax1 >= 4 && ax1 <= 8, `ax 0 -> ${ax1}; ${s.message}`);
-cli(['xr', 'set-transform'], { device: 'controller-right', position: { x: 0.2, y: 1.2, z: -0.1 } });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 
 // Door: step in front of it, select it, then slide its handle sideways.
 const dz = (ay1 * 0.0254);
 const dx = (ax1 + (120 - ax1) / 2) * 0.0254;
-cli(['xr', 'set-transform'], { device: 'controller-right', position: { x: dx, y: 1.2, z: dz + 1.2 } });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: dx, y: 1.2, z: dz + 1.2 } });
 await sleep(300);
 await pinch({ x: dx, y: 1.3, z: dz });
 s = state(app);
@@ -61,16 +62,16 @@ s = state(app);
 const door1 = Number(s.selectionInfo.split('@')[1]);
 check('door handle slides the door about as far as the hand moved', door1 - door0 >= 6 && door1 - door0 <= 14, `${door0} -> ${door1}; ${s.message}`);
 
-// Thumbstick right twice nudges the door 2 in toward your right (+x here).
-for (let i = 0; i < 2; i++) {
-  cli(['xr', 'set-gamepad-state'], { device: 'controller-right', axes: [{ index: 0, value: 1 }] });
+// Thumbstick right twice nudges the door 2 in toward your right (+x here). Controllers only.
+for (let i = 0; i < (hands ? 0 : 2); i++) {
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 1 }] });
   await sleep(250);
-  cli(['xr', 'set-gamepad-state'], { device: 'controller-right', axes: [{ index: 0, value: 0 }] });
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 0 }] });
   await sleep(250);
 }
 s = state(app);
 const door2 = Number(s.selectionInfo.split('@')[1]);
-check('thumbstick nudges the door an inch per flick', door2 === door1 + 2, `${door1} -> ${door2}; ${s.message}`);
+if (!hands) check('thumbstick nudges the door an inch per flick', door2 === door1 + 2, `${door1} -> ${door2}; ${s.message}`);
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
@@ -78,7 +79,7 @@ check('no console errors', errors.length === 0, errors.join(' | '));
 async function aimHold(p) {
   await aim(p);
   await sleep(150);
-  cli(['xr', 'set-select-value'], { device: 'controller-right', value: 1 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(250);
 }
 async function aimStep(p) {
@@ -86,6 +87,6 @@ async function aimStep(p) {
   await sleep(150);
 }
 function release() {
-  cli(['xr', 'set-select-value'], { device: 'controller-right', value: 0 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
 }
 process.exit(failed() ? 1 : 0);

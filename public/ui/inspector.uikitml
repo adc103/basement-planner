@@ -38,6 +38,12 @@
     flex-direction: row;
     gap: 8px;
   }
+
+  .chips {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 </style>
 <Panel class="root">
   <div class="content">
@@ -76,12 +82,50 @@
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
       </Button>
     </div>
-    <div id="room-row" class="row">
-      <Button id="room-name" variant="secondary">
-        <ButtonLabel id="room-name-label">Rename</ButtonLabel>
+    <div id="room-row" class="chips">
+      <Button id="rn-0" variant="secondary">
+        <ButtonLabel>Family room</ButtonLabel>
       </Button>
-      <Button id="room-floor" variant="secondary">
-        <ButtonLabel id="room-floor-label">Floor</ButtonLabel>
+      <Button id="rn-1" variant="secondary">
+        <ButtonLabel>Bedroom</ButtonLabel>
+      </Button>
+      <Button id="rn-2" variant="secondary">
+        <ButtonLabel>Bathroom</ButtonLabel>
+      </Button>
+      <Button id="rn-3" variant="secondary">
+        <ButtonLabel>Office</ButtonLabel>
+      </Button>
+      <Button id="rn-4" variant="secondary">
+        <ButtonLabel>Gym</ButtonLabel>
+      </Button>
+      <Button id="rn-5" variant="secondary">
+        <ButtonLabel>Laundry</ButtonLabel>
+      </Button>
+      <Button id="rn-6" variant="secondary">
+        <ButtonLabel>Storage</ButtonLabel>
+      </Button>
+      <Button id="rn-7" variant="secondary">
+        <ButtonLabel>Utility</ButtonLabel>
+      </Button>
+    </div>
+    <div id="room-floor-row" class="chips">
+      <Button id="rf-none" variant="secondary">
+        <ButtonLabel>No finish</ButtonLabel>
+      </Button>
+      <Button id="rf-carpet" variant="secondary">
+        <ButtonLabel>Carpet</ButtonLabel>
+      </Button>
+      <Button id="rf-lvp" variant="secondary">
+        <ButtonLabel>LVP</ButtonLabel>
+      </Button>
+      <Button id="rf-tile" variant="secondary">
+        <ButtonLabel>Tile</ButtonLabel>
+      </Button>
+      <Button id="rf-concrete" variant="secondary">
+        <ButtonLabel>Concrete</ButtonLabel>
+      </Button>
+      <Button id="rf-epoxy" variant="secondary">
+        <ButtonLabel>Epoxy</ButtonLabel>
       </Button>
     </div>
     <div class="row">
