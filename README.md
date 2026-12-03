@@ -4,7 +4,7 @@ Lay out new walls and doors in your real basement with a Meta Quest 3 or 3S.
 It runs in the Quest Browser (WebXR) on Meta's
 [Immersive Web SDK](https://iwsdk.dev). No PC is needed to use it.
 
-This is the lean rebuild. The original app is kept at tag `v0-archive`. The
+This is the lean rebuild. The original app is kept on the `archive/v0` branch. The
 build plan and milestones are in the project's rebuild plan doc.
 
 ## Using it
