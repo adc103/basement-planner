@@ -58,6 +58,7 @@ check('wall marked to remove', /photo scan shows what is behind/.test(state(app)
 check('one see-through window', state(app).revealCount === 1, `${state(app).revealCount}`);
 for (let i = 0; i < 40 && state(app).splatState !== 'ready'; i++) await sleep(250);
 check('photo scan loaded', state(app).splatState === 'ready', state(app).splatState);
+check("Hyperscape's SPZ is drawn with its own kernel", state(app).splatKernel === 'rayquad', state(app).splatKernel);
 setState(app, 'selectedKind', 'none');
 await sleep(300);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });

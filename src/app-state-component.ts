@@ -78,6 +78,8 @@ export const AppState = createComponent('AppState', {
   splatPhoto: { type: Types.Boolean, default: false },
   /** See-through cut-outs currently drawn (removed walls, cut openings, X-ray). */
   revealCount: { type: Types.Int32, default: 0 },
+  /** How the loaded splat is drawn: rayquad (Hyperscape's own SPZ) or gaussian (standard SPZ). */
+  splatKernel: { type: Types.String, default: '' },
   /** Splat loading state for tests and the panel: none, loading, ready, failed. */
   splatState: { type: Types.String, default: 'none' },
   /** Test hook: import the synthetic capture at test/capture-fixture.zip. */

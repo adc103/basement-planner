@@ -1,5 +1,7 @@
-import { createSystem, CustomBlending, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, VisibilityState, type Material } from '@iwsdk/core';
+import { type Entity, createSystem, CustomBlending, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, VisibilityState, type Material } from '@iwsdk/core';
 import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { decodeInWorker, SH_DEGREE, toPackedSplats } from './splat-pack.js';
+import { rayquadFragmentShader, rayquadVertexShader } from './rayquad-shaders.js';
 import { upRotation } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
@@ -18,6 +20,7 @@ export function loadSpark(): Promise<Spark> {
   sparkModule ??= import('@sparkjsdev/spark').then((m) => (spark = m));
   return sparkModule;
 }
+
 
 /** Photo check shows the scan a little see-through, so the real walls show for comparison. */
 const PHOTO_OPACITY = 0.8;
@@ -117,18 +120,23 @@ export class SplatSystem extends createSystem({
     if (!capture) return;
     this.loading = true;
     try {
-      const [bytes, { SparkRenderer, SplatMesh }] = await Promise.all([loadCaptureSplat(), loadSpark()]);
+      const [bytes, lib] = await Promise.all([loadCaptureSplat(), loadSpark()]);
       if (!bytes) throw new Error('no splat stored');
-      if (!this.spark) {
-        this.spark = new SparkRenderer({ renderer: this.world.renderer });
-        this.spark.name = 'SparkRenderer';
-        this.world.createTransformEntity(this.spark);
-        this.styleMaterial();
-      }
-      const mesh = new SplatMesh({ fileBytes: bytes, fileName: 'capture.spz' });
+      // Hyperscape's own SPZ needs its own decoder and kernel (RayQuadratic);
+      // any other SPZ is a standard Gaussian splat Spark reads itself.
+      const decoded = await decodeInWorker(bytes.slice());
+      const kernel = decoded.hyperscape ? 'rayquad' : 'gaussian';
+      this.makeRenderer(lib, kernel);
+      const t1 = performance.now();
+      const mesh = decoded.hyperscape
+        ? new lib.SplatMesh({ packedSplats: await toPackedSplats(lib, decoded.splats) })
+        : new lib.SplatMesh({ fileBytes: bytes, fileName: 'capture.spz' });
       await mesh.initialized;
-      // Full colour detail (SH degree 3) costs a lot on a headset; degree 1 keeps most of the look.
-      mesh.maxSh = 1;
+      debugLog.live.splatLoad = `decode ${Math.round(decoded.ms)} ms (worker), pack ${Math.round(performance.now() - t1)} ms`;
+      console.info(`[splat] ${kernel}: ${debugLog.live.splatLoad}`);
+      mesh.maxSh = SH_DEGREE;
+      debugLog.live.splatKernel = kernel;
+      this.queries.app.entities.values().next().value?.setValue(AppState, 'splatKernel', kernel);
       const m = upRotation(capture.meta.up ?? { axis: 1, sign: 1 });
       this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
       this.upright.add(mesh);
@@ -144,6 +152,22 @@ export class SplatSystem extends createSystem({
       this.loading = false;
     }
   }
+
+  /** One Spark renderer per kind of splat (its shaders decide the kernel). */
+  private makeRenderer(lib: Spark, kernel: 'rayquad' | 'gaussian'): void {
+    if (this.spark && this.kernel === kernel) return;
+    this.sparkEntity?.dispose();
+    this.spark =
+      kernel === 'rayquad'
+        ? new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: rayquadVertexShader, fragmentShader: rayquadFragmentShader })
+        : new lib.SparkRenderer({ renderer: this.world.renderer });
+    this.spark.name = 'SparkRenderer';
+    this.sparkEntity = this.world.createTransformEntity(this.spark);
+    this.kernel = kernel;
+    this.styleMaterial();
+  }
+  private kernel: 'rayquad' | 'gaussian' | null = null;
+  private sparkEntity: Entity | null = null;
 
   private unload(): void {
     if (this.mesh) {

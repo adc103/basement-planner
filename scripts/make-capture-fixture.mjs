@@ -41,8 +41,9 @@ function glb(positions) {
 }
 
 /**
- * SPZ v2 (Niantic's format, what Hyperscape exports): gzip of a 16-byte header
- * then positions (24-bit fixed point), alphas, colours, scales, rotations.
+ * Hyperscape's SPZ: gzip of a 16-byte "NGSP" v2 header with flags 0x0C, then
+ * positions (24-bit fixed point), alphas, colours, log scales and axis-angle
+ * rotations (byte = (angle + pi) * 255 / 2pi; 128 is no turn). No SH (degree 0).
  */
 function spz(splats) {
   const n = splats.length;
@@ -53,6 +54,7 @@ function spz(splats) {
   head.writeUInt32LE(n, 8);
   head.writeUInt8(0, 12); // SH degree
   head.writeUInt8(FRAC, 13);
+  head.writeUInt8(0x0c, 14); // Hyperscape: axis-angle rotation, planar YUV colour detail
   const pos = Buffer.alloc(n * 9);
   const alpha = Buffer.alloc(n);
   const color = Buffer.alloc(n * 3);

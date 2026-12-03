@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/nm/three/build/three.module.js","three/addons/":"/nm/three/examples/jsm/","@sparkjsdev/spark":"/nm/@sparkjsdev/spark/dist/spark.module.js"}}</script>
+</head><body>
+<script type="module">
+// Draws the SPZ with Spark the way the app does (or Spark's own reading, for
+// comparison), from a camera given in the reference viewer's terms.
+import * as THREE from 'three';
+import * as lib from '@sparkjsdev/spark';
+import { decodeHyperscapeSpz, gunzip } from '/src/core/hyperscapeSpz.ts';
+import { SH_DEGREE, toPackedSplats } from '/src/capture/splat-pack.ts';
+import { rayquadFragmentShader, rayquadVertexShader } from '/src/capture/rayquad-shaders.ts';
+
+let renderer, scene, camera;
+/** mode: app (Hyperscape decoder + RayQuadratic, as the app) or spark (Spark reads the file, Gaussian kernel). */
+window.run = async ({ mode, w, h }) => {
+  renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h);
+  document.body.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(60, w / h, 0.05, 1500);
+  camera.up.set(0, 0, 1);
+  const bytes = new Uint8Array(await (await fetch('/scan.spz')).arrayBuffer());
+  let mesh;
+  if (mode === 'app') {
+    scene.add(new lib.SparkRenderer({ renderer, vertexShader: rayquadVertexShader, fragmentShader: rayquadFragmentShader }));
+    mesh = new lib.SplatMesh({ packedSplats: await toPackedSplats(lib, decodeHyperscapeSpz(await gunzip(bytes), SH_DEGREE)) });
+    await mesh.initialized;
+    mesh.maxSh = SH_DEGREE;
+  } else {
+    scene.add(new lib.SparkRenderer({ renderer }));
+    mesh = new lib.SplatMesh({ fileBytes: bytes, fileName: 'scan.spz' });
+    await mesh.initialized;
+    mesh.maxSh = 3;
+  }
+  scene.add(mesh);
+  return mesh.packedSplats?.numSplats ?? 0;
+};
+/** The viewer's camera: Z up, yaw and pitch in degrees, horizontal field of view. */
+window.view = async ({ eye, yaw, pitch, fov }) => {
+  const y = (yaw * Math.PI) / 180, p = (pitch * Math.PI) / 180;
+  const f = [Math.cos(p) * Math.cos(y), Math.cos(p) * Math.sin(y), Math.sin(p)];
+  const { width, height } = renderer.domElement;
+  camera.fov = (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (height / width)) * 180) / Math.PI;
+  camera.updateProjectionMatrix();
+  camera.position.set(...eye);
+  camera.lookAt(eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]);
+  // Spark sorts on a worker: draw a few frames so the order settles.
+  for (let i = 0; i < 12; i++) {
+    renderer.render(scene, camera);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  renderer.render(scene, camera);
+};
+window.ready = true;
+</script></body></html>
