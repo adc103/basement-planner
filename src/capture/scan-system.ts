@@ -1,0 +1,322 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  createSystem,
+  DoubleSide,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  Pressed,
+  Quaternion,
+  UIKitMLAsset,
+  Vector3,
+  VisibilityState,
+  type Entity,
+  type Object3D,
+  type UIKit,
+} from '@iwsdk/core';
+import { worldToPlan } from '../core/alignment.js';
+import { wallEnds } from '../core/ops.js';
+import { applyPose, captureObjectPose, fitPose, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
+import { primaryAxis } from '../core/snapping.js';
+import { INCH_M } from '../core/units.js';
+import { appContext } from '../app/context.js';
+import { AppState, Tool } from '../app-state-component.js';
+import { surfaceProbe } from '../tools/surface-probe.js';
+import { setPanelActive } from '../ui/panel-active.js';
+import { captureService, type LoadedCapture } from './capture-service.js';
+
+/** Frames a press must be held (and not land on a panel) before it drags the scan. */
+const HOLD_FRAMES = 3;
+/** Live wall points kept for fitting, and their spacing (meters). */
+const MAX_SAMPLES = 6000;
+const SAMPLE_CELL = 0.04;
+/** A fit is accepted only when this much of the scan found a wall, this closely (meters). */
+const FIT_MIN_MATCHED = 0.35;
+const FIT_MAX_RMS = 0.05;
+
+/**
+ * Shows an imported scan in the room and lines it up.
+ *
+ * The scan is drawn as a faint ghost with a bright line where its walls are
+ * at 1.2 m, so it is easy to see against the real walls. Its pose is kept
+ * relative to the plan, so it follows the plan's anchor between sessions.
+ *
+ * The Scan tool (Plan group, shown once a capture is imported):
+ * - First use places it ahead of you, floor on the floor, walls turned to run
+ *   with the plan.
+ * - Drag (hold and move) slides it; Turn 90 / -1 / +1 turn it in place.
+ * - While the tool is on, the dot gathers points on the real walls you look
+ *   at. Fit to walls snaps the scan onto those and any traced real walls,
+ *   and only accepts a good match.
+ */
+export class ScanSystem extends createSystem({
+  app: { required: [AppState] },
+  pressed: { required: [Pressed] },
+}) {
+  private root!: Group;
+  private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide });
+  private slice!: LineSegments;
+  private shown: LoadedCapture | null = null;
+  private panel: Entity | undefined;
+  private doc: UIKitMLAsset | undefined;
+  private panelOn = false;
+  private samples = new Float32Array(MAX_SAMPLES * 4);
+  private sampleCount = 0;
+  private sampleKeys = new Set<number>();
+  private held = 0;
+  private drag: { start: { x: number; y: number }; pose: Pose2 } | null = null;
+  private head = new Vector3();
+  private quat = new Quaternion();
+  private tmp = new Vector3();
+  private dir = new Vector3();
+  private lastPoseText = '';
+
+  init(): void {
+    this.root = new Group();
+    this.root.name = 'Scan';
+    this.root.visible = false;
+    this.world.createTransformEntity(this.root);
+    this.slice = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
+    this.slice.renderOrder = 18;
+    this.slice.frustumCulled = false;
+
+    this.panel = this.world.getSceneEntity('scan-panel');
+    this.doc = this.world.getSceneObject<UIKitMLAsset>('scan-panel');
+    setPanelActive(this.panel, false);
+    const on = (id: string, fn: () => void) => {
+      const el = this.doc?.getElementById(id);
+      if (el) el.name = id;
+      el?.addEventListener('click', fn);
+      this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
+    };
+    on('scan-turn90', () => this.turn(Math.PI / 2));
+    on('scan-left', () => this.turn(-Math.PI / 180));
+    on('scan-right', () => this.turn(Math.PI / 180));
+    on('scan-fit', () => this.fit());
+    on('scan-show', () => this.withApp((app) => app.setValue(AppState, 'scanShown', !app.getValue(AppState, 'scanShown'))));
+    on('scan-done', () =>
+      this.withApp((app) => {
+        app.setValue(AppState, 'tool', Tool.None);
+        this.say('Scan placed. It stays lined up with the plan from now on.');
+      }),
+    );
+    this.cleanupFuncs.push(captureService.subscribe(() => (this.shown = null)));
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const capture = captureService.current;
+    const tool = app.getValue(AppState, 'tool');
+    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    const aligning = tool === Tool.Scan && inXR && !!capture;
+
+    if (tool === Tool.Scan && !capture) {
+      app.setValue(AppState, 'tool', Tool.None);
+      this.say('Import a capture on the page first (Import capture).');
+    }
+    if (capture !== this.shown) this.attach(capture);
+    if (aligning && capture && !capture.meta.pose) captureService.setPose(this.firstPose(capture));
+
+    const pose = capture?.meta.pose ?? null;
+    this.root.visible = !!capture && !!pose && (aligning || (inXR && (app.getValue(AppState, 'scanShown') ?? true)));
+    if (capture && pose) {
+      const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
+      this.root.position.set(o.x, o.y, o.z);
+      this.root.rotation.set(0, o.rotY, 0);
+    }
+
+    this.setPanel(aligning);
+    if (aligning) {
+      this.gather();
+      this.dragStep();
+      const shown = app.getValue(AppState, 'scanShown') ?? true;
+      this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
+    } else {
+      this.drag = null;
+      this.held = 0;
+    }
+    app.setValue(AppState, 'scanSamples', this.sampleCount);
+    const text = pose ? `${((pose.yaw * 180) / Math.PI).toFixed(2)},${pose.x.toFixed(3)},${pose.y.toFixed(3)}` : '';
+    if (text !== this.lastPoseText) {
+      this.lastPoseText = text;
+      app.setValue(AppState, 'scanPose', text);
+    }
+  }
+
+  // --- Showing ---------------------------------------------------------------
+
+  private attach(capture: LoadedCapture | null): void {
+    this.shown = capture;
+    for (const child of [...this.root.children]) child.removeFromParent();
+    this.sampleCount = 0;
+    this.sampleKeys.clear();
+    if (!capture) return;
+    capture.scene.traverse((o: Object3D) => {
+      if (o instanceof Mesh) o.material = this.ghost;
+    });
+    this.root.add(capture.scene);
+    // The wall line: a short dash along each slice point, 1.2 m above the scan's floor.
+    const s = capture.analysis.wallSlice;
+    const y = capture.meta.analysis.floorY + 1.2;
+    const pts = new Float32Array((s.length / 4) * 6);
+    for (let i = 0; i < s.length / 4; i++) {
+      const x = s[i * 4];
+      const z = s[i * 4 + 1];
+      const tx = -s[i * 4 + 3] * 0.03;
+      const tz = s[i * 4 + 2] * 0.03;
+      pts.set([x - tx, y, z - tz, x + tx, y, z + tz], i * 6);
+    }
+    this.slice.geometry.dispose();
+    this.slice.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(pts, 3));
+    this.root.add(this.slice);
+  }
+
+  /**
+   * First placement: the scan's walls turned to run with the plan's walls,
+   * its middle a couple of meters ahead of you, floor on the floor.
+   */
+  private firstPose(capture: LoadedCapture): Pose2 {
+    const plan = appContext().session.store.plan;
+    const a = capture.meta.analysis;
+    const axis = primaryAxis(plan);
+    // Capture wall directions turn by yaw in the plan: pick the smallest turn that lines them up.
+    let yaw = axis - a.wallYaw;
+    yaw -= Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
+    const center = { x: (a.min[0] + a.max[0]) / 2, z: (a.min[2] + a.max[2]) / 2 };
+    this.player.head.getWorldPosition(this.head);
+    this.player.head.getWorldQuaternion(this.quat);
+    this.dir.set(0, 0, -1).applyQuaternion(this.quat);
+    const ahead = { x: this.head.x + this.dir.x * 2, z: this.head.z + this.dir.z * 2 };
+    const target = this.toPlanM(ahead.x, ahead.z);
+    const [cx, cy] = applyPose({ yaw, x: 0, y: 0 }, center.x, center.z);
+    return { yaw, x: target.x - cx, y: target.y - cy };
+  }
+
+  // --- Aligning --------------------------------------------------------------
+
+  private setPanel(on: boolean): void {
+    if (on === this.panelOn) return;
+    this.panelOn = on;
+    setPanelActive(this.panel, on);
+    if (!on || !this.panel?.object3D) return;
+    this.player.head.getWorldPosition(this.head);
+    this.player.head.getWorldQuaternion(this.quat);
+    this.tmp.set(0.3, -0.2, -0.7).applyQuaternion(this.quat);
+    const obj = this.panel.object3D;
+    obj.position.copy(this.head).add(this.tmp);
+    obj.lookAt(this.head);
+  }
+
+  /** Keep points on real walls the dot passes over (spaced, capped). */
+  private gather(): void {
+    if (!surfaceProbe.hit || Math.abs(surfaceProbe.n.y) > 0.3) return;
+    const p = surfaceProbe.p;
+    if (p.y < 0.3 || p.y > 2.2 || this.sampleCount >= MAX_SAMPLES) return;
+    const q = this.toPlanM(p.x, p.z);
+    const k = Math.floor(q.x / SAMPLE_CELL) * 73856093 + Math.floor(q.y / SAMPLE_CELL) * 19349663;
+    if (this.sampleKeys.has(k)) return;
+    this.sampleKeys.add(k);
+    const t = appContext().transform;
+    const c = Math.cos(t.theta);
+    const s = Math.sin(t.theta);
+    const n = surfaceProbe.n;
+    const nl = Math.hypot(n.x, n.z) || 1;
+    this.samples.set([q.x, q.y, (c * n.x + s * n.z) / nl, (-s * n.x + c * n.z) / nl], this.sampleCount * 4);
+    this.sampleCount++;
+  }
+
+  /** Hold and move (not on a panel) slides the scan, following the hand at the grab distance. */
+  private dragStep(): void {
+    const sel = this.input.xr.getSelectState('right');
+    const capture = captureService.current;
+    if (!capture?.meta.pose) return;
+    if (sel.start) this.held = 0;
+    if (!sel.active) {
+      if (this.drag) this.say('Moved. Turn it, or Fit to walls when it is close.');
+      this.drag = null;
+      this.held = 0;
+      return;
+    }
+    if (this.queries.pressed.entities.size > 0) {
+      this.held = -1000; // this press is on a panel
+      return;
+    }
+    this.held++;
+    const ray = this.player.raySpaces.right;
+    ray.getWorldPosition(this.tmp);
+    ray.getWorldQuaternion(this.quat);
+    this.dir.set(0, 0, -1).applyQuaternion(this.quat);
+    // The scan lies on the floor, so it follows the spot on the floor you point at
+    // (like dragging a rug), 1:1 wherever you aim.
+    const spot = this.floorSpot();
+    if (!spot) return;
+    if (!this.drag && this.held >= HOLD_FRAMES) this.drag = { start: spot, pose: { ...capture.meta.pose } };
+    if (this.drag) {
+      const pose = { ...this.drag.pose, x: this.drag.pose.x + spot.x - this.drag.start.x, y: this.drag.pose.y + spot.y - this.drag.start.y };
+      captureService.setPose(pose);
+    }
+  }
+
+  /** Where the ray meets the floor (plan meters), if it points down at it within 15 m. */
+  private floorSpot(): { x: number; y: number } | null {
+    if (this.dir.y > -0.03) return null;
+    const t = this.tmp.y / -this.dir.y;
+    if (t > 15) return null;
+    return this.toPlanM(this.tmp.x + this.dir.x * t, this.tmp.z + this.dir.z * t);
+  }
+
+  /** Turn the scan in place (about its middle). */
+  private turn(by: number): void {
+    const capture = captureService.current;
+    const pose = capture?.meta.pose;
+    if (!capture || !pose) return;
+    const a = capture.meta.analysis;
+    const cx = (a.min[0] + a.max[0]) / 2;
+    const cz = (a.min[2] + a.max[2]) / 2;
+    const [px, py] = applyPose(pose, cx, cz);
+    const yaw = pose.yaw + by;
+    const [rx, ry] = applyPose({ yaw, x: 0, y: 0 }, cx, cz);
+    captureService.setPose({ yaw, x: px - rx, y: py - ry });
+  }
+
+  /** Snap onto traced real walls and the points seen on real walls; keep only a good match. */
+  private fit(): void {
+    const capture = captureService.current;
+    const pose = capture?.meta.pose;
+    if (!capture || !pose) return;
+    const plan = appContext().session.store.plan;
+    const traced = plan.walls
+      .filter((w) => w.kind === 'existing' && !w.demolish)
+      .map((w) => ({ ...wallEnds(plan, w), thickness: w.thickness }));
+    const faces = wallFaceTargets(traced);
+    const targets = new Float32Array(faces.length + this.sampleCount * 4);
+    targets.set(faces);
+    targets.set(this.samples.subarray(0, this.sampleCount * 4), faces.length);
+    if (targets.length / 4 < 40)
+      return this.say('Nothing to fit to yet. Look around at the real walls for a few seconds (the dot marks what it sees), or trace some walls.');
+    const r = fitPose(capture.analysis.wallSlice, targets, pose);
+    if (r.matched < FIT_MIN_MATCHED || r.rms > FIT_MAX_RMS)
+      return this.say(`Could not fit it (${Math.round(r.matched * 100)}% matched). Turn or slide it closer to the real walls, look at more walls, and try again.`);
+    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
+    const within = r.rms < 0.005 ? 'under half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
+    this.say(`Fitted: its walls line up within ${within} (${Math.round(r.matched * 100)}% of the scan's walls found a match).`);
+  }
+
+  private toPlanM(x: number, z: number): { x: number; y: number } {
+    const p = worldToPlan(appContext().transform, { x, z });
+    return { x: p.x * INCH_M, y: p.y * INCH_M };
+  }
+
+  private withApp(fn: (app: Entity) => void): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (app) fn(app);
+  }
+
+  private say(message: string): void {
+    this.withApp((app) => app.setValue(AppState, 'message', message));
+  }
+}

@@ -1,4 +1,5 @@
 import type { MeshAnalysis } from '../core/capture.js';
+import type { Pose2 } from '../core/scanFit.js';
 
 /** What we remember about the imported capture (small; the files live in OPFS). */
 export interface CaptureMeta {
@@ -7,8 +8,10 @@ export interface CaptureMeta {
   bytes: number;
   hasSplat: boolean;
   analysis: Omit<MeshAnalysis, 'wallSlice'>;
-  /** Where the capture sits in the room once aligned (step 2); null until then. */
-  pose: { yaw: number; x: number; z: number; y: number } | null;
+  /** Where the capture sits in the plan (capture x/z to plan meters); null until placed. */
+  pose: Pose2 | null;
+  /** How well the last Fit matched, for the panel: rms meters and share matched. */
+  fit: { rms: number; matched: number } | null;
 }
 
 const META_KEY = 'bp:capture:v1';

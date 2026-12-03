@@ -1,0 +1,70 @@
+<!--
+  Aligning an imported scan (capture) with the real room. Shown while the
+  Scan tool is active.
+-->
+<style>
+  .root {
+    flex-direction: column;
+    width: 420px;
+  }
+
+  .content {
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+  }
+
+  .title {
+    color: #1c1d20;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .title:dark {
+    color: #fafaf7;
+  }
+
+  .info {
+    color: #3a3b40;
+    font-size: 16px;
+    line-height: 1.3;
+  }
+
+  .info:dark {
+    color: #dddfe3;
+  }
+
+  .row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>
+<Panel class="root">
+  <div class="content">
+    <div id="scan-title" class="title">Line up the scan</div>
+    <div id="scan-info" class="info">Drag to slide it. Turn it until its walls run with the real ones, then Fit.</div>
+    <div class="row">
+      <Button id="scan-turn90" variant="secondary">
+        <ButtonLabel>Turn 90</ButtonLabel>
+      </Button>
+      <Button id="scan-left" variant="secondary">
+        <ButtonLabel>-1 deg</ButtonLabel>
+      </Button>
+      <Button id="scan-right" variant="secondary">
+        <ButtonLabel>+1 deg</ButtonLabel>
+      </Button>
+    </div>
+    <div class="row">
+      <Button id="scan-fit" variant="primary">
+        <ButtonLabel>Fit to walls</ButtonLabel>
+      </Button>
+      <Button id="scan-show" variant="secondary">
+        <ButtonLabel id="scan-show-label">Hide scan</ButtonLabel>
+      </Button>
+      <Button id="scan-done" variant="secondary">
+        <ButtonLabel>Done</ButtonLabel>
+      </Button>
+    </div>
+  </div>
+</Panel>

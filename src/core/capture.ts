@@ -124,9 +124,21 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const nl = Math.hypot(t.nx, t.nz) || 1;
     const steps = Math.max(1, Math.round(len / SLICE_STEP));
+    // Point the normal into the room: toward the side with scanned floor
+    // (meshes can face either way; the floor tells us where the room is).
+    let nx = t.nx / nl;
+    let nz = t.nz / nl;
+    const mx = (x0 + x1) / 2;
+    const mz = (z0 + z1) / 2;
+    const ahead = floorNear(cells, cell, mx + nx * 0.3, mz + nz * 0.3);
+    const behind = floorNear(cells, cell, mx - nx * 0.3, mz - nz * 0.3);
+    if (behind && !ahead) {
+      nx = -nx;
+      nz = -nz;
+    }
     for (let s = 0; s < steps; s++) {
       const f = (s + 0.5) / steps;
-      slice.push(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, t.nx / nl, t.nz / nl);
+      slice.push(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, nx, nz);
     }
   }
 
@@ -145,6 +157,14 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
   const wallYaw = ((((best + 0.5 + offset) % 90) + 90) % 90) * (Math.PI / 180);
 
   return { triangles: n, min, max, floorY, ceilingY, floorAreaM2: cells.size * cell * cell, wallYaw, wallSlice: new Float32Array(slice) };
+}
+
+/** Is there scanned floor within a cell of (x, z)? */
+function floorNear(cells: Set<number>, cell: number, x: number, z: number): boolean {
+  const cx = Math.floor(x / cell);
+  const cz = Math.floor(z / cell);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (cells.has((cx + dx) * 100003 + cz + dz)) return true;
+  return false;
 }
 
 function peak(bins: Map<number, number>, fallback: number | null): number | null {

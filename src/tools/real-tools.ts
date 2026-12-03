@@ -22,6 +22,7 @@ import { AppState, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, type Vec2 } from '../core/geom2d.js';
 import { SOFFIT_WIDTH_IN } from '../core/ceiling.js';
+import { surfaceProbe } from './surface-probe.js';
 import { addMarker, addMeasure, addSoffitAlong, setJoistHeight, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
 import { pickWall, raySegmentMiss, type Ray3 } from '../core/pick.js';
 import { MARKER_TYPES, type Marker } from '../core/plan.js';
@@ -143,7 +144,19 @@ export class RealToolsSystem extends createSystem({
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins || tool === Tool.Ceiling || tool === Tool.Soffit);
-    this.setTargeting(active);
+    // Aligning a scan only needs the hit-test: it reads surfaceProbe.
+    const probing = inXR && tool === Tool.Scan;
+    this.setTargeting(active || probing);
+    surfaceProbe.hit = false;
+    if (probing) {
+      if (this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null) {
+        const h = this.currentHit();
+        surfaceProbe.hit = true;
+        surfaceProbe.p.copy(h.p);
+        surfaceProbe.n.copy(h.n);
+      }
+      return;
+    }
     if (!active) {
       this.clearPicks();
       return;

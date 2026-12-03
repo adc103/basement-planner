@@ -15,7 +15,7 @@ const GROUPS: Record<GroupId, ToolId[]> = {
   draw: [Tool.Walls, Tool.Doors],
   edit: [Tool.Select, Tool.Delete],
   real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit],
-  plan: [Tool.Rooms, Tool.Pins, Tool.Align],
+  plan: [Tool.Rooms, Tool.Pins, Tool.Scan, Tool.Align],
 };
 
 function groupOf(tool: string): GroupId | null {
@@ -35,12 +35,13 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at the bottom of a joist and pinch to measure the ceiling.'],
   ['tool-soffit', Tool.Soffit, 'Pinch the underside of a duct or beam near one end, then near the other.'],
+  ['tool-scan', Tool.Scan, 'Drag the scan to slide it, turn it to match the real walls, look around at the walls, then Fit.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
 ];
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit',
+  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan',
 };
 const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
 
@@ -74,6 +75,7 @@ export class MenuSystem extends createSystem({
   /** Group whose strip is showing (stays open when its tool is switched off). */
   private group: GroupId | null = null;
   private stripsHidden = false;
+  private hasScan: boolean | null = null;
   /** Last tool used in each group, so reopening a group resumes it. */
   private lastInGroup: Partial<Record<GroupId, ToolId>> = {};
   private doorLabel: UIKit.Text | null | undefined;
@@ -99,6 +101,7 @@ export class MenuSystem extends createSystem({
   /** A hint that arrived while the welcome was up; shown after it. */
   private queued: string | null = null;
   private welcomeUp = false;
+  private doc: UIKitMLAsset | undefined;
 
   init(): void {
     this.toastHolder = new Group();
@@ -106,12 +109,13 @@ export class MenuSystem extends createSystem({
     this.world.createTransformEntity(this.toastHolder);
     this.panel = this.world.getSceneEntity('menu');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
+    this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'display', 'undo', 'redo']) {
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -258,6 +262,12 @@ export class MenuSystem extends createSystem({
       }
     }
     this.updateToast(delta);
+    // Scan tools appear only once a capture is imported (no disabled clutter).
+    const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
+    if (hasScan !== this.hasScan) {
+      this.hasScan = hasScan;
+      this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
+    }
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     if (tool !== this.lastTool) {
       this.lastTool = tool;

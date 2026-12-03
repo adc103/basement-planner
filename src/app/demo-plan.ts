@@ -37,3 +37,24 @@ export function demoPlan(): Plan {
   });
   return store.plan;
 }
+
+/**
+ * Real walls traced along three sides of the synthetic capture's room (the
+ * L-shaped 8 x 6 m room in test/capture-fixture.zip), placed so the room
+ * spans x -4..4 m and y -8..-2 m of the plan. For capture alignment tests.
+ */
+export function fixtureWallsPlan(): Plan {
+  const store = new PlanStore(createEmptyPlan());
+  const m = 1 / 0.0254;
+  const ox = -4 * m;
+  const oy = -8 * m;
+  const t = 8;
+  const h = t / 2;
+  store.edit('fixture walls', (d) => {
+    const o = { height: 96, thickness: t, kind: 'existing' as const };
+    addWallBetween(d, { x: ox, y: oy - h }, { x: ox + 8 * m, y: oy - h }, o);
+    addWallBetween(d, { x: ox + 8 * m + h, y: oy }, { x: ox + 8 * m + h, y: oy + 4 * m }, o);
+    addWallBetween(d, { x: ox - h, y: oy }, { x: ox - h, y: oy + 6 * m }, o);
+  });
+  return store.plan;
+}

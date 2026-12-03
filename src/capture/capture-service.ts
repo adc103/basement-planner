@@ -1,7 +1,8 @@
 import { AssetManager, Mesh, Vector3, type Object3D } from '@iwsdk/core';
 import { unzip } from 'fflate';
 import { analyzeMesh, pickCaptureFiles, type MeshAnalysis } from '../core/capture.js';
-import { clearCapture, loadCaptureMesh, loadCaptureMeta, saveCapture, type CaptureMeta } from './capture-store.js';
+import { clearCapture, loadCaptureMesh, loadCaptureMeta, saveCapture, saveCaptureMeta, type CaptureMeta } from './capture-store.js';
+import type { Pose2 } from '../core/scanFit.js';
 
 export interface LoadedCapture {
   meta: CaptureMeta;
@@ -53,7 +54,7 @@ class CaptureService {
     const analysis = analyzeMesh(positions);
     const { wallSlice: _slice, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
-    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, pose: null };
+    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, pose: null, fit: null };
     try {
       await saveCapture(meta, files.mesh, files.spz);
     } catch {
@@ -76,6 +77,15 @@ class CaptureService {
     } catch {
       this.emit('The saved capture could not be read; import it again.');
     }
+  }
+
+  /** Place (or re-place) the capture in the plan and remember it. */
+  setPose(pose: Pose2, fit: { rms: number; matched: number } | null = null): void {
+    if (!this.current) return;
+    const yaw = Math.atan2(Math.sin(pose.yaw), Math.cos(pose.yaw));
+    pose = { ...pose, yaw };
+    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null };
+    saveCaptureMeta(this.current.meta);
   }
 
   async remove(): Promise<void> {

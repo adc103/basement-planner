@@ -133,6 +133,9 @@
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Walls: see-through</ButtonLabel>
       </Button>
+      <Button id="tool-scan" variant="secondary">
+        <ButtonLabel>Line up scan</ButtonLabel>
+      </Button>
       <Button id="tool-align" variant="secondary">
         <ButtonLabel>Align</ButtonLabel>
       </Button>

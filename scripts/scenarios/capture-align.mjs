@@ -1,0 +1,109 @@
+// Line up an imported scan: it appears ahead with its walls turned to the
+// plan, drag it near where it belongs, then Fit snaps it onto the traced
+// real walls. Saves screenshots before and after the fit.
+import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+const app = await freshApp();
+setState(app, 'captureClearRequested', true);
+await sleep(400);
+setState(app, 'fixtureWallsRequested', true);
+await enterXR();
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.12, y: 1.3, z: -0.42 } });
+await sleep(500);
+await clickUi('group-plan');
+check('no scan tool before a capture is imported', !targets().some((t) => t.name === 'tool-scan'));
+setState(app, 'captureFixtureRequested', true);
+for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);
+await sleep(300);
+check('scan tool appears once a capture is imported', targets().some((t) => t.name === 'tool-scan'));
+await clickUi('tool-scan');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+await sleep(400);
+const pose = () => state(app).scanPose.split(',').map(Number);
+let [yaw, px, py] = pose();
+check('placed with its walls turned to the plan', Math.abs(yaw - -17) < 0.5, `${yaw}`);
+
+// Where it belongs (fixture room spans x -4..4, y -8..-2 m): its middle at (0, -5).
+const truth = (() => {
+  const a = (-17 * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return { yaw: -17, x: -4 - (c * 3 - s * -2), y: -8 - (s * 3 + c * -2) };
+})();
+const middle = ([y, x, z]) => {
+  // Fixture bbox middle in capture coords is the room's (4, 3) turned and moved.
+  const a = (17 * Math.PI) / 180;
+  const cx = 4 * Math.cos(a) - 3 * Math.sin(a) + 3;
+  const cz = 4 * Math.sin(a) + 3 * Math.cos(a) - 2;
+  const r = (y * Math.PI) / 180;
+  return { x: Math.cos(r) * cx - Math.sin(r) * cz + x, y: Math.sin(r) * cx + Math.cos(r) * cz + z };
+};
+// Drag it there in steps, as a person would: hold on the floor and move.
+for (let step = 0; step < 10; step++) {
+  const m = middle(pose());
+  const dx = 0 - m.x;
+  const dy = -5 - m.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.25) break;
+  const k = 1;
+  const from = { x: 0, y: 0, z: -1.6 };
+  await aim(from);
+  await sleep(150);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(300);
+  for (let f = 1; f <= 3; f++) {
+    await aim({ x: from.x + (dx * k * f) / 3, y: 0, z: from.z + (dy * k * f) / 3 });
+    await sleep(120);
+  }
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(300);
+}
+[yaw, px, py] = pose();
+const m = middle([yaw, px, py]);
+check('dragged near where it belongs', Math.hypot(m.x - 0, m.y - -5) < 0.4, `middle ${m.x.toFixed(2)}, ${m.y.toFixed(2)}`);
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
+await sleep(400);
+console.log('before fit', cli(['browser', 'screenshot']).screenshotPath);
+
+await clickUi('scan-fit');
+[yaw, px, py] = pose();
+check('fit snaps onto the traced walls', Math.abs(yaw - truth.yaw) < 0.3 && Math.hypot(px - truth.x, py - truth.y) < 0.03, `${yaw.toFixed(2)},${px.toFixed(3)},${py.toFixed(3)} vs ${truth.yaw},${truth.x.toFixed(3)},${truth.y.toFixed(3)}; ${state(app).message}`);
+check('panel reports the match', /^Fitted: its walls line up within under half a centimeter/.test(state(app).message), state(app).message);
+await sleep(300);
+console.log('after fit', cli(['browser', 'screenshot']).screenshotPath);
+
+// A deliberately wrong turn is refused, not "fitted" into a bad place.
+await clickUi('scan-turn90');
+const before = state(app).scanPose;
+await clickUi('scan-fit');
+check('a bad fit is refused and the scan left as it was', /^Could not fit/.test(state(app).message) && state(app).scanPose === before, state(app).message);
+await clickUi('scan-turn90');
+await clickUi('scan-turn90');
+await clickUi('scan-turn90');
+await clickUi('scan-fit');
+// Looking around gathers points on the real walls (the emulated room's).
+const s0 = state(app).scanSamples;
+for (const x of [-1.5, -0.75, 0, 0.75, 1.5]) {
+  await aim({ x, y: 1.3, z: -3.4 });
+  await sleep(150);
+}
+check('looking around gathers real wall points', state(app).scanSamples > s0 + 3, `${s0} -> ${state(app).scanSamples}`);
+await clickUi('scan-show');
+check('Hide scan hides it', state(app).scanShown === false);
+await clickUi('scan-show');
+await clickUi('scan-done');
+check('done closes the tool', state(app).tool === 'none');
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
+// The placement is kept with the capture.
+const placed = state(app).scanPose;
+cli(['browser', 'reload'], {});
+await sleep(3500);
+const app2 = (await import('../lib.mjs')).entity('AppState');
+for (let i = 0; i < 20 && !state(app2).scanPose; i++) await sleep(250);
+check('placement survives a reload', state(app2).scanPose === placed, `${placed} -> ${state(app2).scanPose}`);
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

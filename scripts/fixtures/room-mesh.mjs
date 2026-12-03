@@ -9,7 +9,8 @@ export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
   // Quad a-b-c-d (counter-clockwise seen from the side it faces).
   const quad = (a, b, c, d) => tris.push(...a, ...b, ...c, ...a, ...c, ...d);
   const outline = [[0, 0], [8, 0], [8, 4], [5, 4], [5, 6], [0, 6]];
-  // Walls facing into the room (outline is CCW seen from +Y looking down... in x/z).
+  // Walls (wound so they face out of the room on purpose: real scans can face
+  // either way, and the analysis must cope).
   for (let i = 0; i < outline.length; i++) {
     const [x0, z0] = outline[i];
     const [x1, z1] = outline[(i + 1) % outline.length];

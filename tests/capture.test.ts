@@ -47,3 +47,19 @@ describe('analyzeMesh', () => {
     expect(a.wallSlice.length / 4).toBeGreaterThan(450);
   });
 });
+
+describe('wall slice normals', () => {
+  it('point into the room whichever way the mesh faces', async () => {
+    const a = analyzeMesh(roomMesh());
+    // Points on the x = 0 wall (room is at x > 0) should face +x.
+    let n = 0;
+    let ok = 0;
+    for (let i = 0; i < a.wallSlice.length / 4; i++) {
+      if (Math.abs(a.wallSlice[i * 4]) > 0.01) continue;
+      n++;
+      if (a.wallSlice[i * 4 + 2] > 0.9) ok++;
+    }
+    expect(n).toBeGreaterThan(50);
+    expect(ok).toBe(n);
+  });
+});

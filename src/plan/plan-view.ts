@@ -11,7 +11,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { createEmptyPlan } from '../core/plan.js';
-import { demoPlan } from '../app/demo-plan.js';
+import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
@@ -80,6 +80,10 @@ export class PlanViewSystem extends createSystem({
     if (app.getValue(AppState, 'demoRequested')) {
       app.setValue(AppState, 'demoRequested', false);
       appContext().session.store.load(demoPlan());
+    }
+    if (app.getValue(AppState, 'fixtureWallsRequested')) {
+      app.setValue(AppState, 'fixtureWallsRequested', false);
+      appContext().session.store.load(fixtureWallsPlan());
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.display) this.applyDisplay(display);

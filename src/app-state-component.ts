@@ -14,6 +14,7 @@ export const Tool = {
   Pins: 'pins',
   Ceiling: 'ceiling',
   Soffit: 'soffit',
+  Scan: 'scan',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
@@ -51,6 +52,8 @@ export const AppState = createComponent('AppState', {
   selectionInfo: { type: Types.String, default: '' },
   /** Test hook: load the busy demo basement. Consumed by the plan view. */
   demoRequested: { type: Types.Boolean, default: false },
+  /** Test hook: load real walls matching the synthetic capture's room. */
+  fixtureWallsRequested: { type: Types.Boolean, default: false },
   /** Test hook: clear the plan (as a fresh visit). Consumed by the plan view. */
   resetRequested: { type: Types.Boolean, default: false },
   /** Set by the menu's Finish button; the active tool consumes it. */
@@ -62,6 +65,12 @@ export const AppState = createComponent('AppState', {
   /** A capture (Hyperscape export) is imported; `captureInfo` summarizes it. */
   captureLoaded: { type: Types.Boolean, default: false },
   captureInfo: { type: Types.String, default: '' },
+  /** Show the aligned scan in the room. */
+  scanShown: { type: Types.Boolean, default: true },
+  /** Scan pose for tests: "yawDeg,x,y" (plan meters), empty until placed. */
+  scanPose: { type: Types.String, default: '' },
+  /** Live wall points gathered while aligning (for tests and the panel). */
+  scanSamples: { type: Types.Int32, default: 0 },
   /** Test hook: import the synthetic capture at test/capture-fixture.zip. */
   captureFixtureRequested: { type: Types.Boolean, default: false },
   /** Test hook: remove the imported capture. */
