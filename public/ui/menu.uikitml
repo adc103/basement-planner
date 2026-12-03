@@ -119,12 +119,6 @@
       <Button id="tool-soffit" variant="secondary">
         <ButtonLabel>Soffit</ButtonLabel>
       </Button>
-      <Button id="tool-align" variant="secondary">
-        <ButtonLabel>Align</ButtonLabel>
-      </Button>
-      <Button id="import-room" variant="secondary">
-        <ButtonLabel>Import room</ButtonLabel>
-      </Button>
     </div>
     <div id="strip-plan" class="strip">
       <Button id="tool-rooms" variant="secondary">
@@ -138,6 +132,12 @@
       </Button>
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Walls: see-through</ButtonLabel>
+      </Button>
+      <Button id="tool-align" variant="secondary">
+        <ButtonLabel>Align</ButtonLabel>
+      </Button>
+      <Button id="import-room" variant="secondary">
+        <ButtonLabel>Import room</ButtonLabel>
       </Button>
     </div>
     <div class="footer">

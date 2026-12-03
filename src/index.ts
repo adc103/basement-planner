@@ -20,6 +20,7 @@ import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 import { guardSystems } from './app/safe-systems.js';
 import { CeilingViewSystem } from './plan/ceiling-view.js';
+import { LabelScaleSystem } from './ui/label-scale.js';
 
 const session = createPlanSession();
 createAppContext(session);
@@ -52,6 +53,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
   });
   world.registerSystem(CeilingViewSystem);
+  world.registerSystem(LabelScaleSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);
 });

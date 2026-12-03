@@ -14,8 +14,8 @@ type GroupId = 'draw' | 'edit' | 'real' | 'plan';
 const GROUPS: Record<GroupId, ToolId[]> = {
   draw: [Tool.Walls, Tool.Doors],
   edit: [Tool.Select, Tool.Delete],
-  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit, Tool.Align],
-  plan: [Tool.Rooms, Tool.Pins],
+  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit],
+  plan: [Tool.Rooms, Tool.Pins, Tool.Align],
 };
 
 function groupOf(tool: string): GroupId | null {
@@ -302,7 +302,7 @@ export class MenuSystem extends createSystem({
     if (this.chip) disposeTextSprite(this.chip);
     this.chip = null;
     if (!text) return;
-    this.chip = makeTextSprite(text, 0.022);
+    this.chip = makeTextSprite(text, 0.022, false);
     this.chip.name = 'WristChip';
     this.toastHolder.add(this.chip);
   }
@@ -310,7 +310,7 @@ export class MenuSystem extends createSystem({
   /** A short-lived hint low in your view while the dock is closed. */
   private showToast(text: string, seconds = TOAST_S): void {
     this.hideToast();
-    this.toast = makeTextSprite(text, 0.038);
+    this.toast = makeTextSprite(text, 0.038, false);
     this.toast.name = 'HintToast';
     this.toastHolder.add(this.toast);
     this.toastLeft = seconds;

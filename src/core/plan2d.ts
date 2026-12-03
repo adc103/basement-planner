@@ -1,10 +1,10 @@
 import { lockMarks } from './lockGeom.js';
-import { add, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
+import { add, distToSegment, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallEnds } from './ops.js';
 import { ceilingFor } from './ceiling.js';
 import type { CeilingType, Finish, MarkerType, Plan, Room } from './plan.js';
-import { centroid } from './poly.js';
-import { findRoomFaces, resolveRooms } from './rooms.js';
+import { centroid, pointInPolygon } from './poly.js';
+import { findRoomFaces, openSpot, resolveRooms } from './rooms.js';
 import { formatLength } from './units.js';
 import { computeFootprints, footprintPoly, wallPrisms } from './wallGeometry.js';
 
@@ -111,6 +111,9 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   for (const r of rooms) if (r.face) named.set(r.face.key, r);
   for (const face of faces) {
     const r = named.get(face.key);
+    // Keep the label clear of soffits drawn in the room.
+    const overhead = plan.soffits.filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
+    const at = overhead.length ? labelSpot(face.inner, [...face.holes, ...overhead], face.center) : face.center;
     const fill = showFinish && r ? FINISH_COLORS[r.room.finish] : FINISH_COLORS.none;
     out.push(`<polygon points="${pts(face.inner)}" fill="${fill}" stroke="none"/>`);
   }
@@ -213,6 +216,9 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   // Room labels.
   for (const face of faces) {
     const r = named.get(face.key);
+    // Keep the label clear of soffits drawn in the room.
+    const overhead = plan.soffits.filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
+    const at = overhead.length ? labelSpot(face.inner, [...face.holes, ...overhead], face.center) : face.center;
     const lines = r
       ? [
           r.room.name,
@@ -222,9 +228,9 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
         ]
       : [`${face.areaSqFt.toFixed(0)} sq ft`];
     lines.forEach((l, i) => {
-      const y = face.center.y + (i - (lines.length - 1) / 2) * text * 1.25;
+      const y = at.y + (i - (lines.length - 1) / 2) * text * 1.25;
       out.push(
-        `<text x="${f(face.center.x)}" y="${f(y)}" font-size="${f(i === 0 && r ? text * 1.15 : text * 0.9)}" font-weight="${i === 0 && r ? 700 : 500}" text-anchor="middle" dominant-baseline="middle" fill="${i === 0 && r ? '#1d2633' : '#55627a'}">${esc(l)}</text>`,
+        `<text x="${f(at.x)}" y="${f(y)}" font-size="${f(i === 0 && r ? text * 1.15 : text * 0.9)}" font-weight="${i === 0 && r ? 700 : 500}" text-anchor="middle" dominant-baseline="middle" fill="${i === 0 && r ? '#1d2633' : '#55627a'}">${esc(l)}</text>`,
       );
     });
   }
@@ -282,4 +288,33 @@ function ceilingLine(plan: Plan, room: Room, outline: Vec2[]): string[] {
   if (c.height === null) return room.ceilingType ? [CEILING_NAMES[c.type]] : [];
   const low = c.lowest !== null && c.lowest < c.height - 0.01 ? ` (${formatLength(Math.round(c.lowest))} under duct)` : '';
   return [`${CEILING_NAMES[c.type]} ${formatLength(Math.round(c.height * 4) / 4)}${low}`];
+}
+
+/**
+ * Where to put a room's label when soffits are in the way: on the vertical or
+ * horizontal line through its usual spot, as far from every edge as possible.
+ * Staying centred keeps the wide text off the walls.
+ */
+function labelSpot(poly: Vec2[], holes: Vec2[][], center: Vec2): Vec2 {
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  const edges: Array<[Vec2, Vec2]> = [];
+  for (const ring of [poly, ...holes]) for (let i = 0; i < ring.length; i++) edges.push([ring[i], ring[(i + 1) % ring.length]]);
+  let best = openSpot(poly, holes);
+  let bestD = -1;
+  const N = 40;
+  const tryAt = (p: Vec2) => {
+    if (!pointInPolygon(p, poly) || holes.some((h) => pointInPolygon(p, h))) return;
+    let d = Infinity;
+    for (const [a, b] of edges) d = Math.min(d, distToSegment(p, a, b));
+    if (d > bestD) {
+      bestD = d;
+      best = p;
+    }
+  };
+  for (let i = 1; i < N; i++) {
+    tryAt({ x: center.x, y: Math.min(...ys) + ((Math.max(...ys) - Math.min(...ys)) * i) / N });
+    tryAt({ x: Math.min(...xs) + ((Math.max(...xs) - Math.min(...xs)) * i) / N, y: center.y });
+  }
+  return best;
 }

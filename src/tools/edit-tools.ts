@@ -38,6 +38,7 @@ import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { setPositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
 const DOOR_HEIGHT = 80;
@@ -624,9 +625,7 @@ export class EditToolsSystem extends createSystem({
       this.highlight.visible = false;
       return;
     }
-    const geo = this.highlight.geometry;
-    geo.setAttribute('position', new BufferAttribute(prismPositions(prisms, appContext().transform), 3));
-    geo.computeBoundingSphere();
+    setPositions(this.highlight, prismPositions(prisms, appContext().transform), true);
     this.highlightMat.color.setHex(color);
     this.highlight.visible = true;
   }

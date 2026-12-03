@@ -29,6 +29,7 @@ import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
+import { setPositions } from '../ui/dynamic-geometry.js';
 
 class DoorError extends Error {}
 
@@ -403,7 +404,30 @@ export class RealToolsSystem extends createSystem({
     }
     const a = this.picks[0].p;
     this.reticle.object3D!.getWorldPosition(this.tmp);
-    this.live.geometry.setAttribute('position', new BufferAttribute(new Float32Array([a.x, a.y, a.z, this.tmp.x, this.tmp.y, this.tmp.z]), 3));
+    let pts = [a.x, a.y, a.z, this.tmp.x, this.tmp.y, this.tmp.z];
+    if (tool === Tool.Soffit) {
+      // Preview the box outline the soffit will get, at the first point's height.
+      const dx = this.tmp.x - a.x;
+      const dz = this.tmp.z - a.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const hw = (SOFFIT_WIDTH_IN / 2) * INCH_M;
+      const nx = (-dz / l) * hw;
+      const nz = (dx / l) * hw;
+      const y = a.y;
+      const c = [
+        [a.x + nx, a.z + nz],
+        [this.tmp.x + nx, this.tmp.z + nz],
+        [this.tmp.x - nx, this.tmp.z - nz],
+        [a.x - nx, a.z - nz],
+      ];
+      pts = [];
+      for (let i = 0; i < 4; i++) {
+        const p = c[i];
+        const q = c[(i + 1) % 4];
+        pts.push(p[0], y, p[1], q[0], y, q[1]);
+      }
+    }
+    setPositions(this.live, new Float32Array(pts));
     this.live.visible = true;
     const text = formatLength(mToIn(a.distanceTo(this.tmp)));
     if (text !== this.liveText || !this.liveLabel) {
@@ -439,7 +463,7 @@ export class RealToolsSystem extends createSystem({
       this.measureLines.add(label);
       this.measureLabels.push(label);
     }
-    this.measureLines.geometry.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3));
+    setPositions(this.measureLines, new Float32Array(pts));
     this.measureLines.visible = pts.length > 0;
   }
 

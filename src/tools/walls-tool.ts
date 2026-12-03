@@ -26,6 +26,7 @@ import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
+import { setPositions } from '../ui/dynamic-geometry.js';
 
 /** Cursor colours by snap kind: corners orange, guides blue, plain grey. */
 const SNAP_COLOR: Record<SnapKind, number> = {
@@ -261,9 +262,7 @@ export class WallsToolSystem extends createSystem({
     const n = scale(perp(norm(sub(cur.point, this.last))), settings.wallThickness / 2);
     const poly = [add(this.last, n), add(cur.point, n), sub(cur.point, n), sub(this.last, n)];
     const positions = prismPositions([{ wallId: 'preview', poly, z0: 0, z1: settings.wallHeight }], transform);
-    const geo = this.band.geometry;
-    geo.setAttribute('position', new BufferAttribute(positions, 3));
-    geo.computeBoundingSphere();
+    setPositions(this.band, positions, true);
     this.band.visible = true;
 
     const mid = planToWorld(transform, { x: (this.last.x + cur.point.x) / 2, y: (this.last.y + cur.point.y) / 2 });
@@ -280,6 +279,7 @@ export class WallsToolSystem extends createSystem({
     const pts: number[] = [];
     for (const g of cur.guides) {
       const d = norm(g.line.d);
+      if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
       const toward = sub(cur.point, g.origin);
       const sign = d.x * toward.x + d.y * toward.y >= 0 ? 1 : -1;
       const end = add(cur.point, scale(d, sign * reach));
@@ -287,7 +287,7 @@ export class WallsToolSystem extends createSystem({
       const b = planToWorld(transform, end);
       pts.push(a.x, 0.003, a.z, b.x, 0.003, b.z);
     }
-    this.guides.geometry.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3));
+    setPositions(this.guides, new Float32Array(pts));
     this.guides.computeLineDistances();
     this.guides.visible = true;
   }
