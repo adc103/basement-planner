@@ -1,4 +1,5 @@
 import type { PlanSession } from './app/planSession.js';
+import { captureService } from './capture/capture-service.js';
 
 /**
  * Flat-page controls: back up the plan to a file and restore it. The toolbar
@@ -36,10 +37,33 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     }
   };
 
+  // Capture import (a Hyperscape export ZIP): optional, unlocks the scan features.
+  const captureInput = doc.getElementById('import-capture') as HTMLInputElement | null;
+  const removeBtn = doc.getElementById('remove-capture') as HTMLButtonElement | null;
+  const onCapture = async () => {
+    const file = captureInput?.files?.[0];
+    if (!file) return;
+    try {
+      await captureService.importZip(new Uint8Array(await file.arrayBuffer()), file.name);
+    } finally {
+      if (captureInput) captureInput.value = '';
+    }
+  };
+  const onRemove = () => void captureService.remove();
+  const unsub = captureService.subscribe((c, status) => {
+    say(status);
+    if (removeBtn) removeBtn.hidden = !c;
+  });
+  captureInput?.addEventListener('change', onCapture);
+  removeBtn?.addEventListener('click', onRemove);
+
   exportBtn?.addEventListener('click', onExport);
   importInput?.addEventListener('change', onImport);
   say(session.restored ? 'Restored your saved plan.' : 'New plan.');
   return () => {
+    unsub();
+    captureInput?.removeEventListener('change', onCapture);
+    removeBtn?.removeEventListener('click', onRemove);
     exportBtn?.removeEventListener('click', onExport);
     importInput?.removeEventListener('change', onImport);
   };

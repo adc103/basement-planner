@@ -59,6 +59,13 @@ export const AppState = createComponent('AppState', {
   joistHeightIn: { type: Types.Float32, default: 0 },
   /** Soffits in the plan (kept in sync by the ceiling view). */
   soffits: { type: Types.Int32, default: 0 },
+  /** A capture (Hyperscape export) is imported; `captureInfo` summarizes it. */
+  captureLoaded: { type: Types.Boolean, default: false },
+  captureInfo: { type: Types.String, default: '' },
+  /** Test hook: import the synthetic capture at test/capture-fixture.zip. */
+  captureFixtureRequested: { type: Types.Boolean, default: false },
+  /** Test hook: remove the imported capture. */
+  captureClearRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

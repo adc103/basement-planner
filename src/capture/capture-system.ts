@@ -1,0 +1,44 @@
+import { createSystem } from '@iwsdk/core';
+import { AppState } from '../app-state-component.js';
+import { captureService } from './capture-service.js';
+
+/**
+ * Mirrors the imported capture into AppState (so the menu, tests and the CLI
+ * can see it), restores a saved capture on start, and handles the test hook
+ * that imports the synthetic fixture. Showing it in AR comes with alignment.
+ */
+export class CaptureSystem extends createSystem({
+  app: { required: [AppState] },
+}) {
+  private pending: { loaded: boolean; info: string; message: string } | null = null;
+
+  init(): void {
+    this.cleanupFuncs.push(
+      captureService.subscribe((c, status) => {
+        this.pending = { loaded: !!c, info: c ? `${c.meta.name}|${c.analysis.floorAreaM2.toFixed(1)}|${c.analysis.triangles}` : '', message: status };
+      }),
+    );
+    void captureService.restore();
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    if (app.getValue(AppState, 'captureFixtureRequested')) {
+      app.setValue(AppState, 'captureFixtureRequested', false);
+      void fetch(`${import.meta.env.BASE_URL}test/capture-fixture.zip`)
+        .then((r) => r.arrayBuffer())
+        .then((b) => captureService.importZip(new Uint8Array(b), 'capture-fixture.zip'));
+    }
+    if (app.getValue(AppState, 'captureClearRequested')) {
+      app.setValue(AppState, 'captureClearRequested', false);
+      void captureService.remove();
+    }
+    if (this.pending) {
+      app.setValue(AppState, 'captureLoaded', this.pending.loaded);
+      app.setValue(AppState, 'captureInfo', this.pending.info);
+      if (this.pending.message) app.setValue(AppState, 'message', this.pending.message);
+      this.pending = null;
+    }
+  }
+}

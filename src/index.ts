@@ -21,6 +21,7 @@ import { WelcomePanelSystem } from './welcome-panel.js';
 import { guardSystems } from './app/safe-systems.js';
 import { CeilingViewSystem } from './plan/ceiling-view.js';
 import { LabelScaleSystem } from './ui/label-scale.js';
+import { CaptureSystem } from './capture/capture-system.js';
 
 const session = createPlanSession();
 createAppContext(session);
@@ -54,6 +55,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   });
   world.registerSystem(CeilingViewSystem);
   world.registerSystem(LabelScaleSystem);
+  world.registerSystem(CaptureSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);
 });

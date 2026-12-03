@@ -1,0 +1,48 @@
+// A synthetic Hyperscape-like room mesh for tests: an L-shaped 8 x 6 m
+// basement (42 m2 floor) with 2.4 m walls, a beam, a table and a ceiling,
+// turned by `yaw` and placed with its floor at `floorY` (meters, Y up).
+// Returns non-indexed triangle positions.
+
+export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
+  const tris = [];
+  const H = 2.4;
+  // Quad a-b-c-d (counter-clockwise seen from the side it faces).
+  const quad = (a, b, c, d) => tris.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const outline = [[0, 0], [8, 0], [8, 4], [5, 4], [5, 6], [0, 6]];
+  // Walls facing into the room (outline is CCW seen from +Y looking down... in x/z).
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, z0] = outline[i];
+    const [x1, z1] = outline[(i + 1) % outline.length];
+    quad([x0, 0, z0], [x0, H, z0], [x1, H, z1], [x1, 0, z1]);
+  }
+  // Floor (up) and ceiling (down): the L as two rectangles.
+  const rect = (x0, z0, x1, z1, y, upward) =>
+    upward ? quad([x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]) : quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]);
+  rect(0, 0, 8, 4, 0, true);
+  rect(0, 4, 5, 6, 0, true);
+  rect(0, 0, 8, 4, H, false);
+  rect(0, 4, 5, 6, H, false);
+  // A beam under the ceiling and a table: boxes.
+  const box = (x0, y0, z0, x1, y1, z1) => {
+    rect(x0, z0, x1, z1, y1, true);
+    rect(x0, z0, x1, z1, y0, false);
+    quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]);
+    quad([x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]);
+    quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]);
+    quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]);
+  };
+  box(0, 2.15, 3, 8, H, 3.3);
+  box(2, 0, 1.5, 3, 0.75, 2.5);
+  // Turn and place.
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const out = new Float32Array(tris.length);
+  for (let i = 0; i < tris.length; i += 3) {
+    const x = tris[i];
+    const z = tris[i + 2];
+    out[i] = x * c - z * s + offset[0];
+    out[i + 1] = tris[i + 1] + floorY;
+    out[i + 2] = x * s + z * c + offset[1];
+  }
+  return out;
+}

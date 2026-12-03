@@ -1,0 +1,134 @@
+import { AssetManager, Mesh, Vector3, type Object3D } from '@iwsdk/core';
+import { unzip } from 'fflate';
+import { analyzeMesh, pickCaptureFiles, type MeshAnalysis } from '../core/capture.js';
+import { clearCapture, loadCaptureMesh, loadCaptureMeta, saveCapture, type CaptureMeta } from './capture-store.js';
+
+export interface LoadedCapture {
+  meta: CaptureMeta;
+  /** The room mesh as loaded (world meters, Y up); shown in AR in step 2. */
+  scene: Object3D;
+  analysis: MeshAnalysis;
+}
+
+type Listener = (c: LoadedCapture | null, status: string) => void;
+
+/**
+ * Owns the imported capture: import from a ZIP, restore on start, remove.
+ * One capture at a time. Listeners hear about every change.
+ */
+class CaptureService {
+  current: LoadedCapture | null = null;
+  status = '';
+  private listeners = new Set<Listener>();
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit(status: string): void {
+    this.status = status;
+    for (const fn of this.listeners) fn(this.current, status);
+  }
+
+  /** Import an export ZIP (from the file picker, or a URL in tests). */
+  async importZip(bytes: Uint8Array, fileName: string): Promise<void> {
+    this.emit(`Reading ${fileName}...`);
+    let entries: Record<string, Uint8Array>;
+    try {
+      entries = await new Promise((resolve, reject) => unzip(bytes, (err, out) => (err ? reject(err) : resolve(out))));
+    } catch {
+      return this.emit('That file is not a ZIP. Use the export ZIP from hyperscape-spz-tools.');
+    }
+    const files = pickCaptureFiles(entries);
+    if ('error' in files) return this.emit(files.error);
+    let scene: Object3D;
+    let positions: Float32Array;
+    try {
+      ({ scene, positions } = await loadMesh(files.mesh));
+    } catch {
+      return this.emit('The room mesh in that ZIP could not be read.');
+    }
+    if (positions.length < 9 * 12) return this.emit('The room mesh in that ZIP is nearly empty.');
+    const analysis = analyzeMesh(positions);
+    const { wallSlice: _slice, ...summary } = analysis;
+    const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
+    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, pose: null };
+    try {
+      await saveCapture(meta, files.mesh, files.spz);
+    } catch {
+      return this.emit('Not enough storage on this device to keep the capture.');
+    }
+    this.current = { meta, scene, analysis };
+    this.emit(describe(meta));
+  }
+
+  /** On start: bring back a capture imported earlier. */
+  async restore(): Promise<void> {
+    const meta = loadCaptureMeta();
+    if (!meta) return;
+    const mesh = await loadCaptureMesh();
+    if (!mesh) return this.emit('The saved capture is missing; import it again.');
+    try {
+      const { scene, positions } = await loadMesh(mesh);
+      this.current = { meta, scene, analysis: analyzeMesh(positions) };
+      this.emit(describe(meta));
+    } catch {
+      this.emit('The saved capture could not be read; import it again.');
+    }
+  }
+
+  async remove(): Promise<void> {
+    await clearCapture();
+    this.current = null;
+    this.emit('Capture removed.');
+  }
+}
+
+export const captureService = new CaptureService();
+
+export function describe(meta: CaptureMeta): string {
+  const a = meta.analysis;
+  const sqft = Math.round(a.floorAreaM2 * 10.7639);
+  const ceiling = a.ceilingY !== null ? `, ceiling ${(a.ceilingY - a.floorY).toFixed(2)} m` : '';
+  return `Capture "${meta.name}": ${sqft.toLocaleString()} sq ft of floor scanned${ceiling}, ${a.triangles.toLocaleString()} triangles.`;
+}
+
+let loadCount = 0;
+
+/** Load the GLB through the SDK's asset loader and flatten it to world-space triangles. */
+async function loadMesh(glb: Uint8Array): Promise<{ scene: Object3D; positions: Float32Array }> {
+  const url = URL.createObjectURL(new Blob([glb as unknown as BlobPart], { type: 'model/gltf-binary' }));
+  try {
+    const key = `capture-mesh-${++loadCount}`;
+    const gltf = await AssetManager.loadGLTF(url, key);
+    const scene = gltf.scene;
+    scene.updateMatrixWorld(true);
+    // Count triangle corners first so the output is one allocation, even for big scans.
+    const meshes: Mesh[] = [];
+    let corners = 0;
+    scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      meshes.push(o);
+      const g = o.geometry;
+      corners += g.index ? g.index.count : g.getAttribute('position').count;
+    });
+    const out = new Float32Array(corners * 3);
+    const v = new Vector3();
+    let k = 0;
+    for (const o of meshes) {
+      const pos = o.geometry.getAttribute('position');
+      const index = o.geometry.index;
+      const count = index ? index.count : pos.count;
+      for (let i = 0; i < count; i++) {
+        v.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld);
+        out[k++] = v.x;
+        out[k++] = v.y;
+        out[k++] = v.z;
+      }
+    }
+    return { scene, positions: out };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
