@@ -1,6 +1,10 @@
 import { worstSystem } from './app/safe-systems.js';
 import { createSystem, UIKit, UIKitMLAsset } from '@iwsdk/core';
 import { DevStats } from './dev-stats-component.js';
+import { debugLog } from './app/debug-report.js';
+
+/** Set from the flat page's Frame rate button; the system applies it next frame. */
+export const devToggle = { requested: null as boolean | null };
 
 const SAMPLE_SECONDS = 0.5;
 
@@ -42,7 +46,12 @@ export class DevStatsSystem extends createSystem({
       entity.setValue(DevStats, 'worstSystem', worstSystem.name);
     }
     worstSystem.ms = 0;
+    if (devToggle.requested !== null) {
+      entity.setValue(DevStats, 'enabled', devToggle.requested);
+      devToggle.requested = null;
+    }
     const enabled = entity.getValue(DevStats, 'enabled') ?? false;
+    debugLog.live.overlay = enabled;
     if (enabled !== this.shown) this.setShown(enabled);
     if (!enabled) return;
 
@@ -62,6 +71,9 @@ export class DevStatsSystem extends createSystem({
     entity.setValue(DevStats, 'triangles', info.triangles);
 
     const text = `${fps.toFixed(0)} fps  ${frameMs.toFixed(1)} ms (worst ${worstMs.toFixed(1)})  ${info.calls} calls  ${info.triangles} tris`;
+    debugLog.live.fps = Math.round(fps);
+    debugLog.live.frameMs = Number(frameMs.toFixed(1));
+    debugLog.live.drawCalls = info.calls;
     if (this.domLine) this.domLine.textContent = text;
     this.panelLine?.setProperties({ text });
 
@@ -76,6 +88,7 @@ export class DevStatsSystem extends createSystem({
     this.frames = 0;
     this.worst = 0;
     if (this.domLine) this.domLine.hidden = !on;
+    if (!on) delete debugLog.live.fps;
     this.panelLine?.setProperties({ display: on ? 'flex' : 'none' });
   }
 }

@@ -500,6 +500,28 @@ export function setWallKind(d: Draft<Plan>, wallId: string, kind: 'new' | 'exist
   if (kind === 'existing' && w.source === 'draw') w.source = 'capture';
 }
 
+/** Mark a real wall to be torn out, or keep it. Only real walls can be removed. */
+export function setWallRemoved(d: Draft<Plan>, wallId: string, removed: boolean): void {
+  const w = d.walls.find((x) => x.id === wallId);
+  if (!w || w.kind !== 'existing') return;
+  w.demolish = removed;
+  if (removed) delete w.cutHeight;
+}
+
+/** Default height a real wall is cut down to for a half wall (counter height). */
+export const HALF_WALL_IN = 42;
+
+/** Cut a real wall down to a half wall (inches), or back to full height (null). */
+export function setWallCut(d: Draft<Plan>, wallId: string, height: number | null): void {
+  const w = d.walls.find((x) => x.id === wallId);
+  if (!w || w.kind !== 'existing') return;
+  if (height == null || height >= w.height - 0.5) delete w.cutHeight;
+  else {
+    w.cutHeight = Math.max(6, Math.round(height));
+    w.demolish = false;
+  }
+}
+
 /**
  * Merge one corner into another (a dragged corner dropped on an existing
  * one). Walls that would collapse to zero length or duplicate an existing

@@ -12,6 +12,9 @@ import {
   setOpeningWidth,
   setWallHeight,
   setWallKind,
+  setWallCut,
+  setWallRemoved,
+  HALF_WALL_IN,
   setWallLength,
   deleteSoffit,
   setSoffitBottom,
@@ -24,6 +27,7 @@ import { CEILING_TYPES, FINISHES, PAINTS, type Plan, type Soffit } from './core/
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
 import type { Draft } from 'immer';
 import { FINISH_NAMES } from './core/plan2d.js';
+import { captureService } from './capture/capture-service.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
 
@@ -87,13 +91,38 @@ export class InspectorSystem extends createSystem({
     const store = () => appContext().session.store;
 
     on(this.doc, 'wall-length', () => this.openKeypad());
+    // On a half wall the height buttons move the cut, not the wall.
     on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
-      if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
+      if (w?.cutHeight != null) store().edit('Half wall height', (d) => setWallCut(d, id, Math.max(12, w.cutHeight! - HEIGHT_STEP)));
+      else if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
     }));
     on(this.doc, 'wall-higher', edit('Raise wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
-      if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
+      if (w?.cutHeight != null) store().edit('Half wall height', (d) => setWallCut(d, id, w.cutHeight! + HEIGHT_STEP));
+      else if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
+    }));
+    on(this.doc, 'wall-remove', edit('Remove wall', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (!w) return;
+      store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
+      this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.'));
+    }));
+    on(this.doc, 'wall-half', edit('Half wall', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (!w) return;
+      const half = w.cutHeight == null;
+      store().edit(half ? 'Half wall' : 'Full height wall', (d) => setWallCut(d, id, half ? HALF_WALL_IN : null));
+      this.say(half ? this.seeThroughHint(`Cut down to ${formatLength(HALF_WALL_IN)}. Height buttons move the cut.`) : 'Back to full height.');
+    }));
+    on(this.doc, 'door-kind', edit('Door kind', (id) => {
+      const o = store().plan.openings.find((x) => x.id === id);
+      if (!o) return;
+      store().edit('Door kind', (d) => {
+        const x = d.openings.find((y) => y.id === id);
+        if (x) x.kind = x.kind === 'new' ? 'existing' : 'new';
+      });
+      this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.'));
     }));
     on(this.doc, 'wall-studs', edit('Stud size', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
@@ -269,7 +298,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
@@ -277,7 +306,18 @@ export class InspectorSystem extends createSystem({
       text('insp-info', `${formatLength(wallLength(plan, w))} long, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
-      only('wall-row-1', 'wall-row-2');
+      if (w.demolish) {
+        text('insp-title', 'Real wall (to remove)');
+        text('wall-remove-label', 'Keep wall');
+        only('wall-row-3');
+        show('wall-half', false);
+      } else if (w.kind === 'existing') {
+        if (w.cutHeight != null) text('insp-title', `Real wall (cut to ${formatLength(w.cutHeight)})`);
+        text('wall-remove-label', 'Remove wall');
+        text('wall-half-label', w.cutHeight != null ? 'Full height' : 'Half wall');
+        only('wall-row-1', 'wall-row-2', 'wall-row-3');
+        show('wall-half', true);
+      } else only('wall-row-1', 'wall-row-2');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
@@ -304,11 +344,21 @@ export class InspectorSystem extends createSystem({
       text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall`);
       text('door-width-label', `Width ${formatLength(o.width)}`);
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
+      const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
+      if (onReal) {
+        text('insp-title', `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`);
+        text('door-kind-label', o.kind === 'new' ? 'Already there' : 'New cut');
+      }
       only('door-row');
+      show('door-kind', onReal);
     }
   }
 
-  /** Front-right of your view, facing you; the keypad sits just in front of it. */
+  /** Adds how to see the result when a photo scan is loaded. */
+  private seeThroughHint(message: string): string {
+    return captureService.current?.meta.hasSplat ? `${message} The photo scan shows what is behind.` : message;
+  }
+
   /**
    * Put the panel between you and the selected thing, a little to the right
    * of it so the thing (and its handles) stay visible, at a comfortable reach;

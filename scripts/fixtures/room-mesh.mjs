@@ -48,3 +48,30 @@ export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
   }
   return out;
 }
+
+/**
+ * A small photo scan of the same room, in the same frame: grey wall surfaces
+ * and, 1.5 m beyond the long wall (z = 0), a magenta wall standing for "the
+ * room next door", so see-through tests can tell the two apart by colour.
+ */
+export function roomSplats({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
+  const out = [];
+  const H = 2.4;
+  const STEP = 0.1;
+  const flat = (axis) => (axis === 'x' ? [0.003, 0.07, 0.07] : [0.07, 0.07, 0.003]);
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const put = (x, y, z, rgb, sz) =>
+    out.push({ p: [x * c - z * s + offset[0], y + floorY, x * s + z * c + offset[1]], rgb, s: sz, a: 0.95 });
+  const outline = [[0, 0], [8, 0], [8, 4], [5, 4], [5, 6], [0, 6]];
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, z0] = outline[i];
+    const [x1, z1] = outline[(i + 1) % outline.length];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const sz = flat(x0 === x1 ? 'x' : 'z');
+    for (let d = STEP / 2; d < len; d += STEP)
+      for (let y = STEP / 2; y < H; y += STEP) put(x0 + ((x1 - x0) * d) / len, y, z0 + ((z1 - z0) * d) / len, [0.55, 0.55, 0.55], sz);
+  }
+  for (let x = STEP / 2; x < 8; x += STEP) for (let y = STEP / 2; y < H; y += STEP) put(x, y, -1.5, [1, 0, 1], flat('z'));
+  return out;
+}

@@ -31,6 +31,12 @@ export class CaptureSystem extends createSystem({
         .then((r) => r.arrayBuffer())
         .then((b) => captureService.importZip(new Uint8Array(b), file));
     }
+    const want = app.getValue(AppState, 'scanPoseRequested');
+    if (want && captureService.current) {
+      app.setValue(AppState, 'scanPoseRequested', '');
+      const [yawDeg, x, y] = want.split(',').map(Number);
+      captureService.setPose({ yaw: (yawDeg! * Math.PI) / 180, x: x!, y: y! });
+    }
     if (app.getValue(AppState, 'captureClearRequested')) {
       app.setValue(AppState, 'captureClearRequested', false);
       void captureService.remove();

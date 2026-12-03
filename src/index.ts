@@ -23,7 +23,12 @@ import { CeilingViewSystem } from './plan/ceiling-view.js';
 import { LabelScaleSystem } from './ui/label-scale.js';
 import { CaptureSystem } from './capture/capture-system.js';
 import { ScanSystem } from './capture/scan-system.js';
+import { SplatSystem } from './capture/splat-system.js';
+import { RevealSystem } from './capture/reveal-system.js';
 
+import { installErrorLog, debugLog } from './app/debug-report.js';
+
+installErrorLog();
 const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();
@@ -36,6 +41,10 @@ document.addEventListener('visibilitychange', () => {
 });
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
+  debugLog.live.xrFeatures = 'not in XR';
+  world.renderer.xr.addEventListener('sessionstart', () => {
+    debugLog.live.xrFeatures = (world.session?.enabledFeatures ?? []).join(',') || 'unknown';
+  });
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
   world.registerSystem(WelcomePanelSystem);
@@ -58,6 +67,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(LabelScaleSystem);
   world.registerSystem(CaptureSystem);
   world.registerSystem(ScanSystem);
+  world.registerSystem(SplatSystem);
+  world.registerSystem(RevealSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);
 });

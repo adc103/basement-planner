@@ -6,10 +6,22 @@
  */
 
 import { iwsdkDev } from '@iwsdk/vite-plugin-dev';
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+import pkg from './package.json' with { type: 'json' };
+
+/** Version plus commit, shown in the debug report so a report says which build it came from. */
+function appVersion(): string {
+  try {
+    return `${pkg.version} ${execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()}`;
+  } catch {
+    return pkg.version;
+  }
+}
 
 export default defineConfig({
   plugins: [iwsdkDev()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   server: { host: '0.0.0.0', port: 8081, open: false },
   build: {
     outDir: 'dist',

@@ -135,7 +135,7 @@ export class EditToolsSystem extends createSystem({
     if (tool === Tool.Select) this.refreshHandles(app);
     else this.setHandles([]);
     if (!this.drag) {
-      this.wallHit = pickWall(plan, transform, this.ray);
+      this.wallHit = pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
       this.setHover(tool === Tool.Select ? this.handleUnderRay() : null);
       if (tool === Tool.Select) this.nudge(app);
     }

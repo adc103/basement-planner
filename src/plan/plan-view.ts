@@ -38,6 +38,8 @@ export class PlanViewSystem extends createSystem({
   private plannedMat!: MeshStandardMaterial;
   private realMat!: MeshStandardMaterial;
   private edgeMat!: LineBasicMaterial;
+  /** Real walls marked to be removed: a red outline only, still selectable to keep them. */
+  private removed!: LineSegments;
   private dirty = true;
   private display: string | null = null;
   private lastTransform = '';
@@ -48,6 +50,11 @@ export class PlanViewSystem extends createSystem({
     this.edgeMat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.9 });
     this.planned = this.makeLayer('PlannedWalls', this.plannedMat);
     this.real = this.makeLayer('RealWalls', this.realMat);
+    this.removed = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }));
+    this.removed.name = 'RemovedWallsEdges';
+    this.removed.renderOrder = -9;
+    this.removed.frustumCulled = false;
+    this.world.createTransformEntity(this.removed);
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.dirty = true;
     });
@@ -101,15 +108,28 @@ export class PlanViewSystem extends createSystem({
     const footprints = computeFootprints(plan);
     const planned: WallPrism[] = [];
     const real: WallPrism[] = [];
+    const removed: WallPrism[] = [];
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
-      if (!fp || wall.demolish) continue;
-      // Cutaway: walls cut off at waist height so you can see across rooms, like a doll's house.
-      const shown = this.display === Display.Cutaway ? { ...wall, height: Math.min(wall.height, CUTAWAY_IN) } : wall;
+      if (!fp) continue;
+      if (wall.demolish) {
+        removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
+        continue;
+      }
+      // A half wall stands only to its cut; cutaway cuts every wall at waist height, like a doll's house.
+      let height = Math.min(wall.height, wall.cutHeight ?? wall.height);
+      if (this.display === Display.Cutaway) height = Math.min(height, CUTAWAY_IN);
+      const shown = height === wall.height ? wall : { ...wall, height };
       (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, shown, plan.openings));
     }
     this.fill(this.planned, planned);
     this.fill(this.real, real);
+    const { transform: t } = appContext();
+    const edges = new BufferGeometry();
+    edges.setAttribute('position', new BufferAttribute(prismEdges(removed, t), 3));
+    this.removed.geometry.dispose();
+    this.removed.geometry = edges;
+    this.removed.visible = removed.length > 0;
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
     app.setValue(AppState, 'canRedo', session.store.canRedo);

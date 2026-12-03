@@ -70,6 +70,8 @@ export const WallSchema = z.object({
   framing: FramingSchema.default(FramingSchema.parse({})),
   /** An existing wall marked to be torn out (phase: demolish). Ignored for 'new' walls. */
   demolish: z.boolean().default(false),
+  /** A real wall cut down to a half wall: the height it is cut to, inches. Unset = full height. */
+  cutHeight: z.number().positive().optional(),
   level: z.string().default(DEFAULT_LEVEL),
   ...elementFields,
   ...provenanceFields,

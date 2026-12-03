@@ -1,9 +1,9 @@
 // Writes public/test/capture-fixture.zip: a synthetic Hyperscape export
-// (scene_mesh.glb of an L-shaped room turned 17 degrees, a stand-in .spz,
-// capture_info.json) for emulator scenarios. Run: node scripts/make-capture-fixture.mjs
+// (scene_mesh.glb of an L-shaped room turned 17 degrees, a small real .spz in
+// the same frame, capture_info.json) for emulator scenarios. Run: node scripts/make-capture-fixture.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { strToU8, zipSync } from 'fflate';
-import { roomMesh } from './fixtures/room-mesh.mjs';
+import { gzipSync, strToU8, zipSync } from 'fflate';
+import { roomMesh, roomSplats } from './fixtures/room-mesh.mjs';
 
 function glb(positions) {
   const bin = Buffer.from(positions.buffer, positions.byteOffset, positions.byteLength);
@@ -40,10 +40,45 @@ function glb(positions) {
   return new Uint8Array(Buffer.concat([header, chunk(jsonBuf, 0x4e4f534a), chunk(binPad, 0x004e4942)]));
 }
 
-const mesh = glb(roomMesh({ yaw: (17 * Math.PI) / 180, floorY: -1.45, offset: [3, -2] }));
+/**
+ * SPZ v2 (Niantic's format, what Hyperscape exports): gzip of a 16-byte header
+ * then positions (24-bit fixed point), alphas, colours, scales, rotations.
+ */
+function spz(splats) {
+  const n = splats.length;
+  const FRAC = 12;
+  const head = Buffer.alloc(16);
+  head.writeUInt32LE(0x5053474e, 0); // "NGSP"
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(n, 8);
+  head.writeUInt8(0, 12); // SH degree
+  head.writeUInt8(FRAC, 13);
+  const pos = Buffer.alloc(n * 9);
+  const alpha = Buffer.alloc(n);
+  const color = Buffer.alloc(n * 3);
+  const scale = Buffer.alloc(n * 3);
+  const rot = Buffer.alloc(n * 3, 128);
+  const u8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  splats.forEach((sp, i) => {
+    for (let k = 0; k < 3; k++) {
+      const v = Math.round(sp.p[k] * (1 << FRAC)) & 0xffffff;
+      pos[i * 9 + k * 3] = v & 0xff;
+      pos[i * 9 + k * 3 + 1] = (v >> 8) & 0xff;
+      pos[i * 9 + k * 3 + 2] = (v >> 16) & 0xff;
+      // Colour is the SH DC term: rgb = 0.5 + 0.28209 * dc.
+      color[i * 3 + k] = u8(((sp.rgb[k] - 0.5) / 0.28209) * 0.15 * 255 + 127.5);
+      scale[i * 3 + k] = u8((Math.log(sp.s[k]) + 10) * 16);
+    }
+    alpha[i] = u8(sp.a * 255);
+  });
+  return gzipSync(new Uint8Array(Buffer.concat([head, pos, alpha, color, scale, rot])));
+}
+
+const place = { yaw: (17 * Math.PI) / 180, floorY: -1.45, offset: [3, -2] };
+const mesh = glb(roomMesh(place));
 const zip = zipSync({
   'fixture_scan/scene_mesh.glb': mesh,
-  'fixture_scan/123.spz': strToU8('NGSP stand-in, not a real splat'),
+  'fixture_scan/123.spz': spz(roomSplats(place)),
   'fixture_scan/capture_info.json': strToU8(JSON.stringify({ name: 'Test basement' })),
 });
 mkdirSync('public/test', { recursive: true });

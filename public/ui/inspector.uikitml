@@ -82,6 +82,14 @@
         <ButtonLabel id="wall-kind-label">Mark as real</ButtonLabel>
       </Button>
     </div>
+    <div id="wall-row-3" class="row">
+      <Button id="wall-remove" variant="secondary">
+        <ButtonLabel id="wall-remove-label">Remove wall</ButtonLabel>
+      </Button>
+      <Button id="wall-half" variant="secondary">
+        <ButtonLabel id="wall-half-label">Half wall</ButtonLabel>
+      </Button>
+    </div>
     <div id="door-row" class="row">
       <Button id="door-width" variant="secondary">
         <ButtonLabel id="door-width-label">Width</ButtonLabel>
@@ -91,6 +99,9 @@
       </Button>
       <Button id="door-type" variant="secondary">
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
+      </Button>
+      <Button id="door-kind" variant="secondary">
+        <ButtonLabel id="door-kind-label">New cut</ButtonLabel>
       </Button>
     </div>
     <div id="room-name-head" class="section">Name</div>

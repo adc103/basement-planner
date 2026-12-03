@@ -1,0 +1,73 @@
+/**
+ * What to send when something goes wrong on the headset: recent errors, what
+ * was loaded, and the frame rate, as plain text you can paste anywhere.
+ * Errors are kept from page load (console.error, uncaught errors, rejected
+ * promises), newest last.
+ */
+const MAX_ERRORS = 20;
+
+export interface ErrorEntry {
+  at: string;
+  text: string;
+}
+
+export const debugLog = {
+  errors: [] as ErrorEntry[],
+  /** Bumped on every new error so the app can show a notice once. */
+  version: 0,
+  /** Live numbers other systems fill in (fps, splat state ...). */
+  live: {} as Record<string, string | number | boolean>,
+};
+
+function record(text: string): void {
+  debugLog.errors.push({ at: new Date().toISOString().slice(11, 19), text: text.slice(0, 400) });
+  if (debugLog.errors.length > MAX_ERRORS) debugLog.errors.shift();
+  debugLog.version++;
+}
+
+function describe(v: unknown): string {
+  if (v instanceof Error) return `${v.message}${v.stack ? ` @ ${v.stack.split('\n')[1]?.trim() ?? ''}` : ''}`;
+  if (typeof v === 'string') return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
+let installed = false;
+
+/** Start collecting errors. Call once, early. */
+export function installErrorLog(): void {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+  const original = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    record(args.map(describe).join(' '));
+    original(...args);
+  };
+  window.addEventListener('error', (e) => record(`uncaught: ${e.message} (${e.filename?.split('/').pop()}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', (e) => record(`rejected: ${describe(e.reason)}`));
+}
+
+export interface ReportInput {
+  plan: { walls: number; real: number; removed: number; openings: number; rooms: number; updatedAt: string };
+  capture: string;
+  xr: string;
+}
+
+/** The report text. Pure apart from reading debugLog. */
+export function buildReport(input: ReportInput, env: { userAgent: string; url: string; version: string }): string {
+  const lines = [
+    `Basement Planner debug report ${new Date().toISOString()}`,
+    `App ${env.version}  ${env.url}`,
+    `Browser ${env.userAgent}`,
+    `XR ${input.xr}`,
+    `Plan: ${input.plan.walls} walls (${input.plan.real} real, ${input.plan.removed} to remove), ${input.plan.openings} doors/openings, ${input.plan.rooms} rooms; saved ${input.plan.updatedAt}`,
+    `Capture: ${input.capture}`,
+    `Live: ${Object.entries(debugLog.live).map(([k, v]) => `${k}=${v}`).join('  ') || '(none)'}`,
+    `Errors (${debugLog.errors.length}):`,
+    ...(debugLog.errors.length ? debugLog.errors.map((e) => `  ${e.at} ${e.text}`) : ['  none']),
+  ];
+  return lines.join('\n');
+}

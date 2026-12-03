@@ -1,0 +1,162 @@
+import { createSystem, CustomBlending, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, VisibilityState, type Material } from '@iwsdk/core';
+import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { upRotation } from '../core/capture.js';
+import { captureObjectPose } from '../core/scanFit.js';
+import { appContext } from '../app/context.js';
+import { debugLog } from '../app/debug-report.js';
+import { AppState } from '../app-state-component.js';
+import { captureService } from './capture-service.js';
+import { loadCaptureSplat } from './capture-store.js';
+
+type Spark = typeof import('@sparkjsdev/spark');
+let sparkModule: Promise<Spark> | null = null;
+/** The loaded Spark library, or null until the first splat is needed. */
+export let spark: Spark | null = null;
+
+/** Spark is big (it carries its own WebAssembly), so it loads only once a photo scan is needed. */
+export function loadSpark(): Promise<Spark> {
+  sparkModule ??= import('@sparkjsdev/spark').then((m) => (spark = m));
+  return sparkModule;
+}
+
+/** Photo check shows the scan a little see-through, so the real walls show for comparison. */
+const PHOTO_OPACITY = 0.8;
+
+/**
+ * Draws the capture's splat (the photoreal scan) with Spark, placed exactly
+ * where the scan was lined up: splat and room mesh share the capture's frame.
+ *
+ * Loaded lazily, the first time something needs it, and only drawn while
+ * needed: the photo check (whole splat over the room) or see-through cut-outs.
+ * Spark shares the SDK's copy of three.js (one `three` in the bundle).
+ */
+export class SplatSystem extends createSystem({
+  app: { required: [AppState] },
+}) {
+  /** The splat, positioned like the scan: pose group > upright group > SplatMesh. */
+  readonly root = new Group();
+  private upright = new Group();
+  private spark: SparkRenderer | null = null;
+  private mesh: SplatMesh | null = null;
+  private loading = false;
+  private loadedFor: string | null = null;
+  private failed = false;
+
+  init(): void {
+    this.root.name = 'Splat';
+    this.root.visible = false;
+    this.root.add(this.upright);
+    this.world.createTransformEntity(this.root);
+    this.cleanupFuncs.push(
+      captureService.subscribe((c) => {
+        if (!c || c.meta.importedAt !== this.loadedFor) this.unload();
+      }),
+    );
+  }
+
+  private mode: 'off' | 'photo' | 'reveal' = 'off';
+
+  /**
+   * photo: the whole splat over the room, a little see-through so the real
+   * walls show for comparison. reveal: only behind see-through windows (the
+   * RevealSystem's mask depth). off: not drawn.
+   */
+  setMode(mode: 'off' | 'photo' | 'reveal'): void {
+    this.mode = mode;
+  }
+
+  /**
+   * Spark draws in the opaque list right after the reveal masks (renderOrder),
+   * so everything virtual draws over it. Blending stays on: premultiplied alpha.
+   */
+  private styleMaterial(): void {
+    const m = this.spark?.material as Material | undefined;
+    if (!m) return;
+    m.transparent = false;
+    m.blending = CustomBlending;
+    m.blendSrc = OneFactor;
+    m.blendDst = OneMinusSrcAlphaFactor;
+    m.depthWrite = false;
+    if (this.spark) this.spark.renderOrder = -99;
+  }
+
+  get ready(): boolean {
+    return !!this.mesh && !!this.spark;
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const capture = captureService.current;
+    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    const wanted = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose && (this.mode !== 'off' || this.needed(app));
+    if (wanted && !this.mesh && !this.loading && !this.failed) void this.load();
+    this.root.visible = wanted && this.ready && this.mode !== 'off';
+    if (this.spark) {
+      this.spark.visible = this.root.visible;
+      const m = this.spark.material as Material;
+      m.depthFunc = this.mode === 'reveal' ? GreaterDepth : LessEqualDepth;
+    }
+    if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
+    const st = this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
+    app.setValue(AppState, 'splatState', st);
+    debugLog.live.splat = `${st}/${this.mode}`;
+    if (!this.root.visible || !capture?.meta.pose) return;
+    const o = captureObjectPose(appContext().transform, capture.meta.pose, capture.meta.analysis.floorY);
+    this.root.position.set(o.x, o.y, o.z);
+    this.root.rotation.set(0, o.rotY, 0);
+  }
+
+  /** Something on screen wants the splat this frame. */
+  private needed(app: { getValue: (c: typeof AppState, k: 'splatPhoto' | 'revealCount') => unknown }): boolean {
+    return !!app.getValue(AppState, 'splatPhoto') || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0;
+  }
+
+  private async load(): Promise<void> {
+    const capture = captureService.current;
+    if (!capture) return;
+    this.loading = true;
+    try {
+      const [bytes, { SparkRenderer, SplatMesh }] = await Promise.all([loadCaptureSplat(), loadSpark()]);
+      if (!bytes) throw new Error('no splat stored');
+      if (!this.spark) {
+        this.spark = new SparkRenderer({ renderer: this.world.renderer });
+        this.spark.name = 'SparkRenderer';
+        this.world.createTransformEntity(this.spark);
+        this.styleMaterial();
+      }
+      const mesh = new SplatMesh({ fileBytes: bytes, fileName: 'capture.spz' });
+      await mesh.initialized;
+      // Full colour detail (SH degree 3) costs a lot on a headset; degree 1 keeps most of the look.
+      mesh.maxSh = 1;
+      const m = upRotation(capture.meta.up ?? { axis: 1, sign: 1 });
+      this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+      this.upright.add(mesh);
+      this.mesh = mesh;
+      this.loadedFor = capture.meta.importedAt;
+      // Only worth a word when the person asked to see it (photo check).
+      if (this.mode === 'photo') this.say(`Photo scan loaded (${(mesh.splats?.getNumSplats() ?? 0).toLocaleString()} splats).`);
+    } catch (err) {
+      this.failed = true;
+      console.error('[splat] could not load the photo scan', err);
+      this.say('The photo scan could not be shown on this device.');
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private unload(): void {
+    if (this.mesh) {
+      this.mesh.removeFromParent();
+      this.mesh.dispose();
+    }
+    this.mesh = null;
+    this.loadedFor = null;
+    this.failed = false;
+  }
+
+  private say(message: string): void {
+    const app = this.queries.app.entities.values().next().value;
+    app?.setValue(AppState, 'message', message);
+  }
+}

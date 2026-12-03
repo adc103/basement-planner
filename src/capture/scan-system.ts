@@ -93,10 +93,19 @@ export class ScanSystem extends createSystem({
     on('scan-left', () => this.turn(-Math.PI / 180));
     on('scan-right', () => this.turn(Math.PI / 180));
     on('scan-fit', () => this.fit());
+    on('scan-photo', () =>
+      this.withApp((app) => {
+        const on = !app.getValue(AppState, 'splatPhoto');
+        app.setValue(AppState, 'splatPhoto', on);
+        if (on && !captureService.current?.meta.hasSplat) this.say('This capture has no photo scan (.spz), so there is nothing to show.');
+        else if (on) this.say('Photo check: the scan as a photo over the room. If they line up, the fit is right.');
+      }),
+    );
     on('scan-show', () => this.withApp((app) => app.setValue(AppState, 'scanShown', !app.getValue(AppState, 'scanShown'))));
     on('scan-done', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.None);
+        app.setValue(AppState, 'splatPhoto', false);
         this.say('Scan placed. It stays lined up with the plan from now on.');
       }),
     );
@@ -126,15 +135,20 @@ export class ScanSystem extends createSystem({
       this.root.rotation.set(0, o.rotY, 0);
     }
 
+    // Photo check compares the photo with the real room: the ghost mesh would only clutter it.
+    if (this.wallMesh) this.wallMesh.visible = !app.getValue(AppState, 'splatPhoto');
     this.setPanel(aligning);
     if (aligning) {
       this.gather();
       this.dragStep();
       const shown = app.getValue(AppState, 'scanShown') ?? true;
       this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
+      this.doc?.getElementById<UIKit.Text>('scan-photo-label')?.setProperties({ text: app.getValue(AppState, 'splatPhoto') ? 'Photo check: on' : 'Photo check' });
     } else {
       this.drag = null;
       this.held = 0;
+      // Photo check belongs to lining up; leaving the tool any way turns it off.
+      if (app.getValue(AppState, 'splatPhoto')) app.setValue(AppState, 'splatPhoto', false);
     }
     app.setValue(AppState, 'scanSamples', this.sampleCount);
     const text = pose ? `${((pose.yaw * 180) / Math.PI).toFixed(2)},${pose.x.toFixed(3)},${pose.y.toFixed(3)}` : '';

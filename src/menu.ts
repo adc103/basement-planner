@@ -1,3 +1,4 @@
+import { debugLog } from './app/debug-report.js';
 import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { disposeTextSprite, makeTextSprite } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
@@ -15,7 +16,7 @@ const GROUPS: Record<GroupId, ToolId[]> = {
   draw: [Tool.Walls, Tool.Doors],
   edit: [Tool.Select, Tool.Delete],
   real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit],
-  plan: [Tool.Rooms, Tool.Pins, Tool.Scan, Tool.Align],
+  plan: [Tool.Rooms, Tool.Pins, Tool.Scan, Tool.Xray, Tool.Align],
 };
 
 function groupOf(tool: string): GroupId | null {
@@ -36,13 +37,15 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-ceiling', Tool.Ceiling, 'Point up at the bottom of a joist and pinch to measure the ceiling.'],
   ['tool-soffit', Tool.Soffit, 'Pinch the underside of a duct or beam near one end, then near the other.'],
   ['tool-scan', Tool.Scan, 'Drag the scan to slide it, turn it to match the real walls, look around at the walls, then Fit.'],
+  ['tool-xray', Tool.Xray, 'Point at a real wall and hold the trigger to see through it with the photo scan.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
 ];
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan',
+  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan', xray: 'X-ray',
 };
+const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
@@ -96,6 +99,8 @@ export class MenuSystem extends createSystem({
   /** Small label over the left wrist while the dock is closed: the current tool, and how to open the menu. */
   private chip: Sprite | null = null;
   private chipText = '';
+  private errorsSeen = debugLog.version;
+  private noticeAt = -Infinity;
   private wasXR = false;
   private toastLeft = 0;
   /** A hint that arrived while the welcome was up; shown after it. */
@@ -115,7 +120,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'undo', 'redo']) {
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -243,7 +248,17 @@ export class MenuSystem extends createSystem({
     }
     if (visible) this.place(this.panel.object3D);
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
-    this.setChip(visible ? '' : toolNow === Tool.None ? 'Menu' : `${TOOL_NAMES[toolNow] ?? toolNow}  -  menu`);
+    // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
+    const fps = debugLog.live.fps;
+    const chip = visible ? '' : toolNow === Tool.None ? 'Menu' : `${TOOL_NAMES[toolNow] ?? toolNow}  -  menu`;
+    this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
+    // Something threw: say so once (the app keeps running) and where to get the details.
+    const now = performance.now();
+    if (debugLog.version !== this.errorsSeen && now - this.noticeAt > 30000) {
+      this.errorsSeen = debugLog.version;
+      this.noticeAt = now;
+      app.setValue(AppState, 'message', ERROR_NOTICE);
+    }
     if (this.chip) {
       this.player.gripSpaces.left.getWorldPosition(this.grip);
       this.chip.position.set(this.grip.x, this.grip.y + 0.07, this.grip.z);
@@ -267,6 +282,7 @@ export class MenuSystem extends createSystem({
     if (hasScan !== this.hasScan) {
       this.hasScan = hasScan;
       this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
+      this.doc?.getElementById('tool-xray')?.setProperties({ display: hasScan ? 'flex' : 'none' });
     }
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     if (tool !== this.lastTool) {

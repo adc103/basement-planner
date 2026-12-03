@@ -35,7 +35,7 @@ export interface NodePick {
  * through its centerline, thickened by half its thickness so grazing rays
  * still count. Plan in inches, ray in room meters.
  */
-export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 20): WallPick | null {
+export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 20, includeRemoved = false): WallPick | null {
   let best: WallPick | null = null;
   // Work in plan space: convert the ray origin and a second point.
   const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
@@ -43,7 +43,7 @@ export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 
   const dx = f.x - o.x; // inches per meter of ray travel
   const dy = f.y - o.y;
   for (const wall of plan.walls) {
-    if (wall.demolish) continue;
+    if (wall.demolish && !includeRemoved) continue;
     const { a, b } = wallEnds(plan, wall);
     const ex = b.x - a.x;
     const ey = b.y - a.y;

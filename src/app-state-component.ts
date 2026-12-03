@@ -15,6 +15,7 @@ export const Tool = {
   Ceiling: 'ceiling',
   Soffit: 'soffit',
   Scan: 'scan',
+  Xray: 'xray',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
@@ -71,6 +72,14 @@ export const AppState = createComponent('AppState', {
   scanPose: { type: Types.String, default: '' },
   /** Live wall points gathered while aligning (for tests and the panel). */
   scanSamples: { type: Types.Int32, default: 0 },
+  /** Test hook: place the scan directly, "yawDeg,x,y" (plan meters). */
+  scanPoseRequested: { type: Types.String, default: '' },
+  /** Photo check: show the whole splat over the room. */
+  splatPhoto: { type: Types.Boolean, default: false },
+  /** See-through cut-outs currently drawn (removed walls, cut openings, X-ray). */
+  revealCount: { type: Types.Int32, default: 0 },
+  /** Splat loading state for tests and the panel: none, loading, ready, failed. */
+  splatState: { type: Types.String, default: 'none' },
   /** Test hook: import the synthetic capture at test/capture-fixture.zip. */
   captureFixtureRequested: { type: Types.Boolean, default: false },
   /** File under public/test/ the fixture hook imports. */

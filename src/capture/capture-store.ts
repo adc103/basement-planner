@@ -55,6 +55,16 @@ export async function loadCaptureMesh(): Promise<Uint8Array | null> {
   }
 }
 
+export async function loadCaptureSplat(): Promise<Uint8Array | null> {
+  try {
+    const dir = await captureDir(false);
+    const file = await (await dir.getFileHandle('splat.spz')).getFile();
+    return new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 export async function clearCapture(): Promise<void> {
   localStorage.removeItem(META_KEY);
   const root = await navigator.storage.getDirectory();
