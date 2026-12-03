@@ -1,0 +1,261 @@
+import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { appContext } from './app/context.js';
+import { AppState, Selection } from './app-state-component.js';
+import {
+  deleteOpening,
+  deleteWall,
+  flipOpening,
+  setOpeningWidth,
+  setWallHeight,
+  setWallKind,
+  setWallLength,
+  setWallThickness,
+  wallLength,
+} from './core/ops.js';
+import { formatLength, parseLength } from './core/units.js';
+import { setPanelActive } from './ui/panel-active.js';
+
+const DOOR_WIDTHS = [24, 28, 30, 32, 36];
+/** Finished thickness (stud plus drywall both sides) for each stud size, inches. */
+const THICKNESS = { '2x4': 4.5, '2x6': 6.5 };
+const HEIGHT_STEP = 6;
+
+/**
+ * Inspector for the selected wall or door, plus the length keypad. Both
+ * appear in front of you, slightly right, when something is selected.
+ */
+export class InspectorSystem extends createSystem({
+  app: { required: [AppState] },
+}) {
+  private panel: Entity | undefined;
+  private keypad: Entity | undefined;
+  private doc: UIKitMLAsset | undefined;
+  private kpDoc: UIKitMLAsset | undefined;
+  private shownKey = '';
+  private planVersion = '';
+  private typing = false;
+  private buffer = '';
+  private head = new Vector3();
+  private quat = new Quaternion();
+  private offset = new Vector3();
+
+  init(): void {
+    this.panel = this.world.getSceneEntity('inspector');
+    this.keypad = this.world.getSceneEntity('keypad');
+    this.doc = this.world.getSceneObject<UIKitMLAsset>('inspector');
+    this.kpDoc = this.world.getSceneObject<UIKitMLAsset>('keypad');
+    setPanelActive(this.panel, false);
+    setPanelActive(this.keypad, false);
+
+    const on = (doc: UIKitMLAsset | undefined, id: string, fn: () => void) => {
+      const el = doc?.getElementById(id);
+      el?.addEventListener('click', fn);
+      this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
+    };
+    const edit = (label: string, fn: (id: string) => void) => () => {
+      const app = this.app();
+      const id = app?.getValue(AppState, 'selectedId');
+      if (app && id) fn(id);
+      this.planVersion = '';
+    };
+    const store = () => appContext().session.store;
+
+    on(this.doc, 'wall-length', () => this.openKeypad());
+    on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
+    }));
+    on(this.doc, 'wall-higher', edit('Raise wall', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
+    }));
+    on(this.doc, 'wall-studs', edit('Stud size', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (!w) return;
+      const next = w.framing.studSize === '2x4' ? '2x6' : '2x4';
+      store().edit(`Make ${next}`, (d) => setWallThickness(d, id, THICKNESS[next]));
+    }));
+    on(this.doc, 'wall-kind', edit('Wall kind', (id) => {
+      const w = store().plan.walls.find((x) => x.id === id);
+      if (w) store().edit(w.kind === 'new' ? 'Mark wall real' : 'Mark wall planned', (d) => setWallKind(d, id, w.kind === 'new' ? 'existing' : 'new'));
+    }));
+    on(this.doc, 'door-width', edit('Door width', (id) => {
+      const o = store().plan.openings.find((x) => x.id === id);
+      if (!o) return;
+      // Next standard width that fits.
+      const start = DOOR_WIDTHS.findIndex((w) => w > o.width);
+      for (let i = 0; i < DOOR_WIDTHS.length; i++) {
+        const w = DOOR_WIDTHS[((start < 0 ? 0 : start) + i) % DOOR_WIDTHS.length];
+        if (store().edit('Door width', (d) => setOpeningWidth(d, id, w))) return;
+      }
+      this.say("That width doesn't fit on this wall.");
+    }));
+    on(this.doc, 'door-flip', edit('Flip door', (id) => store().edit('Flip door', (d) => flipOpening(d, id))));
+    on(this.doc, 'door-type', edit('Door type', (id) => {
+      store().edit('Door type', (d) => {
+        const o = d.openings.find((x) => x.id === id);
+        if (o) o.type = o.type === 'door' ? 'opening' : 'door';
+      });
+    }));
+    on(this.doc, 'insp-delete', () => {
+      const app = this.app();
+      if (!app) return;
+      const id = app.getValue(AppState, 'selectedId') ?? '';
+      const kind = app.getValue(AppState, 'selectedKind');
+      if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
+      if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
+      this.select(app, Selection.None, '');
+      this.say('Deleted.');
+    });
+    on(this.doc, 'insp-close', () => {
+      const app = this.app();
+      if (app) this.select(app, Selection.None, '');
+    });
+
+    // Keypad keys.
+    const keys: [string, string][] = [
+      ['k0', '0'], ['k1', '1'], ['k2', '2'], ['k3', '3'], ['k4', '4'],
+      ['k5', '5'], ['k6', '6'], ['k7', '7'], ['k8', '8'], ['k9', '9'],
+      ['kft', "' "], ['kin', '"'], ['kslash', '/'], ['kspace', ' '],
+    ];
+    for (const [id, text] of keys) on(this.kpDoc, id, () => this.type(text));
+    on(this.kpDoc, 'kback', () => {
+      this.buffer = this.buffer.trimEnd().slice(0, -1);
+      this.showBuffer();
+    });
+    on(this.kpDoc, 'kcancel', () => this.closeKeypad());
+    on(this.kpDoc, 'kok', () => this.commitKeypad());
+  }
+
+  private app(): Entity | undefined {
+    return this.queries.app.entities.values().next().value;
+  }
+
+  update(): void {
+    const app = this.app();
+    if (!app) return;
+    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
+    const id = app.getValue(AppState, 'selectedId') ?? '';
+    const plan = appContext().session.store.plan;
+    const exists =
+      (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
+      (kind === Selection.Door && plan.openings.some((o) => o.id === id));
+    if (kind !== Selection.None && !exists) {
+      // Undo or delete removed the selected item.
+      this.select(app, Selection.None, '');
+      return;
+    }
+    const key = inXR && exists ? `${kind}:${id}` : '';
+    if (key !== this.shownKey) {
+      const wasShown = this.shownKey !== '';
+      this.shownKey = key;
+      this.typing = false;
+      setPanelActive(this.keypad, false);
+      setPanelActive(this.panel, key !== '');
+      if (key && !wasShown) this.placeInFront();
+      this.planVersion = '';
+    }
+    if (!key || this.typing) return;
+    if (plan.updatedAt !== this.planVersion) {
+      this.planVersion = plan.updatedAt;
+      this.refresh(kind, id);
+    }
+  }
+
+  private refresh(kind: string, id: string): void {
+    const plan = appContext().session.store.plan;
+    const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
+    const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
+    if (kind === Selection.Wall) {
+      const w = plan.walls.find((x) => x.id === id)!;
+      text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
+      text('insp-info', `${formatLength(wallLength(plan, w))} long, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
+      text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
+      text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
+      show('wall-row-1', true);
+      show('wall-row-2', true);
+      show('door-row', false);
+    } else {
+      const o = plan.openings.find((x) => x.id === id)!;
+      text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
+      text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall`);
+      text('door-width-label', `Width ${formatLength(o.width)}`);
+      text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
+      show('wall-row-1', false);
+      show('wall-row-2', false);
+      show('door-row', true);
+    }
+  }
+
+  /** Front-right of your view, facing you; the keypad sits just in front of it. */
+  private placeInFront(): void {
+    this.player.head.getWorldPosition(this.head);
+    this.player.head.getWorldQuaternion(this.quat);
+    this.offset.set(0.25, -0.15, -0.7).applyQuaternion(this.quat);
+    for (const [entity, nudge] of [
+      [this.panel, 0],
+      [this.keypad, 0.02],
+    ] as const) {
+      const obj = entity?.object3D;
+      if (!obj) continue;
+      obj.position.copy(this.head).add(this.offset);
+      obj.lookAt(this.head);
+      obj.translateZ(nudge);
+    }
+  }
+
+  // --- Keypad ----------------------------------------------------------------
+
+  private openKeypad(): void {
+    const app = this.app();
+    const id = app?.getValue(AppState, 'selectedId');
+    const plan = appContext().session.store.plan;
+    const wall = plan.walls.find((w) => w.id === id);
+    if (!wall) return;
+    this.typing = true;
+    this.buffer = '';
+    this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: `Wall length (now ${formatLength(wallLength(plan, wall))})` });
+    this.showBuffer();
+    setPanelActive(this.panel, false);
+    setPanelActive(this.keypad, true);
+  }
+
+  private type(text: string): void {
+    if (this.buffer.length > 16) return;
+    this.buffer += text;
+    this.showBuffer();
+  }
+
+  private showBuffer(): void {
+    this.kpDoc?.getElementById<UIKit.Text>('kp-value')?.setProperties({ text: this.buffer ? this.buffer : '_' });
+  }
+
+  private commitKeypad(): void {
+    const length = parseLength(this.buffer);
+    if (length === null || length < 1) {
+      this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: "Can't read that. Try 10' 6 1/2\"" });
+      return;
+    }
+    const id = this.app()?.getValue(AppState, 'selectedId');
+    if (id) appContext().session.store.edit('Wall length', (d) => void setWallLength(d, id, length));
+    this.say(`Wall set to ${formatLength(length)}.`);
+    this.closeKeypad();
+  }
+
+  private closeKeypad(): void {
+    this.typing = false;
+    setPanelActive(this.keypad, false);
+    setPanelActive(this.panel, this.shownKey !== '');
+    this.planVersion = '';
+  }
+
+  private select(app: Entity, kind: (typeof Selection)[keyof typeof Selection], id: string): void {
+    app.setValue(AppState, 'selectedKind', kind);
+    app.setValue(AppState, 'selectedId', id);
+  }
+
+  private say(message: string): void {
+    this.app()?.setValue(AppState, 'message', message);
+  }
+}

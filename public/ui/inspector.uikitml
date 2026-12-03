@@ -1,0 +1,91 @@
+<!--
+  Properties of the selected wall or door, shown in AR in front of you.
+  Wall-only and door-only rows are hidden by the inspector system.
+-->
+<style>
+  .root {
+    flex-direction: column;
+    width: 440px;
+  }
+
+  .content {
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+  }
+
+  .title {
+    color: #1c1d20;
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  .title:dark {
+    color: #fafaf7;
+  }
+
+  .info {
+    color: #3a3b40;
+    font-size: 17px;
+    line-height: 1.3;
+  }
+
+  .info:dark {
+    color: #dddfe3;
+  }
+
+  .row {
+    flex-direction: row;
+    gap: 8px;
+  }
+</style>
+<Panel class="root">
+  <div class="content">
+    <div id="insp-title" class="title">Wall</div>
+    <div id="insp-info" class="info">-</div>
+    <div id="wall-row-1" class="row">
+      <Button id="wall-length" variant="secondary">
+        <ButtonIcon>
+          <Ruler></Ruler>
+        </ButtonIcon>
+        <ButtonLabel>Length</ButtonLabel>
+      </Button>
+      <Button id="wall-lower" variant="secondary">
+        <ButtonLabel>Height -6 in</ButtonLabel>
+      </Button>
+      <Button id="wall-higher" variant="secondary">
+        <ButtonLabel>+6 in</ButtonLabel>
+      </Button>
+    </div>
+    <div id="wall-row-2" class="row">
+      <Button id="wall-studs" variant="secondary">
+        <ButtonLabel id="wall-studs-label">Make 2x6</ButtonLabel>
+      </Button>
+      <Button id="wall-kind" variant="secondary">
+        <ButtonLabel id="wall-kind-label">Mark as real</ButtonLabel>
+      </Button>
+    </div>
+    <div id="door-row" class="row">
+      <Button id="door-width" variant="secondary">
+        <ButtonLabel id="door-width-label">Width</ButtonLabel>
+      </Button>
+      <Button id="door-flip" variant="secondary">
+        <ButtonLabel>Flip</ButtonLabel>
+      </Button>
+      <Button id="door-type" variant="secondary">
+        <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
+      </Button>
+    </div>
+    <div class="row">
+      <Button id="insp-delete" variant="secondary">
+        <ButtonIcon>
+          <Trash2></Trash2>
+        </ButtonIcon>
+        <ButtonLabel>Delete</ButtonLabel>
+      </Button>
+      <Button id="insp-close" variant="secondary">
+        <ButtonLabel>Done</ButtonLabel>
+      </Button>
+    </div>
+  </div>
+</Panel>

@@ -113,6 +113,46 @@
       }
     },
     {
+      "id": "inspector",
+      "name": "Inspector",
+      "content": {
+        "type": "asset",
+        "asset": "inspector"
+      },
+      "transform": {
+        "position": [
+          0.4,
+          1.3,
+          -0.7
+        ],
+        "scale": 0.085
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
+      "id": "keypad",
+      "name": "Keypad",
+      "content": {
+        "type": "asset",
+        "asset": "keypad"
+      },
+      "transform": {
+        "position": [
+          0.4,
+          1.3,
+          -0.68
+        ],
+        "scale": 0.085
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
       "id": "fill-light",
       "name": "Fill Light",
       "components": {

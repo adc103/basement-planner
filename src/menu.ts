@@ -1,9 +1,24 @@
 import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
 import { appContext } from './app/context.js';
-import { AppState, Display, Tool } from './app-state-component.js';
+import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 
 const ABOVE_WRIST_M = 0.14;
+
+const TOOL_BUTTONS: [string, ToolId, string][] = [
+  ['tool-walls', Tool.Walls, 'Pinch corners on the floor. Pinch the same spot to finish.'],
+  ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
+  ['tool-select', Tool.Select, 'Pinch to select. Hold and move to drag a corner, wall or door.'],
+  ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
+];
+
+/** Door sizes the menu cycles through: width in inches, door or plain opening. */
+const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
+  { width: 30, door: true, label: 'Door 30 in' },
+  { width: 32, door: true, label: 'Door 32 in' },
+  { width: 36, door: true, label: 'Door 36 in' },
+  { width: 36, door: false, label: 'Opening 36 in' },
+];
 const TRACKED_MIN_Y = 0.2;
 
 /**
@@ -16,7 +31,8 @@ export class MenuSystem extends createSystem({
   private panel: Entity | undefined;
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
-  private wallsBtn: UIKit.Component | null | undefined;
+  private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
+  private doorLabel: UIKit.Text | null | undefined;
   private shown: boolean | null = null;
   private lastMessage = '';
   private lastTool = '';
@@ -31,17 +47,30 @@ export class MenuSystem extends createSystem({
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
-    this.wallsBtn = doc?.getElementById('tool-walls');
+    this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
 
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
       el?.addEventListener('click', fn);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
     };
-    on('tool-walls', () => this.withApp((app) => {
-      const next = app.getValue(AppState, 'tool') === Tool.Walls ? Tool.None : Tool.Walls;
-      app.setValue(AppState, 'tool', next);
-      app.setValue(AppState, 'message', next === Tool.Walls ? 'Pinch corners on the floor.' : 'Walls tool off.');
+    for (const [id, tool, hint] of TOOL_BUTTONS) {
+      this.toolBtns.push([tool, doc?.getElementById(id)]);
+      on(id, () => this.withApp((app) => {
+        const next = app.getValue(AppState, 'tool') === tool ? Tool.None : tool;
+        app.setValue(AppState, 'tool', next);
+        app.setValue(AppState, 'message', next === Tool.None ? 'Tool off.' : hint);
+      }));
+    }
+    on('door-size', () => this.withApp((app) => {
+      const width = app.getValue(AppState, 'doorWidth');
+      const isDoor = app.getValue(AppState, 'doorIsDoor');
+      const i = DOOR_SIZES.findIndex((s) => s.width === width && s.door === isDoor);
+      const next = DOOR_SIZES[(i + 1) % DOOR_SIZES.length];
+      app.setValue(AppState, 'doorWidth', next.width);
+      app.setValue(AppState, 'doorIsDoor', next.door);
+      this.doorLabel?.setProperties({ text: next.label });
+      if (app.getValue(AppState, 'tool') !== Tool.Doors) app.setValue(AppState, 'tool', Tool.Doors);
     }));
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
     on('undo', () => this.withApp((app) => {
@@ -84,7 +113,7 @@ export class MenuSystem extends createSystem({
     if (tool !== this.lastTool) {
       this.lastTool = tool;
       // Highlight the active tool button.
-      this.wallsBtn?.setProperties({ variant: tool === Tool.Walls ? 'primary' : 'secondary' } as never);
+      for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {

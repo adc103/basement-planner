@@ -1,0 +1,77 @@
+<!--
+  Length keypad: feet, inches and fractions, e.g. 10' 6 1/2".
+-->
+<style>
+  .root {
+    flex-direction: column;
+    width: 340px;
+  }
+
+  .content {
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px;
+  }
+
+  .label {
+    color: #3a3b40;
+    font-size: 16px;
+  }
+
+  .label:dark {
+    color: #c9ccd2;
+  }
+
+  .value {
+    color: #1c1d20;
+    font-size: 34px;
+    font-weight: 700;
+  }
+
+  .value:dark {
+    color: #fafaf7;
+  }
+
+  .row {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .key {
+    width: 70px;
+    justify-content: center;
+  }
+</style>
+<Panel class="root">
+  <div class="content">
+    <div id="kp-label" class="label">Wall length</div>
+    <div id="kp-value" class="value">_</div>
+    <div class="row">
+      <Button id="k7" class="key" variant="secondary"><ButtonLabel>7</ButtonLabel></Button>
+      <Button id="k8" class="key" variant="secondary"><ButtonLabel>8</ButtonLabel></Button>
+      <Button id="k9" class="key" variant="secondary"><ButtonLabel>9</ButtonLabel></Button>
+      <Button id="kft" class="key" variant="secondary"><ButtonLabel>ft</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="k4" class="key" variant="secondary"><ButtonLabel>4</ButtonLabel></Button>
+      <Button id="k5" class="key" variant="secondary"><ButtonLabel>5</ButtonLabel></Button>
+      <Button id="k6" class="key" variant="secondary"><ButtonLabel>6</ButtonLabel></Button>
+      <Button id="kin" class="key" variant="secondary"><ButtonLabel>in</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="k1" class="key" variant="secondary"><ButtonLabel>1</ButtonLabel></Button>
+      <Button id="k2" class="key" variant="secondary"><ButtonLabel>2</ButtonLabel></Button>
+      <Button id="k3" class="key" variant="secondary"><ButtonLabel>3</ButtonLabel></Button>
+      <Button id="kslash" class="key" variant="secondary"><ButtonLabel>/</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="kspace" class="key" variant="secondary"><ButtonLabel>space</ButtonLabel></Button>
+      <Button id="k0" class="key" variant="secondary"><ButtonLabel>0</ButtonLabel></Button>
+      <Button id="kback" class="key" variant="secondary"><ButtonLabel>del</ButtonLabel></Button>
+      <Button id="kok" class="key"><ButtonLabel>OK</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
+    </div>
+  </div>
+</Panel>

@@ -11,6 +11,8 @@ export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Solid: 'solid' } as const;
 
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door' } as const;
+
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it
  * (`ecs set-component ... tool walls`).
@@ -26,6 +28,13 @@ export const AppState = createComponent('AppState', {
   liveLengthIn: { type: Types.Float32, default: 0 },
   canUndo: { type: Types.Boolean, default: false },
   canRedo: { type: Types.Boolean, default: false },
+  /** Width for new doors, inches (the menu cycles 30, 32, 36, 36 opening). */
+  doorWidth: { type: Types.Float32, default: 32 },
+  /** New openings are doors (true) or plain wide openings (false). */
+  doorIsDoor: { type: Types.Boolean, default: true },
+  /** What the Select tool has picked; `selectedId` is its plan id. */
+  selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
+  selectedId: { type: Types.String, default: '' },
   /** Set by the menu's Finish button; the active tool consumes it. */
   finishRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */

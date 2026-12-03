@@ -5,10 +5,12 @@ import { createPlanSession, requestPersistentStorage } from './app/planSession.j
 import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
+import { InspectorSystem } from './inspector.js';
 import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
 import { PlanViewSystem } from './plan/plan-view.js';
+import { EditToolsSystem } from './tools/edit-tools.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 
@@ -28,6 +30,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(PlanViewSystem);
   world.registerSystem(WallsToolSystem);
+  world.registerSystem(EditToolsSystem);
+  world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(DevStatsSystem);
   // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.

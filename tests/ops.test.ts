@@ -204,3 +204,44 @@ describe('parsePlan', () => {
     expect(out.openings).toHaveLength(0);
   });
 });
+
+describe('mergeNode', () => {
+  it('joins a dragged corner onto another and drops collapsed walls', async () => {
+    const { mergeNode, addWallBetween } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const store = new PlanStore(createEmptyPlan());
+    store.edit('walls', (d) => {
+      addWallBetween(d, { x: 0, y: 0 }, { x: 100, y: 0 }, { height: 96, thickness: 4 });
+      addWallBetween(d, { x: 100, y: 0 }, { x: 100, y: 100 }, { height: 96, thickness: 4 });
+      addWallBetween(d, { x: 0, y: 100 }, { x: 2, y: 2 }, { height: 96, thickness: 4 });
+    });
+    const at = (x: number, y: number) => store.plan.nodes.find((n) => n.x === x && n.y === y)!.id;
+    const from = at(2, 2);
+    const into = at(0, 0);
+    store.edit('merge', (d) => mergeNode(d, from, into));
+    expect(store.plan.walls).toHaveLength(3);
+    expect(store.plan.nodes.some((n) => n.id === from)).toBe(false);
+    expect(store.plan.walls.filter((w) => w.a === into || w.b === into)).toHaveLength(2);
+  });
+});
+
+describe('opening edits', () => {
+  it('widens a door in place, refuses a width that does not fit, and flips it', async () => {
+    const { setOpeningWidth, flipOpening, addWallBetween, addOpening } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const store = new PlanStore(createEmptyPlan());
+    store.edit('wall', (d) => void addWallBetween(d, { x: 0, y: 0 }, { x: 60, y: 0 }, { height: 96, thickness: 4 }));
+    const wallId = store.plan.walls[0].id;
+    store.edit('door', (d) => void addOpening(d, { wallId, type: 'door', offset: 30, width: 30, height: 80 }));
+    const id = store.plan.openings[0].id;
+    expect(store.edit('w', (d) => setOpeningWidth(d, id, 36))).toBe(true);
+    expect(store.plan.openings[0].width).toBe(36);
+    expect(store.edit('w', (d) => setOpeningWidth(d, id, 70))).toBe(false);
+    expect(store.plan.openings[0].width).toBe(36);
+    const hinge = store.plan.openings[0].hinge;
+    store.edit('flip', (d) => flipOpening(d, id));
+    expect(store.plan.openings[0].hinge).not.toBe(hinge);
+  });
+});

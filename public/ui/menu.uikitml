@@ -6,7 +6,7 @@
 <style>
   .root {
     flex-direction: column;
-    width: 360px;
+    width: 460px;
   }
 
   .content {
@@ -28,7 +28,7 @@
 
   .row {
     flex-direction: row;
-    gap: 10px;
+    gap: 8px;
   }
 
   .status {
@@ -45,14 +45,29 @@
   <div class="content">
     <div class="eyebrow">BASEMENT PLANNER</div>
     <div class="row">
-      <Button id="tool-walls">
+      <Button id="tool-walls" variant="secondary">
         <ButtonIcon>
           <PencilRuler></PencilRuler>
         </ButtonIcon>
         <ButtonLabel>Walls</ButtonLabel>
       </Button>
-      <Button id="finish" variant="secondary">
-        <ButtonLabel>Finish</ButtonLabel>
+      <Button id="tool-doors" variant="secondary">
+        <ButtonIcon>
+          <DoorOpen></DoorOpen>
+        </ButtonIcon>
+        <ButtonLabel>Doors</ButtonLabel>
+      </Button>
+      <Button id="tool-select" variant="secondary">
+        <ButtonIcon>
+          <MousePointer2></MousePointer2>
+        </ButtonIcon>
+        <ButtonLabel>Select</ButtonLabel>
+      </Button>
+      <Button id="tool-delete" variant="secondary">
+        <ButtonIcon>
+          <Trash2></Trash2>
+        </ButtonIcon>
+        <ButtonLabel>Delete</ButtonLabel>
       </Button>
     </div>
     <div class="row">
@@ -71,7 +86,15 @@
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Solid</ButtonLabel>
       </Button>
+      <Button id="finish" variant="secondary">
+        <ButtonLabel>Finish</ButtonLabel>
+      </Button>
     </div>
-    <div id="menu-status" class="status">Pick Walls, then pinch corners on the floor.</div>
+    <div class="row">
+      <Button id="door-size" variant="secondary">
+        <ButtonLabel id="door-size-label">Door 32 in</ButtonLabel>
+      </Button>
+    </div>
+    <div id="menu-status" class="status">Pick a tool. Walls: pinch corners on the floor.</div>
   </div>
 </Panel>

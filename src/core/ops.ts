@@ -458,3 +458,49 @@ export function setWallKind(d: Draft<Plan>, wallId: string, kind: 'new' | 'exist
   w.kind = kind;
   if (kind === 'existing' && w.source === 'draw') w.source = 'capture';
 }
+
+/**
+ * Merge one corner into another (a dragged corner dropped on an existing
+ * one). Walls that would collapse to zero length or duplicate an existing
+ * wall are removed.
+ */
+export function mergeNode(d: Draft<Plan>, fromId: string, intoId: string): void {
+  if (fromId === intoId) return;
+  for (const w of d.walls) {
+    if (w.a === fromId) w.a = intoId;
+    if (w.b === fromId) w.b = intoId;
+  }
+  const seen = new Set<string>();
+  const drop = new Set<string>();
+  for (const w of d.walls) {
+    const key = w.a < w.b ? `${w.a}|${w.b}` : `${w.b}|${w.a}`;
+    if (w.a === w.b || seen.has(key)) drop.add(w.id);
+    seen.add(key);
+  }
+  for (const id of drop) deleteWall(d, id);
+  pruneNodes(d);
+}
+
+/**
+ * Change an opening's width (kept centered, nudged to fit the wall) and/or
+ * type. Returns false and changes nothing if the new width does not fit.
+ */
+export function setOpeningWidth(d: Draft<Plan>, openingId: string, width: number): boolean {
+  const o = d.openings.find((x) => x.id === openingId);
+  if (!o || width <= 0) return false;
+  const w = d.walls.find((x) => x.id === o.wallId);
+  if (!w) return false;
+  const c = clampOpeningOffset(wallLength(d, w as Wall), width, o.offset);
+  if (c === null || openingOverlaps(d, o.wallId, c, width, o.id)) return false;
+  o.width = width;
+  o.offset = c;
+  return true;
+}
+
+/** Swap which end a door hinges on (its swing flips with it). */
+export function flipOpening(d: Draft<Plan>, openingId: string): void {
+  const o = d.openings.find((x) => x.id === openingId);
+  if (!o) return;
+  o.hinge = o.hinge === 'a' ? 'b' : 'a';
+  o.swing = o.swing === 'left' ? 'right' : 'left';
+}

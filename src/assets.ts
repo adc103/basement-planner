@@ -14,4 +14,6 @@ export default defineAssets({
   'lab-panel': uikitml('lab.uikitml', 'Lab Panel'),
   menu: uikitml('menu.uikitml', 'Menu'),
   'length-label': uikitml('length-label.uikitml', 'Length Label'),
+  inspector: uikitml('inspector.uikitml', 'Inspector'),
+  keypad: uikitml('keypad.uikitml', 'Keypad'),
 });
