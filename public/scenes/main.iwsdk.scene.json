@@ -57,6 +57,26 @@
       }
     },
     {
+      "id": "lab-panel",
+      "name": "Lab Panel",
+      "content": {
+        "type": "asset",
+        "asset": "lab-panel"
+      },
+      "transform": {
+        "position": [
+          0,
+          1.0,
+          -1.4
+        ],
+        "scale": 0.27
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
       "id": "fill-light",
       "name": "Fill Light",
       "components": {

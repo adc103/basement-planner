@@ -69,7 +69,11 @@ try {
   // Failed downloads (controller models from a CDN) depend on the network the
   // test runs on, not on the app, so they are reported but do not fail it.
   const isNetwork = (m) => /net::ERR_|Failed to load resource/.test(m);
-  const allErrors = logs.filter((l) => l.level === 'error').map((l) => l.message.slice(0, 200));
+  // The log survives reloads, so only count errors after the last navigation.
+  const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
+  const allErrors = logs
+    .filter((l) => l.level === 'error' && l.timestamp > since)
+    .map((l) => l.message.slice(0, 200));
   const errors = allErrors.filter((m) => !isNetwork(m));
   const network = allErrors.length - errors.length;
   if (network) console.log(`note  ${network} network errors ignored (offline environment?)`);

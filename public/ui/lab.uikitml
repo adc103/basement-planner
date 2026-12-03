@@ -1,0 +1,85 @@
+<!--
+  M0 lab panel (only placed with ?lab). Text uses a dark color plus a light
+  :dark variant because the Horizon Panel follows the color scheme.
+-->
+<style>
+  .root {
+    flex-direction: column;
+    width: 460px;
+  }
+
+  .content {
+    flex-direction: column;
+    gap: 8px;
+    padding: 22px;
+  }
+
+  .eyebrow {
+    color: #6b5a00;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+  }
+
+  .eyebrow:dark {
+    color: #f5d90a;
+  }
+
+  .help {
+    color: #3a3b40;
+    font-size: 18px;
+    line-height: 1.35;
+  }
+
+  .help:dark {
+    color: #dddfe3;
+  }
+
+  .big {
+    color: #1c1d20;
+    font-size: 34px;
+    font-weight: 700;
+  }
+
+  .big:dark {
+    color: #fafaf7;
+  }
+
+  .line {
+    color: #3a3b40;
+    font-size: 18px;
+  }
+
+  .line:dark {
+    color: #c9ccd2;
+  }
+
+  .row {
+    flex-direction: row;
+    gap: 12px;
+    padding-left: 22px;
+    padding-right: 22px;
+    padding-bottom: 22px;
+  }
+</style>
+<Panel class="root">
+  <div class="content">
+    <div class="eyebrow">M0 LAB</div>
+    <div class="help">Point your right hand or controller at a wall and pinch to drop a point. Two points show the distance.</div>
+    <div id="lab-distance" class="big">Distance: --</div>
+    <div id="lab-hit" class="line">Ray: no surface</div>
+    <div id="lab-anchor" class="line">Anchor: none saved</div>
+    <div id="lab-message" class="line"></div>
+  </div>
+  <div class="row">
+    <Button id="save-anchor">
+      <ButtonIcon>
+        <Anchor></Anchor>
+      </ButtonIcon>
+      <ButtonLabel>Save anchor at last point</ButtonLabel>
+    </Button>
+    <Button id="clear-anchor" variant="secondary">
+      <ButtonLabel>Clear</ButtonLabel>
+    </Button>
+  </div>
+</Panel>

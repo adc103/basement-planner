@@ -3,6 +3,7 @@ import projectOptions from 'virtual:iwsdk-project';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
+import { LabSystem } from './lab/lab.js';
 import { setupPageTools } from './page-tools.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 
@@ -19,4 +20,6 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(DevStatsSystem);
+  // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
+  world.registerSystem(LabSystem);
 });

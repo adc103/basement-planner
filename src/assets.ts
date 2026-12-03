@@ -11,4 +11,5 @@ const uikitml = (fileName: string, name: string) => ({
 
 export default defineAssets({
   'welcome-panel': uikitml('welcome.uikitml', 'Welcome Panel'),
+  'lab-panel': uikitml('lab.uikitml', 'Lab Panel'),
 });
