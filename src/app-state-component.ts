@@ -11,6 +11,7 @@ export const Tool = {
   RealDoor: 'realdoor',
   Measure: 'measure',
   Rooms: 'rooms',
+  Pins: 'pins',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
@@ -40,6 +41,8 @@ export const AppState = createComponent('AppState', {
   /** What the Select tool has picked; `selectedId` is its plan id. */
   selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
   selectedId: { type: Types.String, default: '' },
+  /** Pin type the Pins tool places (a MARKER_TYPES value). */
+  pinType: { type: Types.String, default: 'outlet' },
   /** Set by the menu's Import room button; the room import consumes it. */
   importRequested: { type: Types.Boolean, default: false },
   /** Set by the menu's Finish button; the active tool consumes it. */

@@ -22,10 +22,14 @@ with your right.
 | **Real wall** | Pinch a real wall near each end to add it to the plan as a real wall. |
 | **Real door** | Pinch the wall just left and right of a real doorway to add it. |
 | **Measure** | Pinch two points; the distance is saved in the plan. |
+| **Rooms** | Pinch the floor inside an area closed in by walls to name it; set its name and floor in the panel. |
+| **Pins** | Mark outlets, switches, the panel, lights, water heater, furnace, drains, pipes and posts. Press Pins again for the next type; pinch a pin to remove it. Wall outlets, switches and panels snap to standard heights. |
 | **Import room** | Bring in your Space Setup walls (also happens on its own when Space Setup changes). |
 | **Align** | Pinch two real corners: the first time records them, later it snaps the plan back to them. |
 
-Undo, Redo and Ghost/Solid are in the menu. Your plan saves automatically on
+Undo, Redo and Ghost/Solid are in the menu. On the flat page, **Show 2D
+plan** opens a dimensioned floor plan with a room list and flooring totals,
+ready to print, save as PDF or download as SVG. Your plan saves automatically on
 the headset and stays anchored to your room between visits. On the flat page,
 **Export plan** downloads a backup file and **Import plan** restores one.
 

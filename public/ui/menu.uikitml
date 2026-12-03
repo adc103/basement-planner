@@ -28,6 +28,7 @@
 
   .row {
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -119,6 +120,12 @@
           <Ruler></Ruler>
         </ButtonIcon>
         <ButtonLabel>Measure</ButtonLabel>
+      </Button>
+      <Button id="tool-pins" variant="secondary">
+        <ButtonIcon>
+          <MapPin></MapPin>
+        </ButtonIcon>
+        <ButtonLabel id="pin-label">Outlet</ButtonLabel>
       </Button>
       <Button id="import-room" variant="secondary">
         <ButtonLabel>Import room</ButtonLabel>

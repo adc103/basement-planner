@@ -2,6 +2,8 @@ import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState
 import { appContext } from './app/context.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
+import { MARKER_TYPES } from './core/plan.js';
+import { MARKER_INFO } from './core/plan2d.js';
 
 const ABOVE_WRIST_M = 0.14;
 
@@ -38,6 +40,7 @@ export class MenuSystem extends createSystem({
   private displayLabel: UIKit.Text | null | undefined;
   private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
   private doorLabel: UIKit.Text | null | undefined;
+  private pinLabel: UIKit.Text | null | undefined;
   private shown: boolean | null = null;
   private lastMessage = '';
   private lastTool = '';
@@ -53,6 +56,7 @@ export class MenuSystem extends createSystem({
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
+    this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
 
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
@@ -76,6 +80,19 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'doorIsDoor', next.door);
       this.doorLabel?.setProperties({ text: next.label });
       if (app.getValue(AppState, 'tool') !== Tool.Doors) app.setValue(AppState, 'tool', Tool.Doors);
+    }));
+    on('tool-pins', () => this.withApp((app) => {
+      // First press picks the Pins tool; each press after that moves to the next pin type.
+      if (app.getValue(AppState, 'tool') === Tool.Pins) {
+        const types = MARKER_TYPES as readonly string[];
+        const next = types[(types.indexOf(app.getValue(AppState, 'pinType') ?? 'outlet') + 1) % types.length];
+        app.setValue(AppState, 'pinType', next);
+      } else {
+        app.setValue(AppState, 'tool', Tool.Pins);
+      }
+      const type = app.getValue(AppState, 'pinType') as keyof typeof MARKER_INFO;
+      this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
+      app.setValue(AppState, 'message', `Pins: ${MARKER_INFO[type].name}. Pinch a surface to place it; press Pins again for the next type.`);
     }));
     on('import-room', () => this.withApp((app) => {
       app.setValue(AppState, 'importRequested', true);

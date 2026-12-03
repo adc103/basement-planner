@@ -20,7 +20,9 @@ import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, projectOnSegment, type Vec2 } from '../core/geom2d.js';
-import { addMeasure, addOpening, addWallBetween, findNodeNear, wallEnds } from '../core/ops.js';
+import { addMarker, addMeasure, addOpening, addWallBetween, deleteMarker, findNodeNear, wallEnds } from '../core/ops.js';
+import { MARKER_TYPES, type Marker } from '../core/plan.js';
+import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
@@ -37,6 +39,10 @@ const CORNER_JOIN_IN = 6;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
 const DOOR_HEIGHT = 80;
+/** Standard mounting heights for wall pins, inches to the center. */
+const PIN_HEIGHT: Partial<Record<Marker['type'], number>> = { outlet: 12, switch: 48, panel: 54 };
+/** Pinching within this distance of a pin removes it, meters. */
+const PIN_HIT_M = 0.1;
 
 /**
  * Tools that aim at real surfaces through WebXR hit-test (the right ray
@@ -65,6 +71,10 @@ export class RealToolsSystem extends createSystem({
   private liveText = '';
   private measureLines!: LineSegments;
   private measureLabels: Sprite[] = [];
+  private pins!: Group;
+  private pinsKey = '';
+  private pinGeo!: SphereGeometry;
+  private pinMats = new Map<string, MeshBasicMaterial>();
   private measuresKey = '';
   private tmp = new Vector3();
 
@@ -91,6 +101,11 @@ export class RealToolsSystem extends createSystem({
     this.live.visible = false;
     this.world.createTransformEntity(this.live);
 
+    this.pins = new Group();
+    this.pins.name = 'Pins';
+    this.world.createTransformEntity(this.pins);
+    this.pinGeo = new SphereGeometry(0.03, 16, 12);
+
     this.measureLines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xfacc15 }));
     this.measureLines.name = 'Measures';
     this.measureLines.frustumCulled = false;
@@ -101,9 +116,10 @@ export class RealToolsSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     this.drawMeasures();
+    this.drawPins();
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure);
+    const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins);
     this.setTargeting(active);
     if (!active) {
       this.clearPicks();
@@ -139,6 +155,7 @@ export class RealToolsSystem extends createSystem({
     const hit = this.pending;
     this.pending = null;
     if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
+    if (tool === Tool.Pins) return this.placePin(app, hit);
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (tool !== Tool.Measure && !vertical) return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
     this.picks.push(hit);
@@ -223,6 +240,40 @@ export class RealToolsSystem extends createSystem({
     this.say(app, `Measured ${formatLength(mToIn(a.p.distanceTo(b.p)))}. Saved to the plan.`);
   }
 
+  /** Add a pin of the chosen type where the ray landed, or remove the pin already there. */
+  private placePin(app: Entity, hit: SurfaceHit): void {
+    const { session, transform } = appContext();
+    const { store } = session;
+    const plan = store.plan;
+    const near = plan.markers.find((m) => {
+      const w = planToWorld(transform, m);
+      return Math.hypot(w.x - hit.p.x, m.z * INCH_M - hit.p.y, w.z - hit.p.z) < PIN_HIT_M;
+    });
+    if (near) {
+      store.edit('Remove pin', (d) => deleteMarker(d, near.id));
+      return this.say(app, `${MARKER_INFO[near.type].name} removed.`);
+    }
+    const typeName = app.getValue(AppState, 'pinType') ?? 'outlet';
+    const type = (MARKER_TYPES as readonly string[]).includes(typeName) ? (typeName as Marker['type']) : 'outlet';
+    const p = worldToPlan(transform, { x: hit.p.x, z: hit.p.z });
+    const vertical = Math.abs(hit.n.y) < 0.5;
+    let wallId: string | null = null;
+    if (vertical) {
+      let best = DOOR_WALL_TOL_IN;
+      for (const w of plan.walls) {
+        const { a, b } = wallEnds(plan, w);
+        const d = distToSegment(p, a, b);
+        if (d < best) {
+          best = d;
+          wallId = w.id;
+        }
+      }
+    }
+    const height = vertical && PIN_HEIGHT[type] !== undefined ? PIN_HEIGHT[type]! : mToIn(hit.p.y);
+    store.edit('Add pin', (d) => void addMarker(d, { type, x: p.x, y: p.y, z: height, wallId }));
+    this.say(app, `${MARKER_INFO[type].name} added${vertical && PIN_HEIGHT[type] ? ` at ${formatLength(height)} high` : ''}. Pinch it again to remove it.`);
+  }
+
   /** Line and length from the first pick to the reticle while choosing the second. */
   private drawLive(hitting: boolean): void {
     if (!this.picks.length || !hitting) {
@@ -270,6 +321,34 @@ export class RealToolsSystem extends createSystem({
     }
     this.measureLines.geometry.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3));
     this.measureLines.visible = pts.length > 0;
+  }
+
+  /** One coloured dot and short label per pin; rebuilt when pins or alignment change. */
+  private drawPins(): void {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const key = `${plan.markers.map((m) => `${m.id}:${m.x}:${m.y}:${m.z}`).join(',')}|${transform.theta},${transform.tx},${transform.tz}`;
+    if (key === this.pinsKey) return;
+    this.pinsKey = key;
+    for (const c of [...this.pins.children]) {
+      if ((c as Sprite).isSprite) disposeTextSprite(c as Sprite);
+      else c.removeFromParent();
+    }
+    for (const m of plan.markers) {
+      const info = MARKER_INFO[m.type];
+      let mat = this.pinMats.get(info.color);
+      if (!mat) {
+        mat = new MeshBasicMaterial({ color: info.color });
+        this.pinMats.set(info.color, mat);
+      }
+      const w = planToWorld(transform, m);
+      const dot = new Mesh(this.pinGeo, mat);
+      dot.position.set(w.x, m.z * INCH_M, w.z);
+      this.pins.add(dot);
+      const label = makeTextSprite(info.name, 0.035);
+      label.position.set(w.x, m.z * INCH_M + 0.06, w.z);
+      this.pins.add(label);
+    }
   }
 
   private clearPicks(): void {
