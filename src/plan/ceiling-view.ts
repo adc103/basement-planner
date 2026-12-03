@@ -1,0 +1,132 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  createSystem,
+  DoubleSide,
+  FrontSide,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshStandardMaterial,
+} from '@iwsdk/core';
+import { planToWorld } from '../core/alignment.js';
+import { ceilingFor, gridSegments } from '../core/ceiling.js';
+import { soffitTop } from '../core/pick.js';
+import { prismEdges, prismPositions } from '../core/prismMesh.js';
+import { resolveRooms } from '../core/rooms.js';
+import { primaryAxis } from '../core/snapping.js';
+import { INCH_M } from '../core/units.js';
+import type { WallPrism } from '../core/wallGeometry.js';
+import { appContext } from '../app/context.js';
+import { AppState, Display } from '../app-state-component.js';
+
+/** Drywall and drop-tile thickness as drawn, inches. */
+const SLAB_IN = 0.75;
+
+/**
+ * Draws what the ceilings will be: each room's drywall or drop ceiling at its
+ * finished height (open ceilings draw nothing: they are the real joists), the
+ * drop ceiling's grid, and soffit boxes around the ducts and beams that were
+ * pointed out. Follows the wall display: see-through, solid, or hidden in
+ * cutaway so you can look down into rooms.
+ */
+export class CeilingViewSystem extends createSystem({
+  app: { required: [AppState] },
+}) {
+  private ceilings!: Mesh;
+  private soffits!: Mesh;
+  private lines!: LineSegments;
+  private ceilingMat!: MeshStandardMaterial;
+  private soffitMat!: MeshStandardMaterial;
+  private dirty = true;
+  private display = '';
+  private lastTransform = '';
+
+  init(): void {
+    this.ceilingMat = new MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.95, metalness: 0 });
+    this.soffitMat = new MeshStandardMaterial({ color: 0xd9d2f2, roughness: 0.9, metalness: 0 });
+    this.ceilings = this.mesh('Ceilings', this.ceilingMat);
+    this.soffits = this.mesh('Soffits', this.soffitMat);
+    this.lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x6b6f76, transparent: true, opacity: 0.8 }));
+    this.lines.name = 'CeilingLines';
+    this.lines.frustumCulled = false;
+    this.lines.renderOrder = -9;
+    this.world.createTransformEntity(this.lines);
+    this.cleanupFuncs.push(appContext().session.store.subscribe(() => (this.dirty = true)));
+  }
+
+  private mesh(name: string, mat: MeshStandardMaterial): Mesh {
+    const m = new Mesh(new BufferGeometry(), mat);
+    m.name = name;
+    m.frustumCulled = false;
+    m.renderOrder = -10;
+    this.world.createTransformEntity(m);
+    return m;
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const display = app.getValue(AppState, 'display') ?? Display.Ghost;
+    if (display !== this.display) {
+      this.display = display;
+      const ghost = display === Display.Ghost;
+      for (const mat of [this.ceilingMat, this.soffitMat]) {
+        mat.transparent = ghost;
+        mat.opacity = ghost ? 0.22 : 1;
+        mat.depthWrite = !ghost;
+        mat.side = ghost ? DoubleSide : FrontSide;
+        mat.needsUpdate = true;
+      }
+      // Cutaway looks down into rooms: no ceilings in the way.
+      const shown = display !== Display.Cutaway;
+      this.ceilings.visible = shown;
+      this.soffits.visible = shown;
+      this.lines.visible = shown;
+    }
+    const { transform, session } = appContext();
+    const tKey = `${transform.theta},${transform.tx},${transform.tz}`;
+    if (tKey !== this.lastTransform) {
+      this.lastTransform = tKey;
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+
+    const plan = session.store.plan;
+    const slabs: WallPrism[] = [];
+    const grid: number[] = [];
+    const axis = primaryAxis(plan);
+    for (const { room, face } of resolveRooms(plan)) {
+      if (!face) continue;
+      const c = ceilingFor(plan, room, face.outline);
+      if (c.type === 'open' || c.height === null) continue;
+      slabs.push({ wallId: room.id, poly: face.inner, z0: c.height, z1: c.height + SLAB_IN });
+      if (c.type === 'drop') {
+        const y = (c.height - 0.05) * INCH_M;
+        for (const [a, b] of gridSegments(face.inner, axis)) {
+          const wa = planToWorld(transform, a);
+          const wb = planToWorld(transform, b);
+          grid.push(wa.x, y, wa.z, wb.x, y, wb.z);
+        }
+      }
+    }
+    const boxes: WallPrism[] = plan.soffits.map((s) => ({ wallId: s.id, poly: s.poly, z0: s.bottom, z1: soffitTop(plan, s.bottom) }));
+    this.fill(this.ceilings, prismPositions(slabs, transform));
+    this.fill(this.soffits, prismPositions(boxes, transform));
+    const edges = [...prismEdges(boxes, transform), ...grid];
+    this.lines.geometry.dispose();
+    this.lines.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(edges), 3));
+    app.setValue(AppState, 'soffits', plan.soffits.length);
+    app.setValue(AppState, 'joistHeightIn', plan.settings.joistHeight ?? 0);
+  }
+
+  private fill(mesh: Mesh, positions: Float32Array): void {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    mesh.geometry.dispose();
+    mesh.geometry = geo;
+    mesh.visible = positions.length > 0 && this.display !== Display.Cutaway;
+  }
+}

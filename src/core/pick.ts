@@ -1,6 +1,6 @@
 import { worldToPlan, type PlanTransform } from './alignment.js';
 import { wallEnds } from './ops.js';
-import type { Opening, Plan, Wall } from './plan.js';
+import type { Opening, Plan, Soffit, Wall } from './plan.js';
 import { INCH_M } from './units.js';
 
 export interface Ray3 {
@@ -141,4 +141,70 @@ export function raySegmentMiss(ray: Ray3, a: P3, b: P3): { miss: number; distanc
   const py = ray.origin.y + u.y * s - (a.y + v.y * t);
   const pz = ray.origin.z + u.z * s - (a.z + v.z * t);
   return { miss: Math.hypot(px, py, pz), distance: s };
+}
+
+/** Soffit box top when the joists were never measured: a foot above its underside. */
+export function soffitTop(plan: Plan, bottom: number): number {
+  return Math.max(plan.settings.joistHeight ?? bottom + 12, bottom + 1);
+}
+
+/**
+ * The soffit whose box the ray enters first (from below or the side), with
+ * the distance along the ray in meters.
+ */
+export function pickSoffit(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15): { soffit: Soffit; distance: number } | null {
+  const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
+  const f = worldToPlan(t, { x: ray.origin.x + ray.dir.x, z: ray.origin.z + ray.dir.z });
+  const dx = f.x - o.x;
+  const dy = f.y - o.y;
+  let best: { soffit: Soffit; distance: number } | null = null;
+  for (const s of plan.soffits) {
+    const z0 = s.bottom * INCH_M;
+    const z1 = soffitTop(plan, s.bottom) * INCH_M;
+    // Clip the ray against the box: its height slab, then each footprint edge (convex footprint).
+    let t0 = 0;
+    let t1 = maxDistance;
+    if (Math.abs(ray.dir.y) < 1e-9) {
+      if (ray.origin.y < z0 || ray.origin.y > z1) continue;
+    } else {
+      const a = (z0 - ray.origin.y) / ray.dir.y;
+      const b = (z1 - ray.origin.y) / ray.dir.y;
+      t0 = Math.max(t0, Math.min(a, b));
+      t1 = Math.min(t1, Math.max(a, b));
+    }
+    const poly = s.poly;
+    const ccw = signedArea2(poly) > 0;
+    for (let i = 0; i < poly.length && t0 <= t1; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      // Inward normal of edge p->q.
+      let nx = -(q.y - p.y);
+      let ny = q.x - p.x;
+      if (!ccw) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const num = (o.x - p.x) * nx + (o.y - p.y) * ny; // >= 0 inside
+      const den = dx * nx + dy * ny;
+      if (Math.abs(den) < 1e-12) {
+        if (num < 0) t1 = -1;
+        continue;
+      }
+      const tt = -num / den;
+      if (den > 0) t0 = Math.max(t0, tt);
+      else t1 = Math.min(t1, tt);
+    }
+    if (t0 <= t1 && t0 > 0 && (!best || t0 < best.distance)) best = { soffit: s, distance: t0 };
+  }
+  return best;
+}
+
+function signedArea2(poly: { x: number; y: number }[]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a;
 }

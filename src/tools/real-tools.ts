@@ -21,7 +21,8 @@ import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, type Vec2 } from '../core/geom2d.js';
-import { addMarker, addMeasure, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
+import { SOFFIT_WIDTH_IN } from '../core/ceiling.js';
+import { addMarker, addMeasure, addSoffitAlong, setJoistHeight, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
 import { pickWall, raySegmentMiss, type Ray3 } from '../core/pick.js';
 import { MARKER_TYPES, type Marker } from '../core/plan.js';
 import { MARKER_INFO } from '../core/plan2d.js';
@@ -140,7 +141,7 @@ export class RealToolsSystem extends createSystem({
     this.drawPins();
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins);
+    const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins || tool === Tool.Ceiling || tool === Tool.Soffit);
     this.setTargeting(active);
     if (!active) {
       this.clearPicks();
@@ -151,7 +152,7 @@ export class RealToolsSystem extends createSystem({
     this.updateRay();
     // Planned and traced walls count as surfaces too (not for Real wall,
     // which traces the real room).
-    this.wallPoint = tool === Tool.RealWall ? null : this.planWallHit(envHit);
+    this.wallPoint = tool === Tool.RealWall || tool === Tool.Ceiling || tool === Tool.Soffit ? null : this.planWallHit(envHit);
     this.wallDot.visible = this.wallPoint !== null;
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
     const hitting = envHit || this.wallPoint !== null;
@@ -160,7 +161,7 @@ export class RealToolsSystem extends createSystem({
       this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, tool);
-    this.drawLive(hitting);
+    this.drawLive(hitting, tool);
   }
 
   private setTargeting(on: boolean): void {
@@ -241,8 +242,10 @@ export class RealToolsSystem extends createSystem({
     }
     if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Tool.Pins) return this.placePin(app, hit);
+    if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
+    if (tool === Tool.Soffit && hit.n.y > -0.5) return this.say(app, 'Aim at the underside of the duct or beam (the dot should be on its bottom face).');
     const vertical = Math.abs(hit.n.y) < 0.5;
-    if (tool !== Tool.Measure && !vertical) return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
+    if (tool !== Tool.Measure && tool !== Tool.Soffit && !vertical) return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
     this.picks.push(hit);
     const dot = new Mesh(this.dotGeo, this.dotMat);
     dot.position.copy(hit.p);
@@ -253,14 +256,38 @@ export class RealToolsSystem extends createSystem({
         [Tool.RealWall]: 'Now pinch the same wall near its other end.',
         [Tool.RealDoor]: 'Now pinch the wall just past the other side of the doorway.',
         [Tool.Measure]: 'Now pinch the second point.',
-      }[tool as 'realwall' | 'realdoor' | 'measure'];
+        [Tool.Soffit]: 'Now pinch its underside near the other end.',
+      }[tool as 'realwall' | 'realdoor' | 'measure' | 'soffit'];
       return this.say(app, next);
     }
     const [a, b] = this.picks;
     this.clearPicks();
     if (tool === Tool.RealWall) this.addRealWall(app, a, b);
     else if (tool === Tool.RealDoor) this.addRealDoor(app, a, b);
+    else if (tool === Tool.Soffit) this.addSoffit(app, a, b);
     else this.addMeasureLine(app, a, b);
+  }
+
+  /** Ceiling tool: the joist underside you pointed at becomes the structure height. */
+  private setCeiling(app: Entity, hit: SurfaceHit): void {
+    if (hit.n.y > -0.5) return this.say(app, 'Aim up at the bottom of a joist (the dot should be on a surface facing down).');
+    const h = Math.round(mToIn(hit.p.y) * 4) / 4;
+    appContext().session.store.edit('Measure ceiling', (d) => setJoistHeight(d, h));
+    this.say(app, `Joists at ${formatLength(h)}. New walls now go up to them. Pick each room's ceiling in its panel.`);
+  }
+
+  /** Soffit tool: two points on a duct or beam's underside make a box around it. */
+  private addSoffit(app: Entity, a: SurfaceHit, b: SurfaceHit): void {
+    const { session, transform } = appContext();
+    const pa = worldToPlan(transform, { x: a.p.x, z: a.p.z });
+    const pb = worldToPlan(transform, { x: b.p.x, z: b.p.z });
+    const bottom = Math.round(mToIn(Math.min(a.p.y, b.p.y)) * 4) / 4;
+    let id: string | null = null;
+    session.store.edit('Add soffit', (d) => {
+      id = addSoffitAlong(d, pa, pb, SOFFIT_WIDTH_IN, bottom);
+    });
+    if (!id) return this.say(app, 'Those points are too close. Pinch near each end of the duct.');
+    this.say(app, `Soffit added: ${formatLength(Math.hypot(pb.x - pa.x, pb.y - pa.y))} long, ${formatLength(bottom)} off the floor. Select it to change its width.`);
   }
 
   private addRealWall(app: Entity, a: SurfaceHit, b: SurfaceHit): void {
@@ -352,7 +379,23 @@ export class RealToolsSystem extends createSystem({
   }
 
   /** Line and length from the first pick to the reticle while choosing the second. */
-  private drawLive(hitting: boolean): void {
+  private drawLive(hitting: boolean, tool = ''): void {
+    if (!this.picks.length && hitting && (tool === Tool.Ceiling || tool === Tool.Soffit)) {
+      // Height readout at the dot, so you can see what you are about to measure.
+      this.live.visible = false;
+      this.reticle.object3D!.getWorldPosition(this.tmp);
+      const text = `${formatLength(Math.round(mToIn(this.tmp.y)))} up`;
+      if (text !== this.liveText || !this.liveLabel) {
+        this.liveText = text;
+        if (this.liveLabel) disposeTextSprite(this.liveLabel);
+        this.liveLabel = makeTextSprite(text);
+        this.dots.add(this.liveLabel);
+      }
+      this.liveLabel.position.copy(this.tmp);
+      this.liveLabel.position.y -= 0.08;
+      this.liveLabel.visible = true;
+      return;
+    }
     if (!this.picks.length || !hitting) {
       this.live.visible = false;
       if (this.liveLabel) this.liveLabel.visible = false;

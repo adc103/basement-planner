@@ -81,3 +81,23 @@ describe('raySegmentMiss', () => {
     expect(r.miss).toBeCloseTo(2);
   });
 });
+
+describe('pickSoffit', () => {
+  it('hits a soffit from below and misses beside it', async () => {
+    const { pickSoffit } = await import('../src/core/pick');
+    const { addSoffitAlong, setJoistHeight } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const s = new PlanStore(createEmptyPlan());
+    // Duct along x from 0 to 100 in at y = -60 in (1.52 m ahead), 16 in wide, bottom 84 in.
+    s.edit('d', (d) => {
+      setJoistHeight(d, 94);
+      addSoffitAlong(d, { x: 0, y: -60 }, { x: 100, y: -60 }, 16, 84);
+    });
+    const t = { theta: 0, tx: 0, tz: 0 };
+    const up = (x: number, z: number) => ({ origin: { x, y: 1.2, z: 0 }, dir: (() => { const v = { x: 0, y: 2.2 - 1.2, z }; const l = Math.hypot(v.y, v.z); return { x: 0, y: v.y / l, z: v.z / l }; })() });
+    const hit = pickSoffit(s.plan, t, up(1.0, -1.52));
+    expect(hit?.soffit.id).toBe(s.plan.soffits[0].id);
+    expect(pickSoffit(s.plan, t, up(-1.0, -1.52))).toBeNull();
+  });
+});

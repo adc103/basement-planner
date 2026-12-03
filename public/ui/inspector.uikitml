@@ -5,7 +5,7 @@
 <style>
   .root {
     flex-direction: column;
-    width: 440px;
+    width: 480px;
   }
 
   .content {
@@ -37,6 +37,17 @@
   .row {
     flex-direction: row;
     gap: 8px;
+  }
+
+  .section {
+    color: #5b5e66;
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 4px;
+  }
+
+  .section:dark {
+    color: #a6aab3;
   }
 
   .chips {
@@ -82,6 +93,7 @@
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
       </Button>
     </div>
+    <div id="room-name-head" class="section">Name</div>
     <div id="room-row" class="chips">
       <Button id="rn-0" variant="secondary">
         <ButtonLabel>Family room</ButtonLabel>
@@ -108,6 +120,7 @@
         <ButtonLabel>Utility</ButtonLabel>
       </Button>
     </div>
+    <div id="room-floor-head" class="section">Floor</div>
     <div id="room-floor-row" class="chips">
       <Button id="rf-none" variant="secondary">
         <ButtonLabel>No finish</ButtonLabel>
@@ -126,6 +139,41 @@
       </Button>
       <Button id="rf-epoxy" variant="secondary">
         <ButtonLabel>Epoxy</ButtonLabel>
+      </Button>
+    </div>
+    <div id="room-ceiling-head" class="section">Ceiling</div>
+    <div id="room-ceiling-row" class="chips">
+      <Button id="rc-open" variant="secondary">
+        <ButtonLabel>Open joists</ButtonLabel>
+      </Button>
+      <Button id="rc-drywall" variant="secondary">
+        <ButtonLabel>Drywall</ButtonLabel>
+      </Button>
+      <Button id="rc-drop" variant="secondary">
+        <ButtonLabel>Drop ceiling</ButtonLabel>
+      </Button>
+    </div>
+    <div id="room-height-row" class="row">
+      <Button id="rc-lower" variant="secondary">
+        <ButtonLabel>Lower 1 in</ButtonLabel>
+      </Button>
+      <Button id="rc-higher" variant="secondary">
+        <ButtonLabel>Raise 1 in</ButtonLabel>
+      </Button>
+    </div>
+    <div id="ceil-info" class="info">-</div>
+    <div id="soffit-row" class="chips">
+      <Button id="sf-narrower" variant="secondary">
+        <ButtonLabel>Width -2 in</ButtonLabel>
+      </Button>
+      <Button id="sf-wider" variant="secondary">
+        <ButtonLabel>+2 in</ButtonLabel>
+      </Button>
+      <Button id="sf-lower" variant="secondary">
+        <ButtonLabel>Lower 1 in</ButtonLabel>
+      </Button>
+      <Button id="sf-higher" variant="secondary">
+        <ButtonLabel>Raise 1 in</ButtonLabel>
       </Button>
     </div>
     <div class="row">

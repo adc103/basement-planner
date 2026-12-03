@@ -14,7 +14,7 @@ type GroupId = 'draw' | 'edit' | 'real' | 'plan';
 const GROUPS: Record<GroupId, ToolId[]> = {
   draw: [Tool.Walls, Tool.Doors],
   edit: [Tool.Select, Tool.Delete],
-  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Align],
+  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit, Tool.Align],
   plan: [Tool.Rooms, Tool.Pins],
 };
 
@@ -33,12 +33,14 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
+  ['tool-ceiling', Tool.Ceiling, 'Point up at the bottom of a joist and pinch to measure the ceiling.'],
+  ['tool-soffit', Tool.Soffit, 'Pinch the underside of a duct or beam near one end, then near the other.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
 ];
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins',
+  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit',
 };
 const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
 
@@ -109,7 +111,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'display', 'undo', 'redo']) {
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'display', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }

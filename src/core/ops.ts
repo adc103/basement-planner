@@ -1,4 +1,5 @@
 import type { Draft } from 'immer';
+import { soffitPoly } from './ceiling.js';
 import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
 import { z } from 'zod';
 import { FramingSchema, MarkerSchema, newId, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
@@ -398,6 +399,30 @@ export function addSoffit(d: Draft<Plan>, poly: Vec2[], bottom: number): string 
   const id = newId('sf');
   d.soffits.push(SoffitSchema.parse({ id, poly: poly.map((p) => ({ x: p.x, y: p.y })), bottom }));
   return id;
+}
+
+/** A soffit pointed out along a duct or beam: its center line, width and underside (inches). */
+export function addSoffitAlong(d: Draft<Plan>, a: Vec2, b: Vec2, width: number, bottom: number): string | null {
+  if (dist(a, b) < 6) return null;
+  const id = newId('sf');
+  d.soffits.push(SoffitSchema.parse({ id, poly: soffitPoly(a, b, width), a: { ...a }, b: { ...b }, width, bottom }));
+  return id;
+}
+
+export function setSoffitWidth(d: Draft<Plan>, id: string, width: number): boolean {
+  const s = d.soffits.find((x) => x.id === id);
+  if (!s || !s.a || !s.b || width < 2) return false;
+  s.width = width;
+  s.poly = soffitPoly(s.a, s.b, width);
+  return true;
+}
+
+/** Record the measured joist underside; planned walls still at the old default follow it. */
+export function setJoistHeight(d: Draft<Plan>, height: number): void {
+  const old = d.settings.wallHeight;
+  d.settings.joistHeight = height;
+  d.settings.wallHeight = Math.round(height);
+  for (const w of d.walls) if (w.kind === 'new' && Math.abs(w.height - old) < 0.01) w.height = Math.round(height);
 }
 
 export function deleteSoffit(d: Draft<Plan>, id: string): void {

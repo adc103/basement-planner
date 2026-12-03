@@ -113,6 +113,12 @@
         </ButtonIcon>
         <ButtonLabel>Measure</ButtonLabel>
       </Button>
+      <Button id="tool-ceiling" variant="secondary">
+        <ButtonLabel>Ceiling</ButtonLabel>
+      </Button>
+      <Button id="tool-soffit" variant="secondary">
+        <ButtonLabel>Soffit</ButtonLabel>
+      </Button>
       <Button id="tool-align" variant="secondary">
         <ButtonLabel>Align</ButtonLabel>
       </Button>

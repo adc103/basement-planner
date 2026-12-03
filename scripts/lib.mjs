@@ -87,7 +87,12 @@ export function targets() {
 }
 
 export async function clickUi(name) {
-  const t = targets().find((x) => x.name === name);
+  // Panels can take a few frames to appear or re-lay out after a selection.
+  let t;
+  for (let i = 0; i < 8 && !t; i++) {
+    t = targets().find((x) => x.name === name);
+    if (!t) await sleep(250);
+  }
   if (!t) throw new Error(`no UI target ${name}`);
   await pinch(t.position, { after: 400 });
 }

@@ -12,12 +12,14 @@ export const Tool = {
   Measure: 'measure',
   Rooms: 'rooms',
   Pins: 'pins',
+  Ceiling: 'ceiling',
+  Soffit: 'soffit',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Cutaway: 'cutaway', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it
@@ -53,6 +55,10 @@ export const AppState = createComponent('AppState', {
   resetRequested: { type: Types.Boolean, default: false },
   /** Set by the menu's Finish button; the active tool consumes it. */
   finishRequested: { type: Types.Boolean, default: false },
+  /** Measured joist underside, inches (0 = not measured); mirrors the plan for tests. */
+  joistHeightIn: { type: Types.Float32, default: 0 },
+  /** Soffits in the plan (kept in sync by the ceiling view). */
+  soffits: { type: Types.Int32, default: 0 },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

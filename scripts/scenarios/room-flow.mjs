@@ -46,10 +46,9 @@ check('room selected', state(app).selectedKind === 'room');
 await clickUi('rn-1');
 await clickUi('rf-lvp');
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
-const title = JSON.stringify(cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-title' }).result);
-const info = JSON.stringify(cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-info' }).result);
-check('one tap names it Bedroom', /Bedroom/.test(title), title.slice(0, 160));
-check('one tap sets the LVP floor', /lvp/i.test(info), info.slice(0, 160));
+const textOf = (sel) => cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result.elements?.[0]?.text ?? '';
+check('one tap names it Bedroom', textOf('#insp-title') === 'Bedroom', textOf('#insp-title'));
+check('one tap sets the LVP floor', /lvp floor/i.test(textOf('#insp-info')), textOf('#insp-info'));
 await clickUi('insp-close');
 
 // Display cycles see-through -> cutaway -> solid.

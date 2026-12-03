@@ -23,6 +23,7 @@ import {
   addOpening,
   clampOpeningOffset,
   deleteOpening,
+  deleteSoffit,
   deleteWall,
   mergeNode,
   moveNode,
@@ -31,7 +32,7 @@ import {
   openingOverlaps,
   wallEnds,
 } from '../core/ops.js';
-import { pickWall, type Ray3, type WallPick } from '../core/pick.js';
+import { pickSoffit, pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap } from '../core/snapping.js';
@@ -213,9 +214,21 @@ export class EditToolsSystem extends createSystem({
 
   private click(app: Entity, tool: string, at: { wall: WallPick | null }): void {
     const { store } = appContext().session;
+    const plan = store.plan;
     const hit = at.wall;
+    // A soffit overhead counts when the ray reaches it before any wall.
+    const soffit = tool === Tool.Select || tool === Tool.Delete ? pickSoffit(plan, appContext().transform, this.ray) : null;
+    if (soffit && (!hit || soffit.distance < hit.distance)) {
+      const id = soffit.soffit.id;
+      if (tool === Tool.Delete) {
+        store.edit('Delete soffit', (d) => deleteSoffit(d, id));
+        this.clearSelection(app, id);
+        return this.say(app, 'Soffit deleted.');
+      }
+      return this.selectItem(app, Selection.Soffit, id);
+    }
     if (tool === Tool.Delete) {
-      if (!hit) return this.say(app, 'Point at a wall or door to delete it.');
+      if (!hit) return this.say(app, 'Point at a wall, door or soffit to delete it.');
       if (hit.opening) {
         const id = hit.opening.id;
         store.edit('Delete door', (d) => deleteOpening(d, id));

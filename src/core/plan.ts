@@ -159,6 +159,10 @@ export const RoomSchema = z.object({
 export const SoffitSchema = z.object({
   id: z.string(),
   poly: z.array(PointSchema),
+  /** When made by pointing along a duct: its center line and width (poly follows them). */
+  a: PointSchema.nullable().default(null),
+  b: PointSchema.nullable().default(null),
+  width: z.number().positive().nullable().default(null),
   /** Height of the soffit's underside above the floor, inches. */
   bottom: z.number().positive(),
   ...elementFields,
@@ -222,7 +226,10 @@ export const SettingsSchema = z.object({
   /** Fingerprint of the last room scan imported, so unchanged scans aren't re-imported. */
   scanSignature: z.string().nullable().default(null),
   autoImportScan: z.boolean().default(false),
-  ceilingType: z.enum(CEILING_TYPES).default('drywall'),
+  /** Leaving the real joists open is the default: nothing is drawn until a finish is chosen. */
+  ceilingType: z.enum(CEILING_TYPES).default('open'),
+  /** Measured underside of the real floor joists above the basement, inches (null = not measured). */
+  joistHeight: z.number().positive().nullable().default(null),
   showCeiling: z.boolean().default(false),
   /** How real (existing) walls are drawn: like planned walls, as outlines, or not at all. */
   realWalls: z.enum(['shown', 'outline', 'hidden']).default('shown'),

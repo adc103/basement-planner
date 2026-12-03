@@ -13,11 +13,16 @@ import {
   setWallHeight,
   setWallKind,
   setWallLength,
+  deleteSoffit,
+  setSoffitBottom,
+  setSoffitWidth,
   setWallThickness,
   wallLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { FINISHES } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, type Plan, type Soffit } from './core/plan.js';
+import { ceilingFor, ceilingSummary } from './core/ceiling.js';
+import type { Draft } from 'immer';
 import { FINISH_NAMES } from './core/plan2d.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
@@ -137,6 +142,46 @@ export class InspectorSystem extends createSystem({
         });
       }));
     }
+    for (const t of CEILING_TYPES) {
+      on(this.doc, `rc-${t}`, edit('Room ceiling', (id) => {
+        store().edit('Room ceiling', (d) => {
+          const room = d.rooms.find((x) => x.id === id);
+          if (!room) return;
+          room.ceilingType = t;
+          room.ceilingHeight = null; // back to the height worked out from the joists and ducts
+        });
+        if (store().plan.settings.joistHeight === null && t !== 'open') this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
+      }));
+    }
+    const nudgeCeiling = (by: number) => edit('Ceiling height', (id) => {
+      const plan = store().plan;
+      const r = plan.rooms.find((x) => x.id === id);
+      if (!r) return;
+      const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
+      if (c.height === null) return this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
+      const next = c.height + by;
+      const joists = plan.settings.joistHeight;
+      if (joists !== null && next > joists) return this.say('A ceiling cannot go above the joists.');
+      store().edit('Ceiling height', (d) => {
+        const room = d.rooms.find((x) => x.id === id);
+        if (room) room.ceilingHeight = next;
+      });
+    });
+    on(this.doc, 'rc-lower', nudgeCeiling(-1));
+    on(this.doc, 'rc-higher', nudgeCeiling(1));
+    const soffitEdit = (fn: (d: Draft<Plan>, s: Soffit) => void) => edit('Soffit', (id) => {
+      store().edit('Soffit', (d) => {
+        const sf = d.soffits.find((x) => x.id === id);
+        if (sf) fn(d, sf as Soffit);
+      });
+    });
+    on(this.doc, 'sf-narrower', soffitEdit((d, sf) => void setSoffitWidth(d, sf.id, (sf.width ?? 16) - 2)));
+    on(this.doc, 'sf-wider', soffitEdit((d, sf) => void setSoffitWidth(d, sf.id, (sf.width ?? 16) + 2)));
+    on(this.doc, 'sf-lower', soffitEdit((d, sf) => void setSoffitBottom(d, sf.id, sf.bottom - 1)));
+    on(this.doc, 'sf-higher', soffitEdit((d, sf) => {
+      const joists = d.settings.joistHeight;
+      if (joists === null || sf.bottom + 1 < joists) setSoffitBottom(d, sf.id, sf.bottom + 1);
+    }));
     on(this.doc, 'insp-delete', () => {
       const app = this.app();
       if (!app) return;
@@ -145,6 +190,7 @@ export class InspectorSystem extends createSystem({
       if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
       if (kind === Selection.Room) store().edit('Remove room name', (d) => deleteRoom(d, id));
+      if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       this.select(app, Selection.None, '');
       this.say('Deleted.');
     });
@@ -182,7 +228,8 @@ export class InspectorSystem extends createSystem({
     const exists =
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
-      (kind === Selection.Room && plan.rooms.some((r) => r.id === id));
+      (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
+      (kind === Selection.Soffit && plan.soffits.some((x) => x.id === id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
       this.select(app, Selection.None, '');
@@ -212,17 +259,15 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
+    const ROWS = ['wall-row-1', 'wall-row-2', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-height-row', 'ceil-info', 'soffit-row'];
+    const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
       text('insp-info', `${formatLength(wallLength(plan, w))} long, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
-      show('wall-row-1', true);
-      show('wall-row-2', true);
-      show('door-row', false);
-      show('room-row', false);
-      show('room-floor-row', false);
+      only('wall-row-1', 'wall-row-2');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
@@ -230,22 +275,25 @@ export class InspectorSystem extends createSystem({
       text('insp-info', face ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor` : 'Walls around it are no longer closed.');
       ROOM_CHIPS.forEach((n, i) => pick(`rn-${i}`, r.name === n || r.name.startsWith(`${n} `)));
       for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
-      show('wall-row-1', false);
-      show('wall-row-2', false);
-      show('door-row', false);
-      show('room-row', true);
-      show('room-floor-row', true);
+      const c = ceilingFor(plan, r, face?.outline ?? null);
+      for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
+      text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
+      only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), 'ceil-info');
+    } else if (kind === Selection.Soffit) {
+      const sf = plan.soffits.find((x) => x.id === id)!;
+      const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
+      text('insp-title', 'Soffit');
+      text('insp-info', `${len ? `${formatLength(len)} long, ` : ''}${sf.width ? `${formatLength(sf.width)} wide, ` : ''}bottom ${formatLength(sf.bottom)} off the floor`);
+      only('soffit-row');
+      show('sf-narrower', !!sf.width);
+      show('sf-wider', !!sf.width);
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
       text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall`);
       text('door-width-label', `Width ${formatLength(o.width)}`);
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
-      show('wall-row-1', false);
-      show('wall-row-2', false);
-      show('door-row', true);
-      show('room-row', false);
-      show('room-floor-row', false);
+      only('door-row');
     }
   }
 
@@ -298,6 +346,14 @@ export class InspectorSystem extends createSystem({
       if (!face) return false;
       const w = planToWorld(transform, face.center);
       this.anchor.set(w.x, 0.05, w.z);
+      return true;
+    }
+    if (kind === Selection.Soffit) {
+      const sf = plan.soffits.find((x) => x.id === id);
+      if (!sf) return false;
+      const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), { x: 0, y: 0 });
+      const w = planToWorld(transform, c);
+      this.anchor.set(w.x, sf.bottom * INCH_M, w.z);
       return true;
     }
     const h = handlesFor(plan, kind, id).find((x) => x.kind !== 'node');

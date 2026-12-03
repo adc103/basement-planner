@@ -1,6 +1,7 @@
 import { lockMarks } from './lockGeom.js';
 import { add, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
-import { roomCeiling, wallEnds } from './ops.js';
+import { wallEnds } from './ops.js';
+import { ceilingFor } from './ceiling.js';
 import type { CeilingType, Finish, MarkerType, Plan, Room } from './plan.js';
 import { centroid } from './poly.js';
 import { findRoomFaces, resolveRooms } from './rooms.js';
@@ -217,7 +218,7 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
           r.room.name,
           `${face.areaSqFt.toFixed(0)} sq ft`,
           ...(r.room.finish !== 'none' ? [FINISH_NAMES[r.room.finish]] : []),
-          ...ceilingLine(plan, r.room),
+          ...ceilingLine(plan, r.room, face.outline),
         ]
       : [`${face.areaSqFt.toFixed(0)} sq ft`];
     lines.forEach((l, i) => {
@@ -276,8 +277,9 @@ function cap(s: string): string {
 
 export const CEILING_NAMES: Record<CeilingType, string> = { drywall: 'Drywall ceiling', drop: 'Drop ceiling', open: 'Open joists' };
 
-function ceilingLine(plan: Plan, room: Room): string[] {
-  const c = roomCeiling(plan, room);
-  const custom = room.ceilingHeight !== null || room.ceilingType !== null;
-  return custom ? [`${CEILING_NAMES[c.type]} ${formatLength(c.height)}`] : [];
+function ceilingLine(plan: Plan, room: Room, outline: Vec2[]): string[] {
+  const c = ceilingFor(plan, room, outline);
+  if (c.height === null) return room.ceilingType ? [CEILING_NAMES[c.type]] : [];
+  const low = c.lowest !== null && c.lowest < c.height - 0.01 ? ` (${formatLength(Math.round(c.lowest))} under duct)` : '';
+  return [`${CEILING_NAMES[c.type]} ${formatLength(Math.round(c.height * 4) / 4)}${low}`];
 }

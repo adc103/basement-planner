@@ -19,6 +19,7 @@ import { RoomsToolSystem } from './tools/rooms-tool.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 import { guardSystems } from './app/safe-systems.js';
+import { CeilingViewSystem } from './plan/ceiling-view.js';
 
 const session = createPlanSession();
 createAppContext(session);
@@ -46,6 +47,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(MenuSystem);
   world.registerSystem(DevStatsSystem);
   // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
+  world.registerSystem(CeilingViewSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);
 });
