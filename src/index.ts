@@ -9,11 +9,13 @@ import { InspectorSystem } from './inspector.js';
 import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
+import { setupPlanPage } from './page/plan-page.js';
 import { AlignmentSystem } from './plan/alignment-system.js';
 import { PlanViewSystem } from './plan/plan-view.js';
 import { RoomImportSystem } from './plan/room-import.js';
 import { EditToolsSystem } from './tools/edit-tools.js';
 import { RealToolsSystem } from './tools/real-tools.js';
+import { RoomsToolSystem } from './tools/rooms-tool.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 
@@ -21,6 +23,7 @@ const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();
 setupPageTools(session);
+setupPlanPage(session);
 // Save immediately when the headset sleeps or the tab closes.
 addEventListener('pagehide', () => session.flush());
 document.addEventListener('visibilitychange', () => {
@@ -36,6 +39,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(WallsToolSystem);
   world.registerSystem(EditToolsSystem);
   world.registerSystem(RealToolsSystem);
+  world.registerSystem(RoomsToolSystem);
   world.registerSystem(RoomImportSystem);
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);

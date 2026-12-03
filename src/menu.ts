@@ -14,6 +14,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall near one end, then near the other.'],
   ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
+  ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
 ];
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */

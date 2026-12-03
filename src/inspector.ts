@@ -2,6 +2,7 @@ import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState
 import { appContext } from './app/context.js';
 import { AppState, Selection } from './app-state-component.js';
 import {
+  deleteRoom,
   deleteOpening,
   deleteWall,
   flipOpening,
@@ -13,6 +14,10 @@ import {
   wallLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
+import { FINISHES } from './core/plan.js';
+import { FINISH_NAMES } from './core/plan2d.js';
+import { faceAt, findRoomFaces } from './core/rooms.js';
+import { ROOM_NAMES } from './tools/rooms-tool.js';
 import { setPanelActive } from './ui/panel-active.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
@@ -97,6 +102,31 @@ export class InspectorSystem extends createSystem({
         if (o) o.type = o.type === 'door' ? 'opening' : 'door';
       });
     }));
+    on(this.doc, 'room-name', edit('Rename room', (id) => {
+      const r = store().plan.rooms.find((x) => x.id === id);
+      if (!r) return;
+      const used = new Set(store().plan.rooms.filter((x) => x.id !== id).map((x) => x.name));
+      const i = ROOM_NAMES.indexOf(r.name);
+      for (let k = 1; k <= ROOM_NAMES.length; k++) {
+        const name = ROOM_NAMES[(i + k + ROOM_NAMES.length) % ROOM_NAMES.length];
+        if (!used.has(name) || name === 'Room') {
+          store().edit('Rename room', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (room) room.name = name;
+          });
+          return;
+        }
+      }
+    }));
+    on(this.doc, 'room-floor', edit('Room floor', (id) => {
+      const r = store().plan.rooms.find((x) => x.id === id);
+      if (!r) return;
+      const next = FINISHES[(FINISHES.indexOf(r.finish) + 1) % FINISHES.length];
+      store().edit('Room floor', (d) => {
+        const room = d.rooms.find((x) => x.id === id);
+        if (room) room.finish = next;
+      });
+    }));
     on(this.doc, 'insp-delete', () => {
       const app = this.app();
       if (!app) return;
@@ -104,6 +134,7 @@ export class InspectorSystem extends createSystem({
       const kind = app.getValue(AppState, 'selectedKind');
       if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
+      if (kind === Selection.Room) store().edit('Remove room name', (d) => deleteRoom(d, id));
       this.select(app, Selection.None, '');
       this.say('Deleted.');
     });
@@ -140,7 +171,8 @@ export class InspectorSystem extends createSystem({
     const plan = appContext().session.store.plan;
     const exists =
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
-      (kind === Selection.Door && plan.openings.some((o) => o.id === id));
+      (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
+      (kind === Selection.Room && plan.rooms.some((r) => r.id === id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
       this.select(app, Selection.None, '');
@@ -176,6 +208,18 @@ export class InspectorSystem extends createSystem({
       show('wall-row-1', true);
       show('wall-row-2', true);
       show('door-row', false);
+      show('room-row', false);
+    } else if (kind === Selection.Room) {
+      const r = plan.rooms.find((x) => x.id === id)!;
+      const face = faceAt(findRoomFaces(plan), r.seed);
+      text('insp-title', r.name);
+      text('insp-info', face ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor` : 'Walls around it are no longer closed.');
+      text('room-name-label', 'Next name');
+      text('room-floor-label', `Floor: ${FINISH_NAMES[r.finish]}`);
+      show('wall-row-1', false);
+      show('wall-row-2', false);
+      show('door-row', false);
+      show('room-row', true);
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
@@ -185,6 +229,7 @@ export class InspectorSystem extends createSystem({
       show('wall-row-1', false);
       show('wall-row-2', false);
       show('door-row', true);
+      show('room-row', false);
     }
   }
 

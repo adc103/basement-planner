@@ -10,12 +10,13 @@ export const Tool = {
   RealWall: 'realwall',
   RealDoor: 'realdoor',
   Measure: 'measure',
+  Rooms: 'rooms',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it

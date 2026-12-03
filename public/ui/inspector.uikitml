@@ -76,6 +76,14 @@
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
       </Button>
     </div>
+    <div id="room-row" class="row">
+      <Button id="room-name" variant="secondary">
+        <ButtonLabel id="room-name-label">Rename</ButtonLabel>
+      </Button>
+      <Button id="room-floor" variant="secondary">
+        <ButtonLabel id="room-floor-label">Floor</ButtonLabel>
+      </Button>
+    </div>
     <div class="row">
       <Button id="insp-delete" variant="secondary">
         <ButtonIcon>

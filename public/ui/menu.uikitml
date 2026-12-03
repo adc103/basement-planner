@@ -94,6 +94,12 @@
       <Button id="door-size" variant="secondary">
         <ButtonLabel id="door-size-label">Door 32 in</ButtonLabel>
       </Button>
+      <Button id="tool-rooms" variant="secondary">
+        <ButtonIcon>
+          <House></House>
+        </ButtonIcon>
+        <ButtonLabel>Rooms</ButtonLabel>
+      </Button>
       <Button id="tool-align" variant="secondary">
         <ButtonIcon>
           <Crosshair></Crosshair>
