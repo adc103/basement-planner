@@ -1,13 +1,19 @@
 import { World } from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
+import { createAppContext } from './app/context.js';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
+import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
 import { LabSystem } from './lab/lab.js';
+import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
+import { PlanViewSystem } from './plan/plan-view.js';
+import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 
 const session = createPlanSession();
+createAppContext(session);
 void requestPersistentStorage();
 setupPageTools(session);
 // Save immediately when the headset sleeps or the tab closes.
@@ -18,7 +24,11 @@ document.addEventListener('visibilitychange', () => {
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
+  world.createEntity().addComponent(AppState);
   world.registerSystem(WelcomePanelSystem);
+  world.registerSystem(PlanViewSystem);
+  world.registerSystem(WallsToolSystem);
+  world.registerSystem(MenuSystem);
   world.registerSystem(DevStatsSystem);
   // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
   world.registerSystem(LabSystem);

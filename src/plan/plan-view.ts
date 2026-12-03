@@ -1,0 +1,122 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  createSystem,
+  DoubleSide,
+  FrontSide,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshStandardMaterial,
+  type Entity,
+} from '@iwsdk/core';
+import { prismEdges, prismPositions } from '../core/prismMesh.js';
+import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { appContext } from '../app/context.js';
+import { AppState, Display } from '../app-state-component.js';
+
+interface Layer {
+  mesh: Mesh;
+  edges: LineSegments;
+}
+
+/**
+ * Draws every wall in the plan as one merged mesh per kind (planned, real)
+ * plus outlines: about four draw calls however big the plan gets. Geometry is
+ * rebuilt only when the plan or the plan-to-room transform changes.
+ */
+export class PlanViewSystem extends createSystem({
+  app: { required: [AppState] },
+}) {
+  private planned!: Layer;
+  private real!: Layer;
+  private plannedMat!: MeshStandardMaterial;
+  private realMat!: MeshStandardMaterial;
+  private edgeMat!: LineBasicMaterial;
+  private dirty = true;
+  private display: string | null = null;
+  private lastTransform = '';
+
+  init(): void {
+    this.plannedMat = new MeshStandardMaterial({ color: 0xe9e4da, roughness: 0.9, metalness: 0 });
+    this.realMat = new MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9, metalness: 0 });
+    this.edgeMat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.8 });
+    this.planned = this.makeLayer('PlannedWalls', this.plannedMat);
+    this.real = this.makeLayer('RealWalls', this.realMat);
+    const unsubscribe = appContext().session.store.subscribe(() => {
+      this.dirty = true;
+    });
+    this.cleanupFuncs.push(unsubscribe);
+  }
+
+  private makeLayer(name: string, material: MeshStandardMaterial): Layer {
+    const mesh = new Mesh(new BufferGeometry(), material);
+    mesh.name = name;
+    const edges = new LineSegments(new BufferGeometry(), this.edgeMat);
+    edges.name = `${name}Edges`;
+    const meshEntity: Entity = this.world.createTransformEntity(mesh);
+    const edgeEntity: Entity = this.world.createTransformEntity(edges);
+    meshEntity.object3D!.frustumCulled = false;
+    edgeEntity.object3D!.frustumCulled = false;
+    return { mesh, edges };
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const display = app.getValue(AppState, 'display') ?? Display.Ghost;
+    if (display !== this.display) this.applyDisplay(display);
+
+    const { transform, session } = appContext();
+    const tKey = `${transform.theta},${transform.tx},${transform.tz}`;
+    if (tKey !== this.lastTransform) {
+      this.lastTransform = tKey;
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+
+    const plan = session.store.plan;
+    const footprints = computeFootprints(plan);
+    const planned: WallPrism[] = [];
+    const real: WallPrism[] = [];
+    for (const wall of plan.walls) {
+      const fp = footprints.get(wall.id);
+      if (!fp || wall.demolish) continue;
+      (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, wall, plan.openings));
+    }
+    this.fill(this.planned, planned);
+    this.fill(this.real, real);
+    app.setValue(AppState, 'walls', plan.walls.length);
+    app.setValue(AppState, 'canUndo', session.store.canUndo);
+    app.setValue(AppState, 'canRedo', session.store.canRedo);
+  }
+
+  private fill(layer: Layer, prisms: WallPrism[]): void {
+    const { transform } = appContext();
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(prismPositions(prisms, transform), 3));
+    geo.computeVertexNormals();
+    layer.mesh.geometry.dispose();
+    layer.mesh.geometry = geo;
+    layer.mesh.visible = prisms.length > 0;
+
+    const edges = new BufferGeometry();
+    edges.setAttribute('position', new BufferAttribute(prismEdges(prisms, transform), 3));
+    layer.edges.geometry.dispose();
+    layer.edges.geometry = edges;
+    layer.edges.visible = prisms.length > 0;
+  }
+
+  private applyDisplay(display: string): void {
+    this.display = display;
+    const ghost = display === Display.Ghost;
+    for (const mat of [this.plannedMat, this.realMat]) {
+      mat.transparent = ghost;
+      mat.opacity = ghost ? 0.35 : 1;
+      mat.depthWrite = !ghost;
+      mat.side = ghost ? DoubleSide : FrontSide;
+      mat.needsUpdate = true;
+    }
+  }
+}

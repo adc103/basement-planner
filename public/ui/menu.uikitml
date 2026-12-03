@@ -1,0 +1,77 @@
+<!--
+  Main menu, shown in AR above the left hand or controller. Text uses a dark
+  color plus a light :dark variant because the Horizon Panel follows the
+  color scheme.
+-->
+<style>
+  .root {
+    flex-direction: column;
+    width: 360px;
+  }
+
+  .content {
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+  }
+
+  .eyebrow {
+    color: #6b5a00;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+  }
+
+  .eyebrow:dark {
+    color: #f5d90a;
+  }
+
+  .row {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .status {
+    color: #3a3b40;
+    font-size: 16px;
+    line-height: 1.3;
+  }
+
+  .status:dark {
+    color: #dddfe3;
+  }
+</style>
+<Panel class="root">
+  <div class="content">
+    <div class="eyebrow">BASEMENT PLANNER</div>
+    <div class="row">
+      <Button id="tool-walls">
+        <ButtonIcon>
+          <PencilRuler></PencilRuler>
+        </ButtonIcon>
+        <ButtonLabel>Walls</ButtonLabel>
+      </Button>
+      <Button id="finish" variant="secondary">
+        <ButtonLabel>Finish</ButtonLabel>
+      </Button>
+    </div>
+    <div class="row">
+      <Button id="undo" variant="secondary">
+        <ButtonIcon>
+          <Undo2></Undo2>
+        </ButtonIcon>
+        <ButtonLabel>Undo</ButtonLabel>
+      </Button>
+      <Button id="redo" variant="secondary">
+        <ButtonIcon>
+          <Redo2></Redo2>
+        </ButtonIcon>
+        <ButtonLabel>Redo</ButtonLabel>
+      </Button>
+      <Button id="display" variant="secondary">
+        <ButtonLabel id="display-label">Solid</ButtonLabel>
+      </Button>
+    </div>
+    <div id="menu-status" class="status">Pick Walls, then pinch corners on the floor.</div>
+  </div>
+</Panel>

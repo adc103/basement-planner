@@ -16,6 +16,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { formatLength, mToIn } from '../core/units.js';
+import { RightSelectTracker } from '../input/right-select.js';
 import { AnchorStatus, InputKind, LabState } from './lab-state-component.js';
 
 /** The lab page is on with `?lab` in the URL. */
@@ -78,9 +79,8 @@ export class LabSystem extends createSystem({
   private lastPoint = new Vector3();
   private prevPoint = new Vector3();
   private pending = new Vector3();
-  private selecting = false;
   private pendingHit = false;
-  private selectHitUi = false;
+  private select = new RightSelectTracker();
   private session: PersistSession | null = null;
   private anchor: XRAnchor | null = null;
   private pendingSave = false;
@@ -220,29 +220,14 @@ export class LabSystem extends createSystem({
     }
   }
 
-  /**
-   * Right pinch or trigger (IWSDK's select state covers hands and
-   * controllers). The point is taken where the ray hit when the select began
-   * and dropped on release, unless the select pressed a panel button.
-   */
+  /** Right pinch or trigger drops a point where the ray was when the press began. */
   private trackRightSelect(): void {
-    const sel = this.input.xr.getSelectState('right');
-    if (sel.start) {
-      this.selecting = true;
-      this.selectHitUi = false;
+    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.session, () => {
       this.pendingHit = this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null;
       if (this.pendingHit) this.reticle.object3D!.getWorldPosition(this.pending);
-    }
-    if (this.selecting && this.queries.pressed.entities.size > 0) this.selectHitUi = true;
-    if (!sel.end || !this.selecting) return;
-    this.selecting = false;
-    if (this.selectHitUi) return;
-
-    let isHand = false;
-    for (const source of this.session?.inputSources ?? []) {
-      if (source.handedness === 'right') isHand = source.hand != null;
-    }
-    this.state.setValue(LabState, 'lastInput', isHand ? InputKind.Hand : InputKind.Controller);
+    });
+    if (!ev || ev.pressedUi) return;
+    this.state.setValue(LabState, 'lastInput', ev.isHand ? InputKind.Hand : InputKind.Controller);
     if (!this.pendingHit) {
       this.say('No surface under the ray. Try a wall or the floor.');
       return;

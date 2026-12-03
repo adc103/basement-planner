@@ -1,0 +1,323 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  createSystem,
+  InputComponent,
+  LineDashedMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  Pressed,
+  Quaternion,
+  RingGeometry,
+  UIKit,
+  UIKitMLAsset,
+  Vector3,
+  VisibilityState,
+  type Entity,
+  type Object3D,
+} from '@iwsdk/core';
+import { appContext } from '../app/context.js';
+import { AppState, Tool } from '../app-state-component.js';
+import { planToWorld, worldToPlan } from '../core/alignment.js';
+import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
+import { addWallBetween } from '../core/ops.js';
+import { prismPositions } from '../core/prismMesh.js';
+import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
+import { formatLength, INCH_M } from '../core/units.js';
+import { RightSelectTracker } from '../input/right-select.js';
+
+/** Cursor colours by snap kind: corners orange, guides blue, plain grey. */
+const SNAP_COLOR: Record<SnapKind, number> = {
+  endpoint: 0xf97316,
+  midpoint: 0xf97316,
+  intersection: 0xf97316,
+  edge: 0xf59e0b,
+  follow: 0x38bdf8,
+  angle: 0x38bdf8,
+  perpendicular: 0x38bdf8,
+  extension: 0x38bdf8,
+  grid: 0xe5e7eb,
+  free: 0xe5e7eb,
+};
+
+const MAX_RAY_M = 15;
+const GUIDE_REACH_M = 0.6;
+const LABEL_HEIGHT_M = 0.9;
+
+/**
+ * Walls tool: aim the right hand or controller at the floor, pinch or pull the
+ * trigger to place corners. Each new corner adds a wall from the last one.
+ * Finish by placing the same corner twice, closing the loop on the first
+ * corner, pressing B, or the menu's Finish button.
+ */
+export class WallsToolSystem extends createSystem({
+  app: { required: [AppState] },
+  pressed: { required: [Pressed] },
+}) {
+  private cursor!: Mesh;
+  private cursorMat!: MeshBasicMaterial;
+  private band!: Mesh;
+  private guides!: LineSegments;
+  private label: Object3D | undefined;
+  private labelText: UIKit.Text | null | undefined;
+  private select = new RightSelectTracker();
+
+  private first: Vec2 | null = null;
+  private last: Vec2 | null = null;
+  private chain = 0;
+  private current: SnapResult | null = null;
+  private pending: Vec2 | null = null;
+  private lastRaw = new Vector3(Infinity, 0, 0);
+  private lastLabel = '';
+
+  private origin = new Vector3();
+  private dir = new Vector3();
+  private quat = new Quaternion();
+  private head = new Vector3();
+
+  init(): void {
+    this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, transparent: true });
+    this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
+    this.cursor.rotation.x = -Math.PI / 2;
+    this.cursor.renderOrder = 20;
+    this.cursor.name = 'WallsCursor';
+    this.addObject(this.cursor);
+
+    this.band = new Mesh(
+      new BufferGeometry(),
+      new MeshBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.35, depthWrite: false }),
+    );
+    this.band.name = 'WallsPreview';
+    this.band.frustumCulled = false;
+    this.addObject(this.band);
+
+    this.guides = new LineSegments(
+      new BufferGeometry(),
+      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+    );
+    this.guides.name = 'WallsGuides';
+    this.guides.frustumCulled = false;
+    this.guides.renderOrder = 19;
+    this.addObject(this.guides);
+
+    this.label = this.world.getSceneObject<UIKitMLAsset>('length-label');
+    this.labelText = this.world.getSceneObject<UIKitMLAsset>('length-label')?.getElementById<UIKit.Text>('length-text');
+    this.hideAll();
+
+    // Undo, redo or loading a plan can remove the wall the chain ends on.
+    const unsubscribe = appContext().session.store.subscribe((_plan, reason) => {
+      if (reason !== 'edit') this.endChain();
+    });
+    this.cleanupFuncs.push(unsubscribe);
+  }
+
+  private addObject(obj: Object3D): Entity {
+    return this.world.createTransformEntity(obj);
+  }
+
+  update(): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    if (app.getValue(AppState, 'tool') !== Tool.Walls || !inXR) {
+      if (this.chain > 0) this.endChain(app);
+      this.hideAll();
+      return;
+    }
+
+    if (app.getValue(AppState, 'finishRequested')) {
+      app.setValue(AppState, 'finishRequested', false);
+      this.endChain(app, 'Finished. Pick a new start corner.');
+    }
+    if (this.input.xr.gamepads.right?.getButtonDown(InputComponent.B_Button)) {
+      this.endChain(app, 'Finished. Pick a new start corner.');
+    }
+
+    this.aim();
+
+    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+      this.pending = this.current ? { ...this.current.point } : null;
+    });
+    if (ev && !ev.pressedUi) this.place(app);
+
+    this.drawPreview(app);
+  }
+
+  /** Floor point under the right ray, snapped. Recomputed only when the ray moves. */
+  private aim(): void {
+    const raySpace = this.player.raySpaces.right;
+    raySpace.getWorldPosition(this.origin);
+    raySpace.getWorldQuaternion(this.quat);
+    this.dir.set(0, 0, -1).applyQuaternion(this.quat);
+    if (this.dir.y > -0.02) {
+      this.current = null;
+      return;
+    }
+    const t = -this.origin.y / this.dir.y;
+    if (t <= 0 || t > MAX_RAY_M) {
+      this.current = null;
+      return;
+    }
+    const x = this.origin.x + this.dir.x * t;
+    const z = this.origin.z + this.dir.z * t;
+    if (this.current && Math.abs(x - this.lastRaw.x) < 0.002 && Math.abs(z - this.lastRaw.z) < 0.002) return;
+    this.lastRaw.set(x, 0, z);
+
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const raw = worldToPlan(transform, { x, z });
+    // Wider snap radius when aiming far away: about 1.5 in per meter of reach.
+    const tolerance = Math.max(2, (t / INCH_M) * 0.04);
+    this.current = snap(plan, raw, {
+      ...defaultSnapOptions,
+      tolerance,
+      from: this.last ?? undefined,
+      axisAngle: primaryAxis(plan),
+      drawThickness: plan.settings.wallThickness,
+    });
+  }
+
+  private place(app: Entity): void {
+    const p = this.pending;
+    this.pending = null;
+    if (!p) {
+      this.say(app, 'Aim at the floor to place a corner.');
+      return;
+    }
+    if (!this.last || !this.first) {
+      this.first = p;
+      this.last = p;
+      this.chain = 1;
+      app.setValue(AppState, 'chain', 1);
+      this.say(app, 'Start placed. Pinch the next corner.');
+      return;
+    }
+    if (dist(p, this.last) < 1) {
+      this.endChain(app, 'Finished. Pick a new start corner.');
+      return;
+    }
+    const { store } = appContext().session;
+    const settings = store.plan.settings;
+    const from = this.last;
+    const id = store.edit('Add wall', (d) =>
+      addWallBetween(d, from, p, { height: settings.wallHeight, thickness: settings.wallThickness }),
+    );
+    if (!id) {
+      this.say(app, 'That wall already exists.');
+      return;
+    }
+    const closed = this.chain >= 2 && dist(p, this.first) < 0.5;
+    if (closed) {
+      this.endChain(app, 'Loop closed. Pick a new start corner.');
+      return;
+    }
+    this.last = p;
+    this.chain += 1;
+    app.setValue(AppState, 'chain', this.chain);
+    this.say(app, `${formatLength(dist(from, p))} wall added. Next corner, or pinch the same spot to finish.`);
+  }
+
+  private endChain(app?: Entity, message?: string): void {
+    this.first = null;
+    this.last = null;
+    this.chain = 0;
+    this.current = null;
+    this.lastRaw.set(Infinity, 0, 0);
+    if (app) {
+      app.setValue(AppState, 'chain', 0);
+      app.setValue(AppState, 'liveLengthIn', 0);
+      if (message) this.say(app, message);
+    }
+  }
+
+  private drawPreview(app: Entity): void {
+    const cur = this.current;
+    if (!cur) {
+      this.hideAll();
+      return;
+    }
+    const { transform, session } = appContext();
+    const w = planToWorld(transform, cur.point);
+    this.cursor.position.set(w.x, 0.002, w.z);
+    this.cursor.visible = true;
+    this.cursorMat.color.setHex(SNAP_COLOR[cur.kind]);
+
+    this.drawGuides(cur);
+
+    if (!this.last) {
+      this.band.visible = false;
+      this.showLabel(null, 0);
+      return;
+    }
+    const length = dist(this.last, cur.point);
+    app.setValue(AppState, 'liveLengthIn', length);
+    if (length < 0.5) {
+      this.band.visible = false;
+      this.showLabel(null, 0);
+      return;
+    }
+    const settings = session.store.plan.settings;
+    const n = scale(perp(norm(sub(cur.point, this.last))), settings.wallThickness / 2);
+    const poly = [add(this.last, n), add(cur.point, n), sub(cur.point, n), sub(this.last, n)];
+    const positions = prismPositions([{ wallId: 'preview', poly, z0: 0, z1: settings.wallHeight }], transform);
+    const geo = this.band.geometry;
+    geo.setAttribute('position', new BufferAttribute(positions, 3));
+    geo.computeBoundingSphere();
+    this.band.visible = true;
+
+    const mid = planToWorld(transform, { x: (this.last.x + cur.point.x) / 2, y: (this.last.y + cur.point.y) / 2 });
+    this.showLabel(mid, length);
+  }
+
+  private drawGuides(cur: SnapResult): void {
+    if (!cur.guides.length) {
+      this.guides.visible = false;
+      return;
+    }
+    const { transform } = appContext();
+    const reach = GUIDE_REACH_M / INCH_M;
+    const pts: number[] = [];
+    for (const g of cur.guides) {
+      const d = norm(g.line.d);
+      const toward = sub(cur.point, g.origin);
+      const sign = d.x * toward.x + d.y * toward.y >= 0 ? 1 : -1;
+      const end = add(cur.point, scale(d, sign * reach));
+      const a = planToWorld(transform, g.origin);
+      const b = planToWorld(transform, end);
+      pts.push(a.x, 0.003, a.z, b.x, 0.003, b.z);
+    }
+    this.guides.geometry.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3));
+    this.guides.computeLineDistances();
+    this.guides.visible = true;
+  }
+
+  private showLabel(at: { x: number; z: number } | null, lengthIn: number): void {
+    const label = this.label;
+    if (!label) return;
+    if (!at) {
+      label.visible = false;
+      return;
+    }
+    label.position.set(at.x, LABEL_HEIGHT_M, at.z);
+    this.player.head.getWorldPosition(this.head);
+    label.lookAt(this.head.x, LABEL_HEIGHT_M, this.head.z);
+    label.visible = true;
+    const text = formatLength(lengthIn);
+    if (text !== this.lastLabel) {
+      this.lastLabel = text;
+      this.labelText?.setProperties({ text });
+    }
+  }
+
+  private hideAll(): void {
+    this.cursor.visible = false;
+    this.band.visible = false;
+    this.guides.visible = false;
+    if (this.label) this.label.visible = false;
+  }
+
+  private say(app: Entity, message: string): void {
+    app.setValue(AppState, 'message', message);
+  }
+}

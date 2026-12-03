@@ -77,6 +77,42 @@
       }
     },
     {
+      "id": "menu",
+      "name": "Menu",
+      "content": {
+        "type": "asset",
+        "asset": "menu"
+      },
+      "transform": {
+        "position": [
+          -0.45,
+          1.25,
+          -0.6
+        ],
+        "scale": 0.065
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
+      "id": "length-label",
+      "name": "Length Label",
+      "content": {
+        "type": "asset",
+        "asset": "length-label"
+      },
+      "transform": {
+        "position": [
+          0,
+          0.3,
+          -1.5
+        ],
+        "scale": 0.25
+      }
+    },
+    {
       "id": "fill-light",
       "name": "Fill Light",
       "components": {
