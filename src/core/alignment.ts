@@ -74,3 +74,33 @@ export function solveTwoPoint(
     Math.max(Math.hypot(p1.x - w1.x, p1.z - w1.z), Math.hypot(p2.x - w2.x, p2.z - w2.z)) / INCH_M;
   return { transform, spanError: (wl - rl) / INCH_M, residual };
 }
+
+export interface FloorPose {
+  position: { x: number; y: number; z: number };
+  /** Rotation about +Y as a quaternion (x, y, z, w). */
+  orientation: { x: number; y: number; z: number; w: number };
+}
+
+/**
+ * The room pose of the plan's origin, as an anchor would store it: plan +x
+ * along the pose's local +x and plan +y along its local +z.
+ */
+export function poseFromTransform(t: PlanTransform, floorY = 0): FloorPose {
+  // planToWorld rotates (x, y) by theta into (x, z); a yaw of phi about +Y
+  // maps local (x, z) by -phi in that same plane, so phi = -theta.
+  const phi = -t.theta;
+  return {
+    position: { x: t.tx, y: floorY, z: t.tz },
+    orientation: { x: 0, y: Math.sin(phi / 2), z: 0, w: Math.cos(phi / 2) },
+  };
+}
+
+/** Inverse of poseFromTransform; pitch and roll in the pose are ignored. */
+export function transformFromPose(pose: FloorPose): PlanTransform {
+  const { x, y, z, w } = pose.orientation;
+  // Where the pose's local +x axis points in the room.
+  const ax = 1 - 2 * (y * y + z * z);
+  const az = 2 * (x * z - w * y);
+  const phi = Math.atan2(-az, ax);
+  return { theta: -phi, tx: pose.position.x, tz: pose.position.z };
+}

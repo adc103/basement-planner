@@ -94,6 +94,12 @@
       <Button id="door-size" variant="secondary">
         <ButtonLabel id="door-size-label">Door 32 in</ButtonLabel>
       </Button>
+      <Button id="tool-align" variant="secondary">
+        <ButtonIcon>
+          <Crosshair></Crosshair>
+        </ButtonIcon>
+        <ButtonLabel>Align</ButtonLabel>
+      </Button>
     </div>
     <div id="menu-status" class="status">Pick a tool. Walls: pinch corners on the floor.</div>
   </div>

@@ -86,3 +86,23 @@ describe('persistence', () => {
     expect(() => planFromJson('not json')).toThrow(/not JSON/);
   });
 });
+
+describe('anchor pose <-> plan transform', () => {
+  it('round-trips and agrees with planToWorld', async () => {
+    const { poseFromTransform, transformFromPose, planToWorld } = await import('../src/core/alignment');
+    const t = { theta: 0.7, tx: 1.25, tz: -2.5 };
+    const back = transformFromPose(poseFromTransform(t));
+    expect(back.theta).toBeCloseTo(t.theta, 9);
+    expect(back.tx).toBeCloseTo(t.tx, 9);
+    expect(back.tz).toBeCloseTo(t.tz, 9);
+
+    // A point 100 in along plan +x lands where the pose's local +x points.
+    const pose = poseFromTransform(t);
+    const { y, w } = pose.orientation;
+    const ax = 1 - 2 * y * y;
+    const az = -2 * w * y;
+    const expected = planToWorld(t, { x: 100, y: 0 });
+    expect(expected.x).toBeCloseTo(t.tx + ax * 2.54, 6);
+    expect(expected.z).toBeCloseTo(t.tz + az * 2.54, 6);
+  });
+});

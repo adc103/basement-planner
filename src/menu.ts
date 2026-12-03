@@ -10,6 +10,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
   ['tool-select', Tool.Select, 'Pinch to select. Hold and move to drag a corner, wall or door.'],
   ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
+  ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
 ];
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */

@@ -9,6 +9,7 @@ import { InspectorSystem } from './inspector.js';
 import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
+import { AlignmentSystem } from './plan/alignment-system.js';
 import { PlanViewSystem } from './plan/plan-view.js';
 import { EditToolsSystem } from './tools/edit-tools.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
@@ -28,6 +29,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
   world.registerSystem(WelcomePanelSystem);
+  world.registerSystem(AlignmentSystem);
   world.registerSystem(PlanViewSystem);
   world.registerSystem(WallsToolSystem);
   world.registerSystem(EditToolsSystem);

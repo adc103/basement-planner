@@ -6,6 +6,7 @@ export const Tool = {
   Doors: 'doors',
   Select: 'select',
   Delete: 'delete',
+  Align: 'align',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
