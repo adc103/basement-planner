@@ -1,45 +1,62 @@
-# IWSDK App
+# Basement Planner
 
-This project uses `iwsdk.config.json` for declarative scene, asset, component,
-XR, and emulator configuration. Application systems remain explicit in
-`src/index.ts`.
+Lay out new walls and doors in your real basement with a Meta Quest 3 or 3S.
+It runs in the Quest Browser (WebXR) on Meta's
+[Immersive Web SDK](https://iwsdk.dev). No PC is needed to use it.
+
+This is the lean rebuild. The original app is kept at tag `v0-archive`. The
+build plan and milestones are in the project's rebuild plan doc.
+
+## Using it
+
+Open the site in the Quest Browser and select **Enter AR**. Your plan saves
+automatically on the headset. On the flat page, **Export plan** downloads a
+backup file and **Import plan** restores one.
+
+Add `?dev` to the URL to show a performance readout (fps, frame time, draw
+calls, triangles) on the page and in the welcome panel.
+
+## Development
 
 ```sh
 npm install
-npm run dev
+npm run dev          # IWSDK dev server + IWER emulator (https://localhost:8081)
+npm test             # unit tests for src/core and the plan session
+npm run typecheck
+npm run smoke        # headless emulator: boots the app and enters an AR session
+npm run build        # static site in dist/
 ```
 
-Use the Runtime and Editor controls in the managed browser to switch between
-the running experience and its authored scene.
+IWER is IWSDK's in-browser XR emulator, so most work can be tested without a
+headset. To try it on a Quest, run `npm run dev` and open the network URL it
+prints in the Quest Browser on the same Wi-Fi, then accept the local
+certificate warning.
 
-## Starter content
+`iwsdk.config.json` is the project authority (scene, assets, XR features).
+See `AGENTS.md` for the IWSDK conventions this project follows.
 
-The robot and welcome panel are small examples of authored scene content plus
-runtime systems. The robot turns toward the player's head and plays a sound
-when pressed. To remove the robot, delete its scene node, its `RobotSystem`
-registration from `src/index.ts` or `src/index.js`, and its `Robot` registration
-from `src/components.ts` or `src/components.js`; you can then delete the unused
-robot component and system files. To remove the welcome panel, delete its scene
-node and its `PanelSystem` registration from the application entry point.
+### Layout
 
-The robot stands on the second of three numbered stations. The first holds dark
-pieces you can grab and move, and the third holds a ring you can spin in place.
-The studio props (the plinths and the dark pieces, plus the floor and stage in VR
-and Desktop 3D) are built in code in `src/scene-assets/studio.scene-asset.ts` or
-`.js`. The VR and Desktop 3D background furniture is built the same way in
-`src/scene-assets/decor.scene-asset.ts` or `.js`, so the starter downloads no
-extra models. To remove any of them, delete their scene nodes and their entries
-in `src/assets.ts` or `src/assets.js`, then delete the files you no longer use.
-The station labels are `public/ui/label-*.uikitml`.
+```
+src/core/        plan model and pure logic (no three.js), unit tested
+  plan.ts          zod schema; everything stored in inches
+  ops.ts           add, split and delete walls and openings
+  store.ts         undo/redo via Immer patches
+  wallGeometry.ts  mitered wall footprints (L, T, X joins)
+  snapping.ts      snapping engine
+  alignment.ts     two-point plan <-> room transform
+  roomScan.ts      Quest Space Setup -> walls
+src/app/         plan session: load, autosave, export/import
+src/*.ts         IWSDK entry point, systems and components
+public/ui/       UIKitML panels
+public/scenes/   scene composition
+tests/           Vitest unit tests
+scripts/         emulator smoke test
+```
 
-The rest of the look is built-in components in the scene, which you can edit in
-the editor without code. The soft light on every object is the scene root's
-`IBLGradient` (select the Level Root to edit it), and the soft shadows under
-each object are `ContactShadow` nodes. In VR and Desktop 3D, the sky is the
-scene root's `DomeGradient` (its colors, tilt and dither are also on the Level
-Root), and the floor fades into it through the `DomeFade` on the floor node. AR
-projects have no sky or floor, so passthrough stays visible, and a
-`ShadowCatcher` node grounds the stations.
+CI runs typecheck, tests, build and the smoke test on every push to `lean`.
+The site deploys to GitHub Pages; `lean` is published under `/next/`.
 
-- Minimal scene walkthrough: https://iwsdk.dev/guides/01b-minimal-scene.html
-- XR-enabled projects — IWER emulator controls: https://iwsdk.dev/guides/02-testing-experience.html#iwer-controls
+## License
+
+MIT
