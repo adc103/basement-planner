@@ -101,6 +101,23 @@
         <ButtonLabel>Align</ButtonLabel>
       </Button>
     </div>
+    <div class="row">
+      <Button id="tool-realwall" variant="secondary">
+        <ButtonLabel>Real wall</ButtonLabel>
+      </Button>
+      <Button id="tool-realdoor" variant="secondary">
+        <ButtonLabel>Real door</ButtonLabel>
+      </Button>
+      <Button id="tool-measure" variant="secondary">
+        <ButtonIcon>
+          <Ruler></Ruler>
+        </ButtonIcon>
+        <ButtonLabel>Measure</ButtonLabel>
+      </Button>
+      <Button id="import-room" variant="secondary">
+        <ButtonLabel>Import room</ButtonLabel>
+      </Button>
+    </div>
     <div id="menu-status" class="status">Pick a tool. Walls: pinch corners on the floor.</div>
   </div>
 </Panel>

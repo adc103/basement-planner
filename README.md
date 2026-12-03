@@ -9,12 +9,28 @@ build plan and milestones are in the project's rebuild plan doc.
 
 ## Using it
 
-Open the site in the Quest Browser and select **Enter AR**. Your plan saves
-automatically on the headset. On the flat page, **Export plan** downloads a
-backup file and **Import plan** restores one.
+Open the site in the Quest Browser and select **Enter AR**. The menu floats
+above your left hand or controller; point and pinch (or pull the trigger)
+with your right.
+
+| Tool | What it does |
+| --- | --- |
+| **Walls** | Pinch corners on the floor. Snaps to corners, 90 degree guides and whole inches; shows a live length. Pinch the same spot twice, close the loop, press B or Finish to stop. |
+| **Doors** | Point at a wall and pinch to add a door. The size button cycles 30, 32, 36 in doors and a 36 in opening. |
+| **Select** | Pinch a wall or door for its panel (exact length on a keypad, height, 2x4 or 2x6, real or planned; door width, flip, type). Hold and move to drag a corner, wall or door. |
+| **Delete** | Pinch a wall or door to remove it. |
+| **Real wall** | Pinch a real wall near each end to add it to the plan as a real wall. |
+| **Real door** | Pinch the wall just left and right of a real doorway to add it. |
+| **Measure** | Pinch two points; the distance is saved in the plan. |
+| **Import room** | Bring in your Space Setup walls (also happens on its own when Space Setup changes). |
+| **Align** | Pinch two real corners: the first time records them, later it snaps the plan back to them. |
+
+Undo, Redo and Ghost/Solid are in the menu. Your plan saves automatically on
+the headset and stays anchored to your room between visits. On the flat page,
+**Export plan** downloads a backup file and **Import plan** restores one.
 
 Add `?dev` to the URL to show a performance readout (fps, frame time, draw
-calls, triangles) on the page and in the welcome panel.
+calls, triangles).
 
 ## Development
 

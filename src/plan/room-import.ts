@@ -1,0 +1,84 @@
+import { createSystem, Vector3, XRPlane, type Entity } from '@iwsdk/core';
+import { appContext } from '../app/context.js';
+import { AppState } from '../app-state-component.js';
+import { worldToPlan } from '../core/alignment.js';
+import { replaceExistingWalls } from '../core/ops.js';
+import { scanSignature, wallsFromScan, type ScanPlane } from '../core/roomScan.js';
+import { mToIn } from '../core/units.js';
+
+/** Wait this long after the last plane change before importing (planes arrive in bursts). */
+const SETTLE_S = 1.5;
+
+type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
+
+/**
+ * Brings in the walls from the headset's Space Setup as real (existing)
+ * walls. Runs on its own once the room's planes have settled, when Space
+ * Setup changed since the last import (and auto-import is on), or when the
+ * menu's Import room button sets `importRequested`.
+ */
+export class RoomImportSystem extends createSystem({
+  app: { required: [AppState] },
+  planes: { required: [XRPlane] },
+}) {
+  private changedAt = -1;
+  private elapsed = 0;
+  private v = new Vector3();
+
+  init(): void {
+    const touch = () => {
+      this.changedAt = this.elapsed;
+    };
+    this.cleanupFuncs.push(
+      this.queries.planes.subscribe('qualify', touch),
+      this.queries.planes.subscribe('disqualify', touch),
+    );
+  }
+
+  update(delta: number): void {
+    this.elapsed += delta;
+    const app = this.queries.app.entities.values().next().value;
+    if (!app) return;
+    const requested = app.getValue(AppState, 'importRequested') ?? false;
+    const settled = this.changedAt >= 0 && this.elapsed - this.changedAt > SETTLE_S;
+    if (!requested && !settled) return;
+    if (requested) app.setValue(AppState, 'importRequested', false);
+    if (settled) this.changedAt = -1;
+    this.importRoom(app, requested);
+  }
+
+  private importRoom(app: Entity, manual: boolean): void {
+    const { session, transform } = appContext();
+    const { store } = session;
+    const planes: ScanPlane[] = [];
+    for (const entity of this.queries.planes.entities) {
+      const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as RawPlane | undefined;
+      const obj = entity.object3D;
+      if (!raw?.polygon || !obj) continue;
+      obj.updateMatrixWorld(true);
+      const points = raw.polygon.map((p) => {
+        this.v.set(p.x, p.y, p.z).applyMatrix4(obj.matrixWorld);
+        return { x: this.v.x, y: this.v.y, z: this.v.z };
+      });
+      planes.push({ label: (raw.semanticLabel ?? '').toLowerCase(), points });
+    }
+    const settings = store.plan.settings;
+    const result = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), settings.foundationThickness);
+    if (!result.walls.length) {
+      if (manual) app.setValue(AppState, 'message', 'No Space Setup walls found. Run Space Setup in the headset settings first.');
+      return;
+    }
+    const signature = scanSignature(result.walls, []);
+    if (!manual && (!settings.autoImportScan || signature === settings.scanSignature)) return;
+    const height =
+      result.floorY !== null && result.ceilingY !== null && result.ceilingY > result.floorY
+        ? Math.round(mToIn(result.ceilingY - result.floorY))
+        : settings.wallHeight;
+    let count = 0;
+    store.edit('Import room', (d) => {
+      count = replaceExistingWalls(d, result.walls, height);
+      d.settings.scanSignature = signature;
+    });
+    app.setValue(AppState, 'message', `Imported ${count} real walls from Space Setup (${Math.round(height / 12 * 10) / 10} ft ceiling).`);
+  }
+}

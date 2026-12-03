@@ -11,6 +11,9 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-select', Tool.Select, 'Pinch to select. Hold and move to drag a corner, wall or door.'],
   ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
+  ['tool-realwall', Tool.RealWall, 'Pinch a real wall near one end, then near the other.'],
+  ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
+  ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
 ];
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
@@ -72,6 +75,10 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'doorIsDoor', next.door);
       this.doorLabel?.setProperties({ text: next.label });
       if (app.getValue(AppState, 'tool') !== Tool.Doors) app.setValue(AppState, 'tool', Tool.Doors);
+    }));
+    on('import-room', () => this.withApp((app) => {
+      app.setValue(AppState, 'importRequested', true);
+      app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
     }));
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
     on('undo', () => this.withApp((app) => {

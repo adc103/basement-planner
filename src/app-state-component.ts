@@ -7,6 +7,9 @@ export const Tool = {
   Select: 'select',
   Delete: 'delete',
   Align: 'align',
+  RealWall: 'realwall',
+  RealDoor: 'realdoor',
+  Measure: 'measure',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
@@ -36,6 +39,8 @@ export const AppState = createComponent('AppState', {
   /** What the Select tool has picked; `selectedId` is its plan id. */
   selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
   selectedId: { type: Types.String, default: '' },
+  /** Set by the menu's Import room button; the room import consumes it. */
+  importRequested: { type: Types.Boolean, default: false },
   /** Set by the menu's Finish button; the active tool consumes it. */
   finishRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */
