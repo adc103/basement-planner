@@ -1,3 +1,4 @@
+<!-- BEGIN iwsdk-agent-guidance version=1.2.0 sha256=abe74e27fdcd33f9fbdfa6fef5b11cd1427fe15c66fec1a0b884f3a09b750266 -->
 # IWSDK scoped project guidance
 
 This file augments the repository-root `AGENTS.md` for files in this directory.
@@ -62,3 +63,4 @@ can.
 For the authoring procedure — isolated preview, placement, editing, wiring
 runtime behavior, and the completion checklist — use the `iwsdk-ui` skill rather
 than improvising. This file is the format reference it relies on.
+<!-- END iwsdk-agent-guidance -->

@@ -309,3 +309,4 @@ Hand `iwsdk-compose-scene`:
 
 Do not compensate for a model-local defect with a scene transform. Do not start scene
 lighting or camera iteration until the model passes isolated review.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=95fc72ddf1f3915aa71a839558a3ce051b803214b25ad8c594e882068a3d7917 name=iwsdk-build-model (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

@@ -67,3 +67,4 @@ When the request names an artifact path, save it directly with
 context and then add a copy step.
 Stop when the real input and resulting named state are proven, leaving all
 buttons released.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=ec23dce5226ca91367042de7907fb3664c055a1ceb737fede2fd6710eab1f37f name=iwsdk-ray (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

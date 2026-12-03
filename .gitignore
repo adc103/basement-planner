@@ -44,10 +44,7 @@ pids/
 .vscode/mcp.json
 .codex/config.toml
 
-# Test output
+# Test output and private captures (photos of the home: never commit)
 artifacts/
-.scratch/
-
-# Real scan recordings contain photos of the home: never commit them
 tests/scans/
-scripts/scratch/
+*.spz

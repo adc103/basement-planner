@@ -2,6 +2,8 @@
 paths:
   - "src/assets.ts"
   - "src/assets.js"
+  - "src/iwsdk/assets.ts"
+  - "src/iwsdk/assets.js"
   - "src/scene-assets/**"
 ---
 
@@ -55,3 +57,4 @@ mesh lowers to one `InstancedMesh`.
 Start assets at `castShadow: false` and opt in only for grounded focal masses.
 Don't build contact-shadow blob cards or `ShadowMaterial` catcher planes here: put
 `ContactShadow` or `ShadowCatcher` node components on the scene nodes instead.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=9c0abbe2f1b3cc83f826ac6a5c24f0088375757ec17bfb970301a3c32b940a44 name=assets-and-manifest.md (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

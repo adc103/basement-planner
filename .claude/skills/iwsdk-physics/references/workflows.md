@@ -70,7 +70,10 @@ envEntity.addComponent(PhysicsBody, { state: PhysicsState.Static });
 
 ### Creating a Kinematic Moving Platform
 
-Kinematic bodies are moved by code and push dynamic objects:
+Kinematic bodies follow their Object3D: move it from a system and the body sweeps
+there over the next physics steps, pushing dynamic objects and carrying anything
+resting on it. When the Object3D stops, the body stops with it. Don't apply
+`PhysicsManipulation` to a kinematic body; it is ignored with a warning.
 
 ```typescript
 // Setup
@@ -110,7 +113,10 @@ physics.setBodyTransform(entity, {
 ```
 
 Velocity is cleared by default. Pass `{ resetVelocity: false }` only when a teleport
-must preserve motion. `gravityFactor`, `linearDamping`, and `angularDamping` can be
+must preserve motion. The pose is relative to the entity's parent, like
+`object3D.position`; pass `{ space: 'world' }` for a world-space pose. Physics
+simulates in world space, so bodies may live under a moved level root or another
+entity. `gravityFactor`, `linearDamping`, and `angularDamping` can be
 changed reactively with `entity.setValue`; changing motion state or shape requires
 deliberate body lifecycle handling.
 
@@ -140,7 +146,7 @@ entity.addComponent(DistanceGrabbable, {
 });
 ```
 
-When grabbed, the `GrabSystem` drives the held body kinematically (via `HP_Body_SetTargetQTransform`), making the object follow the hand. On release, the object resumes dynamic simulation with natural velocity for realistic throwing. Note: near-field grabs do not add `Hovered`/`Pressed` tags — assert grab behavior with ECS snapshot/diff, not tag queries.
+When grabbed, the `PhysicsSystem` makes a dynamic body kinematic and drives it toward the hand pose, so it pushes other bodies without being knocked out of the hand. A pose jump faster than a hand can move, such as an emulator controller teleport, moves the held body without sweeping it through its neighbours. On release, the body is dynamic again and leaves with the hand's recent velocity, smoothed over about 50 ms and capped at 10 m/s. Note: near-field grabs do not add `Hovered`/`Pressed` tags — assert grab behavior with ECS snapshot/diff, not tag queries.
 
 ### Reading Velocity for Game Logic
 

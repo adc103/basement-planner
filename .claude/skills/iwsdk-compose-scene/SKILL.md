@@ -122,8 +122,8 @@ npx @iwsdk/cli scene state --raw
 `iwsdk dev up` starts the server in the background and launches the configured
 managed editor browser. It can return while that browser is still starting; use
 `iwsdk runtime wait` or inspect `iwsdk runtime status` before browser-backed
-commands. Do not edit `vite.config.ts` to change browser mode as an ad hoc
-startup workaround.
+commands. Pass the `--ai-mode` that AGENTS.md's session rule picks; do not edit
+`vite.config.ts` to change browser mode as an ad hoc startup workaround.
 
 `scene_render_file` renders a file without replacing the editor's active document,
 but it still uses the managed editor browser for manifest evaluation and WebGL.
@@ -274,3 +274,4 @@ components, schema errors, image reconstruction, or ambiguous composition eviden
 When the Fast Path does not apply, read and follow
 [extended-workflow.md](references/extended-workflow.md). Do not load that reference
 for a routine scene assembled from known manifest assets.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=e6feb83023b2ddbe9a3cceea3b0deda0fe8beb9743d4af6b8e0a89ea31e61b93 name=iwsdk-compose-scene (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

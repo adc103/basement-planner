@@ -279,3 +279,4 @@ synthetic `fov: 90`. Keep using step 3 for framing.
 - `[iwsdk][gaze]` console lines and other errors;
 - for a headset run, its serial, which Quest mode was used, and whether the
   page was paired.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=86e1e324dd71e8dd832b5d446e6bdc03bb5150cf5128c0650838cf6227b79817 name=iwsdk-glasses-test (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

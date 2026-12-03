@@ -100,3 +100,4 @@ buttons. Browser controls live at `world.input.keyboard` and
 `world.visibilityState` reports `NonImmersive`, `Visible`, `VisibleBlurred` —
 pause simulation on blur. `world.camera.position` is local to `world.player`; use
 `getWorldPosition()` when logic needs the true viewer position.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=56f1044b9936f279404ef715676b734a119ef495824d5916737f3a00579acc64 name=ecs-api.md (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

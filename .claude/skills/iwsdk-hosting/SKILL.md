@@ -174,4 +174,6 @@ trip:
 | [`references/existing-hosts.md`](references/existing-hosts.md) | Route B — per-host publish recipes and their gotchas |
 
 Packaging the hosted app into a signed Quest APK is the `iwsdk-pwa-packaging`
-skill; this skill only gets it online.
+skill, and keeping an offline copy on the device — with the `sw.js` cache
+headers that copy needs — is `iwsdk-offline`. This skill only gets it online.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=360be8c5297e0b33bdbdf82188b95dbbcfc586b00d0c0840a21094eb9745e21d name=iwsdk-hosting (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

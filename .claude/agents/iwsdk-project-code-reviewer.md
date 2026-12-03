@@ -518,3 +518,4 @@ Only report issues you're confident about:
 
 [Brief summary of overall code quality and key recommendations]
 ```
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=976bd24f6ae91d050ed7bef71cdfb4cfab1fc41e4718d2042d9618860cb1161e name=iwsdk-project-code-reviewer.md (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

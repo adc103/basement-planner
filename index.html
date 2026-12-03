@@ -1,16 +1,38 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, shrink-to-fit=no"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <link rel="icon" href="data:," />
     <title>Basement Planner</title>
+    <style>
+      body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+      #page-tools {
+        position: fixed; left: 12px; bottom: 12px; z-index: 10;
+        display: flex; gap: 8px; align-items: center;
+        padding: 8px 10px; border-radius: 10px;
+        background: rgba(20, 21, 24, 0.85); color: #eee;
+      }
+      #page-tools button, #page-tools label {
+        font: inherit; cursor: pointer; padding: 6px 10px; border-radius: 6px;
+        border: 1px solid #555; background: #2b2d31; color: #eee;
+      }
+      #page-tools input[type='file'] { display: none; }
+      #dev-overlay {
+        position: fixed; right: 12px; top: 12px; z-index: 10;
+        padding: 4px 8px; border-radius: 6px;
+        background: rgba(0, 0, 0, 0.7); color: #9f9; font: 12px ui-monospace, monospace;
+      }
+    </style>
   </head>
-  <body style="margin: 0">
+  <body>
     <div id="scene-container"></div>
+    <div id="page-tools">
+      <button id="export-plan" type="button">Export plan</button>
+      <label>Import plan<input id="import-plan" type="file" accept="application/json,.json" /></label>
+      <span id="page-status" aria-live="polite"></span>
+    </div>
+    <div id="dev-overlay" hidden></div>
     <script type="module" src="/src/index.ts"></script>
   </body>
 </html>

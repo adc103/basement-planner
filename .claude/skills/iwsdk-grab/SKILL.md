@@ -72,3 +72,4 @@ to model context does not satisfy a requested file deliverable.
 
 Stop once the requested grab/move/release path and final state are proven. Leave
 the controller released and the XR session in the state the user requested.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=ad099acb82205620cb9cce44f245f40baf7e6808038d7d94ff9d873f316473d2 name=iwsdk-grab (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

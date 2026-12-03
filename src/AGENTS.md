@@ -1,3 +1,4 @@
+<!-- BEGIN iwsdk-agent-guidance version=1.2.0 sha256=b60c812e637c6f5bd8f4480f83d7c28a93e042abac20fee504238e8981fa2b6f -->
 # IWSDK scoped project guidance
 
 This file augments the repository-root `AGENTS.md` for files in this directory.
@@ -149,3 +150,4 @@ mesh lowers to one `InstancedMesh`.
 Start assets at `castShadow: false` and opt in only for grounded focal masses.
 Don't build contact-shadow blob cards or `ShadowMaterial` catcher planes here: put
 `ContactShadow` or `ShadowCatcher` node components on the scene nodes instead.
+<!-- END iwsdk-agent-guidance -->

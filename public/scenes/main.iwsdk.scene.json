@@ -3,10 +3,25 @@
   "units": "meters",
   "components": {
     "com.iwsdk.components.IBLGradient": {
-      "sky": [0.96, 0.95, 0.92, 1],
-      "equator": [0.82, 0.8, 0.76, 1],
-      "ground": [0.5, 0.48, 0.45, 1],
-      "intensity": 1.1
+      "sky": [
+        0.96,
+        0.94,
+        0.9,
+        1
+      ],
+      "equator": [
+        0.8,
+        0.76,
+        0.7,
+        1
+      ],
+      "ground": [
+        0.46,
+        0.42,
+        0.38,
+        1
+      ],
+      "intensity": 0.25
     }
   },
   "environment": {
@@ -15,5 +30,52 @@
     "shadows": false
   },
   "resources": {},
-  "nodes": []
+  "nodes": [
+    {
+      "id": "welcome-panel",
+      "name": "Welcome Panel",
+      "content": {
+        "type": "asset",
+        "asset": "welcome-panel"
+      },
+      "transform": {
+        "position": [
+          0,
+          1.85,
+          -2.2
+        ],
+        "rotationDeg": [
+          -6,
+          0,
+          0
+        ],
+        "scale": 0.27
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
+      "id": "fill-light",
+      "name": "Fill Light",
+      "components": {
+        "HemisphereLight": {
+          "skyColor": [
+            0.96,
+            0.94,
+            0.9,
+            1
+          ],
+          "groundColor": [
+            0.55,
+            0.52,
+            0.48,
+            1
+          ],
+          "intensity": 1
+        }
+      }
+    }
+  ]
 }

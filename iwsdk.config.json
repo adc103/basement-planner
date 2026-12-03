@@ -17,21 +17,7 @@
         "anchors": true,
         "planeDetection": true,
         "meshDetection": true,
-        "hitTest": true,
-        "depthSensing": {
-          "required": false,
-          "usage": "gpu-optimized",
-          "format": "float32"
-        },
-        "unbounded": true
-      },
-      "referenceSpace": {
-        "type": "unbounded",
-        "fallbackOrder": [
-          "local-floor",
-          "local",
-          "viewer"
-        ]
+        "hitTest": true
       }
     },
     "input": {
@@ -39,32 +25,31 @@
     },
     "render": {
       "fov": 70,
-      "near": 0.01,
+      "near": 0.001,
       "far": 200,
       "camera": {
         "position": [
           0,
           1.6,
-          2.5
+          1
         ],
         "lookAt": [
           0,
-          0.8,
-          0
+          0.95,
+          -1.95
         ]
       }
     },
     "features": {
       "locomotion": false,
-      "grabbing": false,
+      "grabbing": true,
       "physics": false,
       "sceneUnderstanding": true,
       "environmentRaycast": true,
       "spatialUI": {
         "kit": "horizon",
         "preferredColorScheme": "dark"
-      },
-      "camera": true
+      }
     }
   },
   "dev": {

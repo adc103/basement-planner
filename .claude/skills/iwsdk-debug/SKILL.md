@@ -71,3 +71,4 @@ established from the measured state.
 Make at most one focused correction. Stop when the original symptom no longer
 reproduces and the measured state agrees with the intended behavior. Call
 `ecs_resume` before finishing and leave input buttons released.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=7dd8250ca95e23b6f0696a86a3dfcb2d038ac730a7578118fb21290c6169c3f0 name=iwsdk-debug (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

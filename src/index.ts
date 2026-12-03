@@ -1,13 +1,22 @@
-import { DepthSensingSystem, World } from '@iwsdk/core';
+import { World } from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
-import { mountDom } from './dom.js';
-import { PlannerSystem, whenPlannerReady } from './planner-system.js';
+import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
+import { DevStats } from './dev-stats-component.js';
+import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
+import { setupPageTools } from './page-tools.js';
+import { WelcomePanelSystem } from './welcome-panel.js';
+
+const session = createPlanSession();
+void requestPersistentStorage();
+setupPageTools(session);
+// Save immediately when the headset sleeps or the tab closes.
+addEventListener('pagehide', () => session.flush());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') session.flush();
+});
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
-  // Real-world depth: lets real objects (and your hands) hide the planned walls.
-  world.registerSystem(DepthSensingSystem, {
-    configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 20 },
-  });
-  world.registerSystem(PlannerSystem);
-  whenPlannerReady().then(mountDom);
+  world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
+  world.registerSystem(WelcomePanelSystem);
+  world.registerSystem(DevStatsSystem);
 });

@@ -87,11 +87,16 @@ the output bounded. The existing scaffold rules are already in context:
 3. Implement the smallest complete vertical delta, including state/UI feedback
    and recovery when the request needs them.
 4. Run one batched typecheck and fix errors together.
-5. Start the managed runtime directly with
-   `npx @iwsdk/cli dev up --headless --timeout 45000`.
+5. Start the managed runtime directly in the mode AGENTS.md's session rule
+   picks: `npx @iwsdk/cli dev up --ai-mode agent --timeout 45000`, or
+   `--ai-mode collaborate` when the user is watching. Headless sessions draw
+   only when a tool needs pixels; read references/headless-rendering.md before
+   relying on frame rate, frame timing, or which frame a screenshot shows.
 6. Exercise the changed path with real user input and query only the named state
    needed to prove it. Direct ECS mutation may prepare/reset a scenario but is
-   not interaction proof.
+   not interaction proof. If the state you need to prepare lives in a plain
+   object outside ECS, move it into a component as part of the change rather
+   than editing constants temporarily or enabling browser automation.
 7. Run one focused regression smoke for the preserved behavior most likely to
    have been affected.
 8. Run the production build and stop.
@@ -149,14 +154,18 @@ npx @iwsdk/cli xr run-sequence --input-json '{"device":"hand-right","steps":[{"t
 npx @iwsdk/cli xr run-sequence --input-json '{"device":"hand-right","steps":[{"pinch":0,"duration":0.15}]}'
 ```
 
-Query `Grabbed` between the grab and the release. A press result whose
-`presses[0].contactMs` is 800 or more did not click. Slow headless frames can
-stretch a press that far, so run that press once more before changing code.
+Query `Grabbed` between the grab and the release. A press result reports
+contact, not a click: confirm the click by the state it changes (`ui inspect`
+on the control, or the app state it drives). A `presses[0].contactMs` of more
+than 800 never clicks. A stalled frame can stretch a press that far, so run
+that press once more before changing code. A control out of reach stretches it
+too, because the body walks to it during the press: walk first, with
+`{"body":{"stepTo":"Btn_Action"}}` as a step of its own, then press.
 
 If a scene/source/UI edit happens after the managed runtime started and live
 state becomes stale, do not call `scene open`, repeatedly poll `dev status`, or
 loop on browser reload. Run one
-`npx @iwsdk/cli dev restart --headless --timeout 60000`, then resume the named-state
+`npx @iwsdk/cli dev restart --ai-mode <the session's current mode> --timeout 60000`, then resume the named-state
 check. One failed restart may be diagnosed once; do not enter a recovery loop.
 
 Do not perform a full product replay when the edit affects one bounded path.

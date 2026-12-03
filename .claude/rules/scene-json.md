@@ -69,3 +69,4 @@ back. Render each changed module before the root.
 
 For composing a scene rather than editing one, use the `iwsdk-compose-scene`
 skill — it owns the intake, review and stop-rule procedure this file does not.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=d507943047667757a27a1b58cff203b0e3d1bdc646b0f5998cf0851840dde550 name=scene-json.md (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

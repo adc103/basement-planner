@@ -1,4 +1,4 @@
 import { defineComponents } from '@iwsdk/core';
+import { DevStats } from './dev-stats-component.js';
 
-// The planner uses only IWSDK's built-in components.
-export default defineComponents([]);
+export default defineComponents([DevStats]);

@@ -1,3 +1,4 @@
+<!-- BEGIN iwsdk-agent-guidance version=1.2.0 sha256=4451a5b98ba38a835cca3fc49666cbe62ba77353f6b8d0ed7d46b691d35067c1 -->
 # IWSDK scoped project guidance
 
 This file augments the repository-root `AGENTS.md` for files in this directory.
@@ -68,3 +69,4 @@ back. Render each changed module before the root.
 
 For composing a scene rather than editing one, use the `iwsdk-compose-scene`
 skill — it owns the intake, review and stop-rule procedure this file does not.
+<!-- END iwsdk-agent-guidance -->

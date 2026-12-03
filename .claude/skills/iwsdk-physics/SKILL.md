@@ -103,3 +103,4 @@ authored render cover deliberate framing.
 Make at most one focused correction, then replay the same observation. Stop
 when the requested bodies, collisions, and final state are evidenced. Resume
 ECS time and leave the app in a stable state.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=24a1d1e5a61472ec045759f5e385de1843df34b6e43613dcd6b591c439ec69f1 name=iwsdk-physics (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->

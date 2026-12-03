@@ -63,3 +63,4 @@ can.
 For the authoring procedure — isolated preview, placement, editing, wiring
 runtime behavior, and the completion checklist — use the `iwsdk-ui` skill rather
 than improvising. This file is the format reference it relies on.
+<!-- iwsdk-agent-guidance version=1.2.0 sha256=101e26d6362ef8867f020086e5edae81ae70c45a11e53339171da8591f41f1a6 name=uikitml.md (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->
