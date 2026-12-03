@@ -1,0 +1,36 @@
+import type { World } from '@iwsdk/core';
+
+/**
+ * three.js asks for the next XR frame only after the frame callback returns,
+ * so one exception inside any system stops rendering for good: the headset
+ * shows a frozen app. Wrap every registered system's update so an error is
+ * logged (once per message) and the frame loop keeps running.
+ */
+/** Slowest system update in the current frame; DevStats keeps the overall worst. */
+export const worstSystem = { ms: 0, name: '' };
+
+export function guardSystems(world: World): void {
+  const seen = new Set<string>();
+  for (const system of world.getSystems() as unknown as Array<{ update?: (d: number, t: number) => void; constructor: { name: string } }>) {
+    const update = system.update;
+    if (typeof update !== 'function') continue;
+    const name = system.constructor.name;
+    system.update = function guarded(delta: number, time: number) {
+      const t0 = performance.now();
+      try {
+        update.call(this, delta, time);
+      } catch (err) {
+        const msg = `${name}: ${(err as Error)?.message ?? err}`;
+        if (!seen.has(msg)) {
+          seen.add(msg);
+          console.error('[guard]', msg, err);
+        }
+      }
+      const ms = performance.now() - t0;
+      if (ms > worstSystem.ms) {
+        worstSystem.ms = ms;
+        worstSystem.name = name;
+      }
+    };
+  }
+}

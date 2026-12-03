@@ -45,6 +45,10 @@ export const AppState = createComponent('AppState', {
   pinType: { type: Types.String, default: 'outlet' },
   /** Set by the menu's Import room button; the room import consumes it. */
   importRequested: { type: Types.Boolean, default: false },
+  /** Test hook: load the busy demo basement. Consumed by the plan view. */
+  demoRequested: { type: Types.Boolean, default: false },
+  /** Test hook: clear the plan (as a fresh visit). Consumed by the plan view. */
+  resetRequested: { type: Types.Boolean, default: false },
   /** Set by the menu's Finish button; the active tool consumes it. */
   finishRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */

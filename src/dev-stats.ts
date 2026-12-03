@@ -1,3 +1,4 @@
+import { worstSystem } from './app/safe-systems.js';
 import { createSystem, UIKit, UIKitMLAsset } from '@iwsdk/core';
 import { DevStats } from './dev-stats-component.js';
 
@@ -35,6 +36,12 @@ export class DevStatsSystem extends createSystem({
   update(delta: number): void {
     const entity = this.queries.stats.entities.values().next().value;
     if (entity == null) return;
+    entity.setValue(DevStats, 'frame', ((entity.getValue(DevStats, 'frame') ?? 0) + 1) | 0);
+    if (worstSystem.ms > (entity.getValue(DevStats, 'worstSystemMs') ?? 0)) {
+      entity.setValue(DevStats, 'worstSystemMs', worstSystem.ms);
+      entity.setValue(DevStats, 'worstSystem', worstSystem.name);
+    }
+    worstSystem.ms = 0;
     const enabled = entity.getValue(DevStats, 'enabled') ?? false;
     if (enabled !== this.shown) this.setShown(enabled);
     if (!enabled) return;

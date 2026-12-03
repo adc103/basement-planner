@@ -63,3 +63,21 @@ describe('pickNode', () => {
     expect(pickNode(plan, IDENTITY, look(1.5, 1.6, 0, 1.5, 1.0, 60 * INCH_M))).toBeNull();
   });
 });
+
+import { raySegmentMiss } from '../src/core/pick';
+describe('raySegmentMiss', () => {
+  const ray = { origin: { x: 0, y: 1, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
+  it('hits a crossing segment', () => {
+    const r = raySegmentMiss(ray, { x: -1, y: 1, z: -2 }, { x: 1, y: 1, z: -2 });
+    expect(r.miss).toBeCloseTo(0);
+    expect(r.distance).toBeCloseTo(2);
+  });
+  it('reports the miss past a segment end', () => {
+    const r = raySegmentMiss(ray, { x: 0.5, y: 1, z: -2 }, { x: 1, y: 1, z: -2 });
+    expect(r.miss).toBeCloseTo(0.5);
+  });
+  it('ignores segments behind the ray', () => {
+    const r = raySegmentMiss(ray, { x: -1, y: 1, z: 2 }, { x: 1, y: 1, z: 2 });
+    expect(r.miss).toBeCloseTo(2);
+  });
+});

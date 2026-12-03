@@ -10,6 +10,8 @@ import {
   MeshStandardMaterial,
   type Entity,
 } from '@iwsdk/core';
+import { createEmptyPlan } from '../core/plan.js';
+import { demoPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
@@ -58,12 +60,24 @@ export class PlanViewSystem extends createSystem({
     const edgeEntity: Entity = this.world.createTransformEntity(edges);
     meshEntity.object3D!.frustumCulled = false;
     edgeEntity.object3D!.frustumCulled = false;
+    // Ghost walls are transparent; draw them before UI panels so a wall behind
+    // the menu never blends over its text.
+    mesh.renderOrder = -10;
+    edges.renderOrder = -9;
     return { mesh, edges };
   }
 
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    if (app.getValue(AppState, 'resetRequested')) {
+      app.setValue(AppState, 'resetRequested', false);
+      appContext().session.store.load(createEmptyPlan());
+    }
+    if (app.getValue(AppState, 'demoRequested')) {
+      app.setValue(AppState, 'demoRequested', false);
+      appContext().session.store.load(demoPlan());
+    }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.display) this.applyDisplay(display);
 

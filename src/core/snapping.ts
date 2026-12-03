@@ -239,12 +239,17 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
   const guides = buildGuides(plan, raw, opts);
   const close = guides
     .map((g) => {
-      const pr = projectOnLine(raw, g.line);
+      let pr = projectOnLine(raw, g.line);
+      // Angle guides are rays from the chain start in both directions: aim
+      // each one toward the cursor (their stored angle is folded to 0..180°,
+      // which once made the 90° guide work on one side only).
+      if (g.kind === 'angle' && pr.t < 0) {
+        g = { ...g, line: { p: g.line.p, d: scale(g.line.d, -1) } };
+        pr = projectOnLine(raw, g.line);
+      }
       return { g, pr, d: dist(pr.point, raw) };
     })
-    .filter((c) => c.d <= tol)
-    // Angle guides only go forward from the chain start.
-    .filter((c) => c.g.kind !== 'angle' || c.pr.t > -tol);
+    .filter((c) => c.d <= tol);
 
   // Intersections between two close guides.
   let bestX: SnapResult | null = null;

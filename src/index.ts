@@ -18,6 +18,7 @@ import { RealToolsSystem } from './tools/real-tools.js';
 import { RoomsToolSystem } from './tools/rooms-tool.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
+import { guardSystems } from './app/safe-systems.js';
 
 const session = createPlanSession();
 createAppContext(session);
@@ -46,4 +47,5 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(DevStatsSystem);
   // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
   world.registerSystem(LabSystem);
+  guardSystems(world);
 });

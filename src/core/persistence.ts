@@ -1,6 +1,7 @@
 import { createEmptyPlan, parsePlan, type Plan } from './plan.js';
 
-const KEY = 'basement-planner:plan:v1';
+// The lean rebuild shares an origin with the original app, so it keeps its own key.
+const KEY = 'bp:plan:v2';
 
 /** Minimal storage interface so tests can pass a fake. */
 export interface KV {

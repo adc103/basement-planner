@@ -221,7 +221,7 @@ export const SettingsSchema = z.object({
   captureThickness: z.number().positive().default(4.5),
   /** Fingerprint of the last room scan imported, so unchanged scans aren't re-imported. */
   scanSignature: z.string().nullable().default(null),
-  autoImportScan: z.boolean().default(true),
+  autoImportScan: z.boolean().default(false),
   ceilingType: z.enum(CEILING_TYPES).default('drywall'),
   showCeiling: z.boolean().default(false),
   /** How real (existing) walls are drawn: like planned walls, as outlines, or not at all. */

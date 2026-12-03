@@ -25,6 +25,8 @@ export class RoomImportSystem extends createSystem({
   private elapsed = 0;
   private v = new Vector3();
 
+  private hinted = '';
+
   init(): void {
     const touch = () => {
       this.changedAt = this.elapsed;
@@ -69,7 +71,16 @@ export class RoomImportSystem extends createSystem({
       return;
     }
     const signature = scanSignature(result.walls, []);
-    if (!manual && (!settings.autoImportScan || signature === settings.scanSignature)) return;
+    if (!manual && signature === settings.scanSignature) return;
+    if (!manual && !settings.autoImportScan) {
+      // Never change the plan unasked (a stale Space Setup would look like an
+      // old room appearing); just say a scan is available, once.
+      if (signature !== this.hinted) {
+        this.hinted = signature;
+        app.setValue(AppState, 'message', `Space Setup has ${result.walls.length} walls. Use Import room to add them as real walls.`);
+      }
+      return;
+    }
     const height =
       result.floorY !== null && result.ceilingY !== null && result.ceilingY > result.floorY
         ? Math.round(mToIn(result.ceilingY - result.floorY))

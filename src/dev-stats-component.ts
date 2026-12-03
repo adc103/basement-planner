@@ -11,4 +11,9 @@ export const DevStats = createComponent('DevStats', {
   worstFrameMs: { type: Types.Float32, default: 0 },
   drawCalls: { type: Types.Int32, default: 0 },
   triangles: { type: Types.Int32, default: 0 },
+  /** Always counting, even with the overlay off: a stalled number means a frozen frame loop. */
+  frame: { type: Types.Int32, default: 0 },
+  /** Slowest single app-system update since the last reset (CPU ms), and which system. */
+  worstSystemMs: { type: Types.Float32, default: 0 },
+  worstSystem: { type: Types.String, default: '' },
 });

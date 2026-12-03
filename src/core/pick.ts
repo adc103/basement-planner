@@ -114,3 +114,31 @@ export function pickNode(plan: Plan, t: PlanTransform, ray: Ray3, tolerance = 0.
   }
   return best;
 }
+
+type P3 = { x: number; y: number; z: number };
+
+/**
+ * Closest approach between a ray and a 3D segment (room meters): how far the
+ * ray misses it, and how far along the ray that happens. Used to pick thin
+ * things like measurement lines.
+ */
+export function raySegmentMiss(ray: Ray3, a: P3, b: P3): { miss: number; distance: number } {
+  const u = ray.dir;
+  const v = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+  const w = { x: ray.origin.x - a.x, y: ray.origin.y - a.y, z: ray.origin.z - a.z };
+  const dot = (p: P3, q: P3) => p.x * q.x + p.y * q.y + p.z * q.z;
+  const A = dot(u, u);
+  const B = dot(u, v);
+  const C = dot(v, v);
+  const D = dot(u, w);
+  const E = dot(v, w);
+  const den = A * C - B * B;
+  let s = den > 1e-9 ? (B * E - C * D) / den : 0; // along ray
+  let t = den > 1e-9 ? (A * E - B * D) / den : C > 0 ? E / C : 0; // along segment
+  t = Math.min(1, Math.max(0, t));
+  s = Math.max(0, (B * t - D) / A);
+  const px = ray.origin.x + u.x * s - (a.x + v.x * t);
+  const py = ray.origin.y + u.y * s - (a.y + v.y * t);
+  const pz = ray.origin.z + u.z * s - (a.z + v.z * t);
+  return { miss: Math.hypot(px, py, pz), distance: s };
+}

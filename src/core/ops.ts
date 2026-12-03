@@ -1,5 +1,5 @@
 import type { Draft } from 'immer';
-import { add, dist, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
+import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
 import { z } from 'zod';
 import { FramingSchema, MarkerSchema, newId, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
 
@@ -503,4 +503,83 @@ export function flipOpening(d: Draft<Plan>, openingId: string): void {
   if (!o) return;
   o.hinge = o.hinge === 'a' ? 'b' : 'a';
   o.swing = o.swing === 'left' ? 'right' : 'left';
+}
+
+/**
+ * Put a door whose jambs are at `pa` and `pb` (plan inches, measured on the
+ * real doorway) into the wall that runs along them. People often trace a real
+ * wall on one side of a doorway only, or as two pieces either side of it, so:
+ * a wall that stops short of the doorway is extended over it when its end is
+ * free, and a gap between two pieces in line is bridged with a new wall.
+ * Returns the opening id, or a reason it could not be placed.
+ */
+export function placeDoorBetween(
+  d: Draft<Plan>,
+  pa: Vec2,
+  pb: Vec2,
+  props: Omit<OpeningInput, 'wallId' | 'offset' | 'width'>,
+  tol = 12,
+): { id: string } | { error: string } {
+  const width = Math.round(dist(pa, pb));
+  if (width < 12) return { error: 'Those points are too close for a doorway.' };
+  const mid = scale(add(pa, pb), 0.5);
+  const dir = norm(sub(pb, pa));
+  const lineDist = (p: Vec2, a: Vec2, u: Vec2) => Math.abs((p.x - a.x) * u.y - (p.y - a.y) * u.x);
+  // Walls in line with the doorway, nearest first.
+  const inLine = d.walls
+    .map((w) => {
+      const { a, b } = wallEnds(d, w as Wall);
+      const u = norm(sub(b, a));
+      const parallel = Math.abs(u.x * dir.x + u.y * dir.y) > 0.94;
+      const near = parallel && lineDist(pa, a, u) < tol && lineDist(pb, a, u) < tol;
+      const gap = distToSegment(mid, a, b);
+      return { w, a, b, u, near, gap };
+    })
+    .filter((c) => c.near && c.gap < width + 48)
+    .sort((x, y) => x.gap - y.gap);
+  if (!inLine.length) return { error: 'No wall in the plan there. Add it with Real wall or Import room first.' };
+  const host = inLine[0];
+  const len = dist(host.a, host.b);
+  const along = (p: Vec2) => (p.x - host.a.x) * host.u.x + (p.y - host.a.y) * host.u.y;
+  const lo = Math.min(along(pa), along(pb)) - 2;
+  const hi = Math.max(along(pa), along(pb)) + 2;
+  const extend = (endId: string, endPt: Vec2, target: number): string | null => {
+    // Another in-line piece beyond this end: bridge the gap.
+    const beyond = inLine.slice(1).find((c) => {
+      const s = Math.min(along(c.a), along(c.b));
+      const e = Math.max(along(c.a), along(c.b));
+      return target < 0 ? e <= 0.5 && e >= target - 1 - width : s >= len - 0.5 && s <= target + 1 + width;
+    });
+    if (beyond) {
+      const nearB = target < 0 === along(beyond.a) > along(beyond.b);
+      const near = nearB ? beyond.a : beyond.b;
+      const nearId = nearB ? beyond.w.a : beyond.w.b;
+      // Free end: stretch this wall over the doorway and join it to the other piece.
+      if (wallsAtNode(d, endId).length === 1) {
+        mergeNode(d, endId, nearId);
+        return host.w.id;
+      }
+      return addWallBetween(d, near, endPt, { height: host.w.height, thickness: host.w.thickness, kind: host.w.kind, source: host.w.source, evidence: host.w.evidence });
+    }
+    if (wallsAtNode(d, endId).length !== 1) return null;
+    moveNode(d, endId, add(host.a, scale(host.u, target)));
+    return host.w.id;
+  };
+  let wallId = host.w.id;
+  if (lo < 0) {
+    const id = extend(host.w.a, host.a, lo);
+    if (!id) return { error: 'The doorway runs past a corner. Pinch both sides on the same wall.' };
+    if (id !== host.w.id) wallId = id;
+  }
+  if (hi > len) {
+    const id = extend(host.w.b, host.b, hi);
+    if (!id) return { error: 'The doorway runs past a corner. Pinch both sides on the same wall.' };
+    if (id !== host.w.id) wallId = id;
+  }
+  // The wall now under the doorway's middle (the host, or the bridge).
+  const target = d.walls.find((w) => w.id === wallId)!;
+  const ends = wallEnds(d, target as Wall);
+  const t = projectOnSegment(mid, ends.a, ends.b).t * dist(ends.a, ends.b);
+  const id = addOpening(d, { ...props, wallId, offset: t, width });
+  return id ? { id } : { error: 'That door overlaps another opening or does not fit.' };
 }

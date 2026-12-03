@@ -121,3 +121,23 @@ describe('primaryAxis', () => {
     expect(primaryAxis(p)).toBeCloseTo(0, 6);
   });
 });
+
+describe('angle guides both ways', () => {
+  it('snaps to 90° on either side of the previous wall', async () => {
+    const { addWallBetween } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const { defaultSnapOptions, primaryAxis, snap } = await import('../src/core/snapping');
+    const s = new PlanStore(createEmptyPlan());
+    s.edit('w', (d) => void addWallBetween(d, { x: 0, y: 0 }, { x: 100, y: 30 }, { height: 96, thickness: 4.5 }));
+    const from = { x: 100, y: 30 };
+    const L = Math.hypot(100, 30);
+    const u = { x: 100 / L, y: 30 / L };
+    for (const side of [1, -1]) {
+      const raw = { x: from.x - u.y * side * 60 + u.x * 1.5, y: from.y + u.x * side * 60 + u.y * 1.5 };
+      const r = snap(s.plan, raw, { ...defaultSnapOptions, tolerance: 4, from, axisAngle: primaryAxis(s.plan), drawThickness: 4.5 });
+      expect(r.kind).toBe('angle');
+      expect((r.point.x - from.x) * u.x + (r.point.y - from.y) * u.y).toBeCloseTo(0, 5);
+    }
+  });
+});

@@ -9,6 +9,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   Pressed,
+  Quaternion,
   RaycastSpace,
   SphereGeometry,
   Vector3,
@@ -19,13 +20,16 @@ import {
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
-import { distToSegment, projectOnSegment, type Vec2 } from '../core/geom2d.js';
-import { addMarker, addMeasure, addOpening, addWallBetween, deleteMarker, findNodeNear, wallEnds } from '../core/ops.js';
+import { distToSegment, type Vec2 } from '../core/geom2d.js';
+import { addMarker, addMeasure, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
+import { pickWall, raySegmentMiss, type Ray3 } from '../core/pick.js';
 import { MARKER_TYPES, type Marker } from '../core/plan.js';
 import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
+
+class DoorError extends Error {}
 
 interface SurfaceHit {
   /** Room meters. */
@@ -38,6 +42,8 @@ interface SurfaceHit {
 const CORNER_JOIN_IN = 6;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
+/** Pinching within this distance of a saved measurement line removes it, meters. */
+const MEASURE_HIT_M = 0.05;
 const DOOR_HEIGHT = 80;
 /** Standard mounting heights for wall pins, inches to the center. */
 const PIN_HEIGHT: Partial<Record<Marker['type'], number>> = { outlet: 12, switch: 48, panel: 54 };
@@ -77,6 +83,12 @@ export class RealToolsSystem extends createSystem({
   private pinMats = new Map<string, MeshBasicMaterial>();
   private measuresKey = '';
   private tmp = new Vector3();
+  private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
+  private q = new Quaternion();
+  /** Where the ray meets a wall in the plan, when that is nearer than any real surface. */
+  private wallPoint: SurfaceHit | null = null;
+  private wallDot!: Mesh;
+  private pendingMeasure: string | null = null;
 
   init(): void {
     const mesh = new Mesh(
@@ -87,6 +99,15 @@ export class RealToolsSystem extends createSystem({
     mesh.name = 'SurfaceReticle';
     mesh.visible = false;
     this.reticle = this.world.createTransformEntity(mesh);
+
+    this.wallDot = new Mesh(
+      new SphereGeometry(0.014, 16, 12),
+      new MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true }),
+    );
+    this.wallDot.renderOrder = 26;
+    this.wallDot.name = 'PlanWallReticle';
+    this.wallDot.visible = false;
+    this.world.createTransformEntity(this.wallDot);
 
     this.dotGeo = new SphereGeometry(0.01, 12, 8);
     this.dotMat = new MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true });
@@ -126,9 +147,17 @@ export class RealToolsSystem extends createSystem({
       return;
     }
 
-    const hitting = this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null;
+    const envHit = this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null;
+    this.updateRay();
+    // Planned and traced walls count as surfaces too (not for Real wall,
+    // which traces the real room).
+    this.wallPoint = tool === Tool.RealWall ? null : this.planWallHit(envHit);
+    this.wallDot.visible = this.wallPoint !== null;
+    if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
+    const hitting = envHit || this.wallPoint !== null;
     const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
-      this.pending = hitting ? this.currentHit() : null;
+      this.pending = this.wallPoint ?? (envHit ? this.currentHit() : null);
+      this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, tool);
     this.drawLive(hitting);
@@ -139,7 +168,57 @@ export class RealToolsSystem extends createSystem({
     this.targeting = on;
     if (on) this.reticle.addComponent(EnvironmentRaycastTarget, { space: RaycastSpace.Right });
     else if (this.reticle.hasComponent(EnvironmentRaycastTarget)) this.reticle.removeComponent(EnvironmentRaycastTarget);
-    if (!on) this.reticle.object3D!.visible = false;
+    if (!on) {
+      this.reticle.object3D!.visible = false;
+      this.wallDot.visible = false;
+    }
+  }
+
+  private updateRay(): void {
+    const space = this.player.raySpaces.right;
+    space.getWorldPosition(this.tmp);
+    space.getWorldQuaternion(this.q);
+    this.ray.origin.x = this.tmp.x;
+    this.ray.origin.y = this.tmp.y;
+    this.ray.origin.z = this.tmp.z;
+    this.tmp.set(0, 0, -1).applyQuaternion(this.q);
+    this.ray.dir.x = this.tmp.x;
+    this.ray.dir.y = this.tmp.y;
+    this.ray.dir.z = this.tmp.z;
+  }
+
+  /** The plan wall the ray hits, if nearer than the real surface (or there is none). */
+  private planWallHit(envHit: boolean): SurfaceHit | null {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const hit = pickWall(plan, transform, this.ray, 15);
+    if (!hit) return null;
+    const r = this.ray;
+    if (envHit) {
+      const e = this.reticle.object3D!.position;
+      const envDist = Math.hypot(e.x - r.origin.x, e.y - r.origin.y, e.z - r.origin.z);
+      if (envDist < hit.distance - 0.02) return null;
+    }
+    const p = new Vector3(r.origin.x + r.dir.x * hit.distance, r.origin.y + r.dir.y * hit.distance, r.origin.z + r.dir.z * hit.distance);
+    const { a, b } = wallEnds(plan, hit.wall);
+    const wa = planToWorld(transform, a);
+    const wb = planToWorld(transform, b);
+    const n = new Vector3(-(wb.z - wa.z), 0, wb.x - wa.x).normalize();
+    if (n.x * r.dir.x + n.z * r.dir.z > 0) n.negate();
+    return { p, n };
+  }
+
+  /** The saved measurement the ray passes closest to, within reach. */
+  private measureUnderRay(): string | null {
+    const { session, transform } = appContext();
+    let best: { id: string; miss: number } | null = null;
+    for (const m of session.store.plan.measures) {
+      const a = planToWorld(transform, m.a);
+      const b = planToWorld(transform, m.b);
+      const { miss } = raySegmentMiss(this.ray, { x: a.x, y: m.a.z * INCH_M, z: a.z }, { x: b.x, y: m.b.z * INCH_M, z: b.z });
+      if (miss < MEASURE_HIT_M && (!best || miss < best.miss)) best = { id: m.id, miss };
+    }
+    return best?.id ?? null;
   }
 
   /** Reticle position and surface normal (the hit pose's +Y axis). */
@@ -154,6 +233,12 @@ export class RealToolsSystem extends createSystem({
   private pick(app: Entity, tool: string): void {
     const hit = this.pending;
     this.pending = null;
+    const measureId = this.pendingMeasure;
+    this.pendingMeasure = null;
+    if (measureId) {
+      appContext().session.store.edit('Remove measurement', (d) => deleteMeasure(d, measureId));
+      return this.say(app, 'Measurement removed.');
+    }
     if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Tool.Pins) return this.placePin(app, hit);
     const vertical = Math.abs(hit.n.y) < 0.5;
@@ -205,27 +290,19 @@ export class RealToolsSystem extends createSystem({
 
   private addRealDoor(app: Entity, a: SurfaceHit, b: SurfaceHit): void {
     const { session, transform } = appContext();
-    const { store } = session;
-    const plan = store.plan;
     const pa = worldToPlan(transform, { x: a.p.x, z: a.p.z });
     const pb = worldToPlan(transform, { x: b.p.x, z: b.p.z });
-    const mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
-    let best: { id: string; along: number; d: number } | null = null;
-    for (const w of plan.walls) {
-      const { a: wa, b: wb } = wallEnds(plan, w);
-      const d = distToSegment(mid, wa, wb);
-      if (d > DOOR_WALL_TOL_IN || (best && d >= best.d)) continue;
-      const t = projectOnSegment(mid, wa, wb).t;
-      best = { id: w.id, along: t * Math.hypot(wb.x - wa.x, wb.y - wa.y), d };
+    // Throwing out of the edit discards any wall stretching when the door fails.
+    try {
+      session.store.edit('Add real door', (d) => {
+        const r = placeDoorBetween(d, pa, pb, { type: 'door', height: DOOR_HEIGHT, kind: 'existing', evidence: 'measured' }, DOOR_WALL_TOL_IN);
+        if ('error' in r) throw new DoorError(r.error);
+      });
+    } catch (err) {
+      if (err instanceof DoorError) return this.say(app, err.message);
+      throw err;
     }
-    if (!best) return this.say(app, 'No wall in the plan there. Add it with Real wall or Import room first.');
-    const width = Math.round(Math.hypot(pb.x - pa.x, pb.y - pa.y));
-    const wallId = best.id;
-    const offset = best.along;
-    const id = store.edit('Add real door', (d) =>
-      addOpening(d, { wallId, type: 'door', offset, width, height: DOOR_HEIGHT, kind: 'existing', evidence: 'measured' }),
-    );
-    this.say(app, id ? `Real door added: ${formatLength(width)} wide.` : 'That door does not fit there.');
+    this.say(app, `Real door added: ${formatLength(Math.round(Math.hypot(pb.x - pa.x, pb.y - pa.y)))} wide.`);
   }
 
   private addMeasureLine(app: Entity, a: SurfaceHit, b: SurfaceHit): void {

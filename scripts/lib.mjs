@@ -1,0 +1,131 @@
+// Shared helpers for emulator scenario tests (IWER via the IWSDK CLI).
+import { execFileSync } from 'node:child_process';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function cli(args, input, { timeout = 60000 } = {}) {
+  const full = ['@iwsdk/cli', ...args];
+  if (input !== undefined) full.push('--input-json', JSON.stringify(input));
+  const out = execFileSync('npx', full, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout });
+  const json = JSON.parse(out);
+  if (!json.ok) throw new Error(`${args.join(' ')}: ${out.slice(0, 400)}`);
+  return json.data;
+}
+
+export async function ensureSession() {
+  const status = cli(['dev', 'status']);
+  let started = false;
+  if (!status.state?.running) {
+    cli(['dev', 'up', '--ai-mode', 'agent'], undefined, { timeout: 180000 });
+    started = true;
+  }
+  for (let i = 0; i < 60; i++) {
+    if (cli(['dev', 'status']).state?.browserCommandReady) return started;
+    await sleep(2000);
+  }
+  throw new Error('managed browser never became ready');
+}
+
+/** Reload with an empty plan so scenarios start from a known state. */
+export async function freshApp() {
+  cli(['browser', 'reload'], {});
+  await sleep(5000);
+  const app = entity('AppState');
+  // A test hook in the app clears the plan when this flag is set.
+  cli(['ecs', 'set-component'], { entityIndex: app, componentId: 'AppState', field: 'resetRequested', value: true });
+  await sleep(500);
+  return app;
+}
+
+export function entity(component) {
+  const r = cli(['ecs', 'find'], { withComponents: [component] }).result;
+  if (!r.total) throw new Error(`no entity with ${component}`);
+  return r.entities[0].entityIndex;
+}
+
+export function state(index, component = 'AppState') {
+  return cli(['ecs', 'query'], { entityIndex: index }).result.components.find((c) => c.componentId === component).values;
+}
+
+export function setState(index, field, value, component = 'AppState') {
+  cli(['ecs', 'set-component'], { entityIndex: index, componentId: component, field, value });
+}
+
+export async function enterXR() {
+  const s = cli(['xr', 'status']).result;
+  if (!s.sessionActive) {
+    cli(['xr', 'enter'], {});
+    await sleep(2500);
+  }
+  // Hold the controllers where a person would: right in front, left low and aside.
+  if (input.device === 'hand-right') cli(['xr', 'set-input-mode'], { mode: 'hand' });
+  const kind = input.device === 'hand-right' ? 'hand' : 'controller';
+  cli(['xr', 'set-transform'], { device: `${kind}-right`, position: { x: 0.2, y: 1.2, z: -0.1 } });
+  cli(['xr', 'set-transform'], { device: `${kind}-left`, position: { x: -0.3, y: 1.0, z: -0.25 } });
+  await sleep(300);
+}
+
+export async function aim(target, device = 'controller-right') {
+  cli(['xr', 'look-at'], { device, target });
+  await sleep(120);
+}
+
+export const input = { device: process.env.INPUT === 'hand' ? 'hand-right' : 'controller-right' };
+
+export async function pinch(target, { hold = 0.12, after = 250 } = {}) {
+  if (target) await aim(target, input.device);
+  cli(['xr', 'select'], { device: input.device, duration: hold });
+  await sleep(after);
+}
+
+export function targets() {
+  return cli(['xr', 'list-targets']).result.targets;
+}
+
+export async function clickUi(name) {
+  const t = targets().find((x) => x.name === name);
+  if (!t) throw new Error(`no UI target ${name}`);
+  await pinch(t.position, { after: 400 });
+}
+
+export function errorsSinceReload() {
+  const logs = cli(['browser', 'logs'], { count: 200 }).result;
+  const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
+  return logs
+    .filter((l) => l.level === 'error' && l.timestamp > since && !/net::ERR_|Failed to load resource/.test(l.message))
+    .map((l) => l.message.slice(0, 300));
+}
+
+/** Milliseconds for a trivial command: a frozen main thread makes this time out. */
+export function responsiveMs() {
+  const t = Date.now();
+  cli(['ecs', 'find'], { withComponents: ['AppState'] }, { timeout: 15000 });
+  return Date.now() - t;
+}
+
+export function makeChecker() {
+  const results = [];
+  const check = (name, ok, detail = '') => {
+    results.push({ name, ok });
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+    return ok;
+  };
+  return { check, results, failed: () => results.filter((r) => !r.ok).length };
+}
+
+/** Frames the app rendered over `ms`: zero means the XR frame loop froze. */
+export async function framesOver(ms = 1000) {
+  const stats = entity('DevStats');
+  const a = state(stats, 'DevStats').frame;
+  await sleep(ms);
+  return state(stats, 'DevStats').frame - a;
+}
+
+export function resetWorst() {
+  setState(entity('DevStats'), 'worstSystemMs', 0, 'DevStats');
+}
+
+export function worst() {
+  const s = state(entity('DevStats'), 'DevStats');
+  return `${s.worstSystemMs.toFixed(1)} ms in ${s.worstSystem}`;
+}
