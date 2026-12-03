@@ -73,6 +73,8 @@ export const AppState = createComponent('AppState', {
   scanSamples: { type: Types.Int32, default: 0 },
   /** Test hook: import the synthetic capture at test/capture-fixture.zip. */
   captureFixtureRequested: { type: Types.Boolean, default: false },
+  /** File under public/test/ the fixture hook imports. */
+  captureFixtureFile: { type: Types.String, default: 'capture-fixture.zip' },
   /** Test hook: remove the imported capture. */
   captureClearRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */

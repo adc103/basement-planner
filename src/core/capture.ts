@@ -12,13 +12,16 @@ export interface CaptureFiles {
   spz: Uint8Array | null;
   /** capture_info.json, when present. */
   info: Record<string, unknown> | null;
+  /** camera_poses.json, when present (used to tell which way is up). */
+  cameras: unknown;
 }
 
 /** Pick the files we use out of an unzipped export (any folder depth). */
 export function pickCaptureFiles(entries: Record<string, Uint8Array>): CaptureFiles | { error: string } {
   const byBase = new Map<string, [string, Uint8Array]>();
   for (const [path, data] of Object.entries(entries)) {
-    const base = path.split('/').pop()!.toLowerCase();
+    // Exports zipped on Windows use backslashes.
+    const base = path.split(/[\\/]/).pop()!.toLowerCase();
     if (base && !path.startsWith('__MACOSX')) byBase.set(base, [path, data]);
   }
   const mesh = byBase.get('scene_mesh.glb') ?? [...byBase.entries()].find(([b]) => b.endsWith('.glb'))?.[1];
@@ -26,6 +29,7 @@ export function pickCaptureFiles(entries: Record<string, Uint8Array>): CaptureFi
   const spz = [...byBase.entries()].find(([b]) => b.endsWith('.spz'))?.[1][1] ?? null;
   let info: Record<string, unknown> | null = null;
   const infoFile = byBase.get('capture_info.json');
+  // (camera poses are read below)
   if (infoFile) {
     try {
       info = JSON.parse(new TextDecoder().decode(infoFile[1]));
@@ -33,7 +37,123 @@ export function pickCaptureFiles(entries: Record<string, Uint8Array>): CaptureFi
       info = null;
     }
   }
-  return { mesh: mesh[1], meshName: mesh[0], spz, info };
+  let cameras: unknown = null;
+  const camFile = byBase.get('camera_poses.json');
+  if (camFile) {
+    try {
+      cameras = JSON.parse(new TextDecoder().decode(camFile[1]));
+    } catch {
+      cameras = null;
+    }
+  }
+  return { mesh: mesh[1], meshName: mesh[0], spz, info, cameras };
+}
+
+/** Which way is up in a mesh: an axis (0 x, 1 y, 2 z) and its sign. */
+export interface Up {
+  axis: 0 | 1 | 2;
+  sign: 1 | -1;
+}
+
+/**
+ * Rotation (row-major 3x3) that turns `up` into +Y, keeping the mesh
+ * right-handed. Used for the analysis and to show the mesh the right way up.
+ */
+export function upRotation(up: Up): number[] {
+  const key = `${up.axis}${up.sign}`;
+  const m: Record<string, number[]> = {
+    '11': [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    '1-1': [1, 0, 0, 0, -1, 0, 0, 0, -1],
+    '21': [1, 0, 0, 0, 0, 1, 0, -1, 0],
+    '2-1': [1, 0, 0, 0, 0, -1, 0, 1, 0],
+    '01': [0, -1, 0, 1, 0, 0, 0, 0, 1],
+    '0-1': [0, 1, 0, -1, 0, 0, 0, 0, 1],
+  };
+  return m[key];
+}
+
+export function rotatePositions(p: Float32Array, m: number[]): Float32Array {
+  const out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i];
+    const y = p[i + 1];
+    const z = p[i + 2];
+    out[i] = m[0] * x + m[1] * y + m[2] * z;
+    out[i + 1] = m[3] * x + m[4] * y + m[5] * z;
+    out[i + 2] = m[6] * x + m[7] * y + m[8] * z;
+  }
+  return out;
+}
+
+/**
+ * Find which way is up: the axis with the biggest pair of opposite flat
+ * levels a room-height apart (floor and ceiling). The floor is the bigger,
+ * more complete one. When the capture's camera positions are known (a
+ * standing head is ~1.6 m above the floor), they settle the direction.
+ */
+export function detectUp(positions: Float32Array, cameras: Float32Array | null = null): Up {
+  const n = Math.floor(positions.length / 9);
+  const levels = [0, 1, 2].map(() => ({ plus: new Map<number, number>(), minus: new Map<number, number>() }));
+  for (let i = 0; i < n; i++) {
+    const o = i * 9;
+    const bx = positions[o + 3] - positions[o], by = positions[o + 4] - positions[o + 1], bz = positions[o + 5] - positions[o + 2];
+    const cx = positions[o + 6] - positions[o], cy = positions[o + 7] - positions[o + 1], cz = positions[o + 8] - positions[o + 2];
+    const nv = [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx];
+    const len = Math.hypot(nv[0], nv[1], nv[2]);
+    if (!len) continue;
+    for (let a = 0; a < 3; a++) {
+      const d = nv[a] / len;
+      if (Math.abs(d) < 0.9) continue;
+      const level = Math.round(((positions[o + a] + positions[o + 3 + a] + positions[o + 6 + a]) / 3) / BIN);
+      const map = d > 0 ? levels[a].plus : levels[a].minus;
+      map.set(level, (map.get(level) ?? 0) + len / 2);
+    }
+  }
+  let best: { axis: 0 | 1 | 2; score: number; floor: number; ceiling: number } | null = null;
+  for (const a of [0, 1, 2] as const) {
+    const p = peakWithArea(levels[a].plus);
+    const m = peakWithArea(levels[a].minus);
+    if (!p || !m) continue;
+    // Floor and ceiling are two separate levels a room-height apart.
+    if (Math.abs(p.level - m.level) * BIN < 1.5) continue;
+    const score = Math.min(p.area, m.area) + 0.25 * Math.max(p.area, m.area);
+    // The floor is the bigger, more complete level (ceilings break up around joists and ducts).
+    const [floor, ceiling] = p.area >= m.area ? [p.level, m.level] : [m.level, p.level];
+    if (!best || score > best.score) best = { axis: a, score, floor: floor * BIN, ceiling: ceiling * BIN };
+  }
+  if (!best) return { axis: 1, sign: 1 };
+  let sign: 1 | -1 = best.ceiling > best.floor ? 1 : -1;
+  if (cameras && cameras.length >= 3) {
+    const hs: number[] = [];
+    for (let i = best.axis; i < cameras.length; i += 3) hs.push(cameras[i]);
+    hs.sort((x, y) => x - y);
+    const head = hs[Math.floor(hs.length / 2)];
+    const lo = Math.min(best.floor, best.ceiling);
+    const hi = Math.max(best.floor, best.ceiling);
+    // Up is the direction in which the head sits about 1.6 m above the floor.
+    sign = Math.abs(head - lo - 1.6) <= Math.abs(hi - head - 1.6) ? 1 : -1;
+  }
+  return { axis: best.axis, sign };
+}
+
+function peakWithArea(bins: Map<number, number>): { level: number; area: number } | null {
+  let best: { level: number; area: number } | null = null;
+  for (const [k, v] of bins) {
+    const s = v + (bins.get(k - 1) ?? 0) + (bins.get(k + 1) ?? 0);
+    if (!best || s > best.area) best = { level: k, area: s };
+  }
+  return best;
+}
+
+/** Camera positions (x, y, z) from camera_poses.json (4x4 camera-to-world rows), if readable. */
+export function cameraPositions(json: unknown): Float32Array | null {
+  const poses = (json as { input_poses?: unknown })?.input_poses;
+  if (!Array.isArray(poses)) return null;
+  const out: number[] = [];
+  for (const m of poses) {
+    if (Array.isArray(m) && m.length >= 3 && m.every((r) => Array.isArray(r) && r.length >= 4)) out.push(m[0][3], m[1][3], m[2][3]);
+  }
+  return out.length ? new Float32Array(out) : null;
 }
 
 export interface MeshAnalysis {
@@ -99,9 +219,23 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
       yawBins[Math.floor(deg) % 90] += t.area;
     }
   }
-  const floorY = peak(up, min[1]) ?? min[1];
-  const above = new Map([...down].filter(([k]) => k * BIN > floorY + 1.5));
-  const ceilingY = peak(above, null);
+  const floorPeak = peak(up, min[1]) ?? min[1];
+  const above = new Map([...down].filter(([k]) => k * BIN > floorPeak + 1.5));
+  const ceilingPeak = peak(above, null);
+  // Refine each level to the area-weighted height of the faces near it (bins are 2 cm).
+  const refine = (level: number, wantUp: boolean): number => {
+    let sum = 0;
+    let w = 0;
+    for (let i = 0; i < n; i++) {
+      const t = tri(i);
+      if ((wantUp ? t.ny < 0.9 : t.ny > -0.9) || Math.abs(t.y - level) > 0.04) continue;
+      sum += t.y * t.area;
+      w += t.area;
+    }
+    return w ? sum / w : level;
+  };
+  const floorY = refine(floorPeak, true);
+  const ceilingY = ceilingPeak === null ? null : refine(ceilingPeak, false);
 
   // Floor area: occupied 10 cm cells of upward faces near the floor.
   const cells = new Set<number>();
@@ -214,4 +348,30 @@ function sliceTriangle(p: Float32Array, i: number, y: number): [number, number, 
     }
   }
   return pts.length >= 4 ? [pts[0], pts[1], pts[2], pts[3]] : null;
+}
+
+/**
+ * Just the walls of a (Y-up) room mesh, for showing it while lining it up:
+ * near-vertical faces between 10 cm above the floor and 10 cm under the
+ * ceiling. Furniture tops, floor and ceiling clutter are left out.
+ */
+export function wallFaces(positions: Float32Array, floorY: number, ceilingY: number | null): Float32Array {
+  const top = (ceilingY ?? floorY + 2.4) - 0.1;
+  const out: number[] = [];
+  for (let o = 0; o + 9 <= positions.length; o += 9) {
+    const ay = positions[o + 1];
+    const by = positions[o + 4];
+    const cy = positions[o + 7];
+    const y = (ay + by + cy) / 3;
+    if (y < floorY + 0.1 || y > top) continue;
+    const bx = positions[o + 3] - positions[o], bY = by - ay, bz = positions[o + 5] - positions[o + 2];
+    const cx = positions[o + 6] - positions[o], cY = cy - ay, cz = positions[o + 8] - positions[o + 2];
+    const nx = bY * cz - bz * cY;
+    const ny = bz * cx - bx * cz;
+    const nz = bx * cY - bY * cx;
+    const len = Math.hypot(nx, ny, nz);
+    if (!len || Math.abs(ny / len) > 0.3) continue;
+    for (let k = 0; k < 9; k++) out.push(positions[o + k]);
+  }
+  return new Float32Array(out);
 }

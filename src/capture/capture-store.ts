@@ -1,4 +1,4 @@
-import type { MeshAnalysis } from '../core/capture.js';
+import type { MeshAnalysis, Up } from '../core/capture.js';
 import type { Pose2 } from '../core/scanFit.js';
 
 /** What we remember about the imported capture (small; the files live in OPFS). */
@@ -8,6 +8,8 @@ export interface CaptureMeta {
   bytes: number;
   hasSplat: boolean;
   analysis: Omit<MeshAnalysis, 'wallSlice'>;
+  /** Which way is up in the mesh as stored (found at import). */
+  up: Up;
   /** Where the capture sits in the plan (capture x/z to plan meters); null until placed. */
   pose: Pose2 | null;
   /** How well the last Fit matched, for the panel: rms meters and share matched. */

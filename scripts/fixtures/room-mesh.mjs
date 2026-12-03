@@ -1,5 +1,6 @@
 // A synthetic Hyperscape-like room mesh for tests: an L-shaped 8 x 6 m
-// basement (42 m2 floor) with 2.4 m walls, a beam, a table and a ceiling,
+// basement (42 m2 floor) with 2.4 m walls, a beam, a table and a partly
+// scanned ceiling,
 // turned by `yaw` and placed with its floor at `floorY` (meters, Y up).
 // Returns non-indexed triangle positions.
 
@@ -21,8 +22,8 @@ export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
     upward ? quad([x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]) : quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]);
   rect(0, 0, 8, 4, 0, true);
   rect(0, 4, 5, 6, 0, true);
+  // Ceiling scanned over the main part only, as real scans often are.
   rect(0, 0, 8, 4, H, false);
-  rect(0, 4, 5, 6, H, false);
   // A beam under the ceiling and a table: boxes.
   const box = (x0, y0, z0, x1, y1, z1) => {
     rect(x0, z0, x1, z1, y1, true);

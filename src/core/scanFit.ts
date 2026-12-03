@@ -34,10 +34,31 @@ export interface FitResult {
   pose: Pose2;
   /** Typical distance between the scan's walls and the targets after the fit, meters. */
   rms: number;
-  /** Share of the scan's wall points that found a target. */
+  /** Share of the scan's wall points that found a target (depends on how much was looked at). */
   matched: number;
+  /** Share of the targets the fitted scan explains (within 6 cm, facing the same way): agreement. */
+  explained: number;
+  /** Matched point pairs in the last step. */
+  pairs: number;
   /** Target points used. */
   targets: number;
+}
+
+/**
+ * Whether to trust a fit: the points seen (or traced) must agree with the
+ * scan, not cover all of it, and there must be enough of them.
+ */
+export function goodFit(r: FitResult, explainable = r.targets): boolean {
+  return r.pairs >= 60 && agreement(r, explainable) >= 0.5 && r.rms <= 0.05;
+}
+
+/**
+ * Share of the targets that could be seen that the scan agrees with. Traced
+ * walls give two faces but a scan only ever sees the room side, so callers
+ * pass how many targets are explainable (seen points + half the faces).
+ */
+export function agreement(r: FitResult, explainable = r.targets): number {
+  return explainable > 0 ? Math.min(1, (r.explained * r.targets) / explainable) : 0;
 }
 
 /**
@@ -53,6 +74,7 @@ export function fitPose(source: Float32Array, targets: Float32Array, init: Pose2
   let pose = { ...init };
   let rms = Infinity;
   let matched = 0;
+  let pairs = 0;
   const ns = source.length / 4;
   const stride = Math.max(1, Math.floor(ns / 3000));
   for (let it = 0; it < iterations; it++) {
@@ -79,6 +101,7 @@ export function fitPose(source: Float32Array, targets: Float32Array, init: Pose2
     }
     const m = P.length / 2;
     matched = m / Math.ceil(ns / stride);
+    pairs = m;
     if (m < 12) break;
     px /= m;
     py /= m;
@@ -113,7 +136,29 @@ export function fitPose(source: Float32Array, targets: Float32Array, init: Pose2
     pose = { yaw: pose.yaw + da, x: px + cd * ox - sd * oy + dx, y: py + sd * ox + cd * oy + dy };
     if (Math.abs(da) < 1e-5 && Math.hypot(dx, dy) < 1e-4 && it > iterations * 0.7) break;
   }
-  return { pose, rms, matched, targets: nt };
+  return { pose, rms, matched, pairs, explained: explainedShare(source, targets, pose), targets: nt };
+}
+
+/** Share of targets with a scan point within 6 cm facing the same way, at `pose`. */
+function explainedShare(source: Float32Array, targets: Float32Array, pose: Pose2): number {
+  const nt = targets.length / 4;
+  if (!nt) return 0;
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const moved = new Float32Array(source.length);
+  for (let o = 0; o < source.length; o += 4) {
+    moved[o] = c * source[o] - s * source[o + 1] + pose.x;
+    moved[o + 1] = s * source[o] + c * source[o + 1] + pose.y;
+    moved[o + 2] = c * source[o + 2] - s * source[o + 3];
+    moved[o + 3] = s * source[o + 2] + c * source[o + 3];
+  }
+  const grid = buildGrid(moved, 0.3);
+  let hit = 0;
+  for (let i = 0; i < nt; i++) {
+    const o = i * 4;
+    if (nearest(grid, moved, targets[o], targets[o + 1], targets[o + 2], targets[o + 3], 0.06) >= 0) hit++;
+  }
+  return hit / nt;
 }
 
 interface Grid {

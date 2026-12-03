@@ -48,3 +48,4 @@ pids/
 artifacts/
 tests/scans/
 *.spz
+public/test/capture-real*.zip

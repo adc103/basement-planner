@@ -14,12 +14,11 @@ import {
   Vector3,
   VisibilityState,
   type Entity,
-  type Object3D,
   type UIKit,
 } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
-import { applyPose, captureObjectPose, fitPose, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
+import { agreement, applyPose, captureObjectPose, fitPose, goodFit, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -33,9 +32,6 @@ const HOLD_FRAMES = 3;
 /** Live wall points kept for fitting, and their spacing (meters). */
 const MAX_SAMPLES = 6000;
 const SAMPLE_CELL = 0.04;
-/** A fit is accepted only when this much of the scan found a wall, this closely (meters). */
-const FIT_MIN_MATCHED = 0.35;
-const FIT_MAX_RMS = 0.05;
 
 /**
  * Shows an imported scan in the room and lines it up.
@@ -57,8 +53,9 @@ export class ScanSystem extends createSystem({
   pressed: { required: [Pressed] },
 }) {
   private root!: Group;
-  private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide });
+  private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide });
   private slice!: LineSegments;
+  private wallMesh: Mesh | null = null;
   private shown: LoadedCapture | null = null;
   private panel: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
@@ -155,10 +152,13 @@ export class ScanSystem extends createSystem({
     this.sampleCount = 0;
     this.sampleKeys.clear();
     if (!capture) return;
-    capture.scene.traverse((o: Object3D) => {
-      if (o instanceof Mesh) o.material = this.ghost;
-    });
-    this.root.add(capture.scene);
+    // Walls only, faint: the whole scan (furniture, ceiling) would smear over the room.
+    const geo = new BufferGeometry().setAttribute('position', new BufferAttribute(capture.walls, 3));
+    this.wallMesh?.geometry.dispose();
+    this.wallMesh = new Mesh(geo, this.ghost);
+    this.wallMesh.frustumCulled = false;
+    this.wallMesh.renderOrder = -12;
+    this.root.add(this.wallMesh);
     // The wall line: a short dash along each slice point, 1.2 m above the scan's floor.
     const s = capture.analysis.wallSlice;
     const y = capture.meta.analysis.floorY + 1.2;
@@ -299,11 +299,17 @@ export class ScanSystem extends createSystem({
     if (targets.length / 4 < 40)
       return this.say('Nothing to fit to yet. Look around at the real walls for a few seconds (the dot marks what it sees), or trace some walls.');
     const r = fitPose(capture.analysis.wallSlice, targets, pose);
-    if (r.matched < FIT_MIN_MATCHED || r.rms > FIT_MAX_RMS)
-      return this.say(`Could not fit it (${Math.round(r.matched * 100)}% matched). Turn or slide it closer to the real walls, look at more walls, and try again.`);
-    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
+    // A traced wall's far face is never in the scan: count half its points as explainable.
+    const explainable = this.sampleCount + faces.length / 8;
+    const agree = agreement(r, explainable);
+    if (!goodFit(r, explainable)) {
+      if (r.pairs < 60)
+        return this.say('Could not fit it: too few of the points seen are near the scan. Slide or turn it closer to the real walls, or look at more walls, and try again.');
+      return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
+    }
+    captureService.setPose(r.pose, { rms: r.rms, matched: agree });
     const within = r.rms < 0.005 ? 'under half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
-    this.say(`Fitted: its walls line up within ${within} (${Math.round(r.matched * 100)}% of the scan's walls found a match).`);
+    this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it.`);
   }
 
   private toPlanM(x: number, z: number): { x: number; y: number } {

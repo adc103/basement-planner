@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planToWorld } from '../src/core/alignment';
 import { analyzeMesh } from '../src/core/capture';
-import { applyPose, captureObjectPose, fitPose, wallFaceTargets } from '../src/core/scanFit';
+import { applyPose, captureObjectPose, fitPose, goodFit, wallFaceTargets } from '../src/core/scanFit';
 import { INCH_M } from '../src/core/units';
 // @ts-expect-error plain JS fixture
 import { roomMesh } from '../scripts/fixtures/room-mesh.mjs';
@@ -74,6 +74,15 @@ describe('fitPose', () => {
 
   it('reports a poor fit when there is nothing to fit to', () => {
     const r = fitPose(scan, new Float32Array([0, 0, 1, 0]), rough);
-    expect(r.matched).toBeLessThan(0.1);
+    expect(goodFit(r)).toBe(false);
+  });
+
+  it('accepts a good fit from few points and refuses a wrong turn', () => {
+    const real = analyzeMesh(roomMesh()).wallSlice;
+    const few: number[] = [];
+    for (let i = 0; i < real.length / 4; i += 9) few.push(...real.subarray(i * 4, i * 4 + 4));
+    expect(goodFit(fitPose(scan, new Float32Array(few), rough))).toBe(true);
+    const wrong = fitPose(scan, new Float32Array(few), { ...rough, yaw: rough.yaw + Math.PI / 2 });
+    expect(goodFit(wrong)).toBe(false);
   });
 });

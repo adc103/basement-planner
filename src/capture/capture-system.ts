@@ -26,9 +26,10 @@ export class CaptureSystem extends createSystem({
     if (!app) return;
     if (app.getValue(AppState, 'captureFixtureRequested')) {
       app.setValue(AppState, 'captureFixtureRequested', false);
-      void fetch(`${import.meta.env.BASE_URL}test/capture-fixture.zip`)
+      const file = app.getValue(AppState, 'captureFixtureFile') || 'capture-fixture.zip';
+      void fetch(`${import.meta.env.BASE_URL}test/${file}`)
         .then((r) => r.arrayBuffer())
-        .then((b) => captureService.importZip(new Uint8Array(b), 'capture-fixture.zip'));
+        .then((b) => captureService.importZip(new Uint8Array(b), file));
     }
     if (app.getValue(AppState, 'captureClearRequested')) {
       app.setValue(AppState, 'captureClearRequested', false);

@@ -1,14 +1,16 @@
-import { AssetManager, Mesh, Vector3, type Object3D } from '@iwsdk/core';
+import { AssetManager, Group, Matrix4, Mesh, Vector3, type Object3D } from '@iwsdk/core';
 import { unzip } from 'fflate';
-import { analyzeMesh, pickCaptureFiles, type MeshAnalysis } from '../core/capture.js';
+import { analyzeMesh, cameraPositions, detectUp, wallFaces, pickCaptureFiles, rotatePositions, upRotation, type MeshAnalysis, type Up } from '../core/capture.js';
 import { clearCapture, loadCaptureMesh, loadCaptureMeta, saveCapture, saveCaptureMeta, type CaptureMeta } from './capture-store.js';
 import type { Pose2 } from '../core/scanFit.js';
 
 export interface LoadedCapture {
   meta: CaptureMeta;
-  /** The room mesh as loaded (world meters, Y up); shown in AR in step 2. */
+  /** The room mesh as loaded, turned Y up. */
   scene: Object3D;
   analysis: MeshAnalysis;
+  /** Wall faces only (Y up, capture meters): what is shown while lining it up. */
+  walls: Float32Array;
 }
 
 type Listener = (c: LoadedCapture | null, status: string) => void;
@@ -51,16 +53,20 @@ class CaptureService {
       return this.emit('The room mesh in that ZIP could not be read.');
     }
     if (positions.length < 9 * 12) return this.emit('The room mesh in that ZIP is nearly empty.');
-    const analysis = analyzeMesh(positions);
+    // Meshes come Y-up or Z-up (Hyperscape's is Z-up): find out, then work Y-up.
+    const up = detectUp(positions, cameraPositions(files.cameras));
+    scene = upright(scene, up);
+    const upright3 = rotatePositions(positions, upRotation(up));
+    const analysis = analyzeMesh(upright3);
     const { wallSlice: _slice, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
-    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, pose: null, fit: null };
+    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null };
     try {
       await saveCapture(meta, files.mesh, files.spz);
     } catch {
       return this.emit('Not enough storage on this device to keep the capture.');
     }
-    this.current = { meta, scene, analysis };
+    this.current = { meta, scene, analysis, walls: wallFaces(upright3, analysis.floorY, analysis.ceilingY) };
     this.emit(describe(meta));
   }
 
@@ -72,7 +78,10 @@ class CaptureService {
     if (!mesh) return this.emit('The saved capture is missing; import it again.');
     try {
       const { scene, positions } = await loadMesh(mesh);
-      this.current = { meta, scene, analysis: analyzeMesh(positions) };
+      const up = meta.up ?? { axis: 1, sign: 1 };
+      const p = rotatePositions(positions, upRotation(up));
+      const analysis = analyzeMesh(p);
+      this.current = { meta, scene: upright(scene, up), analysis, walls: wallFaces(p, analysis.floorY, analysis.ceilingY) };
       this.emit(describe(meta));
     } catch {
       this.emit('The saved capture could not be read; import it again.');
@@ -102,6 +111,16 @@ export function describe(meta: CaptureMeta): string {
   const sqft = Math.round(a.floorAreaM2 * 10.7639);
   const ceiling = a.ceilingY !== null ? `, ceiling ${(a.ceilingY - a.floorY).toFixed(2)} m` : '';
   return `Capture "${meta.name}": ${sqft.toLocaleString()} sq ft of floor scanned${ceiling}, ${a.triangles.toLocaleString()} triangles.`;
+}
+
+/** Wrap the loaded mesh so it shows the right way up (Y up). */
+function upright(scene: Object3D, up: Up): Object3D {
+  const m = upRotation(up);
+  const g = new Group();
+  g.name = 'CaptureMesh';
+  g.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+  g.add(scene);
+  return g;
 }
 
 let loadCount = 0;
