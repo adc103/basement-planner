@@ -1,13 +1,13 @@
 name: Test and deploy to GitHub Pages
 
 # The site carries both apps: the current one (main) at the root and the
-# fresh start (branch "fresh") under /next/. Deploys run from main (Pages only
-# accepts main): on a push to main, and after "Test fresh" passes on a push to fresh.
+# lean rebuild (branch "lean") under /next/. Deploys run from main (Pages only
+# accepts main): on a push to main, and after "Test lean" passes on a push to lean.
 on:
   push:
     branches: [main]
   workflow_run:
-    workflows: ['Test fresh']
+    workflows: ['Test lean']
     types: [completed]
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
           path: current
       - uses: actions/checkout@v4
         with:
-          ref: fresh
+          ref: lean
           path: next
       - uses: actions/setup-node@v4
         with:
@@ -39,7 +39,7 @@ jobs:
       - name: Build the current app (main)
         working-directory: current
         run: npm ci && npm run typecheck && npm test && npm run build
-      - name: Build the fresh start (fresh)
+      - name: Build the lean rebuild (lean)
         working-directory: next
         run: npm ci && npm run typecheck && npm test && npm run build
       - name: Put them together
