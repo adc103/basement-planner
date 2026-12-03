@@ -1,0 +1,43 @@
+name: Test lean
+
+# Checks every push to the lean rebuild. When this passes, the Pages workflow
+# on main rebuilds the site with lean under /next/.
+on:
+  push:
+    branches: [lean]
+  pull_request:
+    branches: [lean]
+
+concurrency:
+  group: test-lean-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  smoke:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run smoke
+      - if: always()
+        run: npx @iwsdk/cli dev down || true
