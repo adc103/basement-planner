@@ -1,5 +1,9 @@
 import {
   BufferAttribute,
+  DepthOccludable,
+  MeshBasicMaterial,
+  OcclusionShadersMode,
+  type Entity,
   BufferGeometry,
   createSystem,
   DoubleSide,
@@ -41,6 +45,9 @@ export class CeilingViewSystem extends createSystem({
   private dirty = true;
   private display = '';
   private lastTransform = '';
+  /** One entity per painted room: a sheet just under the joist line, depth-occluded. */
+  private paintEntities: Entity[] = [];
+  private paintMats = new Map<string, MeshBasicMaterial>();
 
   init(): void {
     this.ceilingMat = new MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.95, metalness: 0 });
@@ -117,8 +124,47 @@ export class CeilingViewSystem extends createSystem({
     const edges = [...prismEdges(boxes, transform), ...grid];
     this.lines.geometry.dispose();
     this.lines.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(edges), 3));
+    this.drawPaint(plan, transform);
     app.setValue(AppState, 'soffits', plan.soffits.length);
     app.setValue(AppState, 'joistHeightIn', plan.settings.joistHeight ?? 0);
+  }
+
+  /**
+   * Paint preview for open joists. A colored sheet sits 1 in below the lowest
+   * thing overhead in the room (the joists, or a duct under them), and is
+   * depth-occluded: wherever the real room is nearer than the sheet (walls,
+   * anything below the line) it vanishes, so color only shows where real
+   * surfaces are above the line: the joists, the subfloor between them and the
+   * ducts up there. It is see-through, so their real shading still shows.
+   */
+  private drawPaint(plan: Parameters<typeof ceilingFor>[0], transform: ReturnType<typeof appContext>['transform']): void {
+    for (const e of this.paintEntities) e.dispose();
+    this.paintEntities = [];
+    for (const { room, face } of resolveRooms(plan)) {
+      if (!face || !room.ceilingPaint) continue;
+      const c = ceilingFor(plan, room, face.outline);
+      if (c.type !== 'open' || c.lowest === null) continue;
+      const sheet: WallPrism = { wallId: room.id, poly: face.inner, z0: c.lowest - 1, z1: c.lowest - 1 };
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new BufferAttribute(prismPositions([sheet], transform), 3));
+      const mesh = new Mesh(geo, this.paintMat(room.ceilingPaint));
+      mesh.name = `Paint:${room.name}`;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -11;
+      const e = this.world.createTransformEntity(mesh);
+      e.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
+      this.paintEntities.push(e);
+    }
+  }
+
+  private paintMat(paint: string): MeshBasicMaterial {
+    let m = this.paintMats.get(paint);
+    if (!m) {
+      const look = { black: [0x151515, 0.7], white: [0xf3f1ea, 0.72], gray: [0x707274, 0.78] }[paint as 'black'] ?? [0x151515, 0.8];
+      m = new MeshBasicMaterial({ color: look[0], transparent: true, opacity: look[1], side: DoubleSide, depthWrite: false });
+      this.paintMats.set(paint, m);
+    }
+    return m;
   }
 
   private fill(mesh: Mesh, positions: Float32Array): void {

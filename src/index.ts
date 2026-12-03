@@ -1,4 +1,4 @@
-import { World } from '@iwsdk/core';
+import { DepthSensingSystem, World } from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
 import { createAppContext } from './app/context.js';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
@@ -47,6 +47,10 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(MenuSystem);
   world.registerSystem(DevStatsSystem);
   // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
+  // Depth is optional: it only powers the painted-joists preview.
+  world.registerSystem(DepthSensingSystem, {
+    configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
+  });
   world.registerSystem(CeilingViewSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);

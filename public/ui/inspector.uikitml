@@ -153,6 +153,20 @@
         <ButtonLabel>Drop ceiling</ButtonLabel>
       </Button>
     </div>
+    <div id="room-paint-row" class="chips">
+      <Button id="rp-none" variant="secondary">
+        <ButtonLabel>As is</ButtonLabel>
+      </Button>
+      <Button id="rp-black" variant="secondary">
+        <ButtonLabel>Paint black</ButtonLabel>
+      </Button>
+      <Button id="rp-white" variant="secondary">
+        <ButtonLabel>Paint white</ButtonLabel>
+      </Button>
+      <Button id="rp-gray" variant="secondary">
+        <ButtonLabel>Paint gray</ButtonLabel>
+      </Button>
+    </div>
     <div id="room-height-row" class="row">
       <Button id="rc-lower" variant="secondary">
         <ButtonLabel>Lower 1 in</ButtonLabel>

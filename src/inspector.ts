@@ -20,7 +20,7 @@ import {
   wallLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, type Plan, type Soffit } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, PAINTS, type Plan, type Soffit } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
 import type { Draft } from 'immer';
 import { FINISH_NAMES } from './core/plan2d.js';
@@ -153,6 +153,16 @@ export class InspectorSystem extends createSystem({
         if (store().plan.settings.joistHeight === null && t !== 'open') this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
       }));
     }
+    for (const p of ['none', ...PAINTS] as const) {
+      on(this.doc, `rp-${p}`, edit('Paint preview', (id) => {
+        store().edit('Paint preview', (d) => {
+          const room = d.rooms.find((x) => x.id === id);
+          if (room) room.ceilingPaint = p === 'none' ? null : p;
+        });
+        if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
+          this.say('This headset session has no depth data, so the paint preview cannot show.');
+      }));
+    }
     const nudgeCeiling = (by: number) => edit('Ceiling height', (id) => {
       const plan = store().plan;
       const r = plan.rooms.find((x) => x.id === id);
@@ -259,7 +269,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-height-row', 'ceil-info', 'soffit-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
@@ -278,7 +288,8 @@ export class InspectorSystem extends createSystem({
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
-      only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), 'ceil-info');
+      only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []), 'ceil-info');
+      for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
     } else if (kind === Selection.Soffit) {
       const sf = plan.soffits.find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;

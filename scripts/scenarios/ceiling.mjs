@@ -69,6 +69,17 @@ if (process.env.SHOTS) {
   cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 }
 await clickUi('rc-open');
+// Paint preview of the real joists (needs depth sensing).
+await clickUi('rp-black');
+const depth = cli(['xr', 'status']).result;
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -1.6 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 2.8, z: -3.4 } });
+await sleep(600);
+console.log('paint screenshot', cli(['browser', 'screenshot']).screenshotPath, JSON.stringify(depth).slice(0, 300));
+const painted = cli(['ecs', 'find'], { namePattern: '^Paint:' }).result.total;
+check('paint preview sheet is in place and depth-occluded', painted === 1, `${painted}`);
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 check('open: the real joists, lowest point the duct', /^Open joists at .* under the duct/.test(textOf('#ceil-info')), textOf('#ceil-info'));
 setState(app, 'display', 'ghost');
 const errors = errorsSinceReload();

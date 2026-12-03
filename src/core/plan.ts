@@ -141,6 +141,8 @@ export const FINISHES = ['none', 'carpet', 'lvp', 'tile', 'concrete', 'epoxy'] a
 export type Finish = (typeof FINISHES)[number];
 
 export const CEILING_TYPES = ['drywall', 'drop', 'open'] as const;
+export const PAINTS = ['black', 'white', 'gray'] as const;
+export type Paint = (typeof PAINTS)[number];
 export type CeilingType = (typeof CEILING_TYPES)[number];
 
 /** A named room. Its outline is the closed wall loop containing `seed`. */
@@ -152,6 +154,8 @@ export const RoomSchema = z.object({
   /** Overrides of the plan-wide ceiling (null = use the default). */
   ceilingType: z.enum(CEILING_TYPES).nullable().default(null),
   ceilingHeight: z.number().positive().nullable().default(null),
+  /** Preview of painting the real open joists (null = as they are). */
+  ceilingPaint: z.enum(PAINTS).nullable().default(null),
   ...elementFields,
 });
 
