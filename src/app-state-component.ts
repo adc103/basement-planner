@@ -69,6 +69,8 @@ export const AppState = createComponent('AppState', {
   captureInfo: { type: Types.String, default: '' },
   /** Show the aligned scan in the room. */
   scanShown: { type: Types.Boolean, default: true },
+  /** Read-only: whether the scan is drawn right now (for tests). */
+  scanDrawn: { type: Types.Boolean, default: false },
   /** Scan pose for tests: "yawDeg,x,y" (plan meters), empty until placed. */
   scanPose: { type: Types.String, default: '' },
   /** Live wall points gathered while aligning (for tests and the panel). */

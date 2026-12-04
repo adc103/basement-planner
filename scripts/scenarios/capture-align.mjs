@@ -91,9 +91,21 @@ for (const x of [-1.5, -0.75, 0, 0.75, 1.5]) {
   await sleep(150);
 }
 check('looking around gathers real wall points', state(app).scanSamples > s0 + 3, `${s0} -> ${state(app).scanSamples}`);
+check('scan drawn while lining it up', state(app).scanDrawn === true);
 await clickUi('scan-show');
-check('Hide scan hides it', state(app).scanShown === false);
+await sleep(200);
+check('Hide scan hides it, even with the scan tool open', state(app).scanShown === false && state(app).scanDrawn === false);
+await clickUi('scan-done');
+await sleep(200);
+check('stays hidden after Done', state(app).scanDrawn === false);
+setState(app, 'tool', 'scan');
+await sleep(300);
+check('opening the scan tool shows it again', state(app).scanDrawn === true);
 await clickUi('scan-show');
+await sleep(200);
+await clickUi('scan-show');
+await sleep(200);
+check('Show scan brings it back', state(app).scanDrawn === true);
 await clickUi('scan-done');
 check('done closes the tool', state(app).tool === 'none');
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });

@@ -101,11 +101,19 @@ export class ScanSystem extends createSystem({
       this.withApp((app) => {
         const on = !app.getValue(AppState, 'splatPhoto');
         app.setValue(AppState, 'splatPhoto', on);
+        if (on) app.setValue(AppState, 'scanShown', true);
         if (on && !captureService.current?.meta.hasSplat) this.say('This capture has no photo scan (.spz), so there is nothing to show.');
         else if (on) this.say('Photo check: the scan as a photo over the room. If they line up, the fit is right.');
       }),
     );
-    on('scan-show', () => this.withApp((app) => app.setValue(AppState, 'scanShown', !app.getValue(AppState, 'scanShown'))));
+    on('scan-show', () =>
+      this.withApp((app) => {
+        const shown = !(app.getValue(AppState, 'scanShown') ?? true);
+        app.setValue(AppState, 'scanShown', shown);
+        if (!shown) app.setValue(AppState, 'splatPhoto', false);
+        this.say(shown ? 'Scan shown.' : 'Scan hidden. It stays lined up; Show scan brings it back.');
+      }),
+    );
     on('scan-done', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.None);
@@ -115,6 +123,8 @@ export class ScanSystem extends createSystem({
     );
     this.cleanupFuncs.push(captureService.subscribe(() => (this.shown = null)));
   }
+
+  private wasAligning = false;
 
   update(): void {
     const app = this.queries.app.entities.values().next().value;
@@ -140,8 +150,12 @@ export class ScanSystem extends createSystem({
       if (this.roomTargets()) this.autoAlign(true);
     }
 
+    // Opening the scan tool shows the scan; after that Hide scan is obeyed, in the tool and out of it.
+    if (aligning && !this.wasAligning) app.setValue(AppState, 'scanShown', true);
+    this.wasAligning = aligning;
     const pose = capture?.meta.pose ?? null;
-    this.root.visible = !!capture && !!pose && (aligning || (inXR && (app.getValue(AppState, 'scanShown') ?? true)));
+    this.root.visible = !!capture && !!pose && inXR && (app.getValue(AppState, 'scanShown') ?? true);
+    if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
     if (capture && pose) {
       const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
       this.root.position.set(o.x, o.y, o.z);
