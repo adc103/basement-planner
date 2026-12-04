@@ -57,7 +57,7 @@
     </div>
     <div class="row">
       <Button id="scan-fit" variant="primary">
-        <ButtonLabel>Fit to walls</ButtonLabel>
+        <ButtonLabel>Auto-align</ButtonLabel>
       </Button>
       <Button id="scan-photo" variant="secondary">
         <ButtonLabel id="scan-photo-label">Photo check</ButtonLabel>

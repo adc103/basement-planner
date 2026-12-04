@@ -75,3 +75,47 @@ export function roomSplats({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
   for (let x = STEP / 2; x < 8; x += STEP) for (let y = STEP / 2; y < H; y += STEP) put(x, y, -1.5, [1, 0, 1], flat('z'));
   return out;
 }
+
+/**
+ * Walls, floor and ceiling of a room given by its corners (plan meters, as the
+ * emulator's Space Setup sees it), moved into a capture's own frame by the
+ * inverse of `pose` (the pose that should line it back up), floor at floorY.
+ */
+export function outlineRoomMesh(corners, pose, floorY = 0, H = 2.4, door = null) {
+  const c = Math.cos(-pose.yaw);
+  const s = Math.sin(-pose.yaw);
+  // capture = rotate(-yaw) * (plan - shift)
+  const toCap = ([x, y]) => [c * (x - pose.x) - s * (y - pose.y), s * (x - pose.x) + c * (y - pose.y)];
+  const pts = corners.map(toCap);
+  const tris = [];
+  const quad = (a, b, cc, d) => tris.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+  // Walls in strips, as a scanner's mesh would be (and the importer wants more than a few triangles).
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i];
+    const [x1, z1] = pts[(i + 1) % pts.length];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    // Cut points: even strips, plus the doorway's sides on the door's wall.
+    const cuts = [...Array(9).keys()].map((k) => (k * len) / 8);
+    if (door && door.edge === i) cuts.push(door.from, door.to);
+    cuts.sort((p, q) => p - q);
+    const at = (t) => [x0 + ((x1 - x0) * t) / len, z0 + ((z1 - z0) * t) / len];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      if (cuts[k + 1] - cuts[k] < 1e-6) continue;
+      const [ax, az] = at(cuts[k]);
+      const [bx, bz] = at(cuts[k + 1]);
+      // In the doorway only the header above 2 m is wall.
+      const inDoor = door && door.edge === i && cuts[k] >= door.from - 1e-6 && cuts[k + 1] <= door.to + 1e-6;
+      const y0 = inDoor ? floorY + 2.03 : floorY;
+      quad([ax, y0, az], [ax, floorY + H, az], [bx, floorY + H, bz], [bx, y0, bz]);
+    }
+  }
+  // Floor as a fan (the outline is convex); the ceiling only half scanned, as
+  // real scans often are (the bigger level is how the floor is told apart).
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const [a, b, d] = [pts[0], pts[i], pts[i + 1]];
+    // Floor faces up, ceiling down (wound for an outline counter-clockwise on the plan).
+    tris.push(a[0], floorY, a[1], d[0], floorY, d[1], b[0], floorY, b[1]);
+    if (i === 1) tris.push(a[0], floorY + H, a[1], b[0], floorY + H, b[1], d[0], floorY + H, d[1]);
+  }
+  return new Float32Array(tris);
+}

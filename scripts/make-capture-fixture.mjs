@@ -3,7 +3,7 @@
 // the same frame, capture_info.json) for emulator scenarios. Run: node scripts/make-capture-fixture.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync, strToU8, zipSync } from 'fflate';
-import { roomMesh, roomSplats } from './fixtures/room-mesh.mjs';
+import { outlineRoomMesh, roomMesh, roomSplats } from './fixtures/room-mesh.mjs';
 
 function glb(positions) {
   const bin = Buffer.from(positions.buffer, positions.byteOffset, positions.byteLength);
@@ -86,3 +86,16 @@ const zip = zipSync({
 mkdirSync('public/test', { recursive: true });
 writeFileSync('public/test/capture-fixture.zip', zip);
 console.log(`public/test/capture-fixture.zip: ${zip.length} bytes`);
+
+// A scan of the emulator's own room (its Space Setup walls, a 5 x 5.8 m
+// rectangle), turned 23 degrees and moved, for testing Auto-align and finding
+// walls and doors from the scan. A 0.9 m doorway in the far wall (z = -3.4)
+// from x = 0.5 to 1.4. Mesh only.
+export const EMULATOR_ROOM_POSE = { yaw: 0.4, x: 1.5, y: -0.8 };
+const emulatorRoom = [[-2.5, -3.4], [2.5, -3.4], [2.5, 2.4], [-2.5, 2.4]];
+const roomZip = zipSync({
+  'room_scan/scene_mesh.glb': glb(outlineRoomMesh(emulatorRoom, EMULATOR_ROOM_POSE, -1.45, 2.4, { edge: 0, from: 3.0, to: 3.9 })),
+  'room_scan/capture_info.json': strToU8(JSON.stringify({ name: 'Emulator room' })),
+});
+writeFileSync('public/test/capture-room.zip', roomZip);
+console.log(`public/test/capture-room.zip: ${roomZip.length} bytes`);

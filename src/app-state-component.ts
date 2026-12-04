@@ -77,6 +77,11 @@ export const AppState = createComponent('AppState', {
   scanPoseRequested: { type: Types.String, default: '' },
   /** Cut-out tool shape: rect (two corners) or free (any shape, corner by corner). */
   cutoutShape: { type: Types.String, default: 'rect' },
+  /** Test hook: ignore Space Setup in the real-wall tools (to test the scan path in the emulator). */
+  spaceSetupIgnored: { type: Types.Boolean, default: false },
+  /** Test hook: set true to get the Space Setup walls (plan meters, JSON [[x0,y0,x1,y1],...]) in roomWalls. */
+  roomWallsRequested: { type: Types.Boolean, default: false },
+  roomWalls: { type: Types.String, default: '' },
   /** Photo check: show the whole splat over the room. */
   splatPhoto: { type: Types.Boolean, default: false },
   /** See-through cut-outs currently drawn (removed walls, cut openings, X-ray). */

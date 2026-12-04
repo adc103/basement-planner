@@ -236,3 +236,176 @@ export function wallFaceTargets(walls: { a: { x: number; y: number }; b: { x: nu
   }
   return new Float32Array(out);
 }
+
+/**
+ * Line up a capture with the room from anywhere: no rough placement needed.
+ * Both are the same room, so the scan's wall directions match the room's up
+ * to a quarter turn; for each of the four turns, every shift is scored on a
+ * distance map of the room's walls, and the best few are fine-fitted (ICP).
+ * Picks the fit that explains the most of the scan's walls, closely; when
+ * several fit about as well (a symmetric room), the one nearest `near` (where
+ * the scan sits now), so a rough drag or a Turn 90 settles it.
+ *
+ * `source`: the scan's wall slice (x, z, nx, nz, capture frame).
+ * `targets`: the room's walls (x, y, nx, ny, plan meters), e.g. Space Setup.
+ * Normals of either may point either way; the search only uses positions.
+ */
+export function globalAlign(source: Float32Array, targets: Float32Array, opts: { sourceYaw: number; near?: Pose2; cell?: number; step?: number } = { sourceYaw: 0 }): FitResult | null {
+  const nt = targets.length / 4;
+  const ns = source.length / 4;
+  if (nt < 20 || ns < 20) return null;
+  const cell = opts.cell ?? 0.1;
+  const step = opts.step ?? 0.2;
+  const targetYaw = dominantAxis(targets);
+  const field = distanceField(targets, cell, 1.5);
+  // About 600 scan points are plenty to score a placement.
+  const stride = Math.max(1, Math.floor(ns / 600));
+  const sx: number[] = [];
+  const sz: number[] = [];
+  for (let i = 0; i < ns; i += stride) {
+    sx.push(source[i * 4]!);
+    sz.push(source[i * 4 + 1]!);
+  }
+  const candidates: { score: number; pose: Pose2 }[] = [];
+  for (let k = 0; k < 4; k++) {
+    const yaw = targetYaw - opts.sourceYaw + (k * Math.PI) / 2;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    // Turned scan's bounds; try every shift that overlaps the room.
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const rx: number[] = [];
+    const ry: number[] = [];
+    for (let i = 0; i < sx.length; i++) {
+      const x = c * sx[i]! - s * sz[i]!;
+      const y = s * sx[i]! + c * sz[i]!;
+      rx.push(x);
+      ry.push(y);
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    for (let tx = field.x0 - x1; tx <= field.x1 - x0; tx += step)
+      for (let ty = field.y0 - y1; ty <= field.y1 - y0; ty += step) {
+        let score = 0;
+        for (let i = 0; i < rx.length; i++) score += Math.min(field.at(rx[i]! + tx, ry[i]! + ty), 0.5);
+        candidates.push({ score: score / rx.length, pose: { yaw, x: tx, y: ty } });
+      }
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  // Fine-fit the best few distinct placements.
+  const tried: Pose2[] = [];
+  const fits: FitResult[] = [];
+  for (const cand of candidates) {
+    if (tried.length >= 8) break;
+    if (tried.some((p) => Math.abs(angleDiff(p.yaw, cand.pose.yaw)) < 0.3 && Math.hypot(p.x - cand.pose.x, p.y - cand.pose.y) < 0.6)) continue;
+    tried.push(cand.pose);
+    fits.push(fitPose(source, targets, cand.pose));
+  }
+  if (!fits.length) return null;
+  const top = Math.max(...fits.map(fitScore));
+  const good = fits.filter((r) => fitScore(r) >= top * 0.95);
+  const near = opts.near;
+  if (!near) return good.sort((a, b) => fitScore(b) - fitScore(a))[0]!;
+  const away = (p: Pose2) => Math.abs(angleDiff(p.yaw, near.yaw)) * 3 + Math.hypot(p.x - near.x, p.y - near.y);
+  return good.sort((a, b) => away(a.pose) - away(b.pose))[0]!;
+}
+
+/** How good a fit is for choosing between candidates: scan walls explained, closely. */
+function fitScore(r: FitResult): number {
+  return r.matched * (r.rms < 0.05 ? 1 : 0.05 / r.rms);
+}
+
+/**
+ * Accept a room alignment. Strong: most of the scan's walls lie on the room's
+ * walls, closely (a scan sees interior walls Space Setup doesn't have, so not
+ * all of them). Weaker evidence is accepted only near where you put the scan
+ * yourself (within a meter and 20 degrees): a bigger or different room can
+ * line a third of its walls up with almost any room.
+ */
+export const ROOM_FIT_STRONG = 0.6;
+export const ROOM_FIT_WEAK = 0.35;
+
+export function goodRoomFit(r: FitResult, near?: Pose2): boolean {
+  if (r.pairs < 60 || r.rms > 0.05) return false;
+  if (r.matched >= ROOM_FIT_STRONG) return true;
+  if (!near || r.matched < ROOM_FIT_WEAK) return false;
+  return Math.abs(angleDiff(r.pose.yaw, near.yaw)) < (20 * Math.PI) / 180 && Math.hypot(r.pose.x - near.x, r.pose.y - near.y) < 1;
+}
+
+function angleDiff(a: number, b: number): number {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+/** The main wall direction of a set of points with normals, modulo a quarter turn (radians). */
+export function dominantAxis(points: Float32Array): number {
+  // Average the normals' angle times four (so 90 degree turns agree).
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < points.length; i += 4) {
+    const a = Math.atan2(points[i + 3]!, points[i + 2]!) * 4;
+    cx += Math.cos(a);
+    cy += Math.sin(a);
+  }
+  // Normals point across walls; the wall runs a quarter turn from them (same thing mod 90).
+  return Math.atan2(cy, cx) / 4;
+}
+
+/** Distance from any spot to the nearest target point, on a grid (two-pass chamfer). */
+function distanceField(targets: Float32Array, cell: number, margin: number) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < targets.length; i += 4) {
+    x0 = Math.min(x0, targets[i]!);
+    x1 = Math.max(x1, targets[i]!);
+    y0 = Math.min(y0, targets[i + 1]!);
+    y1 = Math.max(y1, targets[i + 1]!);
+  }
+  x0 -= margin;
+  y0 -= margin;
+  x1 += margin;
+  y1 += margin;
+  const w = Math.ceil((x1 - x0) / cell) + 1;
+  const h = Math.ceil((y1 - y0) / cell) + 1;
+  const d = new Float32Array(w * h).fill(1e9);
+  for (let i = 0; i < targets.length; i += 4) {
+    const gx = Math.round((targets[i]! - x0) / cell);
+    const gy = Math.round((targets[i + 1]! - y0) / cell);
+    d[gy * w + gx] = 0;
+  }
+  const D = cell;
+  const DD = cell * Math.SQRT2;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let v = d[y * w + x]!;
+      if (x > 0) v = Math.min(v, d[y * w + x - 1]! + D);
+      if (y > 0) {
+        v = Math.min(v, d[(y - 1) * w + x]! + D);
+        if (x > 0) v = Math.min(v, d[(y - 1) * w + x - 1]! + DD);
+        if (x < w - 1) v = Math.min(v, d[(y - 1) * w + x + 1]! + DD);
+      }
+      d[y * w + x] = v;
+    }
+  for (let y = h - 1; y >= 0; y--)
+    for (let x = w - 1; x >= 0; x--) {
+      let v = d[y * w + x]!;
+      if (x < w - 1) v = Math.min(v, d[y * w + x + 1]! + D);
+      if (y < h - 1) {
+        v = Math.min(v, d[(y + 1) * w + x]! + D);
+        if (x < w - 1) v = Math.min(v, d[(y + 1) * w + x + 1]! + DD);
+        if (x > 0) v = Math.min(v, d[(y + 1) * w + x - 1]! + DD);
+      }
+      d[y * w + x] = v;
+    }
+  return {
+    x0,
+    x1,
+    y0,
+    y1,
+    at(x: number, y: number): number {
+      const gx = Math.round((x - x0) / cell);
+      const gy = Math.round((y - y0) / cell);
+      if (gx < 0 || gy < 0 || gx >= w || gy >= h) return 1;
+      return d[gy * w + gx]!;
+    },
+  };
+}

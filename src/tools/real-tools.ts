@@ -1,5 +1,6 @@
 import { uiFocus } from '../ui/ui-focus.js';
 import {
+  XRPlane,
   BufferAttribute,
   BufferGeometry,
   createSystem,
@@ -24,7 +25,13 @@ import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, type Vec2 } from '../core/geom2d.js';
 import { SOFFIT_WIDTH_IN } from '../core/ceiling.js';
 import { surfaceProbe } from './surface-probe.js';
-import { addMarker, addMeasure, addSoffitAlong, setJoistHeight, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
+import { addMarker, addMeasure, addOpening, addSoffitAlong, setJoistHeight, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
+import { detectWall, doorwayAt, snapWallEnds } from '../core/wallDetect.js';
+import { scanWallPoints, spaceSetupSegments } from '../capture/room-walls.js';
+import type { Plan } from '../core/plan.js';
+
+/** A point on the plan in meters. */
+type Vec2M = { x: number; y: number };
 import { pickWall, raySegmentMiss, type Ray3 } from '../core/pick.js';
 import { MARKER_TYPES, type Marker } from '../core/plan.js';
 import { MARKER_INFO } from '../core/plan2d.js';
@@ -67,6 +74,7 @@ const PIN_HIT_M = 0.1;
 export class RealToolsSystem extends createSystem({
   app: { required: [AppState] },
   pressed: { required: [Pressed] },
+  planes: { required: [XRPlane] },
 }) {
   private reticle!: Entity;
   private select = new RightSelectTracker();
@@ -257,12 +265,16 @@ export class RealToolsSystem extends createSystem({
       appContext().session.store.edit('Remove measurement', (d) => deleteMeasure(d, measureId));
       return this.say(app, 'Measurement removed.');
     }
+    // Real door: one pinch in the doorway, found from Space Setup or the scan.
+    if (tool === Tool.RealDoor && !this.picks.length && this.autoDoor(app)) return;
     if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Tool.Pins) return this.placePin(app, hit);
     if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
     if (tool === Tool.Soffit && hit.n.y > -0.5) return this.say(app, 'Aim at the underside of the duct or beam (the dot should be on its bottom face).');
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (tool !== Tool.Measure && tool !== Tool.Soffit && !vertical) return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
+    // Real wall: one pinch finds the whole wall from Space Setup or the scan.
+    if (tool === Tool.RealWall && !this.picks.length && this.autoWall(app, hit)) return;
     this.picks.push(hit);
     const dot = new Mesh(this.dotGeo, this.dotMat);
     dot.position.copy(hit.p);
@@ -305,6 +317,180 @@ export class RealToolsSystem extends createSystem({
     });
     if (!id) return this.say(app, 'Those points are too close. Pinch near each end of the duct.');
     this.say(app, `Soffit added: ${formatLength(Math.hypot(pb.x - pa.x, pb.y - pa.y))} long, ${formatLength(bottom)} off the floor. Select it to change its width.`);
+  }
+
+  /**
+   * The whole wall at the spot pinched: a Space Setup wall there, or the wall
+   * the lined-up scan shows there (followed both ways, across doorways, which
+   * come in as doors). False when neither knows the wall: then it's two pinches.
+   */
+  private autoWall(app: Entity, hit: SurfaceHit): boolean {
+    const { session } = appContext();
+    const { store } = session;
+    const plan = store.plan;
+    const pm = this.toPlanM(hit.p);
+    let face: { a: Vec2M; b: Vec2M; source: string; doors: { from: number; to: number; height: number }[] } | null = null;
+    const room = app.getValue(AppState, 'spaceSetupIgnored') ? [] : spaceSetupSegments(this.queries.planes.entities);
+    for (const s of room) {
+      if (s.label !== 'wall') continue;
+      const len = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+      const ux = (s.b.x - s.a.x) / len;
+      const uy = (s.b.y - s.a.y) / len;
+      const t = (pm.x - s.a.x) * ux + (pm.y - s.a.y) * uy;
+      const off = Math.abs((pm.x - s.a.x) * -uy + (pm.y - s.a.y) * ux);
+      if (off > 0.15 || t < -0.2 || t > len + 0.2) continue;
+      // Space Setup doors on this wall.
+      const doors = room
+        .filter((d) => d.label === 'door')
+        .map((d) => {
+          const ta = (d.a.x - s.a.x) * ux + (d.a.y - s.a.y) * uy;
+          const tb = (d.b.x - s.a.x) * ux + (d.b.y - s.a.y) * uy;
+          const o = Math.abs((d.a.x - s.a.x) * -uy + (d.a.y - s.a.y) * ux);
+          return o < 0.2 ? { from: Math.min(ta, tb), to: Math.max(ta, tb), height: d.y1 } : null;
+        })
+        .filter((d): d is { from: number; to: number; height: number } => !!d && d.to > 0 && d.from < len);
+      face = { a: s.a, b: s.b, source: 'Space Setup', doors };
+      break;
+    }
+    if (!face) {
+      const pts = scanWallPoints();
+      const w = pts && detectWall(pts, pm);
+      if (w && w.support >= 10 && w.rms < 0.03) {
+        const doors = w.gaps.filter((g) => g.to - g.from >= 0.6 && g.to - g.from <= 1.3).map((g) => ({ ...g, height: DOOR_HEIGHT * INCH_M }));
+        face = { a: w.a, b: w.b, source: 'the scan', doors };
+      }
+    }
+    if (!face) return false;
+    // The wall's middle line sits half its thickness behind the face you see.
+    const thickness = plan.settings.captureThickness;
+    const fx = face.b.x - face.a.x;
+    const fy = face.b.y - face.a.y;
+    const fl = Math.hypot(fx, fy);
+    let nx = -fy / fl;
+    let ny = fx / fl;
+    this.player.head.getWorldPosition(this.tmp);
+    const head = this.toPlanM(this.tmp);
+    if ((head.x - face.a.x) * nx + (head.y - face.a.y) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const back = (thickness / 2) * INCH_M;
+    const inch = (p: Vec2M): Vec2 => ({ x: (p.x - nx * back) / INCH_M, y: (p.y - ny * back) / INCH_M });
+    const real = plan.walls.filter((w) => w.kind === 'existing').map((w) => wallEnds(plan, w));
+    const ends = snapWallEnds(real, plan.nodes, inch(face.a), inch(face.b), CORNER_JOIN_IN * 2);
+    const length = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
+    if (length < 12) return false;
+    // Already traced?
+    const dup = plan.walls.some((w) => {
+      if (w.kind !== 'existing') return false;
+      const e = wallEnds(plan, w);
+      const near = (p: Vec2) => {
+        const ex = e.b.x - e.a.x, ey = e.b.y - e.a.y, el = Math.hypot(ex, ey) || 1;
+        const t = ((p.x - e.a.x) * ex + (p.y - e.a.y) * ey) / el;
+        return Math.abs(((p.x - e.a.x) * -ey + (p.y - e.a.y) * ex) / el) < 6 && t > -6 && t < el + 6;
+      };
+      return near(ends.a) && near(ends.b);
+    });
+    if (dup) {
+      this.say(app, 'That wall is already in the plan.');
+      return true;
+    }
+    let doorCount = 0;
+    store.edit('Add real wall', (d) => {
+      const id = addWallBetween(d, ends.a, ends.b, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture', evidence: 'measured' });
+      if (!id) return;
+      // Doorways along it (measured from the face's a end; the wall runs the same way).
+      const start = { x: inch(face!.a).x, y: inch(face!.a).y };
+      const ux = (ends.b.x - ends.a.x) / length;
+      const uy = (ends.b.y - ends.a.y) / length;
+      const shift = (start.x - ends.a.x) * ux + (start.y - ends.a.y) * uy;
+      for (const g of face!.doors) {
+        const width = Math.round((g.to - g.from) / INCH_M);
+        const offset = shift + ((g.from + g.to) / 2) / INCH_M;
+        if (width < 20 || offset - width / 2 < 0 || offset + width / 2 > length) continue;
+        addOpening(d, { wallId: id, type: 'door', offset, width, height: Math.min(Math.round(g.height / INCH_M), plan.settings.wallHeight), kind: 'existing', evidence: face!.source === 'Space Setup' ? 'measured' : 'inferred' });
+        doorCount++;
+      }
+    });
+    const doorsText = doorCount ? `, with ${doorCount} doorway${doorCount > 1 ? 's' : ''} (delete any that are not)` : '';
+    this.say(app, `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}. Undo if it is wrong.`);
+    return true;
+  }
+
+  /**
+   * The doorway the ray points through, on a real wall in the plan: from a
+   * Space Setup door there, or the gap the scan shows in that wall.
+   */
+  private autoDoor(app: Entity): boolean {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const real = { ...plan, walls: plan.walls.filter((w) => w.kind === 'existing' && !w.demolish) } as Plan;
+    const hit = pickWall(real, transform, this.ray, 15);
+    if (!hit) return false;
+    const { a, b } = wallEnds(plan, hit.wall);
+    const len = hit.length;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    const along = hit.along;
+    let gap: { from: number; to: number; height: number } | null = null;
+    // Space Setup's door on this wall at that spot.
+    for (const s of app.getValue(AppState, 'spaceSetupIgnored') ? [] : spaceSetupSegments(this.queries.planes.entities)) {
+      if (s.label !== 'door') continue;
+      const t = (p: Vec2M) => ((p.x / INCH_M - a.x) * ux + (p.y / INCH_M - a.y) * uy);
+      const off = Math.abs(((s.a.x / INCH_M - a.x) * -uy + (s.a.y / INCH_M - a.y) * ux));
+      const [t0, t1] = [t(s.a), t(s.b)].sort((p, q) => p - q);
+      if (off < hit.wall.thickness / 2 + 8 && along >= t0! - 4 && along <= t1! + 4) {
+        gap = { from: t0!, to: t1!, height: s.y1 / INCH_M };
+        break;
+      }
+    }
+    // Else the gap in the scan's points along this wall.
+    if (!gap) {
+      const pts = scanWallPoints();
+      if (pts) {
+        // Seed on the wall a little to one side of the doorway, where the scan has wall.
+        for (const side of [-1, 1])
+          for (const k of [0.8, 1.2, 1.6]) {
+            const t = along + side * (k / INCH_M);
+            const seed = { x: (a.x + ux * t) * INCH_M, y: (a.y + uy * t) * INCH_M };
+            // The seed is on the wall's middle line; the scan sees its face, half a thickness away.
+            const w = detectWall(pts, seed, { search: Math.max(0.3, (hit.wall.thickness * INCH_M) / 2 + 0.2) });
+            if (!w) continue;
+            const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
+            const wux = (w.b.x - w.a.x) / wl;
+            const wuy = (w.b.y - w.a.y) / wl;
+            const spot = { x: (a.x + ux * along) * INCH_M, y: (a.y + uy * along) * INCH_M };
+            const g = doorwayAt(w, (spot.x - w.a.x) * wux + (spot.y - w.a.y) * wuy);
+            if (!g) continue;
+            const toWall = (m: number) => ((w.a.x + wux * m) / INCH_M - a.x) * ux + ((w.a.y + wuy * m) / INCH_M - a.y) * uy;
+            const [t0, t1] = [toWall(g.from), toWall(g.to)].sort((p, q) => p - q);
+            gap = { from: t0!, to: t1!, height: DOOR_HEIGHT };
+            break;
+          }
+      }
+    }
+    if (!gap) return false;
+    const pa = { x: a.x + ux * gap.from, y: a.y + uy * gap.from };
+    const pb = { x: a.x + ux * gap.to, y: a.y + uy * gap.to };
+    try {
+      session.store.edit('Add real door', (d) => {
+        const r = placeDoorBetween(d, pa, pb, { type: 'door', height: Math.round(Math.min(gap!.height, hit.wall.height)), kind: 'existing', evidence: 'measured' }, DOOR_WALL_TOL_IN);
+        if ('error' in r) throw new DoorError(r.error);
+      });
+    } catch (err) {
+      if (err instanceof DoorError) {
+        this.say(app, err.message);
+        return true;
+      }
+      throw err;
+    }
+    this.say(app, `Real door found: ${formatLength(Math.round(gap.to - gap.from))} wide. Undo if it is wrong.`);
+    return true;
+  }
+
+  private toPlanM(p: { x: number; z: number }): Vec2M {
+    const q = worldToPlan(appContext().transform, { x: p.x, z: p.z });
+    return { x: q.x * INCH_M, y: q.y * INCH_M };
   }
 
   private addRealWall(app: Entity, a: SurfaceHit, b: SurfaceHit): void {

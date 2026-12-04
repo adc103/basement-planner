@@ -30,8 +30,8 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-select', Tool.Select, 'Pinch a wall or door to select it, then drag its round handles. Thumbstick nudges 1 in.'],
   ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
-  ['tool-realwall', Tool.RealWall, 'Pinch a real wall near one end, then near the other.'],
-  ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
+  ['tool-realwall', Tool.RealWall, 'Pinch a real wall: the whole wall is found from Space Setup or the scan. Where neither has it, pinch near each end.'],
+  ['tool-realdoor', Tool.RealDoor, 'Point through a doorway in a real wall and pinch: it is found from Space Setup or the scan. Otherwise pinch just left and just right of it.'],
   ['tool-cutout', Tool.Cutout, 'Point at a real wall: pinch two opposite corners of the hole. Shape button: draw any shape corner by corner.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
@@ -183,7 +183,7 @@ export class MenuSystem extends createSystem({
         const free = app.getValue(AppState, 'cutoutShape') !== 'free';
         app.setValue(AppState, 'cutoutShape', free ? 'free' : 'rect');
         app.setValue(AppState, 'tool', Tool.Cutout);
-        this.doc?.getElementById<UIKit.Text>('cutout-shape-label')?.setProperties({ text: free ? 'Any shape' : 'Rectangle' });
+        this.doc?.getElementById<UIKit.Text>('cutout-shape-label')?.setProperties({ text: free ? 'Shape: any' : 'Shape: rectangle' });
         app.setValue(AppState, 'message', free ? 'Any shape: pinch each corner, then the first corner again (or B) to close it.' : 'Rectangle: pinch two opposite corners.');
       }),
     );

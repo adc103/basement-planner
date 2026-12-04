@@ -13,12 +13,13 @@ import {
   UIKitMLAsset,
   Vector3,
   VisibilityState,
+  XRPlane,
   type Entity,
   type UIKit,
 } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
-import { agreement, applyPose, captureObjectPose, fitPose, goodFit, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
+import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, globalAlign, goodFit, goodRoomFit, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -26,6 +27,7 @@ import { AppState, Tool } from '../app-state-component.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { setPanelActive } from '../ui/panel-active.js';
 import { captureService, type LoadedCapture } from './capture-service.js';
+import { segmentPoints, spaceSetupSegments } from './room-walls.js';
 
 /** Frames a press must be held (and not land on a panel) before it drags the scan. */
 const HOLD_FRAMES = 3;
@@ -51,6 +53,7 @@ const SAMPLE_CELL = 0.04;
 export class ScanSystem extends createSystem({
   app: { required: [AppState] },
   pressed: { required: [Pressed] },
+  planes: { required: [XRPlane] },
 }) {
   private root!: Group;
   private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide });
@@ -60,6 +63,7 @@ export class ScanSystem extends createSystem({
   private panel: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private panelOn = false;
+  private wallSegs: number[][] = [];
   private samples = new Float32Array(MAX_SAMPLES * 4);
   private sampleCount = 0;
   private sampleKeys = new Set<number>();
@@ -125,7 +129,16 @@ export class ScanSystem extends createSystem({
       this.say('Import a capture on the page first (Import capture).');
     }
     if (capture !== this.shown) this.attach(capture);
-    if (aligning && capture && !capture.meta.pose) captureService.setPose(this.firstPose(capture));
+    if (app.getValue(AppState, 'roomWallsRequested')) {
+      app.setValue(AppState, 'roomWallsRequested', false);
+      this.roomTargets();
+      app.setValue(AppState, 'roomWalls', JSON.stringify(this.wallSegs.map((s) => s.map((v) => Math.round(v * 1000) / 1000))));
+    }
+    if (aligning && capture && !capture.meta.pose) {
+      // First time: line it up with the Space Setup room straight away if there is one.
+      captureService.setPose(this.firstPose(capture));
+      if (this.roomTargets()) this.autoAlign(true);
+    }
 
     const pose = capture?.meta.pose ?? null;
     this.root.visible = !!capture && !!pose && (aligning || (inXR && (app.getValue(AppState, 'scanShown') ?? true)));
@@ -297,8 +310,48 @@ export class ScanSystem extends createSystem({
     captureService.setPose({ yaw, x: px - rx, y: py - ry });
   }
 
-  /** Snap onto traced real walls and the points seen on real walls; keep only a good match. */
+  /**
+   * Auto-align: with Space Setup walls, search the whole room for where the
+   * scan fits (any position, any quarter turn), then fine-fit. Without them,
+   * fine-fit onto traced walls and points seen while looking around.
+   */
   private fit(): void {
+    // Space Setup's room first; if it doesn't match (a different or partial
+    // Space Setup), what you traced and looked at.
+    if (this.roomTargets() && this.autoAlign(false)) return;
+    this.fitNearby();
+  }
+
+  /** True when it lined up. */
+  private autoAlign(quiet: boolean): boolean {
+    const capture = captureService.current;
+    const room = this.roomTargets();
+    if (!capture || !room) return false;
+    const slice = capture.analysis.wallSlice;
+    const r = globalAlign(slice, room, { sourceYaw: dominantAxis(slice), near: capture.meta.pose ?? undefined });
+    // Opening the tool: only a strong match. A press: also a weaker one near where you put it.
+    if (!r || !goodRoomFit(r, quiet ? undefined : (capture.meta.pose ?? undefined))) {
+      if (quiet) this.say('Drag the scan roughly onto the room, then Auto-align.');
+      return false;
+    }
+    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
+    const within = r.rms < 0.005 ? 'under half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
+    this.say(`Lined up with your Space Setup room: ${Math.round(r.matched * 100)}% of the scan's walls sit on room walls, within ${within}. Photo check to confirm; if it is turned around, Turn 90 twice and Auto-align.`);
+    return true;
+  }
+
+  /**
+   * Space Setup's walls as fit targets (x, y, nx, ny in plan meters, both
+   * faces), or null when there are fewer than two.
+   */
+  private roomTargets(): Float32Array | null {
+    const walls = spaceSetupSegments(this.queries.planes.entities).filter((w) => w.label === 'wall');
+    this.wallSegs = walls.map((w) => [w.a.x, w.a.y, w.b.x, w.b.y]);
+    return walls.length >= 2 ? segmentPoints(walls) : null;
+  }
+
+  /** Snap onto traced real walls and the points seen on real walls; keep only a good match. */
+  private fitNearby(): void {
     const capture = captureService.current;
     const pose = capture?.meta.pose;
     if (!capture || !pose) return;

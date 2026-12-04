@@ -1,0 +1,65 @@
+// Auto-align against the Quest's own room (Space Setup walls): a scan of the
+// emulator's room, turned and moved, lines up by itself when the tool opens,
+// and Turn 90 twice + Auto-align picks the turned-around fit (the room is a
+// plain rectangle, so both fit). Every scan corner must land on a room corner.
+import { clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT } from '../lib.mjs';
+import { cli } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+const room = [[-2.5, -3.4], [2.5, -3.4], [2.5, 2.4], [-2.5, 2.4]];
+const TRUTH = { yaw: 0.4, x: 1.5, y: -0.8 };
+// The scan's corners in its own frame (as the fixture made them).
+const toCap = ([x, y]) => {
+  const c = Math.cos(-TRUTH.yaw);
+  const s = Math.sin(-TRUTH.yaw);
+  return [c * (x - TRUTH.x) - s * (y - TRUTH.y), s * (x - TRUTH.x) + c * (y - TRUTH.y)];
+};
+/** Worst distance from a placed scan corner to the nearest room corner, meters. */
+function cornerError() {
+  const [yawDeg, px, py] = state(app).scanPose.split(',').map(Number);
+  const r = (yawDeg * Math.PI) / 180;
+  let worst = 0;
+  for (const corner of room) {
+    const [x, z] = toCap(corner);
+    const p = [Math.cos(r) * x - Math.sin(r) * z + px, Math.sin(r) * x + Math.cos(r) * z + py];
+    worst = Math.max(worst, Math.min(...room.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))));
+  }
+  return worst;
+}
+
+await ensureSession();
+const app = await freshApp();
+setState(app, 'captureClearRequested', true);
+await sleep(400);
+setState(app, 'captureFixtureFile', 'capture-room.zip');
+setState(app, 'captureFixtureRequested', true);
+for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
+check('room scan imported', state(app).captureLoaded);
+await enterXR();
+await sleep(1500); // Space Setup planes arrive
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+setState(app, 'tool', 'scan');
+await sleep(1200);
+check('opening the tool lines it up with the room by itself', /^Lined up with your Space Setup room: \d+% of the scan's walls/.test(state(app).message), state(app).message);
+const e1 = cornerError();
+check('every scan corner on a room corner (within 3 cm)', e1 < 0.03, `${(e1 * 100).toFixed(1)} cm; pose ${state(app).scanPose}`);
+const pose1 = state(app).scanPose;
+
+await clickUi('scan-turn90');
+await clickUi('scan-turn90');
+await clickUi('scan-fit');
+const e2 = cornerError();
+const yaw1 = Number(pose1.split(',')[0]);
+const yaw2 = Number(state(app).scanPose.split(',')[0]);
+// How far from exactly half a turn the new fit is, degrees.
+const turned = Math.abs(Math.abs(((((yaw2 - yaw1) % 360) + 540) % 360) - 180) - 180);
+check('turned around and re-aligned, it keeps the turned fit', e2 < 0.03 && turned < 1, `${(e2 * 100).toFixed(1)} cm; yaw ${yaw1} -> ${yaw2}; ${state(app).message}`);
+
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
+await sleep(300);
+console.log('aligned', cli(['browser', 'screenshot']).screenshotPath);
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

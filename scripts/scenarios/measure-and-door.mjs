@@ -1,4 +1,5 @@
-// Measure along a planned wall, remove that measurement, then trace a real
+// Measure along a planned wall, remove that measurement, then (where neither
+// Space Setup nor a scan knows the wall: the two-pinch fallback) trace a real
 // wall on one side of a doorway and add the door past its end.
 import { enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
@@ -19,8 +20,10 @@ await pinch({ x: 0, y: 1.0, z: -1.02 });
 msg = state(app).message;
 check('pinching a measurement removes it', /removed/.test(msg), msg);
 
-// Real room: start empty so the ray reaches the emulated room's walls.
+// Real room: start empty so the ray reaches the emulated room's walls, and
+// leave Space Setup out so the tools fall back to two pinches.
 setState(app, 'resetRequested', true);
+setState(app, 'spaceSetupIgnored', true);
 await sleep(400);
 setState(app, 'tool', 'realwall');
 // The emulated room's front wall is 3.4 m ahead.
@@ -33,6 +36,7 @@ await pinch({ x: -0.15, y: 1.3, z: -3.4 });
 await pinch({ x: 0.66, y: 1.3, z: -3.4 });
 msg = state(app).message;
 check('real door added past the end of a traced wall', /Real door added/.test(msg), msg);
+setState(app, 'spaceSetupIgnored', false);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

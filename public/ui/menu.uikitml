@@ -111,7 +111,7 @@
         <ButtonLabel>Cut-out</ButtonLabel>
       </Button>
       <Button id="cutout-shape" variant="secondary">
-        <ButtonLabel id="cutout-shape-label">Rectangle</ButtonLabel>
+        <ButtonLabel id="cutout-shape-label">Shape: rectangle</ButtonLabel>
       </Button>
       <Button id="tool-measure" variant="secondary">
         <ButtonIcon>
