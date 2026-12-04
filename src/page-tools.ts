@@ -98,7 +98,9 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
 
   exportBtn?.addEventListener('click', onExport);
   importInput?.addEventListener('change', onImport);
-  say(session.restored ? 'Restored your saved plan.' : 'New plan.');
+  const p = session.store.plan;
+  const hasPlan = p.walls.length + p.openings.length + p.rooms.length > 0;
+  say(session.restored && hasPlan ? 'Restored your saved plan.' : 'Enter AR, raise your left wrist for the menu, and start with Plan > Import room.');
   return () => {
     unsub();
     captureInput?.removeEventListener('change', onCapture);

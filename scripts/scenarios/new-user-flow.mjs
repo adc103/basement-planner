@@ -1,0 +1,84 @@
+// The first few minutes of a new user, from the walkthrough: import the room,
+// draw a wall across it by aiming at the real walls' faces, name both halves,
+// slide the wall by pointing, and press the wrist menu with the right hand
+// held low. Each step failed in the walkthrough before its fix.
+import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, aim, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+const app = await freshApp();
+setState(app, 'resetRequested', true);
+await sleep(300);
+await enterXR();
+const st = () => state(app);
+const pose = (device, position) => cli(['xr', 'set-transform'], { device, position });
+
+// Wrist menu, right hand resting low: the press lands.
+pose('headset', { x: 0, y: 1.6, z: 0 });
+pose(LEFT, { x: -0.1, y: 1.3, z: -0.4 });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
+pose(RIGHT, { x: 0.2, y: 0.9, z: -0.25 });
+await sleep(500);
+const plan = targets().find((t) => t.name === 'group-plan');
+await pinch(plan.position, { after: 500 });
+check('wrist menu presses with the right hand held low', targets().some((t) => t.name === 'import-room'));
+const imp = targets().find((t) => t.name === 'import-room');
+await pinch(imp.position, { after: 800 });
+check('Import room adds the four Space Setup walls', st().walls === 4, st().message);
+check('and says new walls go up to its ceiling', /new walls go up to it/.test(st().message), st().message);
+pose(LEFT, { x: -0.3, y: 0.9, z: -0.15 });
+
+// A wall across the room, aiming at the base of each real wall.
+pose('headset', { x: 0, y: 1.6, z: 1.0 });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 0.6, z: -1.5 } });
+pose(RIGHT, { x: 0.2, y: 1.2, z: 0.75 });
+setState(app, 'tool', 'walls');
+await sleep(300);
+await pinch({ x: -2.45, y: 0, z: -1 });
+await pinch({ x: 2.45, y: 0, z: -1.04 });
+await pinch({ x: 2.45, y: 0, z: -1.04 });
+setState(app, 'tool', 'select');
+await sleep(300);
+await pinch({ x: 1.2, y: 1.5, z: -1.0 });
+await sleep(300);
+const [ax, ay, bx, by] = st().selectionInfo.split(',').map(Number);
+check('the new wall runs into both real walls (joins them)', Math.abs(ax + 102.43) < 0.5 && Math.abs(bx - 102.43) < 0.5, st().selectionInfo);
+check('and stays square', ay === by, st().selectionInfo);
+
+// Name both halves: two rooms, not one big one.
+setState(app, 'selectedKind', 'none');
+setState(app, 'tool', 'rooms');
+await sleep(300);
+await pinch({ x: 0, y: 0, z: 0.5 });
+await sleep(300);
+const south = Number(/(\d+) sq ft/.exec(st().message)?.[1]);
+setState(app, 'selectedKind', 'none');
+await pinch({ x: 0, y: 0, z: -2 });
+await sleep(300);
+const north = Number(/(\d+) sq ft/.exec(st().message)?.[1]);
+check('the wall splits the room in two', south > 150 && south < 220 && north > 100 && north < 160, `${south} + ${north} sq ft`);
+
+// Slide the wall by pointing further away (no walking).
+setState(app, 'selectedKind', 'none');
+setState(app, 'tool', 'select');
+await sleep(300);
+pose('headset', { x: 0, y: 1.6, z: 1.5 });
+pose(RIGHT, { x: 0, y: 1.2, z: 0 });
+await pinch({ x: 1.2, y: 1.5, z: -1.0 });
+await sleep(300);
+await aim({ x: 0, y: 0.914, z: -1.0 }, RIGHT);
+await sleep(300);
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+await sleep(400);
+for (const z of [-1.05, -1.15, -1.3, -1.45]) {
+  await aim({ x: 0, y: 0.914, z }, RIGHT);
+  await sleep(250);
+}
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+await sleep(400);
+const moved = st().selectionInfo.split(',').map(Number);
+check('pointing further away slides the wall away', moved[1] < ay - 12, `${ay} -> ${moved[1]}`);
+
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

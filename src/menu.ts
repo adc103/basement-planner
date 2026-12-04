@@ -396,6 +396,11 @@ export class MenuSystem extends createSystem({
       this.fwd.set(-0.25, -0.35, -0.6).applyQuaternion(this.headQuat);
       obj.position.copy(this.head).add(this.fwd);
     }
-    obj.lookAt(this.head.x, this.head.y, this.head.z);
+    // Face a point a little below and right of the eyes, not the eyes
+    // themselves: still easy to read, and a right hand held low (where it
+    // rests) is in front of the panel, so its ray can press it.
+    this.player.head.getWorldQuaternion(this.headQuat);
+    this.fwd.set(0.06, 0, 0).applyQuaternion(this.headQuat);
+    obj.lookAt(this.head.x + this.fwd.x, this.head.y - 0.15, this.head.z + this.fwd.z);
   }
 }

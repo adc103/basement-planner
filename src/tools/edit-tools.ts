@@ -231,12 +231,25 @@ export class EditToolsSystem extends createSystem({
    * of following the ray's far-off floor hit (which swings metres for a small
    * wrist turn when aiming at something waist high).
    */
+  /**
+   * Where the dragged handle is now: where the ray meets the level plane at
+   * the handle's height, so pointing further away pushes it further (no need
+   * to walk or reach). Falls back to holding it at its grab distance when the
+   * ray runs nearly level or that point is very far off.
+   */
   private heldPoint(reach: number): Vec2 {
-    return worldToPlan(appContext().transform, {
-      x: this.ray.origin.x + this.ray.dir.x * reach,
-      z: this.ray.origin.z + this.ray.dir.z * reach,
-    });
+    const o = this.ray.origin;
+    const d = this.ray.dir;
+    let t = reach;
+    if (Math.abs(d.y) > 0.05) {
+      const onPlane = (this.dragPlaneY - o.y) / d.y;
+      if (onPlane > 0 && onPlane < Math.max(6, reach * 4)) t = onPlane;
+    }
+    return worldToPlan(appContext().transform, { x: o.x + d.x * t, z: o.z + d.z * t });
   }
+
+  /** Height (m) of the handle being dragged: the plane heldPoint() follows. */
+  private dragPlaneY = 0;
 
   private reachTo(h: Handle): number {
     const w = planToWorld(appContext().transform, h);
@@ -456,6 +469,7 @@ export class EditToolsSystem extends createSystem({
   // --- Drags -----------------------------------------------------------------
 
   private beginDrag(h: Handle): void {
+    this.dragPlaneY = h.z * INCH_M;
     const { store } = appContext().session;
     const plan = store.plan;
     if (h.kind === 'node') {

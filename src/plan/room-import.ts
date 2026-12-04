@@ -1,3 +1,4 @@
+import { formatLength } from '../core/units.js';
 import { createSystem, Vector3, XRPlane, type Entity } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
@@ -89,7 +90,9 @@ export class RoomImportSystem extends createSystem({
     store.edit('Import room', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
       d.settings.scanSignature = signature;
+      // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
+      if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
     });
-    app.setValue(AppState, 'message', `Imported ${count} real walls from Space Setup (${Math.round(height / 12 * 10) / 10} ft ceiling).`);
+    app.setValue(AppState, 'message', `Imported ${count} real walls from Space Setup. Ceiling ${formatLength(height)}: new walls go up to it.`);
   }
 }

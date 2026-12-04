@@ -290,7 +290,14 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
   for (const w of plan.walls) {
     const { a, b } = wallEnds(plan, w);
     const pr = projectOnSegment(raw, a, b);
-    const d = dist(pr.point, raw);
+    // Aiming anywhere on the wall's visible face counts as on the wall: the
+    // corner goes to its centre line, so the new wall joins it (rooms close).
+    // (Not while running along it: there the framing line just off it is the aim.)
+    const wd0 = norm(sub(b, a));
+    const run0 = opts.from ? sub(raw, opts.from) : null;
+    const len0 = run0 ? Math.hypot(run0.x, run0.y) : 0;
+    const along = !!run0 && len0 > 1 && Math.abs((run0.x * wd0.x + run0.y * wd0.y) / len0) >= Math.cos(Math.PI / 6);
+    const d = Math.max(0, dist(pr.point, raw) - (along ? 0 : (w.thickness ?? 0) / 2));
     if (d > bestED) continue;
     bestED = d;
     let point = pr.point;
@@ -299,7 +306,7 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     for (const c of close) {
       if (c.g.kind === 'extension' && Math.abs(c.g.line.d.x * wl.d.y - c.g.line.d.y * wl.d.x) < 1e-3) continue;
       const x = intersectLines(wl, c.g.line);
-      if (x && dist(x, raw) <= tol) {
+      if (x && dist(x, raw) <= tol + (along ? 0 : (w.thickness ?? 0) / 2)) {
         const onSeg = projectOnSegment(x, a, b);
         if (dist(onSeg.point, x) < 0.01) {
           point = x;
@@ -311,8 +318,9 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     bestE = { point, kind: 'edge', guides: used, targetId: w.id };
   }
 
-  // Edges of scanned objects.
-  for (const o of plan.obstacles) {
+  // Edges of scanned objects (furniture), only when no wall is in reach: a
+  // corner near a wall belongs on the wall, not on the sofa in front of it.
+  for (const o of bestE ? [] : plan.obstacles) {
     for (let i = 0; i < o.poly.length; i++) {
       const pr = projectOnSegment(raw, o.poly[i], o.poly[(i + 1) % o.poly.length]);
       const d = dist(pr.point, raw);
@@ -323,7 +331,20 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     }
   }
 
-  if (bestX && (!bestE || bestXD <= bestED + 0.5)) return bestX;
+  // Aiming on a wall's face means "end on this wall": that beats guide
+  // crossings (such as the line that frames a new wall just off a real one).
+  // So does running into a wall across it (not along it, where the framing line is the point).
+  const hitWall = bestE ? plan.walls.find((w) => w.id === bestE?.targetId) : undefined;
+  let across = false;
+  if (hitWall && opts.from) {
+    const { a, b } = wallEnds(plan, hitWall);
+    const wd = norm(sub(b, a));
+    const run = sub(raw, opts.from);
+    const len = Math.hypot(run.x, run.y);
+    across = len > 1 && Math.abs((run.x * wd.x + run.y * wd.y) / len) < Math.cos(Math.PI / 6);
+  }
+  const onFace = !!hitWall && (bestED === 0 || across);
+  if (bestX && !onFace && (!bestE || bestXD <= bestED + 0.5)) return bestX;
   if (bestE) return bestE;
 
   if (close.length) {

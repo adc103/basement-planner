@@ -153,3 +153,51 @@ describe('stickyLength', () => {
     expect(stickyLength(118, 1, 1)).toBe(118);
   });
 });
+
+describe('corners on a thick wall', () => {
+  // A thick real wall along x = 102 (14 in), with a cabinet in front of it.
+  const room = planWith((s) =>
+    s.edit('w', (d) => {
+      addWallBetween(d, { x: 102, y: -100 }, { x: 102, y: 100 }, { height: 96, thickness: 14 });
+      d.obstacles.push({ id: 'o1', label: 'cabinet', poly: [{ x: 80, y: -20 }, { x: 95, y: -20 }, { x: 95, y: 20 }, { x: 80, y: 20 }], height: 30, source: 'scan' } as never);
+    }),
+  );
+  it('aiming at the face lands on the centre line, so walls join', () => {
+    const r = snap(room, { x: 96.5, y: 0.3 }, opts({ tolerance: 5 }));
+    expect(r.kind).toBe('edge');
+    expect(r.point.x).toBeCloseTo(102, 5);
+  });
+  it('the wall wins over furniture standing in front of it', () => {
+    const r = snap(room, { x: 97.5, y: 0 }, opts({ tolerance: 5 }));
+    expect(r.point.x).toBeCloseTo(102, 5);
+  });
+});
+
+describe('ending a wall on a real wall', () => {
+  it('joins the real wall instead of stopping on the framing line in front of it', () => {
+    const room = planWith((s) =>
+      s.edit('w', (d) => {
+        addWallBetween(d, { x: 102, y: -100 }, { x: 102, y: 100 }, { height: 96, thickness: 8, kind: 'existing' });
+        addWallBetween(d, { x: -102, y: -100 }, { x: -102, y: 100 }, { height: 96, thickness: 8, kind: 'existing' });
+      }),
+    );
+    // Drawing from the left wall across the room, aiming at the right wall's face.
+    const r = snap(room, { x: 96.5, y: -41.5 }, opts({ tolerance: 5, from: { x: -102, y: -40 } }));
+    expect(r.point.x).toBeCloseTo(102, 5);
+    // And it stays square: the end keeps the start's line.
+    expect(r.point.y).toBeCloseTo(-40, 5);
+  });
+});
+
+describe('framing along a real wall still works', () => {
+  it('a wall run along a real wall snaps to the framing line', () => {
+    const room = planWith((s) =>
+      s.edit('w', (d) => {
+        addWallBetween(d, { x: 102, y: -100 }, { x: 102, y: 100 }, { height: 96, thickness: 8, kind: 'existing' });
+      }),
+    );
+    // Running parallel, 2 in off its face: lands on the line 1 in off the face (centre 102 - 4 - 1 - 2.25).
+    const r = snap(room, { x: 96, y: 40 }, opts({ tolerance: 5, from: { x: 94.75, y: -40 } }));
+    expect(r.point.x).toBeCloseTo(94.75, 2);
+  });
+});

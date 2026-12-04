@@ -1,3 +1,4 @@
+import { formatLength } from '../core/units.js';
 import { AssetManager, Group, Matrix4, Mesh, Vector3, type Object3D } from '@iwsdk/core';
 import { unzip } from 'fflate';
 import { analyzeMesh, cameraPositions, detectUp, wallFaces, pickCaptureFiles, rotatePositions, upRotation, type MeshAnalysis, type Up } from '../core/capture.js';
@@ -109,7 +110,7 @@ export const captureService = new CaptureService();
 export function describe(meta: CaptureMeta): string {
   const a = meta.analysis;
   const sqft = Math.round(a.floorAreaM2 * 10.7639);
-  const ceiling = a.ceilingY !== null ? `, ceiling ${(a.ceilingY - a.floorY).toFixed(2)} m` : '';
+  const ceiling = a.ceilingY !== null ? `, ceiling ${formatLength((a.ceilingY - a.floorY) / 0.0254, 1)}` : '';
   return `Capture "${meta.name}": ${sqft.toLocaleString()} sq ft of floor scanned${ceiling}, ${a.triangles.toLocaleString()} triangles.`;
 }
 
