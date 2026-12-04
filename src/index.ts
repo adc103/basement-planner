@@ -29,8 +29,11 @@ import { UiFocusSystem } from './ui/ui-focus.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
+import { dropBoundaryRequests } from './app/no-boundary.js';
 
 installErrorLog();
+// Before World.create, which offers the session: no boundary prompt on Quest.
+dropBoundaryRequests();
 const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();
@@ -45,7 +48,9 @@ document.addEventListener('visibilitychange', () => {
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
   debugLog.live.xrFeatures = 'not in XR';
   world.renderer.xr.addEventListener('sessionstart', () => {
-    debugLog.live.xrFeatures = (world.session?.enabledFeatures ?? []).join(',') || 'unknown';
+    const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
+    debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
+    console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
   });
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);

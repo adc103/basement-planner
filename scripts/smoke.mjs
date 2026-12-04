@@ -61,6 +61,9 @@ try {
   await sleep(2000);
   const xr = cli(['xr', 'status']).result;
   check('AR session active', xr.sessionActive === true && xr.sessionMode === 'immersive-ar', xr.sessionMode);
+  // Quest asks for a room-scale or stationary boundary when bounded-floor is requested; we never use one.
+  check('no boundary requested (no bounded-floor)', !xr.enabledFeatures?.includes('bounded-floor'), xr.enabledFeatures?.join(','));
+  check('floor-level space (local-floor)', xr.enabledFeatures?.includes('local-floor'));
   for (const f of ['hand-tracking', 'anchors', 'hit-test', 'plane-detection', 'mesh-detection']) {
     check(`XR feature ${f}`, xr.enabledFeatures?.includes(f));
   }
