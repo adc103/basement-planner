@@ -32,6 +32,8 @@ import { uiFocus } from '../ui/ui-focus.js';
 /** Pinching this close to the first corner closes a free shape, inches. */
 const CLOSE_IN = 3;
 const COLOR = 0xf59e0b;
+/** Ring colour on a planned wall: a cut-out cannot go there. */
+const NOT_HERE = 0xef4444;
 
 /** The wall being drawn on, in room meters: node a, unit direction along it, and the face toward you. */
 interface Face {
@@ -74,6 +76,10 @@ export class CutoutToolSystem extends createSystem({
   private d = new Vector3();
   private q = new Quaternion();
   private tmp = new Vector3();
+  /** Ray on a planned (not real) wall: where, and its facing, to show a "not here" ring. */
+  private planned: { at: Vector3; n: Vector3 } | null = null;
+  private plannedSaid = '';
+  private plannedFrames = 0;
 
   init(): void {
     this.root.name = 'CutoutTool';
@@ -97,6 +103,8 @@ export class CutoutToolSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || app.getValue(AppState, 'tool') !== Tool.Cutout) {
       if (this.points.length) this.reset();
+      this.plannedSaid = '';
+      this.plannedFrames = 0;
       this.root.visible = false;
       this.setLabel('', null);
       return;
@@ -104,6 +112,13 @@ export class CutoutToolSystem extends createSystem({
     this.root.visible = true;
     const free = app.getValue(AppState, 'cutoutShape') === 'free';
     this.aim();
+    // Resting on a planned wall for a moment (not just sweeping past): say why nothing will happen.
+    this.plannedFrames = this.planned ? this.plannedFrames + 1 : 0;
+    const onPlanned = this.plannedFrames > 10 ? 'planned' : this.planned ? this.plannedSaid : '';
+    if (onPlanned !== this.plannedSaid) {
+      this.plannedSaid = onPlanned;
+      if (onPlanned) this.say(app, 'That is a planned wall. Cut-outs go in real walls: trace or import them first.');
+    }
     // Close a free shape from the B button or the menu's Finish.
     if (this.input.xr.gamepads.right?.getButtonDown(InputComponent.B_Button) || app.getValue(AppState, 'finishRequested')) {
       app.setValue(AppState, 'finishRequested', false);
@@ -134,6 +149,15 @@ export class CutoutToolSystem extends createSystem({
       const real = { ...plan, walls: plan.walls.filter((w) => w.kind === 'existing' && !w.demolish) } as Plan;
       const hit = pickWall(real, appContext().transform, this.ray, 15);
       this.face = hit ? this.faceOf(plan, hit.wall) : null;
+      this.planned = null;
+      if (!hit) {
+        // A planned wall under the ray: say why nothing will happen there.
+        const any = pickWall(plan, appContext().transform, this.ray, 15);
+        if (any) {
+          const f = this.faceOf(plan, any.wall);
+          this.planned = { at: this.tmp.copy(this.d).multiplyScalar(any.distance).add(this.o).clone(), n: new Vector3(f.n.x, 0, f.n.z) };
+        }
+      }
     }
     const f = this.face;
     if (!f) {
@@ -222,6 +246,13 @@ export class CutoutToolSystem extends createSystem({
     const f = this.face;
     const cur = this.current;
     this.cursor.visible = !!(f && cur);
+    (this.cursor.material as MeshBasicMaterial).color.setHex(f ? COLOR : NOT_HERE);
+    if (!f && this.planned && !this.points.length) {
+      this.cursor.visible = true;
+      this.cursor.scale.setScalar(1);
+      this.cursor.position.copy(this.planned.at);
+      this.cursor.lookAt(this.tmp.copy(this.planned.at).add(this.planned.n));
+    }
     if (!f) {
       this.outline.visible = false;
       this.guides.visible = false;

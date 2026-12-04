@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
-    "scenarios": "node scripts/scenarios.mjs"
+    "scenarios": "node scripts/scenarios.mjs",
+    "sweep": "node scripts/sweep/control-sweep.mjs"
   },
   "dependencies": {
     "@iwsdk/core": "1.2.0",

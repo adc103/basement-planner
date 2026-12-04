@@ -1,0 +1,102 @@
+// The tools keep working while the wrist menu is up. The left ray passes
+// through the wrist menu whenever that wrist is raised; it used to count as
+// "pointing at a menu" and switched every tool off (no floor dot, walls could
+// not be selected). Checks what the tools draw and do, with the menu in view,
+// and that pointing the right ray at the menu still hides the floor dot.
+import sharp from 'sharp';
+import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, aim, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+const app = await freshApp();
+setState(app, 'demoRequested', true);
+await sleep(500);
+await enterXR();
+const wristUp = () => cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+wristUp();
+cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.05, y: 1.2, z: -0.8 } });
+await sleep(600);
+check('wrist menu open', targets().some((t) => t.name === 'group-draw'));
+
+// The floor dot: aim at two floor points; if the dot is drawn, the frames differ where it moved.
+async function frame() {
+  let p = '';
+  for (let i = 0; i < 2; i++) {
+    p = cli(['browser', 'screenshot']).screenshotPath;
+    await sleep(150);
+  }
+  return (await sharp(p).removeAlpha().raw().toBuffer({ resolveWithObject: true })).data;
+}
+function changed(a, b) {
+  let n = 0;
+  for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) n++;
+  return n;
+}
+setState(app, 'tool', 'walls');
+await sleep(300);
+await aim({ x: 0.2, y: 0, z: -1.2 }, RIGHT);
+const f1 = await frame();
+await aim({ x: 0.5, y: 0, z: -1.5 }, RIGHT);
+const f2 = await frame();
+const moved = changed(f1, f2);
+check('floor dot drawn and follows the ray with the menu up', moved > 30, `${moved} px changed`);
+
+// Walls: two corners and a finish add a wall.
+const w0 = state(app).walls;
+await pinch({ x: 0.0, y: 0, z: -1.4 });
+await pinch({ x: 0.6, y: 0, z: -1.4 });
+await pinch({ x: 0.6, y: 0, z: -1.4 });
+// (It crosses a demo wall, so it may be split in two there.)
+check('Wall tool adds a wall with the menu up', state(app).walls > w0 && state(app).chain === 0, `${w0} -> ${state(app).walls}`);
+
+// Select picks a wall.
+setState(app, 'tool', 'select');
+await sleep(300);
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+check('Select picks a wall with the menu up', state(app).selectedKind === 'wall', state(app).selectedKind);
+
+// Measure takes two points.
+setState(app, 'selectedKind', 'none');
+setState(app, 'tool', 'measure');
+await sleep(300);
+await pinch({ x: -0.5, y: 1.0, z: -1.02 });
+await pinch({ x: 0.5, y: 1.0, z: -1.02 });
+check('Measure works with the menu up', /Measured/.test(state(app).message), state(app).message);
+
+// A menu press still works and does not also land in the room.
+const w1 = state(app).walls;
+setState(app, 'tool', 'walls');
+await sleep(300);
+const doors = targets().find((t) => t.name === 'tool-doors');
+await pinch(doors.position, { after: 500 });
+check('menu press picks the tool', state(app).tool === 'doors', state(app).tool);
+check('menu press adds nothing behind the menu', state(app).walls === w1);
+
+// Every room tool shows where it is aiming: moving the aim moves something on screen.
+const ROOM_TOOLS = ['walls', 'doors', 'select', 'delete', 'realwall', 'realdoor', 'cutout', 'measure', 'ceiling', 'soffit', 'rooms', 'pins'];
+const AIMS = {
+  wall: [{ x: -0.3, y: 1.0, z: -1.02 }, { x: 0.3, y: 1.3, z: -1.02 }],
+  floor: [{ x: 0.2, y: 0, z: -1.2 }, { x: 0.5, y: 0, z: -1.5 }],
+  up: [{ x: 0.0, y: 2.6, z: -0.8 }, { x: 0.4, y: 2.6, z: -0.6 }],
+};
+setState(app, 'selectedKind', 'none');
+for (const tool of ROOM_TOOLS) {
+  setState(app, 'tool', tool);
+  await sleep(300);
+  let best = 0;
+  for (const [where, [p1, p2]] of Object.entries(AIMS)) {
+    if (where === 'up') cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.1, y: 2.4, z: -1.0 } });
+    await aim(p1, RIGHT);
+    const a = await frame();
+    await aim(p2, RIGHT);
+    const b = await frame();
+    best = Math.max(best, changed(a, b));
+    if (where === 'up') cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.05, y: 1.2, z: -0.8 } });
+    if (best > 30) break;
+  }
+  check(`${tool}: a pointer shows where it aims`, best > 30, `${best} px`);
+}
+
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);

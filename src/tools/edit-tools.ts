@@ -108,7 +108,7 @@ export class EditToolsSystem extends createSystem({
   private held = 0;
 
   init(): void {
-    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.14, depthWrite: false });
+    this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.32, depthWrite: false });
     this.highlight = new Mesh(new BufferGeometry(), this.highlightMat);
     this.highlight.name = 'EditHighlight';
     this.highlight.frustumCulled = false;
@@ -137,6 +137,7 @@ export class EditToolsSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete)) {
       this.cancelDrag();
+      this.snapVis.hideHeld();
       this.setHighlight('', null);
       this.setHandles([]);
       this.setLabels('', []);
@@ -183,6 +184,23 @@ export class EditToolsSystem extends createSystem({
     }
 
     this.drawHover(tool);
+    if (!this.drag) this.aimPointer();
+  }
+
+  /**
+   * Not dragging: a line from the hand to what the ray is on (a handle or a
+   * wall), so you can see what a pinch will pick. Hidden on a panel, where
+   * the panel ray shows instead, and when the ray is on nothing.
+   */
+  private aimPointer(): void {
+    if (uiFocus.onPanel) return this.snapVis.hideHeld();
+    let reach = 0;
+    if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
+    else if (this.wallHit) reach = this.wallHit.distance;
+    if (reach <= 0) return this.snapVis.hideHeld();
+    this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
+    this.pHeld.set(this.ray.origin.x + this.ray.dir.x * reach, this.ray.origin.y + this.ray.dir.y * reach, this.ray.origin.z + this.ray.dir.z * reach);
+    this.snapVis.showHeld(this.pHand, this.pHeld);
   }
 
   /** While dragging, a line from the hand to the point being held: the pointer. */

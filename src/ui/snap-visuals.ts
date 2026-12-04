@@ -122,6 +122,11 @@ export class SnapVisuals {
     this.heldDot.visible = true;
   }
 
+  hideHeld(): void {
+    this.held.visible = false;
+    this.heldDot.visible = false;
+  }
+
   hideSnap(): void {
     this.guides.visible = false;
     this.cursor.visible = false;
