@@ -59,6 +59,9 @@
       <Button id="scan-fit" variant="primary">
         <ButtonLabel>Auto-align</ButtonLabel>
       </Button>
+      <Button id="scan-next" variant="secondary" style="display: none">
+        <ButtonLabel id="scan-next-label">Other fit</ButtonLabel>
+      </Button>
       <Button id="scan-photo" variant="secondary">
         <ButtonLabel id="scan-photo-label">Photo check</ButtonLabel>
       </Button>

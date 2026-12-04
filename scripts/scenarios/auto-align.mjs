@@ -2,7 +2,7 @@
 // emulator's room, turned and moved, lines up by itself when the tool opens,
 // and Turn 90 twice + Auto-align picks the turned-around fit (the room is a
 // plain rectangle, so both fit). Every scan corner must land on a room corner.
-import { clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
+import { targets, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 import { cli } from '../lib.mjs';
 
@@ -41,10 +41,18 @@ await sleep(1500); // Space Setup planes arrive
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 setState(app, 'tool', 'scan');
 await sleep(1200);
-check('opening the tool lines it up with the room by itself', /^Lined up with your Space Setup room: \d+% of the scan's walls/.test(state(app).message), state(app).message);
+check('opening the tool lines it up with the room by itself', /^(Lined up: \d+% of your Space Setup room|Fits your Space Setup room \d ways)/.test(state(app).message), state(app).message);
+// This room is a plain rectangle, so it also fits turned half way round: Other fit offers that.
+check('a symmetric room offers the other fit', targets().some((t) => t.name === 'scan-next'), state(app).message);
 const e1 = cornerError();
 check('every scan corner on a room corner (within 3 cm)', e1 < 0.03, `${(e1 * 100).toFixed(1)} cm; pose ${state(app).scanPose}`);
 const pose1 = state(app).scanPose;
+await clickUi('scan-next');
+const yawOther = Number(state(app).scanPose.split(',')[0]);
+const flipped = Math.abs(Math.abs(((((yawOther - Number(pose1.split(',')[0])) % 360) + 540) % 360) - 180) - 180);
+check('Other fit shows the half-turned placement, also on the room corners', flipped < 1 && cornerError() < 0.03, `${pose1} -> ${state(app).scanPose}; ${state(app).message}`);
+await clickUi('scan-next');
+check('and pressing it again comes back to the first', state(app).scanPose === pose1, state(app).scanPose);
 
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');

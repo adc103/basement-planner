@@ -87,3 +87,55 @@ describe('globalAlign', () => {
     expect(r === null || !goodRoomFit(r)).toBe(true);
   });
 });
+
+describe('a scan bigger than the Space Setup room', () => {
+  // The scan: a whole 12 x 8 m basement with three rooms of different sizes.
+  const basement: [number, number, number, number][] = [
+    [0, 0, 12, 0], [12, 0, 12, 8], [12, 8, 0, 8], [0, 8, 0, 0],
+    [5, 0, 5, 8], // splits off a 5 x 8 room on the left
+    [5, 3.5, 12, 3.5], // and a 7 x 3.5 room bottom right, 7 x 4.5 top right
+  ];
+  // Space Setup knows only the bottom-right room (plan frame).
+  const roomOnly: [number, number, number, number][] = [
+    [0, 0, 7, 0], [7, 0, 7, 3.5], [7, 3.5, 0, 3.5], [0, 3.5, 0, 0],
+  ];
+  // Where the scan frame sits in the plan: that room's corner (5, 0) lands on (0, 0), turned a bit.
+  const truth: Pose2 = { yaw: 0.2, x: 0, y: 0 };
+  const scanInPlan = moved(wallPoints(basement), { yaw: 0, x: -5, y: 0 });
+  const inv = { yaw: -truth.yaw, x: 0, y: 0 };
+  const source = moved(scanInPlan, inv);
+  const targets = wallPoints(roomOnly);
+
+  it('finds the room inside the scan and calls it strong', () => {
+    const r = globalAlign(source, targets, { sourceYaw: dominantAxis(source) })!;
+    expect(r).not.toBeNull();
+    // Only a small share of the scan's walls are in this room ...
+    expect(r.matched).toBeLessThan(0.5);
+    // ... but the room's walls are all covered.
+    expect(r.covered).toBeGreaterThan(0.9);
+    // A plain rectangle fits turned half way round too: both are offered.
+    const all = [r, ...(r.alternatives ?? [])];
+    const hit = all.find((f) => Math.abs(Math.atan2(Math.sin(f.pose.yaw - truth.yaw), Math.cos(f.pose.yaw - truth.yaw))) < 0.01 && Math.hypot(f.pose.x - truth.x, f.pose.y - truth.y) < 0.03);
+    expect(hit).toBeDefined();
+    expect(all.length).toBeGreaterThanOrEqual(2);
+    expect(goodRoomFit(r)).toBe(true);
+  });
+});
+
+describe('look-alike rooms', () => {
+  // Two identical 4 x 4 rooms side by side; Space Setup knows one of them.
+  const scan = wallPoints([[0, 0, 8, 0], [8, 0, 8, 4], [8, 4, 0, 4], [0, 4, 0, 0], [4, 0, 4, 4]]);
+  const targets = wallPoints([[0, 0, 4, 0], [4, 0, 4, 4], [4, 4, 0, 4], [0, 4, 0, 0]]);
+  it('says the other places fit as well', () => {
+    const r = globalAlign(scan, targets, { sourceYaw: dominantAxis(scan) })!;
+    expect(r.covered).toBeGreaterThan(0.9);
+    expect(r.alternatives?.length ?? 0).toBeGreaterThanOrEqual(1);
+    // Each alternative also covers the room.
+    for (const a of r.alternatives ?? []) expect(a.covered).toBeGreaterThan(0.9);
+  });
+  it('takes the one nearest where you put the scan', () => {
+    const near: Pose2 = { yaw: 0, x: -4, y: 0 };
+    const r = globalAlign(scan, targets, { sourceYaw: dominantAxis(scan), near })!;
+    expect(Math.hypot(r.pose.x - near.x, r.pose.y - near.y)).toBeLessThan(0.1);
+  });
+});

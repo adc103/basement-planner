@@ -40,6 +40,14 @@ export interface FitResult {
   explained: number;
   /** Matched point pairs in the last step. */
   pairs: number;
+  /**
+   * Share of the room's walls (the targets) that the fitted scan covers,
+   * either face. With a scan bigger than the room (a whole basement against
+   * one Space Setup room) this is the measure that reads high on a good fit.
+   */
+  covered?: number;
+  /** Other placements that fit about as well (a scan with look-alike rooms). Best first. */
+  alternatives?: FitResult[];
   /** Target points used. */
   targets: number;
 }
@@ -266,6 +274,14 @@ export function globalAlign(source: Float32Array, targets: Float32Array, opts: {
     sx.push(source[i * 4]!);
     sz.push(source[i * 4 + 1]!);
   }
+  // About 600 room points, for scoring the other way round.
+  const tStride = Math.max(1, Math.floor(nt / 600));
+  const tx_: number[] = [];
+  const ty_: number[] = [];
+  for (let i = 0; i < nt; i += tStride) {
+    tx_.push(targets[i * 4]!);
+    ty_.push(targets[i * 4 + 1]!);
+  }
   const candidates: { score: number; pose: Pose2 }[] = [];
   for (let k = 0; k < 4; k++) {
     const yaw = targetYaw - opts.sourceYaw + (k * Math.PI) / 2;
@@ -285,11 +301,20 @@ export function globalAlign(source: Float32Array, targets: Float32Array, opts: {
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
+    // And the other way round: the room's walls on the turned scan's distance
+    // map. When the scan is bigger than the room (a whole basement against one
+    // Space Setup room), the scan's walls mostly miss the room wherever it
+    // goes; the room's walls landing on the scan's is what picks the spot.
+    const pts: number[] = [];
+    for (let i = 0; i < rx.length; i++) pts.push(rx[i]!, ry[i]!, 0, 0);
+    const scanField = distanceField(new Float32Array(pts), cell, 0.5);
     for (let tx = field.x0 - x1; tx <= field.x1 - x0; tx += step)
       for (let ty = field.y0 - y1; ty <= field.y1 - y0; ty += step) {
-        let score = 0;
-        for (let i = 0; i < rx.length; i++) score += Math.min(field.at(rx[i]! + tx, ry[i]! + ty), 0.5);
-        candidates.push({ score: score / rx.length, pose: { yaw, x: tx, y: ty } });
+        let a = 0;
+        for (let i = 0; i < rx.length; i++) a += Math.min(field.at(rx[i]! + tx, ry[i]! + ty), 0.5);
+        let b = 0;
+        for (let i = 0; i < tx_.length; i++) b += Math.min(scanField.at(tx_[i]! - tx, ty_[i]! - ty), 0.5);
+        candidates.push({ score: Math.min(a / rx.length, b / tx_.length), pose: { yaw, x: tx, y: ty } });
       }
   }
   candidates.sort((a, b) => a.score - b.score);
@@ -303,32 +328,76 @@ export function globalAlign(source: Float32Array, targets: Float32Array, opts: {
     fits.push(fitPose(source, targets, cand.pose));
   }
   if (!fits.length) return null;
+  for (const r of fits) r.covered = coveredShare(source, targets, r.pose);
   const top = Math.max(...fits.map(fitScore));
-  const good = fits.filter((r) => fitScore(r) >= top * 0.95);
+  // Distinct placements that fit about as well: in a symmetric room, or a scan
+  // with look-alike rooms, these are real choices.
+  const good: FitResult[] = [];
+  for (const r of [...fits].sort((a, b) => fitScore(b) - fitScore(a))) {
+    if (fitScore(r) < top * 0.92) break;
+    if (good.some((g) => Math.abs(angleDiff(g.pose.yaw, r.pose.yaw)) < 0.17 && Math.hypot(g.pose.x - r.pose.x, g.pose.y - r.pose.y) < 0.4)) continue;
+    good.push(r);
+  }
   const near = opts.near;
-  if (!near) return good.sort((a, b) => fitScore(b) - fitScore(a))[0]!;
-  const away = (p: Pose2) => Math.abs(angleDiff(p.yaw, near.yaw)) * 3 + Math.hypot(p.x - near.x, p.y - near.y);
-  return good.sort((a, b) => away(a.pose) - away(b.pose))[0]!;
+  if (near) {
+    const away = (p: Pose2) => Math.abs(angleDiff(p.yaw, near.yaw)) * 3 + Math.hypot(p.x - near.x, p.y - near.y);
+    good.sort((a, b) => away(a.pose) - away(b.pose));
+  }
+  const best = good[0]!;
+  best.alternatives = good.slice(1);
+  return best;
 }
 
-/** How good a fit is for choosing between candidates: scan walls explained, closely. */
+/**
+ * How good a fit is for choosing between candidates: the larger of the
+ * scan's walls explained and the room's walls covered, closely. Either way
+ * round works, so a scan bigger or smaller than the room both score high.
+ */
 function fitScore(r: FitResult): number {
-  return r.matched * (r.rms < 0.05 ? 1 : 0.05 / r.rms);
+  return Math.max(r.matched, r.covered ?? 0) * (r.rms < 0.05 ? 1 : 0.05 / r.rms);
+}
+
+/** Share of target points within 6 cm of a fitted scan point on a wall running the same way (either face). */
+function coveredShare(source: Float32Array, targets: Float32Array, pose: Pose2): number {
+  const nt = targets.length / 4;
+  if (!nt) return 0;
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const moved = new Float32Array(source.length * 2);
+  // Both faces of each scan point, so a wall seen from one side covers either target face.
+  for (let o = 0, q = 0; o < source.length; o += 4, q += 8) {
+    const x = c * source[o]! - s * source[o + 1]! + pose.x;
+    const y = s * source[o]! + c * source[o + 1]! + pose.y;
+    const nx = c * source[o + 2]! - s * source[o + 3]!;
+    const ny = s * source[o + 2]! + c * source[o + 3]!;
+    moved.set([x, y, nx, ny, x, y, -nx, -ny], q);
+  }
+  const grid = buildGrid(moved, 0.3);
+  let hit = 0;
+  for (let i = 0; i < nt; i++) {
+    const o = i * 4;
+    if (nearest(grid, moved, targets[o]!, targets[o + 1]!, targets[o + 2]!, targets[o + 3]!, 0.06) >= 0) hit++;
+  }
+  return hit / nt;
 }
 
 /**
  * Accept a room alignment. Strong: most of the scan's walls lie on the room's
  * walls, closely (a scan sees interior walls Space Setup doesn't have, so not
- * all of them). Weaker evidence is accepted only near where you put the scan
+ * all of them), or the scan covers most of the room's walls (a scan bigger
+ * than the room). Weaker evidence is accepted only near where you put the scan
  * yourself (within a meter and 20 degrees): a bigger or different room can
  * line a third of its walls up with almost any room.
  */
 export const ROOM_FIT_STRONG = 0.6;
 export const ROOM_FIT_WEAK = 0.35;
 
+/** A fit that covers this much of the room's walls is strong whatever share of the scan it uses. */
+export const ROOM_COVER_STRONG = 0.75;
+
 export function goodRoomFit(r: FitResult, near?: Pose2): boolean {
   if (r.pairs < 60 || r.rms > 0.05) return false;
-  if (r.matched >= ROOM_FIT_STRONG) return true;
+  if (r.matched >= ROOM_FIT_STRONG || (r.covered ?? 0) >= ROOM_COVER_STRONG) return true;
   if (!near || r.matched < ROOM_FIT_WEAK) return false;
   return Math.abs(angleDiff(r.pose.yaw, near.yaw)) < (20 * Math.PI) / 180 && Math.hypot(r.pose.x - near.x, r.pose.y - near.y) < 1;
 }

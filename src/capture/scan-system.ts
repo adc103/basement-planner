@@ -19,7 +19,7 @@ import {
 } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
-import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, globalAlign, goodFit, goodRoomFit, wallFaceTargets, type Pose2 } from '../core/scanFit.js';
+import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, globalAlign, goodFit, goodRoomFit, wallFaceTargets, type FitResult, type Pose2 } from '../core/scanFit.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -103,6 +103,7 @@ export class ScanSystem extends createSystem({
     on('scan-left', () => this.turn(-Math.PI / 180));
     on('scan-right', () => this.turn(Math.PI / 180));
     on('scan-fit', () => this.fit());
+    on('scan-next', () => this.nextFit());
     on('scan-photo', () =>
       this.withApp((app) => {
         const on = !app.getValue(AppState, 'splatPhoto');
@@ -312,7 +313,10 @@ export class ScanSystem extends createSystem({
     // (like dragging a rug), 1:1 wherever you aim.
     const spot = this.floorSpot();
     if (!spot) return;
-    if (!this.drag && this.held >= HOLD_FRAMES) this.drag = { start: spot, pose: { ...capture.meta.pose } };
+    if (!this.drag && this.held >= HOLD_FRAMES) {
+      this.drag = { start: spot, pose: { ...capture.meta.pose } };
+      this.clearFits();
+    }
     if (this.drag) {
       const pose = { ...this.drag.pose, x: this.drag.pose.x + spot.x - this.drag.start.x, y: this.drag.pose.y + spot.y - this.drag.start.y };
       captureService.setPose(pose);
@@ -328,7 +332,15 @@ export class ScanSystem extends createSystem({
   }
 
   /** Turn the scan in place (about its middle). */
+  /** Moving the scan by hand: the Auto-align choices no longer apply. */
+  private clearFits(): void {
+    if (!this.fits.length) return;
+    this.fits = [];
+    this.doc?.getElementById('scan-next')?.setProperties({ display: 'none' });
+  }
+
   private turn(by: number): void {
+    this.clearFits();
     const capture = captureService.current;
     const pose = capture?.meta.pose;
     if (!capture || !pose) return;
@@ -365,11 +377,39 @@ export class ScanSystem extends createSystem({
       if (quiet) this.say('Drag the scan roughly onto the room, then Auto-align.');
       return false;
     }
-    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
-    const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
-    const check = capture.meta.hasSplat ? 'Photo check to confirm' : 'Check the scan sits on the real walls';
-    this.say(`Lined up with your Space Setup room: ${Math.round(r.matched * 100)}% of the scan's walls sit on room walls, within ${within}. ${check}; if it is turned around, Turn 90 twice and Auto-align.`);
+    // Every placement that fits about as well, best (or nearest) first: Other fit steps through them.
+    this.fits = [r, ...(r.alternatives ?? [])].filter((f) => goodRoomFit(f, quiet ? undefined : (capture.meta.pose ?? undefined)) || f === r);
+    this.fitIndex = 0;
+    this.showFit(capture.meta.hasSplat);
     return true;
+  }
+
+  /** Candidate placements from the last Auto-align, and which one is shown. */
+  private fits: FitResult[] = [];
+  private fitIndex = 0;
+
+  private nextFit(): void {
+    const capture = captureService.current;
+    if (!capture || this.fits.length < 2) return;
+    this.fitIndex = (this.fitIndex + 1) % this.fits.length;
+    this.showFit(capture.meta.hasSplat);
+  }
+
+  private showFit(hasSplat: boolean): void {
+    const r = this.fits[this.fitIndex];
+    if (!r) return;
+    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
+    const within = r.rms < 0.005 ? 'within half a centimeter' : `within ${(r.rms * 100).toFixed(1)} cm`;
+    const room = Math.round(Math.max(r.covered ?? 0, r.matched) * 100);
+    const many = this.fits.length > 1;
+    this.doc?.getElementById('scan-next')?.setProperties({ display: many ? 'flex' : 'none' });
+    this.doc?.getElementById<UIKit.Text>('scan-next-label')?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
+    const check = hasSplat ? 'Photo check to confirm.' : 'Check it sits on the real walls.';
+    this.say(
+      many
+        ? `Fits your Space Setup room ${this.fits.length} ways (${room}%, ${within}). This is fit ${this.fitIndex + 1}; Other fit shows the next. ${check}`
+        : `Lined up: ${room}% of your Space Setup room's walls match, ${within}. ${check}`,
+    );
   }
 
   /**
@@ -384,6 +424,7 @@ export class ScanSystem extends createSystem({
 
   /** Snap onto traced real walls and the points seen on real walls; keep only a good match. */
   private fitNearby(): void {
+    this.clearFits();
     const capture = captureService.current;
     const pose = capture?.meta.pose;
     if (!capture || !pose) return;
