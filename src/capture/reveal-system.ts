@@ -2,6 +2,8 @@ import {
   AlwaysDepth,
   BackSide,
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   createSystem,
   CustomBlending,
   DepthOccludable,
@@ -11,6 +13,8 @@ import {
   MeshBasicMaterial,
   OcclusionShadersMode,
   OneMinusSrcAlphaFactor,
+  ShapeUtils,
+  Vector2,
   SrcAlphaFactor,
   Vector3,
   VisibilityState,
@@ -18,7 +22,7 @@ import {
 } from '@iwsdk/core';
 import type { SplatEdit, SplatEditSdf } from '@sparkjsdev/spark';
 import { planToWorld } from '../core/alignment.js';
-import { revealBoxes, type RevealBox } from '../core/reveal.js';
+import { ccw, outlineBounds, revealShapes, type RevealShape } from '../core/reveal.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
@@ -34,14 +38,16 @@ const XRAY_LINGER_S = 0.15;
 /** The window's front face sits this far in front of the wall, so the wall itself never covers it, meters. */
 const FRONT_PAD_M = 0.05;
 
-/** A window through the real room: a box drawn three ways (see RevealSystem). */
+/** A window through the real room: a prism drawn three ways (see RevealSystem). */
 interface Window {
+  /** Its own prism geometry (plan windows), or null for the shared unit box (X-ray). */
+  geometry: BufferGeometry | null;
   mask: Mesh;
   maskEntity: Entity;
   plug: Mesh;
   /** Erase box in the scan; made once Spark has loaded. */
   sdf: SplatEditSdf | null;
-  /** World-space centre, rotation and half sizes, for the inside test. */
+  /** World-space bounding box (centre, turn, half sizes): the erase box and the inside test. */
   center: Vector3;
   rotY: number;
   half: Vector3;
@@ -49,17 +55,18 @@ interface Window {
 
 /**
  * See-through: where the plan takes real structure away (a removed real wall,
- * a door cut into one, the top of a half wall) or where you X-ray, the photo
- * scan shows what is behind it.
+ * a door or a cut-out of any shape in one) or where you X-ray, the photo scan
+ * shows what is behind it.
  *
  * Done with depth alone, in three draws before anything else (no stencil):
- *  1. mask: the window box's near faces, drawn dark and see-through (so a
+ *  1. mask: the window prism's near faces, drawn dark and see-through (so a
  *     window with no scan behind it reads as "gone"), writing depth, and
  *     hidden by real things in front of it (depth occlusion);
  *  2. the splat, drawn only where it is *behind* that depth (greater), so it
  *     appears inside windows and nowhere else; splats inside the wall itself
- *     are erased with a Spark edit box, so you see past the wall, not its face;
- *  3. plug: the box's far faces, writing depth, so plan walls drawn later
+ *     are erased with a Spark edit box (the shape's bounding box: the splat only
+ *     shows inside the mask anyway), so you see past the wall, not its face;
+ *  3. plug: the prism's far faces, writing depth, so plan walls drawn later
  *     still show beyond the window but not inside the wall's thickness.
  */
 export class RevealSystem extends createSystem({
@@ -139,7 +146,7 @@ export class RevealSystem extends createSystem({
     const key = usable ? `${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}` : '';
     if (key !== this.key) {
       this.key = key;
-      this.rebuild(usable ? revealBoxes(plan) : []);
+      this.rebuild(usable ? revealShapes(plan) : []);
     }
 
     this.updateXray(app, usable, delta);
@@ -218,62 +225,68 @@ export class RevealSystem extends createSystem({
     // Box local X runs across the wall, local Z along the normal.
     w.rotY = Math.atan2(nx, nz);
     w.half.set(XRAY_SIZE_M / 2, XRAY_SIZE_M / 2, halfDepth);
-    this.applyPose(w, 0);
+    this.poseUnitBox(w);
   }
 
-  private rebuild(boxes: RevealBox[]): void {
+  private rebuild(shapes: RevealShape[]): void {
     for (const w of this.windows) this.dropWindow(w);
     this.windows = [];
     const t = appContext().transform;
-    for (const b of boxes) {
-      const w = this.makeWindow(`${b.why}:${b.wallId}`);
-      const c = planToWorld(t, { x: b.cx, y: b.cy });
-      w.center.set(c.x, ((b.y0 + b.y1) / 2) * INCH_M, c.z);
+    for (const shape of shapes) {
+      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, prismGeometry(shape.outline, (shape.depth / 2) * INCH_M + FRONT_PAD_M));
       // Plan angle a maps to world rotation -(theta + a) (see captureObjectPose).
-      w.rotY = -(t.theta + b.angle);
-      w.half.set((b.length / 2) * INCH_M, ((b.y1 - b.y0) / 2) * INCH_M, (b.depth / 2) * INCH_M);
-      this.applyPose(w, FRONT_PAD_M);
+      w.rotY = -(t.theta + shape.angle);
+      const a = planToWorld(t, { x: shape.ax, y: shape.ay });
+      for (const m of [w.mask, w.plug]) {
+        m.position.set(a.x, 0, a.z);
+        m.rotation.set(0, w.rotY, 0);
+      }
+      const b = outlineBounds(shape.outline);
+      const um = (b.u0 + b.u1) / 2;
+      const c = planToWorld(t, { x: shape.ax + Math.cos(shape.angle) * um, y: shape.ay + Math.sin(shape.angle) * um });
+      w.center.set(c.x, ((b.v0 + b.v1) / 2) * INCH_M, c.z);
+      w.half.set(((b.u1 - b.u0) / 2) * INCH_M, ((b.v1 - b.v0) / 2) * INCH_M, (shape.depth / 2) * INCH_M);
+      this.poseSdf(w);
       this.windows.push(w);
     }
   }
 
-  /**
-   * Mask and plug get a little extra depth on each face so the wall's own
-   * surface never pokes through; the erase box gets the plain size.
-   */
-  private applyPose(w: Window, pad: number): void {
+  /** X-ray: the shared unit box, scaled; a little extra depth so the surface never pokes through. */
+  private poseUnitBox(w: Window): void {
     for (const m of [w.mask, w.plug]) {
       m.position.copy(w.center);
       m.rotation.set(0, w.rotY, 0);
-      m.scale.set(w.half.x, w.half.y, w.half.z + pad);
+      m.scale.set(w.half.x, w.half.y, w.half.z);
     }
     this.poseSdf(w);
   }
 
-  private makeWindow(name: string): Window {
-    const mask = new Mesh(this.geo, this.maskMat);
+  private makeWindow(name: string, geometry: BufferGeometry | null = null): Window {
+    const mask = new Mesh(geometry ?? this.geo, this.maskMat);
     mask.name = `RevealMask:${name}`;
     mask.renderOrder = -100;
     mask.frustumCulled = false;
     const maskEntity = this.world.createTransformEntity(mask);
     // Real things in front of the window (you, furniture) hide it, and so the splat.
     maskEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
-    const plug = new Mesh(this.geo, this.plugMat);
+    const plug = new Mesh(geometry ?? this.geo, this.plugMat);
     plug.name = `RevealPlug:${name}`;
     plug.renderOrder = -98;
     plug.frustumCulled = false;
     this.root.add(plug);
     this.editDirty = true;
-    return { mask, maskEntity, plug, sdf: null, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
+    return { geometry, mask, maskEntity, plug, sdf: null, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
   }
 
   private dropWindow(w: Window): void {
     w.maskEntity.dispose();
     w.plug.removeFromParent();
     w.sdf?.removeFromParent();
+    w.geometry?.dispose();
     this.editDirty = true;
   }
 
+  /** Near enough to inside the window's box (its bounding box, with room for your head). */
   private inside(w: Window, p: Vector3): boolean {
     this.local.copy(p).sub(w.center);
     const c = Math.cos(-w.rotY);
@@ -288,4 +301,32 @@ export class RevealSystem extends createSystem({
     this.windows = [];
     this.xray = null;
   }
+}
+
+/**
+ * A prism from an outline on the wall's face (u, v inches), reaching halfDepth
+ * meters to each side, in the wall's frame: x along the wall, y up, z across.
+ * Faces point outward so the near faces are the front faces from either side.
+ */
+function prismGeometry(outline: { u: number; v: number }[], halfDepth: number): BufferGeometry {
+  const pts = ccw(outline).map((p) => new Vector2(p.u * INCH_M, p.v * INCH_M));
+  const tris = ShapeUtils.triangulateShape(pts, []);
+  const out: number[] = [];
+  const v = (p: Vector2, z: number) => out.push(p.x, p.y, z);
+  for (const [i, j, k] of tris) {
+    // Front cap (+z) counter-clockwise seen from +z; back cap reversed.
+    const a = pts[i]!, b = pts[j]!, c = pts[k]!;
+    const front = ShapeUtils.isClockWise([a, b, c]) ? [a, c, b] : [a, b, c];
+    for (const p of front) v(p, halfDepth);
+    for (const p of [...front].reverse()) v(p, -halfDepth);
+  }
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!, q = pts[(i + 1) % pts.length]!;
+    v(p, halfDepth), v(p, -halfDepth), v(q, -halfDepth);
+    v(p, halfDepth), v(q, -halfDepth), v(q, halfDepth);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
+  g.computeBoundingSphere();
+  return g;
 }

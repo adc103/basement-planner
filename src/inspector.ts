@@ -12,9 +12,9 @@ import {
   setOpeningWidth,
   setWallHeight,
   setWallKind,
-  setWallCut,
+  wallEnds,
+  deleteCutout,
   setWallRemoved,
-  HALF_WALL_IN,
   setWallLength,
   deleteSoffit,
   setSoffitBottom,
@@ -91,29 +91,19 @@ export class InspectorSystem extends createSystem({
     const store = () => appContext().session.store;
 
     on(this.doc, 'wall-length', () => this.openKeypad());
-    // On a half wall the height buttons move the cut, not the wall.
     on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
-      if (w?.cutHeight != null) store().edit('Half wall height', (d) => setWallCut(d, id, Math.max(12, w.cutHeight! - HEIGHT_STEP)));
-      else if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
+      if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
     }));
     on(this.doc, 'wall-higher', edit('Raise wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
-      if (w?.cutHeight != null) store().edit('Half wall height', (d) => setWallCut(d, id, w.cutHeight! + HEIGHT_STEP));
-      else if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
+      if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
     }));
     on(this.doc, 'wall-remove', edit('Remove wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
       if (!w) return;
       store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
       this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.'));
-    }));
-    on(this.doc, 'wall-half', edit('Half wall', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (!w) return;
-      const half = w.cutHeight == null;
-      store().edit(half ? 'Half wall' : 'Full height wall', (d) => setWallCut(d, id, half ? HALF_WALL_IN : null));
-      this.say(half ? this.seeThroughHint(`Cut down to ${formatLength(HALF_WALL_IN)}. Height buttons move the cut.`) : 'Back to full height.');
     }));
     on(this.doc, 'door-kind', edit('Door kind', (id) => {
       const o = store().plan.openings.find((x) => x.id === id);
@@ -230,6 +220,7 @@ export class InspectorSystem extends createSystem({
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
       if (kind === Selection.Room) store().edit('Remove room name', (d) => deleteRoom(d, id));
       if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
+      if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
       this.select(app, Selection.None, '');
       this.say('Deleted.');
     });
@@ -268,7 +259,8 @@ export class InspectorSystem extends createSystem({
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
-      (kind === Selection.Soffit && plan.soffits.some((x) => x.id === id));
+      (kind === Selection.Soffit && plan.soffits.some((x) => x.id === id)) ||
+      (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
       this.select(app, Selection.None, '');
@@ -310,13 +302,9 @@ export class InspectorSystem extends createSystem({
         text('insp-title', 'Real wall (to remove)');
         text('wall-remove-label', 'Keep wall');
         only('wall-row-3');
-        show('wall-half', false);
       } else if (w.kind === 'existing') {
-        if (w.cutHeight != null) text('insp-title', `Real wall (cut to ${formatLength(w.cutHeight)})`);
         text('wall-remove-label', 'Remove wall');
-        text('wall-half-label', w.cutHeight != null ? 'Full height' : 'Half wall');
         only('wall-row-1', 'wall-row-2', 'wall-row-3');
-        show('wall-half', true);
       } else only('wall-row-1', 'wall-row-2');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
@@ -330,6 +318,14 @@ export class InspectorSystem extends createSystem({
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []), 'ceil-info');
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
+    } else if (kind === Selection.Cutout) {
+      const c = plan.cutouts.find((x) => x.id === id)!;
+      const us = c.points.map((p) => p.u);
+      const vs = c.points.map((p) => p.v);
+      const shape = c.points.length === 4 ? 'Cut-out' : `Cut-out (${c.points.length} corners)`;
+      text('insp-title', shape);
+      text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor`);
+      only();
     } else if (kind === Selection.Soffit) {
       const sf = plan.soffits.find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
@@ -407,6 +403,18 @@ export class InspectorSystem extends createSystem({
       if (!face) return false;
       const w = planToWorld(transform, face.center);
       this.anchor.set(w.x, 0.05, w.z);
+      return true;
+    }
+    if (kind === Selection.Cutout) {
+      const c = plan.cutouts.find((x) => x.id === id);
+      const w = c && plan.walls.find((x) => x.id === c.wallId);
+      if (!c || !w) return false;
+      const { a, b } = wallEnds(plan, w);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const u = c.points.reduce((s, p) => s + p.u, 0) / c.points.length;
+      const v = c.points.reduce((s, p) => s + p.v, 0) / c.points.length;
+      const at = planToWorld(transform, { x: a.x + ((b.x - a.x) * u) / len, y: a.y + ((b.y - a.y) * u) / len });
+      this.anchor.set(at.x, v * INCH_M, at.z);
       return true;
     }
     if (kind === Selection.Soffit) {

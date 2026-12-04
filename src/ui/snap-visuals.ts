@@ -1,0 +1,135 @@
+import {
+  BufferGeometry,
+  Group,
+  LineBasicMaterial,
+  LineDashedMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  RingGeometry,
+  SphereGeometry,
+  Vector3,
+  type World,
+} from '@iwsdk/core';
+import { planToWorld } from '../core/alignment.js';
+import { add, norm, scale, sub, type Vec2 } from '../core/geom2d.js';
+import type { SnapKind, SnapResult } from '../core/snapping.js';
+import { INCH_M } from '../core/units.js';
+import { appContext } from '../app/context.js';
+import { setPositions } from './dynamic-geometry.js';
+
+/** Snap colours: orange for points (corners, ends), blue for lines (angles, extensions). */
+export const SNAP_COLOR: Record<SnapKind, number> = {
+  endpoint: 0xf97316,
+  midpoint: 0xf97316,
+  intersection: 0xf97316,
+  edge: 0xf59e0b,
+  follow: 0x38bdf8,
+  angle: 0x38bdf8,
+  perpendicular: 0x38bdf8,
+  extension: 0x38bdf8,
+  grid: 0x94a3b8,
+  free: 0xe5e7eb,
+} as Record<SnapKind, number>;
+
+/** How far a guide line runs past the snapped point, meters. */
+const GUIDE_REACH_M = 0.6;
+
+/**
+ * What a dragging tool shows so you can see where you are and what it snapped
+ * to: the dashed guide lines and a ring at the snapped spot on the floor, and
+ * a line from your hand to the point you hold (the pointer while dragging).
+ */
+export class SnapVisuals {
+  readonly root = new Group();
+  private guides: LineSegments;
+  private cursor: Mesh;
+  private cursorMat: MeshBasicMaterial;
+  private held: LineSegments;
+  private heldDot: Mesh;
+  private buf = new Float32Array(6);
+
+  constructor(world: World, name: string) {
+    this.root.name = name;
+    this.guides = new LineSegments(
+      new BufferGeometry(),
+      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+    );
+    this.guides.renderOrder = 21;
+    this.guides.frustumCulled = false;
+    this.cursorMat = new MeshBasicMaterial({ color: 0xe5e7eb, depthTest: false, transparent: true });
+    this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
+    this.cursor.rotation.x = -Math.PI / 2;
+    this.cursor.renderOrder = 22;
+    this.held = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.7, depthTest: false }));
+    this.held.renderOrder = 23;
+    this.held.frustumCulled = false;
+    this.heldDot = new Mesh(new SphereGeometry(0.012, 12, 8), new MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, transparent: true }));
+    this.heldDot.renderOrder = 24;
+    this.root.add(this.guides, this.cursor, this.held, this.heldDot);
+    this.hide();
+    world.createTransformEntity(this.root);
+  }
+
+  /** Guides and the ring for a floor snap. */
+  showSnap(r: SnapResult): void {
+    const { transform } = appContext();
+    const w = planToWorld(transform, r.point);
+    this.cursor.position.set(w.x, 0.002, w.z);
+    this.cursor.visible = true;
+    this.cursorMat.color.setHex(SNAP_COLOR[r.kind] ?? 0xe5e7eb);
+    this.showGuides(r.point, r.guides.map((g) => ({ origin: g.origin, d: g.line.d })));
+  }
+
+  /** Just the ring, at a world spot on the floor (tools without snapping). */
+  showRing(x: number, z: number, color = 0xe5e7eb): void {
+    this.cursor.position.set(x, 0.002, z);
+    this.cursorMat.color.setHex(color);
+    this.cursor.visible = true;
+    this.guides.visible = false;
+  }
+
+  /** Dashed lines through the point, from where each guide starts. */
+  showGuides(point: Vec2, guides: { origin: Vec2; d: Vec2 }[]): void {
+    const { transform } = appContext();
+    const reach = GUIDE_REACH_M / INCH_M;
+    const pts: number[] = [];
+    for (const g of guides) {
+      const d = norm(g.d);
+      if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
+      const toward = sub(point, g.origin);
+      const sign = d.x * toward.x + d.y * toward.y >= 0 ? 1 : -1;
+      const end = add(point, scale(d, sign * reach));
+      const a = planToWorld(transform, g.origin);
+      const b = planToWorld(transform, end);
+      pts.push(a.x, 0.003, a.z, b.x, 0.003, b.z);
+    }
+    if (!pts.length) {
+      this.guides.visible = false;
+      return;
+    }
+    setPositions(this.guides, new Float32Array(pts));
+    this.guides.computeLineDistances();
+    this.guides.visible = true;
+  }
+
+  /** The pointer while dragging: hand to the held point. */
+  showHeld(from: Vector3, to: Vector3): void {
+    this.buf.set([from.x, from.y, from.z, to.x, to.y, to.z]);
+    setPositions(this.held, this.buf);
+    this.held.visible = true;
+    this.heldDot.position.copy(to);
+    this.heldDot.visible = true;
+  }
+
+  hideSnap(): void {
+    this.guides.visible = false;
+    this.cursor.visible = false;
+  }
+
+  hide(): void {
+    this.hideSnap();
+    this.held.visible = false;
+    this.heldDot.visible = false;
+  }
+}

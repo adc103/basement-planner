@@ -25,6 +25,8 @@ import { CaptureSystem } from './capture/capture-system.js';
 import { ScanSystem } from './capture/scan-system.js';
 import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
+import { UiFocusSystem } from './ui/ui-focus.js';
+import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
 
@@ -47,6 +49,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   });
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
+  // First, so every tool sees this frame's answer to "is the ray on a panel?".
+  world.registerSystem(UiFocusSystem);
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(AlignmentSystem);
   world.registerSystem(PlanViewSystem);
@@ -54,6 +58,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(EditToolsSystem);
   world.registerSystem(RealToolsSystem);
   world.registerSystem(RoomsToolSystem);
+  world.registerSystem(CutoutToolSystem);
   world.registerSystem(RoomImportSystem);
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);

@@ -4,24 +4,22 @@ import type { Plan, Wall } from './plan.js';
 /**
  * Places where the plan takes away real structure, so the photo scan should
  * show what is behind: a real wall marked to be removed, a new door or
- * opening cut into a real wall, and the top of a real wall cut down to a half
- * wall. Each is a box in plan inches, standing on the floor axis.
+ * opening cut into a real wall, and a cut-out of any shape drawn on one.
+ *
+ * Each is an outline on the wall's face, pushed through the wall's thickness:
+ * u inches along the wall from its node a, v inches up from the floor.
  */
-export interface RevealBox {
+export interface RevealShape {
   /** What made it, for labels and tests. */
-  why: 'removed' | 'opening' | 'half';
+  why: 'removed' | 'opening' | 'cutout';
   wallId: string;
-  /** Centre on the floor plan, inches. */
-  cx: number;
-  cy: number;
-  /** Direction of the box's length on the plan, radians (along the wall). */
+  /** Wall's node a on the floor plan, inches, and the wall's direction, radians. */
+  ax: number;
+  ay: number;
   angle: number;
-  /** Size along the wall, across it, inches. */
-  length: number;
+  /** Through the wall, inches (traced thickness plus slack on both sides). */
   depth: number;
-  /** Bottom and top above the floor, inches. */
-  y0: number;
-  y1: number;
+  outline: { u: number; v: number }[];
 }
 
 /**
@@ -35,8 +33,15 @@ export function isRealWall(w: Wall): boolean {
   return w.kind === 'existing';
 }
 
-export function revealBoxes(plan: Plan): RevealBox[] {
-  const out: RevealBox[] = [];
+const rect = (u0: number, u1: number, v0: number, v1: number) => [
+  { u: u0, v: v0 },
+  { u: u1, v: v0 },
+  { u: u1, v: v1 },
+  { u: u0, v: v1 },
+];
+
+export function revealShapes(plan: Plan): RevealShape[] {
+  const out: RevealShape[] = [];
   for (const w of plan.walls) {
     if (!isRealWall(w)) continue;
     let ends: { a: { x: number; y: number }; b: { x: number; y: number } };
@@ -45,32 +50,49 @@ export function revealBoxes(plan: Plan): RevealBox[] {
     } catch {
       continue;
     }
-    const dx = ends.b.x - ends.a.x;
-    const dy = ends.b.y - ends.a.y;
-    const len = Math.hypot(dx, dy);
+    const len = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
     if (len < 1) continue;
-    const ux = dx / len;
-    const uy = dy / len;
-    const angle = Math.atan2(dy, dx);
-    const depth = w.thickness + 2 * REVEAL_SLACK_IN;
-    const box = (why: RevealBox['why'], from: number, to: number, y0: number, y1: number): RevealBox => {
-      const mid = (from + to) / 2;
-      return { why, wallId: w.id, cx: ends.a.x + ux * mid, cy: ends.a.y + uy * mid, angle, length: to - from, depth, y0, y1 };
-    };
+    const base = { wallId: w.id, ax: ends.a.x, ay: ends.a.y, angle: Math.atan2(ends.b.y - ends.a.y, ends.b.x - ends.a.x), depth: w.thickness + 2 * REVEAL_SLACK_IN };
     if (w.demolish) {
-      // The whole wall goes; its doors go with it.
-      out.push(box('removed', 0, len, 0, w.height));
+      // The whole wall goes; its doors and cut-outs go with it.
+      out.push({ ...base, why: 'removed', outline: rect(0, len, 0, w.height) });
       continue;
     }
-    if (w.cutHeight != null && w.cutHeight < w.height) out.push(box('half', 0, len, w.cutHeight, w.height));
     for (const o of plan.openings) {
       if (o.wallId !== w.id || o.kind !== 'new') continue;
       const from = Math.max(0, o.offset - o.width / 2);
       const to = Math.min(len, o.offset + o.width / 2);
-      const top = Math.min(o.sill + o.height, w.cutHeight ?? w.height);
+      const top = Math.min(o.sill + o.height, w.height);
       if (to - from < 1 || top - o.sill < 1) continue;
-      out.push(box('opening', from, to, o.sill, top));
+      out.push({ ...base, why: 'opening', outline: rect(from, to, o.sill, top) });
+    }
+    for (const c of plan.cutouts) {
+      if (c.wallId !== w.id) continue;
+      out.push({ ...base, why: 'cutout', outline: c.points.map((p) => ({ u: p.u, v: p.v })) });
     }
   }
   return out;
+}
+
+/** Bounding box of an outline. */
+export function outlineBounds(outline: { u: number; v: number }[]): { u0: number; u1: number; v0: number; v1: number } {
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const p of outline) {
+    u0 = Math.min(u0, p.u);
+    u1 = Math.max(u1, p.u);
+    v0 = Math.min(v0, p.v);
+    v1 = Math.max(v1, p.v);
+  }
+  return { u0, u1, v0, v1 };
+}
+
+/** The outline counter-clockwise (u right, v up), so a prism built from it faces outward. */
+export function ccw(outline: { u: number; v: number }[]): { u: number; v: number }[] {
+  let a = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const p = outline[i]!;
+    const q = outline[(i + 1) % outline.length]!;
+    a += p.u * q.v - q.u * p.v;
+  }
+  return a < 0 ? [...outline].reverse() : outline;
 }

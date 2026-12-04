@@ -15,7 +15,7 @@ type GroupId = 'draw' | 'edit' | 'real' | 'plan';
 const GROUPS: Record<GroupId, ToolId[]> = {
   draw: [Tool.Walls, Tool.Doors],
   edit: [Tool.Select, Tool.Delete],
-  real: [Tool.RealWall, Tool.RealDoor, Tool.Measure, Tool.Ceiling, Tool.Soffit],
+  real: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Measure, Tool.Ceiling, Tool.Soffit],
   plan: [Tool.Rooms, Tool.Pins, Tool.Scan, Tool.Xray, Tool.Align],
 };
 
@@ -32,6 +32,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall near one end, then near the other.'],
   ['tool-realdoor', Tool.RealDoor, 'Pinch the wall just left and just right of a real doorway.'],
+  ['tool-cutout', Tool.Cutout, 'Point at a real wall: pinch two opposite corners of the hole. Shape button: draw any shape corner by corner.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at the bottom of a joist and pinch to measure the ceiling.'],
@@ -43,7 +44,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan', xray: 'X-ray',
+  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan', xray: 'X-ray', cutout: 'Cut-out',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
@@ -120,7 +121,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-cutout', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -177,6 +178,15 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'importRequested', true);
       app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
     }));
+    on('cutout-shape', () =>
+      this.withApp((app) => {
+        const free = app.getValue(AppState, 'cutoutShape') !== 'free';
+        app.setValue(AppState, 'cutoutShape', free ? 'free' : 'rect');
+        app.setValue(AppState, 'tool', Tool.Cutout);
+        this.doc?.getElementById<UIKit.Text>('cutout-shape-label')?.setProperties({ text: free ? 'Any shape' : 'Rectangle' });
+        app.setValue(AppState, 'message', free ? 'Any shape: pinch each corner, then the first corner again (or B) to close it.' : 'Rectangle: pinch two opposite corners.');
+      }),
+    );
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
     on('undo', () => this.withApp((app) => {
       const label = appContext().session.store.undo();

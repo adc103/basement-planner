@@ -1,3 +1,4 @@
+import { uiFocus } from '../ui/ui-focus.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -91,13 +92,12 @@ export class RealToolsSystem extends createSystem({
   /** Where the ray meets a wall in the plan, when that is nearer than any real surface. */
   private wallPoint: SurfaceHit | null = null;
   private wallDot!: Mesh;
+  private reticleMat!: MeshBasicMaterial;
   private pendingMeasure: string | null = null;
 
   init(): void {
-    const mesh = new Mesh(
-      new SphereGeometry(0.012, 16, 12),
-      new MeshBasicMaterial({ color: 0x22d3ee, depthTest: false, transparent: true }),
-    );
+    this.reticleMat = new MeshBasicMaterial({ color: 0x22d3ee, depthTest: false, transparent: true });
+    const mesh = new Mesh(new SphereGeometry(0.012, 16, 12), this.reticleMat);
     mesh.renderOrder = 25;
     mesh.name = 'SurfaceReticle';
     mesh.visible = false;
@@ -167,9 +167,12 @@ export class RealToolsSystem extends createSystem({
     // Planned and traced walls count as surfaces too (not for Real wall,
     // which traces the real room).
     this.wallPoint = tool === Tool.RealWall || tool === Tool.Ceiling || tool === Tool.Soffit ? null : this.planWallHit(envHit);
-    this.wallDot.visible = this.wallPoint !== null;
+    // Pointing at a panel: hide the dots and previews (the hit-test still runs).
+    const onPanel = uiFocus.onPanel;
+    this.reticleMat.visible = !onPanel;
+    this.wallDot.visible = this.wallPoint !== null && !onPanel;
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
-    const hitting = envHit || this.wallPoint !== null;
+    const hitting = (envHit || this.wallPoint !== null) && !onPanel;
     const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
       this.pending = this.wallPoint ?? (envHit ? this.currentHit() : null);
       this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;

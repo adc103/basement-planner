@@ -70,8 +70,6 @@ export const WallSchema = z.object({
   framing: FramingSchema.default(FramingSchema.parse({})),
   /** An existing wall marked to be torn out (phase: demolish). Ignored for 'new' walls. */
   demolish: z.boolean().default(false),
-  /** A real wall cut down to a half wall: the height it is cut to, inches. Unset = full height. */
-  cutHeight: z.number().positive().optional(),
   level: z.string().default(DEFAULT_LEVEL),
   ...elementFields,
   ...provenanceFields,
@@ -99,6 +97,19 @@ export const OpeningSchema = z.object({
 export type Opening = z.infer<typeof OpeningSchema>;
 
 const PointSchema = z.object({ x: z.number(), y: z.number() });
+
+/**
+ * A hole to cut in a real wall, any shape: its outline on the wall's face,
+ * u inches along the wall from node a, v inches up from the floor.
+ */
+export const CutoutSchema = z.object({
+  id: z.string(),
+  wallId: z.string(),
+  points: z.array(z.object({ u: z.number(), v: z.number() })).min(3),
+  ...elementFields,
+  ...provenanceFields,
+});
+export type Cutout = z.infer<typeof CutoutSchema>;
 const Point3Schema = z.object({ x: z.number(), y: z.number(), z: z.number() });
 
 /** A real-world object from the room scan (furnace, storage, stairs...). Footprint in plan inches. */
@@ -258,6 +269,7 @@ export const PlanSchema = z.object({
   nodes: z.array(NodeSchema).default([]),
   walls: z.array(WallSchema).default([]),
   openings: z.array(OpeningSchema).default([]),
+  cutouts: z.array(CutoutSchema).default([]),
   obstacles: z.array(ObstacleSchema).default([]),
   markers: z.array(MarkerSchema).default([]),
   rooms: z.array(RoomSchema).default([]),
@@ -329,6 +341,7 @@ export function parsePlan(json: unknown): Plan {
   plan.walls = plan.walls.filter((w) => nodeIds.has(w.a) && nodeIds.has(w.b) && w.a !== w.b);
   const wallIds = new Set(plan.walls.map((w) => w.id));
   plan.openings = plan.openings.filter((o) => wallIds.has(o.wallId));
+  plan.cutouts = plan.cutouts.filter((c) => wallIds.has(c.wallId));
   plan.constraints = plan.constraints.filter((c) => wallIds.has(c.a) && (c.b === null || wallIds.has(c.b)));
   for (const m of plan.markers) if (m.wallId && !wallIds.has(m.wallId)) m.wallId = null;
   if (!plan.levels.length) plan.levels.push({ id: DEFAULT_LEVEL, name: 'Basement', elevation: 0 });

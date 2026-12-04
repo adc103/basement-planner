@@ -72,6 +72,8 @@ export interface SnapOptions {
   excludeNodeId?: string;
   /** Points the user hovered recently (SketchUp-style inference): guides run through them. */
   acquired?: Vec2[];
+  /** More points to give angle guides from, like from: a dragged corner's other neighbours. */
+  alsoFrom?: Vec2[];
 }
 
 export const defaultSnapOptions: SnapOptions = {
@@ -133,22 +135,22 @@ export function buildGuides(plan: Plan, p: Vec2, opts: SnapOptions): GuideLine[]
   const axis = opts.axisAngle;
   const stepRad = (opts.angleStepDeg * Math.PI) / 180;
 
-  // 1. Angle guides from the chain start.
-  if (opts.from) {
+  // 1. Angle guides from the chain start (and any other anchors).
+  for (const from of opts.from ? [opts.from, ...(opts.alsoFrom ?? [])] : (opts.alsoFrom ?? [])) {
     const angles = new Set<number>();
     const n = Math.round(Math.PI / stepRad);
     for (let k = 0; k < n; k++) angles.add(axis + k * stepRad);
     // Parallel / perpendicular to walls touching the chain start.
     for (const w of plan.walls) {
       const { a, b } = wallEnds(plan, w);
-      if (dist(a, opts.from) < 0.05 || dist(b, opts.from) < 0.05) {
+      if (dist(a, from) < 0.05 || dist(b, from) < 0.05) {
         const ang = Math.atan2(b.y - a.y, b.x - a.x);
         angles.add(ang);
         angles.add(ang + Math.PI / 2);
       }
     }
     for (const ang of dedupeAngles([...angles])) {
-      guides.push({ line: { p: opts.from, d: fromAngle(ang) }, kind: 'angle', origin: opts.from });
+      guides.push({ line: { p: from, d: fromAngle(ang) }, kind: 'angle', origin: from });
     }
   }
 
@@ -329,9 +331,10 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     const c = close[0];
     // Round the distance along the guide to the grid.
     let point: Vec2;
-    if (c.g.kind === 'angle' && opts.from) {
+    if (c.g.kind === 'angle') {
+      // Length from the corner this guide comes from (the chain start, or another anchor).
       const t = stickyLength(c.pr.t, opts.grid, tol);
-      point = add(opts.from, scale(c.g.line.d, t));
+      point = add(c.g.line.p, scale(c.g.line.d, t));
     } else {
       const origin = c.g.origin;
       const t = roundTo(projectOnLine(raw, { p: origin, d: c.g.line.d }).t, opts.grid);
@@ -380,4 +383,51 @@ export function primaryAxis(plan: Plan): number {
   }
   const q = Math.PI / 2;
   return ((ang % q) + q) % q;
+}
+
+/** Where a slid wall would line up: its new offset across, and the line it lines up with. */
+export interface SlideSnap {
+  across: number;
+  guide: { p: Vec2; d: Vec2 } | null;
+}
+
+/**
+ * Snap a wall slid across itself (offset in inches along its normal) so it
+ * lines up with the room: its centre line through another corner, or either
+ * face flush with a parallel wall's face. Whole inches otherwise.
+ */
+export function slideSnap(plan: Plan, wallId: string, start: { a: Vec2; b: Vec2; thickness: number }, across: number, tolerance: number): SlideSnap {
+  const { a, b } = start;
+  const d = norm(sub(b, a));
+  const n = perp(d);
+  const own = new Set<string>();
+  const wall = plan.walls.find((w) => w.id === wallId);
+  if (wall) {
+    own.add(wall.a);
+    own.add(wall.b);
+  }
+  let best: { across: number; miss: number; p: Vec2 } | null = null;
+  const consider = (target: number, p: Vec2) => {
+    const miss = Math.abs(target - across);
+    if (miss <= tolerance && (!best || miss < best.miss)) best = { across: target, miss, p };
+  };
+  const offsetOf = (p: Vec2) => (p.x - a.x) * n.x + (p.y - a.y) * n.y;
+  for (const nd of plan.nodes) {
+    if (own.has(nd.id)) continue;
+    consider(offsetOf(nd), { x: nd.x, y: nd.y });
+  }
+  for (const w of plan.walls) {
+    if (w.id === wallId) continue;
+    const e = wallEnds(plan, w);
+    const wd = norm(sub(e.b, e.a));
+    if (Math.abs(wd.x * n.x + wd.y * n.y) > 0.02) continue; // not parallel
+    const c = offsetOf(e.a);
+    // A wall on the same line (a neighbour): lining faces up with it only makes a jog.
+    if (Math.abs(c) < (w.thickness + start.thickness) / 2 + 0.5) continue;
+    for (const s1 of [-1, 1])
+      for (const s2 of [-1, 1]) consider(c + (s2 * w.thickness) / 2 - (s1 * start.thickness) / 2, add(e.a, scale(n, (s2 * w.thickness) / 2)));
+  }
+  const hit = best as { across: number; p: Vec2 } | null;
+  if (hit) return { across: Math.round(hit.across * 4) / 4, guide: { p: hit.p, d } };
+  return { across: Math.round(across), guide: null };
 }

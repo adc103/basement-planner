@@ -1,3 +1,4 @@
+import { uiFocus } from '../ui/ui-focus.js';
 import {
   createSystem,
   Mesh,
@@ -129,7 +130,7 @@ export class AlignmentSystem extends createSystem({
       return;
     }
     const floor = this.floorPoint();
-    this.cursor.visible = floor !== null;
+    this.cursor.visible = floor !== null && !uiFocus.onPanel;
     if (floor) this.cursor.position.set(floor.x, 0.003, floor.z);
     const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.session, () => {
       this.pending = floor ? { ...floor } : null;

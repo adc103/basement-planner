@@ -1,3 +1,5 @@
+import { SnapVisuals } from '../ui/snap-visuals.js';
+import { uiFocus } from '../ui/ui-focus.js';
 import { createSystem, Group, Pressed, Quaternion, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
@@ -26,6 +28,7 @@ export class RoomsToolSystem extends createSystem({
   private o = new Vector3();
   private d = new Vector3();
   private q = new Quaternion();
+  private ring: SnapVisuals | null = null;
 
   init(): void {
     this.labels = new Group();
@@ -38,7 +41,15 @@ export class RoomsToolSystem extends createSystem({
     if (!app) return;
     this.drawLabels();
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (!inXR || app.getValue(AppState, 'tool') !== Tool.Rooms) return;
+    if (!inXR || app.getValue(AppState, 'tool') !== Tool.Rooms) {
+      this.ring?.hide();
+      return;
+    }
+    // A ring where you'd name a room; none while pointing at a panel.
+    this.ring ??= new SnapVisuals(this.world, 'RoomsCursor');
+    const spot = uiFocus.onPanel ? null : this.floorPoint();
+    if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);
+    else this.ring.hide();
     const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
       this.pending = this.floorPoint();
     });

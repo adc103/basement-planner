@@ -22,6 +22,7 @@ import { sub, type Vec2 } from '../core/geom2d.js';
 import {
   addOpening,
   clampOpeningOffset,
+  deleteCutout,
   deleteOpening,
   deleteSoffit,
   deleteWall,
@@ -31,11 +32,15 @@ import {
   moveWall,
   openingOverlaps,
   wallEnds,
+  wallLength,
 } from '../core/ops.js';
 import { pickSoffit, pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
 import { prismPositions } from '../core/prismMesh.js';
-import { defaultSnapOptions, primaryAxis, snap } from '../core/snapping.js';
+import { defaultSnapOptions, primaryAxis, slideSnap, snap } from '../core/snapping.js';
+import { SnapVisuals } from '../ui/snap-visuals.js';
+import { insideOutline } from '../core/wallFace.js';
+import { uiFocus } from '../ui/ui-focus.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
@@ -46,14 +51,16 @@ const DOOR_HEIGHT = 80;
 const DRAG_START_IN = 1;
 /** Frames a press must be held (with no panel pressed) before it becomes a drag. */
 const HOLD_FRAMES = 3;
+/** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
+const snapTolerance = (reachM: number) => Math.max(2, (reachM / INCH_M) * 0.04);
 /** Handle radius, meters; aiming tolerance grows with distance. */
 const HANDLE_R_M = 0.035;
 const HANDLE_COLOR = 0x38bdf8;
 const HANDLE_HOVER = 0xfacc15;
 
 type Drag =
-  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; reach: number; offset: Vec2 }
-  | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean; reach: number }
+  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; alsoFrom: Vec2[]; reach: number; offset: Vec2 }
+  | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean; reach: number; ends: { a: Vec2; b: Vec2; thickness: number }; across: number }
   | { kind: 'door'; openingId: string; wallId: string; moved: boolean; reach: number; grabAlong: number; startOffset: number };
 
 /**
@@ -79,6 +86,9 @@ export class EditToolsSystem extends createSystem({
   private d = new Vector3();
   private hoverKey = '';
   private wallHit: WallPick | null = null;
+  private snapVis!: SnapVisuals;
+  private pHand = new Vector3();
+  private pHeld = new Vector3();
   /** What was under the ray when the press began; acted on at release or as a drag. */
   private armed: { wall: WallPick | null; handle: Handle | null } | null = null;
   private handles: Handle[] = [];
@@ -102,6 +112,7 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = 5;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.snapVis = new SnapVisuals(this.world, 'EditSnap');
     this.handleGroup = new Group();
     this.handleGroup.name = 'SelectionHandles';
     this.world.createTransformEntity(this.handleGroup);
@@ -135,8 +146,9 @@ export class EditToolsSystem extends createSystem({
     if (tool === Tool.Select) this.refreshHandles(app);
     else this.setHandles([]);
     if (!this.drag) {
-      this.wallHit = pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
-      this.setHover(tool === Tool.Select ? this.handleUnderRay() : null);
+      // Pointing at a panel: nothing in the room is aimed at.
+      this.wallHit = uiFocus.onPanel ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
+      this.setHover(tool === Tool.Select && !uiFocus.onPanel ? this.handleUnderRay() : null);
       if (tool === Tool.Select) this.nudge(app);
     }
 
@@ -159,6 +171,7 @@ export class EditToolsSystem extends createSystem({
     if (this.drag && sel.active) {
       this.continueDrag(app);
       this.dragLabels();
+      this.showPointer();
     }
     if (sel.end) {
       if (this.drag) this.endDrag(app);
@@ -167,6 +180,15 @@ export class EditToolsSystem extends createSystem({
     }
 
     this.drawHover(tool);
+  }
+
+  /** While dragging, a line from the hand to the point being held: the pointer. */
+  private showPointer(): void {
+    const drag = this.drag;
+    if (!drag) return;
+    this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
+    this.pHeld.set(this.ray.origin.x + this.ray.dir.x * drag.reach, this.ray.origin.y + this.ray.dir.y * drag.reach, this.ray.origin.z + this.ray.dir.z * drag.reach);
+    this.snapVis.showHeld(this.pHand, this.pHeld);
   }
 
   private updateRay(): void {
@@ -228,8 +250,19 @@ export class EditToolsSystem extends createSystem({
       }
       return this.selectItem(app, Selection.Soffit, id);
     }
+    // A cut-out under the ray in a real wall comes before the wall itself.
+    const cut = hit && (tool === Tool.Select || tool === Tool.Delete) ? plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points)) : undefined;
+    if (cut) {
+      const id = cut.id;
+      if (tool === Tool.Delete) {
+        store.edit('Delete cut-out', (d) => deleteCutout(d, id));
+        this.clearSelection(app, id);
+        return this.say(app, 'Cut-out deleted.');
+      }
+      return this.selectItem(app, Selection.Cutout, id);
+    }
     if (tool === Tool.Delete) {
-      if (!hit) return this.say(app, 'Point at a wall, door or soffit to delete it.');
+      if (!hit) return this.say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
       if (hit.opening) {
         const id = hit.opening.id;
         store.edit('Delete door', (d) => deleteOpening(d, id));
@@ -405,17 +438,16 @@ export class EditToolsSystem extends createSystem({
     const { store } = appContext().session;
     const plan = store.plan;
     if (h.kind === 'node') {
-      // A corner with one wall moves like drawing that wall: angle and length snaps from its other end.
+      // A corner moves like drawing its walls: angle (90 degree) and length snaps from every wall's other end.
       const walls = plan.walls.filter((w) => w.a === h.nodeId || w.b === h.nodeId);
-      let from: Vec2 | undefined;
-      if (walls.length === 1) {
-        const otherId = walls[0].a === h.nodeId ? walls[0].b : walls[0].a;
-        const other = plan.nodes.find((n) => n.id === otherId);
-        if (other) from = { x: other.x, y: other.y };
+      const others: Vec2[] = [];
+      for (const w of walls) {
+        const other = plan.nodes.find((n) => n.id === (w.a === h.nodeId ? w.b : w.a));
+        if (other) others.push({ x: other.x, y: other.y });
       }
       const reach = this.reachTo(h);
       const held = this.heldPoint(reach);
-      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from, reach, offset: { x: h.x - held.x, y: h.y - held.y } };
+      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from: others[0], alsoFrom: others.slice(1), reach, offset: { x: h.x - held.x, y: h.y - held.y } };
       store.begin('Move corner');
     } else if (h.kind === 'door') {
       const reach = this.reachTo(h);
@@ -425,7 +457,9 @@ export class EditToolsSystem extends createSystem({
       store.begin('Move door');
     } else {
       const reach = this.reachTo(h);
-      this.drag = { kind: 'wall', wallId: h.wallId, start: this.heldPoint(reach), moved: false, reach };
+      const wall = plan.walls.find((w) => w.id === h.wallId);
+      if (!wall) return;
+      this.drag = { kind: 'wall', wallId: h.wallId, start: this.heldPoint(reach), moved: false, reach, ends: { ...wallEnds(plan, wall), thickness: wall.thickness }, across: 0 };
       store.begin('Move wall');
     }
   }
@@ -483,9 +517,10 @@ export class EditToolsSystem extends createSystem({
       if (!node) return this.cancelDrag();
       const result = snap(plan, raw, {
         ...defaultSnapOptions,
-        tolerance: 3,
+        tolerance: snapTolerance(drag.reach),
         grid: 1,
         from: drag.from,
+        alsoFrom: drag.alsoFrom,
         axisAngle: primaryAxis(plan),
         excludeNodeId: drag.nodeId,
         drawThickness: plan.settings.wallThickness,
@@ -493,27 +528,38 @@ export class EditToolsSystem extends createSystem({
       const snapped = { x: Math.round(result.point.x * 4) / 4, y: Math.round(result.point.y * 4) / 4 };
       if (!drag.moved && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
       drag.moved = true;
+      this.snapVis.showSnap(result);
       store.edit('Move corner', (d) => moveNode(d, drag.nodeId, snapped));
       app.setValue(AppState, 'message', result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
       const delta = sub(this.heldPoint(drag.reach), drag.start);
-      // Slide only across the wall, in whole inches, so it stays parallel.
-      const wall = plan.walls.find((w) => w.id === drag.wallId);
-      if (!wall) return this.cancelDrag();
-      const { a, b } = wallEnds(plan, wall);
+      // Slide only across the wall so it stays parallel; it lines up with other
+      // corners and wall faces when close, whole inches otherwise.
+      if (!plan.walls.some((w) => w.id === drag.wallId)) return this.cancelDrag();
+      const { a, b } = drag.ends;
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
-      const across = Math.round(delta.x * n.x + delta.y * n.y);
-      if (!drag.moved && Math.abs(across) < DRAG_START_IN) return;
+      const raw = delta.x * n.x + delta.y * n.y;
+      if (!drag.moved && Math.abs(raw) < DRAG_START_IN) return;
       drag.moved = true;
-      if (across === 0) return;
-      store.edit('Move wall', (d) => moveWall(d, drag.wallId, { x: n.x * across, y: n.y * across }));
-      drag.start = { x: drag.start.x + n.x * across, y: drag.start.y + n.y * across };
-      app.setValue(AppState, 'message', 'Sliding wall.');
+      const s = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
+      const step = s.across - drag.across;
+      if (s.guide) {
+        const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
+        this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
+      } else this.snapVis.hideSnap();
+      if (step === 0) return;
+      store.edit('Move wall', (d) => moveWall(d, drag.wallId, { x: n.x * step, y: n.y * step }));
+      drag.across = s.across;
+      app.setValue(AppState, 'message', s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
     } else {
       const door = plan.openings.find((o) => o.id === drag.openingId);
       if (!door) return this.cancelDrag();
-      const offset = Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong);
+      let offset = Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong);
+      // Centred on its wall when close.
+      const host = plan.walls.find((w) => w.id === drag.wallId);
+      const mid = host ? wallLength(plan, host) / 2 : null;
+      if (mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach)) offset = Math.round(mid * 4) / 4;
       if (offset === door.offset) return;
       if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
       drag.moved = true;
@@ -533,6 +579,7 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    this.snapVis.hide();
     this.setLabels('', []);
     if (!drag.moved) {
       // A press with no movement is a click: select what was under the ray.
@@ -548,6 +595,7 @@ export class EditToolsSystem extends createSystem({
     if (!this.drag) return;
     appContext().session.store.end();
     this.drag = null;
+    this.snapVis.hide();
   }
 
   // --- Hover highlight -------------------------------------------------------

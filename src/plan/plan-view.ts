@@ -10,7 +10,10 @@ import {
   MeshStandardMaterial,
   type Entity,
 } from '@iwsdk/core';
-import { createEmptyPlan } from '../core/plan.js';
+import { createEmptyPlan, type Plan } from '../core/plan.js';
+import { planToWorld, type PlanTransform } from '../core/alignment.js';
+import { wallEnds } from '../core/ops.js';
+import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
@@ -40,6 +43,8 @@ export class PlanViewSystem extends createSystem({
   private edgeMat!: LineBasicMaterial;
   /** Real walls marked to be removed: a red outline only, still selectable to keep them. */
   private removed!: LineSegments;
+  /** Cut-outs in real walls: their outline on both faces. */
+  private cutouts!: LineSegments;
   private dirty = true;
   private display: string | null = null;
   private lastTransform = '';
@@ -55,6 +60,11 @@ export class PlanViewSystem extends createSystem({
     this.removed.renderOrder = -9;
     this.removed.frustumCulled = false;
     this.world.createTransformEntity(this.removed);
+    this.cutouts = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 }));
+    this.cutouts.name = 'CutoutEdges';
+    this.cutouts.renderOrder = -9;
+    this.cutouts.frustumCulled = false;
+    this.world.createTransformEntity(this.cutouts);
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.dirty = true;
     });
@@ -116,9 +126,8 @@ export class PlanViewSystem extends createSystem({
         removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
         continue;
       }
-      // A half wall stands only to its cut; cutaway cuts every wall at waist height, like a doll's house.
-      let height = Math.min(wall.height, wall.cutHeight ?? wall.height);
-      if (this.display === Display.Cutaway) height = Math.min(height, CUTAWAY_IN);
+      // Cutaway cuts every wall at waist height, like a doll's house.
+      const height = this.display === Display.Cutaway ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
       const shown = height === wall.height ? wall : { ...wall, height };
       (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, shown, plan.openings));
     }
@@ -130,6 +139,12 @@ export class PlanViewSystem extends createSystem({
     this.removed.geometry.dispose();
     this.removed.geometry = edges;
     this.removed.visible = removed.length > 0;
+    const cut = cutoutEdges(plan, t);
+    const cutGeo = new BufferGeometry();
+    cutGeo.setAttribute('position', new BufferAttribute(cut, 3));
+    this.cutouts.geometry.dispose();
+    this.cutouts.geometry = cutGeo;
+    this.cutouts.visible = cut.length > 0;
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
     app.setValue(AppState, 'canRedo', session.store.canRedo);
@@ -165,4 +180,26 @@ export class PlanViewSystem extends createSystem({
       mat.needsUpdate = true;
     }
   }
+}
+
+/** Outline of every cut-out, on both faces of its wall, in room meters. */
+function cutoutEdges(plan: Plan, t: PlanTransform): Float32Array {
+  const out: number[] = [];
+  for (const c of plan.cutouts) {
+    const w = plan.walls.find((x) => x.id === c.wallId);
+    if (!w || w.demolish) continue;
+    const { a, b } = wallEnds(plan, w);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const dx = (b.x - a.x) / len;
+    const dy = (b.y - a.y) / len;
+    for (const side of [-1, 1]) {
+      const off = side * (w.thickness / 2 + 0.25);
+      const at = (p: { u: number; v: number }) => {
+        const q = planToWorld(t, { x: a.x + dx * p.u - dy * off, y: a.y + dy * p.u + dx * off });
+        return [q.x, p.v * INCH_M, q.z];
+      };
+      for (let i = 0; i < c.points.length; i++) out.push(...at(c.points[i]!), ...at(c.points[(i + 1) % c.points.length]!));
+    }
+  }
+  return new Float32Array(out);
 }

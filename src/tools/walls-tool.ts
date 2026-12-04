@@ -1,3 +1,4 @@
+import { uiFocus } from '../ui/ui-focus.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -234,7 +235,8 @@ export class WallsToolSystem extends createSystem({
 
   private drawPreview(app: Entity): void {
     const cur = this.current;
-    if (!cur) {
+    // Pointing at a panel: no dot or preview on the floor behind it.
+    if (!cur || uiFocus.onPanel) {
       this.hideAll();
       return;
     }

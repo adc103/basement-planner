@@ -86,9 +86,6 @@
       <Button id="wall-remove" variant="secondary">
         <ButtonLabel id="wall-remove-label">Remove wall</ButtonLabel>
       </Button>
-      <Button id="wall-half" variant="secondary">
-        <ButtonLabel id="wall-half-label">Half wall</ButtonLabel>
-      </Button>
     </div>
     <div id="door-row" class="row">
       <Button id="door-width" variant="secondary">

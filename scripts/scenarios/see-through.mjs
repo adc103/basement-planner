@@ -89,17 +89,37 @@ await sleep(300);
 setState(app, 'selectedKind', 'none');
 check('kept wall closes the window', state(app).revealCount === 0 && (await magenta('wall kept')) < 0.002);
 
-// Half wall: the room behind shows above the cut only.
-await pinch({ x: 0, y: 1.2, z: -8.1 });
-await clickUi('wall-half');
-setState(app, 'selectedKind', 'none');
-await sleep(300);
-check('half wall opens a window above the cut', state(app).revealCount === 1);
-const half = await magenta('half wall');
-check('the room behind shows above the half wall', half > 0.02 && half < removed, `${(half * 100).toFixed(1)}%`);
-await pinch({ x: 0, y: 0.6, z: -8.1 });
-await clickUi('wall-half');
-setState(app, 'selectedKind', 'none');
+// Cut-out tool, rectangle: two opposite corners on the real wall.
+setState(app, 'tool', 'cutout');
+await sleep(200);
+await pinch({ x: -1, y: 0.9, z: -8.1 });
+check('first corner asks for the opposite one', /opposite corner/.test(state(app).message), state(app).message);
+await pinch({ x: 1, y: 2.0, z: -8.1 });
+check('rectangle cut-out added', /Cut-out added/.test(state(app).message) && state(app).revealCount === 1, `${state(app).message}; ${state(app).revealCount}`);
+setState(app, 'tool', 'none');
+const rect = await magenta('rectangle cut-out');
+check('the room behind shows through the rectangle', rect > 0.01 && rect < removed, `${(rect * 100).toFixed(1)}%`);
+
+// Any shape: a triangle, closed by pinching the first corner again.
+setState(app, 'cutoutShape', 'free');
+setState(app, 'tool', 'cutout');
+await sleep(200);
+for (const p of [{ x: -2.5, y: 0.3 }, { x: -1.5, y: 0.3 }, { x: -2, y: 1.6 }, { x: -2.5, y: 0.3 }]) await pinch({ ...p, z: -8.1 });
+check('triangle cut-out added', state(app).revealCount === 2, `${state(app).message}; ${state(app).revealCount}`);
+setState(app, 'tool', 'none');
+const both = await magenta('rectangle and triangle');
+check('the triangle shows the room behind too', both > rect, `${(both * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
+
+// Delete removes the one under the ray.
+setState(app, 'tool', 'delete');
+await sleep(200);
+await pinch({ x: 0, y: 1.4, z: -8.1 });
+check('Delete removes the cut-out under the ray', state(app).revealCount === 1 && /Cut-out deleted/.test(state(app).message), `${state(app).message}; ${state(app).revealCount}`);
+setState(app, 'tool', 'delete');
+await pinch({ x: -2, y: 0.6, z: -8.1 });
+setState(app, 'tool', 'none');
+await sleep(200);
+const half = rect;
 
 // A new door cut into the real wall: the room behind shows in the doorway only.
 setState(app, 'tool', 'doors');

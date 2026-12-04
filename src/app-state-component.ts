@@ -16,12 +16,13 @@ export const Tool = {
   Soffit: 'soffit',
   Scan: 'scan',
   Xray: 'xray',
+  Cutout: 'cutout',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Cutaway: 'cutaway', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it
@@ -74,6 +75,8 @@ export const AppState = createComponent('AppState', {
   scanSamples: { type: Types.Int32, default: 0 },
   /** Test hook: place the scan directly, "yawDeg,x,y" (plan meters). */
   scanPoseRequested: { type: Types.String, default: '' },
+  /** Cut-out tool shape: rect (two corners) or free (any shape, corner by corner). */
+  cutoutShape: { type: Types.String, default: 'rect' },
   /** Photo check: show the whole splat over the room. */
   splatPhoto: { type: Types.Boolean, default: false },
   /** See-through cut-outs currently drawn (removed walls, cut openings, X-ray). */

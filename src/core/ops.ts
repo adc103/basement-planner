@@ -2,7 +2,7 @@ import type { Draft } from 'immer';
 import { soffitPoly } from './ceiling.js';
 import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
 import { z } from 'zod';
-import { FramingSchema, MarkerSchema, newId, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
+import { FramingSchema, MarkerSchema, newId, type Cutout, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
 
 /** Input shapes: schema defaults fill in anything left out. */
 export type OpeningInput = Omit<z.input<typeof OpeningSchema>, 'id'>;
@@ -101,6 +101,15 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
     if (o.offset > cut) {
       o.wallId = second.id;
       o.offset -= cut;
+    }
+  }
+  // A cut-out goes with the half holding most of it.
+  for (const c of d.cutouts) {
+    if (c.wallId !== w.id) continue;
+    const mid = c.points.reduce((s, p) => s + p.u, 0) / c.points.length;
+    if (mid > cut) {
+      c.wallId = second.id;
+      for (const p of c.points) p.u -= cut;
     }
   }
   return node.id;
@@ -202,6 +211,7 @@ export function deleteWall(d: Draft<Plan>, wallId: string): void {
   if (idx < 0) return;
   d.walls.splice(idx, 1);
   d.openings = d.openings.filter((o) => o.wallId !== wallId);
+  d.cutouts = d.cutouts.filter((c) => c.wallId !== wallId);
   d.constraints = d.constraints.filter((c) => c.a !== wallId && c.b !== wallId);
   for (const m of d.markers) if (m.wallId === wallId) m.wallId = null;
   pruneNodes(d);
@@ -505,21 +515,6 @@ export function setWallRemoved(d: Draft<Plan>, wallId: string, removed: boolean)
   const w = d.walls.find((x) => x.id === wallId);
   if (!w || w.kind !== 'existing') return;
   w.demolish = removed;
-  if (removed) delete w.cutHeight;
-}
-
-/** Default height a real wall is cut down to for a half wall (counter height). */
-export const HALF_WALL_IN = 42;
-
-/** Cut a real wall down to a half wall (inches), or back to full height (null). */
-export function setWallCut(d: Draft<Plan>, wallId: string, height: number | null): void {
-  const w = d.walls.find((x) => x.id === wallId);
-  if (!w || w.kind !== 'existing') return;
-  if (height == null || height >= w.height - 0.5) delete w.cutHeight;
-  else {
-    w.cutHeight = Math.max(6, Math.round(height));
-    w.demolish = false;
-  }
 }
 
 /**
@@ -645,4 +640,51 @@ export function placeDoorBetween(
   const t = projectOnSegment(mid, ends.a, ends.b).t * dist(ends.a, ends.b);
   const id = addOpening(d, { ...props, wallId, offset: t, width });
   return id ? { id } : { error: 'That door overlaps another opening or does not fit.' };
+}
+
+/** Smallest cut-out side, inches: anything smaller is a stray tap. */
+export const CUTOUT_MIN_IN = 3;
+
+/**
+ * Add a cut-out to a real wall. Points are on the wall's face (u along the
+ * wall from node a, v up from the floor); they are kept inside the wall.
+ * Returns its id, or null when the wall isn't real or the shape is too small.
+ */
+export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v: number }[]): string | null {
+  const w = d.walls.find((x) => x.id === wallId);
+  if (!w || w.kind !== 'existing' || points.length < 3) return null;
+  const len = wallLength(d, w as Wall);
+  const pts = points.map((p) => ({ u: Math.min(len, Math.max(0, Math.round(p.u * 4) / 4)), v: Math.min(w.height, Math.max(0, Math.round(p.v * 4) / 4)) }));
+  const us = pts.map((p) => p.u);
+  const vs = pts.map((p) => p.v);
+  if (Math.max(...us) - Math.min(...us) < CUTOUT_MIN_IN || Math.max(...vs) - Math.min(...vs) < CUTOUT_MIN_IN) return null;
+  if (Math.abs(polygonArea(pts)) < CUTOUT_MIN_IN * CUTOUT_MIN_IN) return null;
+  const id = newId('c');
+  d.cutouts.push({ id, wallId, points: pts, evidence: 'manual', confidence: null, locked: false } as Cutout);
+  return id;
+}
+
+/** Rectangle cut-out from two opposite corners on the wall's face. */
+export function rectCutout(a: { u: number; v: number }, b: { u: number; v: number }): { u: number; v: number }[] {
+  return [
+    { u: a.u, v: a.v },
+    { u: b.u, v: a.v },
+    { u: b.u, v: b.v },
+    { u: a.u, v: b.v },
+  ];
+}
+
+export function deleteCutout(d: Draft<Plan>, id: string): void {
+  d.cutouts = d.cutouts.filter((c) => c.id !== id);
+}
+
+/** Signed area (shoelace), square inches. */
+export function polygonArea(pts: { u: number; v: number }[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!;
+    const q = pts[(i + 1) % pts.length]!;
+    a += p.u * q.v - q.u * p.v;
+  }
+  return a / 2;
 }

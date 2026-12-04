@@ -107,6 +107,12 @@
       <Button id="tool-realdoor" variant="secondary">
         <ButtonLabel>Real door</ButtonLabel>
       </Button>
+      <Button id="tool-cutout" variant="secondary">
+        <ButtonLabel>Cut-out</ButtonLabel>
+      </Button>
+      <Button id="cutout-shape" variant="secondary">
+        <ButtonLabel id="cutout-shape-label">Rectangle</ButtonLabel>
+      </Button>
       <Button id="tool-measure" variant="secondary">
         <ButtonIcon>
           <Ruler></Ruler>
