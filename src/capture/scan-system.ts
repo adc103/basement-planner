@@ -58,6 +58,8 @@ export class ScanSystem extends createSystem({
   private root!: Group;
   private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide });
   private slice!: LineSegments;
+  /** The same wall line on the floor, shown while lining up: easy to hold against the base of the real walls. */
+  private floorLine!: LineSegments;
   private wallMesh: Mesh | null = null;
   private shown: LoadedCapture | null = null;
   private panel: Entity | undefined;
@@ -83,6 +85,10 @@ export class ScanSystem extends createSystem({
     this.slice = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
     this.slice.renderOrder = 18;
     this.slice.frustumCulled = false;
+    this.floorLine = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
+    this.floorLine.renderOrder = 18;
+    this.floorLine.frustumCulled = false;
+    this.floorLine.visible = false;
 
     this.panel = this.world.getSceneEntity('scan-panel');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('scan-panel');
@@ -153,6 +159,9 @@ export class ScanSystem extends createSystem({
     // Opening the scan tool shows the scan; after that Hide scan is obeyed, in the tool and out of it.
     if (aligning && !this.wasAligning) app.setValue(AppState, 'scanShown', true);
     this.wasAligning = aligning;
+    // Lining up: a stronger ghost and the wall line on the floor too.
+    this.ghost.opacity = aligning ? 0.22 : 0.12;
+    this.floorLine.visible = aligning;
     const pose = capture?.meta.pose ?? null;
     this.root.visible = !!capture && !!pose && inXR && (app.getValue(AppState, 'scanShown') ?? true);
     if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
@@ -216,6 +225,12 @@ export class ScanSystem extends createSystem({
     this.slice.geometry.dispose();
     this.slice.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(pts, 3));
     this.root.add(this.slice);
+    const low = pts.slice();
+    const floorY = capture.meta.analysis.floorY + 0.02;
+    for (let i = 1; i < low.length; i += 3) low[i] = floorY;
+    this.floorLine.geometry.dispose();
+    this.floorLine.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(low, 3));
+    this.root.add(this.floorLine);
   }
 
   /**

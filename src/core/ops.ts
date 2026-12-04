@@ -35,6 +35,41 @@ export function wallLength(plan: AnyPlan, wall: Wall): number {
   return dist(a, b);
 }
 
+/**
+ * Room to take off one end of a wall that runs into a real wall: half that
+ * wall's thickness (more when it meets at an angle), so lengths read face to
+ * face. `dir` points from the end into the wall. 0 when nothing real is there.
+ */
+function realWallAllowance(plan: AnyPlan, p: Vec2, dir: Vec2, self?: string): number {
+  let best = 0;
+  for (const w of plan.walls as Wall[]) {
+    if (w.id === self || w.kind !== 'existing') continue;
+    const { a, b } = wallEnds(plan, w);
+    const pr = projectOnSegment(p, a, b);
+    if (dist(pr.point, p) > 0.5) continue;
+    const wd = norm(sub(b, a));
+    const sin = Math.abs(wd.x * dir.y - wd.y * dir.x);
+    if (sin < 0.2) continue; // running along it, not into it
+    best = Math.max(best, w.thickness / 2 / sin);
+  }
+  return best;
+}
+
+/** Length between the faces of any real walls the ends run into (centre to centre otherwise). */
+export function clearSpan(plan: AnyPlan, a: Vec2, b: Vec2, self?: string): number {
+  const len = dist(a, b);
+  if (len < 1e-6) return 0;
+  const d = norm(sub(b, a));
+  const back = { x: -d.x, y: -d.y };
+  return Math.max(0, len - realWallAllowance(plan, a, back, self) - realWallAllowance(plan, b, d, self));
+}
+
+/** A wall's clear span (see clearSpan). */
+export function wallClearLength(plan: AnyPlan, wall: Wall): number {
+  const { a, b } = wallEnds(plan, wall);
+  return wall.kind === 'existing' ? dist(a, b) : clearSpan(plan, a, b, wall.id);
+}
+
 export function wallsAtNode(plan: AnyPlan, nodeId: string): Wall[] {
   return plan.walls.filter((w) => w.a === nodeId || w.b === nodeId) as Wall[];
 }

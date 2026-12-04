@@ -71,10 +71,23 @@
 <Panel class="panel-root">
   <div class="panel-content">
     <div class="eyebrow">BASEMENT PLANNER</div>
-    <div class="heading">Plan walls in your real room</div>
-    <div class="body">Enter AR to lay out walls and doors.</div>
+    <div id="welcome-heading" class="heading">Plan walls in your real room</div>
+    <div id="welcome-body" class="body">Lay out new walls, doors and rooms in your real basement. Run Space Setup on the headset first and the app finds your walls.</div>
+    <div id="welcome-room" class="body" style="display: none">Space Setup knows this room's walls. Import them to start.</div>
     <div id="dev-stats" class="dev" style="display: none">-- fps</div>
   </div>
+  <Button id="start-import" class="button" style="display: none">
+    <ButtonIcon>
+      <House></House>
+    </ButtonIcon>
+    <ButtonLabel class="button-label">Import room</ButtonLabel>
+  </Button>
+  <Button id="start-ok" class="button" variant="secondary" style="display: none">
+    <ButtonIcon>
+      <Check></Check>
+    </ButtonIcon>
+    <ButtonLabel class="button-label">Got it</ButtonLabel>
+  </Button>
   <Button id="xr-button" class="button">
     <ButtonIcon>
       <RectangleGoggles></RectangleGoggles>

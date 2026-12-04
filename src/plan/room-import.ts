@@ -71,6 +71,7 @@ export class RoomImportSystem extends createSystem({
       if (manual) app.setValue(AppState, 'message', 'No Space Setup walls found. Run Space Setup in the headset settings first.');
       return;
     }
+    app.setValue(AppState, 'spaceSetupWalls', result.walls.length);
     const signature = scanSignature(result.walls, []);
     if (!manual && signature === settings.scanSignature) return;
     if (!manual && !settings.autoImportScan) {
@@ -93,6 +94,7 @@ export class RoomImportSystem extends createSystem({
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
     });
-    app.setValue(AppState, 'message', `Imported ${count} real walls from Space Setup. Ceiling ${formatLength(height)}: new walls go up to it.`);
+    const planned = store.plan.walls.some((w) => w.kind !== 'existing');
+    app.setValue(AppState, 'message', `Imported ${count} real walls. Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Draw, then Wall.'}`);
   }
 }

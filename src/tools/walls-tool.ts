@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   createSystem,
   InputComponent,
+  LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
   Mesh,
@@ -22,7 +23,7 @@ import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
-import { addWallBetween } from '../core/ops.js';
+import { addWallBetween, clearSpan } from '../core/ops.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
@@ -60,6 +61,9 @@ export class WallsToolSystem extends createSystem({
   private cursor!: Mesh;
   private cursorMat!: MeshBasicMaterial;
   private band!: Mesh;
+  /** Outline of the wall being drawn: shows where it stands without tinting the room. */
+  private outline!: LineSegments;
+  private outlinePos = new Float32Array(24);
   private guides!: LineSegments;
   private label: Object3D | undefined;
   private labelText: UIKit.Text | null | undefined;
@@ -88,11 +92,15 @@ export class WallsToolSystem extends createSystem({
 
     this.band = new Mesh(
       new BufferGeometry(),
-      new MeshBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.35, depthWrite: false }),
+      new MeshBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.12, depthWrite: false }),
     );
     this.band.name = 'WallsPreview';
     this.band.frustumCulled = false;
     this.addObject(this.band);
+    this.outline = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.95 }));
+    this.outline.name = 'WallsPreviewOutline';
+    this.outline.frustumCulled = false;
+    this.addObject(this.outline);
 
     this.guides = new LineSegments(
       new BufferGeometry(),
@@ -217,7 +225,7 @@ export class WallsToolSystem extends createSystem({
     this.last = p;
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
-    this.say(app, `${formatLength(dist(from, p))} wall added. Next corner, or pinch the same spot to finish.`);
+    this.say(app, `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added. Next corner, or pinch the same spot to finish.`);
   }
 
   private endChain(app?: Entity, message?: string): void {
@@ -250,6 +258,7 @@ export class WallsToolSystem extends createSystem({
 
     if (!this.last) {
       this.band.visible = false;
+      this.outline.visible = false;
       this.showLabel(null, 0);
       return;
     }
@@ -257,6 +266,7 @@ export class WallsToolSystem extends createSystem({
     app.setValue(AppState, 'liveLengthIn', length);
     if (length < 0.5) {
       this.band.visible = false;
+      this.outline.visible = false;
       this.showLabel(null, 0);
       return;
     }
@@ -266,9 +276,18 @@ export class WallsToolSystem extends createSystem({
     const positions = prismPositions([{ wallId: 'preview', poly, z0: 0, z1: settings.wallHeight }], transform);
     setPositions(this.band, positions, true);
     this.band.visible = true;
+    // Its outline: floor line, top line and both ends.
+    const a = planToWorld(transform, this.last);
+    const b = planToWorld(transform, cur.point);
+    const top = settings.wallHeight * INCH_M;
+    const o = this.outlinePos;
+    o.set([a.x, 0.004, a.z, b.x, 0.004, b.z, a.x, top, a.z, b.x, top, b.z, a.x, 0.004, a.z, a.x, top, a.z, b.x, 0.004, b.z, b.x, top, b.z]);
+    setPositions(this.outline, o);
+    this.outline.visible = true;
 
     const mid = planToWorld(transform, { x: (this.last.x + cur.point.x) / 2, y: (this.last.y + cur.point.y) / 2 });
-    this.showLabel(mid, length);
+    // Face to face where it runs into real walls: the length you would frame.
+    this.showLabel(mid, clearSpan(session.store.plan, this.last, cur.point));
   }
 
   private drawGuides(cur: SnapResult): void {
@@ -315,6 +334,7 @@ export class WallsToolSystem extends createSystem({
   private hideAll(): void {
     this.cursor.visible = false;
     this.band.visible = false;
+    this.outline.visible = false;
     this.guides.visible = false;
     if (this.label) this.label.visible = false;
   }

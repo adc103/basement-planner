@@ -21,6 +21,7 @@ import {
   setSoffitWidth,
   setWallThickness,
   wallLength,
+  wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
 import { CEILING_TYPES, FINISHES, PAINTS, type Plan, type Soffit } from './core/plan.js';
@@ -295,7 +296,10 @@ export class InspectorSystem extends createSystem({
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
-      text('insp-info', `${formatLength(wallLength(plan, w))} long, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
+      const clear = wallClearLength(plan, w);
+      const centre = wallLength(plan, w);
+      const lengthText = Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
+      text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
       if (w.demolish) {
@@ -379,7 +383,7 @@ export class InspectorSystem extends createSystem({
     ] as const) {
       const obj = entity?.object3D;
       if (!obj) continue;
-      obj.position.set(this.head.x + ux * reach + rx * 0.32, this.head.y - 0.18, this.head.z + uz * reach + rz * 0.32);
+      obj.position.set(this.head.x + ux * reach + rx * 0.24, this.head.y - 0.15, this.head.z + uz * reach + rz * 0.24);
       obj.lookAt(this.head);
       obj.translateZ(nudge);
     }
@@ -459,7 +463,7 @@ export class InspectorSystem extends createSystem({
     if (!wall) return;
     this.typing = true;
     this.buffer = '';
-    this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: `Wall length (now ${formatLength(wallLength(plan, wall))})` });
+    this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: `Wall length (now ${formatLength(wallClearLength(plan, wall))})` });
     this.showBuffer();
     setPanelActive(this.panel, false);
     setPanelActive(this.keypad, true);
@@ -482,7 +486,22 @@ export class InspectorSystem extends createSystem({
       return;
     }
     const id = this.app()?.getValue(AppState, 'selectedId');
-    if (id) appContext().session.store.edit('Wall length', (d) => void setWallLength(d, id, length));
+    // You type the length you see (face to face of real walls it runs into): add back what those ends take off.
+    const plan = appContext().session.store.plan;
+    const wall = plan.walls.find((w) => w.id === id);
+    const extra = wall ? wallLength(plan, wall) - wallClearLength(plan, wall) : 0;
+    if (id)
+      appContext().session.store.edit('Wall length', (d) => {
+        setWallLength(d, id, length + extra);
+        // Moving an end can take it into or out of a real wall: settle on the typed span.
+        for (let i = 0; i < 2; i++) {
+          const w = d.walls.find((x) => x.id === id) as typeof wall;
+          if (!w) return;
+          const off = length - wallClearLength(d as never, w);
+          if (Math.abs(off) < 0.1) return;
+          setWallLength(d, id, wallLength(d as never, w) + off);
+        }
+      });
     this.say(`Wall set to ${formatLength(length)}.`);
     this.closeKeypad();
   }

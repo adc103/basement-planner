@@ -16,7 +16,7 @@ const [name, area, tris] = s.captureInfo.split('|');
 check('fixture imported', s.captureLoaded === true, s.message);
 check('named from capture_info.json', name === 'Test basement', name);
 check('floor area measured (42 m2 room)', Number(area) > 40 && Number(area) < 46, area);
-check('summary says what was scanned', /45[0-9] sq ft of floor scanned, ceiling 2\.40 m/.test(s.message), s.message);
+check('summary says what was scanned', /45[0-9] sq ft of floor scanned, ceiling 7' 10"/.test(s.message), s.message);
 
 cli(['browser', 'reload'], {});
 await sleep(3000);

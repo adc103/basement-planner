@@ -101,6 +101,12 @@
       </Button>
     </div>
     <div id="strip-real" class="strip">
+      <Button id="import-room" variant="secondary">
+        <ButtonIcon>
+          <House></House>
+        </ButtonIcon>
+        <ButtonLabel>Import room</ButtonLabel>
+      </Button>
       <Button id="tool-realwall" variant="secondary">
         <ButtonLabel>Trace wall</ButtonLabel>
       </Button>
@@ -110,7 +116,7 @@
       <Button id="tool-cutout" variant="secondary">
         <ButtonLabel>Cut-out</ButtonLabel>
       </Button>
-      <Button id="cutout-shape" variant="secondary">
+      <Button id="cutout-shape" variant="secondary" style="display: none">
         <ButtonLabel id="cutout-shape-label">Shape: rectangle</ButtonLabel>
       </Button>
       <Button id="tool-measure" variant="secondary">
@@ -148,9 +154,6 @@
       <Button id="tool-align" variant="secondary">
         <ButtonLabel>Align</ButtonLabel>
       </Button>
-      <Button id="import-room" variant="secondary">
-        <ButtonLabel>Import room</ButtonLabel>
-      </Button>
     </div>
     <div class="footer">
       <Button id="undo" variant="secondary">
@@ -163,7 +166,7 @@
           <Redo2></Redo2>
         </ButtonIcon>
       </Button>
-      <div id="menu-status" class="status">Pick Draw to start laying out walls.</div>
+      <div id="menu-status" class="status">Tap a group, then a tool.</div>
     </div>
   </div>
 </Panel>

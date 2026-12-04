@@ -271,3 +271,24 @@ describe('setWallLength keeps a square room square', () => {
     expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(120);
   });
 });
+
+describe('clear span between real walls', () => {
+  it('a wall that runs into two real walls reads face to face', async () => {
+    const { clearSpan, wallClearLength, addWallBetween: add } = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const s = new PlanStore(createEmptyPlan());
+    let id = '';
+    s.edit('w', (d) => {
+      add(d, { x: -100, y: -100 }, { x: -100, y: 100 }, { height: 96, thickness: 8, kind: 'existing' });
+      add(d, { x: 100, y: -100 }, { x: 100, y: 100 }, { height: 96, thickness: 8, kind: 'existing' });
+      id = add(d, { x: -100, y: 0 }, { x: 100, y: 0 }, { height: 96, thickness: 4.5 })!;
+    });
+    const w = s.plan.walls.find((x) => x.id === id)!;
+    expect(wallClearLength(s.plan, w)).toBeCloseTo(192, 5); // 200 centre to centre, less 4 at each end
+    // A free end takes nothing off.
+    expect(clearSpan(s.plan, { x: -100, y: 50 }, { x: 0, y: 50 })).toBeCloseTo(96, 5);
+    // Running along a real wall takes nothing off either.
+    expect(clearSpan(s.plan, { x: 100, y: -50 }, { x: 100, y: 50 })).toBeCloseTo(100, 5);
+  });
+});

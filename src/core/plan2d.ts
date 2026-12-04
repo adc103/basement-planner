@@ -1,6 +1,6 @@
 import { lockMarks } from './lockGeom.js';
 import { add, distToSegment, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
-import { wallEnds } from './ops.js';
+import { wallClearLength, wallEnds } from './ops.js';
 import { ceilingFor } from './ceiling.js';
 import type { CeilingType, Finish, MarkerType, Plan, Room } from './plan.js';
 import { centroid, pointInPolygon } from './poly.js';
@@ -208,7 +208,7 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
       if (ang < -90) ang += 180;
       const tp = add(scale(add(pa, pb), 0.5), scale(fp.normal, side * text * 0.7));
       out.push(
-        `<text x="${f(tp.x)}" y="${f(tp.y)}" font-size="${f(text)}" text-anchor="middle" dominant-baseline="middle" fill="#3b4656" transform="rotate(${f(ang)} ${f(tp.x)} ${f(tp.y)})">${esc(formatLength(fp.length, 8))}</text>`,
+        `<text x="${f(tp.x)}" y="${f(tp.y)}" font-size="${f(text)}" text-anchor="middle" dominant-baseline="middle" fill="#3b4656" transform="rotate(${f(ang)} ${f(tp.x)} ${f(tp.y)})">${esc(formatLength(wallClearLength(plan, w), 8))}</text>`,
       );
     }
   }

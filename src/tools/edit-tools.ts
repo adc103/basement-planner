@@ -36,6 +36,7 @@ import {
   openingOverlaps,
   wallEnds,
   wallLength,
+  wallClearLength,
 } from '../core/ops.js';
 import { pickSoffit, pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
@@ -462,8 +463,7 @@ export class EditToolsSystem extends createSystem({
     const plan = appContext().session.store.plan;
     const w = plan.walls.find((x) => x.id === wallId);
     if (!w) return '';
-    const { a, b } = wallEnds(plan, w);
-    return `${formatLength(Math.hypot(b.x - a.x, b.y - a.y))} long.`;
+    return `${formatLength(wallClearLength(plan, w))} long.`;
   }
 
   // --- Drags -----------------------------------------------------------------
@@ -511,7 +511,7 @@ export class EditToolsSystem extends createSystem({
       const w = plan.walls.find((x) => x.id === wallId);
       if (!w) return;
       const { a, b } = wallEnds(plan, w);
-      items.push({ text: formatLength(Math.hypot(b.x - a.x, b.y - a.y)), at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: 50 });
+      items.push({ text: formatLength(wallClearLength(plan, w)), at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: 50 });
     };
     if (drag.kind === 'node') for (const w of plan.walls) if (w.a === drag.nodeId || w.b === drag.nodeId) wallLabel(w.id);
     if (drag.kind === 'wall') {

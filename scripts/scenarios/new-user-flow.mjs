@@ -19,13 +19,15 @@ pose(LEFT, { x: -0.1, y: 1.3, z: -0.4 });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
 pose(RIGHT, { x: 0.2, y: 0.9, z: -0.25 });
 await sleep(500);
-const plan = targets().find((t) => t.name === 'group-plan');
-await pinch(plan.position, { after: 500 });
-check('wrist menu presses with the right hand held low', targets().some((t) => t.name === 'import-room'));
+check('a start card in front offers Import room', targets().some((t) => t.name === 'start-import'));
+const real = targets().find((t) => t.name === 'group-real');
+await pinch(real.position, { after: 500 });
+check('wrist menu presses with the right hand held low (Real opens, with Import room first)', targets().some((t) => t.name === 'import-room'));
 const imp = targets().find((t) => t.name === 'import-room');
 await pinch(imp.position, { after: 800 });
 check('Import room adds the four Space Setup walls', st().walls === 4, st().message);
-check('and says new walls go up to its ceiling', /new walls go up to it/.test(st().message), st().message);
+check('the start card goes once the room is in', !targets().some((t) => t.name === 'start-import'));
+check('and gives the ceiling and the next step', /Ceiling 8' 10"\. Next: Draw/.test(st().message), st().message);
 pose(LEFT, { x: -0.3, y: 0.9, z: -0.15 });
 
 // A wall across the room, aiming at the base of each real wall.
@@ -36,6 +38,7 @@ setState(app, 'tool', 'walls');
 await sleep(300);
 await pinch({ x: -2.45, y: 0, z: -1 });
 await pinch({ x: 2.45, y: 0, z: -1.04 });
+check('its length reads face to face of the real walls (what you would frame)', /^16' 4/.test(st().message), st().message);
 await pinch({ x: 2.45, y: 0, z: -1.04 });
 setState(app, 'tool', 'select');
 await sleep(300);

@@ -30,6 +30,9 @@
       #plan-rooms table { border-collapse: collapse; margin-top: 12px; width: 100%; }
       #plan-rooms th, #plan-rooms td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e5e5e5; }
       #plan-drawer .empty { color: #666; }
+      #plan-drawer .bar button:disabled { opacity: 0.45; cursor: default; }
+      #plan-drawer .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; color: #3b4656; font-size: 13px; }
+      #plan-drawer .legend span { display: inline-flex; align-items: center; gap: 6px; }
       @media print {
         body > *:not(#plan-drawer) { display: none !important; }
         #plan-drawer { position: static; inset: auto; width: auto; box-shadow: none; padding: 0; overflow: visible; }

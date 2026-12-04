@@ -26,29 +26,35 @@ function groupOf(tool: string): GroupId | null {
 }
 
 const TOOL_BUTTONS: [string, ToolId, string][] = [
-  ['tool-walls', Tool.Walls, 'Pinch corners on the floor. Pinch the same spot to finish.'],
+  ['tool-walls', Tool.Walls, 'Pinch corners on the floor; pinch twice to finish.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
-  ['tool-select', Tool.Select, 'Pinch a wall or door to select it, then drag its round handles. Thumbstick nudges 1 in.'],
+  ['tool-select', Tool.Select, 'Pinch a wall or door, then drag its round handles.'],
   ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
-  ['tool-realwall', Tool.RealWall, 'Pinch a real wall: the whole wall is found from Space Setup or the scan. Where neither has it, pinch near each end.'],
-  ['tool-realdoor', Tool.RealDoor, 'Point through a doorway in a real wall and pinch: it is found from Space Setup or the scan. Otherwise pinch just left and just right of it.'],
-  ['tool-cutout', Tool.Cutout, 'Point at a real wall: pinch two opposite corners of the hole. Shape button: draw any shape corner by corner.'],
+  ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
+  ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
+  ['tool-cutout', Tool.Cutout, 'Pinch two corners of the hole on a real wall.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
-  ['tool-rooms', Tool.Rooms, 'Pinch the floor inside an area closed in by walls to name it.'],
-  ['tool-ceiling', Tool.Ceiling, 'Point up at the bottom of a joist and pinch to measure the ceiling.'],
-  ['tool-soffit', Tool.Soffit, 'Pinch the underside of a duct or beam near one end, then near the other.'],
-  ['tool-scan', Tool.Scan, 'Drag the scan to slide it, turn it to match the real walls, look around at the walls, then Fit.'],
-  ['tool-xray', Tool.Xray, 'Point at a real wall and hold the trigger to see through it with the photo scan.'],
-  ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin. Press the pin button again for the next type.'],
+  ['tool-rooms', Tool.Rooms, 'Pinch the floor inside walls to name the room.'],
+  ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
+  ['tool-soffit', Tool.Soffit, 'Pinch under a duct or beam at each end.'],
+  ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
+  ['tool-xray', Tool.Xray, 'Point at a real wall and hold to see through it.'],
+  ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin.'],
 ];
+const GROUP_HINTS: Record<GroupId, string> = {
+  draw: 'Draw: tap Wall or Door.',
+  edit: 'Edit: tap Select or Delete.',
+  real: 'Real: Import room brings in Space Setup walls. Or tap a tool.',
+  plan: 'Plan: tap a tool.',
+};
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
   measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan', xray: 'X-ray', cutout: 'Cut-out',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
-const WELCOME = 'Lift your left wrist to open the menu. Start with Draw.';
+const WELCOME = 'Raise your left wrist for the menu.';
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
 const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
@@ -82,8 +88,6 @@ export class MenuSystem extends createSystem({
   private stripsHidden = false;
   private hasScan: boolean | null = null;
   private hasSplat: boolean | null = null;
-  /** Last tool used in each group, so reopening a group resumes it. */
-  private lastInGroup: Partial<Record<GroupId, ToolId>> = {};
   private doorLabel: UIKit.Text | null | undefined;
   private pinLabel: UIKit.Text | null | undefined;
   private shown: boolean | null = null;
@@ -144,15 +148,20 @@ export class MenuSystem extends createSystem({
           app.setValue(AppState, 'message', 'Tools put away. Tap a group to pick one again.');
           return;
         }
+        // Opening a group only shows its tools: nothing changes what a pinch
+        // does until you tap one (a tool already on in this group stays on).
         this.setGroup(g);
-        this.setTool(app, this.lastInGroup[g] ?? GROUPS[g][0]);
+        const now = app.getValue(AppState, 'tool') ?? Tool.None;
+        if (groupOf(now) !== g) {
+          if (now !== Tool.None) app.setValue(AppState, 'tool', Tool.None);
+          app.setValue(AppState, 'message', GROUP_HINTS[g]);
+        }
       }));
     }
     for (const [id, tool] of TOOL_BUTTONS) {
       this.toolBtns.push([tool, doc?.getElementById(id)]);
       if (tool === Tool.Pins) continue;
-      // Tapping the tool already on keeps it on and repeats how it works (opening a
-      // group already picks its tool, so a toggle here would turn it straight off).
+      // Tapping the tool already on keeps it on and repeats how it works.
       // Tools go off by closing the group.
       on(id, () => this.withApp((app) => this.setTool(app, tool)));
     }
@@ -257,7 +266,9 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'message', WELCOME);
       this.lastMessage = WELCOME;
       this.status?.setProperties({ text: WELCOME });
-      if (!visible) {
+      // (The start card in front of you says it on an empty plan; otherwise a short hint.)
+      const plan = appContext().session.store.plan;
+      if (!visible && plan.walls.length > 0) {
         this.showToast(WELCOME, 6);
         this.welcomeUp = true;
       }
@@ -311,11 +322,12 @@ export class MenuSystem extends createSystem({
       if (hint && app.getValue(AppState, 'message') !== hint) app.setValue(AppState, 'message', hint);
       const g = groupOf(tool);
       if (g) {
-        this.lastInGroup[g] = tool as ToolId;
         if (g !== this.group) this.setGroup(g);
       }
       // Highlight the active tool button.
       for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
+      // Shape choice only while cutting out.
+      this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {

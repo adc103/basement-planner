@@ -25,8 +25,10 @@ export function makeTextSprite(text: string, heightM = 0.045, readable = true): 
   ctx.fillText(text, 20, h / 2 + 2);
   const texture = new CanvasTexture(canvas);
   texture.minFilter = LinearFilter;
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, transparent: true }));
-  // After the walls (-10) so labels show through them, before UI panels (0) so they never cover the menu.
+  // Labels out in the room test depth, so a panel in front of one (the wrist
+  // menu, the inspector) hides it; see-through walls write no depth, so they
+  // never hide a label. Hints near your hand (not `readable`) always show.
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: readable, depthWrite: false, transparent: true }));
   sprite.renderOrder = -5;
   const scale = heightM / h;
   sprite.scale.set(w * scale, heightM, 1);
@@ -52,8 +54,73 @@ export function scaleReadable(head: { x: number; y: number; z: number }): void {
     const b = s.userData.base as { x: number; y: number };
     s.scale.set(b.x * k, b.y * k, 1);
   }
+  declutter(head);
 }
 const tmp = new Vector3();
+
+/**
+ * Labels that would cover each other as seen from `head` (a measurement in
+ * front of a room's name, say): the farther one steps up by its own height
+ * until it is clear (at most 3 steps). Works in angles from the eye, so it
+ * holds as you move; a label its owner moves starts again from there.
+ */
+type Box = { az: number; el: number; hw: number; hh: number };
+const boxes: Box[] = [];
+const order: Sprite[] = [];
+function declutter(head: { x: number; y: number; z: number }): void {
+  order.length = 0;
+  for (const s of READABLE) {
+    if (!s.parent || !s.visible) continue;
+    // Where its owner put it (our last nudge is undone first).
+    const nudge = (s.userData.nudge as number | undefined) ?? 0;
+    if (s.userData.nudgedY !== undefined && s.position.y !== s.userData.nudgedY) s.userData.nudge = 0;
+    else if (nudge) s.position.y -= nudge;
+    s.userData.nudge = 0;
+    order.push(s);
+  }
+  if (order.length < 2) {
+    for (const s of order) s.userData.nudgedY = s.position.y;
+    return;
+  }
+  const d = (s: Sprite) => {
+    const p = s.getWorldPosition(tmp);
+    return Math.hypot(p.x - head.x, p.y - head.y, p.z - head.z);
+  };
+  // Nearest first: the one in front keeps its place.
+  order.sort((a, b) => d(a) - d(b));
+  let used = 0;
+  for (const s of order) {
+    let placed = false;
+    for (let step = 0; step < 4 && !placed; step++) {
+      const p = s.getWorldPosition(tmp);
+      const dx = p.x - head.x;
+      const dy = p.y - head.y;
+      const dz = p.z - head.z;
+      const flat = Math.hypot(dx, dz);
+      const dist = Math.max(0.05, Math.hypot(flat, dy));
+      const box = (boxes[used] ??= { az: 0, el: 0, hw: 0, hh: 0 });
+      box.az = Math.atan2(dx, -dz);
+      box.el = Math.atan2(dy, flat);
+      box.hw = s.scale.x / 2 / dist;
+      box.hh = s.scale.y / 2 / dist;
+      let hit = false;
+      for (let i = 0; i < used && !hit; i++) {
+        const o = boxes[i];
+        let daz = Math.abs(box.az - o.az);
+        if (daz > Math.PI) daz = 2 * Math.PI - daz;
+        hit = daz < box.hw + o.hw && Math.abs(box.el - o.el) < box.hh + o.hh;
+      }
+      if (!hit || step === 3) {
+        placed = true;
+        used++;
+      } else {
+        s.position.y += s.scale.y * 1.15;
+        s.userData.nudge = ((s.userData.nudge as number) ?? 0) + s.scale.y * 1.15;
+      }
+    }
+    s.userData.nudgedY = s.position.y;
+  }
+}
 
 export function disposeTextSprite(sprite: Sprite): void {
   READABLE.delete(sprite);

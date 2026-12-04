@@ -21,8 +21,12 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     timer = null;
     const plan = session.store.plan;
     svgBox.innerHTML = plan.walls.length
-      ? renderPlanSvg(plan, { title: plan.name })
-      : '<p class="empty">No walls yet. Enter AR and draw some with the Walls tool.</p>';
+      ? renderPlanSvg(plan, { title: plan.name }) + LEGEND
+      : '<p class="empty">No walls yet. Enter AR, then Import room or draw walls.</p>';
+    for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = plan.walls.length === 0;
+    // Keep clear of the page's button bar, which wraps on narrow windows.
+    const bar = doc.getElementById('page-tools');
+    if (bar) drawer.style.bottom = `${bar.offsetHeight + 24}px`;
     const list = roomSummaries(plan);
     const totals = finishTotals(list);
     const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${FINISH_NAMES[r.finish]}</td></tr>`).join('');
@@ -69,6 +73,18 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     unsubscribe();
   };
 }
+
+/** What the drawing's marks mean. */
+const LEGEND = `<div class="legend">${[
+  ['<svg width="28" height="12"><rect x="1" y="2" width="26" height="8" fill="#d7dbe0" stroke="#6b7480" stroke-width="1"/><path d="M4 10 L10 2 M12 10 L18 2 M20 10 L26 2" stroke="#9aa3ae"/></svg>', 'Real wall'],
+  ['<svg width="28" height="12"><rect x="1" y="3" width="26" height="6" fill="#2b3440"/></svg>', 'New wall'],
+  ['<svg width="28" height="12"><rect x="1" y="2" width="26" height="8" fill="none" stroke="#c0392b" stroke-dasharray="4 3"/></svg>', 'Wall to remove'],
+  ['<svg width="28" height="12"><path d="M2 10 L2 2 A8 8 0 0 1 10 10" fill="none" stroke="#2b3440"/></svg>', 'Door'],
+  ['<svg width="28" height="12"><line x1="1" y1="6" x2="27" y2="6" stroke="#3d8bff" stroke-width="2"/></svg>', 'Window'],
+  ['<svg width="28" height="12"><circle cx="14" cy="6" r="5" fill="#e0a100"/></svg>', 'Pin (outlet, switch...)'],
+]
+  .map(([icon, name]) => `<span>${icon}${name}</span>`)
+  .join('')}</div>`;
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
