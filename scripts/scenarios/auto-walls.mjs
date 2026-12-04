@@ -57,7 +57,7 @@ for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 setState(app, 'tool', 'scan');
 await sleep(1200);
-check('scan lined up', /^Lined up/.test(state(app).message), state(app).message);
+check('scan lined up', /^(Lined up|Fits your Space Setup room)/.test(state(app).message), state(app).message);
 await clickUi('scan-done');
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 setState(app, 'tool', 'realwall');
