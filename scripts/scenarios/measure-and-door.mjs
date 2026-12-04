@@ -24,6 +24,7 @@ check('pinching a measurement removes it', /removed/.test(msg), msg);
 // leave Space Setup out so the tools fall back to two pinches.
 setState(app, 'resetRequested', true);
 setState(app, 'spaceSetupIgnored', true);
+setState(app, 'captureClearRequested', true); // no scan either
 await sleep(400);
 setState(app, 'tool', 'realwall');
 // The emulated room's front wall is 3.4 m ahead.

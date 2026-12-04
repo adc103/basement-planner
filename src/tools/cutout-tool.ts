@@ -60,6 +60,9 @@ export class CutoutToolSystem extends createSystem({
   private points: FacePoint[] = [];
   private current: FaceSnap | null = null;
   private pending: FaceSnap | null = null;
+  /** The pointer is on the first corner: a pinch closes the shape. */
+  private closing = false;
+  private closingLine!: LineSegments;
   private root = new Group();
   private outline!: LineSegments;
   private guides!: LineSegments;
@@ -77,7 +80,9 @@ export class CutoutToolSystem extends createSystem({
     this.outline = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: COLOR, depthTest: false, transparent: true }));
     this.guides = new LineSegments(new BufferGeometry(), new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }));
     this.cursor = new Mesh(new RingGeometry(0.02, 0.032, 24), new MeshBasicMaterial({ color: COLOR, depthTest: false, transparent: true }));
-    for (const o of [this.outline, this.guides, this.cursor]) {
+    // The edge that would close a free shape, faint until you are on the first corner.
+    this.closingLine = new LineSegments(new BufferGeometry(), new LineDashedMaterial({ color: COLOR, dashSize: 0.04, gapSize: 0.04, depthTest: false, transparent: true, opacity: 0.6 }));
+    for (const o of [this.outline, this.guides, this.cursor, this.closingLine]) {
       o.renderOrder = 22;
       o.frustumCulled = false;
       this.root.add(o);
@@ -152,6 +157,13 @@ export class CutoutToolSystem extends createSystem({
     // Snap reach grows with distance: about 1.5 in per meter, at least 1.5 in.
     const tol = Math.max(1.5, (t / INCH_M) * 0.04);
     this.current = snapFacePoint({ u, v }, { length: f.length, height: f.wall.height }, this.points, tol);
+    // Near the first corner of a shape with 3 or more: it snaps onto it, to close.
+    const first = this.points[0];
+    this.closing = false;
+    if (first && this.points.length >= 3 && Math.hypot(this.current.p.u - first.u, this.current.p.v - first.v) <= Math.max(CLOSE_IN, tol)) {
+      this.current = { p: { ...first }, guides: [] };
+      this.closing = true;
+    }
   }
 
   private faceOf(plan: Plan, wall: Wall): Face {
@@ -184,9 +196,9 @@ export class CutoutToolSystem extends createSystem({
       return this.commit(app, rectCutout(this.points[0]!, p));
     }
     const first = this.points[0];
-    if (first && this.points.length >= 3 && Math.hypot(p.u - first.u, p.v - first.v) <= CLOSE_IN) return this.commit(app, this.points);
+    if (first && this.points.length >= 3 && (this.closing || Math.hypot(p.u - first.u, p.v - first.v) <= CLOSE_IN)) return this.commit(app, this.points);
     this.points.push(p);
-    this.say(app, this.points.length < 3 ? 'Pinch the next corner.' : 'Next corner, or pinch the first corner (or B) to close the shape.');
+    this.say(app, this.points.length < 3 ? 'Pinch the next corner.' : 'Next corner, or pinch the first corner again to close the shape.');
   }
 
   private commit(app: Entity, points: FacePoint[]): void {
@@ -235,6 +247,16 @@ export class CutoutToolSystem extends createSystem({
       setPositions(this.outline, new Float32Array(pts));
       this.outline.visible = true;
     } else this.outline.visible = false;
+    // Free shape: show where it would close (pointer back to the first corner).
+    if (free && cur && this.points.length >= 2 && !this.closing) {
+      const p = at(cur.p);
+      const q = at(this.points[0]!);
+      setPositions(this.closingLine, new Float32Array([p.x, p.y, p.z, q.x, q.y, q.z]));
+      this.closingLine.computeLineDistances();
+      this.closingLine.visible = true;
+    } else this.closingLine.visible = false;
+    // On the first corner: a bigger ring says "pinch to close".
+    this.cursor.scale.setScalar(this.closing ? 1.8 : 1);
     // Level and plumb guides across the wall where the pointer lined up.
     const g: number[] = [];
     for (const guide of cur?.guides ?? []) {
@@ -250,8 +272,10 @@ export class CutoutToolSystem extends createSystem({
       this.guides.visible = true;
     } else this.guides.visible = false;
     // Size of the rectangle, or the edge being drawn.
-    if (cur && this.points.length) {
-      const last = free ? this.points[this.points.length - 1]! : this.points[0]!;
+    const last = cur && this.points.length ? (free ? this.points[this.points.length - 1]! : this.points[0]!) : null;
+    if (cur && last && this.closing) this.setLabel('Pinch to close', at({ u: cur.p.u, v: cur.p.v + 9 }, f.out + 0.02));
+    else if (cur && last && Math.hypot(cur.p.u - last.u, cur.p.v - last.v) >= 1) {
+      // Size once the pointer has moved off the corner (no "0 x 0").
       const text = free
         ? formatLength(Math.hypot(cur.p.u - last.u, cur.p.v - last.v))
         : `${formatLength(Math.abs(cur.p.u - last.u))} x ${formatLength(Math.abs(cur.p.v - last.v))}`;

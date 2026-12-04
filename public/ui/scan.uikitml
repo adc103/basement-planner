@@ -43,7 +43,7 @@
 <Panel class="root">
   <div class="content">
     <div id="scan-title" class="title">Line up the scan</div>
-    <div id="scan-info" class="info">Drag to slide it. Turn it until its walls run with the real ones, then Fit.</div>
+    <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align. Photo check to confirm.</div>
     <div class="row">
       <Button id="scan-turn90" variant="secondary">
         <ButtonLabel>Turn 90</ButtonLabel>

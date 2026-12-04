@@ -1,4 +1,5 @@
 import { debugLog } from './app/debug-report.js';
+import { captureService } from './capture/capture-service.js';
 import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { disposeTextSprite, makeTextSprite } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
@@ -80,6 +81,7 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
+  private hasSplat: boolean | null = null;
   /** Last tool used in each group, so reopening a group resumes it. */
   private lastInGroup: Partial<Record<GroupId, ToolId>> = {};
   private doorLabel: UIKit.Text | null | undefined;
@@ -139,6 +141,7 @@ export class MenuSystem extends createSystem({
         if (this.group === g) {
           this.setGroup(null);
           this.setTool(app, Tool.None);
+          app.setValue(AppState, 'message', 'Tools put away. Tap a group to pick one again.');
           return;
         }
         this.setGroup(g);
@@ -148,7 +151,10 @@ export class MenuSystem extends createSystem({
     for (const [id, tool] of TOOL_BUTTONS) {
       this.toolBtns.push([tool, doc?.getElementById(id)]);
       if (tool === Tool.Pins) continue;
-      on(id, () => this.withApp((app) => this.setTool(app, app.getValue(AppState, 'tool') === tool ? Tool.None : tool)));
+      // Tapping the tool already on keeps it on and repeats how it works (opening a
+      // group already picks its tool, so a toggle here would turn it straight off).
+      // Tools go off by closing the group.
+      on(id, () => this.withApp((app) => this.setTool(app, tool)));
     }
     on('door-size', () => this.withApp((app) => {
       const width = app.getValue(AppState, 'doorWidth');
@@ -184,7 +190,7 @@ export class MenuSystem extends createSystem({
         app.setValue(AppState, 'cutoutShape', free ? 'free' : 'rect');
         app.setValue(AppState, 'tool', Tool.Cutout);
         this.doc?.getElementById<UIKit.Text>('cutout-shape-label')?.setProperties({ text: free ? 'Shape: any' : 'Shape: rectangle' });
-        app.setValue(AppState, 'message', free ? 'Any shape: pinch each corner, then the first corner again (or B) to close it.' : 'Rectangle: pinch two opposite corners.');
+        app.setValue(AppState, 'message', free ? 'Any shape: pinch each corner, then the first corner again to close it.' : 'Rectangle: pinch two opposite corners.');
       }),
     );
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
@@ -288,11 +294,14 @@ export class MenuSystem extends createSystem({
     }
     this.updateToast(delta);
     // Scan tools appear only once a capture is imported (no disabled clutter).
+    // X-ray needs the photo scan (.spz), not just the mesh.
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
-    if (hasScan !== this.hasScan) {
+    const hasSplat = hasScan && !!captureService.current?.meta.hasSplat;
+    if (hasScan !== this.hasScan || hasSplat !== this.hasSplat) {
       this.hasScan = hasScan;
+      this.hasSplat = hasSplat;
       this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
-      this.doc?.getElementById('tool-xray')?.setProperties({ display: hasScan ? 'flex' : 'none' });
+      this.doc?.getElementById('tool-xray')?.setProperties({ display: hasSplat ? 'flex' : 'none' });
     }
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     if (tool !== this.lastTool) {

@@ -12,10 +12,13 @@ import {
   VisibilityState,
   type Entity,
   type Sprite,
+  ShapeUtils,
+  Vector2,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
-import { planToWorld, worldToPlan } from '../core/alignment.js';
+import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
+import type { Cutout, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
@@ -59,7 +62,7 @@ const HANDLE_COLOR = 0x38bdf8;
 const HANDLE_HOVER = 0xfacc15;
 
 type Drag =
-  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; alsoFrom: Vec2[]; reach: number; offset: Vec2 }
+  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; alsoFrom: Vec2[]; reach: number; offset: Vec2; axis: number }
   | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean; reach: number; ends: { a: Vec2; b: Vec2; thickness: number }; across: number }
   | { kind: 'door'; openingId: string; wallId: string; moved: boolean; reach: number; grabAlong: number; startOffset: number };
 
@@ -447,7 +450,8 @@ export class EditToolsSystem extends createSystem({
       }
       const reach = this.reachTo(h);
       const held = this.heldPoint(reach);
-      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from: others[0], alsoFrom: others.slice(1), reach, offset: { x: h.x - held.x, y: h.y - held.y } };
+      // The room's axis as it was: the dragged walls must not tilt their own guides.
+      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from: others[0], alsoFrom: others.slice(1), reach, offset: { x: h.x - held.x, y: h.y - held.y }, axis: primaryAxis(plan) };
       store.begin('Move corner');
     } else if (h.kind === 'door') {
       const reach = this.reachTo(h);
@@ -521,7 +525,7 @@ export class EditToolsSystem extends createSystem({
         grid: 1,
         from: drag.from,
         alsoFrom: drag.alsoFrom,
-        axisAngle: primaryAxis(plan),
+        axisAngle: drag.axis,
         excludeNodeId: drag.nodeId,
         drawThickness: plan.settings.wallThickness,
       });
@@ -639,6 +643,20 @@ export class EditToolsSystem extends createSystem({
       return;
     }
     if (!hit) return this.setHighlight('', null);
+    // A cut-out under the ray is what a pinch would pick: light it, not its wall.
+    if ((tool === Tool.Select || tool === Tool.Delete) && !hit.opening) {
+      const cut = plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points));
+      if (cut) {
+        const key = `cut:${cut.id}:${color}:${plan.updatedAt}`;
+        if (key !== this.hoverKey) {
+          this.hoverKey = key;
+          setPositions(this.highlight, cutoutFill(plan, cut, appContext().transform), true);
+          this.highlightMat.color.setHex(color);
+          this.highlight.visible = true;
+        }
+        return;
+      }
+    }
     if (hit.opening) {
       const o: Opening = hit.opening;
       const key = `open:${o.id}:${o.offset}:${color}`;
@@ -681,4 +699,27 @@ export class EditToolsSystem extends createSystem({
   private say(app: Entity, message: string): void {
     app.setValue(AppState, 'message', message);
   }
+}
+
+/** A cut-out filled in on both faces of its wall (room meters), for the hover highlight. */
+function cutoutFill(plan: Plan, c: Cutout, t: PlanTransform): Float32Array {
+  const w = plan.walls.find((x) => x.id === c.wallId);
+  if (!w) return new Float32Array(0);
+  const { a, b } = wallEnds(plan, w);
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const dx = (b.x - a.x) / len;
+  const dy = (b.y - a.y) / len;
+  const pts = c.points.map((p) => new Vector2(p.u, p.v));
+  const tris = ShapeUtils.triangulateShape(pts, []);
+  const out: number[] = [];
+  for (const side of [-1, 1]) {
+    const off = side * (w.thickness / 2 + 0.3);
+    for (const tri of tris)
+      for (const i of tri) {
+        const p = c.points[i]!;
+        const q = planToWorld(t, { x: a.x + dx * p.u - dy * off, y: a.y + dy * p.u + dx * off });
+        out.push(q.x, p.v * INCH_M, q.z);
+      }
+  }
+  return new Float32Array(out);
 }

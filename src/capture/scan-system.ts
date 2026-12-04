@@ -157,6 +157,8 @@ export class ScanSystem extends createSystem({
       const shown = app.getValue(AppState, 'scanShown') ?? true;
       this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
       this.doc?.getElementById<UIKit.Text>('scan-photo-label')?.setProperties({ text: app.getValue(AppState, 'splatPhoto') ? 'Photo check: on' : 'Photo check' });
+      // Photo check needs the photo scan (.spz); hide it for a mesh-only capture.
+      this.doc?.getElementById('scan-photo')?.setProperties({ display: captureService.current?.meta.hasSplat ? 'flex' : 'none' });
     } else {
       this.drag = null;
       this.held = 0;
@@ -335,8 +337,9 @@ export class ScanSystem extends createSystem({
       return false;
     }
     captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
-    const within = r.rms < 0.005 ? 'under half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
-    this.say(`Lined up with your Space Setup room: ${Math.round(r.matched * 100)}% of the scan's walls sit on room walls, within ${within}. Photo check to confirm; if it is turned around, Turn 90 twice and Auto-align.`);
+    const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
+    const check = capture.meta.hasSplat ? 'Photo check to confirm' : 'Check the scan sits on the real walls';
+    this.say(`Lined up with your Space Setup room: ${Math.round(r.matched * 100)}% of the scan's walls sit on room walls, within ${within}. ${check}; if it is turned around, Turn 90 twice and Auto-align.`);
     return true;
   }
 
@@ -375,7 +378,7 @@ export class ScanSystem extends createSystem({
       return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
     }
     captureService.setPose(r.pose, { rms: r.rms, matched: agree });
-    const within = r.rms < 0.005 ? 'under half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
+    const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
     this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it.`);
   }
 

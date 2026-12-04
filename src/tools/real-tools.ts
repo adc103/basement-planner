@@ -100,6 +100,7 @@ export class RealToolsSystem extends createSystem({
   /** Where the ray meets a wall in the plan, when that is nearer than any real surface. */
   private wallPoint: SurfaceHit | null = null;
   private wallDot!: Mesh;
+  private pickTool: string | null = null;
   private reticleMat!: MeshBasicMaterial;
   private pendingMeasure: string | null = null;
 
@@ -168,6 +169,11 @@ export class RealToolsSystem extends createSystem({
     if (!active) {
       this.clearPicks();
       return;
+    }
+    // A half-done pick belongs to the tool it was made with.
+    if (tool !== this.pickTool) {
+      this.clearPicks();
+      this.pickTool = tool;
     }
 
     const envHit = this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null;
@@ -266,7 +272,11 @@ export class RealToolsSystem extends createSystem({
       return this.say(app, 'Measurement removed.');
     }
     // Real door: one pinch in the doorway, found from Space Setup or the scan.
-    if (tool === Tool.RealDoor && !this.picks.length && this.autoDoor(app)) return;
+    // A second try after a miss gets the same chance (the miss is dropped).
+    if (tool === Tool.RealDoor && this.picks.length <= 1 && this.autoDoor(app)) {
+      this.clearPicks();
+      return;
+    }
     if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Tool.Pins) return this.placePin(app, hit);
     if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
@@ -274,16 +284,25 @@ export class RealToolsSystem extends createSystem({
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (tool !== Tool.Measure && tool !== Tool.Soffit && !vertical) return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
     // Real wall: one pinch finds the whole wall from Space Setup or the scan.
-    if (tool === Tool.RealWall && !this.picks.length && this.autoWall(app, hit)) return;
+    if (tool === Tool.RealWall && this.picks.length <= 1 && this.autoWall(app, hit)) {
+      this.clearPicks();
+      return;
+    }
     this.picks.push(hit);
     const dot = new Mesh(this.dotGeo, this.dotMat);
     dot.position.copy(hit.p);
     dot.renderOrder = 25;
     this.dots.add(dot);
     if (this.picks.length < 2) {
+      // Space Setup or a scan is there but knew nothing at this spot (furniture?): say so.
+      const known = (tool === Tool.RealWall || tool === Tool.RealDoor) && this.hasRoomModel(app);
       const next = {
-        [Tool.RealWall]: 'Now pinch the same wall near its other end.',
-        [Tool.RealDoor]: 'Now pinch the wall just past the other side of the doorway.',
+        [Tool.RealWall]: known
+          ? 'No wall known there (Space Setup or the scan): furniture? Pinch the wall itself, or if it is a wall they missed, pinch near its other end.'
+          : 'Now pinch the same wall near its other end.',
+        [Tool.RealDoor]: known
+          ? 'No doorway found there. To add it by hand, pinch the wall just past the other side of it.'
+          : 'Now pinch the wall just past the other side of the doorway.',
         [Tool.Measure]: 'Now pinch the second point.',
         [Tool.Soffit]: 'Now pinch its underside near the other end.',
       }[tool as 'realwall' | 'realdoor' | 'measure' | 'soffit'];
@@ -329,7 +348,7 @@ export class RealToolsSystem extends createSystem({
     const { store } = session;
     const plan = store.plan;
     const pm = this.toPlanM(hit.p);
-    let face: { a: Vec2M; b: Vec2M; source: string; doors: { from: number; to: number; height: number }[] } | null = null;
+    let face: { a: Vec2M; b: Vec2M; source: string; height?: number; doors: { from: number; to: number; height: number }[] } | null = null;
     const room = app.getValue(AppState, 'spaceSetupIgnored') ? [] : spaceSetupSegments(this.queries.planes.entities);
     for (const s of room) {
       if (s.label !== 'wall') continue;
@@ -349,7 +368,7 @@ export class RealToolsSystem extends createSystem({
           return o < 0.2 ? { from: Math.min(ta, tb), to: Math.max(ta, tb), height: d.y1 } : null;
         })
         .filter((d): d is { from: number; to: number; height: number } => !!d && d.to > 0 && d.from < len);
-      face = { a: s.a, b: s.b, source: 'Space Setup', doors };
+      face = { a: s.a, b: s.b, source: 'Space Setup', height: Math.round(s.y1 / INCH_M), doors };
       break;
     }
     if (!face) {
@@ -397,7 +416,9 @@ export class RealToolsSystem extends createSystem({
     }
     let doorCount = 0;
     store.edit('Add real wall', (d) => {
-      const id = addWallBetween(d, ends.a, ends.b, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture', evidence: 'measured' });
+      // Space Setup knows how tall the wall is; otherwise the plan's wall height.
+      const height = face!.height && face!.height > 48 ? face!.height : plan.settings.wallHeight;
+      const id = addWallBetween(d, ends.a, ends.b, { height, thickness, kind: 'existing', source: 'capture', evidence: 'measured' });
       if (!id) return;
       // Doorways along it (measured from the face's a end; the wall runs the same way).
       const start = { x: inch(face!.a).x, y: inch(face!.a).y };
@@ -486,6 +507,12 @@ export class RealToolsSystem extends createSystem({
     }
     this.say(app, `Real door found: ${formatLength(Math.round(gap.to - gap.from))} wide. Undo if it is wrong.`);
     return true;
+  }
+
+  /** Space Setup walls or a lined-up scan exist, so one pinch was expected to find things. */
+  private hasRoomModel(app: Entity): boolean {
+    const room = !app.getValue(AppState, 'spaceSetupIgnored') && spaceSetupSegments(this.queries.planes.entities).some((s) => s.label === 'wall');
+    return room || scanWallPoints() !== null;
   }
 
   private toPlanM(p: { x: number; z: number }): Vec2M {
@@ -640,7 +667,8 @@ export class RealToolsSystem extends createSystem({
     }
     this.liveLabel.position.copy(a).add(this.tmp).multiplyScalar(0.5);
     this.liveLabel.position.y += 0.04;
-    this.liveLabel.visible = true;
+    // No "0"" on the spot just pinched: the size shows once you move.
+    this.liveLabel.visible = mToIn(a.distanceTo(this.tmp)) >= 1;
   }
 
   /** Saved measurements: one line batch plus a label each, rebuilt when they change. */
