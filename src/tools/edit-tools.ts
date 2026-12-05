@@ -22,6 +22,10 @@ import type { Cutout, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
+import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
+
+/** Up to this far (or 1.5 times the grab distance) the held point is exactly where the ray meets the handle's level, meters. */
+const SOFT_REACH_M = 6;
 import {
   addOpening,
   clampOpeningOffset,
@@ -63,10 +67,22 @@ const HANDLE_R_M = 0.035;
 const HANDLE_COLOR = 0x38bdf8;
 const HANDLE_HOVER = 0xfacc15;
 
+/**
+ * Shared by every drag: how far away it was grabbed (sets the snap reach and
+ * the soft limit), the thumbstick's push or pull (meters), and where the
+ * grabbed handle started (plan inches, height inches).
+ */
+interface DragBase {
+  moved: boolean;
+  reach: number;
+  extra: number;
+  grab: Vec2;
+  grabZ: number;
+}
 type Drag =
-  | { kind: 'node'; nodeId: string; moved: boolean; from?: Vec2; alsoFrom: Vec2[]; reach: number; offset: Vec2; axis: number }
-  | { kind: 'wall'; wallId: string; start: Vec2; moved: boolean; reach: number; ends: { a: Vec2; b: Vec2; thickness: number }; across: number }
-  | { kind: 'door'; openingId: string; wallId: string; moved: boolean; reach: number; grabAlong: number; startOffset: number };
+  | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
+  | (DragBase & { kind: 'wall'; wallId: string; start: Vec2; ends: { a: Vec2; b: Vec2; thickness: number }; across: number; fine: number })
+  | (DragBase & { kind: 'door'; openingId: string; wallId: string; grabAlong: number; startOffset: number; fine: number });
 
 /**
  * Doors, Select and Delete tools. All aim with the right ray at walls,
@@ -132,7 +148,8 @@ export class EditToolsSystem extends createSystem({
     this.cleanupFuncs.push(unsubscribe);
   }
 
-  update(): void {
+  update(delta: number): void {
+    this.dt = delta;
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     const tool = app.getValue(AppState, 'tool');
@@ -175,6 +192,7 @@ export class EditToolsSystem extends createSystem({
       }
     }
     if (this.drag && sel.active) {
+      this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
       this.showPointer();
@@ -201,17 +219,96 @@ export class EditToolsSystem extends createSystem({
     else if (this.wallHit) reach = this.wallHit.distance;
     if (reach <= 0) return this.snapVis.hideHeld();
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
-    this.pHeld.set(this.ray.origin.x + this.ray.dir.x * reach, this.ray.origin.y + this.ray.dir.y * reach, this.ray.origin.z + this.ray.dir.z * reach);
-    this.snapVis.showHeld(this.pHand, this.pHeld);
+    if (this.hoverHandle) {
+      // Onto the handle itself (the ray only passes near it).
+      const w = planToWorld(appContext().transform, this.hoverHandle);
+      this.pHeld.set(w.x, this.hoverHandle.z * INCH_M, w.z);
+    } else this.pHeld.set(this.ray.origin.x + this.ray.dir.x * reach, this.ray.origin.y + this.ray.dir.y * reach, this.ray.origin.z + this.ray.dir.z * reach);
+    this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
+    this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
   }
 
-  /** While dragging, a line from the hand to the point being held: the pointer. */
+  /**
+   * While dragging, the pointer: a curve leaving the hand along the ray and
+   * landing on the handle where it really is, after snapping and limits (not
+   * where the hand points), so what you see is what you hold.
+   */
   private showPointer(): void {
     const drag = this.drag;
     if (!drag) return;
+    const p = this.heldHandle(drag);
+    if (!p) return;
+    const w = planToWorld(appContext().transform, p);
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
-    this.pHeld.set(this.ray.origin.x + this.ray.dir.x * drag.reach, this.ray.origin.y + this.ray.dir.y * drag.reach, this.ray.origin.z + this.ray.dir.z * drag.reach);
-    this.snapVis.showHeld(this.pHand, this.pHeld);
+    this.pHeld.set(w.x, drag.grabZ * INCH_M, w.z);
+    this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
+    this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
+  }
+
+  /** Where the grabbed handle is now (plan inches). */
+  private heldHandle(drag: Drag): Vec2 | null {
+    const plan = appContext().session.store.plan;
+    if (drag.kind === 'node') {
+      const n = plan.nodes.find((x) => x.id === drag.nodeId);
+      return n ? { x: n.x, y: n.y } : null;
+    }
+    if (drag.kind === 'wall') {
+      const { a, b } = drag.ends;
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: drag.grab.x - ((b.y - a.y) / len) * drag.across, y: drag.grab.y + ((b.x - a.x) / len) * drag.across };
+    }
+    const door = plan.openings.find((o) => o.id === drag.openingId);
+    const wall = plan.walls.find((w) => w.id === drag.wallId);
+    if (!door || !wall) return null;
+    const { a, b } = wallEnds(plan, wall);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const k = door.offset - drag.startOffset;
+    return { x: drag.grab.x + ((b.x - a.x) / len) * k, y: drag.grab.y + ((b.y - a.y) / len) * k };
+  }
+
+  /**
+   * Thumbstick while holding: forward/back pushes the held thing away or
+   * pulls it in (the reach), left/right steps it a quarter inch along what it
+   * can move along, toward that side of your view.
+   */
+  private dragStick(drag: Drag): void {
+    const pad = this.input.gamepads?.right;
+    if (!pad) return;
+    const axes = pad.getAxesValues('xr-standard-thumbstick') as { x: number; y: number } | undefined;
+    if (axes) drag.extra = stickReach(drag.extra, axes.y, this.dt, -drag.reach, REACH_MAX_M);
+    const left = pad.getAxesEnteringLeft('xr-standard-thumbstick');
+    const right = pad.getAxesEnteringRight('xr-standard-thumbstick');
+    if (!left && !right) return;
+    const step = (right ? 1 : -1) * FINE_STEP_IN;
+    const rv = this.viewRight();
+    const plan = appContext().session.store.plan;
+    if (drag.kind === 'node') {
+      // Along the room axis nearest your view's right.
+      const ax = { x: Math.cos(drag.axis), y: Math.sin(drag.axis) };
+      const ay = { x: -ax.y, y: ax.x };
+      const use = Math.abs(rv.x * ax.x + rv.y * ax.y) >= Math.abs(rv.x * ay.x + rv.y * ay.y) ? ax : ay;
+      const sgn = rv.x * use.x + rv.y * use.y >= 0 ? 1 : -1;
+      drag.fine = { x: drag.fine.x + use.x * step * sgn, y: drag.fine.y + use.y * step * sgn };
+    } else if (drag.kind === 'wall') {
+      const { a, b } = drag.ends;
+      const n = { x: -(b.y - a.y), y: b.x - a.x };
+      drag.fine += (n.x * rv.x + n.y * rv.y >= 0 ? 1 : -1) * step;
+    } else {
+      const wall = plan.walls.find((w) => w.id === drag.wallId);
+      if (!wall) return;
+      const { a, b } = wallEnds(plan, wall);
+      drag.fine += ((b.x - a.x) * rv.x + (b.y - a.y) * rv.y >= 0 ? 1 : -1) * step;
+    }
+  }
+
+  /** Your view's right, as a plan direction. */
+  private viewRight(): Vec2 {
+    const transform = appContext().transform;
+    this.player.head.getWorldQuaternion(this.q);
+    this.right.set(1, 0, 0).applyQuaternion(this.q);
+    const o0 = worldToPlan(transform, { x: 0, z: 0 });
+    const r1 = worldToPlan(transform, { x: this.right.x, z: this.right.z });
+    return { x: r1.x - o0.x, y: r1.y - o0.y };
   }
 
   private updateRay(): void {
@@ -239,19 +336,35 @@ export class EditToolsSystem extends createSystem({
    * to walk or reach). Falls back to holding it at its grab distance when the
    * ray runs nearly level or that point is very far off.
    */
+  /** Height of the handle about to be grabbed, inches (before the drag exists). */
+  private grabZ = 0;
+
   private heldPoint(reach: number): Vec2 {
     const o = this.ray.origin;
     const d = this.ray.dir;
-    let t = reach;
-    if (Math.abs(d.y) > 0.05) {
-      const onPlane = (this.dragPlaneY - o.y) / d.y;
-      if (onPlane > 0 && onPlane < Math.max(6, reach * 4)) t = onPlane;
+    // Where the ray meets the handle's level, eased far off (see dragReach), plus the thumbstick's push.
+    const planeY = (this.drag?.grabZ ?? this.grabZ) * INCH_M;
+    const soft = Math.max(SOFT_REACH_M, reach * 1.5);
+    const t = Math.max(REACH_MIN_M, softReach(planeDistance(o.y, d.y, planeY), soft) + (this.drag?.extra ?? 0));
+    const tx = o.x + d.x * t, ty = o.y + d.y * t, tz = o.z + d.z * t;
+    if (!this.drag || !this.smoothOn) {
+      // First frame of a drag (and outside drags): exactly on the ray.
+      this.held3.set(tx, ty, tz);
+      this.smoothOn = !!this.drag;
+    } else {
+      const dx = tx - this.held3.x, dy = ty - this.held3.y, dz = tz - this.held3.z;
+      const speed = Math.hypot(dx, dy, dz) / Math.max(1e-3, this.dt);
+      const k = smoothFactor(this.dt, speed);
+      this.held3.set(this.held3.x + dx * k, this.held3.y + dy * k, this.held3.z + dz * k);
     }
-    return worldToPlan(appContext().transform, { x: o.x + d.x * t, z: o.z + d.z * t });
+    return worldToPlan(appContext().transform, { x: this.held3.x, z: this.held3.z });
   }
 
-  /** Height (m) of the handle being dragged: the plane heldPoint() follows. */
-  private dragPlaneY = 0;
+  /** The held point along the ray, smoothed while dragging (world meters). */
+  private held3 = new Vector3();
+  private smoothOn = false;
+  private dt = 1 / 72;
+  private pDir = new Vector3();
 
   private reachTo(h: Handle): number {
     const w = planToWorld(appContext().transform, h);
@@ -470,7 +583,8 @@ export class EditToolsSystem extends createSystem({
   // --- Drags -----------------------------------------------------------------
 
   private beginDrag(h: Handle): void {
-    this.dragPlaneY = h.z * INCH_M;
+    this.smoothOn = false;
+    this.grabZ = h.z;
     const { store } = appContext().session;
     const plan = store.plan;
     if (h.kind === 'node') {
@@ -484,19 +598,19 @@ export class EditToolsSystem extends createSystem({
       const reach = this.reachTo(h);
       const held = this.heldPoint(reach);
       // The room's axis as it was: the dragged walls must not tilt their own guides.
-      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from: others[0], alsoFrom: others.slice(1), reach, offset: { x: h.x - held.x, y: h.y - held.y }, axis: primaryAxis(plan) };
+      this.drag = { kind: 'node', nodeId: h.nodeId, moved: false, from: others[0], alsoFrom: others.slice(1), reach, extra: 0, offset: { x: h.x - held.x, y: h.y - held.y }, axis: primaryAxis(plan), grab: { x: h.x, y: h.y }, grabZ: h.z, fine: { x: 0, y: 0 } };
       store.begin('Move corner');
     } else if (h.kind === 'door') {
       const reach = this.reachTo(h);
       const door = plan.openings.find((o) => o.id === h.openingId);
       if (!door) return;
-      this.drag = { kind: 'door', openingId: h.openingId, wallId: h.wallId, moved: false, reach, grabAlong: this.alongWall(h.wallId, this.heldPoint(reach)), startOffset: door.offset };
+      this.drag = { kind: 'door', openingId: h.openingId, wallId: h.wallId, moved: false, reach, extra: 0, grabAlong: this.alongWall(h.wallId, this.heldPoint(reach)), startOffset: door.offset, grab: { x: h.x, y: h.y }, grabZ: h.z, fine: 0 };
       store.begin('Move door');
     } else {
       const reach = this.reachTo(h);
       const wall = plan.walls.find((w) => w.id === h.wallId);
       if (!wall) return;
-      this.drag = { kind: 'wall', wallId: h.wallId, start: this.heldPoint(reach), moved: false, reach, ends: { ...wallEnds(plan, wall), thickness: wall.thickness }, across: 0 };
+      this.drag = { kind: 'wall', wallId: h.wallId, start: this.heldPoint(reach), moved: false, reach, extra: 0, ends: { ...wallEnds(plan, wall), thickness: wall.thickness }, across: 0, grab: { x: h.x, y: h.y }, grabZ: h.z, fine: 0 };
       store.begin('Move wall');
     }
   }
@@ -562,8 +676,10 @@ export class EditToolsSystem extends createSystem({
         excludeNodeId: drag.nodeId,
         drawThickness: plan.settings.wallThickness,
       });
-      const snapped = { x: Math.round(result.point.x * 4) / 4, y: Math.round(result.point.y * 4) / 4 };
-      if (!drag.moved && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
+      const fine = drag.fine.x !== 0 || drag.fine.y !== 0;
+      const snapped = { x: Math.round((result.point.x + drag.fine.x) * 4) / 4, y: Math.round((result.point.y + drag.fine.y) * 4) / 4 };
+      if (snapped.x === node.x && snapped.y === node.y) return;
+      if (!drag.moved && !fine && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
       drag.moved = true;
       const ok = store.edit('Move corner', (d) => {
         moveNode(d, drag.nodeId, snapped);
@@ -582,9 +698,11 @@ export class EditToolsSystem extends createSystem({
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
       const raw = delta.x * n.x + delta.y * n.y;
-      if (!drag.moved && Math.abs(raw) < DRAG_START_IN) return;
+      if (!drag.moved && drag.fine === 0 && Math.abs(raw) < DRAG_START_IN) return;
       drag.moved = true;
-      const s = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
+      const snapped = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
+      // Quarter-inch steps from the thumbstick go on top (and leave any line-up behind).
+      const s = drag.fine === 0 ? snapped : { across: snapped.across + drag.fine, guide: null };
       const step = s.across - drag.across;
       if (step === 0) return;
       // Only a slide the plan accepted moves our idea of where the wall is:
@@ -604,11 +722,11 @@ export class EditToolsSystem extends createSystem({
     } else {
       const door = plan.openings.find((o) => o.id === drag.openingId);
       if (!door) return this.cancelDrag();
-      let offset = Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong);
+      let offset = Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong) + drag.fine;
       // Centred on its wall when close.
       const host = plan.walls.find((w) => w.id === drag.wallId);
       const mid = host ? wallLength(plan, host) / 2 : null;
-      if (mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach)) offset = Math.round(mid * 4) / 4;
+      if (drag.fine === 0 && mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach)) offset = Math.round(mid * 4) / 4;
       if (offset === door.offset) return;
       if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
       drag.moved = true;

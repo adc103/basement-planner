@@ -182,7 +182,8 @@ export class SpaceSetupSystem extends createSystem({
         }
       }
     }
-    this.preview.visible = app.getValue(AppState, 'roomSetup') === 'found';
+    // Only while the start card offers it: picking a tool puts it away.
+    this.preview.visible = app.getValue(AppState, 'roomSetup') === 'found' && app.getValue(AppState, 'tool') === 'none';
   }
 
   private enterOrLeave(app: Entity, inXR: boolean): void {

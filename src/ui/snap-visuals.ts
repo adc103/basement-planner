@@ -40,6 +40,9 @@ const GUIDE_REACH_M = 0.6;
  * to: the dashed guide lines and a ring at the snapped spot on the floor, and
  * a line from your hand to the point you hold (the pointer while dragging).
  */
+/** Segments in the curved pointer. */
+const CURVE_SEGMENTS = 16;
+
 export class SnapVisuals {
   readonly root = new Group();
   private guides: LineSegments;
@@ -47,7 +50,7 @@ export class SnapVisuals {
   private cursorMat: MeshBasicMaterial;
   private held: LineSegments;
   private heldDot: Mesh;
-  private buf = new Float32Array(6);
+  private buf = new Float32Array(CURVE_SEGMENTS * 6);
 
   constructor(world: World, name: string) {
     this.root.name = name;
@@ -114,8 +117,26 @@ export class SnapVisuals {
   }
 
   /** The pointer while dragging: hand to the held point. */
-  showHeld(from: Vector3, to: Vector3): void {
-    this.buf.set([from.x, from.y, from.z, to.x, to.y, to.z]);
+  /**
+   * The pointer from the hand to `to`. Given the ray's direction, it leaves
+   * the hand along the ray and bends onto `to` (a curve, like a fishing line),
+   * so it lands on the held thing even when that isn't straight down the ray.
+   */
+  showHeld(from: Vector3, to: Vector3, dir?: Vector3): void {
+    const L = from.distanceTo(to);
+    const cx = dir ? from.x + dir.x * L * 0.5 : (from.x + to.x) / 2;
+    const cy = dir ? from.y + dir.y * L * 0.5 : (from.y + to.y) / 2;
+    const cz = dir ? from.z + dir.z * L * 0.5 : (from.z + to.z) / 2;
+    const at = (t: number, k: number) => {
+      const u = 1 - t;
+      this.buf[k] = u * u * from.x + 2 * u * t * cx + t * t * to.x;
+      this.buf[k + 1] = u * u * from.y + 2 * u * t * cy + t * t * to.y;
+      this.buf[k + 2] = u * u * from.z + 2 * u * t * cz + t * t * to.z;
+    };
+    for (let i = 0; i < CURVE_SEGMENTS; i++) {
+      at(i / CURVE_SEGMENTS, i * 6);
+      at((i + 1) / CURVE_SEGMENTS, i * 6 + 3);
+    }
     setPositions(this.held, this.buf);
     this.held.visible = true;
     this.heldDot.position.copy(to);

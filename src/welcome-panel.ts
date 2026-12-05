@@ -187,7 +187,11 @@ export class WelcomePanelSystem extends createSystem({
     if (!app || !this.entity?.object3D) return;
     this.arFrames++;
     // Picking any tool means you found the menu: the card has done its job.
-    if ((app.getValue(AppState, 'tool') ?? Tool.None) !== Tool.None) return this.hideCard();
+    if ((app.getValue(AppState, 'tool') ?? Tool.None) !== Tool.None) {
+      // You went your own way: the start flow is over (a room scan still in progress finishes by itself).
+      if (app.getValue(AppState, 'roomSetup') !== 'scanning') app.setValue(AppState, 'roomSetup', 'done');
+      return this.hideCard();
+    }
     const plan = appContext().session.store.plan;
     if (plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
     if (app.getValue(AppState, 'roomSetup') === 'done') return this.hideCard();
