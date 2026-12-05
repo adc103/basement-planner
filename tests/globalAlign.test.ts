@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPose, globalAlign, goodRoomFit, dominantAxis, type Pose2 } from '../src/core/scanFit';
+import { applyPose, featureAgreement, globalAlign, goodRoomFit, dominantAxis, roomCorners, type Pose2 } from '../src/core/scanFit';
 
 /** Wall points with normals (x, y, nx, ny) along an outline, every 5 cm, both faces. */
 function wallPoints(segs: [number, number, number, number][], step = 0.05): Float32Array {
@@ -137,5 +137,64 @@ describe('look-alike rooms', () => {
     const near: Pose2 = { yaw: 0, x: -4, y: 0 };
     const r = globalAlign(scan, targets, { sourceYaw: dominantAxis(scan), near })!;
     expect(Math.hypot(r.pose.x - near.x, r.pose.y - near.y)).toBeLessThan(0.1);
+  });
+});
+
+describe('proposing a fit from anywhere', () => {
+  const inverse = (t: Pose2): Pose2 => {
+    const c = Math.cos(-t.yaw);
+    const s = Math.sin(-t.yaw);
+    return { yaw: -t.yaw, x: -(c * t.x - s * t.y), y: -(s * t.x + c * t.y) };
+  };
+  const near = (a: Pose2, b: Pose2) => Math.abs(Math.atan2(Math.sin(a.yaw - b.yaw), Math.cos(a.yaw - b.yaw))) < 0.03 && Math.hypot(a.x - b.x, a.y - b.y) < 0.05;
+  const targets = wallPoints(room);
+
+  for (const [what, start] of [
+    ['far away, a quarter turn off', { yaw: Math.PI / 2, x: 30, y: -25 }],
+    ['far away, half a turn off', { yaw: Math.PI, x: -40, y: 12 }],
+  ] as const) {
+    it(`finds the right fit with the scan starting ${what}`, () => {
+      const truth: Pose2 = { yaw: 0.2, x: 1.1, y: -0.6 };
+      const source = moved(wallPoints(room), inverse(truth));
+      const r = globalAlign(source, targets, { sourceYaw: dominantAxis(source), near: start as Pose2 })!;
+      expect(near(r.pose, truth)).toBe(true);
+      expect(goodRoomFit(r)).toBe(true);
+    });
+  }
+
+  it('a partial scan (two thirds of the walls) still fits', () => {
+    const truth: Pose2 = { yaw: -0.4, x: 2, y: 3 };
+    const source = moved(wallPoints(room.slice(0, 4)), inverse(truth));
+    const r = globalAlign(source, targets, { sourceYaw: dominantAxis(source), near: { yaw: 2, x: -10, y: 10 } })!;
+    expect(near(r.pose, truth)).toBe(true);
+  });
+});
+
+describe('a room that fits two ways round', () => {
+  // A plain 6 x 4 m rectangle fits turned half round just as well. Its one
+  // doorway (1 m wide, in the south wall near the west end) is a gap in the
+  // scan; that tells the two apart.
+  const outline: [number, number, number, number][] = [[0, 0, 6, 0], [6, 0, 6, 4], [6, 4, 0, 4], [0, 4, 0, 0]];
+  const withDoor: [number, number, number, number][] = [[0, 0, 1, 0], [2, 0, 6, 0], [6, 0, 6, 4], [6, 4, 0, 4], [0, 4, 0, 0]];
+  const targets = wallPoints(outline);
+  const features = { corners: roomCorners(outline.map(([ax, ay, bx, by]) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by } }))), doors: [{ a: { x: 1, y: 0 }, b: { x: 2, y: 0 } }] };
+  const source = wallPoints(withDoor); // scan frame = plan frame: truth is no move at all
+  const wrongWay: Pose2 = { yaw: Math.PI, x: 6, y: 4 };
+
+  it('without doorways, the turn nearest where the scan sits wins (both fit)', () => {
+    const r = globalAlign(source, targets, { sourceYaw: dominantAxis(source), near: wrongWay })!;
+    expect(Math.abs(Math.cos(r.pose.yaw) + 1)).toBeLessThan(0.01);
+    expect(r.alternatives!.length).toBeGreaterThanOrEqual(1);
+  });
+  it('with the doorway, the right way round wins even from near the wrong one', () => {
+    const r = globalAlign(source, targets, { sourceYaw: dominantAxis(source), near: wrongWay, features })!;
+    expect(Math.abs(r.pose.yaw % (2 * Math.PI))).toBeLessThan(0.02);
+    expect(Math.hypot(r.pose.x, r.pose.y)).toBeLessThan(0.05);
+    expect(r.features!.doors).toBe(1);
+    expect(r.alternatives!.length).toBeGreaterThanOrEqual(1); // the other way is still offered
+  });
+  it('corners: all four seen', () => {
+    expect(features.corners).toHaveLength(4);
+    expect(featureAgreement(source, { yaw: 0, x: 0, y: 0 }, features).corners).toBe(1);
   });
 });

@@ -208,6 +208,10 @@ cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
 await sleep(500);
 check('and closes on release', state(app).revealCount === 0, `${state(app).revealCount}`);
 
+// The perf probe's timeline: tagged lines with frame times and the scan's work.
+const perf = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[perf\]/.test(l.message)).map((l) => l.message);
+console.log(perf.slice(-3).join('\n'));
+check('the perf timeline records frames, the scan draw and the cuts in view', perf.some((l) => /splat reveal, cuts [1-9]\d*\/\d+ in view\] frame [\d.]+ p95/.test(l)) && perf.some((l) => /cut rebuilds/.test(l)), perf.at(-1));
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

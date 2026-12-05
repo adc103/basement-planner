@@ -48,6 +48,8 @@ export interface FitResult {
   covered?: number;
   /** Other placements that fit about as well (a scan with look-alike rooms). Best first. */
   alternatives?: FitResult[];
+  /** How well its corners and doorways agree, when the room's were given. */
+  features?: { corners: number | null; doors: number | null; score: number };
   /** Target points used. */
   targets: number;
 }
@@ -258,7 +260,66 @@ export function wallFaceTargets(walls: { a: { x: number; y: number }; b: { x: nu
  * `targets`: the room's walls (x, y, nx, ny, plan meters), e.g. Space Setup.
  * Normals of either may point either way; the search only uses positions.
  */
-export function globalAlign(source: Float32Array, targets: Float32Array, opts: { sourceYaw: number; near?: Pose2; cell?: number; step?: number } = { sourceYaw: 0 }): FitResult | null {
+/**
+ * What makes one placement of a room tell from another when its walls alone
+ * fit several ways (a rectangle turned half round): its corners and its
+ * doorways (plan meters). A doorway shows in a scan as a gap in the wall.
+ */
+export interface RoomFeatures {
+  corners: { x: number; y: number }[];
+  doors: { a: { x: number; y: number }; b: { x: number; y: number } }[];
+}
+
+/** Room corners from wall segments: ends of two walls meeting (within 30 cm) at a real angle. */
+export function roomCorners(walls: { a: { x: number; y: number }; b: { x: number; y: number } }[]): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let i = 0; i < walls.length; i++)
+    for (let j = i + 1; j < walls.length; j++) {
+      const A = walls[i]!, B = walls[j]!;
+      const da = { x: A.b.x - A.a.x, y: A.b.y - A.a.y };
+      const db = { x: B.b.x - B.a.x, y: B.b.y - B.a.y };
+      const cross = Math.abs(da.x * db.y - da.y * db.x) / (Math.hypot(da.x, da.y) * Math.hypot(db.x, db.y) || 1);
+      if (cross < 0.5) continue;
+      for (const p of [A.a, A.b]) for (const q of [B.a, B.b]) if (Math.hypot(p.x - q.x, p.y - q.y) < 0.3) out.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    }
+  return out;
+}
+
+/**
+ * How well a placement of the scan shows the room's corners and doorways,
+ * 0..1 each (null when the room has none): a corner counts when the scan has
+ * wall within 25 cm of it; a doorway when the scan has a gap there (under a
+ * quarter of its middle has scan wall within 8 cm).
+ */
+export function featureAgreement(source: Float32Array, pose: Pose2, f: RoomFeatures): { corners: number | null; doors: number | null; score: number } {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const pts: number[] = [];
+  for (let o = 0; o < source.length; o += 4) pts.push(c * source[o]! - s * source[o + 1]! + pose.x, s * source[o]! + c * source[o + 1]! + pose.y, 0, 0);
+  const field = distanceField(new Float32Array(pts), 0.05, 0.4);
+  let seen = 0;
+  for (const k of f.corners) if (field.at(k.x, k.y) < 0.25) seen++;
+  let gaps = 0;
+  for (const d of f.doors) {
+    let solid = 0;
+    const n = 9;
+    for (let i = 1; i <= n; i++) {
+      const t = 0.2 + (0.6 * (i - 1)) / (n - 1); // the middle 60% of the doorway
+      if (field.at(d.a.x + (d.b.x - d.a.x) * t, d.a.y + (d.b.y - d.a.y) * t) < 0.08) solid++;
+    }
+    if (solid / n < 0.25) gaps++;
+  }
+  const corners = f.corners.length ? seen / f.corners.length : null;
+  const doors = f.doors.length ? gaps / f.doors.length : null;
+  const parts = [corners, doors, doors].filter((v): v is number => v !== null); // doorways count double: they are what tells a room's ends apart
+  return { corners, doors, score: parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 0 };
+}
+
+export function globalAlign(
+  source: Float32Array,
+  targets: Float32Array,
+  opts: { sourceYaw: number; near?: Pose2; cell?: number; step?: number; features?: RoomFeatures } = { sourceYaw: 0 },
+): FitResult | null {
   const nt = targets.length / 4;
   const ns = source.length / 4;
   if (nt < 20 || ns < 20) return null;
@@ -338,15 +399,25 @@ export function globalAlign(source: Float32Array, targets: Float32Array, opts: {
     if (good.some((g) => Math.abs(angleDiff(g.pose.yaw, r.pose.yaw)) < 0.17 && Math.hypot(g.pose.x - r.pose.x, g.pose.y - r.pose.y) < 0.4)) continue;
     good.push(r);
   }
+  // Among those, the room's corners and doorways decide where they can (a
+  // clearly better match comes first); where they can't, where the scan sits now.
+  const features = opts.features;
+  const feat = new Map<FitResult, number>();
+  if (features) for (const r of good) feat.set(r, (r.features = featureAgreement(source, r.pose, features)).score);
   const near = opts.near;
-  if (near) {
-    const away = (p: Pose2) => Math.abs(angleDiff(p.yaw, near.yaw)) * 3 + Math.hypot(p.x - near.x, p.y - near.y);
-    good.sort((a, b) => away(a.pose) - away(b.pose));
-  }
+  const away = (p: Pose2) => (near ? Math.abs(angleDiff(p.yaw, near.yaw)) * 3 + Math.hypot(p.x - near.x, p.y - near.y) : 0);
+  good.sort((a, b) => {
+    const fa = feat.get(a) ?? 0, fb = feat.get(b) ?? 0;
+    if (Math.abs(fa - fb) > FEATURE_MARGIN) return fb - fa;
+    return near ? away(a.pose) - away(b.pose) : fitScore(b) - fitScore(a);
+  });
   const best = good[0]!;
   best.alternatives = good.slice(1);
   return best;
 }
+
+/** Corner and doorway agreement must differ by this much to outrank where the scan sits now. */
+export const FEATURE_MARGIN = 0.2;
 
 /**
  * How good a fit is for choosing between candidates: the larger of the

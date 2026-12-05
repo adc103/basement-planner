@@ -14,6 +14,8 @@ export interface CaptureMeta {
   pose: Pose2 | null;
   /** How well the last Fit matched, for the panel: rms meters and share matched. */
   fit: { rms: number; matched: number } | null;
+  /** You confirmed this placement (or placed it by hand): no more automatic proposals. */
+  confirmed?: boolean;
 }
 
 const META_KEY = 'bp:capture:v1';

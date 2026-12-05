@@ -1,7 +1,9 @@
 // Auto-align against the Quest's own room (Space Setup walls): a scan of the
-// emulator's room, turned and moved, lines up by itself when the tool opens,
-// and Turn 90 twice + Auto-align picks the turned-around fit (the room is a
-// plain rectangle, so both fit). Every scan corner must land on a room corner.
+// emulator's room, turned and moved, gets a proposed fit by itself as soon as
+// it and the room are there (no tool opened, nothing dragged close), and
+// Turn 90 twice + Auto-align picks the turned-around fit (the room is a plain
+// rectangle, so both fit). Every scan corner must land on a room corner. Use
+// this fit keeps it, and it comes back after a reload without asking again.
 import { targets, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 import { cli } from '../lib.mjs';
@@ -37,11 +39,17 @@ setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
 check('room scan imported', state(app).captureLoaded);
 await enterXR();
-await sleep(1500); // Space Setup planes arrive
+const waitFit = async (want) => {
+  for (let i = 0; i < 60 && state(app).scanFit !== want; i++) await sleep(250);
+  return state(app).scanFit;
+};
+check('a fit is proposed by itself once the scan and the room are there', (await waitFit('proposed')) === 'proposed', `${state(app).scanFit}; ${state(app).message}`);
+const searchLog = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /\[scan\] whole-room search/.test(l.message)).at(-1)?.message;
+console.log(searchLog);
+check('the search runs off the main thread and reports how long it took', !!searchLog, searchLog);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 setState(app, 'tool', 'scan');
-await sleep(1200);
-check('opening the tool lines it up with the room by itself', /^(Lined up: \d+% of your Space Setup room|Fits your Space Setup room \d ways)/.test(state(app).message), state(app).message);
+await sleep(800);
 // This room is a plain rectangle, so it also fits turned half way round: Other fit offers that.
 check('a symmetric room offers the other fit', targets().some((t) => t.name === 'scan-next'), state(app).message);
 const e1 = cornerError();
@@ -56,7 +64,9 @@ check('and pressing it again comes back to the first', state(app).scanPose === p
 
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');
+check('turning it by hand makes it yours (no longer a proposal)', state(app).scanFit === 'confirmed', state(app).scanFit);
 await clickUi('scan-fit');
+await waitFit('proposed');
 const e2 = cornerError();
 const yaw1 = Number(pose1.split(',')[0]);
 const yaw2 = Number(state(app).scanPose.split(',')[0]);
@@ -67,6 +77,18 @@ check('turned around and re-aligned, it keeps the turned fit', e2 < 0.03 && turn
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
 await sleep(300);
 console.log('aligned', cli(['browser', 'screenshot']).screenshotPath);
+// Keep it: saved with the capture, and back after a reload with no new proposal.
+await clickUi('scan-confirm');
+check('Use this fit keeps it', state(app).scanFit === 'confirmed' && /Fit kept/.test(state(app).message), `${state(app).scanFit}; ${state(app).message}`);
+const kept = state(app).scanPose;
+cli(['browser', 'reload'], {});
+await sleep(5000);
+const app2 = (await import('../lib.mjs')).entity('AppState');
+for (let i = 0; i < 40 && !state(app2).captureLoaded; i++) await sleep(250);
+await enterXR();
+await sleep(3000);
+const after = state(app2);
+check('after a reload the kept fit is back, and not proposed again', after.scanPose === kept && after.scanFit === 'confirmed' && !/^Proposed/.test(after.message), `${kept} -> ${after.scanPose}; ${after.scanFit}; ${after.message}`);
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

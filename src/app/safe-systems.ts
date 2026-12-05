@@ -8,6 +8,8 @@ import type { World } from '@iwsdk/core';
  */
 /** Slowest system update in the current frame; DevStats keeps the overall worst. */
 export const worstSystem = { ms: 0, name: '' };
+/** CPU time in system updates, summed since the perf probe last read it, ms, in total and by system. */
+export const systemTime = { total: 0, byName: new Map<string, number>() };
 
 export function guardSystems(world: World): void {
   const seen = new Set<string>();
@@ -27,6 +29,8 @@ export function guardSystems(world: World): void {
         }
       }
       const ms = performance.now() - t0;
+      systemTime.total += ms;
+      systemTime.byName.set(name, (systemTime.byName.get(name) ?? 0) + ms);
       if (ms > worstSystem.ms) {
         worstSystem.ms = ms;
         worstSystem.name = name;

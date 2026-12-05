@@ -27,6 +27,7 @@ import { planToWorld } from '../core/alignment.js';
 import { ccw, outlineBounds, REVEAL_SLACK_IN, revealShapes, wallBand, type RevealShape } from '../core/reveal.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { debugLog } from '../app/debug-report.js';
+import { perfContext, revealWork } from '../app/perf-probe.js';
 import { revealClip, writeClipUniforms, type ClipWindow } from './reveal-clip.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -141,6 +142,8 @@ export class RevealSystem extends createSystem({
     app.setValue(AppState, 'revealCount', usable ? count : 0);
     // Only windows in view are clipped against, and with none in view the splat isn't drawn at all.
     const inView = showWindows ? this.inView() : this.none;
+    perfContext.cutsInView = inView.length;
+    perfContext.cuts = showWindows ? count : 0;
     this.splat.setMode(photo ? 'photo' : inView.length ? 'reveal' : 'off');
 
     for (const w of this.all()) w.mask.visible = showWindows;
@@ -231,6 +234,18 @@ export class RevealSystem extends createSystem({
   }
 
   private rebuild(shapes: RevealShape[]): void {
+    const t0 = performance.now();
+    try {
+      this.rebuildWindows(shapes);
+    } finally {
+      const ms = performance.now() - t0;
+      revealWork.rebuilds++;
+      revealWork.ms += ms;
+      revealWork.worstMs = Math.max(revealWork.worstMs, ms);
+    }
+  }
+
+  private rebuildWindows(shapes: RevealShape[]): void {
     for (const w of this.windows) this.dropWindow(w);
     this.windows = [];
     const t = appContext().transform;

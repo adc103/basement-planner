@@ -17,6 +17,8 @@ export const debugLog = {
   version: 0,
   /** Live numbers other systems fill in (fps, splat state ...). */
   live: {} as Record<string, string | number | boolean>,
+  /** Recent performance summaries (one every couple of seconds in AR), newest last. */
+  perf: [] as string[],
 };
 
 function record(text: string): void {
@@ -66,6 +68,8 @@ export function buildReport(input: ReportInput, env: { userAgent: string; url: s
     `Plan: ${input.plan.walls} walls (${input.plan.real} real, ${input.plan.removed} to remove), ${input.plan.openings} doors/openings, ${input.plan.rooms} rooms; saved ${input.plan.updatedAt}`,
     `Capture: ${input.capture}`,
     `Live: ${Object.entries(debugLog.live).map(([k, v]) => `${k}=${v}`).join('  ') || '(none)'}`,
+    `Performance (every 2 s, newest last; ms):`,
+    ...(debugLog.perf.length ? debugLog.perf.map((l) => `  ${l}`) : ['  none yet (enter AR)']),
     `Errors (${debugLog.errors.length}):`,
     ...(debugLog.errors.length ? debugLog.errors.map((e) => `  ${e.at} ${e.text}`) : ['  none']),
   ];

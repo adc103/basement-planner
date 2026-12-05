@@ -7,6 +7,7 @@ import { upRotation } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
+import { perfContext, splatWork } from '../app/perf-probe.js';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
@@ -102,6 +103,13 @@ export class SplatSystem extends createSystem({
       m.depthFunc = this.mode === 'reveal' ? GreaterDepth : LessEqualDepth;
     }
     if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
+    perfContext.splat = this.root.visible ? this.mode : 'off';
+    if (this.root.visible) splatWork.drawnFrames++;
+    const sortAt = (this.spark as unknown as { lastSortTime?: number } | null)?.lastSortTime ?? 0;
+    if (sortAt !== this.lastSort) {
+      this.lastSort = sortAt;
+      splatWork.sorts++;
+    }
     const st = this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
     app.setValue(AppState, 'splatState', st);
     debugLog.live.splat = `${st}/${this.mode}`;
@@ -167,7 +175,9 @@ export class SplatSystem extends createSystem({
     this.sparkEntity = this.world.createTransformEntity(this.spark);
     this.kernel = kernel;
     this.styleMaterial();
+    instrumentSpark(this.spark);
   }
+  private lastSort = 0;
   private kernel: 'rayquad' | 'gaussian' | null = null;
   private sparkEntity: Entity | null = null;
 
@@ -184,5 +194,28 @@ export class SplatSystem extends createSystem({
   private say(message: string): void {
     const app = this.queries.app.entities.values().next().value;
     app?.setValue(AppState, 'message', message);
+  }
+}
+
+/**
+ * Count and time Spark's own work for the perf probe: its per-frame update
+ * (which drives sorting) and the GPU depth readback a sort waits on. Wraps
+ * the instance's methods; Spark itself is unchanged.
+ */
+function instrumentSpark(spark: unknown): void {
+  const sp = spark as Record<string, unknown>;
+  for (const [name, add] of [
+    ['updateInternal', (ms: number) => ((splatWork.updates += 1), (splatWork.updateMs += ms))],
+    ['readbackDepth', (ms: number) => ((splatWork.readbacks += 1), (splatWork.readbackMs += ms))],
+  ] as const) {
+    const fn = sp[name];
+    if (typeof fn !== 'function') continue;
+    sp[name] = function timed(this: unknown, ...args: unknown[]) {
+      const t0 = performance.now();
+      const out = (fn as (...a: unknown[]) => unknown).apply(this, args);
+      if (out && typeof (out as Promise<unknown>).finally === 'function') return (out as Promise<unknown>).finally(() => add(performance.now() - t0));
+      add(performance.now() - t0);
+      return out;
+    };
   }
 }

@@ -35,7 +35,7 @@ export class CaptureSystem extends createSystem({
     if (want && captureService.current) {
       app.setValue(AppState, 'scanPoseRequested', '');
       const [yawDeg, x, y] = want.split(',').map(Number);
-      captureService.setPose({ yaw: (yawDeg! * Math.PI) / 180, x: x!, y: y! });
+      captureService.setPose({ yaw: (yawDeg! * Math.PI) / 180, x: x!, y: y! }, null, { confirmed: true }); // placed on purpose, like by hand
     }
     if (app.getValue(AppState, 'captureClearRequested')) {
       app.setValue(AppState, 'captureClearRequested', false);

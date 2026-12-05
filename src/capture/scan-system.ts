@@ -19,7 +19,9 @@ import {
 } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
-import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, globalAlign, goodFit, goodRoomFit, wallFaceTargets, type FitResult, type Pose2 } from '../core/scanFit.js';
+import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, goodFit, goodRoomFit, roomCorners, wallFaceTargets, type FitResult, type Pose2, type RoomFeatures } from '../core/scanFit.js';
+import { debugLog } from '../app/debug-report.js';
+import { globalAlignAsync } from './align-async.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -104,6 +106,7 @@ export class ScanSystem extends createSystem({
     on('scan-right', () => this.turn(Math.PI / 180));
     on('scan-fit', () => this.fit());
     on('scan-next', () => this.nextFit());
+    on('scan-confirm', () => this.confirm());
     on('scan-photo', () =>
       this.withApp((app) => {
         const on = !app.getValue(AppState, 'splatPhoto');
@@ -151,14 +154,25 @@ export class ScanSystem extends createSystem({
       this.roomTargets();
       app.setValue(AppState, 'roomWalls', JSON.stringify(this.wallSegs.map((s) => s.map((v) => Math.round(v * 1000) / 1000))));
     }
-    if (aligning && capture && !capture.meta.pose) {
-      // First time: line it up with the Space Setup room straight away if there is one.
-      captureService.setPose(this.firstPose(capture));
-      if (this.roomTargets()) this.autoAlign(true);
+    if (aligning && capture && !capture.meta.pose) captureService.setPose(this.firstPose(capture));
+    // As soon as there is a scan and a Space Setup room, propose where it fits
+    // (in AR, until you keep a fit). Again if the room changes.
+    if (inXR && capture && !capture.meta.confirmed && !this.searching) {
+      const key = `${capture.meta.importedAt}:${this.queries.planes.entities.size}`;
+      if (key !== this.proposedFor && this.roomTargets()) {
+        this.proposedFor = key;
+        void this.propose(false);
+      }
     }
+    app.setValue(AppState, 'scanFit', !capture ? 'none' : this.searching ? 'searching' : capture.meta.confirmed ? 'confirmed' : this.fitState);
+    app.setValue(AppState, 'scanFits', this.fits.length);
 
     // Opening the scan tool shows the scan; after that Hide scan is obeyed, in the tool and out of it.
-    if (aligning && !this.wasAligning) app.setValue(AppState, 'scanShown', true);
+    if (aligning && !this.wasAligning) {
+      app.setValue(AppState, 'scanShown', true);
+      // A fit proposed before you opened the tool: say it again (the tool's own hint went over it).
+      if (this.fitState === 'proposed' && !capture?.meta.confirmed) this.showFit(!!capture?.meta.hasSplat);
+    }
     this.wasAligning = aligning;
     // Lining up: a stronger ghost and the wall line on the floor too.
     this.ghost.opacity = aligning ? 0.22 : 0.12;
@@ -318,8 +332,9 @@ export class ScanSystem extends createSystem({
       this.clearFits();
     }
     if (this.drag) {
+      // Placed by hand: that's yours (no more automatic proposals over it).
       const pose = { ...this.drag.pose, x: this.drag.pose.x + spot.x - this.drag.start.x, y: this.drag.pose.y + spot.y - this.drag.start.y };
-      captureService.setPose(pose);
+      captureService.setPose(pose, null, { confirmed: true });
     }
   }
 
@@ -334,6 +349,8 @@ export class ScanSystem extends createSystem({
   /** Turn the scan in place (about its middle). */
   /** Moving the scan by hand: the Auto-align choices no longer apply. */
   private clearFits(): void {
+    this.fitState = 'none';
+    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
     if (!this.fits.length) return;
     this.fits = [];
     this.doc?.getElementById('scan-next')?.setProperties({ display: 'none' });
@@ -350,7 +367,7 @@ export class ScanSystem extends createSystem({
     const [px, py] = applyPose(pose, cx, cz);
     const yaw = pose.yaw + by;
     const [rx, ry] = applyPose({ yaw, x: 0, y: 0 }, cx, cz);
-    captureService.setPose({ yaw, x: px - rx, y: py - ry });
+    captureService.setPose({ yaw, x: px - rx, y: py - ry }, null, { confirmed: true });
   }
 
   /**
@@ -361,27 +378,71 @@ export class ScanSystem extends createSystem({
   private fit(): void {
     // Space Setup's room first; if it doesn't match (a different or partial
     // Space Setup), what you traced and looked at.
-    if (this.roomTargets() && this.autoAlign(false)) return;
-    this.fitNearby();
+    if (this.roomTargets()) void this.propose(true).then((ok) => ok || this.fitNearby());
+    else this.fitNearby();
   }
 
-  /** True when it lined up. */
-  private autoAlign(quiet: boolean): boolean {
+  private searching = false;
+  private proposedFor = '';
+  private fitState: 'none' | 'proposed' | 'nofit' = 'none';
+
+  /**
+   * Search the whole Space Setup room for where the scan fits (any position,
+   * any quarter turn), off the main thread, and show the best plausible fit
+   * for you to keep (Use this fit) or step past (Other fit). Where walls alone
+   * fit several ways, the room's corners and doorways decide, then where the
+   * scan sits now. `pressed`: Auto-align was pressed (say so when nothing fits).
+   * True when it showed a fit.
+   */
+  private async propose(pressed: boolean): Promise<boolean> {
     const capture = captureService.current;
     const room = this.roomTargets();
-    if (!capture || !room) return false;
+    if (!capture || !room || this.searching) return false;
+    this.searching = true;
     const slice = capture.analysis.wallSlice;
-    const r = globalAlign(slice, room, { sourceYaw: dominantAxis(slice), near: capture.meta.pose ?? undefined });
-    // Opening the tool: only a strong match. A press: also a weaker one near where you put it.
-    if (!r || !goodRoomFit(r, quiet ? undefined : (capture.meta.pose ?? undefined))) {
-      if (quiet) this.say('Drag the scan roughly onto the room, then Auto-align.');
+    const near = capture.meta.pose ?? this.firstPose(capture);
+    const { result: r, ms } = await globalAlignAsync(slice, room, { sourceYaw: dominantAxis(slice), near, features: this.roomFeatures() });
+    this.searching = false;
+    debugLog.live.scanAlign = `whole-room search ${Math.round(ms)} ms${r ? `, ${1 + (r.alternatives?.length ?? 0)} fits, best ${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : ', no fit'}`;
+    console.info(`[scan] ${debugLog.live.scanAlign}`);
+    // The capture changed, or you placed it by hand, while it searched: leave it.
+    if (captureService.current !== capture || (!pressed && capture.meta.confirmed)) return false;
+    // Pressed: only a strong match (or a weaker one near where you put it), else
+    // fall back to fitting what you traced and looked at. Automatic: the best
+    // plausible fit, shown as a proposal for you to check.
+    const ok = r && (pressed ? goodRoomFit(r, capture.meta.pose ?? undefined) : plausible(r));
+    if (!r || !ok) {
+      this.fitState = 'nofit';
+      if (!pressed && this.tool() === Tool.Scan) this.say('Could not find where the scan fits your Space Setup room. Drag it roughly onto the room, then Auto-align.');
       return false;
     }
-    // Every placement that fits about as well, best (or nearest) first: Other fit steps through them.
-    this.fits = [r, ...(r.alternatives ?? [])].filter((f) => goodRoomFit(f, quiet ? undefined : (capture.meta.pose ?? undefined)) || f === r);
+    this.fits = [r, ...(r.alternatives ?? [])].filter(plausible);
     this.fitIndex = 0;
+    this.fitState = 'proposed';
+    this.withApp((app) => app.setValue(AppState, 'scanShown', true));
     this.showFit(capture.meta.hasSplat);
     return true;
+  }
+
+  private tool(): string {
+    let t = '';
+    this.withApp((app) => (t = app.getValue(AppState, 'tool') as string));
+    return t;
+  }
+
+  /** Keep the shown fit: saved with the capture and restored next time. */
+  private confirm(): void {
+    captureService.confirmPose();
+    this.fitState = 'none';
+    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
+    this.say('Fit kept. The scan stays here, also next time you open the plan.');
+  }
+
+  /** Space Setup's corners and doorways (plan meters), to tell look-alike fits apart. */
+  private roomFeatures(): RoomFeatures {
+    const segs = spaceSetupSegments(this.queries.planes.entities);
+    const walls = segs.filter((w) => w.label === 'wall');
+    return { corners: roomCorners(walls), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
   }
 
   /** Candidate placements from the last Auto-align, and which one is shown. */
@@ -398,17 +459,21 @@ export class ScanSystem extends createSystem({
   private showFit(hasSplat: boolean): void {
     const r = this.fits[this.fitIndex];
     if (!r) return;
-    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched });
+    // A proposal until you keep it.
+    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched }, { confirmed: false });
+    this.fitState = 'proposed';
+    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'flex' });
     const within = r.rms < 0.005 ? 'within half a centimeter' : `within ${(r.rms * 100).toFixed(1)} cm`;
     const room = Math.round(Math.max(r.covered ?? 0, r.matched) * 100);
     const many = this.fits.length > 1;
     this.doc?.getElementById('scan-next')?.setProperties({ display: many ? 'flex' : 'none' });
     this.doc?.getElementById<UIKit.Text>('scan-next-label')?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
-    const check = hasSplat ? 'Photo check to confirm.' : 'Check it sits on the real walls.';
+    const check = hasSplat ? 'Photo check, then Use this fit.' : 'Check it sits on the real walls, then Use this fit (Align scan).';
+    const why = r.features?.doors ? ' Its doorway matches.' : '';
     this.say(
       many
-        ? `Fits your Space Setup room ${this.fits.length} ways (${room}%, ${within}). This is fit ${this.fitIndex + 1}; Other fit shows the next. ${check}`
-        : `Lined up: ${room}% of your Space Setup room's walls match, ${within}. ${check}`,
+        ? `Proposed: fits your Space Setup room ${this.fits.length} ways (${room}%, ${within}). This is fit ${this.fitIndex + 1}; Other fit shows the next.${why} ${check}`
+        : `Proposed: ${room}% of your Space Setup room's walls match, ${within}.${why} ${check}`,
     );
   }
 
@@ -447,7 +512,7 @@ export class ScanSystem extends createSystem({
         return this.say('Could not fit it: too few of the points seen are near the scan. Slide or turn it closer to the real walls, or look at more walls, and try again.');
       return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
     }
-    captureService.setPose(r.pose, { rms: r.rms, matched: agree });
+    captureService.setPose(r.pose, { rms: r.rms, matched: agree }, { confirmed: true });
     const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
     this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it.`);
   }
@@ -465,4 +530,9 @@ export class ScanSystem extends createSystem({
   private say(message: string): void {
     this.withApp((app) => app.setValue(AppState, 'message', message));
   }
+}
+
+/** Worth showing as a proposal: closely fitted, and a good share of either the scan or the room agrees. */
+function plausible(r: FitResult): boolean {
+  return r.pairs >= 60 && r.rms < 0.05 && Math.max(r.matched, r.covered ?? 0) >= 0.35;
 }

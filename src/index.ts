@@ -5,6 +5,7 @@ import { createPlanSession, requestPersistentStorage } from './app/planSession.j
 import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
+import { PerfProbeSystem } from './app/perf-probe.js';
 import { InspectorSystem } from './inspector.js';
 import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
@@ -68,6 +69,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(RealToolsSystem);
   world.registerSystem(RoomsToolSystem);
   world.registerSystem(CutoutToolSystem);
+  world.registerSystem(PerfProbeSystem);
   world.registerSystem(SpaceSetupSystem);
   world.registerSystem(WallItemsViewSystem);
   world.registerSystem(RoomImportSystem);

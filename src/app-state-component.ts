@@ -120,6 +120,14 @@ export const AppState = createComponent('AppState', {
   roomCaptureEmulated: { type: Types.Boolean, default: false },
   /** Wall art Space Setup recognised (pictures hung on real walls), for tests. */
   wallItems: { type: Types.Int16, default: 0 },
+  /**
+   * Lining the scan up with the room: none, searching (the whole-room search
+   * is running), proposed (a fit is shown, waiting for Use this fit), nofit,
+   * confirmed (kept, and restored next time).
+   */
+  scanFit: { type: Types.String, default: 'none' },
+  /** Placements that fit about as well (Other fit steps through them). */
+  scanFits: { type: Types.Int8, default: 0 },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

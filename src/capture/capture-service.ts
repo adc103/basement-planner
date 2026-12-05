@@ -90,11 +90,19 @@ class CaptureService {
   }
 
   /** Place (or re-place) the capture in the plan and remember it. */
-  setPose(pose: Pose2, fit: { rms: number; matched: number } | null = null): void {
+  setPose(pose: Pose2, fit: { rms: number; matched: number } | null = null, opts: { confirmed?: boolean } = {}): void {
     if (!this.current) return;
     const yaw = Math.atan2(Math.sin(pose.yaw), Math.cos(pose.yaw));
     pose = { ...pose, yaw };
-    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null };
+    const confirmed = opts.confirmed ?? this.current.meta.confirmed ?? false;
+    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null, confirmed };
+    saveCaptureMeta(this.current.meta);
+  }
+
+  /** Keep the current placement: saved, restored next time, and never re-proposed. */
+  confirmPose(): void {
+    if (!this.current?.meta.pose) return;
+    this.current.meta = { ...this.current.meta, confirmed: true };
     saveCaptureMeta(this.current.meta);
   }
 
