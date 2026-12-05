@@ -16,7 +16,7 @@ const wristUp = () => cli(['xr', 'set-transform'], { device: LEFT, position: { x
 wristUp();
 cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.05, y: 1.2, z: -0.8 } });
 await sleep(600);
-check('wrist menu open', targets().some((t) => t.name === 'group-draw'));
+check('wrist menu open', targets().some((t) => t.name === 'group-room'));
 
 // The floor dot: aim at two floor points; if the dot is drawn, the frames differ where it moved.
 async function frame() {
@@ -64,6 +64,7 @@ check('Measure works with the menu up', /Measured/.test(state(app).message), sta
 const w1 = state(app).walls;
 setState(app, 'tool', 'walls');
 await sleep(300);
+await pinch(targets().find((t) => t.name === 'group-add').position, { after: 500 });
 const doors = targets().find((t) => t.name === 'tool-doors');
 await pinch(doors.position, { after: 500 });
 check('menu press picks the tool', state(app).tool === 'doors', state(app).tool);

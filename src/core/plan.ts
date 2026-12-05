@@ -67,6 +67,14 @@ export const WallSchema = z.object({
   source: z.enum(['draw', 'scan', 'capture']).optional(),
   /** True when this new wall is framed against a foundation wall. */
   againstFoundation: z.boolean().default(false),
+  /**
+   * Where the thickness came from: faces = both faces were seen (Space Setup
+   * traced the wall from both rooms), default = only one face was seen and the
+   * rest is assumed, manual = you set it.
+   */
+  thicknessFrom: z.enum(['faces', 'default', 'manual']).optional(),
+  /** The face that was actually seen (+1 the wall's left from a to b, -1 its right), kept still when thickness changes. */
+  knownFace: z.union([z.literal(1), z.literal(-1)]).nullable().default(null),
   framing: FramingSchema.default(FramingSchema.parse({})),
   /** An existing wall marked to be torn out (phase: demolish). Ignored for 'new' walls. */
   demolish: z.boolean().default(false),

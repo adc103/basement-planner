@@ -380,6 +380,8 @@ export function replaceExistingWalls(
     b: Vec2;
     thickness?: number;
     openings?: Array<{ type: 'door' | 'window'; offset: number; width: number; height: number; sill: number }>;
+    bothFaces?: boolean;
+    seenSide?: Vec2;
   }>,
   height: number,
 ): number {
@@ -469,7 +471,28 @@ export function replaceExistingWalls(
     for (const w of m.walls) {
       const dw = d.walls.find((x) => x.id === w.id)!;
       dw.height = height;
-      dw.thickness = sg.thickness ?? dw.thickness;
+      // A thickness you set yourself stays; otherwise the scan's, and where it came from.
+      if (dw.thicknessFrom !== 'manual') {
+        dw.thickness = sg.thickness ?? dw.thickness;
+        markThicknessSource(d, dw, sg);
+      }
+    }
+  }
+  // A wall you made thicker or thinner, with one face seen: the scan gives
+  // the seen face's line for the assumed thickness, so move it to keep that
+  // face where the scan saw it at your thickness.
+  for (const m of matches) {
+    const sg = segments[m.seg]!;
+    if (!sg.seenSide || sg.bothFaces) continue;
+    for (const w of m.walls) {
+      const dw = d.walls.find((x) => x.id === w.id);
+      if (!dw || dw.thicknessFrom !== 'manual') continue;
+      const assumed = sg.thickness ?? d.settings.foundationThickness;
+      const side = sideOfWall(d as Plan, dw as Wall, sg.seenSide);
+      const { a, b } = wallEnds(d as Plan, dw as Wall);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const shift = -(dw.thickness - assumed) / 2;
+      moveWall(d, dw.id, { x: (-(b.y - a.y) / len) * side * shift, y: ((b.x - a.x) / len) * side * shift });
     }
   }
   for (const w of gone) deleteWall(d, w.id);
@@ -484,6 +507,7 @@ export function replaceExistingWalls(
       source: 'scan',
     });
     if (!id) continue;
+    markThicknessSource(d, d.walls.find((x) => x.id === id)!, sg);
     count++;
     for (const o of sg.openings ?? [])
       addOpening(d, { wallId: id, type: o.type, offset: o.offset, width: o.width, height: Math.min(o.height, height - o.sill), sill: o.sill, hinge: 'a', swing: 'left', kind: 'existing', evidence: 'measured', fromScan: true });
@@ -550,11 +574,40 @@ export function moveOpening(d: Draft<Plan>, openingId: string, offset: number): 
   return true;
 }
 
-export function setWallThickness(d: Draft<Plan>, wallId: string, thickness: number): void {
+/**
+ * Set a wall's thickness (you set it: manual). A wall with one known face
+ * (seen by the scan) keeps that face where it is and grows or shrinks on the
+ * other side; `keep` overrides that (+1 left face, -1 right, 0 both sides
+ * equally). Walls joined to it follow (settled), and an opening that no
+ * longer fits refuses the edit.
+ */
+export function setWallThickness(d: Draft<Plan>, wallId: string, thickness: number, keep?: 1 | -1 | 0): void {
   const w = d.walls.find((x) => x.id === wallId);
   if (!w || thickness <= 0) return;
+  const side = keep ?? w.knownFace ?? 0;
+  const delta = thickness - w.thickness;
+  if (side !== 0 && Math.abs(delta) > 1e-9) {
+    // Move the centre line away from the kept face by half the change.
+    const { a, b } = wallEnds(d as Plan, w as Wall);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const left = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+    moveWall(d, wallId, { x: -left.x * side * (delta / 2), y: -left.y * side * (delta / 2) });
+  }
   w.thickness = thickness;
   w.framing.studSize = thickness >= 6 ? '2x6' : '2x4';
+  w.thicknessFrom = 'manual';
+}
+
+/** Which side of a wall a point is on: +1 its left (a to b), -1 its right. */
+export function sideOfWall(plan: Plan, w: Wall, p: Vec2): 1 | -1 {
+  const { a, b } = wallEnds(plan, w);
+  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0 ? 1 : -1;
+}
+
+/** Record where an imported wall's thickness came from and which face was seen. */
+function markThicknessSource(d: Draft<Plan>, w: Draft<Wall>, sg: { bothFaces?: boolean; seenSide?: Vec2 }): void {
+  w.thicknessFrom = sg.bothFaces ? 'faces' : 'default';
+  w.knownFace = sg.seenSide ? sideOfWall(d as Plan, w as Wall, sg.seenSide) : null;
 }
 
 // --- Markers, rooms, measures ---------------------------------------------------

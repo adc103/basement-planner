@@ -71,6 +71,7 @@
       <Button id="kok" class="key"><ButtonLabel>OK</ButtonLabel></Button>
     </div>
     <div class="row">
+      <Button id="kflip" variant="secondary" style="display: none"><ButtonLabel id="kflip-label">Away from me</ButtonLabel></Button>
       <Button id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
     </div>
   </div>

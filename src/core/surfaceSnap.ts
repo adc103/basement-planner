@@ -1,0 +1,122 @@
+import { computeFootprints } from './wallGeometry.js';
+import type { Plan } from './plan.js';
+
+/**
+ * Snapping a held thing by its face: its back onto a wall face, or its
+ * bottom onto the floor. Once on a surface it stays on it while you slide
+ * along (held within PULL_AWAY of the face), resisting a little at the
+ * wall's ends so it doesn't flick between walls at a corner; pulling further
+ * away lets it go. Positions are plan inches; z is height above the floor.
+ */
+
+export type Surface = { kind: 'wall'; wallId: string; side: 1 | -1 } | { kind: 'floor' };
+
+export interface Snapped {
+  /** Where the thing goes (on the surface). */
+  p: { x: number; y: number; z: number };
+  /** The surface it is on, or null when free. */
+  on: Surface | null;
+  /** The surface changed this step: rebase the drag so nothing jumps. */
+  changed: boolean;
+}
+
+/** Comes onto a face within this, inches. */
+export const CAPTURE_IN = 4;
+/** Stays on a face until held this far off it, inches: pulling past it lets go. */
+export const PULL_AWAY_IN = 8;
+/** At a wall's end it stays on until held this far past it, inches (no flicking at corners). */
+export const CORNER_RESIST_IN = 3;
+
+interface Face {
+  wallId: string;
+  side: 1 | -1;
+  /** Face line start, unit direction, length (plan inches), and the face's outward normal. */
+  a: { x: number; y: number };
+  d: { x: number; y: number };
+  len: number;
+  n: { x: number; y: number };
+  height: number;
+}
+
+/** Both faces of every wall, as lines (from the walls' drawn footprints, so corners are where they look). */
+export function wallFaces(plan: Plan): Face[] {
+  const fps = computeFootprints(plan);
+  const out: Face[] = [];
+  for (const w of plan.walls) {
+    const fp = fps.get(w.id);
+    if (!fp) continue;
+    for (const side of [1, -1] as const) {
+      const [p, q] = side === 1 ? [fp.leftA, fp.leftB] : [fp.rightA, fp.rightB];
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (len < 1) continue;
+      const d = { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
+      // Left face's outward normal is the wall's left; the right face's, its right.
+      const n = side === 1 ? { x: -d.y, y: d.x } : { x: d.y, y: -d.x };
+      out.push({ wallId: w.id, side, a: p, d, len, n, height: w.height });
+    }
+  }
+  return out;
+}
+
+/** A held point measured against a face: along it, out from it (+ in front), and height. */
+function onFace(f: Face, h: { x: number; y: number }) {
+  const rx = h.x - f.a.x;
+  const ry = h.y - f.a.y;
+  return { along: rx * f.d.x + ry * f.d.y, out: rx * f.n.x + ry * f.n.y };
+}
+
+function same(a: Surface | null, b: Surface | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind !== b.kind) return false;
+  return a.kind === 'floor' || (b.kind === 'wall' && a.wallId === b.wallId && a.side === b.side);
+}
+
+/**
+ * Where a held thing goes. `held`: where the hand holds it (with the grab
+ * offset applied). `current`: the surface it is on now. `faces`: from
+ * wallFaces(plan) (compute once per drag). `allowFloor`: things that can sit
+ * on the floor as well as walls.
+ */
+export function surfaceSnap(held: { x: number; y: number; z: number }, current: Surface | null, faces: Face[], allowFloor = true): Snapped {
+  // Stay on the current wall face while within reach of it (and not well past its ends).
+  if (current?.kind === 'wall') {
+    const f = faces.find((x) => x.wallId === current.wallId && x.side === current.side);
+    if (f) {
+      const m = onFace(f, held);
+      if (m.out > -PULL_AWAY_IN && m.out < PULL_AWAY_IN && m.along > -CORNER_RESIST_IN && m.along < f.len + CORNER_RESIST_IN) {
+        const along = Math.min(f.len, Math.max(0, m.along));
+        const z = Math.min(f.height, Math.max(0, held.z));
+        return { p: { x: f.a.x + f.d.x * along, y: f.a.y + f.d.y * along, z }, on: current, changed: false };
+      }
+    }
+  }
+  if (current?.kind === 'floor' && allowFloor && held.z < PULL_AWAY_IN && held.z > -PULL_AWAY_IN) {
+    // Slid into a wall while on the floor? The wall takes it (it's what you're pushing against).
+    const hit = nearestFace(held, faces, CAPTURE_IN);
+    if (!hit) return { p: { x: held.x, y: held.y, z: 0 }, on: current, changed: false };
+  }
+  // Free (or let go): take the nearest face in front within capture, else the floor, else nothing.
+  const hit = nearestFace(held, faces, CAPTURE_IN);
+  if (hit) {
+    const { f, along } = hit;
+    const on: Surface = { kind: 'wall', wallId: f.wallId, side: f.side };
+    const z = Math.min(f.height, Math.max(0, held.z));
+    return { p: { x: f.a.x + f.d.x * along, y: f.a.y + f.d.y * along, z }, on, changed: !same(on, current) };
+  }
+  if (allowFloor && Math.abs(held.z) <= CAPTURE_IN) {
+    const on: Surface = { kind: 'floor' };
+    return { p: { x: held.x, y: held.y, z: 0 }, on, changed: !same(on, current) };
+  }
+  return { p: { ...held }, on: null, changed: current !== null };
+}
+
+function nearestFace(h: { x: number; y: number; z: number }, faces: Face[], within: number): { f: Face; along: number } | null {
+  let best: { f: Face; along: number; out: number } | null = null;
+  for (const f of faces) {
+    const m = onFace(f, h);
+    // In front of the face (or just behind it), along its length, below its top.
+    if (m.out < -within / 2 || m.out > within || m.along < 0 || m.along > f.len || h.z > f.height + within) continue;
+    if (!best || Math.abs(m.out) < Math.abs(best.out)) best = { f, along: m.along, out: m.out };
+  }
+  return best ? { f: best.f, along: best.along } : null;
+}

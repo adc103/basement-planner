@@ -32,6 +32,9 @@ await sleep(400);
 
 /** Shares of the middle of the view in the test colours. Several frames: splats sort over a few. */
 async function colours(label) {
+  // Point the right ray at the floor by your feet: with no tool on, whatever it points at is highlighted (selecting is the default).
+  cli(['xr', 'look-at'], { device: RIGHT, target: { x: 0.3, y: 0, z: 0 } });
+  await sleep(150);
   let path = '';
   for (let i = 0; i < 4; i++) {
     path = cli(['browser', 'screenshot']).screenshotPath;

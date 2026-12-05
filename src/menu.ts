@@ -10,15 +10,22 @@ import { MARKER_INFO } from './core/plan2d.js';
 
 const ABOVE_WRIST_M = 0.14;
 
-type GroupId = 'draw' | 'edit' | 'real' | 'plan';
+type GroupId = 'room' | 'add' | 'view';
 
-/** Dock groups and the tools in each; the first tool is the group's default. */
+/**
+ * Dock groups and their tools. Room: getting the real room in and lined up.
+ * Add: things to place (picking one closes the picker). View: how things
+ * show. Measure is a button of its own; selecting needs no tool (a pinch with
+ * no tool on selects), and Cut-out, Remove, Move and Thickness live on the
+ * selected thing's panel.
+ */
 const GROUPS: Record<GroupId, ToolId[]> = {
-  draw: [Tool.Walls, Tool.Doors],
-  edit: [Tool.Select, Tool.Delete],
-  real: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Measure, Tool.Ceiling, Tool.Soffit],
-  plan: [Tool.Rooms, Tool.Pins, Tool.Scan, Tool.Xray, Tool.Align],
+  room: [Tool.RealWall, Tool.RealDoor, Tool.Ceiling, Tool.Align, Tool.Scan],
+  add: [Tool.Walls, Tool.Doors, Tool.Rooms, Tool.Pins, Tool.Soffit],
+  view: [Tool.Xray],
 };
+/** Tools whose picker closes once picked: you go straight to placing. */
+const PLACE_TOOLS = new Set<string>(GROUPS.add);
 
 function groupOf(tool: string): GroupId | null {
   for (const g of Object.keys(GROUPS) as GroupId[]) if ((GROUPS[g] as string[]).includes(tool)) return g;
@@ -46,15 +53,14 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
 const START_OVER_CONFIRM_MS = 4000;
 
 const GROUP_HINTS: Record<GroupId, string> = {
-  draw: 'Draw: tap Wall or Door.',
-  edit: 'Edit: tap Select or Delete.',
-  real: 'Real: Import room brings in Space Setup walls. Or tap a tool.',
-  plan: 'Plan: tap a tool.',
+  room: 'Room: bring in the Space Setup room, trace what it missed, and line up the plan or the scan.',
+  add: 'Add: pick what to place.',
+  view: 'View: how walls and the scan show. Nothing here changes the plan.',
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align', rooms: 'Rooms', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Line up scan', xray: 'X-ray', cutout: 'Cut-out',
+  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', xray: 'X-ray', cutout: 'Cut-out',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Raise your left wrist for the menu.';
@@ -130,7 +136,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-cutout', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -164,10 +170,26 @@ export class MenuSystem extends createSystem({
     for (const [id, tool] of TOOL_BUTTONS) {
       this.toolBtns.push([tool, doc?.getElementById(id)]);
       if (tool === Tool.Pins) continue;
-      // Tapping the tool already on keeps it on and repeats how it works.
-      // Tools go off by closing the group.
-      on(id, () => this.withApp((app) => this.setTool(app, tool)));
+      // Tapping the tool already on keeps it on and repeats how it works
+      // (Measure, on its own, toggles). Picking something to add closes the
+      // picker: you are placing it.
+      on(id, () =>
+        this.withApp((app) => {
+          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.None);
+          this.setTool(app, tool);
+          if (PLACE_TOOLS.has(tool)) this.setGroup(null);
+        }),
+      );
     }
+    on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.None)));
+    on('view-scan', () =>
+      this.withApp((app) => {
+        const shown = !(app.getValue(AppState, 'scanShown') ?? true);
+        app.setValue(AppState, 'scanShown', shown);
+        if (!shown) app.setValue(AppState, 'splatPhoto', false);
+        app.setValue(AppState, 'message', shown ? 'Scan shown.' : 'Scan hidden. It stays lined up.');
+      }),
+    );
     on('door-size', () => this.withApp((app) => {
       const width = app.getValue(AppState, 'doorWidth');
       const isDoor = app.getValue(AppState, 'doorIsDoor');
@@ -188,6 +210,7 @@ export class MenuSystem extends createSystem({
       } else {
         this.setTool(app, Tool.Pins);
       }
+      this.setGroup(null);
       const type = app.getValue(AppState, 'pinType') as keyof typeof MARKER_INFO;
       this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
       app.setValue(AppState, 'message', `Pins: ${MARKER_INFO[type].name}. Pinch a surface to place it; press Pins again for the next type.`);
@@ -250,7 +273,7 @@ export class MenuSystem extends createSystem({
 
   private setTool(app: Entity, tool: ToolId): void {
     app.setValue(AppState, 'tool', tool);
-    app.setValue(AppState, 'message', tool === Tool.None ? 'Tool off.' : (HINTS.get(tool) ?? ''));
+    app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
   }
 
   private setGroup(g: GroupId | null): void {
@@ -362,6 +385,7 @@ export class MenuSystem extends createSystem({
       this.hasScan = hasScan;
       this.hasSplat = hasSplat;
       this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
+      this.doc?.getElementById('view-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
       this.doc?.getElementById('tool-xray')?.setProperties({ display: hasSplat ? 'flex' : 'none' });
     }
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
@@ -370,14 +394,17 @@ export class MenuSystem extends createSystem({
       // Follow tool changes from anywhere (keys, tests, other systems).
       const hint = HINTS.get(tool);
       if (hint && app.getValue(AppState, 'message') !== hint) app.setValue(AppState, 'message', hint);
+      // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
-      if (g) {
-        if (g !== this.group) this.setGroup(g);
-      }
+      if (g && g !== 'add' && g !== this.group) this.setGroup(g);
       // Highlight the active tool button.
       for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
-      // Shape choice only while cutting out.
+      // The footer: the current tool's own controls, and Done to go back to selecting.
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
+      this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
+      const placing = tool !== Tool.None && tool !== Tool.Select;
+      this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
+      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${TOOL_NAMES[tool] ?? tool})` });
     }
     // Reset reference corners only with Align, once some are saved.
     const canReset = tool === Tool.Align && !!appContext().session.store.plan.reference;

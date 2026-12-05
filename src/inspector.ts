@@ -1,9 +1,9 @@
 import { BufferAttribute, BufferGeometry, createSystem, LineBasicMaterial, LineSegments, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
-import { planToWorld } from './core/alignment.js';
+import { planToWorld, worldToPlan } from './core/alignment.js';
 import { handlesFor } from './core/handles.js';
 import { INCH_M } from './core/units.js';
 import { appContext } from './app/context.js';
-import { AppState, Selection } from './app-state-component.js';
+import { AppState, Selection, Tool } from './app-state-component.js';
 import {
   deleteRoom,
   deleteOpening,
@@ -13,6 +13,7 @@ import {
   setWallHeight,
   setWallKind,
   wallEnds,
+  moveWall,
   deleteCutout,
   setWallRemoved,
   setWallLength,
@@ -91,7 +92,19 @@ export class InspectorSystem extends createSystem({
     };
     const store = () => appContext().session.store;
 
-    on(this.doc, 'wall-length', () => this.openKeypad());
+    on(this.doc, 'wall-length', () => this.openKeypad('length'));
+    on(this.doc, 'wall-thick', () => this.openKeypad('thickness'));
+    on(this.doc, 'wall-move', () => this.openKeypad('move'));
+    // Actions that place something on this wall: straight into placing it.
+    const placeOn = (tool: string, hint: string) => () => {
+      const app = this.app();
+      if (!app) return;
+      app.setValue(AppState, 'selectedKind', Selection.None);
+      app.setValue(AppState, 'tool', tool);
+      this.say(hint);
+    };
+    on(this.doc, 'wall-add-door', placeOn(Tool.Doors, 'Point at the spot on the wall and pinch to add the door. Done (on the menu) when finished.'));
+    on(this.doc, 'wall-cutout', placeOn(Tool.Cutout, 'Pinch two corners of the hole on the wall. Done (on the menu) when finished.'));
     on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
       if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
@@ -242,6 +255,10 @@ export class InspectorSystem extends createSystem({
       this.showBuffer();
     });
     on(this.kpDoc, 'kcancel', () => this.closeKeypad());
+    on(this.kpDoc, 'kflip', () => {
+      this.moveToward = !this.moveToward;
+      this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: this.moveToward ? 'Toward me' : 'Away from me' });
+    });
     on(this.kpDoc, 'kok', () => this.commitKeypad());
   }
 
@@ -291,7 +308,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
@@ -299,17 +316,19 @@ export class InspectorSystem extends createSystem({
       const clear = wallClearLength(plan, w);
       const centre = wallLength(plan, w);
       const lengthText = Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
-      text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${w.framing.studSize} (${formatLength(w.thickness)} thick)`);
+      const from = w.thicknessFrom === 'faces' ? ', measured from both faces' : w.thicknessFrom === 'default' ? ', assumed: only one face seen' : w.thicknessFrom === 'manual' ? ', set by you' : '';
+      text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
+      show('wall-cutout', !w.demolish);
       if (w.demolish) {
         text('insp-title', 'Real wall (to remove)');
         text('wall-remove-label', 'Keep wall');
         only('wall-row-3');
       } else if (w.kind === 'existing') {
         text('wall-remove-label', 'Remove wall');
-        only('wall-row-1', 'wall-row-2', 'wall-row-3');
-      } else only('wall-row-1', 'wall-row-2');
+        only('wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3');
+      } else only('wall-row-1', 'wall-row-2', 'wall-row-4');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
@@ -455,7 +474,12 @@ export class InspectorSystem extends createSystem({
 
   // --- Keypad ----------------------------------------------------------------
 
-  private openKeypad(): void {
+  /** What the keypad is typing: the wall's length, its thickness, or how far to move it. */
+  private kpMode: 'length' | 'thickness' | 'move' = 'length';
+  /** Move: toward you instead of away. */
+  private moveToward = false;
+
+  private openKeypad(mode: 'length' | 'thickness' | 'move'): void {
     const app = this.app();
     const id = app?.getValue(AppState, 'selectedId');
     const plan = appContext().session.store.plan;
@@ -463,7 +487,17 @@ export class InspectorSystem extends createSystem({
     if (!wall) return;
     this.typing = true;
     this.buffer = '';
-    this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: `Wall length (now ${formatLength(wallClearLength(plan, wall))})` });
+    this.kpMode = mode;
+    this.moveToward = false;
+    const label =
+      mode === 'length'
+        ? `Wall length (now ${formatLength(wallClearLength(plan, wall))})`
+        : mode === 'thickness'
+          ? `Thickness (now ${formatLength(wall.thickness)}${wall.knownFace ? '; the seen face stays put' : ''})`
+          : 'Move the wall by';
+    this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: label });
+    this.kpDoc?.getElementById('kflip')?.setProperties({ display: mode === 'move' ? 'flex' : 'none' });
+    this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: 'Away from me' });
     this.showBuffer();
     setPanelActive(this.panel, false);
     setPanelActive(this.keypad, true);
@@ -480,6 +514,7 @@ export class InspectorSystem extends createSystem({
   }
 
   private commitKeypad(): void {
+    if (this.kpMode !== 'length') return this.commitWallEdit();
     const length = parseLength(this.buffer);
     if (length === null || length < 1) {
       this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: "Can't read that. Try 10' 6 1/2\"" });
@@ -513,6 +548,44 @@ export class InspectorSystem extends createSystem({
       return;
     }
     this.say(`Wall set to ${formatLength(length)}.`);
+    this.closeKeypad();
+  }
+
+  /** Thickness or move from the keypad, refused with the reason shown. */
+  private commitWallEdit(): void {
+    const value = parseLength(this.buffer);
+    const label = (t: string) => this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: t });
+    if (value === null || (this.kpMode === 'thickness' ? value < 0.5 || value > 36 : value <= 0)) {
+      label(this.kpMode === 'thickness' ? 'Thickness between 1/2" and 36", e.g. 5 1/2' : "Can't read that. Try 1 1/4\" or 2' 3\"");
+      return;
+    }
+    const id = this.app()?.getValue(AppState, 'selectedId') as string | undefined;
+    const store = appContext().session.store;
+    const wall = store.plan.walls.find((w) => w.id === id);
+    if (!id || !wall) return this.closeKeypad();
+    const refused = store.blocked.count;
+    let ok: boolean;
+    if (this.kpMode === 'thickness') {
+      ok = store.edit('Wall thickness', (d) => (setWallThickness(d, id, value), true)) === true;
+    } else {
+      // Along the wall's normal, away from where you stand (or toward you).
+      const plan = store.plan;
+      const { a, b } = wallEnds(plan, wall);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+      this.player.head.getWorldPosition(this.head);
+      const me = worldToPlan(appContext().transform, { x: this.head.x, z: this.head.z });
+      const mine = (me.x - a.x) * n.x + (me.y - a.y) * n.y >= 0 ? 1 : -1;
+      const sign = (this.moveToward ? 1 : -1) * mine;
+      ok = store.edit('Move wall', (d) => (moveWall(d, id, { x: n.x * sign * value, y: n.y * sign * value }), true)) === true;
+    }
+    if (!ok) {
+      const why = store.blocked.count !== refused ? store.blocked.message : 'That does not work for this wall.';
+      label(why);
+      this.say(why);
+      return;
+    }
+    this.say(this.kpMode === 'thickness' ? `Wall now ${formatLength(value)} thick${wall.knownFace ? '; the face the scan saw stays put' : ''}.` : `Moved ${formatLength(value)} ${this.moveToward ? 'toward' : 'away from'} you.`);
     this.closeKeypad();
   }
 

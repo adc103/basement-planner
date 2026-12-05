@@ -39,7 +39,7 @@ check('and moved toward you in whole inches', ay > -40 && Number.isInteger(ay), 
 setState(app, 'tool', 'delete');
 await sleep(300);
 const before = state(app).walls;
-const undo = targets().find((t) => t.name === 'undo') ?? targets().find((t) => t.name === 'group-draw');
+const undo = targets().find((t) => t.name === 'undo') ?? targets().find((t) => t.name === 'group-add');
 if (undo) {
   await aim(undo.position);
   await sleep(200);

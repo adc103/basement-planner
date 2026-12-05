@@ -152,7 +152,9 @@ export class EditToolsSystem extends createSystem({
     this.dt = delta;
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
-    const tool = app.getValue(AppState, 'tool');
+    // With no tool on, a pinch selects (selecting is the default, not a tool you pick).
+    const picked = app.getValue(AppState, 'tool');
+    const tool = picked === Tool.None ? Tool.Select : picked;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete)) {
       this.cancelDrag();

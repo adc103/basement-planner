@@ -29,6 +29,10 @@ export interface ScanWall {
   /** Inches: measured between the two faces of a shared wall, else the foundation default. */
   thickness?: number;
   openings?: ScanOpening[];
+  /** True when both faces were seen (thickness measured). */
+  bothFaces?: boolean;
+  /** A point just off the seen face (one face seen), so the plan knows which side is real. */
+  seenSide?: Vec2;
 }
 
 export interface ScanResult {
@@ -138,7 +142,7 @@ export function wallsFromScan(
   // Two faces back to back, a few inches apart (one room on each side), are the two
   // sides of one wall: its thickness is measured, not assumed.
   const used = new Set<number>();
-  const lines: Array<{ a: Vec2; b: Vec2; d: Vec2; thickness: number }> = [];
+  const lines: Array<Line> = [];
   for (let i = 0; i < sides.length; i++) {
     if (used.has(i)) continue;
     const f = sides[i];
@@ -167,14 +171,14 @@ export function wallsFromScan(
       const t0 = Math.min(0, ta, tb);
       const t1 = Math.max(dist(f.a, f.b), ta, tb);
       const base = add(f.a, scale(f.n, -gapBest / 2));
-      lines.push({ a: add(base, scale(f.d, t0)), b: add(base, scale(f.d, t1)), d: f.d, thickness: Math.round(gapBest * 4) / 4 });
+      lines.push({ a: add(base, scale(f.d, t0)), b: add(base, scale(f.d, t1)), d: f.d, thickness: Math.round(gapBest * 4) / 4, bothFaces: true });
     }
   }
   // Single faces: push back by half the foundation thickness, away from the room,
   // so the wall's inside face stays where the headset saw the real wall.
   sides.forEach((f, i) => {
     if (used.has(i)) return;
-    lines.push({ a: add(f.a, scale(f.n, -half)), b: add(f.b, scale(f.n, -half)), d: f.d, thickness: foundationThickness });
+    lines.push({ a: add(f.a, scale(f.n, -half)), b: add(f.b, scale(f.n, -half)), d: f.d, thickness: foundationThickness, seenNormal: f.n });
   });
 
   // Join neighbouring walls at their true corner (line intersection).
@@ -208,7 +212,17 @@ export function wallsFromScan(
   const tees = teeJoins(lines, joined);
 
   // Door and window frames onto the wall they sit in.
-  const walls: ScanWall[] = tees.map((l) => ({ a: l.a, b: l.b, thickness: l.thickness, openings: [] }));
+  const walls: ScanWall[] = tees.map((l) => {
+    const mid = scale(add(l.a, l.b), 0.5);
+    return {
+      a: l.a,
+      b: l.b,
+      thickness: l.thickness,
+      openings: [],
+      ...(l.bothFaces ? { bothFaces: true } : {}),
+      ...(l.seenNormal ? { seenSide: add(mid, scale(l.seenNormal, l.thickness / 2 + 1)) } : {}),
+    };
+  });
   const y0 = floorY ?? 0;
   for (const fr of frames) {
     const mid = scale(add(fr.a, fr.b), 0.5);
@@ -240,7 +254,7 @@ export function wallsFromScan(
   return { walls, floorY, ceilingY };
 }
 
-type Line = { a: Vec2; b: Vec2; d: Vec2; thickness: number };
+type Line = { a: Vec2; b: Vec2; d: Vec2; thickness: number; bothFaces?: boolean; seenNormal?: Vec2 };
 
 /**
  * Snap free wall ends onto the middle of a nearby wall (a T-junction) and split

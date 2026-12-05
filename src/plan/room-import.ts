@@ -103,6 +103,6 @@ export class RoomImportSystem extends createSystem({
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'wallItems', store.plan.wallItems.length);
     const pics = pictures ? ` ${pictures} picture${pictures === 1 ? '' : 's'} on them.` : '';
-    app.setValue(AppState, 'message', `Imported ${count} real walls.${pics} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Draw, then Wall.'}`);
+    app.setValue(AppState, 'message', `Imported ${count} real walls.${pics} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`);
   }
 }

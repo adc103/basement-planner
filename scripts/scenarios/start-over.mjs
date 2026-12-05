@@ -54,7 +54,7 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 }
 pose(RIGHT, { x: 0.2, y: 1.1, z: -0.25 });
 await sleep(500);
 const open = (name) => targets().find((t) => t.name === name);
-await pinch(open('group-plan').position, { after: 500 });
+await pinch(open('group-room').position, { after: 500 });
 const before = st().walls;
 await pinch(open('start-over').position, { after: 500 });
 check('first press of Start over only asks', st().walls === before && /Press Start over again/.test(st().message), st().message);

@@ -13,7 +13,7 @@ setState(app, 'fixtureWallsRequested', true);
 await enterXR();
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.12, y: 1.3, z: -0.42 } });
 await sleep(500);
-await clickUi('group-plan');
+await clickUi('group-room');
 check('no scan tool before a capture is imported', !targets().some((t) => t.name === 'tool-scan'));
 setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);

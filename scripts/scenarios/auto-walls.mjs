@@ -22,9 +22,9 @@ await sleep(1500); // Space Setup planes arrive
 // Opening the Real group picks Trace wall; tapping Trace wall then must keep it on.
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(500);
-await clickUi('group-real');
+await clickUi('group-room');
 await clickUi('tool-realwall');
-check('Real group, then Trace wall: the tool stays on', state(app).tool === 'realwall', state(app).tool);
+check('Room group, then Trace real wall: the tool stays on', state(app).tool === 'realwall', state(app).tool);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(300);
 // A pinch on furniture is explained, and pinching a wall next still finds it.

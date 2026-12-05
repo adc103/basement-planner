@@ -82,9 +82,26 @@
         <ButtonLabel id="wall-kind-label">Mark as real</ButtonLabel>
       </Button>
     </div>
+    <div id="wall-row-4" class="row">
+      <Button id="wall-move" variant="secondary">
+        <ButtonIcon>
+          <MoveHorizontal></MoveHorizontal>
+        </ButtonIcon>
+        <ButtonLabel>Move by...</ButtonLabel>
+      </Button>
+      <Button id="wall-thick" variant="secondary">
+        <ButtonLabel>Thickness...</ButtonLabel>
+      </Button>
+      <Button id="wall-add-door" variant="secondary">
+        <ButtonLabel>Add door</ButtonLabel>
+      </Button>
+    </div>
     <div id="wall-row-3" class="row">
       <Button id="wall-remove" variant="secondary">
         <ButtonLabel id="wall-remove-label">Remove wall</ButtonLabel>
+      </Button>
+      <Button id="wall-cutout" variant="secondary">
+        <ButtonLabel>Cut out</ButtonLabel>
       </Button>
     </div>
     <div id="door-row" class="row">
