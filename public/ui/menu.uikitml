@@ -95,6 +95,9 @@
       <Button id="tool-ceiling" variant="secondary">
         <ButtonLabel>Ceiling joists</ButtonLabel>
       </Button>
+      <Button id="realign" variant="secondary">
+        <ButtonLabel>Realign to room</ButtonLabel>
+      </Button>
       <Button id="tool-align" variant="secondary">
         <ButtonLabel>Align plan to room</ButtonLabel>
       </Button>

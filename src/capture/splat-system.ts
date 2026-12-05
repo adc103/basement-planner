@@ -8,6 +8,10 @@ import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
+import { frameClock, roomState } from '../app/plan-space.js';
+
+/** Draw-state checks: a mode change after the draw state was set this frame would draw one frame stale. */
+export const renderChecks = { lateModeChanges: 0 };
 import { AppState, Tool } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
@@ -67,8 +71,16 @@ export class SplatSystem extends createSystem({
    * RevealSystem's mask depth). off: not drawn.
    */
   setMode(mode: 'off' | 'photo' | 'reveal'): void {
+    // The reveal decision must land before this frame's draw state is set (RevealSystem runs first).
+    if (mode !== this.mode && this.appliedFrame === frameClock.n) {
+      renderChecks.lateModeChanges++;
+      debugLog.live.splatLateMode = renderChecks.lateModeChanges;
+      if (renderChecks.lateModeChanges <= 3) console.info(`[splat] late mode change ${this.mode} -> ${mode} (drawn one frame stale)`);
+    }
     this.mode = mode;
   }
+  /** The frame this system last set Spark's visibility, depth test and pose. */
+  private appliedFrame = -1;
 
   /**
    * Spark draws in the opaque list right after the reveal masks (renderOrder),
@@ -96,7 +108,8 @@ export class SplatSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     // Photo check while lining up shows the candidate placement; see-through only ever the accepted one.
     const pose = this.mode === 'photo' && app.getValue(AppState, 'tool') === Tool.Scan ? captureService.shownPose() : (capture?.meta.pose ?? null);
-    const wanted = inXR && !!capture?.meta.hasSplat && !!pose && (this.mode !== 'off' || this.needed(app));
+    // Nothing in room coordinates while the plan's place is restoring or lost.
+    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (this.mode !== 'off' || this.needed(app));
     if (wanted && !this.mesh && !this.loading && !this.failed) void this.load();
     this.root.visible = wanted && this.ready && this.mode !== 'off';
     if (this.spark) {
@@ -105,6 +118,7 @@ export class SplatSystem extends createSystem({
       m.depthFunc = this.mode === 'reveal' ? GreaterDepth : LessEqualDepth;
     }
     if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
+    this.appliedFrame = frameClock.n;
     perfContext.splat = this.root.visible ? this.mode : 'off';
     if (this.root.visible) splatWork.drawnFrames++;
     const sortAt = (this.spark as unknown as { lastSortTime?: number } | null)?.lastSortTime ?? 0;
@@ -114,6 +128,7 @@ export class SplatSystem extends createSystem({
     }
     const st = this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
     app.setValue(AppState, 'splatState', st);
+    app.setValue(AppState, 'splatLateModes', renderChecks.lateModeChanges);
     debugLog.live.splat = `${st}/${this.mode}`;
     if (!this.root.visible || !capture || !pose) return;
     const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);

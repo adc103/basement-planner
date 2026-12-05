@@ -82,6 +82,12 @@
     </ButtonIcon>
     <ButtonLabel class="button-label">Use this room</ButtonLabel>
   </Button>
+  <Button id="start-realign" class="button" style="display: none">
+    <ButtonLabel class="button-label">Realign to room</ButtonLabel>
+  </Button>
+  <Button id="start-align" class="button" style="display: none">
+    <ButtonLabel class="button-label">Align with two corners</ButtonLabel>
+  </Button>
   <Button id="start-scan" class="button" style="display: none">
     <ButtonIcon>
       <ScanLine></ScanLine>

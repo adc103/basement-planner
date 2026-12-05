@@ -29,7 +29,8 @@ let s = await waitFor(app, (v) => v.roomSetup === 'found');
 check('a saved Space Setup room is found within a few seconds', s.roomSetup === 'found', s.roomSetup);
 check('the card says what it has', /^\d+ walls?(, \d+ doors?)?(, \d+ windows?)?/.test(s.roomSetupInfo), s.roomSetupInfo);
 check('and offers Use this room', targets().some((t) => t.name === 'start-import'));
-const builds = () => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /\[space-setup\] preview built/.test(l.message)).length;
+// The log line carries a running build number; the log buffer only keeps 200 lines, so counting lines can go down.
+const builds = () => Math.max(0, ...cli(['browser', 'logs'], { count: 200 }).result.map((l) => +(/\[space-setup\] preview built \((\d+)\)/.exec(l.message)?.[1] ?? 0)));
 const b0 = builds();
 await sleep(3000);
 check('while the preview is open, the room is not rebuilt every frame', builds() === b0, `${b0} -> ${builds()} builds in 3 s`);
@@ -61,6 +62,14 @@ check('same walls, different pictures: the pictures follow', s.wallItems === 4 &
 setState(app, 'wallArtTest', '');
 s = await waitFor(app, (v) => v.wallItems === 3, 4);
 check('and back to the three it had', s.wallItems === 3, `${s.wallItems}`);
+// Leaving AR takes Space Setup's planes and meshes away: the saved pictures stay.
+cli(['xr', 'exit'], {});
+await sleep(2500);
+check('pictures survive leaving AR (no planes to see)', st(app).wallItems === 3, `${st(app).wallItems}`);
+await enterXR();
+for (let i = 0; i < 40 && st(app).roomLock !== 'placed'; i++) await sleep(250);
+await sleep(1500);
+check('and are still there back in AR', st(app).wallItems === 3 && st(app).roomLock === 'placed', `${st(app).wallItems}; ${st(app).roomLock}`);
 
 // 2. No room saved, and no room scan from the browser: the way to Settings.
 app = await freshApp();

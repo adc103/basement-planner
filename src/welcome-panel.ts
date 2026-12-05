@@ -27,6 +27,8 @@ export class WelcomePanelSystem extends createSystem({
   private room: UIKit.Component | null | undefined;
   private importBtn: UIKit.Component | null | undefined;
   private scanBtn: UIKit.Component | null | undefined;
+  private realignBtn: UIKit.Component | null | undefined;
+  private alignBtn: UIKit.Component | null | undefined;
   private okLabel: UIKit.Text | null | undefined;
   /** Last start-card state drawn ("found:4 walls" ...). */
   private drawn = '';
@@ -53,6 +55,22 @@ export class WelcomePanelSystem extends createSystem({
     this.importBtn = panel?.getElementById('start-import');
     this.okBtn = panel?.getElementById('start-ok');
     this.scanBtn = panel?.getElementById('start-scan');
+    this.realignBtn = panel?.getElementById('start-realign');
+    this.alignBtn = panel?.getElementById('start-align');
+    if (this.realignBtn) this.realignBtn.name = 'start-realign';
+    if (this.alignBtn) this.alignBtn.name = 'start-align';
+    const onRealign = () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true));
+    const onAlign = () =>
+      this.withApp((app) => {
+        app.setValue(AppState, 'tool', Tool.Align);
+        app.setValue(AppState, 'message', 'Aim at the floor in a real corner and pinch, then a second corner.');
+      });
+    this.realignBtn?.addEventListener('click', onRealign);
+    this.alignBtn?.addEventListener('click', onAlign);
+    this.cleanupFuncs.push(
+      () => this.realignBtn?.removeEventListener('click', onRealign),
+      () => this.alignBtn?.removeEventListener('click', onAlign),
+    );
     this.okLabel = panel?.getElementById<UIKit.Text>('start-ok-label');
     for (const [el, id] of [[this.importBtn, 'start-import'], [this.okBtn, 'start-ok'], [this.scanBtn, 'start-scan']] as const) if (el) el.name = id;
     if (this.xrButton == null || this.exitButton == null) return;
@@ -102,7 +120,7 @@ export class WelcomePanelSystem extends createSystem({
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
-    for (const el of [this.room, this.importBtn, this.okBtn, this.scanBtn, this.exitButton]) el?.setProperties({ display: 'none' });
+    for (const el of [this.room, this.importBtn, this.okBtn, this.scanBtn, this.realignBtn, this.alignBtn, this.exitButton]) el?.setProperties({ display: 'none' });
     this.xrButton?.setProperties({ display: 'flex' });
     this.drawn = '';
     if (this.entity) {
@@ -117,8 +135,9 @@ export class WelcomePanelSystem extends createSystem({
   private startCard(): void {
     this.arFrames = 0;
     this.placed = false;
+    this.lockCard = false;
     const plan = appContext().session.store.plan;
-    // Only while the plan has no real room yet.
+    // Only while the plan has no real room yet (or while its place is restored: see update).
     const noReal = !plan.walls.some((w) => w.kind === 'existing');
     this.cardUp = noReal;
     this.drawn = '';
@@ -182,9 +201,32 @@ export class WelcomePanelSystem extends createSystem({
   }
 
   update(): void {
-    if (this.arFrames < 0 || !this.cardUp) return;
+    if (this.arFrames < 0) return;
     const app = this.queries.app.entities.values().next().value;
     if (!app || !this.entity?.object3D) return;
+    // Re-entry first: while the plan's place is being restored, or is lost,
+    // the card says so (whatever else is going on), until it is placed.
+    const lock = String(app.getValue(AppState, 'roomLock') ?? 'off');
+    const holding = lock === 'waiting-floor' || lock === 'restoring' || lock === 'lost';
+    if (holding && app.getValue(AppState, 'tool') !== Tool.Align) {
+      if (!this.cardUp || !this.lockCard) {
+        this.cardUp = true;
+        this.lockCard = true;
+        this.placed = false;
+      }
+      this.arFrames++;
+      this.drawLock(app, lock);
+      return this.place();
+    }
+    if (this.lockCard) {
+      // Placed again (or you are aligning): back to the normal start flow.
+      this.lockCard = false;
+      this.drawn = '';
+      this.realignBtn?.setProperties({ display: 'none' });
+      this.alignBtn?.setProperties({ display: 'none' });
+      if (holding || appContext().session.store.plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
+    }
+    if (!this.cardUp) return;
     this.arFrames++;
     // Picking any tool means you found the menu: the card has done its job.
     if ((app.getValue(AppState, 'tool') ?? Tool.None) !== Tool.None) {
@@ -196,7 +238,35 @@ export class WelcomePanelSystem extends createSystem({
     if (plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
     if (app.getValue(AppState, 'roomSetup') === 'done') return this.hideCard();
     this.drawState(app);
-    // Place it once the head pose has settled: in front, a little low, facing you, then it stays put.
+    this.place();
+  }
+
+  private lockCard = false;
+
+  /** The card while the plan's place is being restored, or is lost. */
+  private drawLock(app: Entity, lock: string): void {
+    const reason = String(app.getValue(AppState, 'roomLockReason') ?? '');
+    const key = `lock:${lock}:${reason}`;
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const lost = lock === 'lost';
+    this.heading?.setProperties({ text: lost ? "Couldn't find where your plan was" : 'Restoring your room position' });
+    this.body?.setProperties({
+      text: lost
+        ? `${reason} Realign to room fits the whole plan onto Space Setup's walls; nothing in the plan changes. Or align it with two corners you know.`
+        : 'Finding where your plan sits in this room. One moment.',
+    });
+    this.room?.setProperties({ display: 'none' });
+    this.importBtn?.setProperties({ display: 'none' });
+    this.scanBtn?.setProperties({ display: 'none' });
+    this.okBtn?.setProperties({ display: 'none' });
+    this.realignBtn?.setProperties({ display: lost ? 'flex' : 'none' });
+    this.alignBtn?.setProperties({ display: lost ? 'flex' : 'none' });
+  }
+
+  /** Put the card in front of you once the head pose has settled, then leave it there. */
+  private place(): void {
+    if (!this.entity?.object3D) return;
     if (!this.placed && this.arFrames > 10) {
       this.placed = true;
       this.player.head.getWorldPosition(this.head);

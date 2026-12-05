@@ -13,6 +13,7 @@ import {
   Mesh,
   MeshStandardMaterial,
 } from '@iwsdk/core';
+import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld } from '../core/alignment.js';
 import { ceilingFor, gridSegments } from '../core/ceiling.js';
 import { soffitTop } from '../core/pick.js';
@@ -44,7 +45,6 @@ export class CeilingViewSystem extends createSystem({
   private soffitMat!: MeshStandardMaterial;
   private dirty = true;
   private display = '';
-  private lastTransform = '';
   /** One entity per painted room: a sheet just under the joist line, depth-occluded. */
   private paintEntities: Entity[] = [];
   private paintMats = new Map<string, MeshBasicMaterial>();
@@ -58,7 +58,7 @@ export class CeilingViewSystem extends createSystem({
     this.lines.name = 'CeilingLines';
     this.lines.frustumCulled = false;
     this.lines.renderOrder = -9;
-    this.world.createTransformEntity(this.lines);
+    planSpace.add(this.lines); // built in plan space
     this.cleanupFuncs.push(appContext().session.store.subscribe(() => (this.dirty = true)));
   }
 
@@ -67,7 +67,7 @@ export class CeilingViewSystem extends createSystem({
     m.name = name;
     m.frustumCulled = false;
     m.renderOrder = -10;
-    this.world.createTransformEntity(m);
+    planSpace.add(m);
     return m;
   }
 
@@ -91,12 +91,8 @@ export class CeilingViewSystem extends createSystem({
       this.soffits.visible = shown;
       this.lines.visible = shown;
     }
-    const { transform, session } = appContext();
-    const tKey = `${transform.theta},${transform.tx},${transform.tz}`;
-    if (tKey !== this.lastTransform) {
-      this.lastTransform = tKey;
-      this.dirty = true;
-    }
+    const { session } = appContext();
+    const transform = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     if (!this.dirty) return;
     this.dirty = false;
 
@@ -151,7 +147,7 @@ export class CeilingViewSystem extends createSystem({
       mesh.name = `Paint:${room.name}`;
       mesh.frustumCulled = false;
       mesh.renderOrder = -11;
-      const e = this.world.createTransformEntity(mesh);
+      const e = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world as never) });
       e.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
       this.paintEntities.push(e);
     }

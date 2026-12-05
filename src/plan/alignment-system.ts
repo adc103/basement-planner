@@ -1,5 +1,6 @@
 import { uiFocus } from '../ui/ui-focus.js';
 import {
+  XRPlane,
   createSystem,
   Mesh,
   MeshBasicMaterial,
@@ -15,6 +16,15 @@ import { AppState, Tool } from '../app-state-component.js';
 import { poseFromTransform, solveTwoPoint, worldToPlan } from '../core/alignment.js';
 import { formatLength } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
+import { debugLog } from '../app/debug-report.js';
+import { floorSpaceState } from '../app/floor-space.js';
+import { planSpace, roomState } from '../app/plan-space.js';
+import { RoomLock, type LockAnchor } from './room-lock.js';
+import { segmentPoints, spaceSetupSegments } from '../capture/room-walls.js';
+import { dominantAxis, FEATURE_MARGIN, globalAlign, goodRoomFit, roomCorners, wallFaceTargets } from '../core/scanFit.js';
+import { computeFootprints } from '../core/wallGeometry.js';
+import { wallEnds } from '../core/ops.js';
+import { INCH_M } from '../core/units.js';
 
 // Persistent anchors are a Quest Browser extension to WebXR anchors.
 type PersistableAnchor = XRAnchor & { requestPersistentHandle?: () => Promise<string> };
@@ -48,7 +58,13 @@ function writeHandle(key: string, uuid: string | null): void {
 /**
  * Keeps the plan locked to the room across sessions.
  * - The plan's origin is saved as a persistent anchor on the headset the
- *   first time you enter AR with a plan, and restored on later visits.
+ *   first time you enter AR with a plan, and restored on later visits. Until
+ *   the restored anchor reports a usable pose in this session's floor space,
+ *   the plan is hidden and nothing edits or imports (RoomLock: restoring).
+ * - If it can't be restored, Realign to room fits the plan as a whole onto
+ *   Space Setup's walls (or asks for your two reference corners when the room
+ *   fits more than one way). Everything moves together: it is the plan's
+ *   place in the room that changes, not the plan.
  * - The Align tool re-fits the plan to two real corners: the first time it
  *   records them, after that pinching the same two corners realigns.
  */
@@ -58,12 +74,23 @@ const MIN_SPAN_M = 0.9;
 export class AlignmentSystem extends createSystem({
   app: { required: [AppState] },
   pressed: { required: [Pressed] },
+  planes: { required: [XRPlane] },
 }) {
   private session: PersistSession | null = null;
-  private anchor: XRAnchor | null = null;
-  private key = '';
-  private busy = false;
-  private needAnchor = false;
+  private lock = new RoomLock({
+    readHandle,
+    writeHandle: (k, h) => writeHandle(k, h),
+    log: (m) => {
+      debugLog.live.roomLock = m;
+      console.info(`[room] ${m}`);
+    },
+    say: (m) => this.withApp((app) => this.say(app, m)),
+    now: () => performance.now(),
+  });
+  private seenResets = 0;
+  private lastStatus = '';
+  private frame: AnchorFrame | null = null;
+  private refSpace: XRReferenceSpace | null = null;
   private select = new RightSelectTracker();
   private picks: { x: number; z: number }[] = [];
   private pending: { x: number; z: number } | null = null;
@@ -86,12 +113,13 @@ export class AlignmentSystem extends createSystem({
     const xr = this.world.renderer.xr;
     const onStart = () => {
       this.session = xr.getSession() as PersistSession | null;
-      this.key = '';
+      this.seenResets = floorSpaceState.resets;
+      if (this.session) this.lock.sessionStarted(this.session as never);
+      this.lock.planChanged(KEY_PREFIX + appContext().session.store.plan.createdAt);
     };
     const onEnd = () => {
       this.session = null;
-      this.anchor = null;
-      this.needAnchor = false;
+      this.lock.sessionEnded();
     };
     xr.addEventListener('sessionstart', onStart);
     xr.addEventListener('sessionend', onEnd);
@@ -103,7 +131,9 @@ export class AlignmentSystem extends createSystem({
 
   update(): void {
     const app = this.queries.app.entities.values().next().value;
-    if (!app || !this.session) {
+    if (!app) return;
+    this.publish(app);
+    if (!this.session) {
       this.cursor.visible = false;
       return;
     }
@@ -111,19 +141,26 @@ export class AlignmentSystem extends createSystem({
     const frame = xr.getFrame() as AnchorFrame | null;
     const refSpace = xr.getReferenceSpace();
     if (!frame || !refSpace) return;
+    this.frame = frame;
+    this.refSpace = refSpace;
 
     // A different plan (import, new) has its own anchor.
-    const key = KEY_PREFIX + appContext().session.store.plan.createdAt;
-    if (key !== this.key) {
-      this.key = key;
-      this.anchor = null;
-      void this.restoreOrCreate(app);
+    this.lock.planChanged(KEY_PREFIX + appContext().session.store.plan.createdAt);
+    // This session's floor space: ready, or reset by tracking.
+    if (floorSpaceState.resets !== this.seenResets) {
+      this.seenResets = floorSpaceState.resets;
+      this.lock.referenceReset();
     }
-    if (this.needAnchor && !this.busy) {
-      this.needAnchor = false;
-      void this.saveAnchor(frame, refSpace, app, null);
+    if (floorSpaceState.session === (this.session as unknown as XRSession) && floorSpaceState.ready) this.lock.floorSpaceReady();
+    const pose = this.lock.frame(
+      (a) => this.readAnchor(a, frame, refSpace),
+      () => this.makeAnchor(frame, refSpace),
+    );
+    if (pose) this.apply(pose);
+    if (app.getValue(AppState, 'realignRequested')) {
+      app.setValue(AppState, 'realignRequested', false);
+      this.realign(app);
     }
-    if (this.anchor) this.followAnchor(frame, refSpace);
 
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
@@ -152,61 +189,177 @@ export class AlignmentSystem extends createSystem({
     return { x: this.o.x + this.d.x * t, z: this.o.z + this.d.z * t };
   }
 
-  /** Copy the anchor's pose into the plan transform, ignoring tiny jitter. */
-  private followAnchor(frame: XRFrame, refSpace: XRReferenceSpace): void {
-    const pose = frame.getPose(this.anchor!.anchorSpace, refSpace);
-    if (!pose) return;
+  /** The plan transform an anchor's pose gives this frame, or null while it isn't tracked. */
+  private readAnchor(a: LockAnchor, frame: XRFrame, refSpace: XRReferenceSpace): { theta: number; tx: number; tz: number } | null {
+    const pose = frame.getPose(a.anchorSpace as XRSpace, refSpace);
+    if (!pose) return null;
     const p = pose.transform.position;
+    if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
     const { x, y, z, w } = pose.transform.orientation;
     const ax = 1 - 2 * (y * y + z * z);
     const az = 2 * (x * z - w * y);
-    const theta = Math.atan2(az, ax); // = -yaw, see core/alignment poseFromTransform
+    return { theta: Math.atan2(az, ax), tx: p.x, tz: p.z }; // theta = -yaw, see core/alignment poseFromTransform
+  }
+
+  /** An anchor at the plan's origin as it is now, in this frame (null where anchors aren't available). */
+  private makeAnchor(frame: AnchorFrame, refSpace: XRReferenceSpace): Promise<LockAnchor> | null {
+    if (!frame.createAnchor) return null;
+    const pose = poseFromTransform(appContext().transform);
+    return frame.createAnchor(new XRRigidTransform(pose.position, pose.orientation), refSpace) as unknown as Promise<LockAnchor>;
+  }
+
+  /** Copy the anchor's pose into the plan transform, ignoring tiny jitter. */
+  private apply(pose: { theta: number; tx: number; tz: number }): void {
     const t = appContext().transform;
-    if (Math.abs(t.tx - p.x) > EPS_M || Math.abs(t.tz - p.z) > EPS_M || Math.abs(t.theta - theta) > EPS_RAD) {
-      t.tx = p.x;
-      t.tz = p.z;
-      t.theta = theta;
+    if (Math.abs(t.tx - pose.tx) > EPS_M || Math.abs(t.tz - pose.tz) > EPS_M || Math.abs(t.theta - pose.theta) > EPS_RAD) {
+      t.tx = pose.tx;
+      t.tz = pose.tz;
+      t.theta = pose.theta;
     }
   }
 
-  private async restoreOrCreate(app: Entity): Promise<void> {
-    const handle = readHandle(this.key);
-    if (handle && this.session?.restorePersistentAnchor) {
-      this.busy = true;
-      try {
-        this.anchor = await this.session.restorePersistentAnchor(handle);
-        this.say(app, 'Plan relocked to your room.');
-        return;
-      } catch {
-        writeHandle(this.key, null);
-        this.say(app, 'Saved room position not found. Use Align to place the plan again.');
-      } finally {
-        this.busy = false;
+  /**
+   * The lock's state for everything else (roomState: hide and hold the plan
+   * until it is placed) and the start card; landmarks logged once placed.
+   */
+  private publish(app: Entity): void {
+    const status = this.lock.status;
+    roomState.ready = this.lock.ready;
+    roomState.status = status;
+    planSpace.visible = this.lock.ready;
+    // Test hook: make the saved room position unrestorable (the fallback path).
+    if (app.getValue(AppState, 'anchorHandleBreak')) {
+      app.setValue(AppState, 'anchorHandleBreak', false);
+      writeHandle(KEY_PREFIX + appContext().session.store.plan.createdAt, 'no-such-anchor');
+    }
+    // Test hook: the plan's place as a stale session would have left it ("dx,dz,deg").
+    const shift = String(app.getValue(AppState, 'planShiftTest') ?? '');
+    if (shift) {
+      app.setValue(AppState, 'planShiftTest', '');
+      const [dx, dz, deg] = shift.split(',').map(Number);
+      const t = appContext().transform;
+      t.tx += dx!;
+      t.tz += dz!;
+      t.theta += ((deg ?? 0) * Math.PI) / 180;
+    }
+    if (status === this.lastStatus) return;
+    this.lastStatus = status;
+    // Holding: no tool but Align (it places the plan) may stay on.
+    if (!this.lock.ready && app.getValue(AppState, 'tool') !== Tool.None && app.getValue(AppState, 'tool') !== Tool.Align) app.setValue(AppState, 'tool', Tool.None);
+    app.setValue(AppState, 'roomLock', status);
+    app.setValue(AppState, 'roomLockReason', this.lock.reason);
+    debugLog.live.roomLockStatus = status;
+    if (status === 'placed') this.logLandmarks();
+    if (status === 'lost') this.say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
+  }
+
+  /**
+   * How far the plan is from the room after placing it: two of its real-wall
+   * corners (or your reference corners) against Space Setup's nearest corners.
+   */
+  private logLandmarks(): void {
+    const plan = appContext().session.store.plan;
+    // Two landmarks: your reference corners, or two far-apart corners of the real walls (each the
+    // corner of the wall's faces nearest the room's corner, since Space Setup traces faces).
+    const marks: { x: number; y: number }[][] = [];
+    if (plan.reference) marks.push([plan.reference.r1], [plan.reference.r2]);
+    else {
+      const fps = computeFootprints(plan);
+      const ends = plan.walls
+        .filter((w) => w.kind === 'existing')
+        .flatMap((w) => {
+          const fp = fps.get(w.id);
+          if (!fp) return [];
+          return [
+            { at: fp.a, faces: [fp.leftA, fp.rightA] },
+            { at: fp.b, faces: [fp.leftB, fp.rightB] },
+          ];
+        });
+      if (ends.length) {
+        const first = ends[0]!;
+        const far = ends.reduce((best, e) => (Math.hypot(e.at.x - first.at.x, e.at.y - first.at.y) > Math.hypot(best.at.x - first.at.x, best.at.y - first.at.y) ? e : best), first);
+        marks.push(first.faces, far.faces);
       }
     }
-    // First visit with this plan on this headset: anchor it where it is now.
-    this.needAnchor = true;
+    const room = roomCorners(spaceSetupSegments(this.queries.planes.entities).filter((w) => w.label === 'wall'));
+    if (marks.length < 2 || !room.length) {
+      debugLog.live.roomLandmarks = marks.length < 2 ? 'no landmarks in the plan yet' : 'no Space Setup corners to compare';
+      return;
+    }
+    const cm = marks.slice(0, 2).map((cands) =>
+      Math.min(...cands.flatMap((m) => room.map((c) => Math.hypot(c.x - m.x * INCH_M, c.y - m.y * INCH_M)))) * 100,
+    );
+    debugLog.live.roomLandmarks = `${cm.map((d) => `${d.toFixed(1)} cm`).join(', ')} from Space Setup's nearest corners`;
+    this.withApp((app) => app.setValue(AppState, 'roomLandmarks', cm.map((d) => d.toFixed(1)).join(',')));
+    console.info(`[room] landmarks: ${debugLog.live.roomLandmarks}`);
   }
 
-  /** Anchor the plan's origin at the current transform and keep the handle. */
-  private async saveAnchor(frame: AnchorFrame, refSpace: XRReferenceSpace, app: Entity, done: string | null): Promise<void> {
-    if (!frame.createAnchor) return;
-    this.busy = true;
-    try {
-      const pose = poseFromTransform(appContext().transform);
-      const anchor = (await frame.createAnchor(new XRRigidTransform(pose.position, pose.orientation), refSpace)) as PersistableAnchor;
-      const old = readHandle(this.key);
-      if (old) await this.session?.deletePersistentAnchor?.(old).catch(() => undefined);
-      const handle = await anchor.requestPersistentHandle?.();
-      this.anchor?.delete();
-      this.anchor = anchor;
-      if (handle) writeHandle(this.key, handle);
-      if (done) this.say(app, done);
-    } catch (err) {
-      this.say(app, `Could not save the room position: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      this.busy = false;
+  /**
+   * Realign to room: fit the plan's real walls, as a whole, onto Space
+   * Setup's walls and move the plan's place in the room to match (the plan
+   * itself, its walls, doors, pins, pictures, cut-outs and the scan's fit,
+   * doesn't change). When the room fits more than one way, ask for corners.
+   */
+  private realign(app: Entity): void {
+    const plan = appContext().session.store.plan;
+    // The plan's real walls with their doorways left open (gaps), so a doorway can tell look-alike fits apart.
+    const real = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).flatMap((w) => {
+      const { a, b } = wallEnds(plan, w);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const at = (u: number) => ({ x: a.x + ((b.x - a.x) / len) * u, y: a.y + ((b.y - a.y) / len) * u });
+      const gaps = plan.openings.filter((o) => o.wallId === w.id).map((o) => [o.offset - o.width / 2, o.offset + o.width / 2] as const).sort((p, q) => p[0] - q[0]);
+      const pieces: { a: { x: number; y: number }; b: { x: number; y: number }; thickness: number }[] = [];
+      let u = 0;
+      for (const [g0, g1] of gaps) {
+        if (g0 > u + 1) pieces.push({ a: at(u), b: at(g0), thickness: w.thickness });
+        u = Math.max(u, g1);
+      }
+      if (len > u + 1) pieces.push({ a: at(u), b: at(len), thickness: w.thickness });
+      return pieces;
+    });
+    const segs = spaceSetupSegments(this.queries.planes.entities);
+    const room = segs.filter((w) => w.label === 'wall');
+    if (real.length < 2) return this.say(app, 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.');
+    if (room.length < 2) return this.say(app, 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.');
+    const source = wallFaceTargets(real);
+    const features = { corners: roomCorners(room), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
+    const r = globalAlign(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
+    if (!r || !goodRoomFit(r)) {
+      console.info(`[room] realign: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
+      return this.say(app, "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners.");
     }
+    // Still ambiguous: another fit about as good that its doorways don't rule out.
+    const close = (r.alternatives ?? []).filter(
+      (a) => Math.max(a.matched, a.covered ?? 0) >= Math.max(r.matched, r.covered ?? 0) - 0.05 && (a.features?.score ?? 0) >= (r.features?.score ?? 0) - FEATURE_MARGIN,
+    );
+    if (close.length) {
+      console.info(`[room] realign: ${close.length + 1} fits about as good; asking for corners`);
+      return this.say(
+        app,
+        plan.reference
+          ? 'Your room fits more than one way round. Use Align (Room menu) and pinch your two reference corners.'
+          : 'Your room fits more than one way round. Use Align (Room menu) and pinch two corners you know.',
+      );
+    }
+    // r maps plan meters into the plan frame under the current transform; fold it into the transform.
+    const t = appContext().transform;
+    const c = Math.cos(t.theta), sn = Math.sin(t.theta);
+    t.tx += c * r.pose.x - sn * r.pose.y;
+    t.tz += sn * r.pose.x + c * r.pose.y;
+    t.theta += r.pose.yaw;
+    this.lock.placedByHand();
+    const pct = Math.round(Math.max(r.matched, r.covered ?? 0) * 100);
+    console.info(`[room] realigned: moved ${Math.hypot(r.pose.x, r.pose.y).toFixed(3)} m, turned ${((r.pose.yaw * 180) / Math.PI).toFixed(1)} deg, ${pct}% of walls match`);
+    if (this.frame && this.refSpace) {
+      const frame = this.frame, ref = this.refSpace;
+      void this.lock.save(() => this.makeAnchor(frame, ref), `Realigned to your Space Setup room (${pct}% of walls match). Nothing in the plan changed.`);
+    }
+    this.logLandmarks();
+  }
+
+  private withApp(fn: (app: Entity) => void): void {
+    const app = this.queries.app.entities.values().next().value;
+    if (app) fn(app);
   }
 
   private pick(app: Entity, frame: AnchorFrame, refSpace: XRReferenceSpace): void {
@@ -237,10 +390,9 @@ export class AlignmentSystem extends createSystem({
     t.theta = sol.transform.theta;
     t.tx = sol.transform.tx;
     t.tz = sol.transform.tz;
-    this.anchor?.delete();
-    this.anchor = null;
+    this.lock.placedByHand();
     const off = Math.abs(sol.spanError) >= 0.5 ? ` The corners were ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer'} than recorded.` : '';
-    void this.saveAnchor(frame, refSpace, app, `Plan realigned.${off}`);
+    void this.lock.save(() => this.makeAnchor(frame, refSpace), `Plan realigned.${off}`);
   }
 
   private say(app: Entity, message: string): void {

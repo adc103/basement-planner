@@ -64,6 +64,19 @@ app = (await import('../lib.mjs')).entity('AppState');
 for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
 await enterXR();
 check('after a reload, still nothing accepted, and it proposes again', (await waitFit('proposed')) === 'proposed' && state(app).scanPose === '', `${state(app).scanFit}; ${state(app).scanPose}`);
+// Done on a preview you didn't keep says so (and keeps nothing).
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+setState(app, 'tool', 'scan');
+await sleep(600);
+await clickUi('scan-done');
+check('Done on a pending preview: still not placed, and says so', state(app).scanPose === '' && state(app).scanCandidate === '' && /still not placed/.test(state(app).message), `${state(app).scanPose}; ${state(app).message}`);
+// Ask again (Auto-align) for the rest of the test.
+setState(app, 'tool', 'scan');
+await sleep(400);
+await clickUi('scan-fit');
+await waitFit('proposed');
+setState(app, 'tool', 'none');
+await sleep(300);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 setState(app, 'tool', 'scan');
 await sleep(800);

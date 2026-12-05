@@ -23,6 +23,7 @@ import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import { surfaceSnap, wallFaces, type Surface } from '../core/surfaceSnap.js';
+import { roomState } from '../app/plan-space.js';
 import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
 
 /** Up to this far (or 1.5 times the grab distance) the held point is exactly where the ray meets the handle's level, meters. */
@@ -155,6 +156,14 @@ export class EditToolsSystem extends createSystem({
     this.dt = delta;
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    // Nothing to point at while the plan's place in the room is being restored (or is lost).
+    if (!roomState.ready) {
+      this.setHandles([]);
+      this.snapVis.hide();
+      this.highlight.visible = false;
+      if (this.drag) this.cancelDrag();
+      return;
+    }
     // With no tool on, a pinch selects (selecting is the default, not a tool you pick).
     const picked = app.getValue(AppState, 'tool');
     const tool = picked === Tool.None ? Tool.Select : picked;

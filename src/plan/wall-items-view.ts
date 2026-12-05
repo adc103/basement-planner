@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, createSystem, Group, LineBasicMaterial
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
 import { planToWorld } from '../core/alignment.js';
+import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
 
@@ -22,16 +23,17 @@ export class WallItemsViewSystem extends createSystem({
 
   init(): void {
     this.root.name = 'WallItems';
-    this.world.createTransformEntity(this.root);
+    planSpace.add(this.root);
   }
 
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
-    const { session, transform: t } = appContext();
+    const { session } = appContext();
+    const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     const plan = session.store.plan;
     this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const key = `${plan.updatedAt}:${t.theta},${t.tx},${t.tz}`;
+    const key = plan.updatedAt;
     if (key === this.key) return;
     this.key = key;
     app.setValue(AppState, 'wallItems', plan.wallItems.length);

@@ -13,6 +13,7 @@ import {
 } from '@iwsdk/core';
 import { createEmptyPlan, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
+import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
@@ -57,7 +58,6 @@ export class PlanViewSystem extends createSystem({
   private inXR = false;
   private dirty = true;
   private display: string | null = null;
-  private lastTransform = '';
 
   init(): void {
     this.plannedMat = new MeshStandardMaterial({ color: 0xe9e4da, roughness: 0.9, metalness: 0 });
@@ -70,17 +70,17 @@ export class PlanViewSystem extends createSystem({
     this.realHoled.name = 'RealWallsWithCutouts';
     this.realHoled.renderOrder = -10;
     this.realHoled.frustumCulled = false;
-    this.world.createTransformEntity(this.realHoled);
+    planSpace.add(this.realHoled);
     this.removed = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }));
     this.removed.name = 'RemovedWallsEdges';
     this.removed.renderOrder = -9;
     this.removed.frustumCulled = false;
-    this.world.createTransformEntity(this.removed);
+    planSpace.add(this.removed);
     this.cutouts = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 }));
     this.cutouts.name = 'CutoutEdges';
     this.cutouts.renderOrder = -9;
     this.cutouts.frustumCulled = false;
-    this.world.createTransformEntity(this.cutouts);
+    planSpace.add(this.cutouts);
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.dirty = true;
     });
@@ -92,10 +92,9 @@ export class PlanViewSystem extends createSystem({
     mesh.name = name;
     const edges = new LineSegments(new BufferGeometry(), this.edgeMat);
     edges.name = `${name}Edges`;
-    const meshEntity: Entity = this.world.createTransformEntity(mesh);
-    const edgeEntity: Entity = this.world.createTransformEntity(edges);
-    meshEntity.object3D!.frustumCulled = false;
-    edgeEntity.object3D!.frustumCulled = false;
+    planSpace.add(mesh, edges);
+    mesh.frustumCulled = false;
+    edges.frustumCulled = false;
     // Ghost walls are transparent; draw them before UI panels so a wall behind
     // the menu never blends over its text.
     mesh.renderOrder = -10;
@@ -148,12 +147,8 @@ export class PlanViewSystem extends createSystem({
       this.applyRealFill();
     }
 
-    const { transform, session } = appContext();
-    const tKey = `${transform.theta},${transform.tx},${transform.tz}`;
-    if (tKey !== this.lastTransform) {
-      this.lastTransform = tKey;
-      this.dirty = true;
-    }
+    // Built in plan space (under planSpace): a room-pose change moves the group, no rebuild.
+    const { session } = appContext();
     if (!this.dirty) return;
     this.dirty = false;
 
@@ -192,7 +187,7 @@ export class PlanViewSystem extends createSystem({
     this.fill(this.planned, planned);
     this.fill(this.real, real, realOutline);
     this.fillHoled(holed);
-    const { transform: t } = appContext();
+    const t = PLAN_SPACE;
     const edges = new BufferGeometry();
     edges.setAttribute('position', new BufferAttribute(prismEdges(removed, t), 3));
     this.removed.geometry.dispose();
@@ -210,7 +205,7 @@ export class PlanViewSystem extends createSystem({
   }
 
   private fill(layer: Layer, prisms: WallPrism[], outlineOnly: WallPrism[] = []): void {
-    const { transform } = appContext();
+    const transform = PLAN_SPACE;
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(prismPositions(prisms, transform), 3));
     geo.computeVertexNormals();
@@ -227,7 +222,7 @@ export class PlanViewSystem extends createSystem({
   }
 
   private fillHoled(verts: HoleVertex[]): void {
-    const { transform } = appContext();
+    const transform = PLAN_SPACE;
     const pos = new Float32Array(verts.length * 3);
     verts.forEach((v, i) => {
       const w = planToWorld(transform, v.p);

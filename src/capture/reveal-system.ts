@@ -28,6 +28,7 @@ import { ccw, outlineBounds, REVEAL_SLACK_IN, revealShapes, wallBand, type Revea
 import { captureObjectPose } from '../core/scanFit.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, revealWork } from '../app/perf-probe.js';
+import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { revealClip, writeClipUniforms, type ClipWindow } from './reveal-clip.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -53,7 +54,13 @@ interface Window {
   plug: Mesh;
   /** What the splat shader clips against: the wall frame, the slab and the outline. */
   clip: ClipWindow;
-  /** World-space bounding box (centre, turn, half sizes): the inside test. */
+  /**
+   * Plan windows live in plan space (under planSpace, which carries the room
+   * pose), so a room-pose correction moves them without a rebuild; X-ray
+   * lives in the room. Centre, turn and clip are in that space.
+   */
+  inPlan: boolean;
+  /** Bounding box (centre, turn, half sizes): the inside and in-view tests. */
   center: Vector3;
   rotY: number;
   half: Vector3;
@@ -99,12 +106,11 @@ export class RevealSystem extends createSystem({
   private plugMat!: MeshBasicMaterial;
   private eye = new Vector3();
   private local = new Vector3();
-  private splat!: SplatSystem;
+  private splat: SplatSystem | undefined;
 
   init(): void {
     this.root.name = 'Reveal';
     this.world.createTransformEntity(this.root);
-    this.splat = this.world.getSystem(SplatSystem)!;
     this.maskMat = new MeshBasicMaterial({
       color: 0x050505,
       opacity: 0.6,
@@ -124,7 +130,7 @@ export class RevealSystem extends createSystem({
     if (!app) return;
     const capture = captureService.current;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const usable = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose;
+    const usable = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose;
     const { transform, session } = appContext();
     const plan = session.store.plan;
 
@@ -136,7 +142,9 @@ export class RevealSystem extends createSystem({
       this.shapes = revealShapes(plan);
       this.shapesKey = this.shapes.map(shapeKey).join('|');
     }
-    const placed = usable && pose ? `${transform.theta},${transform.tx},${transform.tz}:${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
+    // Not the room pose: windows are in plan space, and planSpace moves them.
+    void transform;
+    const placed = usable && pose ? `${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
     const key = placed ? `${placed}#${this.shapesKey}` : '';
     if (key !== this.key) {
       this.key = key;
@@ -156,16 +164,21 @@ export class RevealSystem extends createSystem({
     const inView = showWindows ? this.inView() : this.none;
     perfContext.cutsInView = inView.length;
     perfContext.cuts = showWindows ? count : 0;
-    this.splat.setMode(photo ? 'photo' : inView.length ? 'reveal' : 'off');
+    this.splat ??= this.world.getSystem(SplatSystem)!;
+    this.splat?.setMode(photo ? 'photo' : inView.length ? 'reveal' : 'off');
 
-    for (const w of this.all()) w.mask.visible = showWindows;
+    for (const w of this.all()) {
+      w.mask.visible = showWindows;
+      w.plug.visible = showWindows;
+    }
     this.writeClip(inView);
     if (showWindows) {
       // Standing inside a window box (walking through a removed wall), its near
       // faces are behind you: use its far faces as the mask instead.
       this.world.camera.getWorldPosition(this.eye);
+      this.toPlan(this.eye, this.eyePlan);
       for (const w of this.all()) {
-        const inside = this.inside(w, this.eye);
+        const inside = this.inside(w, w.inPlan ? this.eyePlan : this.eye);
         w.mask.material = inside ? this.maskInside : this.maskMat;
       }
     }
@@ -188,7 +201,7 @@ export class RevealSystem extends createSystem({
   private updateXray(app: Entity, usable: boolean, delta: number): void {
     const holding = usable && app.getValue(AppState, 'tool') === Tool.Xray && this.input.xr.getSelectState('right').active;
     if (holding && surfaceProbe.hit) {
-      if (!this.xray) this.xray = this.makeWindow('xray');
+      if (!this.xray) this.xray = this.makeWindow('xray', null, false);
       this.placeXray(this.xray);
       this.xrayLeft = XRAY_LINGER_S;
     } else if (this.xray) {
@@ -294,7 +307,7 @@ export class RevealSystem extends createSystem({
 
   /** One window: its slab through the wall from the scan near the cut (the costly part), prism and clip. */
   private buildWindow(shape: RevealShape, key: string): Window {
-    const t = appContext().transform;
+    const t = PLAN_SPACE; // built in plan space
     const points = this.scanPoints();
     {
       // Plan angle a maps to world rotation -(theta + a) (see captureObjectPose);
@@ -305,7 +318,7 @@ export class RevealSystem extends createSystem({
       const outline = shape.outline.map((p) => ({ u: p.u * INCH_M, v: p.v * INCH_M }));
       const modeledHalf = (shape.depth / 2 - REVEAL_SLACK_IN) * INCH_M;
       const band = wallBand(points, { x: a.x, z: a.z }, d, shape.outline, modeledHalf);
-      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, prismGeometry(shape.outline, band.b0 - FRONT_PAD_M, band.b1 + FRONT_PAD_M));
+      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, prismGeometry(shape.outline, band.b0 - FRONT_PAD_M, band.b1 + FRONT_PAD_M), true);
       w.key = key;
       w.measured = band.measured;
       w.noView = !!points && !band.behindNeg && !band.behindPos;
@@ -331,8 +344,8 @@ export class RevealSystem extends createSystem({
     const capture = captureService.current;
     const pose = capture?.meta.pose;
     if (!capture || !pose) return null;
-    const t = appContext().transform;
-    const key = `${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}:${t.theta},${t.tx},${t.tz}`;
+    const t = PLAN_SPACE; // plan space, like the windows
+    const key = `${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}`;
     if (key === this.pointsKey) return this.points;
     const o = captureObjectPose(t, pose, capture.meta.analysis.floorY);
     const c = Math.cos(o.rotY);
@@ -359,8 +372,13 @@ export class RevealSystem extends createSystem({
     const out = this.inViewBuf;
     out.length = 0;
     for (const w of this.all()) {
-      this.sphere.center.copy(w.center);
-      this.sphere.radius = w.half.length();
+      if (w.inPlan) this.toWorld(w.center, this.sphere.center);
+      else this.sphere.center.copy(w.center);
+      // Hysteresis at the edge of view: it comes into view at its own size and
+      // only leaves once clearly out, so turning slowly past it can't make it
+      // flick on and off from frame to frame.
+      const was = this.lastInView.includes(w);
+      this.sphere.radius = w.half.length() * (was ? 1.25 : 1) + (was ? 0.3 : 0);
       if (this.frustum.intersectsSphere(this.sphere)) out.push(w);
     }
     return out;
@@ -370,15 +388,34 @@ export class RevealSystem extends createSystem({
   private viewProj = new Matrix4();
   private sphere = new Sphere();
   private lastInView: Window[] = [];
+  private clipPose = '';
+  private eyePlan = new Vector3();
+
+  /** Plan space to room (planSpace's pose), and back. */
+  private toWorld(p: Vector3, out: Vector3): Vector3 {
+    const t = appContext().transform;
+    const c = Math.cos(t.theta), s = Math.sin(t.theta);
+    return out.set(c * p.x - s * p.z + t.tx, p.y, s * p.x + c * p.z + t.tz);
+  }
+  private toPlan(p: Vector3, out: Vector3): Vector3 {
+    const t = appContext().transform;
+    const c = Math.cos(t.theta), s = Math.sin(t.theta);
+    const dx = p.x - t.tx, dz = p.z - t.tz;
+    return out.set(c * dx + s * dz, p.y, -s * dx + c * dz);
+  }
   private inViewBuf: Window[] = [];
 
   /** Hand the windows in view to the splat shader (none in photo check or when nothing shows). */
   private writeClip(list: Window[]): void {
     const same = list.length === this.lastInView.length && list.every((w, i) => w === this.lastInView[i]);
-    if (!this.clipDirty && same) return;
+    // The shader works in room coordinates: a room-pose change moves plan windows' clips too.
+    const t = appContext().transform;
+    const tKey = `${t.theta},${t.tx},${t.tz}`;
+    if (!this.clipDirty && same && tKey === this.clipPose) return;
     this.clipDirty = false;
+    this.clipPose = tKey;
     this.lastInView = [...list];
-    const n = writeClipUniforms(revealClip, list.map((w) => w.clip));
+    const n = writeClipUniforms(revealClip, list.map((w) => (w.inPlan ? clipToWorld(w.clip, t) : w.clip)));
     debugLog.live.revealInView = `${n} of ${this.windows.length + (this.xray ? 1 : 0)}`;
     if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
   }
@@ -392,22 +429,22 @@ export class RevealSystem extends createSystem({
     }
   }
 
-  private makeWindow(name: string, geometry: BufferGeometry | null = null): Window {
+  private makeWindow(name: string, geometry: BufferGeometry | null, inPlan: boolean): Window {
     const mask = new Mesh(geometry ?? this.geo, this.maskMat);
     mask.name = `RevealMask:${name}`;
     mask.renderOrder = -100;
     mask.frustumCulled = false;
-    const maskEntity = this.world.createTransformEntity(mask);
+    const maskEntity = inPlan ? this.world.createTransformEntity(mask, { parent: planSpaceEntity(this.world as never) }) : this.world.createTransformEntity(mask);
     // Real things in front of the window (you, furniture) hide it, and so the splat.
     maskEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
     const plug = new Mesh(geometry ?? this.geo, this.plugMat);
     plug.name = `RevealPlug:${name}`;
     plug.renderOrder = -98;
     plug.frustumCulled = false;
-    this.root.add(plug);
+    (inPlan ? planSpace : this.root).add(plug);
     this.clipDirty = true;
     const clip: ClipWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: 0, b1: 0, outline: [] };
-    return { geometry, mask, maskEntity, plug, clip, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
+    return { geometry, mask, maskEntity, plug, clip, inPlan, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
   }
 
   private dropWindow(w: Window): void {
@@ -466,4 +503,10 @@ function prismGeometry(outline: { u: number; v: number }[], z0: number, z1: numb
 function shapeKey(s: RevealShape): string {
   const r = (v: number) => Math.round(v * 100) / 100;
   return `${s.why}:${s.wallId}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
+}
+
+/** A plan-space window's clip in room coordinates (the wall frame turned and moved; the slab and outline are unchanged). */
+function clipToWorld(c: ClipWindow, t: { theta: number; tx: number; tz: number }): ClipWindow {
+  const cs = Math.cos(t.theta), sn = Math.sin(t.theta);
+  return { ...c, ox: cs * c.ox - sn * c.oz + t.tx, oz: sn * c.ox + cs * c.oz + t.tz, dx: cs * c.dx - sn * c.dz, dz: sn * c.dx + cs * c.dz };
 }

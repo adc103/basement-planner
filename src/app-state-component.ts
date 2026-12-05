@@ -136,6 +136,20 @@ export const AppState = createComponent('AppState', {
   scanFits: { type: Types.Int8, default: 0 },
   /** Pins, "x,y,z@wallId" (or @floor) joined by |, plan inches: for tests. */
   pinsInfo: { type: Types.String, default: '' },
+  /** See-through decisions that landed after the splat's draw state was set that frame (should stay 0). */
+  splatLateModes: { type: Types.Int16, default: 0 },
+  /** The plan's place in the room (RoomLock): off, waiting-floor, restoring, placed, lost, unanchored. */
+  roomLock: { type: Types.String, default: 'off' },
+  /** Why it is lost, when it is. */
+  roomLockReason: { type: Types.String, default: '' },
+  /** Distance (cm) of two plan landmarks from Space Setup's nearest corners, logged once the plan is placed: "a,b". */
+  roomLandmarks: { type: Types.String, default: '' },
+  /** Test hook: shift the plan's place in the room ("dx,dz,deg"), as a stale session would. */
+  planShiftTest: { type: Types.String, default: '' },
+  /** Test hook: replace the saved room-position handle with one that can't be restored. */
+  anchorHandleBreak: { type: Types.Boolean, default: false },
+  /** Set by Realign to room: fit the plan as a whole onto Space Setup's walls. */
+  realignRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

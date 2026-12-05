@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { LOCATE_TIMEOUT_MS, RoomLock, type LockAnchor, type LockSession } from '../src/plan/room-lock';
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((a, b) => ((resolve = a), (reject = b)));
+  return { promise, resolve, reject };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function setup(handles: Record<string, string> = { plan: 'h-old' }) {
+  const store = { ...handles };
+  let now = 0;
+  const said: string[] = [];
+  const logs: string[] = [];
+  const lock = new RoomLock({
+    readHandle: (k) => store[k] ?? null,
+    writeHandle: (k, h) => (store[k] = h),
+    log: (m) => logs.push(m),
+    say: (m) => said.push(m),
+    now: () => now,
+  });
+  lock.planChanged('plan');
+  return { lock, store, said, logs, advance: (ms: number) => (now += ms) };
+}
+const anchor = (name: string, deleted: string[] = []): LockAnchor => ({ anchorSpace: name, delete: () => deleted.push(name), requestPersistentHandle: async () => `h-${name}` });
+const session = (restore: (h: string) => Promise<LockAnchor>): LockSession => ({ restorePersistentAnchor: restore, deletePersistentAnchor: async () => undefined });
+const at = (tx: number) => ({ theta: 0, tx, tz: 0 });
+
+describe('restoring the room position', () => {
+  it('a restore from the previous session that finishes late is dropped, not used', async () => {
+    const { lock } = setup();
+    const deleted: string[] = [];
+    const first = deferred<LockAnchor>();
+    const second = deferred<LockAnchor>();
+    lock.sessionStarted(session(() => first.promise));
+    lock.floorSpaceReady();
+    lock.sessionEnded();
+    lock.sessionStarted(session(() => second.promise));
+    lock.floorSpaceReady();
+    second.resolve(anchor('new', deleted));
+    await tick();
+    first.resolve(anchor('old', deleted));
+    await tick();
+    expect(deleted).toEqual(['old']);
+    // Only the new session's anchor gives the pose.
+    const got = lock.frame((a) => (a.anchorSpace === 'new' ? at(2) : at(99)), () => null);
+    expect(got).toEqual(at(2));
+    expect(lock.status).toBe('placed');
+  });
+
+  it('says it is back only once the anchor reports a usable pose', async () => {
+    const { lock, said } = setup();
+    lock.sessionStarted(session(async () => anchor('a')));
+    expect(lock.status).toBe('waiting-floor');
+    expect(lock.ready).toBe(false);
+    lock.floorSpaceReady();
+    await tick();
+    expect(lock.frame(() => null, () => null)).toBeNull();
+    expect(lock.status).toBe('restoring');
+    expect(said).toEqual([]);
+    expect(lock.frame(() => at(1), () => null)).toEqual(at(1));
+    expect(lock.status).toBe('placed');
+    expect(said).toEqual(['Plan back in place.']);
+  });
+
+  it('nothing happens before the floor space is ready', async () => {
+    let asked = 0;
+    const { lock } = setup();
+    lock.sessionStarted(session(async () => (asked++, anchor('a'))));
+    await tick();
+    expect(asked).toBe(0);
+    lock.floorSpaceReady();
+    await tick();
+    expect(asked).toBe(1);
+  });
+
+  it('a failed restore keeps the handle, makes no new anchor, and is lost (Realign offered)', async () => {
+    const { lock, store } = setup();
+    let made = 0;
+    lock.sessionStarted(session(async () => Promise.reject(new Error('not found'))));
+    lock.floorSpaceReady();
+    await tick();
+    expect(lock.status).toBe('lost');
+    expect(store.plan).toBe('h-old');
+    lock.frame(() => null, () => (made++, null));
+    expect(made).toBe(0);
+  });
+
+  it('an anchor that never reports a pose is lost after a while, handle kept', async () => {
+    const { lock, store, advance } = setup();
+    lock.sessionStarted(session(async () => anchor('a')));
+    lock.floorSpaceReady();
+    await tick();
+    advance(LOCATE_TIMEOUT_MS + 1);
+    lock.frame(() => null, () => null);
+    expect(lock.status).toBe('lost');
+    expect(store.plan).toBe('h-old');
+    // Found later after all (walked into view of it): placed.
+    expect(lock.frame(() => at(3), () => null)).toEqual(at(3));
+    expect(lock.status).toBe('placed');
+  });
+
+  it('a reference-space reset holds everything until the anchor reports again', async () => {
+    const { lock } = setup();
+    lock.sessionStarted(session(async () => anchor('a')));
+    lock.floorSpaceReady();
+    await tick();
+    lock.frame(() => at(1), () => null);
+    lock.referenceReset();
+    expect(lock.ready).toBe(false);
+    expect(lock.frame(() => at(1), () => null)).toBeNull();
+    lock.floorSpaceReady();
+    expect(lock.status).toBe('restoring');
+    expect(lock.frame(() => at(1.5), () => null)).toEqual(at(1.5));
+    expect(lock.status).toBe('placed');
+  });
+});
+
+describe('saving the room position', () => {
+  it('first visit: anchors where the plan is, after the floor space is ready', async () => {
+    const { lock, store } = setup({});
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.frame(() => null, () => Promise.resolve(anchor('first')));
+    expect(store.plan).toBeUndefined();
+    lock.floorSpaceReady();
+    expect(lock.status).toBe('placed'); // nothing earlier to restore: usable at once
+    lock.frame(() => null, () => Promise.resolve(anchor('first')));
+    await tick();
+    await tick();
+    expect(store.plan).toBe('h-first');
+    expect(lock.status).toBe('placed');
+  });
+
+  it('a save that fails keeps the old handle', async () => {
+    const { lock, store } = setup();
+    lock.sessionStarted(session(async () => anchor('a')));
+    lock.floorSpaceReady();
+    await tick();
+    lock.frame(() => at(1), () => null);
+    lock.placedByHand();
+    const ok = await lock.save(() => Promise.reject(new Error('quota')), 'done');
+    expect(ok).toBe(false);
+    expect(store.plan).toBe('h-old');
+  });
+
+  it('a save that finishes after the session ended is dropped', async () => {
+    const { lock, store } = setup();
+    const deleted: string[] = [];
+    lock.sessionStarted(session(async () => anchor('a')));
+    lock.floorSpaceReady();
+    await tick();
+    const slow = deferred<LockAnchor>();
+    const saving = lock.save(() => slow.promise, null);
+    lock.sessionEnded();
+    slow.resolve(anchor('late', deleted));
+    expect(await saving).toBe(false);
+    expect(store.plan).toBe('h-old');
+    expect(deleted).toContain('late');
+  });
+});

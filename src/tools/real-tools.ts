@@ -21,6 +21,7 @@ import {
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
+import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, type Vec2 } from '../core/geom2d.js';
 import { SOFFIT_WIDTH_IN } from '../core/ceiling.js';
@@ -136,7 +137,7 @@ export class RealToolsSystem extends createSystem({
 
     this.pins = new Group();
     this.pins.name = 'Pins';
-    this.world.createTransformEntity(this.pins);
+    planSpace.add(this.pins); // built in plan space
     this.pinGeo = new SphereGeometry(0.03, 16, 12);
 
     this.measureLines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xfacc15 }));
@@ -699,9 +700,10 @@ export class RealToolsSystem extends createSystem({
 
   /** One coloured dot and short label per pin; rebuilt when pins or alignment change. */
   private drawPins(): void {
-    const { session, transform } = appContext();
+    const { session } = appContext();
+    const transform = PLAN_SPACE;
     const plan = session.store.plan;
-    const key = `${plan.markers.map((m) => `${m.id}:${m.x}:${m.y}:${m.z}`).join(',')}|${transform.theta},${transform.tx},${transform.tz}`;
+    const key = plan.markers.map((m) => `${m.id}:${m.x}:${m.y}:${m.z}`).join(',');
     if (key === this.pinsKey) return;
     this.pinsKey = key;
     // For tests and the CLI: every pin's spot and the wall it is on.

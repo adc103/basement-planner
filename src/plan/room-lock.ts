@@ -1,0 +1,263 @@
+/**
+ * Keeping the plan's place in the room across visits (a persistent Quest
+ * anchor at the plan's origin), as a small state machine with no rendering
+ * in it, so its timing can be tested with mocked sessions.
+ *
+ *  off            not in AR
+ *  waiting-floor  in AR, the floor-level reference space isn't ready yet
+ *  restoring      the saved anchor is being restored, or has been and hasn't
+ *                 reported a usable pose yet (nothing uses room coordinates)
+ *  placed         the anchor's pose is applied: the plan is where it was
+ *  lost           the saved anchor couldn't be restored or located: the
+ *                 handle is kept (it may come back), Realign to room offered
+ *  unanchored     placed, but anchors aren't available here (this visit only)
+ *
+ * Every async step is tied to the epoch it started in (session, plan,
+ * reference-space reset): a result from an older epoch is dropped (and an
+ * anchor it made, deleted). A saved handle is only replaced once a new one is
+ * saved, and never cleared because a restore failed.
+ */
+
+export type LockStatus = 'off' | 'waiting-floor' | 'restoring' | 'placed' | 'lost' | 'unanchored';
+
+/** The bits of an XR anchor we use. */
+export interface LockAnchor {
+  anchorSpace: unknown;
+  delete?: () => void;
+  requestPersistentHandle?: () => Promise<string>;
+}
+export interface LockSession {
+  restorePersistentAnchor?: (handle: string) => Promise<LockAnchor>;
+  deletePersistentAnchor?: (handle: string) => Promise<void>;
+}
+export interface LockDeps {
+  readHandle(key: string): string | null;
+  writeHandle(key: string, handle: string): void;
+  log(message: string): void;
+  say(message: string): void;
+  now(): number;
+}
+/** A pose read from an anchor this frame: the plan transform it gives, or null when not tracked. */
+export type PoseReader = (anchor: LockAnchor) => { theta: number; tx: number; tz: number } | null;
+/** Make an anchor at the plan's current origin in this frame (null when anchors aren't available). */
+export type AnchorMaker = () => Promise<LockAnchor> | null;
+
+/** Waiting this long for a restored anchor's first pose means it can't be located here, ms. */
+export const LOCATE_TIMEOUT_MS = 10000;
+
+export class RoomLock {
+  status: LockStatus = 'off';
+  /** Why it is lost, for the start card. */
+  reason = '';
+  private epoch = 0;
+  private session: LockSession | null = null;
+  private key = '';
+  private floorReady = false;
+  private anchor: LockAnchor | null = null;
+  private restoringSince = 0;
+  private wantCreate = false;
+  private saving = false;
+
+  constructor(private deps: LockDeps) {}
+
+  /** A new AR session: nothing is known about where the plan is until its floor space and anchor say so. */
+  sessionStarted(session: LockSession): void {
+    this.epoch++;
+    this.session = session;
+    this.dropAnchor();
+    this.floorReady = false;
+    this.status = 'waiting-floor';
+    this.reason = '';
+  }
+
+  sessionEnded(): void {
+    this.epoch++;
+    this.session = null;
+    this.dropAnchor();
+    this.floorReady = false;
+    this.status = 'off';
+  }
+
+  /** Which plan is open (its anchor is its own). */
+  planChanged(key: string): void {
+    if (key === this.key) return;
+    this.key = key;
+    if (!this.session) return;
+    this.epoch++;
+    this.dropAnchor();
+    this.status = this.floorReady ? 'restoring' : 'waiting-floor';
+    if (this.floorReady) this.begin();
+  }
+
+  /** The session's floor-level reference space is in place (or was reset and is in place again). */
+  floorSpaceReady(): void {
+    if (!this.session) return;
+    if (!this.floorReady) this.deps.log('floor space ready');
+    this.floorReady = true;
+    if (this.status === 'waiting-floor') this.begin();
+  }
+
+  /**
+   * Tracking moved the reference space (a reset): the anchor stays valid, but
+   * hold everything until it reports a pose in the new space.
+   */
+  referenceReset(): void {
+    if (!this.session) return;
+    this.epoch++;
+    this.deps.log('reference space reset');
+    this.floorReady = false;
+    if (this.anchor) {
+      this.status = 'waiting-floor';
+    } else if (this.status !== 'lost' && this.status !== 'unanchored') {
+      this.status = 'waiting-floor';
+    }
+  }
+
+  private begin(): void {
+    const handle = this.deps.readHandle(this.key);
+    if (this.anchor) {
+      // After a reset: the anchor we had, waiting for its pose in the new space.
+      this.status = 'restoring';
+      this.restoringSince = this.deps.now();
+      return;
+    }
+    if (!handle) {
+      // First visit with this plan on this headset (or a new plan): there is
+      // no earlier place to restore, so it is placed where it is now, and
+      // anchored there in the background.
+      this.status = 'placed';
+      this.wantCreate = true;
+      return;
+    }
+    if (!this.session?.restorePersistentAnchor) {
+      this.status = 'lost';
+      this.reason = 'This browser cannot restore saved room positions.';
+      return;
+    }
+    this.status = 'restoring';
+    this.restoringSince = this.deps.now();
+    const epoch = this.epoch;
+    this.session
+      .restorePersistentAnchor(handle)
+      .then((anchor) => {
+        if (epoch !== this.epoch) {
+          // Finished after the session, plan or space changed: not ours any more.
+          anchor.delete?.();
+          this.deps.log('dropped a restore from an earlier session');
+          return;
+        }
+        this.anchor = anchor;
+        this.restoringSince = this.deps.now();
+        this.deps.log('anchor restored, waiting for its first pose');
+      })
+      .catch((err: unknown) => {
+        if (epoch !== this.epoch) return;
+        // Keep the handle: it may be found next time (or after you walk around).
+        this.status = 'lost';
+        this.reason = `The saved room position was not found (${err instanceof Error ? err.message : String(err)}).`;
+        this.deps.log(`anchor restore failed: ${this.reason}`);
+      });
+  }
+
+  /**
+   * Each frame in AR: apply the anchor's pose (the first usable one places
+   * the plan), make the first anchor if this plan has none, and give up
+   * locating after a while. Returns the transform to use, or null to leave it.
+   */
+  frame(read: PoseReader, make: AnchorMaker): { theta: number; tx: number; tz: number } | null {
+    if (!this.session || !this.floorReady) return null;
+    if (this.wantCreate && !this.saving) {
+      this.wantCreate = false;
+      void this.save(make, null, 'placed');
+      return null;
+    }
+    if (!this.anchor) {
+      if (this.status === 'restoring' && !this.saving && this.restoringSince && this.deps.now() - this.restoringSince > LOCATE_TIMEOUT_MS) this.giveUp();
+      return null;
+    }
+    const pose = read(this.anchor);
+    if (!pose) {
+      if (this.status === 'restoring' && this.deps.now() - this.restoringSince > LOCATE_TIMEOUT_MS) this.giveUp();
+      return null;
+    }
+    if (this.status === 'restoring' || this.status === 'lost') {
+      this.status = 'placed';
+      this.reason = '';
+      this.deps.log(`anchor first pose: ${pose.tx.toFixed(3)}, ${pose.tz.toFixed(3)} m, ${((pose.theta * 180) / Math.PI).toFixed(1)} deg`);
+      this.deps.say('Plan back in place.');
+    }
+    return pose;
+  }
+
+  private giveUp(): void {
+    this.status = 'lost';
+    this.reason = 'The saved room position could not be located here.';
+    this.deps.log('anchor not located in time');
+  }
+
+  /**
+   * Anchor the plan where it is now (after Align or Realign, or the first
+   * time), replacing the saved handle only once the new one is saved.
+   */
+  async save(make: AnchorMaker, done: string | null, after: 'placed' = 'placed'): Promise<boolean> {
+    const epoch = this.epoch;
+    const pending = make();
+    if (!pending) {
+      this.status = 'unanchored';
+      this.deps.log('anchors not available: placement kept for this visit only');
+      return false;
+    }
+    this.saving = true;
+    try {
+      const anchor = await pending;
+      const handle = await anchor.requestPersistentHandle?.();
+      if (epoch !== this.epoch) {
+        anchor.delete?.();
+        return false;
+      }
+      const old = this.deps.readHandle(this.key);
+      if (handle) this.deps.writeHandle(this.key, handle);
+      // Only now let the old one go.
+      if (old && handle && old !== handle) await this.session?.deletePersistentAnchor?.(old).catch(() => undefined);
+      this.anchor?.delete?.();
+      this.anchor = anchor;
+      this.status = handle ? after : 'unanchored';
+      this.restoringSince = this.deps.now();
+      if (done) this.deps.say(done);
+      this.deps.log(handle ? 'room position saved' : 'anchor made but not saved: placement kept for this visit only');
+      return true;
+    } catch (err) {
+      if (epoch === this.epoch) {
+        this.deps.say(`Could not save the room position: ${err instanceof Error ? err.message : String(err)}`);
+        // The old anchor (if any) and its handle stay.
+        if (!this.anchor) this.status = 'unanchored';
+      }
+      return false;
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  /** You placed the plan by hand (Align or Realign): it is placed now, whatever happened to the anchor. */
+  placedByHand(): void {
+    if (!this.session) return;
+    // The old anchor would pull the plan back: let it go (its handle stays until the new one is saved).
+    this.anchor?.delete?.();
+    this.anchor = null;
+    this.wantCreate = false;
+    this.status = 'placed';
+    this.reason = '';
+  }
+
+  /** Room coordinates can be trusted (show and edit the plan, import, sync). */
+  get ready(): boolean {
+    return this.status === 'placed' || this.status === 'unanchored' || this.status === 'off';
+  }
+
+  private dropAnchor(): void {
+    this.anchor?.delete?.();
+    this.anchor = null;
+    this.wantCreate = false;
+    this.restoringSince = 0;
+  }
+}

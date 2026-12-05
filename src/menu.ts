@@ -3,6 +3,7 @@ import { captureService } from './capture/capture-service.js';
 import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { disposeTextSprite, makeTextSprite } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
+import { roomState } from './app/plan-space.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { MARKER_TYPES } from './core/plan.js';
@@ -136,7 +137,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -182,6 +183,8 @@ export class MenuSystem extends createSystem({
       );
     }
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.None)));
+    // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
+    on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
     on('view-scan', () =>
       this.withApp((app) => {
         const shown = !(app.getValue(AppState, 'scanShown') ?? true);
@@ -272,6 +275,11 @@ export class MenuSystem extends createSystem({
   }
 
   private setTool(app: Entity, tool: ToolId): void {
+    // While the plan's place is being restored (or is lost) only Align can work: it places the plan.
+    if (!roomState.ready && tool !== Tool.None && tool !== Tool.Align) {
+      app.setValue(AppState, 'message', roomState.status === 'lost' ? 'First put the plan back in place: Realign to room, or Align with two corners.' : 'One moment: finding where your plan is in this room.');
+      return;
+    }
     app.setValue(AppState, 'tool', tool);
     app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
   }

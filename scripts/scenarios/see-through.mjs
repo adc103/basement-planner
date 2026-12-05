@@ -247,6 +247,11 @@ check('and closes on release', state(app).revealCount === 0, `${state(app).revea
 const perf = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[perf\]/.test(l.message)).map((l) => l.message);
 console.log(perf.slice(-3).join('\n'));
 check('the perf timeline records frames, the scan draw and the cuts in view', perf.some((l) => /splat reveal, cuts [1-9]\d*\/\d+ in view\] frame [\d.]+ p95/.test(l)) && perf.some((l) => /cut rebuilds/.test(l)), perf.at(-1));
+// Off -> cut-out -> off and photo check <-> cut-out all happened above: never a mode change after the draw state was set.
+const allLogs = cli(['browser', 'logs'], { count: 200 }).result;
+const sinceLoad = Math.max(0, ...allLogs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
+const late = allLogs.filter((l) => l.timestamp > sinceLoad && /\[splat\] late mode change/.test(l.message));
+check('see-through decisions and the splat draw state agree every frame', late.length === 0 && state(app).splatLateModes === 0, `${state(app).splatLateModes} late; ${late.map((l) => l.message).join(' | ')}`);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

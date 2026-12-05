@@ -3,6 +3,7 @@ import { uiFocus } from '../ui/ui-focus.js';
 import { createSystem, Group, Pressed, Quaternion, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
+import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { upsertRoom } from '../core/ops.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
@@ -33,7 +34,7 @@ export class RoomsToolSystem extends createSystem({
   init(): void {
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
-    this.world.createTransformEntity(this.labels);
+    planSpace.add(this.labels); // built in plan space
   }
 
   update(): void {
@@ -96,9 +97,10 @@ export class RoomsToolSystem extends createSystem({
 
   /** Name and area of each named room, flat on its floor; rebuilt when the plan or alignment changes. */
   private drawLabels(): void {
-    const { session, transform } = appContext();
+    const { session } = appContext();
+    const transform = PLAN_SPACE;
     const plan = session.store.plan;
-    const key = `${plan.updatedAt}|${transform.theta},${transform.tx},${transform.tz}`;
+    const key = plan.updatedAt;
     if (key === this.labelKey) return;
     this.labelKey = key;
     for (const c of [...this.labels.children]) disposeTextSprite(c as Sprite);

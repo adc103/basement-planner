@@ -22,6 +22,7 @@ import { wallEnds } from '../core/ops.js';
 import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, goodFit, goodRoomFit, roomCorners, wallFaceTargets, type FitResult, type Pose2, type RoomFeatures } from '../core/scanFit.js';
 import { debugLog } from '../app/debug-report.js';
 import { globalAlignAsync } from './align-async.js';
+import { roomState } from '../app/plan-space.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -128,7 +129,22 @@ export class ScanSystem extends createSystem({
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.None);
         app.setValue(AppState, 'splatPhoto', false);
-        this.say('Scan placed. It stays lined up with the plan from now on.');
+        // Done closes a preview you didn't keep: say where that leaves the scan.
+        const pending = !!captureService.candidate;
+        const placed = !!captureService.current?.meta.pose;
+        if (pending) {
+          captureService.candidate = null;
+          this.clearFits();
+        }
+        this.say(
+          !pending
+            ? placed
+              ? 'Scan placed. It stays lined up with the plan from now on.'
+              : 'The scan is not placed yet: Align scan to room when you want to line it up.'
+            : placed
+              ? 'Preview closed without keeping it: the scan is back where it was.'
+              : 'Preview closed without keeping it: the scan is still not placed.',
+        );
       }),
     );
     this.cleanupFuncs.push(captureService.subscribe(() => (this.shown = null)));
@@ -183,7 +199,7 @@ export class ScanSystem extends createSystem({
     this.floorLine.visible = aligning;
     // Lining up shows the candidate; everywhere else, the accepted placement.
     const pose = (aligning ? captureService.shownPose() : capture?.meta.pose) ?? null;
-    this.root.visible = !!capture && !!pose && inXR && (app.getValue(AppState, 'scanShown') ?? true);
+    this.root.visible = !!capture && !!pose && inXR && roomState.ready && (app.getValue(AppState, 'scanShown') ?? true);
     if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
     if (capture && pose) {
       const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);

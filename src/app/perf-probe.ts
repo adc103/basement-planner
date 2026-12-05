@@ -1,6 +1,7 @@
 import { createSystem, VisibilityState } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
 import { systemTime } from './safe-systems.js';
+import { roomPoseWork, roomState } from './plan-space.js';
 
 /** Frames kept for the rolling numbers (about 10 s at 90 Hz). */
 const RING = 1024;
@@ -134,7 +135,8 @@ export class PerfProbeSystem extends createSystem({}) {
       `cpu systems ${sys.toFixed(1)} (most: ${top.replace(/System$/, '')} ${(topMs / frames).toFixed(1)}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
       `splat drawn ${sw.drawnFrames}/${frames} frames, updates ${(sw.updates / secs).toFixed(1)}/s ${sw.updates ? (sw.updateMs / sw.updates).toFixed(1) : 0}, ` +
       `sorts ${(sw.sorts / secs).toFixed(1)}/s, readback ${sw.readbacks ? (sw.readbackMs / sw.readbacks).toFixed(1) : 0} | ` +
-      `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)})`;
+      `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
+      `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}]`;
     debugLog.perf.push(line);
     if (debugLog.perf.length > MAX_TIMELINE) debugLog.perf.shift();
     debugLog.live.perf = `frame ${avg.toFixed(1)}/${p95.toFixed(1)}/${worst.toFixed(1)} ms`;
@@ -148,5 +150,7 @@ export class PerfProbeSystem extends createSystem({}) {
     systemTime.byName.clear();
     sw.updates = sw.updateMs = sw.sorts = sw.readbackMs = sw.readbacks = sw.drawnFrames = 0;
     revealWork.rebuilds = revealWork.ms = revealWork.worstMs = 0;
+    roomPoseWork.moves = 0;
+    roomPoseWork.worstJumpMm = 0;
   }
 }

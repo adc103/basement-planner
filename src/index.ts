@@ -6,6 +6,7 @@ import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
 import { PerfProbeSystem } from './app/perf-probe.js';
+import { PlanSpaceSystem } from './app/plan-space.js';
 import { InspectorSystem } from './inspector.js';
 import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
@@ -63,6 +64,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(UiFocusSystem);
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(AlignmentSystem);
+  // Right after the room pose is updated, so everything this frame sees the same plan placement.
+  world.registerSystem(PlanSpaceSystem);
   world.registerSystem(PlanViewSystem);
   world.registerSystem(WallsToolSystem);
   world.registerSystem(EditToolsSystem);
@@ -85,8 +88,9 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(LabelScaleSystem);
   world.registerSystem(CaptureSystem);
   world.registerSystem(ScanSystem);
-  world.registerSystem(SplatSystem);
+  // RevealSystem decides this frame's see-through (masks, clips, splat mode) before SplatSystem sets the draw state.
   world.registerSystem(RevealSystem);
+  world.registerSystem(SplatSystem);
   world.registerSystem(LabSystem);
   guardSystems(world);
 });

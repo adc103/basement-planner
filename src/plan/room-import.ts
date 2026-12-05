@@ -8,6 +8,7 @@ import { scanSignature, wallsFromScan, type ScanPlane } from '../core/roomScan.j
 import { mToIn } from '../core/units.js';
 import { attachWallItems } from '../core/wallItems.js';
 import { collectPlanes, wallArtItems } from './space-setup.js';
+import { roomState } from '../app/plan-space.js';
 
 /** Wait this long after the last plane change before importing (planes arrive in bursts). */
 /** How often to look for changed pictures, seconds. */
@@ -54,6 +55,14 @@ export class RoomImportSystem extends createSystem({
     if (!app) return;
     const requested = app.getValue(AppState, 'importRequested') ?? false;
     const settled = this.changedAt >= 0 && this.elapsed - this.changedAt > SETTLE_S;
+    // Room coordinates aren't trustworthy while the plan's place is restoring or lost: wait.
+    if (!roomState.ready) {
+      if (requested) {
+        app.setValue(AppState, 'importRequested', false);
+        app.setValue(AppState, 'message', 'Put the plan back in place first (Realign to room), then import.');
+      }
+      return;
+    }
     this.syncPictures(app);
     if (!requested && !settled) return;
     if (requested) app.setValue(AppState, 'importRequested', false);
@@ -76,6 +85,11 @@ export class RoomImportSystem extends createSystem({
     const plan = store.plan;
     if (!plan.walls.some((w) => w.kind === 'existing' && w.source === 'scan')) return;
     const planes = collectPlanes(this.queries.planes.entities);
+    // Only from a real look at this room: no planes (session ended, data
+    // gone) or a different room's walls leave the saved pictures alone.
+    const { transform } = appContext();
+    const seen = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), plan.settings.foundationThickness);
+    if (seen.walls.length < 2 || scanSignature(seen.walls, []) !== plan.settings.scanSignature) return;
     const floorY = floorHeight(planes);
     const art = wallArtItems(planes, this.queries.meshes.entities, floorY);
     const key = art.map((a) => a.corners.map((c) => `${Math.round(c.p.x)},${Math.round(c.p.y)},${Math.round(c.z)}`).join(';')).sort().join('|');

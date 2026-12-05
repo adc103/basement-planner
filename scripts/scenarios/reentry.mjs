@@ -1,0 +1,100 @@
+// Leaving AR and coming back keeps the room placement. On re-entry the plan
+// waits (Restoring room position) for this session's floor space and the
+// first pose of its saved anchor, then comes back where it was: no import,
+// no rebuild. Also after a reload. When the anchor can't be restored, the
+// saved handle is kept, the plan stays hidden, and Realign to room puts the
+// whole plan back onto Space Setup's walls. Landmarks: two plan corners
+// against Space Setup's nearest corners.
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, entity } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+await ensureSession();
+let app = await freshApp();
+const waitLock = async (want, s = 10) => {
+  for (let i = 0; i < s * 4 && state(app).roomLock !== want; i++) await sleep(250);
+  return state(app).roomLock;
+};
+const roomLogs = () => {
+  const logs = cli(['browser', 'logs'], { count: 200 }).result;
+  const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
+  return logs.filter((l) => l.timestamp > since && /^\[room\]|^\[xr\] reference/.test(l.message)).map((l) => l.message);
+};
+const exitXR = async () => {
+  cli(['xr', 'exit'], {});
+  await sleep(1200);
+};
+const landmarksOk = (s) => {
+  const cm = s.roomLandmarks.split(',').map(Number);
+  return cm.length === 2 && cm.every((d) => d < 3);
+};
+
+await enterXR();
+check('first visit: the plan is anchored once the floor space is ready', (await waitLock('placed')) === 'placed', state(app).roomLock);
+for (let i = 0; i < 24 && state(app).roomSetup !== 'found'; i++) await sleep(250);
+await clickUi('start-import');
+for (let i = 0; i < 16 && state(app).walls < 4; i++) await sleep(250);
+check('room imported (4 real walls)', state(app).walls === 4);
+const walls = state(app).walls;
+const logs1 = roomLogs();
+console.log(logs1.join('\n'));
+check('logged: floor space ready, then the anchor saved', logs1.some((l) => /floor space ready/.test(l)) && logs1.some((l) => /room position saved/.test(l)), logs1.join(' | '));
+
+// Leave, walk somewhere else facing another way, come back.
+await exitXR();
+check('out of AR: off', state(app).roomLock === 'off', state(app).roomLock);
+cli(['xr', 'enter'], {});
+// Somewhere else in the room, facing another way (the emulator keeps its origin; a Quest's may differ).
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 1.5, y: 1.6, z: 1.2 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: -2, y: 1.2, z: -1 } });
+let saw = new Set();
+for (let i = 0; i < 40 && state(app).roomLock !== 'placed'; i++) {
+  saw.add(state(app).roomLock);
+  await sleep(100);
+}
+await sleep(500);
+let s = state(app);
+{
+  const l = roomLogs();
+  const ready = l.findIndex((x) => /floor space ready/.test(x));
+  const restored = l.findIndex((x) => /anchor restored, waiting/.test(x));
+  const first = l.findIndex((x) => /anchor first pose/.test(x));
+  check('re-entry waits: floor space ready, then the anchor restored, then its first pose', ready >= 0 && ready < restored && restored < first, l.join(' | '));
+}
+check('then the plan is back in place, with no import', s.roomLock === 'placed' && s.walls === walls, `${s.roomLock}; ${s.walls} walls; ${s.message}`);
+check('and lines up with the room (landmarks within 3 cm of Space Setup corners)', landmarksOk(s), s.roomLandmarks);
+const logs2 = roomLogs();
+check('logged: floor space ready, the anchor restored and its first pose', logs2.some((l) => /anchor first pose/.test(l)), logs2.slice(-6).join(' | '));
+check('no new anchor was made on re-entry', !logs2.slice(logs1.length).some((l) => /room position saved/.test(l)), logs2.slice(logs1.length).join(' | '));
+
+// A reload: the same.
+cli(['browser', 'reload'], {});
+await sleep(5000);
+app = entity('AppState');
+await enterXR();
+s = { roomLock: await waitLock('placed') , ...state(app) };
+check('after a reload: back in place, nothing imported again', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}`);
+
+// The saved position can't be restored: kept, plan hidden, Realign puts it back.
+setState(app, 'anchorHandleBreak', true);
+await sleep(300);
+await exitXR();
+cli(['xr', 'enter'], {});
+// And the placement in memory is stale (as from another session): 40 cm off and turned 12 degrees.
+setState(app, 'planShiftTest', '0.4,-0.3,12');
+s = { roomLock: await waitLock('lost', 15), ...state(app) };
+check('an unrestorable anchor: lost, not re-anchored somewhere stale', s.roomLock === 'lost' && !roomLogs().slice(-4).some((l) => /room position saved/.test(l)), `${s.roomLock}; ${roomLogs().slice(-4).join(' | ')}`);
+const planShown = cli(['ecs', 'find'], { namePattern: '^PlanSpace$' }).result.entities[0];
+const vis = planShown ? cli(['ecs', 'query'], { entityIndex: planShown.entityIndex }).result : null;
+console.log('PlanSpace', JSON.stringify(vis)?.slice(0, 200));
+await sleep(800);
+check('the card offers Realign to room', cli(['xr', 'list-targets']).result.targets.some((t) => t.name === 'start-realign'));
+await clickUi('start-realign');
+await sleep(1500);
+s = state(app);
+check('Realign to room puts the whole plan back (same walls, landmarks within 3 cm)', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}; ${s.message}`);
+check('it moved the plan back by about the stale offset', roomLogs().some((l) => /realigned: moved 0\.(4|5)\d* m, turned -?1[12]\.\d deg/.test(l)), roomLogs().filter((l) => /realigned/.test(l)).join(' | '));
+check('and saves a new room position', roomLogs().some((l) => /room position saved/.test(l)), roomLogs().slice(-4).join(' | '));
+
+const errors = errorsSinceReload();
+check('no console errors', errors.length === 0, errors.join(' | '));
+process.exit(failed() ? 1 : 0);
