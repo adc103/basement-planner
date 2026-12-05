@@ -91,6 +91,8 @@ export const OpeningSchema = z.object({
   swing: z.enum(['left', 'right']).default('left'),
   /** 'existing' = already there; 'new' = to be cut or framed. */
   kind: z.enum(['new', 'existing']).default('new'),
+  /** Added by a Space Setup import (not by you): a re-import may drop it with its wall. */
+  fromScan: z.boolean().default(false),
   ...elementFields,
   ...provenanceFields,
 });

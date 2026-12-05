@@ -26,6 +26,7 @@ export class RoomImportSystem extends createSystem({
   private elapsed = 0;
   private v = new Vector3();
 
+  private refusedSignature = '';
   private hinted = '';
 
   init(): void {
@@ -74,6 +75,8 @@ export class RoomImportSystem extends createSystem({
     app.setValue(AppState, 'spaceSetupWalls', result.walls.length);
     const signature = scanSignature(result.walls, []);
     if (!manual && signature === settings.scanSignature) return;
+    // Already refused for this Space Setup version: wait for you to Import room.
+    if (!manual && signature === this.refusedSignature) return;
     if (!manual && !settings.autoImportScan) {
       // Never change the plan unasked (a stale Space Setup would look like an
       // old room appearing); just say a scan is available, once.
@@ -88,12 +91,20 @@ export class RoomImportSystem extends createSystem({
         ? Math.round(mToIn(result.ceilingY - result.floorY))
         : settings.wallHeight;
     let count = 0;
+    const refusedBefore = store.blocked.count;
     store.edit('Import room', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
       d.settings.scanSignature = signature;
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
     });
+    if (store.blocked.count !== refusedBefore) {
+      // Refused to protect your edits (nothing changed). A background refresh
+      // says so once per Space Setup version; Import room says it every time.
+      this.refusedSignature = signature;
+      app.setValue(AppState, 'message', manual ? store.blocked.message : `Space Setup changed, but updating the real walls would lose your edits. Use Import room to see why.`);
+      return;
+    }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'message', `Imported ${count} real walls. Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Draw, then Wall.'}`);
   }

@@ -41,6 +41,7 @@ import {
 import { pickSoffit, pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
 import { prismPositions } from '../core/prismMesh.js';
+import { slideWallTo } from '../core/slide.js';
 import { defaultSnapOptions, primaryAxis, slideSnap, snap } from '../core/snapping.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { insideOutline } from '../core/wallFace.js';
@@ -564,8 +565,13 @@ export class EditToolsSystem extends createSystem({
       const snapped = { x: Math.round(result.point.x * 4) / 4, y: Math.round(result.point.y * 4) / 4 };
       if (!drag.moved && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
       drag.moved = true;
+      const ok = store.edit('Move corner', (d) => {
+        moveNode(d, drag.nodeId, snapped);
+        return true;
+      });
+      // Refused (a door would not fit): no snap shown for a spot the corner never reached.
+      if (!ok) return this.snapVis.hideSnap();
       this.snapVis.showSnap(result);
-      store.edit('Move corner', (d) => moveNode(d, drag.nodeId, snapped));
       app.setValue(AppState, 'message', result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
       const delta = sub(this.heldPoint(drag.reach), drag.start);
@@ -580,13 +586,20 @@ export class EditToolsSystem extends createSystem({
       drag.moved = true;
       const s = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
       const step = s.across - drag.across;
+      if (step === 0) return;
+      // Only a slide the plan accepted moves our idea of where the wall is:
+      // after a refused one (a door would not fit) the next frame measures
+      // from where the wall really stands, so backing off works as expected.
+      const now = slideWallTo(store, drag.wallId, n, drag.across, s.across);
+      if (now !== s.across) {
+        this.snapVis.hideSnap();
+        return; // the refusal's reason is already on screen
+      }
+      drag.across = now;
       if (s.guide) {
         const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
         this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
       } else this.snapVis.hideSnap();
-      if (step === 0) return;
-      store.edit('Move wall', (d) => moveWall(d, drag.wallId, { x: n.x * step, y: n.y * step }));
-      drag.across = s.across;
       app.setValue(AppState, 'message', s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
     } else {
       const door = plan.openings.find((o) => o.id === drag.openingId);

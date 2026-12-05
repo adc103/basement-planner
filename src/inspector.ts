@@ -490,18 +490,28 @@ export class InspectorSystem extends createSystem({
     const plan = appContext().session.store.plan;
     const wall = plan.walls.find((w) => w.id === id);
     const extra = wall ? wallLength(plan, wall) - wallClearLength(plan, wall) : 0;
-    if (id)
-      appContext().session.store.edit('Wall length', (d) => {
-        setWallLength(d, id, length + extra);
-        // Moving an end can take it into or out of a real wall: settle on the typed span.
-        for (let i = 0; i < 2; i++) {
-          const w = d.walls.find((x) => x.id === id) as typeof wall;
-          if (!w) return;
-          const off = length - wallClearLength(d as never, w);
-          if (Math.abs(off) < 0.1) return;
-          setWallLength(d, id, wallLength(d as never, w) + off);
-        }
-      });
+    if (!id) return this.closeKeypad();
+    const store = appContext().session.store;
+    const refused = store.blocked.count;
+    const ok = store.edit('Wall length', (d) => {
+      if (!setWallLength(d, id, length + extra)) return false;
+      // Moving an end can take it into or out of a real wall: settle on the typed span.
+      for (let i = 0; i < 2; i++) {
+        const w = d.walls.find((x) => x.id === id) as typeof wall;
+        if (!w) break;
+        const off = length - wallClearLength(d as never, w);
+        if (Math.abs(off) < 0.1) break;
+        setWallLength(d, id, wallLength(d as never, w) + off);
+      }
+      return true;
+    });
+    if (!ok) {
+      // Keep what you typed and say why, so you can fix it.
+      const why = store.blocked.count !== refused ? store.blocked.message : 'That length does not work for this wall (both ends are joined to walls that cannot move).';
+      this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: why });
+      this.say(why);
+      return;
+    }
     this.say(`Wall set to ${formatLength(length)}.`);
     this.closeKeypad();
   }

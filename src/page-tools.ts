@@ -30,8 +30,15 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     const file = importInput?.files?.[0];
     if (!file) return;
     try {
-      const { saved } = session.importJson(await file.text());
-      say(saved ? `Loaded ${file.name}. Undo in AR, or Import again, brings the old plan back.` : `Loaded ${file.name}, but this browser would not save it: export it before closing the page.`);
+      const { saved, backedUp } = session.importJson(await file.text());
+      say(
+        !saved
+          ? `Loaded ${file.name}, but this browser would not save it: export it before closing the page.`
+          : backedUp
+            ? `Loaded ${file.name}. Undo in AR, or Restore previous plan here, brings the old plan back.`
+            : `Loaded ${file.name}. Undo in AR brings the old plan back this session (a copy could not be kept for later).`,
+      );
+      refreshRestore();
     } catch (e) {
       say(e instanceof Error ? e.message : 'Could not read that file.');
     } finally {
@@ -49,11 +56,59 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   const onStartOver = () => {
     const ok = typeof confirm === 'function' ? confirm('Start over? This clears every wall, door, room and import, and removes the scan. Undo in AR brings the plan back, not the scan.') : true;
     if (!ok) return;
-    const { saved } = session.startOver();
+    const { saved, backedUp } = session.startOver();
     void captureService.remove();
-    say(saved ? 'Started over with an empty plan.' : 'Started over, but this browser is not saving.');
+    say(!saved ? 'Started over, but this browser is not saving.' : backedUp ? 'Started over with an empty plan. Restore previous plan brings the old one back (not the scan).' : 'Started over with an empty plan. Undo in AR brings the old one back this session.');
+    refreshRestore();
   };
   startBtn?.addEventListener('click', onStartOver);
+
+  // Restore previous plan: the plan kept from before an import, a Start over or a restore.
+  const restoreBtn = doc.getElementById('restore-plan') as HTMLButtonElement | null;
+  const dialog = doc.getElementById('restore-dialog') as HTMLDialogElement | null;
+  const list = doc.getElementById('restore-list');
+  const SOURCE_NAMES = { import: 'Before an import', 'start-over': 'Before Start over', restore: 'Before a restore' } as const;
+  const refreshRestore = () => {
+    if (restoreBtn) restoreBtn.hidden = session.backups().length === 0;
+  };
+  const onRestoreOpen = () => {
+    if (!dialog || !list) return;
+    list.replaceChildren();
+    for (const b of session.backups()) {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      const when = b.savedAt ? new Date(b.savedAt).toLocaleString() : 'date unknown';
+      const what = b.plan ? `${b.plan.name}: ${b.plan.walls.length} walls, ${b.plan.rooms.length} rooms` : `Cannot be read (${b.error})`;
+      btn.innerHTML = `<b>${SOURCE_NAMES[b.source]}</b><small>${escapeHtml(what)} · ${escapeHtml(when)}</small>`;
+      btn.disabled = !b.plan;
+      btn.addEventListener('click', () => {
+        try {
+          const { saved, backedUp } = session.restoreBackup(b.source);
+          say(
+            !saved
+              ? 'Restored, but this browser is not saving: export the plan before closing the page.'
+              : backedUp
+                ? 'Restored the previous plan. The one you had is kept: Restore previous plan switches back.'
+                : 'Restored the previous plan. (The one you had could not be kept; Undo in AR still brings it back this session.)',
+          );
+        } catch (e) {
+          say(e instanceof Error ? e.message : String(e));
+        }
+        dialog.close();
+        refreshRestore();
+      });
+      list.append(btn);
+    }
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  };
+  const onRestoreCancel = () => dialog?.close();
+  restoreBtn?.addEventListener('click', onRestoreOpen);
+  doc.getElementById('restore-cancel')?.addEventListener('click', onRestoreCancel);
+  refreshRestore();
+  // Start over in the headset adds a backup too: check again whenever the plan is replaced.
+  const offPlan = session.store.subscribe((_p, reason) => {
+    if (reason === 'edit' && session.store.undoLabel?.match(/Start over|Import plan|Restore/)) refreshRestore();
+  });
 
   // File pickers open from real buttons, so they are reachable with the keyboard.
   const pick = (input: HTMLInputElement | null) => () => input?.click();
@@ -133,7 +188,10 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     reportBtn?.removeEventListener('click', onReport);
     importInput?.removeEventListener('change', onImport);
     startBtn?.removeEventListener('click', onStartOver);
+    restoreBtn?.removeEventListener('click', onRestoreOpen);
+    doc.getElementById('restore-cancel')?.removeEventListener('click', onRestoreCancel);
     offSave();
+    offPlan();
     doc.getElementById('import-plan-btn')?.removeEventListener('click', planPick);
     doc.getElementById('import-capture-btn')?.removeEventListener('click', capturePick);
   };
@@ -158,4 +216,8 @@ function reportInput(session: PlanSession) {
       : 'none',
     xr: String(debugLog.live.xrFeatures ?? 'unknown'),
   };
+}
+
+function escapeHtml(t: string): string {
+  return t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

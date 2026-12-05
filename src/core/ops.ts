@@ -348,7 +348,31 @@ export function deleteOpening(d: Draft<Plan>, id: string): void {
   d.openings = d.openings.filter((o) => o.id !== id);
 }
 
-/** Replace all 'existing' walls (e.g. a fresh room-scan import). */
+/** Edits you made to a wall that a re-import must not throw away. */
+function userEditsOn(d: Draft<Plan>, w: Wall, scannedIds: Set<string>): string[] {
+  const out: string[] = [];
+  const doors = d.openings.filter((o) => o.wallId === w.id && !o.fromScan);
+  if (doors.length) out.push(doors.length === 1 ? `a ${doors[0]!.type}` : `${doors.length} doors or windows`);
+  if (w.demolish) out.push('a removal mark');
+  if (d.cutouts.some((c) => c.wallId === w.id)) out.push('a cut-out');
+  if (d.markers.some((m) => m.wallId === w.id)) out.push('a pin');
+  if (d.constraints.some((c) => c.a === w.id || c.b === w.id)) out.push('a lock');
+  const joined = d.walls.some((x) => !scannedIds.has(x.id) && x.id !== w.id && [x.a, x.b].some((n) => n === w.a || n === w.b));
+  if (joined) out.push('a wall joined to it');
+  return out;
+}
+
+/**
+ * Bring in a fresh Space Setup room (real walls). A wall that is still there
+ * is kept and moved onto its new line, so its doors, cut-outs, pins, removal
+ * mark, locks and joined walls all stay, also when a planned wall tees into
+ * it. Walls that are gone are removed, new ones added. The whole import is
+ * worked out on the plan as it was before anything moves, then checked.
+ *
+ * Refused (EditBlocked, nothing changes) when it would lose your work or
+ * break the plan: a wall you edited that the new scan no longer has, a corner
+ * the new scan moves two different ways, or a door that no longer fits.
+ */
 export function replaceExistingWalls(
   d: Draft<Plan>,
   segments: Array<{
@@ -359,15 +383,20 @@ export function replaceExistingWalls(
   }>,
   height: number,
 ): number {
-  // Only scanned walls are replaced; captured walls and everything you drew stay.
-  // A wall that is still there (the same room imported again) is kept and
-  // moved onto the new line, so its doors, cut-outs, pins, a removal mark and
-  // walls joined to it all stay. That includes a real wall split in two by a
-  // planned wall teed into it.
+  /** How far a wall may sit from its new line and still be the same wall, inches. */
   const MATCH_IN = 8;
-  const scanned = d.walls.filter((w) => w.kind === 'existing' && w.source !== 'capture' && !w.locked);
-  const kept = new Set<string>();
-  const placed = new Set<number>();
+  /** Two new walls may put a shared corner this far apart and it still counts as one corner. */
+  const CORNER_AGREE_IN = 3;
+  const scanned = d.walls.filter((w) => w.kind === 'existing' && w.source !== 'capture' && !w.locked) as Wall[];
+  const scannedIds = new Set(scanned.map((w) => w.id));
+  const nodePos = new Map(d.nodes.map((n) => [n.id, { x: n.x, y: n.y }] as const));
+  const P = (id: string) => nodePos.get(id)!;
+
+  // 1. Matches and proposed corner moves, all from the plan as it is now.
+  type Match = { seg: number; walls: Wall[] };
+  const matches: Match[] = [];
+  const claimed = new Set<string>();
+  const proposals = new Map<string, Vec2[]>();
   segments.forEach((sg, i) => {
     const len = dist(sg.a, sg.b);
     if (len < 1) return;
@@ -375,64 +404,115 @@ export function replaceExistingWalls(
     const along = (p: Vec2) => dot(sub(p, sg.a), dir);
     const off = (p: Vec2) => Math.abs(dir.x * (p.y - sg.a.y) - dir.y * (p.x - sg.a.x));
     const group = scanned.filter((w) => {
-      if (kept.has(w.id)) return false;
-      const { a, b } = wallEnds(d, w as Wall);
+      if (claimed.has(w.id)) return false;
+      const a = P(w.a);
+      const b = P(w.b);
       return off(a) <= MATCH_IN && off(b) <= MATCH_IN && Math.min(along(a), along(b)) >= -MATCH_IN && Math.max(along(a), along(b)) <= len + MATCH_IN;
     });
     if (!group.length) return;
-    const ends = group.flatMap((w) => [w.a, w.b]);
-    const pos = ends.map((id) => d.nodes.find((n) => n.id === id)!).map((n) => along(n));
-    // The kept walls must run the new wall's whole length, end to end.
-    if (Math.abs(Math.min(...pos)) > MATCH_IN || Math.abs(Math.max(...pos) - len) > MATCH_IN) return;
-    for (const id of new Set(ends)) {
-      const n = d.nodes.find((x) => x.id === id)!;
-      const t = Math.max(0, Math.min(len, along(n)));
-      // The two outermost corners land on the new ends; the rest stay where they are along it.
-      const at = Math.abs(along(n)) <= MATCH_IN ? 0 : Math.abs(along(n) - len) <= MATCH_IN ? len : t;
-      n.x = sg.a.x + dir.x * at;
-      n.y = sg.a.y + dir.y * at;
+    // One unbroken chain of walls: two ends, everything else an inside joint.
+    const degree = new Map<string, number>();
+    for (const w of group) for (const n of [w.a, w.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+    const chainEnds = [...degree].filter(([, k]) => k === 1).map(([n]) => n);
+    if (chainEnds.length !== 2 || [...degree.values()].some((k) => k > 2)) return;
+    const [first, last] = chainEnds.sort((m, n) => along(P(m)) - along(P(n)));
+    if (Math.abs(along(P(first!))) > MATCH_IN || Math.abs(along(P(last!)) - len) > MATCH_IN) return;
+    // The chain's own ends go to the new ends; inside joints keep their place along the wall.
+    const move = new Map<string, Vec2>();
+    move.set(first!, sg.a);
+    move.set(last!, sg.b);
+    const inside = [...degree.keys()].filter((n) => n !== first && n !== last).sort((m, n) => along(P(m)) - along(P(n)));
+    let prev = 0;
+    for (const n of inside) {
+      const t = along(P(n));
+      if (t <= prev + 1 || t >= len - 1) return; // a piece would vanish: not the same wall any more
+      move.set(n, { x: sg.a.x + dir.x * t, y: sg.a.y + dir.y * t });
+      prev = t;
     }
-    for (const w of group) {
-      kept.add(w.id);
-      w.height = height;
-      w.thickness = sg.thickness ?? w.thickness;
-    }
-    placed.add(i);
-    // Doors the scan found that are not there yet go on whichever kept wall holds them.
-    for (const o of sg.openings ?? []) {
-      const centre = { x: sg.a.x + dir.x * o.offset, y: sg.a.y + dir.y * o.offset };
-      const host = group.find((w) => {
-        const loc = locateOnWall(d, w as Wall, centre);
-        return loc.along > 0 && loc.along < loc.length;
-      });
-      if (host) {
-        const loc = locateOnWall(d, host as Wall, centre);
-        addOpening(d, { wallId: host.id, type: o.type, offset: loc.along, width: o.width, height: Math.min(o.height, height - o.sill), sill: o.sill, hinge: 'a', swing: 'left', kind: 'existing', evidence: 'measured' });
-      }
-    }
+    for (const [n, p] of move) proposals.set(n, [...(proposals.get(n) ?? []), p]);
+    for (const w of group) claimed.add(w.id);
+    matches.push({ seg: i, walls: group });
   });
-  for (const w of scanned) if (!kept.has(w.id)) deleteWall(d, w.id);
-  // Kept walls changed length a little: keep their doors on them (never drop one).
-  for (const id of kept) {
-    try {
-      settleOpenings(d, id);
-    } catch (e) {
-      if (!(e instanceof EditBlocked)) throw e;
+
+  // 2. Each corner moves once. Two walls that disagree about it: refuse rather than guess.
+  const moves = new Map<string, Vec2>();
+  for (const [n, ps] of proposals) {
+    const spread = Math.max(...ps.flatMap((p) => ps.map((q) => dist(p, q))));
+    if (spread > CORNER_AGREE_IN) {
+      const at = P(n);
+      throw new EditBlocked(`Import room refused: Space Setup puts the corner at (${Math.round(at.x)}, ${Math.round(at.y)}) in two places ${Math.round(spread)} in apart. Re-run Space Setup, or trace that corner by hand.`);
+    }
+    const avg = { x: ps.reduce((s, p) => s + p.x, 0) / ps.length, y: ps.reduce((s, p) => s + p.y, 0) / ps.length };
+    if (dist(avg, P(n)) > 1e-6) moves.set(n, avg);
+  }
+
+  // 3. Walls the new scan no longer has: fine to remove unless you edited them.
+  const gone = scanned.filter((w) => !claimed.has(w.id));
+  for (const w of gone) {
+    const edits = userEditsOn(d, w, scannedIds);
+    if (edits.length) {
+      const l = Math.round(dist(P(w.a), P(w.b)));
+      throw new EditBlocked(
+        `Import room refused: Space Setup no longer has a real wall (${l} in long) that has ${edits.join(', ')}. Nothing was changed. If that wall really moved, delete or redo those edits, then import again.`,
+      );
     }
   }
-  let count = kept.size ? new Set([...placed]).size : 0;
-  for (const [i, s] of segments.entries()) {
+
+  // 4. Apply.
+  for (const [id, p] of moves) {
+    const n = d.nodes.find((x) => x.id === id)!;
+    n.x = p.x;
+    n.y = p.y;
+  }
+  for (const m of matches) {
+    const sg = segments[m.seg]!;
+    for (const w of m.walls) {
+      const dw = d.walls.find((x) => x.id === w.id)!;
+      dw.height = height;
+      dw.thickness = sg.thickness ?? dw.thickness;
+    }
+  }
+  for (const w of gone) deleteWall(d, w.id);
+  let count = matches.length;
+  const placed = new Set(matches.map((m) => m.seg));
+  for (const [i, sg] of segments.entries()) {
     if (placed.has(i)) continue;
-    const id = addWallBetween(d, s.a, s.b, {
+    const id = addWallBetween(d, sg.a, sg.b, {
       height,
-      thickness: s.thickness ?? d.settings.foundationThickness,
+      thickness: sg.thickness ?? d.settings.foundationThickness,
       kind: 'existing',
       source: 'scan',
     });
     if (!id) continue;
     count++;
-    for (const o of s.openings ?? []) {
-      addOpening(d, { wallId: id, type: o.type, offset: o.offset, width: o.width, height: Math.min(o.height, height - o.sill), sill: o.sill, hinge: 'a', swing: 'left', kind: 'existing', evidence: 'measured' });
+    for (const o of sg.openings ?? [])
+      addOpening(d, { wallId: id, type: o.type, offset: o.offset, width: o.width, height: Math.min(o.height, height - o.sill), sill: o.sill, hinge: 'a', swing: 'left', kind: 'existing', evidence: 'measured', fromScan: true });
+  }
+  // Doors the scan found on kept walls that are not there yet.
+  for (const m of matches) {
+    const sg = segments[m.seg]!;
+    const dir = norm(sub(sg.b, sg.a));
+    for (const o of sg.openings ?? []) {
+      const centre = { x: sg.a.x + dir.x * o.offset, y: sg.a.y + dir.y * o.offset };
+      const host = m.walls.map((w) => d.walls.find((x) => x.id === w.id) as Wall).find((w) => {
+        const loc = locateOnWall(d, w, centre);
+        return loc.along > 0 && loc.along < loc.length;
+      });
+      if (!host) continue;
+      const loc = locateOnWall(d, host, centre);
+      addOpening(d, { wallId: host.id, type: o.type, offset: loc.along, width: o.width, height: Math.min(o.height, height - o.sill), sill: o.sill, hinge: 'a', swing: 'left', kind: 'existing', evidence: 'measured', fromScan: true });
+    }
+  }
+
+  // 5. Check every wall a moved corner touches, yours included.
+  const touched = d.walls.filter((w) => moves.has(w.a) || moves.has(w.b));
+  for (const w of touched) {
+    if (wallLength(d, w as Wall) < 1) throw new EditBlocked('Import room refused: it would shrink a wall to nothing. Nothing was changed.');
+    try {
+      settleOpenings(d, w.id);
+    } catch (e) {
+      if (e instanceof EditBlocked) throw new EditBlocked(`Import room refused (nothing changed): ${e.message}`);
+      throw e;
     }
   }
   return count;

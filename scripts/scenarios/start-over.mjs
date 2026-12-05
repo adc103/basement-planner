@@ -65,6 +65,27 @@ check('and says Undo brings the plan back', /Undo brings the plan back/.test(st(
 await pinch(open('undo').position, { after: 500 });
 check('Undo brings the plan back', st().walls === before, `${st().walls} walls`);
 
+// After a reload Undo is gone: Restore previous plan on the page brings it back.
+const kept = st().walls;
+setState(app, 'startOverRequested', true);
+await sleep(1500);
+const errorsBefore = errorsSinceReload();
+check('no console errors before the reload', errorsBefore.length === 0, errorsBefore.join(' | '));
+cli(['browser', 'reload'], {});
+await sleep(4000);
+const app2 = (await import('../lib.mjs')).entity('AppState');
+let els = cli(['browser', 'snapshot']).result.elements;
+const restore = els.find((e) => e.name === 'Restore previous plan');
+check('the page offers Restore previous plan after a reload', !!restore);
+cli(['browser', 'interact'], { steps: [{ action: 'click', ref: restore.ref }] });
+await sleep(600);
+els = cli(['browser', 'snapshot']).result.elements;
+const option = els.find((e) => e.role === 'button' && /^Before Start over/.test(e.name));
+check('it lists the plan from before Start over, with its walls', !!option && new RegExp(`${kept} walls`).test(option.name), option?.name);
+cli(['browser', 'interact'], { steps: [{ action: 'click', ref: option.ref }] });
+await sleep(800);
+check('choosing it brings the plan back', state(app2).walls === kept, `${state(app2).walls} walls`);
+
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

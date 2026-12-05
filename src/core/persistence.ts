@@ -37,17 +37,50 @@ export function savePlan(plan: Plan, storage: KV | null = defaultStorage()): boo
   }
 }
 
+/** Where a backup came from: the plan replaced by an import, a Start over, or a restore. */
+export const BACKUP_SOURCES = ['import', 'start-over', 'restore'] as const;
+export type BackupSource = (typeof BACKUP_SOURCES)[number];
+
 /**
- * Keep a copy of a plan that is about to be replaced (import, start over)
- * under its own key, so it can be recovered even after Undo is gone.
+ * Keep a copy of a plan that is about to be replaced (import, start over,
+ * restore) under its own key, so it can be recovered after a reload, when
+ * Undo is gone. Returns false when the browser refused to store it.
  */
-export function saveBackup(plan: Plan, why: string, storage: KV | null = defaultStorage()): boolean {
+export function saveBackup(plan: Plan, why: BackupSource, storage: KV | null = defaultStorage(), now = new Date()): boolean {
   try {
-    storage?.setItem(`${KEY}:before-${why}`, JSON.stringify(plan));
+    storage?.setItem(`${KEY}:before-${why}`, JSON.stringify({ savedAt: now.toISOString(), plan }));
     return !!storage;
   } catch {
     return false;
   }
+}
+
+/** A stored backup, read and checked like an imported file. `error` when it cannot be used. */
+export type Backup = { source: BackupSource; savedAt: string | null; plan: Plan | null; error: string | null };
+
+/** The backups in storage, newest first. */
+export function readBackups(storage: KV | null = defaultStorage()): Backup[] {
+  const out: Backup[] = [];
+  for (const source of BACKUP_SOURCES) {
+    let raw: string | null = null;
+    try {
+      raw = storage?.getItem(`${KEY}:before-${source}`) ?? null;
+    } catch {
+      raw = null;
+    }
+    if (!raw) continue;
+    let savedAt: string | null = null;
+    try {
+      const data = JSON.parse(raw) as { savedAt?: string; plan?: unknown };
+      // Older backups were the plan itself, with no date.
+      const body = data && typeof data === 'object' && 'plan' in data ? data.plan : data;
+      savedAt = typeof data?.savedAt === 'string' ? data.savedAt : null;
+      out.push({ source, savedAt, plan: planFromJson(JSON.stringify(body)), error: null });
+    } catch (e) {
+      out.push({ source, savedAt, plan: null, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out.sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''));
 }
 
 export function planToJson(plan: Plan): string {

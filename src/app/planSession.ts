@@ -1,6 +1,6 @@
 import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
-import { loadSavedPlan, planFromJson, planToJson, savePlan, saveBackup, type KV } from '../core/persistence.js';
+import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
@@ -16,9 +16,17 @@ export interface PlanSession {
    * previous plan is also kept in storage. Throws a readable error on bad
    * input. `saved` is false when the browser refused to store it.
    */
-  importJson(text: string): { plan: Plan; saved: boolean };
+  importJson(text: string): { plan: Plan; saved: boolean; backedUp: boolean };
   /** Empty the plan (undoable, previous plan kept in storage). */
-  startOver(): { saved: boolean };
+  startOver(): { saved: boolean; backedUp: boolean };
+  /** Plans kept from before an import, a Start over or a restore, newest first. */
+  backups(): Backup[];
+  /**
+   * Put a kept plan back, as an undoable step (the plan it replaces is kept
+   * too). Plan data only: the scan is stored separately. Throws a readable
+   * error, changing nothing, when that backup cannot be used.
+   */
+  restoreBackup(source: BackupSource): { plan: Plan; saved: boolean; backedUp: boolean };
   /** True while the last autosave failed (storage full or blocked). */
   readonly saveFailed: boolean;
   /** Called when saving starts failing or works again. */
@@ -59,7 +67,8 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     }
   };
   /** Keep the plan about to be replaced, in case the replacement was a mistake. */
-  const backup = (why: string) => (storage === undefined ? saveBackup(store.plan, why) : saveBackup(store.plan, why, storage));
+  const backup = (why: BackupSource) => (storage === undefined ? saveBackup(store.plan, why) : saveBackup(store.plan, why, storage));
+  const listBackups = () => (storage === undefined ? readBackups() : readBackups(storage));
 
   const flush = () => {
     if (pending === null) return;
@@ -82,16 +91,26 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     },
     importJson(text) {
       const plan = planFromJson(text);
-      backup('import');
+      const backedUp = backup('import');
       store.replace('Import plan', plan);
       flush();
-      return { plan, saved: !saveFailed };
+      return { plan, saved: !saveFailed, backedUp };
     },
     startOver() {
-      backup('start-over');
+      const backedUp = backup('start-over');
       store.replace('Start over', createEmptyPlan());
       flush();
-      return { saved: !saveFailed };
+      return { saved: !saveFailed, backedUp };
+    },
+    backups: listBackups,
+    restoreBackup(source) {
+      const b = listBackups().find((x) => x.source === source);
+      if (!b) throw new Error('That backup is no longer there.');
+      if (!b.plan) throw new Error(`That backup cannot be read (${b.error}). Your current plan is unchanged.`);
+      const backedUp = backup('restore');
+      store.replace('Restore previous plan', b.plan);
+      flush();
+      return { plan: b.plan, saved: !saveFailed, backedUp };
     },
     get saveFailed() {
       return saveFailed;

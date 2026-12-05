@@ -144,3 +144,68 @@ describe('saving problems and replacing the plan', () => {
     expect(session.store.plan.walls).toHaveLength(1);
   });
 });
+
+describe('restoring a previous plan after a reload', () => {
+  async function withWalls(session: ReturnType<typeof createPlanSession>, n: number) {
+    const { addWallBetween } = await import('../src/core/ops');
+    for (let i = 0; i < n; i++) session.store.edit('w', (d) => addWallBetween(d, { x: 0, y: i * 20 }, { x: 100, y: i * 20 }, { height: 96, thickness: 4.5 }));
+  }
+  it('brings back the plan from before Start over, in a new session on the same storage', async () => {
+    const kv = memoryStorage();
+    const a = createPlanSession({ storage: kv });
+    await withWalls(a, 3);
+    a.startOver();
+    a.flush();
+    const b = createPlanSession({ storage: kv }); // a reload
+    expect(b.store.plan.walls).toHaveLength(0);
+    const list = b.backups();
+    expect(list.map((x) => x.source)).toEqual(['start-over']);
+    expect(list[0]!.plan!.walls).toHaveLength(3);
+    const r = b.restoreBackup('start-over');
+    expect(r.saved).toBe(true);
+    expect(b.store.plan.walls).toHaveLength(3);
+    // Undoable, and the empty plan it replaced is kept too.
+    expect(b.store.undoLabel).toBe('Restore previous plan');
+    expect(b.backups().some((x) => x.source === 'restore')).toBe(true);
+  });
+
+  it('brings back the plan from before an import', async () => {
+    const kv = memoryStorage();
+    const a = createPlanSession({ storage: kv });
+    await withWalls(a, 2);
+    const other = createPlanSession({ storage: memoryStorage() });
+    a.importJson(other.exportJson());
+    a.flush();
+    const b = createPlanSession({ storage: kv });
+    b.restoreBackup('import');
+    expect(b.store.plan.walls).toHaveLength(2);
+  });
+
+  it('an unreadable backup is shown as such and restoring it changes nothing', async () => {
+    const kv = memoryStorage();
+    const a = createPlanSession({ storage: kv });
+    await withWalls(a, 1);
+    a.flush();
+    kv.setItem('bp:plan:v2:before-import', '{not json');
+    const list = a.backups();
+    expect(list[0]!.plan).toBeNull();
+    expect(list[0]!.error).toBeTruthy();
+    expect(() => a.restoreBackup('import')).toThrow(/cannot be read/);
+    expect(a.store.plan.walls).toHaveLength(1);
+  });
+
+  it('says when the backup could not be kept', async () => {
+    const kv = memoryStorage();
+    const real = kv.setItem.bind(kv);
+    kv.setItem = (k, v) => {
+      if (k.includes(':before-')) throw new Error('quota');
+      real(k, v);
+    };
+    const a = createPlanSession({ storage: kv });
+    await withWalls(a, 1);
+    const r = a.startOver();
+    expect(r.backedUp).toBe(false);
+    expect(r.saved).toBe(true);
+    expect(a.backups()).toHaveLength(0);
+  });
+});

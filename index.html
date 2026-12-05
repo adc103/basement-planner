@@ -30,6 +30,13 @@
       #plan-rooms table { border-collapse: collapse; margin-top: 12px; width: 100%; }
       #plan-rooms th, #plan-rooms td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e5e5e5; }
       #plan-drawer .empty { color: #666; }
+      #restore-dialog { max-width: 520px; border: 0; border-radius: 12px; padding: 18px 20px; font: 14px/1.45 system-ui, sans-serif; }
+      #restore-dialog h2 { margin: 0 0 6px; font-size: 18px; }
+      #restore-dialog p { margin: 0 0 12px; color: #444; }
+      #restore-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+      #restore-list button { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccd; background: #f6f7fa; cursor: pointer; font: inherit; }
+      #restore-list button:disabled { opacity: 0.55; cursor: default; }
+      #restore-list small { display: block; color: #666; }
       #plan-drawer .bar button:disabled { opacity: 0.45; cursor: default; }
       #plan-drawer .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; color: #3b4656; font-size: 13px; }
       #plan-drawer .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -48,6 +55,12 @@
   </head>
   <body>
     <div id="scene-container"></div>
+    <dialog id="restore-dialog" aria-labelledby="restore-title">
+      <h2 id="restore-title">Restore a previous plan</h2>
+      <p>This brings back the walls, doors and rooms only. A scan stays as it is (import it again if you need it). Your current plan is kept too, so you can switch back.</p>
+      <div id="restore-list"></div>
+      <div class="bar"><button id="restore-cancel" type="button">Cancel</button></div>
+    </dialog>
     <div id="page-tools">
       <button id="show-plan" type="button">Show 2D plan</button>
       <button id="export-plan" type="button">Export plan</button>
@@ -59,6 +72,7 @@
       <button id="toggle-fps" type="button">Show frame rate</button>
       <button id="copy-report" type="button">Copy debug report</button>
       <button id="start-over" type="button">Start over</button>
+      <button id="restore-plan" type="button" hidden>Restore previous plan</button>
       <span id="page-status" aria-live="polite"></span>
     </div>
     <div id="plan-drawer" hidden>
