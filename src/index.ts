@@ -30,6 +30,7 @@ import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
 import { dropBoundaryRequests } from './app/no-boundary.js';
+import { FloorSpaceSystem } from './app/floor-space.js';
 
 installErrorLog();
 // Before World.create, which offers the session: no boundary prompt on Quest.
@@ -55,6 +56,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
+  world.registerSystem(FloorSpaceSystem);
   world.registerSystem(UiFocusSystem);
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(AlignmentSystem);
