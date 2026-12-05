@@ -128,6 +128,8 @@ export const AppState = createComponent('AppState', {
   scanFit: { type: Types.String, default: 'none' },
   /** Placements that fit about as well (Other fit steps through them). */
   scanFits: { type: Types.Int8, default: 0 },
+  /** Pins, "x,y,z@wallId" (or @floor) joined by |, plan inches: for tests. */
+  pinsInfo: { type: Types.String, default: '' },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

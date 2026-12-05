@@ -22,6 +22,7 @@ import type { Cutout, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
+import { surfaceSnap, wallFaces, type Surface } from '../core/surfaceSnap.js';
 import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
 
 /** Up to this far (or 1.5 times the grab distance) the held point is exactly where the ray meets the handle's level, meters. */
@@ -33,6 +34,7 @@ import {
   deleteOpening,
   deleteSoffit,
   deleteWall,
+  moveMarker,
   mergeNode,
   moveNode,
   moveOpening,
@@ -82,7 +84,8 @@ interface DragBase {
 type Drag =
   | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
   | (DragBase & { kind: 'wall'; wallId: string; start: Vec2; ends: { a: Vec2; b: Vec2; thickness: number }; across: number; fine: number })
-  | (DragBase & { kind: 'door'; openingId: string; wallId: string; grabAlong: number; startOffset: number; fine: number });
+  | (DragBase & { kind: 'door'; openingId: string; wallId: string; grabAlong: number; startOffset: number; fine: number })
+  | (DragBase & { kind: 'pin'; markerId: string; offset: { x: number; y: number; z: number }; on: Surface | null; faces: ReturnType<typeof wallFaces>; z: number });
 
 /**
  * Doors, Select and Delete tools. All aim with the right ray at walls,
@@ -111,7 +114,7 @@ export class EditToolsSystem extends createSystem({
   private pHand = new Vector3();
   private pHeld = new Vector3();
   /** What was under the ray when the press began; acted on at release or as a drag. */
-  private armed: { wall: WallPick | null; handle: Handle | null } | null = null;
+  private armed: { wall: WallPick | null; handle: Handle | null; pin?: { id: string; reach: number } | null } | null = null;
   private handles: Handle[] = [];
   private handlesKey = '';
   private handleGroup!: Group;
@@ -174,6 +177,7 @@ export class EditToolsSystem extends createSystem({
       // Pointing at a panel: nothing in the room is aimed at.
       this.wallHit = uiFocus.onPanel ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
       this.setHover(tool === Tool.Select && !uiFocus.onPanel ? this.handleUnderRay() : null);
+      this.pinHit = tool === Tool.Select && !uiFocus.onPanel && !this.hoverHandle ? this.pinUnderRay() : null;
       if (tool === Tool.Select) this.nudge(app);
     }
 
@@ -182,7 +186,7 @@ export class EditToolsSystem extends createSystem({
     if (sel.start) {
       this.pressUi = pressed;
       this.held = 0;
-      this.armed = { wall: this.wallHit, handle: this.hoverHandle };
+      this.armed = { wall: this.wallHit, handle: this.hoverHandle, pin: this.pinHit };
     }
     if (sel.active || sel.end) {
       if (pressed) this.pressUi = true;
@@ -190,6 +194,9 @@ export class EditToolsSystem extends createSystem({
       // Holding a handle (not a panel press) starts its drag after a few frames.
       if (this.armed?.handle && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         this.beginDrag(this.armed.handle);
+        this.armed = null;
+      } else if (this.armed?.pin && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
+        this.beginPinDrag(this.armed.pin.id, this.armed.pin.reach);
         this.armed = null;
       }
     }
@@ -201,7 +208,7 @@ export class EditToolsSystem extends createSystem({
     }
     if (sel.end) {
       if (this.drag) this.endDrag(app);
-      else if (this.armed && !this.pressUi && !this.armed.handle) this.click(app, tool, this.armed);
+      else if (this.armed && !this.pressUi && !this.armed.handle && !this.armed.pin) this.click(app, tool, this.armed);
       this.armed = null;
     }
 
@@ -242,7 +249,7 @@ export class EditToolsSystem extends createSystem({
     if (!p) return;
     const w = planToWorld(appContext().transform, p);
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
-    this.pHeld.set(w.x, drag.grabZ * INCH_M, w.z);
+    this.pHeld.set(w.x, (drag.kind === 'pin' ? drag.z : drag.grabZ) * INCH_M, w.z);
     this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
     this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
   }
@@ -258,6 +265,10 @@ export class EditToolsSystem extends createSystem({
       const { a, b } = drag.ends;
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       return { x: drag.grab.x - ((b.y - a.y) / len) * drag.across, y: drag.grab.y + ((b.x - a.x) / len) * drag.across };
+    }
+    if (drag.kind === 'pin') {
+      const m = plan.markers.find((x) => x.id === drag.markerId);
+      return m ? { x: m.x, y: m.y } : null;
     }
     const door = plan.openings.find((o) => o.id === drag.openingId);
     const wall = plan.walls.find((w) => w.id === drag.wallId);
@@ -284,6 +295,7 @@ export class EditToolsSystem extends createSystem({
     const step = (right ? 1 : -1) * FINE_STEP_IN;
     const rv = this.viewRight();
     const plan = appContext().session.store.plan;
+    if (drag.kind === 'pin') return;
     if (drag.kind === 'node') {
       // Along the room axis nearest your view's right.
       const ax = { x: Math.cos(drag.axis), y: Math.sin(drag.axis) };
@@ -347,7 +359,9 @@ export class EditToolsSystem extends createSystem({
     // Where the ray meets the handle's level, eased far off (see dragReach), plus the thumbstick's push.
     const planeY = (this.drag?.grabZ ?? this.grabZ) * INCH_M;
     const soft = Math.max(SOFT_REACH_M, reach * 1.5);
-    const t = Math.max(REACH_MIN_M, softReach(planeDistance(o.y, d.y, planeY), soft) + (this.drag?.extra ?? 0));
+    // A pin moves up and down a wall too: held on the end of the ray (a stick), not on a level.
+    const along = this.drag?.kind === 'pin' ? reach : softReach(planeDistance(o.y, d.y, planeY), soft);
+    const t = Math.max(REACH_MIN_M, along + (this.drag?.extra ?? 0));
     const tx = o.x + d.x * t, ty = o.y + d.y * t, tz = o.z + d.z * t;
     if (!this.drag || !this.smoothOn) {
       // First frame of a drag (and outside drags): exactly on the ray.
@@ -663,6 +677,7 @@ export class EditToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const { store } = session;
     const plan = store.plan;
+    if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
     if (drag.kind === 'node') {
       const held = this.heldPoint(drag.reach);
       const raw = { x: held.x + drag.offset.x, y: held.y + drag.offset.y };
@@ -737,6 +752,68 @@ export class EditToolsSystem extends createSystem({
     }
   }
 
+  /** The pin under the ray (its marker within a few centimeters of it, nearer than any wall hit). */
+  private pinUnderRay(): { id: string; reach: number } | null {
+    const { session, transform } = appContext();
+    const r = this.ray;
+    let best: { id: string; reach: number; miss: number } | null = null;
+    for (const m of session.store.plan.markers) {
+      const w = planToWorld(transform, m);
+      const vx = w.x - r.origin.x;
+      const vy = m.z * INCH_M - r.origin.y;
+      const vz = w.z - r.origin.z;
+      const t = vx * r.dir.x + vy * r.dir.y + vz * r.dir.z;
+      if (t <= 0) continue;
+      const miss = Math.hypot(vx - r.dir.x * t, vy - r.dir.y * t, vz - r.dir.z * t);
+      if (miss > 0.05 + t * 0.015) continue;
+      if (this.wallHit && this.wallHit.distance < t - 0.15) continue;
+      if (!best || miss < best.miss) best = { id: m.id, reach: t, miss };
+    }
+    return best ? { id: best.id, reach: best.reach } : null;
+  }
+  private pinHit: { id: string; reach: number } | null = null;
+
+  /** Hold a pin and move it: its back snaps onto a wall face or its bottom onto the floor (see surfaceSnap). */
+  private beginPinDrag(id: string, reach: number): void {
+    this.smoothOn = false;
+    const { store } = appContext().session;
+    const plan = store.plan;
+    const m = plan.markers.find((x) => x.id === id);
+    if (!m) return;
+    this.grabZ = m.z;
+    const faces = wallFaces(plan);
+    // Already on a wall face (or the floor)? Start attached, so it doesn't jump.
+    const start = surfaceSnap({ x: m.x, y: m.y, z: m.z }, null, faces);
+    const on = start.on && (start.on.kind === 'floor' ? m.z < 0.5 : start.on.wallId === m.wallId) ? start.on : null;
+    this.drag = { kind: 'pin', markerId: id, moved: false, reach, extra: 0, grab: { x: m.x, y: m.y }, grabZ: m.z, offset: { x: 0, y: 0, z: 0 }, on, faces, z: m.z };
+    const held = this.heldPoint(reach);
+    this.drag.offset = { x: m.x - held.x, y: m.y - held.y, z: m.z - this.held3.y / INCH_M };
+    store.begin('Move pin');
+  }
+
+  private continuePinDrag(app: Entity, drag: Extract<Drag, { kind: 'pin' }>): void {
+    const { store } = appContext().session;
+    const held2 = this.heldPoint(drag.reach);
+    const raw = { x: held2.x + drag.offset.x, y: held2.y + drag.offset.y, z: this.held3.y / INCH_M + drag.offset.z };
+    const r = surfaceSnap(raw, drag.on, drag.faces);
+    if (r.changed) {
+      // Onto another surface (or off one): carry on from here, relative to the hand, rather than jump.
+      drag.offset = { x: drag.offset.x + (r.p.x - raw.x), y: drag.offset.y + (r.p.y - raw.y), z: drag.offset.z + (r.p.z - raw.z) };
+      drag.on = r.on;
+      const where = r.on?.kind === 'floor' ? 'on the floor' : r.on ? 'on the wall' : 'free (pull back to a wall or the floor to set it on one)';
+      app.setValue(AppState, 'message', `Pin ${where}.`);
+    }
+    const m = store.plan.markers.find((x) => x.id === drag.markerId);
+    if (!m) return this.cancelDrag();
+    const p = { x: Math.round(r.p.x * 4) / 4, y: Math.round(r.p.y * 4) / 4, z: Math.round(r.p.z * 4) / 4 };
+    if (p.x === m.x && p.y === m.y && p.z === m.z) return;
+    if (!drag.moved && Math.hypot(p.x - drag.grab.x, p.y - drag.grab.y, p.z - drag.grabZ) < DRAG_START_IN) return;
+    drag.moved = true;
+    drag.z = p.z;
+    const wallId = r.on?.kind === 'wall' ? r.on.wallId : null;
+    store.edit('Move pin', (d) => moveMarker(d, drag.markerId, p, wallId));
+  }
+
   private endDrag(app: Entity): void {
     const drag = this.drag!;
     const { store } = appContext().session;
@@ -755,7 +832,8 @@ export class EditToolsSystem extends createSystem({
       if (drag.kind === 'door') this.selectItem(app, Selection.Door, drag.openingId);
       else if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
     } else {
-      const summary = drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
+      const summary =
+        drag.kind === 'pin' ? (drag.on?.kind === 'wall' ? ' On the wall.' : drag.on ? ' On the floor.' : '') : drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
       app.setValue(AppState, 'message', `Moved.${summary} Undo puts it back.`);
     }
   }

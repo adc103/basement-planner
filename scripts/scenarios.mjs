@@ -15,6 +15,7 @@ const SECONDS = {
   'space-setup.mjs': 45,
   'far-drag.mjs': 40,
   'wall-controls.mjs': 40,
+  'pin-drag.mjs': 40,
   'auto-align.mjs': 85,
   'auto-walls.mjs': 85,
   'busy-delete.mjs': 111,

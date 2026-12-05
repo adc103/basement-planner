@@ -704,6 +704,8 @@ export class RealToolsSystem extends createSystem({
     const key = `${plan.markers.map((m) => `${m.id}:${m.x}:${m.y}:${m.z}`).join(',')}|${transform.theta},${transform.tx},${transform.tz}`;
     if (key === this.pinsKey) return;
     this.pinsKey = key;
+    // For tests and the CLI: every pin's spot and the wall it is on.
+    this.queries.app.entities.values().next().value?.setValue(AppState, 'pinsInfo', plan.markers.map((m) => `${m.x},${m.y},${m.z}@${m.wallId ?? 'floor'}`).join('|'));
     for (const c of [...this.pins.children]) {
       if ((c as Sprite).isSprite) disposeTextSprite(c as Sprite);
       else c.removeFromParent();
