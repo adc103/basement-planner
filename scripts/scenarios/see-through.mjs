@@ -99,6 +99,13 @@ check('rectangle cut-out added', /Cut-out added/.test(state(app).message) && sta
 setState(app, 'tool', 'none');
 const rect = await magenta('rectangle cut-out');
 check('the room behind shows through the rectangle', rect > 0.01 && rect < removed, `${(rect * 100).toFixed(1)}%`);
+// Solid fills planned walls only in AR: it never covers a cut in a real wall.
+setState(app, 'display', 'solid');
+await sleep(300);
+const solid = await magenta('rectangle cut-out, Solid');
+check('Solid still shows the room behind the cut', solid > rect * 0.8, `${(solid * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
+setState(app, 'display', 'ghost');
+await sleep(300);
 
 // Any shape: a triangle, closed by pinching the first corner again.
 setState(app, 'cutoutShape', 'free');

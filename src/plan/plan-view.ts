@@ -8,6 +8,7 @@ import {
   LineSegments,
   Mesh,
   MeshStandardMaterial,
+  VisibilityState,
   type Entity,
 } from '@iwsdk/core';
 import { createEmptyPlan, type Plan } from '../core/plan.js';
@@ -17,6 +18,7 @@ import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
@@ -46,6 +48,13 @@ export class PlanViewSystem extends createSystem({
   private removed!: LineSegments;
   /** Cut-outs in real walls: their outline on both faces. */
   private cutouts!: LineSegments;
+  /**
+   * Real walls with cut-outs, filled with the holes left open (the flat
+   * page's model view). In AR real walls are never filled: your real wall is
+   * right there, and a fill would cover the opening you cut.
+   */
+  private realHoled!: Mesh;
+  private inXR = false;
   private dirty = true;
   private display: string | null = null;
   private lastTransform = '';
@@ -56,6 +65,12 @@ export class PlanViewSystem extends createSystem({
     this.edgeMat = new LineBasicMaterial({ color: 0x1f2937, transparent: true, opacity: 0.9 });
     this.planned = this.makeLayer('PlannedWalls', this.plannedMat);
     this.real = this.makeLayer('RealWalls', this.realMat);
+    this.realHoled = new Mesh(new BufferGeometry(), this.realMat.clone());
+    (this.realHoled.material as MeshStandardMaterial).side = DoubleSide;
+    this.realHoled.name = 'RealWallsWithCutouts';
+    this.realHoled.renderOrder = -10;
+    this.realHoled.frustumCulled = false;
+    this.world.createTransformEntity(this.realHoled);
     this.removed = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }));
     this.removed.name = 'RemovedWallsEdges';
     this.removed.renderOrder = -9;
@@ -125,6 +140,13 @@ export class PlanViewSystem extends createSystem({
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.display) this.applyDisplay(display);
+    // In AR, real walls are outlines only (for picking and editing); Ghost,
+    // Solid and Cut away apply to planned walls. The filled model is the flat page's.
+    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    if (inXR !== this.inXR) {
+      this.inXR = inXR;
+      this.applyRealFill();
+    }
 
     const { transform, session } = appContext();
     const tKey = `${transform.theta},${transform.tx},${transform.tz}`;
@@ -139,7 +161,9 @@ export class PlanViewSystem extends createSystem({
     const footprints = computeFootprints(plan);
     const planned: WallPrism[] = [];
     const real: WallPrism[] = [];
+    const realOutline: WallPrism[] = [];
     const removed: WallPrism[] = [];
+    const holed: HoleVertex[] = [];
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
       if (!fp) continue;
@@ -150,10 +174,24 @@ export class PlanViewSystem extends createSystem({
       // Cutaway cuts every wall at waist height, like a doll's house.
       const height = this.display === Display.Cutaway ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
       const shown = height === wall.height ? wall : { ...wall, height };
+      const cuts = plan.cutouts.filter((c) => c.wallId === wall.id);
+      if (wall.kind === 'existing' && cuts.length) {
+        // Cut-outs, doors and windows all as holes through the fill.
+        const holes: FacePoint[][] = cuts.map((c) => c.points);
+        for (const o of plan.openings.filter((x) => x.wallId === wall.id)) {
+          const u0 = o.offset - o.width / 2;
+          const u1 = o.offset + o.width / 2;
+          holes.push([{ u: u0, v: o.sill }, { u: u1, v: o.sill }, { u: u1, v: o.sill + o.height }, { u: u0, v: o.sill + o.height }]);
+        }
+        holed.push(...holedWallTriangles(fp, height, holes));
+        realOutline.push(...wallPrisms(fp, shown, []));
+        continue;
+      }
       (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, shown, plan.openings));
     }
     this.fill(this.planned, planned);
-    this.fill(this.real, real);
+    this.fill(this.real, real, realOutline);
+    this.fillHoled(holed);
     const { transform: t } = appContext();
     const edges = new BufferGeometry();
     edges.setAttribute('position', new BufferAttribute(prismEdges(removed, t), 3));
@@ -171,20 +209,44 @@ export class PlanViewSystem extends createSystem({
     app.setValue(AppState, 'canRedo', session.store.canRedo);
   }
 
-  private fill(layer: Layer, prisms: WallPrism[]): void {
+  private fill(layer: Layer, prisms: WallPrism[], outlineOnly: WallPrism[] = []): void {
     const { transform } = appContext();
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(prismPositions(prisms, transform), 3));
     geo.computeVertexNormals();
     layer.mesh.geometry.dispose();
     layer.mesh.geometry = geo;
-    layer.mesh.visible = prisms.length > 0;
+    layer.mesh.userData.has = prisms.length > 0;
 
     const edges = new BufferGeometry();
-    edges.setAttribute('position', new BufferAttribute(prismEdges(prisms, transform), 3));
+    edges.setAttribute('position', new BufferAttribute(prismEdges([...prisms, ...outlineOnly], transform), 3));
     layer.edges.geometry.dispose();
     layer.edges.geometry = edges;
-    layer.edges.visible = prisms.length > 0;
+    layer.edges.visible = prisms.length + outlineOnly.length > 0;
+    this.applyRealFill();
+  }
+
+  private fillHoled(verts: HoleVertex[]): void {
+    const { transform } = appContext();
+    const pos = new Float32Array(verts.length * 3);
+    verts.forEach((v, i) => {
+      const w = planToWorld(transform, v.p);
+      pos.set([w.x, v.h * INCH_M, w.z], i * 3);
+    });
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    this.realHoled.geometry.dispose();
+    this.realHoled.geometry = geo;
+    this.realHoled.userData.has = verts.length > 0;
+    this.applyRealFill();
+  }
+
+  /** Which wall fills show: planned always; real ones only on the flat page. */
+  private applyRealFill(): void {
+    if (this.planned) this.planned.mesh.visible = !!this.planned.mesh.userData.has;
+    if (this.real) this.real.mesh.visible = !this.inXR && !!this.real.mesh.userData.has;
+    if (this.realHoled) this.realHoled.visible = !this.inXR && !!this.realHoled.userData.has;
   }
 
   private applyDisplay(display: string): void {
@@ -192,12 +254,12 @@ export class PlanViewSystem extends createSystem({
     this.display = display;
     if (wasCutaway !== (display === Display.Cutaway)) this.dirty = true;
     const ghost = display === Display.Ghost;
-    for (const mat of [this.plannedMat, this.realMat]) {
+    for (const mat of [this.plannedMat, this.realMat, this.realHoled.material as MeshStandardMaterial]) {
       mat.transparent = ghost;
       // Light enough that standing inside a room doesn't fog the whole view.
       mat.opacity = ghost ? 0.16 : 1;
       mat.depthWrite = !ghost;
-      mat.side = ghost ? DoubleSide : FrontSide;
+      mat.side = ghost || mat === this.realHoled.material ? DoubleSide : FrontSide;
       mat.needsUpdate = true;
     }
   }
