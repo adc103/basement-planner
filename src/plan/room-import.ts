@@ -1,16 +1,16 @@
 import { formatLength } from '../core/units.js';
-import { createSystem, Vector3, XRPlane, type Entity } from '@iwsdk/core';
+import { createSystem, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
 import { worldToPlan } from '../core/alignment.js';
 import { replaceExistingWalls } from '../core/ops.js';
 import { scanSignature, wallsFromScan, type ScanPlane } from '../core/roomScan.js';
 import { mToIn } from '../core/units.js';
+import { attachWallItems } from '../core/wallItems.js';
+import { collectPlanes, wallArtItems } from './space-setup.js';
 
 /** Wait this long after the last plane change before importing (planes arrive in bursts). */
 const SETTLE_S = 1.5;
-
-type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
 
 /**
  * Brings in the walls from the headset's Space Setup as real (existing)
@@ -21,10 +21,10 @@ type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
 export class RoomImportSystem extends createSystem({
   app: { required: [AppState] },
   planes: { required: [XRPlane] },
+  meshes: { required: [XRMesh] },
 }) {
   private changedAt = -1;
   private elapsed = 0;
-  private v = new Vector3();
 
   private refusedSignature = '';
   private hinted = '';
@@ -54,18 +54,7 @@ export class RoomImportSystem extends createSystem({
   private importRoom(app: Entity, manual: boolean): void {
     const { session, transform } = appContext();
     const { store } = session;
-    const planes: ScanPlane[] = [];
-    for (const entity of this.queries.planes.entities) {
-      const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as RawPlane | undefined;
-      const obj = entity.object3D;
-      if (!raw?.polygon || !obj) continue;
-      obj.updateMatrixWorld(true);
-      const points = raw.polygon.map((p) => {
-        this.v.set(p.x, p.y, p.z).applyMatrix4(obj.matrixWorld);
-        return { x: this.v.x, y: this.v.y, z: this.v.z };
-      });
-      planes.push({ label: (raw.semanticLabel ?? '').toLowerCase(), points });
-    }
+    const planes: ScanPlane[] = collectPlanes(this.queries.planes.entities);
     const settings = store.plan.settings;
     const result = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), settings.foundationThickness);
     if (!result.walls.length) {
@@ -92,8 +81,14 @@ export class RoomImportSystem extends createSystem({
         : settings.wallHeight;
     let count = 0;
     const refusedBefore = store.blocked.count;
+    let pictures = 0;
     store.edit('Import room', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
+      // Pictures Space Setup recognised hang on the real walls they are on (replacing the last import's).
+      const items = attachWallItems(d as never, wallArtItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
+      const ids = new Set(d.walls.map((w) => w.id));
+      d.wallItems = [...d.wallItems.filter((i) => i.source !== 'scan' && ids.has(i.wallId)), ...items];
+      pictures = items.length;
       d.settings.scanSignature = signature;
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
@@ -106,6 +101,8 @@ export class RoomImportSystem extends createSystem({
       return;
     }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
-    app.setValue(AppState, 'message', `Imported ${count} real walls. Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Draw, then Wall.'}`);
+    app.setValue(AppState, 'wallItems', store.plan.wallItems.length);
+    const pics = pictures ? ` ${pictures} picture${pictures === 1 ? '' : 's'} on them.` : '';
+    app.setValue(AppState, 'message', `Imported ${count} real walls.${pics} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Draw, then Wall.'}`);
   }
 }

@@ -125,6 +125,25 @@ export const ObstacleSchema = z.object({
 });
 export type Obstacle = z.infer<typeof ObstacleSchema>;
 
+/**
+ * Something hanging on a real wall that the room scan recognised (a picture
+ * frame, as Space Setup's "wall art"): its rectangle on one face of the wall,
+ * u inches along the wall from node a, v inches up from the floor. side +1 is
+ * the face on the wall's left (a to b), -1 the right.
+ */
+export const WallItemSchema = z.object({
+  id: z.string(),
+  wallId: z.string(),
+  label: z.string().default('wall art'),
+  u0: z.number(),
+  u1: z.number(),
+  v0: z.number(),
+  v1: z.number(),
+  side: z.union([z.literal(1), z.literal(-1)]),
+  source: z.enum(['scan', 'manual']).default('scan'),
+});
+export type WallItem = z.infer<typeof WallItemSchema>;
+
 export const MARKER_TYPES = [
   'outlet',
   'switch',
@@ -273,6 +292,7 @@ export const PlanSchema = z.object({
   openings: z.array(OpeningSchema).default([]),
   cutouts: z.array(CutoutSchema).default([]),
   obstacles: z.array(ObstacleSchema).default([]),
+  wallItems: z.array(WallItemSchema).default([]),
   markers: z.array(MarkerSchema).default([]),
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
@@ -344,6 +364,7 @@ export function parsePlan(json: unknown): Plan {
   const wallIds = new Set(plan.walls.map((w) => w.id));
   plan.openings = plan.openings.filter((o) => wallIds.has(o.wallId));
   plan.cutouts = plan.cutouts.filter((c) => wallIds.has(c.wallId));
+  plan.wallItems = plan.wallItems.filter((c) => wallIds.has(c.wallId));
   plan.constraints = plan.constraints.filter((c) => wallIds.has(c.a) && (c.b === null || wallIds.has(c.b)));
   for (const m of plan.markers) if (m.wallId && !wallIds.has(m.wallId)) m.wallId = null;
   if (!plan.levels.length) plan.levels.push({ id: DEFAULT_LEVEL, name: 'Basement', elevation: 0 });

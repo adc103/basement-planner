@@ -178,6 +178,7 @@ export function wallsFromScan(
   });
 
   // Join neighbouring walls at their true corner (line intersection).
+  const joined = new Set<string>();
   for (let i = 0; i < lines.length; i++) {
     for (const endI of ['a', 'b'] as const) {
       for (let j = i + 1; j < lines.length; j++) {
@@ -189,18 +190,25 @@ export function wallsFromScan(
           if (x && dist(x, pi) < JOIN * 1.5 && dist(x, pj) < JOIN * 1.5) {
             lines[i][endI] = x;
             lines[j][endJ] = x;
+            joined.add(`${i}${endI}`).add(`${j}${endJ}`);
           } else if (!x) {
             const m = scale(add(pi, pj), 0.5);
             lines[i][endI] = m;
             lines[j][endJ] = m;
+            joined.add(`${i}${endI}`).add(`${j}${endJ}`);
           }
         }
       }
     }
   }
 
+  // T-junctions: a wall that stops short of (or runs a little into) the middle
+  // of another meets that wall's centre line there, and the through-wall is
+  // split at the joint so both share it. Endpoint matching alone misses these.
+  const tees = teeJoins(lines, joined);
+
   // Door and window frames onto the wall they sit in.
-  const walls: ScanWall[] = lines.map((l) => ({ a: l.a, b: l.b, thickness: l.thickness, openings: [] }));
+  const walls: ScanWall[] = tees.map((l) => ({ a: l.a, b: l.b, thickness: l.thickness, openings: [] }));
   const y0 = floorY ?? 0;
   for (const fr of frames) {
     const mid = scale(add(fr.a, fr.b), 0.5);
@@ -230,6 +238,58 @@ export function wallsFromScan(
     });
   }
   return { walls, floorY, ceilingY };
+}
+
+type Line = { a: Vec2; b: Vec2; d: Vec2; thickness: number };
+
+/**
+ * Snap free wall ends onto the middle of a nearby wall (a T-junction) and split
+ * that wall there. An end counts when it lies within JOIN of the other wall's
+ * centre line (plus half its thickness, as Space Setup traces faces), between
+ * its ends, and the two walls cross at more than 30 degrees.
+ */
+export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
+  const cuts = new Map<number, number[]>();
+  for (let i = 0; i < lines.length; i++) {
+    for (const end of ['a', 'b'] as const) {
+      if (joined.has(`${i}${end}`)) continue;
+      const p = lines[i][end];
+      const other = end === 'a' ? lines[i].b : lines[i].a;
+      let best: { j: number; x: Vec2; t: number; gap: number } | null = null;
+      for (let j = 0; j < lines.length; j++) {
+        if (j === i) continue;
+        const L = lines[j];
+        const len = dist(L.a, L.b);
+        if (Math.abs(lines[i].d.x * L.d.y - lines[i].d.y * L.d.x) < 0.5) continue; // under 30 degrees
+        const gap = Math.abs((p.x - L.a.x) * -L.d.y + (p.y - L.a.y) * L.d.x);
+        if (gap > JOIN + L.thickness / 2) continue;
+        const x = intersectLines({ p: lines[i].a, d: lines[i].d }, { p: L.a, d: L.d });
+        if (!x) continue;
+        const t = (x.x - L.a.x) * L.d.x + (x.y - L.a.y) * L.d.y;
+        // Strictly inside the other wall: its ends are corners, handled above.
+        if (t < 6 || t > len - 6) continue;
+        // The end moves along its own wall, never past the other end.
+        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2) continue;
+        if (!best || gap < best.gap) best = { j, x, t, gap };
+      }
+      if (!best) continue;
+      lines[i][end] = best.x;
+      cuts.set(best.j, [...(cuts.get(best.j) ?? []), best.t]);
+    }
+  }
+  const out: Line[] = [];
+  lines.forEach((l, j) => {
+    const ts = (cuts.get(j) ?? []).sort((p, q) => p - q);
+    let start = l.a;
+    for (const t of ts) {
+      const x = add(l.a, scale(l.d, t));
+      if (dist(x, start) < 1) continue;
+      out.push({ ...l, a: start, b: x });
+      start = x;
+    }
+    out.push({ ...l, a: start, b: l.b });
+  });
+  return out;
 }
 
 export interface ScanBox {

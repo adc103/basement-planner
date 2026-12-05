@@ -102,6 +102,24 @@ export const AppState = createComponent('AppState', {
   captureFixtureFile: { type: Types.String, default: 'capture-fixture.zip' },
   /** Test hook: remove the imported capture. */
   captureClearRequested: { type: Types.Boolean, default: false },
+  /**
+   * Space Setup start flow: off, looking (first seconds in AR), found (room
+   * planes ready to use), none (nothing saved), scanning (Quest's room scan
+   * is open), failed (the scan didn't run), done (used or skipped).
+   */
+  roomSetup: { type: Types.String, default: 'off' },
+  /** What Space Setup has, for the start card ("4 walls, 1 door, 2 pictures"). */
+  roomSetupInfo: { type: Types.String, default: '' },
+  /** Quest can open its room scan from here this session (initiateRoomCapture, unused). */
+  roomScanAvailable: { type: Types.Boolean, default: false },
+  /** Set by the start card's Scan room button. */
+  roomScanRequested: { type: Types.Boolean, default: false },
+  /** Test hook: behave as if Space Setup had no room (planes come back after an emulated scan). */
+  spaceSetupHidden: { type: Types.Boolean, default: false },
+  /** Test hook: pretend the session can open Quest's room scan (the emulator can't). */
+  roomCaptureEmulated: { type: Types.Boolean, default: false },
+  /** Wall art Space Setup recognised (pictures hung on real walls), for tests. */
+  wallItems: { type: Types.Int16, default: 0 },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

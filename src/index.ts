@@ -13,6 +13,8 @@ import { setupPlanPage } from './page/plan-page.js';
 import { AlignmentSystem } from './plan/alignment-system.js';
 import { PlanViewSystem } from './plan/plan-view.js';
 import { RoomImportSystem } from './plan/room-import.js';
+import { SpaceSetupSystem } from './plan/space-setup.js';
+import { WallItemsViewSystem } from './plan/wall-items-view.js';
 import { EditToolsSystem } from './tools/edit-tools.js';
 import { RealToolsSystem } from './tools/real-tools.js';
 import { RoomsToolSystem } from './tools/rooms-tool.js';
@@ -66,6 +68,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(RealToolsSystem);
   world.registerSystem(RoomsToolSystem);
   world.registerSystem(CutoutToolSystem);
+  world.registerSystem(SpaceSetupSystem);
+  world.registerSystem(WallItemsViewSystem);
   world.registerSystem(RoomImportSystem);
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);

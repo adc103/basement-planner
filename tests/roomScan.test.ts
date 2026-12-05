@@ -74,3 +74,91 @@ describe('wallsFromScan', () => {
     expect(res.walls).toHaveLength(7);
   });
 });
+
+describe('T-junctions from Space Setup', () => {
+  const inch = 1 / 0.0254;
+  // Two rooms side by side (0..3 m and 3..6 m by 3 m deep). The partition
+  // between them is traced from both rooms (faces 10 cm apart) and stops
+  // 25 cm short of the long walls at both ends, as Space Setup often does;
+  // the long walls run the whole 6 m, so the partition's ends are nowhere
+  // near any wall's end.
+  const planes: ScanPlane[] = [
+    wall(0, 0, 6, 0),
+    wall(6, 3, 0, 3),
+    wall(0, 3, 0, 0),
+    wall(6, 0, 6, 3),
+    wall(2.95, 0.25, 2.95, 2.75),
+    wall(3.05, 2.75, 3.05, 0.25),
+    // Each room's floor reaches its own face of the partition.
+    { label: 'floor', points: [{ x: 0, y: 0, z: 0 }, { x: 2.95, y: 0, z: 0 }, { x: 2.95, y: 0, z: 3 }, { x: 0, y: 0, z: 3 }] },
+    { label: 'floor', points: [{ x: 3.05, y: 0, z: 0 }, { x: 6, y: 0, z: 0 }, { x: 6, y: 0, z: 3 }, { x: 3.05, y: 0, z: 3 }] },
+  ];
+  const r = wallsFromScan(planes, toPlan, 8);
+  const partition = r.walls.find((w) => Math.abs(w.a.x - w.b.x) < 1e-6 && Math.abs(w.a.x - 3 * inch) < 1)!;
+
+  it('the partition reaches the centre line of both long walls', () => {
+    expect(partition).toBeDefined();
+    expect(partition.thickness).toBe(4); // 10 cm, to the quarter inch
+    const ys = [partition.a.y, partition.b.y].sort((p, q) => p - q);
+    expect(ys[0]).toBeCloseTo(-4, 6); // south wall centre line, 4 in outside its face
+    expect(ys[1]).toBeCloseTo(3 * inch + 4, 6);
+  });
+
+  it('the long walls are split there, so all three share the joint', () => {
+    expect(r.walls).toHaveLength(7);
+    for (const end of [partition.a, partition.b]) {
+      const sharing = r.walls.flatMap((w) => [w.a, w.b]).filter((e) => dist(e, end) < 1e-6);
+      expect(sharing).toHaveLength(3);
+    }
+  });
+
+  it('a wall that runs a little past the through-wall is trimmed back to it too', () => {
+    const over = wallsFromScan(
+      [wall(0, 0, 6, 0), wall(3, 1.5, 3, -0.15), { label: 'floor', points: [{ x: 0, y: 0, z: 0 }, { x: 6, y: 0, z: 0 }, { x: 6, y: 0, z: 3 }] }],
+      toPlan,
+      8,
+    );
+    const branch = over.walls.find((w) => Math.abs(w.a.x - w.b.x) < 1e-6)!;
+    expect(Math.min(branch.a.y, branch.b.y)).toBeCloseTo(-4, 6);
+    expect(over.walls).toHaveLength(3);
+  });
+});
+
+describe('a Space Setup T-junction in the plan', () => {
+  it('shares one node, and the branch ends flush on the through-wall face', async () => {
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const { replaceExistingWalls } = await import('../src/core/ops');
+    const { computeFootprints, footprintPoly } = await import('../src/core/wallGeometry');
+    const r = wallsFromScan(
+      [
+        wall(0, 0, 6, 0),
+        wall(3, 1.5, 3, 0.25),
+        wall(3.1, 0.25, 3.1, 1.5),
+        { label: 'floor', points: [{ x: 0, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }, { x: 3, y: 0, z: 2 }, { x: 0, y: 0, z: 2 }] },
+        { label: 'floor', points: [{ x: 3.1, y: 0, z: 0 }, { x: 6, y: 0, z: 0 }, { x: 6, y: 0, z: 2 }, { x: 3.1, y: 0, z: 2 }] },
+      ],
+      toPlan,
+      8,
+    );
+    const store = new PlanStore(createEmptyPlan());
+    store.edit('import', (d) => void replaceExistingWalls(d, r.walls, 96));
+    const plan = store.plan;
+    expect(plan.walls).toHaveLength(3);
+    const degree = new Map<string, number>();
+    for (const w of plan.walls) for (const n of [w.a, w.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+    expect([...degree.values()].filter((k) => k === 3)).toHaveLength(1);
+    // The branch (the wall running along y) stops at the through-wall's face, y = 0.
+    const branch = plan.walls.find((w) => {
+      const a = plan.nodes.find((n) => n.id === w.a)!;
+      const b = plan.nodes.find((n) => n.id === w.b)!;
+      return Math.abs(a.x - b.x) < 1e-6;
+    })!;
+    // Its two face corners at the joint sit on the through-wall's face (the hub
+    // point that fills the joint lies inside the through-wall, out of sight).
+    const fp = computeFootprints(plan).get(branch.id)!;
+    const atJoint = fp.a.y < fp.b.y ? [fp.leftA, fp.rightA] : [fp.leftB, fp.rightB];
+    for (const c of atJoint) expect(c.y).toBeCloseTo(0, 3);
+    void footprintPoly;
+  });
+});

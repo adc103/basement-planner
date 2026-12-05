@@ -4,6 +4,7 @@ import { applyPose } from '../core/scanFit.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { captureService } from './capture-service.js';
+import { spaceSetupView } from '../plan/space-setup.js';
 
 /**
  * The real room as the app knows it without anyone tracing: Space Setup's
@@ -30,6 +31,7 @@ function toPlanM(x: number, z: number): { x: number; y: number } {
 /** Space Setup walls, doors and windows: each upright plane as a segment along the floor. */
 export function spaceSetupSegments(planes: Iterable<Entity>): RoomSegment[] {
   const out: RoomSegment[] = [];
+  if (spaceSetupView.hidden) return out;
   for (const entity of planes) {
     const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as
       | { polygon?: DOMPointReadOnly[]; semanticLabel?: string }

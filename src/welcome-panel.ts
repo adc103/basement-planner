@@ -11,11 +11,12 @@ const CARD_SCALE = 0.15;
 const FLAT_BODY = 'Lay out new walls, doors and rooms in your real basement. Run Space Setup on the headset first and the app finds your walls.';
 
 /**
- * The welcome panel. On the flat page: the Enter AR button. In AR it becomes
- * a start card in front of you: where the menu is, and Import room when
- * Space Setup knows the room and the plan has no real walls yet. It goes away
- * on Got it, on Import room, or once you pick a tool, and comes back on the
- * next AR session only while the plan is still empty.
+ * The welcome panel. On the flat page: the Enter AR button. In AR, while the
+ * plan has no real walls, it becomes the start card, following the Space
+ * Setup flow (SpaceSetupSystem): looking for the room Quest saved, then Use
+ * this room (its walls drawn in the room meanwhile) or, with no room saved,
+ * Scan room (Quest's own room scan) or the way there in Settings. It goes
+ * away on Use this room, Not now, or once you pick a tool.
  */
 export class WelcomePanelSystem extends createSystem({
   app: { required: [AppState] },
@@ -25,6 +26,10 @@ export class WelcomePanelSystem extends createSystem({
   private body: UIKit.Text | null | undefined;
   private room: UIKit.Component | null | undefined;
   private importBtn: UIKit.Component | null | undefined;
+  private scanBtn: UIKit.Component | null | undefined;
+  private okLabel: UIKit.Text | null | undefined;
+  /** Last start-card state drawn ("found:4 walls" ...). */
+  private drawn = '';
   private okBtn: UIKit.Component | null | undefined;
   private xrButton: UIKit.Component | null | undefined;
   private exitButton: UIKit.Component | null | undefined;
@@ -33,7 +38,6 @@ export class WelcomePanelSystem extends createSystem({
   /** Frames since entering AR (the head pose settles over the first few). */
   private arFrames = -1;
   private placed = false;
-  private showImport: boolean | null = null;
   private head = new Vector3();
   private quat = new Quaternion();
   private fwd = new Vector3();
@@ -48,7 +52,9 @@ export class WelcomePanelSystem extends createSystem({
     this.room = panel?.getElementById('welcome-room');
     this.importBtn = panel?.getElementById('start-import');
     this.okBtn = panel?.getElementById('start-ok');
-    for (const [el, id] of [[this.importBtn, 'start-import'], [this.okBtn, 'start-ok']] as const) if (el) el.name = id;
+    this.scanBtn = panel?.getElementById('start-scan');
+    this.okLabel = panel?.getElementById<UIKit.Text>('start-ok-label');
+    for (const [el, id] of [[this.importBtn, 'start-import'], [this.okBtn, 'start-ok'], [this.scanBtn, 'start-scan']] as const) if (el) el.name = id;
     if (this.xrButton == null || this.exitButton == null) return;
     if (!this.world.xrEnabled) {
       this.xrButton.setProperties({ display: 'none' });
@@ -59,17 +65,22 @@ export class WelcomePanelSystem extends createSystem({
     const onImport = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'importRequested', true);
+        app.setValue(AppState, 'roomSetup', 'done');
         app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
         this.hideCard();
       });
     const onOk = () => this.withApp((app) => {
       app.setValue(AppState, 'message', 'Raise your left wrist for the menu.');
+      app.setValue(AppState, 'roomSetup', 'done');
       this.hideCard();
     });
+    const onScan = () => this.withApp((app) => app.setValue(AppState, 'roomScanRequested', true));
     this.xrButton.addEventListener('click', launchXR);
     this.importBtn?.addEventListener('click', onImport);
     this.okBtn?.addEventListener('click', onOk);
+    this.scanBtn?.addEventListener('click', onScan);
     this.cleanupFuncs.push(
+      () => this.scanBtn?.removeEventListener('click', onScan),
       () => this.xrButton?.removeEventListener('click', launchXR),
       () => this.importBtn?.removeEventListener('click', onImport),
       () => this.okBtn?.removeEventListener('click', onOk),
@@ -91,9 +102,9 @@ export class WelcomePanelSystem extends createSystem({
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
-    for (const el of [this.room, this.importBtn, this.okBtn, this.exitButton]) el?.setProperties({ display: 'none' });
+    for (const el of [this.room, this.importBtn, this.okBtn, this.scanBtn, this.exitButton]) el?.setProperties({ display: 'none' });
     this.xrButton?.setProperties({ display: 'flex' });
-    this.showImport = null;
+    this.drawn = '';
     if (this.entity) {
       // Back where the scene puts it for the flat page.
       this.entity.object3D?.position.set(0, 1.85, -2.2);
@@ -107,17 +118,62 @@ export class WelcomePanelSystem extends createSystem({
     this.arFrames = 0;
     this.placed = false;
     const plan = appContext().session.store.plan;
-    // Only while you are starting out: an empty plan.
-    const empty = plan.walls.length === 0 && plan.rooms.length === 0;
-    this.cardUp = empty;
+    // Only while the plan has no real room yet.
+    const noReal = !plan.walls.some((w) => w.kind === 'existing');
+    this.cardUp = noReal;
+    this.drawn = '';
     this.xrButton?.setProperties({ display: 'none' });
     this.exitButton?.setProperties({ display: 'none' });
     if (!this.entity) return;
     setPanelActive(this.entity, false);
-    if (!empty) return;
-    this.heading?.setProperties({ text: 'Your menu is on your left wrist' });
-    this.body?.setProperties({ text: 'Raise your left wrist to open it. Point with your right hand and pinch to press.' });
+  }
+
+  /** Card text and buttons for the Space Setup flow's state. */
+  private drawState(app: Entity): void {
+    const state = String(app.getValue(AppState, 'roomSetup') ?? 'off');
+    const info = String(app.getValue(AppState, 'roomSetupInfo') ?? '');
+    const canScan = !!app.getValue(AppState, 'roomScanAvailable');
+    const key = `${state}:${info}:${canScan}`;
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const MENU = 'Your menu is on your left wrist: raise it, then point and pinch.';
+    const SETTINGS = 'On the headset: Settings, Physical space, Space Setup. Set up this room there, then come back.';
+    let heading = 'Your menu is on your left wrist';
+    let body = 'Raise your left wrist to open it. Point with your right hand and pinch to press.';
+    let use = false;
+    let scan = false;
+    let ok = 'Got it';
+    if (state === 'looking' || state === 'off') {
+      heading = 'Looking for your room';
+      body = 'Checking the room Quest saved in Space Setup...';
+      ok = 'Skip';
+    } else if (state === 'found') {
+      heading = 'Found your room';
+      body = `Space Setup has ${info}. The lines show them. Use this room to start with them as real walls.`;
+      use = true;
+      ok = 'Not now';
+    } else if (state === 'none') {
+      heading = 'No room saved yet';
+      body = canScan ? 'Quest can scan this room now: walk around and look at every wall, then come back here.' : SETTINGS;
+      scan = canScan;
+      ok = canScan ? 'Not now' : 'Got it';
+    } else if (state === 'scanning') {
+      heading = 'Scanning your room';
+      body = 'Finish the room scan, then come back. The walls show up here when it is done.';
+      ok = 'Not now';
+    } else if (state === 'failed') {
+      heading = "The room scan didn't finish";
+      body = `${SETTINGS} You can also trace walls yourself from the menu.`;
+    } else {
+      body = MENU;
+    }
+    this.heading?.setProperties({ text: heading });
+    this.body?.setProperties({ text: body });
+    this.room?.setProperties({ display: 'none' });
+    this.importBtn?.setProperties({ display: use ? 'flex' : 'none' });
+    this.scanBtn?.setProperties({ display: scan ? 'flex' : 'none' });
     this.okBtn?.setProperties({ display: 'flex' });
+    this.okLabel?.setProperties({ text: ok });
   }
 
   private hideCard(): void {
@@ -133,14 +189,9 @@ export class WelcomePanelSystem extends createSystem({
     // Picking any tool means you found the menu: the card has done its job.
     if ((app.getValue(AppState, 'tool') ?? Tool.None) !== Tool.None) return this.hideCard();
     const plan = appContext().session.store.plan;
-    const hasReal = plan.walls.some((w) => w.kind === 'existing');
-    const offer = (app.getValue(AppState, 'spaceSetupWalls') ?? 0) > 0 && !hasReal;
-    if (offer !== this.showImport) {
-      this.showImport = offer;
-      this.room?.setProperties({ display: offer ? 'flex' : 'none' });
-      this.importBtn?.setProperties({ display: offer ? 'flex' : 'none' });
-    }
-    if (hasReal || plan.walls.length) return this.hideCard();
+    if (plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
+    if (app.getValue(AppState, 'roomSetup') === 'done') return this.hideCard();
+    this.drawState(app);
     // Place it once the head pose has settled: in front, a little low, facing you, then it stays put.
     if (!this.placed && this.arFrames > 10) {
       this.placed = true;

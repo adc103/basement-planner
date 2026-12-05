@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
 const SECONDS = {
+  'space-setup.mjs': 45,
   'auto-align.mjs': 85,
   'auto-walls.mjs': 85,
   'busy-delete.mjs': 111,
