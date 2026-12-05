@@ -2,17 +2,7 @@
 // Emulator smoke test: start the app headless in IWER (IWSDK's browser XR
 // emulator), enter an AR session, and check the app booted cleanly.
 // Run with `npm run smoke`. Exits non-zero on the first failed check.
-import { execFileSync } from 'node:child_process';
-
-const cli = (args, input) => {
-  const full = ['@iwsdk/cli', ...args];
-  if (input !== undefined) full.push('--input-json', JSON.stringify(input));
-  const out = execFileSync('npx', full, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const json = JSON.parse(out);
-  if (!json.ok) throw new Error(`${args.join(' ')} failed: ${out.slice(0, 500)}`);
-  return json.data;
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { cli, sleep } from './lib.mjs';
 const results = [];
 const check = (name, ok, detail = '') => {
   results.push({ name, ok });
@@ -36,7 +26,7 @@ function finish(code) {
 try {
   const status = cli(['dev', 'status']);
   if (!status.state?.running) {
-    cli(['dev', 'up', '--ai-mode', 'agent']);
+    cli(['dev', 'up', '--ai-mode', 'agent'], undefined, { timeout: 180000 });
     startedHere = true;
   }
   let ready = false;

@@ -20,11 +20,8 @@ check('wrist menu open', targets().some((t) => t.name === 'group-draw'));
 
 // The floor dot: aim at two floor points; if the dot is drawn, the frames differ where it moved.
 async function frame() {
-  let p = '';
-  for (let i = 0; i < 2; i++) {
-    p = cli(['browser', 'screenshot']).screenshotPath;
-    await sleep(150);
-  }
+  // Headless screenshots always draw a fresh frame: one is enough.
+  const p = cli(['browser', 'screenshot']).screenshotPath;
   return (await sharp(p).removeAlpha().raw().toBuffer({ resolveWithObject: true })).data;
 }
 function changed(a, b) {

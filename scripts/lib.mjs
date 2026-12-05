@@ -1,12 +1,21 @@
 // Shared helpers for emulator scenario tests (IWER via the IWSDK CLI).
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The installed CLI directly: npx adds a few tenths of a second to each of
+// the hundreds of calls a scenario makes.
+const BIN = fileURLToPath(new URL('../node_modules/.bin/iwsdk', import.meta.url));
+const DIRECT = existsSync(BIN);
+
 export function cli(args, input, { timeout = 60000 } = {}) {
-  const full = ['@iwsdk/cli', ...args];
+  const full = [...args];
   if (input !== undefined) full.push('--input-json', JSON.stringify(input));
-  const out = execFileSync('npx', full, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout });
+  const out = DIRECT
+    ? execFileSync(BIN, full, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout })
+    : execFileSync('npx', ['@iwsdk/cli', ...full], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout });
   const json = JSON.parse(out);
   if (!json.ok) throw new Error(`${args.join(' ')}: ${out.slice(0, 400)}`);
   return json.data;
