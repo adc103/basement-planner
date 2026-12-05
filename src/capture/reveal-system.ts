@@ -8,6 +8,9 @@ import {
   CustomBlending,
   DepthOccludable,
   FrontSide,
+  Frustum,
+  Matrix4,
+  Sphere,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -136,10 +139,12 @@ export class RevealSystem extends createSystem({
     const showWindows = usable && !photo && count > 0;
     this.root.visible = showWindows;
     app.setValue(AppState, 'revealCount', usable ? count : 0);
-    this.splat.setMode(photo ? 'photo' : showWindows ? 'reveal' : 'off');
+    // Only windows in view are clipped against, and with none in view the splat isn't drawn at all.
+    const inView = showWindows ? this.inView() : this.none;
+    this.splat.setMode(photo ? 'photo' : inView.length ? 'reveal' : 'off');
 
     for (const w of this.all()) w.mask.visible = showWindows;
-    this.writeClip(showWindows);
+    this.writeClip(inView);
     if (showWindows) {
       // Standing inside a window box (walking through a removed wall), its near
       // faces are behind you: use its far faces as the mask instead.
@@ -296,18 +301,37 @@ export class RevealSystem extends createSystem({
     return out;
   }
 
-  /** Hand the windows to the splat shader (none in photo check or when nothing shows). */
-  private writeClip(on: boolean): void {
-    if (!on) {
-      revealClip.revealCount.value = 0;
-      this.clipDirty = true;
-      return;
+  /** Windows the camera (both eyes) can see this frame. */
+  private inView(): Window[] {
+    const xr = this.world.renderer.xr;
+    const cam = xr.isPresenting ? xr.getCamera() : this.world.camera;
+    this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.viewProj);
+    const out = this.inViewBuf;
+    out.length = 0;
+    for (const w of this.all()) {
+      this.sphere.center.copy(w.center);
+      this.sphere.radius = w.half.length();
+      if (this.frustum.intersectsSphere(this.sphere)) out.push(w);
     }
-    if (!this.clipDirty) return;
+    return out;
+  }
+  private readonly none: Window[] = [];
+  private frustum = new Frustum();
+  private viewProj = new Matrix4();
+  private sphere = new Sphere();
+  private lastInView: Window[] = [];
+  private inViewBuf: Window[] = [];
+
+  /** Hand the windows in view to the splat shader (none in photo check or when nothing shows). */
+  private writeClip(list: Window[]): void {
+    const same = list.length === this.lastInView.length && list.every((w, i) => w === this.lastInView[i]);
+    if (!this.clipDirty && same) return;
     this.clipDirty = false;
-    const list = [...this.all()].map((w) => w.clip);
-    const n = writeClipUniforms(revealClip, list);
-    if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows can be shown at once`);
+    this.lastInView = [...list];
+    const n = writeClipUniforms(revealClip, list.map((w) => w.clip));
+    debugLog.live.revealInView = `${n} of ${this.windows.length + (this.xray ? 1 : 0)}`;
+    if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
   }
 
   /** X-ray: the shared unit box, scaled; a little extra depth so the surface never pokes through. */
