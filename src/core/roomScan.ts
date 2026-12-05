@@ -263,7 +263,9 @@ type Line = { a: Vec2; b: Vec2; d: Vec2; thickness: number; bothFaces?: boolean;
  * its ends, and the two walls cross at more than 30 degrees.
  */
 export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
-  const cuts = new Map<number, number[]>();
+  // Joints as points, not distances along the host: another tee may still
+  // move the host's ends, and a distance from its old start would land wrong.
+  const cuts = new Map<number, Vec2[]>();
   for (let i = 0; i < lines.length; i++) {
     for (const end of ['a', 'b'] as const) {
       if (joined.has(`${i}${end}`)) continue;
@@ -288,15 +290,18 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
       }
       if (!best) continue;
       lines[i][end] = best.x;
-      cuts.set(best.j, [...(cuts.get(best.j) ?? []), best.t]);
+      cuts.set(best.j, [...(cuts.get(best.j) ?? []), best.x]);
     }
   }
   const out: Line[] = [];
   lines.forEach((l, j) => {
-    const ts = (cuts.get(j) ?? []).sort((p, q) => p - q);
+    // Split at each joint, ordered along the host as it now is; the joint
+    // point itself is the shared end (the branch already ends exactly there).
+    const along = (x: Vec2) => (x.x - l.a.x) * l.d.x + (x.y - l.a.y) * l.d.y;
+    const len = along(l.b);
+    const xs = (cuts.get(j) ?? []).filter((x) => along(x) > 1 && along(x) < len - 1).sort((p, q) => along(p) - along(q));
     let start = l.a;
-    for (const t of ts) {
-      const x = add(l.a, scale(l.d, t));
+    for (const x of xs) {
       if (dist(x, start) < 1) continue;
       out.push({ ...l, a: start, b: x });
       start = x;

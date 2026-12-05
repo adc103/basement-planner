@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wallsFromScan, type P3, type ScanPlane } from '../src/core/roomScan';
+import { teeJoins, wallsFromScan, type P3, type ScanPlane } from '../src/core/roomScan';
 import { dist } from '../src/core/geom2d';
 
 // World meters -> plan inches, identity orientation.
@@ -161,4 +161,67 @@ describe('a Space Setup T-junction in the plan', () => {
     for (const c of atJoint) expect(c.y).toBeCloseTo(0, 3);
     void footprintPoly;
   });
+});
+
+describe('chained T-junctions', () => {
+  // A host wall whose own start tees into another wall (moving that start by
+  // 5 in), with a branch teeing into the host at x = 50. Every order of the
+  // three must give the same joint: the branch and both host pieces share it.
+  const mk = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    return { a, b, d: { x: (b.x - a.x) / len, y: (b.y - a.y) / len }, thickness: 4 };
+  };
+  const make = () => ({
+    host: mk({ x: 0, y: 0 }, { x: 200, y: 0 }),
+    branch: mk({ x: 50, y: 100 }, { x: 50, y: 10 }),
+    side: mk({ x: -5, y: -100 }, { x: -5, y: 100 }),
+  });
+  const orders: Array<Array<'host' | 'branch' | 'side'>> = [
+    ['host', 'branch', 'side'], ['host', 'side', 'branch'], ['branch', 'host', 'side'],
+    ['branch', 'side', 'host'], ['side', 'host', 'branch'], ['side', 'branch', 'host'],
+  ];
+  for (const order of orders) {
+    it(`order ${order.join(', ')}`, () => {
+      const set = make();
+      const out = teeJoins(order.map((k) => set[k]), new Set());
+      const branch = out.find((l) => Math.abs(l.a.x - l.b.x) < 1e-9 && Math.abs(l.a.x - 50) < 1e-9)!;
+      expect(branch).toBeDefined();
+      const joint = branch.a.y < branch.b.y ? branch.a : branch.b;
+      expect(joint.x).toBeCloseTo(50, 9);
+      expect(joint.y).toBeCloseTo(0, 9);
+      const hostPieces = out.filter((l) => Math.abs(l.a.y) < 1e-9 && Math.abs(l.b.y) < 1e-9);
+      expect(hostPieces).toHaveLength(2);
+      const sharing = hostPieces.flatMap((l) => [l.a, l.b]).filter((e) => Math.hypot(e.x - joint.x, e.y - joint.y) < 1e-9);
+      expect(sharing).toHaveLength(2);
+      // And the host's start met the side wall.
+      expect(Math.min(...hostPieces.map((l) => Math.min(l.a.x, l.b.x)))).toBeCloseTo(-5, 9);
+    });
+  }
+});
+
+describe('chained T-junctions through the importer', () => {
+  // Space Setup planes for the same three walls, in every order: a long side
+  // wall, a host wall stopping 15 cm short of it, and a branch stopping 25 cm
+  // short of the host's middle. Same joints every time, each shared by three ends.
+  const planes = [
+    wall(-0.15, -3, -0.15, 3),
+    wall(0, 0, 5, 0),
+    wall(1.27, 2, 1.27, 0.25),
+    { label: 'floor', points: [{ x: -0.15, y: 0, z: -3 }, { x: 5, y: 0, z: -3 }, { x: 5, y: 0, z: 3 }, { x: -0.15, y: 0, z: 3 }] },
+  ] as ScanPlane[];
+  const perms = (xs: number[]): number[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  const key = (p: { x: number; y: number }) => `${p.x.toFixed(6)},${p.y.toFixed(6)}`;
+  let reference: string | null = null;
+  for (const order of perms([0, 1, 2])) {
+    it(`walls in order ${order.join(',')}`, () => {
+      const r = wallsFromScan([...order.map((i) => planes[i]!), planes[3]!], toPlan, 8);
+      const ends = new Map<string, number>();
+      for (const w of r.walls) for (const e of [w.a, w.b]) ends.set(key(e), (ends.get(key(e)) ?? 0) + 1);
+      const tees = [...ends].filter(([, n]) => n === 3).map(([k]) => k).sort();
+      expect(tees).toHaveLength(2); // host into the side wall, branch into the host
+      const sig = JSON.stringify({ tees, n: r.walls.length });
+      reference ??= sig;
+      expect(sig).toBe(reference);
+    });
+  }
 });
