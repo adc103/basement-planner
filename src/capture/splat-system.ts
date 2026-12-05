@@ -1,7 +1,8 @@
 import { type Entity, createSystem, CustomBlending, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, VisibilityState, type Material } from '@iwsdk/core';
 import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { decodeInWorker, SH_DEGREE, toPackedSplats } from './splat-pack.js';
-import { rayquadFragmentShader, rayquadVertexShader } from './rayquad-shaders.js';
+import { gaussianVertexShader, rayquadFragmentShader, rayquadVertexShader } from './rayquad-shaders.js';
+import { revealClip, withRevealClip } from './reveal-clip.js';
 import { upRotation } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
@@ -157,10 +158,11 @@ export class SplatSystem extends createSystem({
   private makeRenderer(lib: Spark, kernel: 'rayquad' | 'gaussian'): void {
     if (this.spark && this.kernel === kernel) return;
     this.sparkEntity?.dispose();
+    // Both kernels get see-through clipping (splats outside a window's view are dropped per eye).
     this.spark =
       kernel === 'rayquad'
-        ? new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: rayquadVertexShader, fragmentShader: rayquadFragmentShader })
-        : new lib.SparkRenderer({ renderer: this.world.renderer });
+        ? new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(rayquadVertexShader), fragmentShader: rayquadFragmentShader, extraUniforms: revealClip })
+        : new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(gaussianVertexShader), extraUniforms: revealClip });
     this.spark.name = 'SparkRenderer';
     this.sparkEntity = this.world.createTransformEntity(this.spark);
     this.kernel = kernel;

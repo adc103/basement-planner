@@ -96,3 +96,88 @@ export function ccw(outline: { u: number; v: number }[]): { u: number; v: number
   }
   return a < 0 ? [...outline].reverse() : outline;
 }
+
+/**
+ * The slab of wall a cut takes away, as offsets across the wall (meters,
+ * along the wall's left normal: + is the side the plan's left normal points
+ * to), and whether the scan has anything beyond it on each side.
+ */
+export interface WallBand {
+  /** Back and front of the slab: everything between is the wall (and what hangs on it). */
+  b0: number;
+  b1: number;
+  /** True when the scan's own surfaces set the slab (false: the modelled thickness). */
+  measured: boolean;
+  /** The scan has surfaces beyond the slab on the - side / the + side, in front of the cut. */
+  behindNeg: boolean;
+  behindPos: boolean;
+}
+
+/** How far from a traced wall face the scan's surfaces still count as that wall (frames, trim), meters. */
+export const BAND_REACH_M = 0.2;
+/** Splats sit on and a little off the surfaces they show: the slab reaches this far past a measured face, meters. */
+export const BAND_MARGIN_M = 0.04;
+
+/**
+ * Work out the slab a cut removes from the scan's own wall surfaces near the
+ * cut (triangles, world meters, xyz per corner), so a wall thicker than
+ * modelled, a picture frame or a slightly misplaced scan is still taken away.
+ * Only surfaces facing roughly along the wall's normal count, wherever they
+ * overlap the cut (big triangles included). Falls back to the modelled
+ * thickness where the scan has nothing there. `extra` widens both sides (an
+ * adjustable allowance, meters).
+ *
+ * The wall frame: `o` is the wall's node a on the floor, `d` its unit
+ * direction (both world x, z), `n` its left normal; the outline is in inches
+ * on the wall face (u along d, v up).
+ */
+export function wallBand(
+  tris: Float32Array | null,
+  o: { x: number; z: number },
+  d: { x: number; z: number },
+  outline: { u: number; v: number }[],
+  modeledHalfM: number,
+  extraM = 0,
+): WallBand {
+  const IN = 0.0254;
+  const n = { x: -d.z, z: d.x };
+  const b = outlineBounds(outline);
+  const u0 = b.u0 * IN - 0.05, u1 = b.u1 * IN + 0.05, v0 = b.v0 * IN - 0.05, v1 = b.v1 * IN + 0.05;
+  const reach = modeledHalfM + BAND_REACH_M;
+  let lo = Infinity, hi = -Infinity, count = 0;
+  let behindNeg = false, behindPos = false;
+  if (tris) {
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      let tu0 = Infinity, tu1 = -Infinity, tv0 = Infinity, tv1 = -Infinity, across = 0;
+      for (let k = 0; k < 9; k += 3) {
+        const rx = tris[i + k]! - o.x;
+        const rz = tris[i + k + 2]! - o.z;
+        const u = rx * d.x + rz * d.z;
+        const y = tris[i + k + 1]!;
+        tu0 = Math.min(tu0, u), tu1 = Math.max(tu1, u), tv0 = Math.min(tv0, y), tv1 = Math.max(tv1, y);
+        across += (rx * n.x + rz * n.z) / 3;
+      }
+      // Facing along the normal (parallel to the wall)?
+      const ex = tris[i + 3]! - tris[i]!, ey = tris[i + 4]! - tris[i + 1]!, ez = tris[i + 5]! - tris[i + 2]!;
+      const fx = tris[i + 6]! - tris[i]!, fy = tris[i + 7]! - tris[i + 1]!, fz = tris[i + 8]! - tris[i + 2]!;
+      const nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+      const len = Math.hypot(nx, ny, nz);
+      if (!len || Math.abs((nx * n.x + nz * n.z) / len) < 0.8) continue;
+      if (Math.abs(across) <= reach) {
+        if (tu1 < u0 || tu0 > u1 || tv1 < v0 || tv0 > v1) continue;
+        count++;
+        lo = Math.min(lo, across);
+        hi = Math.max(hi, across);
+      } else if (tu1 > u0 - 1 && tu0 < u1 + 1 && tv1 > v0 - 1 && tv0 < v1 + 1 && Math.abs(across) < 8) {
+        // Something beyond the slab, roughly in front of the cut.
+        if (across < 0) behindNeg = true;
+        else behindPos = true;
+      }
+    }
+  }
+  const measured = count > 0;
+  // Never thinner than the model says (the scan may only have seen one face).
+  const b0 = Math.min(-modeledHalfM, measured ? lo - BAND_MARGIN_M : -modeledHalfM - 2 * IN) - extraM;
+  const b1 = Math.max(modeledHalfM, measured ? hi + BAND_MARGIN_M : modeledHalfM + 2 * IN) + extraM;
+  return { b0, b1, measured, behindNeg, behindPos };
+}

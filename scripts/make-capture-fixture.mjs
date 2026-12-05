@@ -77,10 +77,14 @@ function spz(splats) {
 }
 
 const place = { yaw: (17 * Math.PI) / 180, floorY: -1.45, offset: [3, -2] };
-const mesh = glb(roomMesh(place));
+// The see-through extras (a thick long wall with a cyan back face, a yellow
+// frame on it, an orange cabinet in the room) let tests check that a cut shows
+// only what lies beyond the whole wall.
+const fixturePlace = { ...place, seeThrough: true };
+const mesh = glb(roomMesh(fixturePlace));
 const zip = zipSync({
   'fixture_scan/scene_mesh.glb': mesh,
-  'fixture_scan/123.spz': spz(roomSplats(place)),
+  'fixture_scan/123.spz': spz(roomSplats(fixturePlace)),
   'fixture_scan/capture_info.json': strToU8(JSON.stringify({ name: 'Test basement' })),
 });
 mkdirSync('public/test', { recursive: true });

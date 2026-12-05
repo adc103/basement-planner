@@ -4,7 +4,7 @@
 // turned by `yaw` and placed with its floor at `floorY` (meters, Y up).
 // Returns non-indexed triangle positions.
 
-export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
+export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0], seeThrough = false } = {}) {
   const tris = [];
   const H = 2.4;
   // Quad a-b-c-d (counter-clockwise seen from the side it faces).
@@ -35,6 +35,14 @@ export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
   };
   box(0, 2.15, 3, 8, H, 3.3);
   box(2, 0, 1.5, 3, 0.75, 2.5);
+  if (seeThrough) {
+    // The long wall (z = 0) is thicker than traced: its back face is 0.28 m
+    // behind. A picture frame hangs on its room side, and the room next door's
+    // wall stands 1.5 m behind it (see roomSplats).
+    quad([8, 0, -0.28], [8, H, -0.28], [0, H, -0.28], [0, 0, -0.28]);
+    box(3.3, 1.1, 0, 4.7, 1.7, 0.05);
+    quad([8, 0, -1.5], [8, H, -1.5], [0, H, -1.5], [0, 0, -1.5]);
+  }
   // Turn and place.
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
@@ -54,7 +62,7 @@ export function roomMesh({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
  * and, 1.5 m beyond the long wall (z = 0), a magenta wall standing for "the
  * room next door", so see-through tests can tell the two apart by colour.
  */
-export function roomSplats({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
+export function roomSplats({ yaw = 0, floorY = 0, offset = [0, 0], seeThrough = false } = {}) {
   const out = [];
   const H = 2.4;
   const STEP = 0.1;
@@ -73,6 +81,15 @@ export function roomSplats({ yaw = 0, floorY = 0, offset = [0, 0] } = {}) {
       for (let y = STEP / 2; y < H; y += STEP) put(x0 + ((x1 - x0) * d) / len, y, z0 + ((z1 - z0) * d) / len, [0.55, 0.55, 0.55], sz);
   }
   for (let x = STEP / 2; x < 8; x += STEP) for (let y = STEP / 2; y < H; y += STEP) put(x, y, -1.5, [1, 0, 1], flat('z'));
+  if (seeThrough) {
+    const thin = [0.04, 0.04, 0.003];
+    // The long wall's back face (cyan), 0.28 m behind its room side.
+    for (let x = STEP / 2; x < 8; x += STEP) for (let y = STEP / 2; y < H; y += STEP) put(x, y, -0.28, [0, 1, 1], flat('z'));
+    // A yellow picture frame on the room side, over where the tests cut.
+    for (let x = 3.3; x <= 4.7; x += 0.05) for (let y = 1.1; y <= 1.7; y += 0.05) put(x, y, 0.05, [1, 1, 0], thin);
+    // An orange cabinet standing in the room in front of it.
+    for (let x = 3.6; x <= 4.4; x += 0.05) for (let y = 0.02; y <= 0.9; y += 0.05) put(x, y, 2.0, [1, 0.5, 0], thin);
+  }
   return out;
 }
 

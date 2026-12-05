@@ -1,10 +1,12 @@
 // See-through with the photo scan: the synthetic capture has grey walls and a
-// magenta "room next door" 1.5 m behind its long wall. Marking that real wall
+// magenta "room next door" 1.5 m behind its long wall. That wall is thicker
+// than traced (a cyan back face 0.28 m behind) and has a yellow picture frame
+// on it, so a cut must show only what lies beyond the whole wall, from any angle. Marking that real wall
 // to remove shows the magenta through it (and only there); keeping it hides it
 // again; a half wall shows it above the cut; X-ray opens a window while held.
 // Pixels are counted in runtime screenshots. Saves screenshots.
 import sharp from 'sharp';
-import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, RIGHT } from '../lib.mjs';
+import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -28,8 +30,8 @@ cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
 await sleep(400);
 
-/** Share of the middle of the view that is magenta (the room behind). Several frames: splats sort over a few. */
-async function magenta(label) {
+/** Shares of the middle of the view in the test colours. Several frames: splats sort over a few. */
+async function colours(label) {
   let path = '';
   for (let i = 0; i < 4; i++) {
     path = cli(['browser', 'screenshot']).screenshotPath;
@@ -40,12 +42,19 @@ async function magenta(label) {
   const w = Math.round(width * 0.5);
   const h = Math.round(height * 0.5);
   const { data, info } = await img.extract({ left: Math.round(width * 0.25), top: Math.round(height * 0.25), width: w, height: h }).raw().toBuffer({ resolveWithObject: true });
-  let hits = 0;
-  for (let i = 0; i < data.length; i += info.channels) if (data[i] > 140 && data[i + 1] < 100 && data[i + 2] > 140) hits++;
-  const share = hits / (w * h);
-  console.log(`${label}: ${(share * 100).toFixed(1)}% magenta`, path);
-  return share;
+  const n = { magenta: 0, cyan: 0, yellow: 0, orange: 0 };
+  for (let i = 0; i < data.length; i += info.channels) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    if (r > 140 && g < 100 && b > 140) n.magenta++;
+    else if (r < 90 && g > 160 && b > 160) n.cyan++;
+    else if (r > 160 && g > 160 && b < 90) n.yellow++;
+    else if (r > 200 && g > 90 && g < 170 && b < 80) n.orange++;
+  }
+  for (const k in n) n[k] /= w * h;
+  console.log(`${label}: ${Object.entries(n).map(([k, v]) => `${(v * 100).toFixed(1)}% ${k}`).join(', ')}`, path);
+  return n;
 }
+const magenta = async (label) => (await colours(label)).magenta;
 
 check('nothing shown while every real wall stands', (await magenta('walls standing')) < 0.002 && state(app).revealCount === 0);
 
@@ -62,8 +71,10 @@ check("Hyperscape's SPZ is drawn with its own kernel", state(app).splatKernel ==
 setState(app, 'selectedKind', 'none');
 await sleep(300);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-const removed = await magenta('wall removed');
+const removedAll = await colours('wall removed');
+const removed = removedAll.magenta;
 check('the room behind shows through the removed wall', removed > 0.05, `${(removed * 100).toFixed(1)}%`);
+check("the wall's own back face and the frame on it do not show", removedAll.cyan < 0.002 && removedAll.yellow < 0.002, JSON.stringify(removedAll));
 // Looking away from the window: nothing.
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 8 } });
 check('only through the window', (await magenta('looking away')) < 0.002);
@@ -97,8 +108,29 @@ check('first corner asks for the opposite one', /opposite corner/.test(state(app
 await pinch({ x: 1, y: 2.0, z: -8.1 });
 check('rectangle cut-out added', /Cut-out added/.test(state(app).message) && state(app).revealCount === 1, `${state(app).message}; ${state(app).revealCount}`);
 setState(app, 'tool', 'none');
-const rect = await magenta('rectangle cut-out');
+const rectAll = await colours('rectangle cut-out');
+const rect = rectAll.magenta;
 check('the room behind shows through the rectangle', rect > 0.01 && rect < removed, `${(rect * 100).toFixed(1)}%`);
+check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002 && rectAll.yellow < 0.002, JSON.stringify(rectAll));
+// At an angle, from both sides of the room: still the room beyond, through both faces of the wall, never the wall's inside.
+for (const x of [2.2, -2.2]) {
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x, y: 1.6, z: 0.5 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -8 } });
+  await sleep(300);
+  const oblique = await colours(`rectangle cut-out, at an angle from x ${x}`);
+  check(`at an angle (x ${x}) the room behind still shows, a little less of it`, oblique.magenta > rect * 0.4 && oblique.magenta < rect, JSON.stringify(oblique));
+  check(`at an angle (x ${x}) no wall back face or frame shows`, oblique.cyan < 0.002 && oblique.yellow < 0.002, JSON.stringify(oblique));
+}
+// From the room next door looking back: the room beyond (this side), not the frame or the back face.
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.3 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -4 } });
+await sleep(300);
+const back = await colours('rectangle cut-out, from the other side');
+check('from the other side the frame and the wall face do not show', back.cyan < 0.002 && back.yellow < 0.002 && back.magenta < 0.002, JSON.stringify(back));
+check('from the other side the room beyond shows (the cabinet in it)', back.orange > 0.002, JSON.stringify(back));
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+await sleep(300);
 // Solid fills planned walls only in AR: it never covers a cut in a real wall.
 setState(app, 'display', 'solid');
 await sleep(300);
@@ -116,6 +148,26 @@ check('triangle cut-out added', state(app).revealCount === 2, `${state(app).mess
 setState(app, 'tool', 'none');
 const both = await magenta('rectangle and triangle');
 check('the triangle shows the room behind too', both > rect, `${(both * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
+// Undo and Redo (wrist menu) bring the window and its clipping back exactly.
+const wrist = () => {
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.4 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
+  cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.1, z: -0.25 } });
+};
+wrist();
+await sleep(500);
+await clickUi('undo');
+await sleep(400);
+check('Undo takes the triangle away', state(app).revealCount === 1, `${state(app).revealCount}; ${state(app).message}`);
+await clickUi('redo');
+await sleep(400);
+check('Redo brings it back', state(app).revealCount === 2, `${state(app).revealCount}; ${state(app).message}`);
+setState(app, 'selectedKind', 'none');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.1 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+await sleep(300);
+const redone = await colours('after undo and redo');
+check('and it shows the same', Math.abs(redone.magenta - both) < 0.003 && redone.cyan < 0.002 && redone.yellow < 0.002, JSON.stringify(redone));
 
 // Delete removes the one under the ray.
 setState(app, 'tool', 'delete');
