@@ -29,6 +29,10 @@ let s = await waitFor(app, (v) => v.roomSetup === 'found');
 check('a saved Space Setup room is found within a few seconds', s.roomSetup === 'found', s.roomSetup);
 check('the card says what it has', /^\d+ walls?(, \d+ doors?)?(, \d+ windows?)?/.test(s.roomSetupInfo), s.roomSetupInfo);
 check('and offers Use this room', targets().some((t) => t.name === 'start-import'));
+const builds = () => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /\[space-setup\] preview built/.test(l.message)).length;
+const b0 = builds();
+await sleep(3000);
+check('while the preview is open, the room is not rebuilt every frame', builds() === b0, `${b0} -> ${builds()} builds in 3 s`);
 const preview = cli(['ecs', 'find'], { namePattern: '^SpaceSetupPreview' }).result;
 check('its walls, doors and windows are drawn in the room', preview.total >= 1, JSON.stringify(preview.entities?.map((e) => e.name)));
 cli(['browser', 'screenshot'], { }); // settle a frame
@@ -43,6 +47,20 @@ check('and the card and preview go', s.roomSetup === 'done' && !targets().some((
 check('the pictures Space Setup recognised hang on the real walls', s.wallItems === 3, `${s.wallItems}`);
 await sleep(300);
 console.log('imported room screenshot', cli(['browser', 'screenshot']).screenshotPath);
+// A picture that arrives later (as a labelled mesh), with the walls unchanged: it is added without re-importing.
+const wallsBefore = st(app).walls;
+const frame = (x0, x1, y0, y1, z) => ({ label: 'wall art', corners: [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [[x, y, z], [x, y, z + 0.03]])) });
+setState(app, 'wallArtTest', JSON.stringify([frame(1.2, 1.8, 1.2, 1.6, -3.4 + 0.01)]));
+s = await waitFor(app, (v) => v.wallItems === 4, 4);
+check('a picture that arrives later is added, walls left alone', s.wallItems === 4 && s.walls === wallsBefore && /pictures updated: 4/.test(s.message), `${s.wallItems}; ${s.message}`);
+// A rescan with the same walls but a different picture: the old one goes, the new one comes.
+const withLate = st(app).wallItemsInfo;
+setState(app, 'wallArtTest', JSON.stringify([frame(-2.0, -1.7, 0.9, 1.3, -3.4 + 0.01)]));
+s = await waitFor(app, (v) => v.wallItemsInfo !== withLate, 4);
+check('same walls, different pictures: the pictures follow', s.wallItems === 4 && s.walls === wallsBefore && s.wallItemsInfo !== withLate, `${withLate} -> ${s.wallItemsInfo}`);
+setState(app, 'wallArtTest', '');
+s = await waitFor(app, (v) => v.wallItems === 3, 4);
+check('and back to the three it had', s.wallItems === 3, `${s.wallItems}`);
 
 // 2. No room saved, and no room scan from the browser: the way to Settings.
 app = await freshApp();

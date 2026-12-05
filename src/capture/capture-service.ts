@@ -68,6 +68,7 @@ class CaptureService {
       return this.emit('Not enough storage on this device to keep the capture.');
     }
     this.current = { meta, scene, analysis, walls: wallFaces(upright3, analysis.floorY, analysis.ceilingY) };
+    this.candidate = null;
     this.emit(describe(meta));
   }
 
@@ -82,28 +83,54 @@ class CaptureService {
       const up = meta.up ?? { axis: 1, sign: 1 };
       const p = rotatePositions(positions, upRotation(up));
       const analysis = analyzeMesh(p);
+      // A proposal saved by an older build as if it were the placement: it was never accepted.
+      if (meta.pose && meta.confirmed === false) {
+        meta.pose = null;
+        meta.fit = null;
+        saveCaptureMeta(meta);
+      }
       this.current = { meta, scene: upright(scene, up), analysis, walls: wallFaces(p, analysis.floorY, analysis.ceilingY) };
+      this.candidate = null;
       this.emit(describe(meta));
     } catch {
       this.emit('The saved capture could not be read; import it again.');
     }
   }
 
-  /** Place (or re-place) the capture in the plan and remember it. */
-  setPose(pose: Pose2, fit: { rms: number; matched: number } | null = null, opts: { confirmed?: boolean } = {}): void {
+  /**
+   * A placement being considered (an automatic proposal, or where a new scan
+   * first appears) and not accepted yet: shown while lining up, never used
+   * for cut-outs or anything else, never saved. meta.pose is the accepted one.
+   */
+  candidate: { pose: Pose2; fit: { rms: number; matched: number } | null } | null = null;
+
+  /** Accept a placement (yours by hand, a fine fit, or Use this fit): saved, restored next time, used everywhere. */
+  setPose(pose: Pose2, fit: { rms: number; matched: number } | null = null): void {
     if (!this.current) return;
     const yaw = Math.atan2(Math.sin(pose.yaw), Math.cos(pose.yaw));
     pose = { ...pose, yaw };
-    const confirmed = opts.confirmed ?? this.current.meta.confirmed ?? false;
-    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null, confirmed };
+    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null, confirmed: true };
+    this.candidate = null;
     saveCaptureMeta(this.current.meta);
   }
 
-  /** Keep the current placement: saved, restored next time, and never re-proposed. */
-  confirmPose(): void {
-    if (!this.current?.meta.pose) return;
-    this.current.meta = { ...this.current.meta, confirmed: true };
-    saveCaptureMeta(this.current.meta);
+  /** Show a placement to consider, leaving the accepted one as it is. */
+  setCandidate(pose: Pose2, fit: { rms: number; matched: number } | null = null): void {
+    if (!this.current) return;
+    this.candidate = { pose: { ...pose, yaw: Math.atan2(Math.sin(pose.yaw), Math.cos(pose.yaw)) }, fit };
+  }
+
+  /** Use this fit: the candidate becomes the placement. */
+  acceptCandidate(): boolean {
+    const c = this.candidate;
+    if (!c) return false;
+    this.setPose(c.pose, c.fit);
+    return true;
+  }
+
+  /** The placement to show while lining up: the candidate if there is one, else the accepted one. */
+  shownPose(): Pose2 | null {
+    return this.candidate?.pose ?? this.current?.meta.pose ?? null;
   }
 
   async remove(): Promise<void> {

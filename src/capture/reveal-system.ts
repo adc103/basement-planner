@@ -57,6 +57,10 @@ interface Window {
   center: Vector3;
   rotY: number;
   half: Vector3;
+  /** What it was built from (the cut's shape and the scan's placement): reused while that holds. */
+  key?: string;
+  measured?: boolean;
+  noView?: boolean;
 }
 
 /**
@@ -124,12 +128,20 @@ export class RevealSystem extends createSystem({
     const { transform, session } = appContext();
     const plan = session.store.plan;
 
-    // Rebuild plan windows only when the plan or its placement changes.
+    // Windows follow the cuts and the scan's placement only: an unrelated edit
+    // (a pin, another wall) leaves them, and their wall-depth estimate, alone.
     const pose = capture?.meta.pose;
-    const key = usable && pose ? `${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}:${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
+    if (plan.updatedAt !== this.shapesAt) {
+      this.shapesAt = plan.updatedAt;
+      this.shapes = revealShapes(plan);
+      this.shapesKey = this.shapes.map(shapeKey).join('|');
+    }
+    const placed = usable && pose ? `${transform.theta},${transform.tx},${transform.tz}:${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
+    const key = placed ? `${placed}#${this.shapesKey}` : '';
     if (key !== this.key) {
       this.key = key;
-      this.rebuild(usable ? revealShapes(plan) : []);
+      this.placedKey = placed;
+      this.rebuild(usable ? this.shapes : []);
     }
 
     this.updateXray(app, usable, delta);
@@ -233,26 +245,58 @@ export class RevealSystem extends createSystem({
     this.clipDirty = true;
   }
 
+  private shapes: RevealShape[] = [];
+  private shapesAt = '';
+  private shapesKey = '';
+  private placedKey = '';
+
+  /** Bring the windows in line with the cuts, rebuilding only those whose cut or placement changed (timed for the perf probe). */
   private rebuild(shapes: RevealShape[]): void {
     const t0 = performance.now();
-    try {
-      this.rebuildWindows(shapes);
-    } finally {
-      const ms = performance.now() - t0;
-      revealWork.rebuilds++;
+    const before = this.windows;
+    const keep = new Map(before.map((w) => [w.key, w]));
+    const next: Window[] = [];
+    let built = 0;
+    let measured = 0;
+    let noView = 0;
+    for (const shape of shapes) {
+      const k = `${this.placedKey}#${shapeKey(shape)}`;
+      let w = keep.get(k);
+      if (w) keep.delete(k);
+      else {
+        w = this.buildWindow(shape, k);
+        built++;
+      }
+      if (w.measured) measured++;
+      if (w.noView) noView++;
+      next.push(w);
+    }
+    for (const w of keep.values()) this.dropWindow(w);
+    this.windows = next;
+    this.clipDirty = true;
+    const ms = performance.now() - t0;
+    if (built) {
+      revealWork.rebuilds += built;
       revealWork.ms += ms;
       revealWork.worstMs = Math.max(revealWork.worstMs, ms);
     }
+    debugLog.live.reveal = `${shapes.length} windows, ${measured} measured from the scan, ${noView} with nothing scanned behind`;
+    if (built) console.info(`[reveal] built ${built} of ${shapes.length} windows in ${ms.toFixed(1)} ms; ${debugLog.live.reveal}; slabs ${this.windows.map((x) => `${x.clip.b0.toFixed(2)}..${x.clip.b1.toFixed(2)}`).join(', ')}`);
+    if (noView > 0 && noView !== this.noViewSaid) {
+      this.queries.app.entities.values().next().value?.setValue(
+        AppState,
+        'message',
+        noView === 1 ? 'Nothing was scanned behind one cut, so it shows dark.' : `Nothing was scanned behind ${noView} cuts, so they show dark.`,
+      );
+    }
+    this.noViewSaid = noView;
   }
 
-  private rebuildWindows(shapes: RevealShape[]): void {
-    for (const w of this.windows) this.dropWindow(w);
-    this.windows = [];
+  /** One window: its slab through the wall from the scan near the cut (the costly part), prism and clip. */
+  private buildWindow(shape: RevealShape, key: string): Window {
     const t = appContext().transform;
     const points = this.scanPoints();
-    let noView = 0;
-    let measured = 0;
-    for (const shape of shapes) {
+    {
       // Plan angle a maps to world rotation -(theta + a) (see captureObjectPose);
       // the wall's local x is then (cos, -sin) in world x, z and its left normal local z.
       const rotY = -(t.theta + shape.angle);
@@ -261,9 +305,10 @@ export class RevealSystem extends createSystem({
       const outline = shape.outline.map((p) => ({ u: p.u * INCH_M, v: p.v * INCH_M }));
       const modeledHalf = (shape.depth / 2 - REVEAL_SLACK_IN) * INCH_M;
       const band = wallBand(points, { x: a.x, z: a.z }, d, shape.outline, modeledHalf);
-      if (band.measured) measured++;
-      if (points && !band.behindNeg && !band.behindPos) noView++;
       const w = this.makeWindow(`${shape.why}:${shape.wallId}`, prismGeometry(shape.outline, band.b0 - FRONT_PAD_M, band.b1 + FRONT_PAD_M));
+      w.key = key;
+      w.measured = band.measured;
+      w.noView = !!points && !band.behindNeg && !band.behindPos;
       w.rotY = rotY;
       for (const m of [w.mask, w.plug]) {
         m.position.set(a.x, 0, a.z);
@@ -276,19 +321,8 @@ export class RevealSystem extends createSystem({
       const c = planToWorld(t, { x: shape.ax + Math.cos(shape.angle) * um, y: shape.ay + Math.sin(shape.angle) * um });
       w.center.set(c.x - d.z * across, ((b.v0 + b.v1) / 2) * INCH_M, c.z + d.x * across);
       w.half.set(((b.u1 - b.u0) / 2) * INCH_M, ((b.v1 - b.v0) / 2) * INCH_M, (band.b1 - band.b0) / 2);
-      this.windows.push(w);
+      return w;
     }
-    this.clipDirty = true;
-    debugLog.live.reveal = `${shapes.length} windows, ${measured} measured from the scan, ${noView} with nothing scanned behind`;
-    if (shapes.length) console.info(`[reveal] ${debugLog.live.reveal}; slabs ${this.windows.map((w) => `${w.clip.b0.toFixed(2)}..${w.clip.b1.toFixed(2)}`).join(', ')}; ${points ? points.length / 3 : 0} scan points`);
-    if (noView > 0 && noView !== this.noViewSaid) {
-      this.queries.app.entities.values().next().value?.setValue(
-        AppState,
-        'message',
-        noView === 1 ? 'Nothing was scanned behind one cut, so it shows dark.' : `Nothing was scanned behind ${noView} cuts, so they show dark.`,
-      );
-    }
-    this.noViewSaid = noView;
   }
   private noViewSaid = 0;
 
@@ -426,4 +460,10 @@ function prismGeometry(outline: { u: number; v: number }[], z0: number, z1: numb
   g.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
   g.computeBoundingSphere();
   return g;
+}
+
+/** A cut's identity for reuse: which wall and where, its shape and depth (rounded so float noise doesn't rebuild). */
+function shapeKey(s: RevealShape): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return `${s.why}:${s.wallId}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
 }

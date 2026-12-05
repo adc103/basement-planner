@@ -10,6 +10,15 @@ import { attachWallItems } from '../core/wallItems.js';
 import { collectPlanes, wallArtItems } from './space-setup.js';
 
 /** Wait this long after the last plane change before importing (planes arrive in bursts). */
+/** How often to look for changed pictures, seconds. */
+const PICTURES_EVERY_S = 1;
+
+/** Floor height from Space Setup's floor planes (world meters), 0 when there are none. */
+function floorHeight(planes: ScanPlane[]): number {
+  const ys = planes.filter((p) => p.label === 'floor').flatMap((p) => p.points.map((q) => q.y));
+  return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0;
+}
+
 const SETTLE_S = 1.5;
 
 /**
@@ -45,11 +54,49 @@ export class RoomImportSystem extends createSystem({
     if (!app) return;
     const requested = app.getValue(AppState, 'importRequested') ?? false;
     const settled = this.changedAt >= 0 && this.elapsed - this.changedAt > SETTLE_S;
+    this.syncPictures(app);
     if (!requested && !settled) return;
     if (requested) app.setValue(AppState, 'importRequested', false);
     if (settled) this.changedAt = -1;
     this.importRoom(app, requested);
   }
+
+  /**
+   * Pictures, on their own clock: Space Setup's wall art can arrive later (a
+   * labelled mesh after the planes) or change while the walls stay put, and
+   * neither should need the walls rebuilt or a manual re-import. Every second
+   * or so, if what is recognised changed, the scanned pictures on the real
+   * walls are replaced (your own stay). One undo step each time.
+   */
+  private syncPictures(app: Entity): void {
+    if (this.elapsed < this.picturesAt) return;
+    this.picturesAt = this.elapsed + PICTURES_EVERY_S;
+    const { session } = appContext();
+    const { store } = session;
+    const plan = store.plan;
+    if (!plan.walls.some((w) => w.kind === 'existing' && w.source === 'scan')) return;
+    const planes = collectPlanes(this.queries.planes.entities);
+    const floorY = floorHeight(planes);
+    const art = wallArtItems(planes, this.queries.meshes.entities, floorY);
+    const key = art.map((a) => a.corners.map((c) => `${Math.round(c.p.x)},${Math.round(c.p.y)},${Math.round(c.z)}`).join(';')).sort().join('|');
+    const wallsKey = plan.walls.map((w) => w.id).join(',');
+    if (key === this.picturesKey && wallsKey === this.picturesWalls) return;
+    const first = this.picturesKey === null;
+    this.picturesKey = key;
+    this.picturesWalls = wallsKey;
+    const items = attachWallItems(plan, art);
+    const current = plan.wallItems.filter((i) => i.source === 'scan');
+    const same = (a: typeof items[number], b: typeof items[number]) => a.wallId === b.wallId && a.side === b.side && Math.abs(a.u0 - b.u0) < 1 && Math.abs(a.u1 - b.u1) < 1 && Math.abs(a.v0 - b.v0) < 1 && Math.abs(a.v1 - b.v1) < 1;
+    if (items.length === current.length && items.every((i) => current.some((c) => same(i, c)))) return;
+    store.edit('Pictures from Space Setup', (d) => {
+      d.wallItems = [...d.wallItems.filter((i) => i.source !== 'scan'), ...items];
+    });
+    app.setValue(AppState, 'wallItems', store.plan.wallItems.length);
+    if (!first) app.setValue(AppState, 'message', `Space Setup's pictures updated: ${items.length} on the real walls.`);
+  }
+  private picturesAt = 0;
+  private picturesKey: string | null = null;
+  private picturesWalls = '';
 
   private importRoom(app: Entity, manual: boolean): void {
     const { session, transform } = appContext();

@@ -154,30 +154,35 @@ export class ScanSystem extends createSystem({
       this.roomTargets();
       app.setValue(AppState, 'roomWalls', JSON.stringify(this.wallSegs.map((s) => s.map((v) => Math.round(v * 1000) / 1000))));
     }
-    if (aligning && capture && !capture.meta.pose) captureService.setPose(this.firstPose(capture));
+    // A new scan, not placed yet: show it somewhere to start from (not accepted).
+    if (aligning && capture && !captureService.shownPose()) captureService.setCandidate(this.firstPose(capture));
     // As soon as there is a scan and a Space Setup room, propose where it fits
-    // (in AR, until you keep a fit). Again if the room changes.
-    if (inXR && capture && !capture.meta.confirmed && !this.searching) {
+    // (in AR, until you accept a placement). Again if the room changes.
+    if (inXR && capture && !capture.meta.pose && !this.searching) {
       const key = `${capture.meta.importedAt}:${this.queries.planes.entities.size}`;
       if (key !== this.proposedFor && this.roomTargets()) {
         this.proposedFor = key;
         void this.propose(false);
       }
     }
-    app.setValue(AppState, 'scanFit', !capture ? 'none' : this.searching ? 'searching' : capture.meta.confirmed ? 'confirmed' : this.fitState);
+    const cand = captureService.candidate;
+    app.setValue(AppState, 'scanFit', !capture ? 'none' : this.searching ? 'searching' : this.fitState === 'proposed' && cand ? 'proposed' : capture.meta.pose ? 'confirmed' : this.fitState);
+    const fmt = (p: Pose2 | null | undefined) => (p ? `${((p.yaw * 180) / Math.PI).toFixed(2)},${p.x.toFixed(3)},${p.y.toFixed(3)}` : '');
+    app.setValue(AppState, 'scanCandidate', fmt(cand?.pose));
     app.setValue(AppState, 'scanFits', this.fits.length);
 
     // Opening the scan tool shows the scan; after that Hide scan is obeyed, in the tool and out of it.
     if (aligning && !this.wasAligning) {
       app.setValue(AppState, 'scanShown', true);
       // A fit proposed before you opened the tool: say it again (the tool's own hint went over it).
-      if (this.fitState === 'proposed' && !capture?.meta.confirmed) this.showFit(!!capture?.meta.hasSplat);
+      if (this.fitState === 'proposed' && captureService.candidate) this.showFit(!!capture?.meta.hasSplat);
     }
     this.wasAligning = aligning;
     // Lining up: a stronger ghost and the wall line on the floor too.
     this.ghost.opacity = aligning ? 0.22 : 0.12;
     this.floorLine.visible = aligning;
-    const pose = capture?.meta.pose ?? null;
+    // Lining up shows the candidate; everywhere else, the accepted placement.
+    const pose = (aligning ? captureService.shownPose() : capture?.meta.pose) ?? null;
     this.root.visible = !!capture && !!pose && inXR && (app.getValue(AppState, 'scanShown') ?? true);
     if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
     if (capture && pose) {
@@ -195,6 +200,12 @@ export class ScanSystem extends createSystem({
       const shown = app.getValue(AppState, 'scanShown') ?? true;
       this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
       this.doc?.getElementById<UIKit.Text>('scan-photo-label')?.setProperties({ text: app.getValue(AppState, 'splatPhoto') ? 'Photo check: on' : 'Photo check' });
+      // Any placement being considered can be accepted.
+      const offer = !!captureService.candidate;
+      if (offer !== this.offeringAccept) {
+        this.offeringAccept = offer;
+        this.doc?.getElementById('scan-confirm')?.setProperties({ display: offer ? 'flex' : 'none' });
+      }
       // Photo check needs the photo scan (.spz); hide it for a mesh-only capture.
       this.doc?.getElementById('scan-photo')?.setProperties({ display: captureService.current?.meta.hasSplat ? 'flex' : 'none' });
     } else {
@@ -204,7 +215,9 @@ export class ScanSystem extends createSystem({
       if (app.getValue(AppState, 'splatPhoto')) app.setValue(AppState, 'splatPhoto', false);
     }
     app.setValue(AppState, 'scanSamples', this.sampleCount);
-    const text = pose ? `${((pose.yaw * 180) / Math.PI).toFixed(2)},${pose.x.toFixed(3)},${pose.y.toFixed(3)}` : '';
+    // The accepted placement (a candidate shows in scanCandidate).
+    const accepted = capture?.meta.pose;
+    const text = accepted ? `${((accepted.yaw * 180) / Math.PI).toFixed(2)},${accepted.x.toFixed(3)},${accepted.y.toFixed(3)}` : '';
     if (text !== this.lastPoseText) {
       this.lastPoseText = text;
       app.setValue(AppState, 'scanPose', text);
@@ -306,7 +319,8 @@ export class ScanSystem extends createSystem({
   private dragStep(): void {
     const sel = this.input.xr.getSelectState('right');
     const capture = captureService.current;
-    if (!capture?.meta.pose) return;
+    const shown = captureService.shownPose();
+    if (!capture || !shown) return;
     if (sel.start) this.held = 0;
     if (!sel.active) {
       if (this.drag) this.say('Moved. Turn it, or Fit to walls when it is close.');
@@ -328,13 +342,13 @@ export class ScanSystem extends createSystem({
     const spot = this.floorSpot();
     if (!spot) return;
     if (!this.drag && this.held >= HOLD_FRAMES) {
-      this.drag = { start: spot, pose: { ...capture.meta.pose } };
+      this.drag = { start: spot, pose: { ...shown } };
       this.clearFits();
     }
     if (this.drag) {
       // Placed by hand: that's yours (no more automatic proposals over it).
       const pose = { ...this.drag.pose, x: this.drag.pose.x + spot.x - this.drag.start.x, y: this.drag.pose.y + spot.y - this.drag.start.y };
-      captureService.setPose(pose, null, { confirmed: true });
+      captureService.setPose(pose);
     }
   }
 
@@ -359,7 +373,7 @@ export class ScanSystem extends createSystem({
   private turn(by: number): void {
     this.clearFits();
     const capture = captureService.current;
-    const pose = capture?.meta.pose;
+    const pose = captureService.shownPose();
     if (!capture || !pose) return;
     const a = capture.meta.analysis;
     const cx = (a.min[0] + a.max[0]) / 2;
@@ -367,7 +381,7 @@ export class ScanSystem extends createSystem({
     const [px, py] = applyPose(pose, cx, cz);
     const yaw = pose.yaw + by;
     const [rx, ry] = applyPose({ yaw, x: 0, y: 0 }, cx, cz);
-    captureService.setPose({ yaw, x: px - rx, y: py - ry }, null, { confirmed: true });
+    captureService.setPose({ yaw, x: px - rx, y: py - ry });
   }
 
   /**
@@ -383,6 +397,7 @@ export class ScanSystem extends createSystem({
   }
 
   private searching = false;
+  private offeringAccept = false;
   private proposedFor = '';
   private fitState: 'none' | 'proposed' | 'nofit' = 'none';
 
@@ -400,17 +415,17 @@ export class ScanSystem extends createSystem({
     if (!capture || !room || this.searching) return false;
     this.searching = true;
     const slice = capture.analysis.wallSlice;
-    const near = capture.meta.pose ?? this.firstPose(capture);
+    const near = captureService.shownPose() ?? this.firstPose(capture);
     const { result: r, ms } = await globalAlignAsync(slice, room, { sourceYaw: dominantAxis(slice), near, features: this.roomFeatures() });
     this.searching = false;
     debugLog.live.scanAlign = `whole-room search ${Math.round(ms)} ms${r ? `, ${1 + (r.alternatives?.length ?? 0)} fits, best ${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : ', no fit'}`;
     console.info(`[scan] ${debugLog.live.scanAlign}`);
     // The capture changed, or you placed it by hand, while it searched: leave it.
-    if (captureService.current !== capture || (!pressed && capture.meta.confirmed)) return false;
+    if (captureService.current !== capture || (!pressed && capture.meta.pose)) return false;
     // Pressed: only a strong match (or a weaker one near where you put it), else
     // fall back to fitting what you traced and looked at. Automatic: the best
     // plausible fit, shown as a proposal for you to check.
-    const ok = r && (pressed ? goodRoomFit(r, capture.meta.pose ?? undefined) : plausible(r));
+    const ok = r && (pressed ? goodRoomFit(r, near) : plausible(r));
     if (!r || !ok) {
       this.fitState = 'nofit';
       if (!pressed && this.tool() === Tool.Scan) this.say('Could not find where the scan fits your Space Setup room. Drag it roughly onto the room, then Auto-align.');
@@ -430,9 +445,9 @@ export class ScanSystem extends createSystem({
     return t;
   }
 
-  /** Keep the shown fit: saved with the capture and restored next time. */
+  /** Use this fit: the candidate becomes the placement (saved, restored next time, used by cut-outs). */
   private confirm(): void {
-    captureService.confirmPose();
+    if (!captureService.acceptCandidate()) return;
     this.fitState = 'none';
     this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
     this.say('Fit kept. The scan stays here, also next time you open the plan.');
@@ -459,8 +474,8 @@ export class ScanSystem extends createSystem({
   private showFit(hasSplat: boolean): void {
     const r = this.fits[this.fitIndex];
     if (!r) return;
-    // A proposal until you keep it.
-    captureService.setPose(r.pose, { rms: r.rms, matched: r.matched }, { confirmed: false });
+    // A candidate until you accept it: the accepted placement (and cut-outs) stay as they were.
+    captureService.setCandidate(r.pose, { rms: r.rms, matched: r.matched });
     this.fitState = 'proposed';
     this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'flex' });
     const within = r.rms < 0.005 ? 'within half a centimeter' : `within ${(r.rms * 100).toFixed(1)} cm`;
@@ -491,7 +506,7 @@ export class ScanSystem extends createSystem({
   private fitNearby(): void {
     this.clearFits();
     const capture = captureService.current;
-    const pose = capture?.meta.pose;
+    const pose = captureService.shownPose();
     if (!capture || !pose) return;
     const plan = appContext().session.store.plan;
     const traced = plan.walls
@@ -512,9 +527,10 @@ export class ScanSystem extends createSystem({
         return this.say('Could not fit it: too few of the points seen are near the scan. Slide or turn it closer to the real walls, or look at more walls, and try again.');
       return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
     }
-    captureService.setPose(r.pose, { rms: r.rms, matched: agree }, { confirmed: true });
+    // Shown for you to accept, like any proposal: the placement in use (and cut-outs) stays until Use this fit.
+    captureService.setCandidate(r.pose, { rms: r.rms, matched: agree });
     const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
-    this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it.`);
+    this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it. Use this fit to keep it.`);
   }
 
   private toPlanM(x: number, z: number): { x: number; y: number } {

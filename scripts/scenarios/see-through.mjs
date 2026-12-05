@@ -148,6 +148,8 @@ setState(app, 'tool', 'cutout');
 await sleep(200);
 for (const p of [{ x: -2.5, y: 0.3 }, { x: -1.5, y: 0.3 }, { x: -2, y: 1.6 }, { x: -2.5, y: 0.3 }]) await pinch({ ...p, z: -8.1 });
 check('triangle cut-out added', state(app).revealCount === 2, `${state(app).message}; ${state(app).revealCount}`);
+const builtLogs = () => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[reveal\] built/.test(l.message)).map((l) => l.message);
+check('adding a cut builds only that window (the other is reused)', /^\[reveal\] built 1 of 2 windows/.test(builtLogs().at(-1) ?? ''), builtLogs().at(-1));
 setState(app, 'tool', 'none');
 const both = await magenta('rectangle and triangle');
 check('the triangle shows the room behind too', both > rect, `${(both * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
@@ -171,6 +173,36 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
 await sleep(300);
 const redone = await colours('after undo and redo');
 check('and it shows the same', Math.abs(redone.magenta - both) < 0.003 && redone.cyan < 0.002 && redone.yellow < 0.002, JSON.stringify(redone));
+// An unrelated edit (a pin on the floor) leaves the windows and their wall-depth estimate alone.
+{
+  const n = builtLogs().length;
+  const tool = state(app).tool;
+  setState(app, 'tool', 'pins');
+  await sleep(200);
+  await pinch({ x: 1.0, y: 0, z: -2.5 });
+  setState(app, 'tool', tool);
+  await sleep(400);
+  check('an unrelated edit rebuilds no window', builtLogs().length === n && state(app).pinsInfo !== '', `${n} -> ${builtLogs().length}; pins ${state(app).pinsInfo}`);
+}
+// A proposed placement (say a wrong half-turn) is only a candidate: the cuts keep showing through the accepted one.
+const accepted = state(app).scanPose;
+{
+  const [yaw, x, y] = accepted.split(',').map(Number);
+  setState(app, 'scanPoseRequested', `candidate:${yaw + 180},${x + 3},${y - 2}`);
+}
+await sleep(400);
+const withCandidate = await colours('with a far-off candidate, not accepted');
+check('a candidate leaves the cuts and the placement as they were', state(app).scanPose === accepted && state(app).scanCandidate !== '' && Math.abs(withCandidate.magenta - both) < 0.003, `${state(app).scanPose}; ${JSON.stringify(withCandidate)}`);
+// Use this fit applies it: now the cuts show through the new placement (the room behind is gone from them).
+setState(app, 'tool', 'scan');
+await sleep(500);
+await clickUi('scan-confirm');
+setState(app, 'tool', 'none');
+await sleep(500);
+const appliedAll = await colours('candidate accepted');
+check('Use this fit applies it, and the cuts follow', state(app).scanPose !== accepted && state(app).scanCandidate === '' && appliedAll.magenta < both / 2, `${accepted} -> ${state(app).scanPose}; ${JSON.stringify(appliedAll)}`);
+setState(app, 'scanPoseRequested', accepted);
+await sleep(400);
 
 // Delete removes the one under the ray.
 setState(app, 'tool', 'delete');

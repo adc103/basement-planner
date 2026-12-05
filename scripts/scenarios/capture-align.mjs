@@ -22,9 +22,10 @@ check('scan tool appears once a capture is imported', targets().some((t) => t.na
 await clickUi('tool-scan');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(400);
-const pose = () => state(app).scanPose.split(',').map(Number);
+// What you see: the placement being considered, else the accepted one.
+const pose = () => (state(app).scanCandidate || state(app).scanPose).split(',').map(Number);
 let [yaw, px, py] = pose();
-check('placed with its walls turned to the plan', Math.abs(yaw - -17) < 0.5, `${yaw}`);
+check('shown with its walls turned to the plan (not accepted yet)', Math.abs(yaw - -17) < 0.5 && state(app).scanPose === '', `${yaw}; accepted ${state(app).scanPose}`);
 
 // Where it belongs (fixture room spans x -4..4, y -8..-2 m): its middle at (0, -5).
 const truth = (() => {
@@ -68,11 +69,14 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
 await sleep(400);
 console.log('before fit', cli(['browser', 'screenshot']).screenshotPath);
 
+const placedByHand = state(app).scanPose;
 await clickUi('scan-fit');
+check('the fit is shown for you to accept; the placement in use is unchanged', state(app).scanPose === placedByHand && state(app).scanCandidate !== '', `${placedByHand} -> ${state(app).scanPose}; ${state(app).scanCandidate}`);
+await clickUi('scan-confirm');
 [yaw, px, py] = pose();
 check('fit snaps onto the traced walls', Math.abs(yaw - truth.yaw) < 0.3 && Math.hypot(px - truth.x, py - truth.y) < 0.03, `${yaw.toFixed(2)},${px.toFixed(3)},${py.toFixed(3)} vs ${truth.yaw},${truth.x.toFixed(3)},${truth.y.toFixed(3)}; ${state(app).message}`);
 // (The fixture's long wall is thicker than traced, with a frame on it, so the fit lands within about a centimeter.)
-check('panel reports the match', /^Fitted: its walls line up within (half a centimeter|1(\.\d)? cm); \d+% of what was seen agrees/.test(state(app).message), state(app).message);
+check('panel reports the match', /^Fit kept/.test(state(app).message) || /^Fitted: its walls line up within (half a centimeter|1(\.\d)? cm); \d+% of what was seen agrees/.test(state(app).message), state(app).message);
 await sleep(300);
 console.log('after fit', cli(['browser', 'screenshot']).screenshotPath);
 

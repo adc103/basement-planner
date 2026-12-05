@@ -24,13 +24,21 @@ import { isWallArtLabel, type ScanItem } from '../core/wallItems.js';
 const LOOK_S = 3;
 /** Planes arrive in bursts: wait this long after the last change before showing them. */
 const SETTLE_S = 0.8;
+/** Re-read the room this often even with no change seen (meshes can update in place), seconds. */
+const REREAD_S = 2;
+/** For tests and the perf probe: how many times the preview rebuilt the room. */
+export const spaceSetupWork = { reconstructions: 0 };
 /** Give up waiting for a room scan to come back after this long, seconds. */
 const SCAN_WAIT_S = 180;
 
 type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
 
-/** Test hook mirror (AppState.spaceSetupHidden): behave as if Space Setup had no room. */
-export const spaceSetupView = { hidden: false };
+/**
+ * Test hook mirrors: hidden (AppState.spaceSetupHidden) behaves as if Space
+ * Setup had no room; extraArt (AppState.wallArtTest) adds labelled boxes as
+ * if they had arrived as meshes (world meters).
+ */
+export const spaceSetupView = { hidden: false, extraArt: [] as Array<{ label: string; corners: Vector3[] }>, extraArtJson: '' };
 
 const v = new Vector3();
 
@@ -61,6 +69,7 @@ export function collectWallArt(planes: ScanPlane[], meshes: Iterable<Entity>): A
   const out: Array<{ label: string; corners: Vector3[] }> = [];
   for (const p of planes) if (isWallArtLabel(p.label)) out.push({ label: 'wall art', corners: p.points.map((q) => new Vector3(q.x, q.y, q.z)) });
   if (spaceSetupView.hidden) return out;
+  for (const a of spaceSetupView.extraArt) if (isWallArtLabel(a.label)) out.push({ label: 'wall art', corners: a.corners });
   for (const m of meshes) {
     const label = String(m.getValue(XRMesh, 'semanticLabel') ?? '');
     const obj = m.object3D;
@@ -123,6 +132,11 @@ export class SpaceSetupSystem extends createSystem({
   private preview = new Group();
   private previewKey = '';
   private reported = '';
+  private seenKey = '';
+  private rereadAt = 0;
+  private planesCache: ScanPlane[] = [];
+  private described = false;
+  private planesSig = '';
   private reportAt = 0;
   private mat: Record<string, LineBasicMaterial> = {};
 
@@ -146,6 +160,16 @@ export class SpaceSetupSystem extends createSystem({
     this.elapsed += delta;
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    const extra = String(app.getValue(AppState, 'wallArtTest') ?? '');
+    if (extra !== spaceSetupView.extraArtJson) {
+      spaceSetupView.extraArtJson = extra;
+      try {
+        const list = extra ? (JSON.parse(extra) as Array<{ label: string; corners: number[][] }>) : [];
+        spaceSetupView.extraArt = list.map((a) => ({ label: a.label, corners: a.corners.map(([x, y, z]) => new Vector3(x, y, z)) }));
+      } catch {
+        spaceSetupView.extraArt = [];
+      }
+    }
     const hidden = !!app.getValue(AppState, 'spaceSetupHidden');
     if (hidden !== spaceSetupView.hidden) {
       spaceSetupView.hidden = hidden;
@@ -167,12 +191,32 @@ export class SpaceSetupSystem extends createSystem({
     const state = app.getValue(AppState, 'roomSetup') as string;
     const settled = this.elapsed - this.changedAt > SETTLE_S;
     if (state === 'looking' || state === 'none' || state === 'scanning' || state === 'failed' || state === 'found') {
-      const planes = collectPlanes(this.queries.planes.entities);
+      // Read the room again only when it changed (planes or meshes came or went,
+      // a test hook) or every couple of seconds (meshes can change in place):
+      // the reconstruction is too much to repeat every frame.
+      const seen = `${this.changedAt}:${spaceSetupView.hidden}:${spaceSetupView.extraArtJson}:${state}`;
+      if (seen !== this.seenKey || this.elapsed >= this.rereadAt) {
+        this.seenKey = seen;
+        this.rereadAt = this.elapsed + REREAD_S;
+        this.planesCache = collectPlanes(this.queries.planes.entities);
+        const art = collectWallArt(this.planesCache, this.queries.meshes.entities).map((a) => a.corners.map((c) => `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`).join(';')).join('|');
+        const sig = `${state}|${art}|${this.planesCache.map((p) => `${p.label}:${p.points.map((q) => `${q.x.toFixed(2)},${q.z.toFixed(2)}`).join(' ')}`).join('|')}`;
+        if (sig !== this.planesSig) {
+          this.planesSig = sig;
+          this.described = false;
+        }
+      }
+      const planes = this.planesCache;
       const walls = planes.filter((p) => p.label === 'wall').length;
       if (walls > 0 && settled) {
         if (state !== 'found') app.setValue(AppState, 'roomSetup', 'found');
-        this.describe(app, planes);
-        this.drawPreview(planes);
+        if (!this.described) {
+          this.described = true;
+          this.describe(app, planes);
+          this.drawPreview(planes);
+          spaceSetupWork.reconstructions++;
+          console.info(`[space-setup] preview built (${spaceSetupWork.reconstructions})`);
+        }
       } else if (walls === 0) {
         if (state === 'found') app.setValue(AppState, 'roomSetup', 'none');
         else if (state === 'looking' && this.elapsed - this.startedAt > LOOK_S) app.setValue(AppState, 'roomSetup', 'none');
@@ -252,7 +296,7 @@ export class SpaceSetupSystem extends createSystem({
   /** Lines along every plane's outline, coloured by kind, and boxes round pictures. */
   private drawPreview(planes: ScanPlane[]): void {
     const art = collectWallArt(planes, this.queries.meshes.entities);
-    const key = `${planes.length}:${art.length}:${this.changedAt}`;
+    const key = `${planes.length}:${art.length}:${this.changedAt}:${art.map((a) => a.corners.map((c) => `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`).join(';')).join('|')}`;
     if (key === this.previewKey) return;
     this.previewKey = key;
     for (const c of [...this.preview.children]) {
@@ -298,6 +342,7 @@ export class SpaceSetupSystem extends createSystem({
     const meshes = [...this.queries.meshes.entities].map((e) => String(e.getValue(XRMesh, 'semanticLabel') ?? ''));
     const line = `planes ${planes.length}: ${tally(planes)}; meshes ${meshes.length}: ${tally(meshes)}`;
     debugLog.live.spaceSetup = line;
+    debugLog.live.spaceSetupPreviewBuilds = spaceSetupWork.reconstructions;
     if (line !== this.reported) {
       this.reported = line;
       console.info(`[space-setup] ${line}`);

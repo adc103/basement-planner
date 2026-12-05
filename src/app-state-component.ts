@@ -118,6 +118,10 @@ export const AppState = createComponent('AppState', {
   spaceSetupHidden: { type: Types.Boolean, default: false },
   /** Test hook: pretend the session can open Quest's room scan (the emulator can't). */
   roomCaptureEmulated: { type: Types.Boolean, default: false },
+  /** Test hook: extra wall-art boxes as if they arrived later as meshes, JSON [{label, corners: [[x,y,z],...]}] in world meters. */
+  wallArtTest: { type: Types.String, default: '' },
+  /** Pictures on walls, "wallId:u0-u1" joined by |, for tests. */
+  wallItemsInfo: { type: Types.String, default: '' },
   /** Wall art Space Setup recognised (pictures hung on real walls), for tests. */
   wallItems: { type: Types.Int16, default: 0 },
   /**
@@ -126,6 +130,8 @@ export const AppState = createComponent('AppState', {
    * confirmed (kept, and restored next time).
    */
   scanFit: { type: Types.String, default: 'none' },
+  /** The placement being considered (degrees, x, y meters), not accepted: empty when none. */
+  scanCandidate: { type: Types.String, default: '' },
   /** Placements that fit about as well (Other fit steps through them). */
   scanFits: { type: Types.Int8, default: 0 },
   /** Pins, "x,y,z@wallId" (or @floor) joined by |, plan inches: for tests. */

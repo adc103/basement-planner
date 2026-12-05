@@ -34,8 +34,12 @@ export class CaptureSystem extends createSystem({
     const want = app.getValue(AppState, 'scanPoseRequested');
     if (want && captureService.current) {
       app.setValue(AppState, 'scanPoseRequested', '');
-      const [yawDeg, x, y] = want.split(',').map(Number);
-      captureService.setPose({ yaw: (yawDeg! * Math.PI) / 180, x: x!, y: y! }, null, { confirmed: true }); // placed on purpose, like by hand
+      // "yaw,x,y" places it (like by hand); "candidate:yaw,x,y" only proposes it.
+      const candidate = want.startsWith('candidate:');
+      const [yawDeg, x, y] = want.replace('candidate:', '').split(',').map(Number);
+      const pose = { yaw: (yawDeg! * Math.PI) / 180, x: x!, y: y! };
+      if (candidate) captureService.setCandidate(pose);
+      else captureService.setPose(pose);
     }
     if (app.getValue(AppState, 'captureClearRequested')) {
       app.setValue(AppState, 'captureClearRequested', false);

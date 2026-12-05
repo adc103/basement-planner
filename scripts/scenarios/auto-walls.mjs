@@ -58,6 +58,9 @@ cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.
 setState(app, 'tool', 'scan');
 for (let i = 0; i < 40 && state(app).scanFit !== 'proposed'; i++) await sleep(250);
 check('scan lined up', state(app).scanFit === 'proposed' && /^Proposed/.test(state(app).message), `${state(app).scanFit}; ${state(app).message}`);
+// Tracing uses the scan only once its placement is accepted.
+await clickUi('scan-confirm');
+check('fit accepted', state(app).scanFit === 'confirmed' && state(app).scanPose !== '', state(app).scanFit);
 await clickUi('scan-done');
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 setState(app, 'tool', 'realwall');

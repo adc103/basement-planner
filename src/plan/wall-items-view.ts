@@ -35,6 +35,7 @@ export class WallItemsViewSystem extends createSystem({
     if (key === this.key) return;
     this.key = key;
     app.setValue(AppState, 'wallItems', plan.wallItems.length);
+    app.setValue(AppState, 'wallItemsInfo', plan.wallItems.map((i) => `${i.wallId}:${Math.round(i.u0)}-${Math.round(i.u1)}`).sort().join('|'));
     for (const c of [...this.root.children]) {
       c.removeFromParent();
       (c as LineSegments).geometry.dispose();

@@ -8,7 +8,7 @@ import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
-import { AppState } from '../app-state-component.js';
+import { AppState, Tool } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
 
@@ -94,7 +94,9 @@ export class SplatSystem extends createSystem({
     if (!app) return;
     const capture = captureService.current;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const wanted = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose && (this.mode !== 'off' || this.needed(app));
+    // Photo check while lining up shows the candidate placement; see-through only ever the accepted one.
+    const pose = this.mode === 'photo' && app.getValue(AppState, 'tool') === Tool.Scan ? captureService.shownPose() : (capture?.meta.pose ?? null);
+    const wanted = inXR && !!capture?.meta.hasSplat && !!pose && (this.mode !== 'off' || this.needed(app));
     if (wanted && !this.mesh && !this.loading && !this.failed) void this.load();
     this.root.visible = wanted && this.ready && this.mode !== 'off';
     if (this.spark) {
@@ -113,8 +115,8 @@ export class SplatSystem extends createSystem({
     const st = this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
     app.setValue(AppState, 'splatState', st);
     debugLog.live.splat = `${st}/${this.mode}`;
-    if (!this.root.visible || !capture?.meta.pose) return;
-    const o = captureObjectPose(appContext().transform, capture.meta.pose, capture.meta.analysis.floorY);
+    if (!this.root.visible || !capture || !pose) return;
+    const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
     this.root.position.set(o.x, o.y, o.z);
     this.root.rotation.set(0, o.rotY, 0);
   }
