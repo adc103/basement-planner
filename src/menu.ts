@@ -42,6 +42,9 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-xray', Tool.Xray, 'Point at a real wall and hold to see through it.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin.'],
 ];
+/** How long Start over waits for its confirming press, ms. */
+const START_OVER_CONFIRM_MS = 4000;
+
 const GROUP_HINTS: Record<GroupId, string> = {
   draw: 'Draw: tap Wall or Door.',
   edit: 'Edit: tap Select or Delete.',
@@ -127,7 +130,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-cutout', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
+    for (const id of ['group-draw', 'group-edit', 'group-real', 'group-plan', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-select', 'tool-delete', 'tool-realwall', 'tool-realdoor', 'tool-cutout', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -189,6 +192,30 @@ export class MenuSystem extends createSystem({
       this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
       app.setValue(AppState, 'message', `Pins: ${MARKER_INFO[type].name}. Pinch a surface to place it; press Pins again for the next type.`);
     }));
+    // Start over: a second press within a few seconds confirms.
+    on('start-over', () =>
+      this.withApp((app) => {
+        const now = performance.now();
+        const label = this.doc?.getElementById<UIKit.Text>('start-over-label');
+        if (now - this.startOverArmed > START_OVER_CONFIRM_MS) {
+          this.startOverArmed = now;
+          label?.setProperties({ text: 'Press again to erase' });
+          app.setValue(AppState, 'message', 'Start over clears every wall, door, room and import, and the scan. Press Start over again to do it.');
+          return;
+        }
+        this.startOverArmed = 0;
+        label?.setProperties({ text: 'Start over' });
+        app.setValue(AppState, 'startOverRequested', true);
+      }),
+    );
+    on('align-reset', () =>
+      this.withApp((app) => {
+        appContext().session.store.edit('Clear reference corners', (d) => {
+          d.reference = null;
+        });
+        app.setValue(AppState, 'message', 'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.');
+      }),
+    );
     on('import-room', () => this.withApp((app) => {
       app.setValue(AppState, 'importRequested', true);
       app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
@@ -237,6 +264,12 @@ export class MenuSystem extends createSystem({
     if (app) fn(app);
   }
 
+  private seenBlocked = 0;
+  /** When Start over was first pressed (ms), waiting for the confirming press. */
+  private startOverArmed = 0;
+  private saveFailedShown = false;
+  private canResetAlign = false;
+
   update(delta: number): void {
     if (!this.stripsHidden) {
       this.stripsHidden = true;
@@ -244,6 +277,23 @@ export class MenuSystem extends createSystem({
     }
     const app = this.queries.app.entities.values().next().value;
     if (!app || !this.panel?.object3D) return;
+    // An edit the plan refused (a door would no longer fit, say): say why.
+    // The confirm window ran out: put the label back.
+    if (this.startOverArmed && performance.now() - this.startOverArmed > START_OVER_CONFIRM_MS) {
+      this.startOverArmed = 0;
+      this.doc?.getElementById<UIKit.Text>('start-over-label')?.setProperties({ text: 'Start over' });
+    }
+    // Saving failed (storage full or blocked): say so once, in the headset too.
+    const failed = appContext().session.saveFailed;
+    if (failed !== this.saveFailedShown) {
+      this.saveFailedShown = failed;
+      app.setValue(AppState, 'message', failed ? 'Your plan is not being saved (browser storage full or blocked). Export it from the page.' : 'Saving your plan again.');
+    }
+    const blocked = appContext().session.store.blocked;
+    if (blocked.count !== this.seenBlocked) {
+      this.seenBlocked = blocked.count;
+      app.setValue(AppState, 'message', blocked.message);
+    }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const visible = inXR && this.wristInView();
     if (visible !== this.shown) {
@@ -328,6 +378,12 @@ export class MenuSystem extends createSystem({
       for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
       // Shape choice only while cutting out.
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
+    }
+    // Reset reference corners only with Align, once some are saved.
+    const canReset = tool === Tool.Align && !!appContext().session.store.plan.reference;
+    if (canReset !== this.canResetAlign) {
+      this.canResetAlign = canReset;
+      this.doc?.getElementById('align-reset')?.setProperties({ display: canReset ? 'flex' : 'none' });
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {

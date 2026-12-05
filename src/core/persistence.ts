@@ -37,6 +37,19 @@ export function savePlan(plan: Plan, storage: KV | null = defaultStorage()): boo
   }
 }
 
+/**
+ * Keep a copy of a plan that is about to be replaced (import, start over)
+ * under its own key, so it can be recovered even after Undo is gone.
+ */
+export function saveBackup(plan: Plan, why: string, storage: KV | null = defaultStorage()): boolean {
+  try {
+    storage?.setItem(`${KEY}:before-${why}`, JSON.stringify(plan));
+    return !!storage;
+  } catch {
+    return false;
+  }
+}
+
 export function planToJson(plan: Plan): string {
   return JSON.stringify(plan, null, 2);
 }

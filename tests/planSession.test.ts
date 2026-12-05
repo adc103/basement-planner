@@ -79,7 +79,8 @@ describe('plan session', () => {
     const other = createPlanSession({ storage: memoryStorage(), ...timers });
     other.importJson(json);
     expect(other.store.plan.name).toBe('Shop');
-    expect(other.store.canUndo).toBe(false);
+    // Import is one undo step: Undo brings back the plan it replaced.
+    expect(other.store.canUndo).toBe(true);
   });
 
   it('rejects a file that is not a plan without touching the current plan', () => {
@@ -88,5 +89,58 @@ describe('plan session', () => {
     expect(() => session.importJson('not json')).toThrow('That file is not JSON.');
     expect(() => session.importJson('{"hello":1}')).toThrow();
     expect(session.store.plan.name).toBe('Keep me');
+  });
+});
+
+describe('saving problems and replacing the plan', () => {
+  it('reports a failed save, and when saving works again', async () => {
+    const kv = memoryStorage();
+    let full = false;
+    const real = kv.setItem;
+    kv.setItem = (k, v) => {
+      if (full) throw new Error('QuotaExceededError');
+      real(k, v);
+    };
+    const t = manualTimers();
+    const session = createPlanSession({ storage: kv, setTimer: t.setTimer, clearTimer: t.clearTimer });
+    const seen: boolean[] = [];
+    session.onSaveChange((f) => seen.push(f));
+    const { addWallBetween } = await import('../src/core/ops');
+    full = true;
+    session.store.edit('w', (d) => addWallBetween(d, { x: 0, y: 0 }, { x: 100, y: 0 }, { height: 96, thickness: 4.5 }));
+    t.runAll();
+    expect(session.saveFailed).toBe(true);
+    full = false;
+    session.store.edit('w', (d) => addWallBetween(d, { x: 0, y: 50 }, { x: 100, y: 50 }, { height: 96, thickness: 4.5 }));
+    t.runAll();
+    expect(session.saveFailed).toBe(false);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('an imported plan says when it could not be saved', () => {
+    const kv = memoryStorage();
+    kv.setItem = () => {
+      throw new Error('blocked');
+    };
+    const session = createPlanSession({ storage: kv });
+    const other = createPlanSession({ storage: memoryStorage() });
+    expect(session.importJson(other.exportJson()).saved).toBe(false);
+  });
+
+  it('import and start over can be undone, and keep a copy of the old plan', async () => {
+    const kv = memoryStorage();
+    const session = createPlanSession({ storage: kv });
+    const { addWallBetween } = await import('../src/core/ops');
+    session.store.edit('w', (d) => addWallBetween(d, { x: 0, y: 0 }, { x: 100, y: 0 }, { height: 96, thickness: 4.5 }));
+    session.startOver();
+    expect(session.store.plan.walls).toHaveLength(0);
+    expect([...kv.data.keys()].some((k) => k.endsWith(':before-start-over'))).toBe(true);
+    session.store.undo();
+    expect(session.store.plan.walls).toHaveLength(1);
+    const empty = createPlanSession({ storage: memoryStorage() });
+    session.importJson(empty.exportJson());
+    expect(session.store.plan.walls).toHaveLength(0);
+    session.store.undo();
+    expect(session.store.plan.walls).toHaveLength(1);
   });
 });

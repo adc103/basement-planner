@@ -292,3 +292,137 @@ describe('clear span between real walls', () => {
     expect(clearSpan(s.plan, { x: 100, y: -50 }, { x: 100, y: 50 })).toBeCloseTo(100, 5);
   });
 });
+
+describe('doors stay valid when walls change', () => {
+  async function setup() {
+    const ops = await import('../src/core/ops');
+    const { createEmptyPlan } = await import('../src/core/plan');
+    const { PlanStore } = await import('../src/core/store');
+    const s = new PlanStore(createEmptyPlan());
+    return { ops, s };
+  }
+  const doorsOn = (s: { plan: { openings: { wallId: string; offset: number; width: number }[] } }, id: string) =>
+    s.plan.openings.filter((o) => o.wallId === id).sort((a, b) => a.offset - b.offset);
+
+  it('shortening a wall slides its doors apart instead of overlapping them', async () => {
+    const { ops, s } = await setup();
+    let id = '';
+    s.edit('w', (d) => {
+      id = ops.addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 })!;
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 30, width: 32, height: 80, sill: 0 });
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 90, width: 32, height: 80, sill: 0 });
+    });
+    s.edit('len', (d) => ops.setWallLength(d, id, 80));
+    const [a, b] = doorsOn(s, id);
+    expect(b!.offset - a!.offset).toBeGreaterThanOrEqual(33 - 1e-6); // 32 in apart on centre at least + gap
+    expect(b!.offset + 16).toBeLessThanOrEqual(80 - 1.5 + 1e-6);
+  });
+
+  it('a wall too short for its doors is refused, and nothing changes', async () => {
+    const { ops, s } = await setup();
+    let id = '';
+    s.edit('w', (d) => {
+      id = ops.addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 })!;
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 30, width: 32, height: 80, sill: 0 });
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 90, width: 32, height: 80, sill: 0 });
+    });
+    const before = s.plan;
+    s.edit('len', (d) => ops.setWallLength(d, id, 50));
+    expect(s.plan).toBe(before);
+    expect(s.blocked.count).toBe(1);
+    expect(s.blocked.message).toMatch(/too short for its 2 openings/);
+  });
+
+  it('sliding a connected wall keeps a door on the wall it shortens', async () => {
+    const { ops, s } = await setup();
+    let side = '';
+    let back = '';
+    s.edit('w', (d) => {
+      ops.addWallBetween(d, { x: 0, y: 0 }, { x: 0, y: 120 }, { height: 96, thickness: 4.5 });
+      side = ops.addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 })!;
+      back = ops.addWallBetween(d, { x: 120, y: 0 }, { x: 120, y: 120 }, { height: 96, thickness: 4.5 })!;
+      ops.addOpening(d, { wallId: side, type: 'door', offset: 90, width: 32, height: 80, sill: 0 });
+    });
+    s.edit('slide', (d) => ops.moveWall(d, back, { x: -80, y: 0 })); // side wall now 40 in
+    const [door] = doorsOn(s, side);
+    expect(door!.offset + 16).toBeLessThanOrEqual(40 - 1.5 + 1e-6);
+    expect(door!.offset - 16).toBeGreaterThanOrEqual(1.5 - 1e-6);
+  });
+
+  it('a new wall cannot T into a doorway', async () => {
+    const { ops, s } = await setup();
+    let id = '';
+    s.edit('w', (d) => {
+      id = ops.addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 })!;
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 60, width: 32, height: 80, sill: 0 });
+    });
+    const r = s.edit('t', (d) => ops.addWallBetween(d, { x: 60, y: 0 }, { x: 60, y: 80 }, { height: 96, thickness: 4.5 }));
+    expect(r).toBeUndefined();
+    expect(s.plan.walls.length).toBe(1);
+    expect(s.blocked.message).toMatch(/door opening/);
+    // Beside the door it joins fine.
+    const ok = s.edit('t2', (d) => ops.addWallBetween(d, { x: 100, y: 0 }, { x: 100, y: 80 }, { height: 96, thickness: 4.5 }));
+    expect(ok).toBeTruthy();
+  });
+
+  it('a corner drag never deletes a door', async () => {
+    const { ops, s } = await setup();
+    let id = '';
+    s.edit('w', (d) => {
+      id = ops.addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 })!;
+      ops.addOpening(d, { wallId: id, type: 'door', offset: 60, width: 32, height: 80, sill: 0 });
+    });
+    const end = s.plan.walls[0]!.b;
+    s.edit('drag', (d) => ops.moveNode(d, end, { x: 20, y: 0 }));
+    expect(s.plan.openings.length).toBe(1);
+    expect(s.blocked.count).toBe(1);
+  });
+});
+
+describe('importing the same room again', () => {
+  const room = [
+    { a: { x: 0, y: 0 }, b: { x: 200, y: 0 } },
+    { a: { x: 200, y: 0 }, b: { x: 200, y: 150 } },
+    { a: { x: 200, y: 150 }, b: { x: 0, y: 150 } },
+    { a: { x: 0, y: 150 }, b: { x: 0, y: 0 } },
+  ];
+  it('keeps your door, removal mark, cut-out, pin and a wall teed into it', async () => {
+    const ops = await import('../src/core/ops');
+    const s = store();
+    s.edit('import', (d) => replaceExistingWalls(d, room, 96));
+    const south = s.plan.walls.find((w) => w.kind === 'existing' && s.plan.nodes.find((n) => n.id === w.a)!.y === 0 && s.plan.nodes.find((n) => n.id === w.b)!.y === 0)!;
+    const east = s.plan.walls.find((w) => w !== south && s.plan.nodes.find((n) => n.id === w.a)!.x === 200 && s.plan.nodes.find((n) => n.id === w.b)!.x === 200)!;
+    s.edit('edits', (d) => {
+      ops.addOpening(d, { wallId: south.id, type: 'door', offset: 50, width: 32, height: 80, sill: 0 });
+      ops.setWallRemoved(d, east.id, true);
+      ops.addCutout(d, east.id, [{ u: 20, v: 10 }, { u: 60, v: 10 }, { u: 60, v: 40 }, { u: 20, v: 40 }]);
+      d.markers.push({ id: 'm1', type: 'outlet', x: 199, y: 75, z: 12, wallId: east.id, note: '' } as never);
+      // A planned wall teed into the north wall splits it in two.
+      ops.addWallBetween(d, { x: 120, y: 150 }, { x: 120, y: 60 }, { height: 96, thickness: 4.5 });
+    });
+    const wallsBefore = s.plan.walls.length;
+    // Space Setup again, a hair different.
+    const again = room.map((r) => ({ a: { x: r.a.x + 0.4, y: r.a.y - 0.3 }, b: { x: r.b.x + 0.4, y: r.b.y - 0.3 } }));
+    s.edit('import again', (d) => replaceExistingWalls(d, again, 96));
+    const p = s.plan;
+    expect(p.walls.length).toBe(wallsBefore);
+    expect(p.walls.find((w) => w.id === south.id)).toBeDefined();
+    expect(p.openings.filter((o) => o.wallId === south.id)).toHaveLength(1);
+    expect(p.walls.find((w) => w.id === east.id)?.demolish).toBe(true);
+    expect(p.cutouts.filter((c) => c.wallId === east.id)).toHaveLength(1);
+    expect(p.markers[0]!.wallId).toBe(east.id);
+    // The teed wall still meets the north wall at a shared corner (rooms stay closed).
+    const planned = p.walls.find((w) => w.kind === 'new')!;
+    const tee = [planned.a, planned.b].find((id) => p.walls.filter((w) => w.a === id || w.b === id).length === 3);
+    expect(tee).toBeDefined();
+    // And the walls moved onto the new lines.
+    const sa = p.nodes.find((n) => n.id === p.walls.find((w) => w.id === south.id)!.a)!;
+    expect(sa.y).toBeCloseTo(-0.3, 5);
+  });
+  it('a wall that is gone is removed, a new one is added', () => {
+    const s = store();
+    s.edit('import', (d) => replaceExistingWalls(d, room, 96));
+    s.edit('import again', (d) => replaceExistingWalls(d, [room[0]!, room[1]!, { a: { x: 200, y: 150 }, b: { x: 0, y: 160 } }], 96));
+    expect(s.plan.walls.length).toBe(3);
+  });
+});

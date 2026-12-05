@@ -18,7 +18,8 @@ import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
-import { AppState, Display } from '../app-state-component.js';
+import { AppState, Display, Tool } from '../app-state-component.js';
+import { captureService } from '../capture/capture-service.js';
 
 interface Layer {
   mesh: Mesh;
@@ -87,9 +88,29 @@ export class PlanViewSystem extends createSystem({
     return { mesh, edges };
   }
 
+  private startOverMessage = '';
+  private startOverWait = 0;
+
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    if (app.getValue(AppState, 'startOverRequested')) {
+      app.setValue(AppState, 'startOverRequested', false);
+      const { saved } = appContext().session.startOver();
+      void captureService.remove();
+      app.setValue(AppState, 'tool', Tool.None);
+      app.setValue(AppState, 'selectedKind', 'none');
+      app.setValue(AppState, 'selectedId', '');
+      app.setValue(AppState, 'splatPhoto', false);
+      app.setValue(AppState, 'scanShown', true);
+      // Said once the scan is gone, after its own "Capture removed".
+      this.startOverMessage = saved ? 'Started over: empty plan, no scan. Undo brings the plan back (not the scan).' : 'Started over, but your plan is not being saved.';
+      this.startOverWait = 10;
+    }
+    if (this.startOverMessage && --this.startOverWait <= 0 && !captureService.current) {
+      app.setValue(AppState, 'message', this.startOverMessage);
+      this.startOverMessage = '';
+    }
     if (app.getValue(AppState, 'resetRequested')) {
       app.setValue(AppState, 'resetRequested', false);
       appContext().session.store.load(createEmptyPlan());

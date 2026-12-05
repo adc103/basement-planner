@@ -30,14 +30,35 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     const file = importInput?.files?.[0];
     if (!file) return;
     try {
-      session.importJson(await file.text());
-      say(`Loaded ${file.name}.`);
+      const { saved } = session.importJson(await file.text());
+      say(saved ? `Loaded ${file.name}. Undo in AR, or Import again, brings the old plan back.` : `Loaded ${file.name}, but this browser would not save it: export it before closing the page.`);
     } catch (e) {
       say(e instanceof Error ? e.message : 'Could not read that file.');
     } finally {
       if (importInput) importInput.value = '';
     }
   };
+
+  // Saving can fail (storage full or blocked): say so where you can act on it.
+  const offSave = session.onSaveChange((failed) =>
+    say(failed ? 'This browser is not saving your plan (storage full or blocked). Export plan to keep a copy.' : 'Saving again.'),
+  );
+
+  // Start over: empty plan and no scan. Confirmed first; the plan comes back with Undo.
+  const startBtn = doc.getElementById('start-over');
+  const onStartOver = () => {
+    const ok = typeof confirm === 'function' ? confirm('Start over? This clears every wall, door, room and import, and removes the scan. Undo in AR brings the plan back, not the scan.') : true;
+    if (!ok) return;
+    const { saved } = session.startOver();
+    void captureService.remove();
+    say(saved ? 'Started over with an empty plan.' : 'Started over, but this browser is not saving.');
+  };
+  startBtn?.addEventListener('click', onStartOver);
+
+  // File pickers open from real buttons, so they are reachable with the keyboard.
+  const pick = (input: HTMLInputElement | null) => () => input?.click();
+  const planPick = pick(importInput);
+  doc.getElementById('import-plan-btn')?.addEventListener('click', planPick);
 
   // Capture import (a Hyperscape export ZIP): optional, unlocks the scan features.
   const captureInput = doc.getElementById('import-capture') as HTMLInputElement | null;
@@ -57,6 +78,8 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     if (removeBtn) removeBtn.hidden = !c;
   });
   captureInput?.addEventListener('change', onCapture);
+  const capturePick = pick(captureInput);
+  doc.getElementById('import-capture-btn')?.addEventListener('click', capturePick);
   removeBtn?.addEventListener('click', onRemove);
 
   // Frame rate readout: on the page and on the wrist chip in the headset. Remembered.
@@ -100,7 +123,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   importInput?.addEventListener('change', onImport);
   const p = session.store.plan;
   const hasPlan = p.walls.length + p.openings.length + p.rooms.length > 0;
-  say(session.restored && hasPlan ? 'Restored your saved plan.' : 'Enter AR, raise your left wrist for the menu, and start with Plan > Import room.');
+  say(session.restored && hasPlan ? 'Restored your saved plan.' : 'Enter AR, raise your left wrist for the menu, and start with Real > Import room.');
   return () => {
     unsub();
     captureInput?.removeEventListener('change', onCapture);
@@ -109,6 +132,10 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     fpsBtn?.removeEventListener('click', onFps);
     reportBtn?.removeEventListener('click', onReport);
     importInput?.removeEventListener('change', onImport);
+    startBtn?.removeEventListener('click', onStartOver);
+    offSave();
+    doc.getElementById('import-plan-btn')?.removeEventListener('click', planPick);
+    doc.getElementById('import-capture-btn')?.removeEventListener('click', capturePick);
   };
 }
 

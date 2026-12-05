@@ -52,6 +52,9 @@ function writeHandle(key: string, uuid: string | null): void {
  * - The Align tool re-fits the plan to two real corners: the first time it
  *   records them, after that pinching the same two corners realigns.
  */
+/** Reference corners closer than this (metres, about 3 ft) are refused. */
+const MIN_SPAN_M = 0.9;
+
 export class AlignmentSystem extends createSystem({
   app: { required: [AppState] },
   pressed: { required: [Pressed] },
@@ -214,6 +217,10 @@ export class AlignmentSystem extends createSystem({
     if (this.picks.length < 2) return this.say(app, 'Corner 1 marked. Now pinch a second real corner, far from the first.');
     const [w1, w2] = this.picks;
     this.picks.length = 0;
+    // Two corners close together give a poor fix (and a saved pair that is
+    // later refused): ask again before anything is kept.
+    if (Math.hypot(w2!.x - w1!.x, w2!.z - w1!.z) < MIN_SPAN_M)
+      return this.say(app, 'Those corners are too close together. Pinch two corners at least 3 ft apart, starting with the first.');
     const { store } = appContext().session;
     const ref = store.plan.reference;
     const t = appContext().transform;

@@ -51,11 +51,14 @@
     <div id="page-tools">
       <button id="show-plan" type="button">Show 2D plan</button>
       <button id="export-plan" type="button">Export plan</button>
-      <label>Import plan<input id="import-plan" type="file" accept="application/json,.json" /></label>
-      <label>Import capture<input id="import-capture" type="file" accept=".zip,application/zip" /></label>
+      <button id="import-plan-btn" type="button">Import plan</button>
+      <input id="import-plan" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
+      <button id="import-capture-btn" type="button">Import capture</button>
+      <input id="import-capture" type="file" accept=".zip,application/zip" tabindex="-1" aria-hidden="true" />
       <button id="remove-capture" type="button" hidden>Remove capture</button>
       <button id="toggle-fps" type="button">Show frame rate</button>
       <button id="copy-report" type="button">Copy debug report</button>
+      <button id="start-over" type="button">Start over</button>
       <span id="page-status" aria-live="polite"></span>
     </div>
     <div id="plan-drawer" hidden>

@@ -1,5 +1,6 @@
 import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import type { Plan } from './plan.js';
+import { EditBlocked } from './blocked.js';
 
 enablePatches();
 
@@ -51,13 +52,29 @@ export class PlanStore {
     for (const l of this.listeners) l(this._plan, reason);
   }
 
-  /** Apply a mutation. Returns the recipe's return value. */
+  /** Why the last refused edit was refused, and how many have been refused (to notice a new one). */
+  blocked: { message: string; count: number } = { message: '', count: 0 };
+
+  /**
+   * Apply a mutation. Returns the recipe's return value. An edit whose
+   * recipe throws EditBlocked changes nothing, returns undefined, and its
+   * message lands in `blocked` for the app to show.
+   */
   edit<T>(label: string, recipe: (draft: Draft<Plan>) => T): T {
     let out: T = undefined as T;
-    const [next, patches, inverse] = produceWithPatches(this._plan, (d) => {
-      out = recipe(d);
-      d.updatedAt = new Date().toISOString();
-    });
+    let next: Plan;
+    let patches: Patch[];
+    let inverse: Patch[];
+    try {
+      [next, patches, inverse] = produceWithPatches(this._plan, (d) => {
+        out = recipe(d);
+        d.updatedAt = new Date().toISOString();
+      });
+    } catch (e) {
+      if (!(e instanceof EditBlocked)) throw e;
+      this.blocked = { message: e.message, count: this.blocked.count + 1 };
+      return undefined as T;
+    }
     // Ignore edits whose only change is the timestamp.
     if (!patches.some((p) => !(p.path.length === 1 && p.path[0] === 'updatedAt'))) return out;
     this._plan = next;
@@ -110,6 +127,18 @@ export class PlanStore {
     this.undoStack.push(e);
     this.emit('redo');
     return e.label;
+  }
+
+  /**
+   * Replace the whole plan as one undoable step (importing a file, starting
+   * over): Undo brings the previous plan back.
+   */
+  replace(label: string, plan: Plan): void {
+    const [next, patches, inverse] = produceWithPatches(this._plan, () => plan);
+    this._plan = next;
+    if (this.group) this.end();
+    this.pushHistory({ label, patches, inverse });
+    this.emit('edit');
   }
 
   /** Replace the whole plan (load/import/new). Clears history. */

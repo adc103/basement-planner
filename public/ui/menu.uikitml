@@ -154,6 +154,12 @@
       <Button id="tool-align" variant="secondary">
         <ButtonLabel>Align</ButtonLabel>
       </Button>
+      <Button id="align-reset" variant="secondary" style="display: none">
+        <ButtonLabel>Reset corners</ButtonLabel>
+      </Button>
+      <Button id="start-over" variant="secondary">
+        <ButtonLabel id="start-over-label">Start over</ButtonLabel>
+      </Button>
     </div>
     <div class="footer">
       <Button id="undo" variant="secondary">

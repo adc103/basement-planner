@@ -71,6 +71,8 @@ export const AppState = createComponent('AppState', {
   scanShown: { type: Types.Boolean, default: true },
   /** Walls Space Setup has for this room (0 = none or not known yet). */
   spaceSetupWalls: { type: Types.Int16, default: 0 },
+  /** Start over: empty plan, no scan (set by the menu or a test). */
+  startOverRequested: { type: Types.Boolean, default: false },
   /** Read-only: whether the scan is drawn right now (for tests). */
   scanDrawn: { type: Types.Boolean, default: false },
   /** Scan pose for tests: "yawDeg,x,y" (plan meters), empty until placed. */

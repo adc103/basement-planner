@@ -30,19 +30,20 @@ check('the start card goes once the room is in', !targets().some((t) => t.name =
 check('and gives the ceiling and the next step', /Ceiling 8' 10"\. Next: Draw/.test(st().message), st().message);
 pose(LEFT, { x: -0.3, y: 0.9, z: -0.15 });
 
-// A wall across the room, aiming at the base of each real wall.
-pose('headset', { x: 0, y: 1.6, z: 1.0 });
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 0.6, z: -1.5 } });
-pose(RIGHT, { x: 0.2, y: 1.2, z: 0.75 });
+// A wall across the room, aiming at the base of each real wall (clear of
+// the window on the right wall: a wall cannot meet another in a window).
+pose('headset', { x: 0, y: 1.6, z: 2.0 });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 0.6, z: -0.5 } });
+pose(RIGHT, { x: 0.2, y: 1.2, z: 1.75 });
 setState(app, 'tool', 'walls');
 await sleep(300);
-await pinch({ x: -2.45, y: 0, z: -1 });
-await pinch({ x: 2.45, y: 0, z: -1.04 });
+await pinch({ x: -2.45, y: 0, z: 0 });
+await pinch({ x: 2.45, y: 0, z: -0.04 });
 check('its length reads face to face of the real walls (what you would frame)', /^16' 4/.test(st().message), st().message);
-await pinch({ x: 2.45, y: 0, z: -1.04 });
+await pinch({ x: 2.45, y: 0, z: -0.04 });
 setState(app, 'tool', 'select');
 await sleep(300);
-await pinch({ x: 1.2, y: 1.5, z: -1.0 });
+await pinch({ x: 1.2, y: 1.5, z: 0 });
 await sleep(300);
 const [ax, ay, bx, by] = st().selectionInfo.split(',').map(Number);
 check('the new wall runs into both real walls (joins them)', Math.abs(ax + 102.43) < 0.5 && Math.abs(bx - 102.43) < 0.5, st().selectionInfo);
@@ -52,28 +53,28 @@ check('and stays square', ay === by, st().selectionInfo);
 setState(app, 'selectedKind', 'none');
 setState(app, 'tool', 'rooms');
 await sleep(300);
-await pinch({ x: 0, y: 0, z: 0.5 });
+await pinch({ x: 0, y: 0, z: 1.2 });
 await sleep(300);
 const south = Number(/(\d+) sq ft/.exec(st().message)?.[1]);
 setState(app, 'selectedKind', 'none');
 await pinch({ x: 0, y: 0, z: -2 });
 await sleep(300);
 const north = Number(/(\d+) sq ft/.exec(st().message)?.[1]);
-check('the wall splits the room in two', south > 150 && south < 220 && north > 100 && north < 160, `${south} + ${north} sq ft`);
+check('the wall splits the room in two', south > 100 && south < 145 && north > 150 && north < 200, `${south} + ${north} sq ft`);
 
 // Slide the wall by pointing further away (no walking).
 setState(app, 'selectedKind', 'none');
 setState(app, 'tool', 'select');
 await sleep(300);
-pose('headset', { x: 0, y: 1.6, z: 1.5 });
-pose(RIGHT, { x: 0, y: 1.2, z: 0 });
-await pinch({ x: 1.2, y: 1.5, z: -1.0 });
+pose('headset', { x: 0, y: 1.6, z: 2.5 });
+pose(RIGHT, { x: 0, y: 1.2, z: 1.0 });
+await pinch({ x: 1.2, y: 1.5, z: 0 });
 await sleep(300);
-await aim({ x: 0, y: 0.914, z: -1.0 }, RIGHT);
+await aim({ x: 0, y: 0.914, z: 0 }, RIGHT);
 await sleep(300);
 cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
 await sleep(400);
-for (const z of [-1.05, -1.15, -1.3, -1.45]) {
+for (const z of [-0.05, -0.15, -0.3, -0.45]) {
   await aim({ x: 0, y: 0.914, z }, RIGHT);
   await sleep(250);
 }

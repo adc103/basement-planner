@@ -210,11 +210,12 @@ export class WallsToolSystem extends createSystem({
     const { store } = appContext().session;
     const settings = store.plan.settings;
     const from = this.last;
+    const refused = store.blocked.count;
     const id = store.edit('Add wall', (d) =>
       addWallBetween(d, from, p, { height: settings.wallHeight, thickness: settings.wallThickness }),
     );
     if (!id) {
-      this.say(app, 'That wall already exists.');
+      this.say(app, store.blocked.count !== refused ? store.blocked.message : 'That wall already exists.');
       return;
     }
     const closed = this.chain >= 2 && dist(p, this.first) < 0.5;
