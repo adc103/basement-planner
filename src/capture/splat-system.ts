@@ -9,6 +9,7 @@ import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, roomState } from '../app/plan-space.js';
+import { describeSplatSettings, splatSettings } from './splat-settings.js';
 
 /** Draw-state checks: a mode change after the draw state was set this frame would draw one frame stale. */
 export const renderChecks = { lateModeChanges: 0 };
@@ -119,6 +120,7 @@ export class SplatSystem extends createSystem({
     }
     if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
     this.appliedFrame = frameClock.n;
+    this.frameRate(this.root.visible);
     perfContext.splat = this.root.visible ? this.mode : 'off';
     if (this.root.visible) splatWork.drawnFrames++;
     const sortAt = (this.spark as unknown as { lastSortTime?: number } | null)?.lastSortTime ?? 0;
@@ -134,6 +136,28 @@ export class SplatSystem extends createSystem({
     const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
     this.root.position.set(o.x, o.y, o.z);
     this.root.rotation.set(0, o.rotY, 0);
+  }
+
+  /**
+   * A steady 72 Hz while the scan is drawn (it can't hold 90 on a Quest 3),
+   * the headset's fastest otherwise. Only on a change; the browser may refuse.
+   */
+  private frameRate(shown: boolean): void {
+    const session = this.world.renderer.xr.getSession() as (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
+    if (session !== this.rateSession) {
+      // A new session starts at the browser's own rate.
+      this.rateSession = session;
+      this.rateShown = null;
+    }
+    if (shown === this.rateShown || !splatSettings.hz) return;
+    if (!session?.updateTargetFrameRate || !session.supportedFrameRates?.length) return;
+    this.rateShown = shown;
+    const rates = [...session.supportedFrameRates];
+    const want = shown ? rates.reduce((best, r) => (Math.abs(r - splatSettings.hz) < Math.abs(best - splatSettings.hz) ? r : best), rates[0]!) : Math.max(...rates);
+    session.updateTargetFrameRate(want).then(
+      () => (debugLog.live.frameRate = `${want} Hz${shown ? ' (scan showing)' : ''}`),
+      (err: unknown) => (debugLog.live.frameRate = `asked ${want} Hz, refused: ${String(err)}`),
+    );
   }
 
   /** Something on screen wants the splat this frame. */
@@ -154,11 +178,26 @@ export class SplatSystem extends createSystem({
       const kernel = decoded.hyperscape ? 'rayquad' : 'gaussian';
       this.makeRenderer(lib, kernel);
       const t1 = performance.now();
-      const mesh = decoded.hyperscape
-        ? new lib.SplatMesh({ packedSplats: await toPackedSplats(lib, decoded.splats) })
-        : new lib.SplatMesh({ fileBytes: bytes, fileName: 'capture.spz' });
+      const lod = splatSettings.lod > 0;
+      let lodMs = 0;
+      let mesh: SplatMesh;
+      if (decoded.hyperscape) {
+        const packed = await toPackedSplats(lib, decoded.splats);
+        // Level of detail: a tree of merged splats built on a worker once, so
+        // each frame draws at most the budget (lod), finest where you look.
+        if (lod) {
+          const t = performance.now();
+          await packed.createLodSplats();
+          lodMs = performance.now() - t;
+        }
+        mesh = new lib.SplatMesh({ packedSplats: packed, lod });
+      } else {
+        mesh = new lib.SplatMesh({ fileBytes: bytes, fileName: 'capture.spz', lod });
+      }
       await mesh.initialized;
-      debugLog.live.splatLoad = `decode ${Math.round(decoded.ms)} ms (worker), pack ${Math.round(performance.now() - t1)} ms`;
+      this.numSplats = mesh.splats?.getNumSplats() ?? 0;
+      debugLog.live.splatLoad = `decode ${Math.round(decoded.ms)} ms (worker), pack ${Math.round(performance.now() - t1 - lodMs)} ms${lod ? `, LoD tree ${Math.round(lodMs)} ms` : ''}, ${this.numSplats.toLocaleString()} splats`;
+      debugLog.live.splatSettings = describeSplatSettings(splatSettings);
       console.info(`[splat] ${kernel}: ${debugLog.live.splatLoad}`);
       mesh.maxSh = SH_DEGREE;
       debugLog.live.splatKernel = kernel;
@@ -184,10 +223,25 @@ export class SplatSystem extends createSystem({
     if (this.spark && this.kernel === kernel) return;
     this.sparkEntity?.dispose();
     // Both kernels get see-through clipping (splats outside a window's view are dropped per eye).
+    const s = splatSettings;
+    // Quest limits (see splat-settings): drop faint and oversized splats, cap the
+    // splat count with LoD, and spend detail where you look (foveation).
+    const tuning = {
+      maxStdDev: s.std,
+      maxPixelRadius: s.px,
+      minAlpha: s.alpha,
+      minSortIntervalMs: s.sort,
+      enableLod: s.lod > 0,
+      ...(s.lod > 0 ? { lodSplatCount: s.lod } : {}),
+      coneFov0: s.fov0,
+      coneFov: s.fov,
+      coneFoveate: s.fovea,
+      behindFoveate: s.behind,
+    };
     this.spark =
       kernel === 'rayquad'
-        ? new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(rayquadVertexShader), fragmentShader: rayquadFragmentShader, extraUniforms: revealClip })
-        : new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(gaussianVertexShader), extraUniforms: revealClip });
+        ? new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(rayquadVertexShader), fragmentShader: rayquadFragmentShader, extraUniforms: revealClip, ...tuning })
+        : new lib.SparkRenderer({ renderer: this.world.renderer, vertexShader: withRevealClip(gaussianVertexShader), extraUniforms: revealClip, ...tuning });
     this.spark.name = 'SparkRenderer';
     this.sparkEntity = this.world.createTransformEntity(this.spark);
     this.kernel = kernel;
@@ -195,6 +249,10 @@ export class SplatSystem extends createSystem({
     instrumentSpark(this.spark);
   }
   private lastSort = 0;
+  private numSplats = 0;
+  /** The frame rate asked for while the scan shows (and what to go back to). */
+  private rateShown: boolean | null = null;
+  private rateSession: XRSession | null = null;
   private kernel: 'rayquad' | 'gaussian' | null = null;
   private sparkEntity: Entity | null = null;
 
