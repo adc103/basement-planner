@@ -1,5 +1,5 @@
-import { type Entity, createSystem, CustomBlending, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, VisibilityState, type Material } from '@iwsdk/core';
-import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { type Entity, createSystem, CustomBlending, Euler, GreaterDepth, Group, LessEqualDepth, Matrix4, OneFactor, OneMinusSrcAlphaFactor, Quaternion, Vector3, VisibilityState, type Material } from '@iwsdk/core';
+import type { PackedSplats, SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { decodeInWorker, SH_DEGREE, toPackedSplats } from './splat-pack.js';
 import { gaussianVertexShader, rayquadFragmentShader, rayquadVertexShader } from './rayquad-shaders.js';
 import { revealClip, withRevealClip } from './reveal-clip.js';
@@ -10,6 +10,12 @@ import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, roomState } from '../app/plan-space.js';
 import { describeSplatSettings, splatSettings } from './splat-settings.js';
+import { cutWindows } from './cut-windows.js';
+import { EYE_MAX_Y, EYE_MIN_Y, type VisRegion } from '../core/splatVisibility.js';
+import type { VisReply, VisRequest } from './splat-visibility.worker.js';
+import { IDENTITY } from '../core/alignment.js';
+import { wallEnds } from '../core/ops.js';
+import { INCH_M } from '../core/units.js';
 
 /** Draw-state checks: a mode change after the draw state was set this frame would draw one frame stale. */
 export const renderChecks = { lateModeChanges: 0 };
@@ -119,6 +125,7 @@ export class SplatSystem extends createSystem({
       m.depthFunc = this.mode === 'reveal' ? GreaterDepth : LessEqualDepth;
     }
     if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
+    this.updateCutSplats(capture?.meta.analysis.floorY ?? 0, capture?.meta.pose ?? null);
     this.appliedFrame = frameClock.n;
     this.frameRate(this.root.visible);
     perfContext.splat = this.root.visible ? this.mode : 'off';
@@ -160,6 +167,124 @@ export class SplatSystem extends createSystem({
     );
   }
 
+  /**
+   * See-through cuts draw only the splats they can show (see splatVisibility):
+   * worked out on a worker whenever the cuts, the scan's placement or the
+   * walls change, then copied into a smaller set that replaces the whole scan
+   * for cut-outs. Photo check and X-ray still draw the whole scan, and so do
+   * cut-outs until the smaller set for the current cuts is ready.
+   */
+  private updateCutSplats(floorY: number, pose: { x: number; y: number; yaw: number } | null): void {
+    const want = this.mesh && this.full && this.centers && pose && cutWindows.windows.length > 0 ? this.cutRequestKey(pose, floorY) : '';
+    if (want && want !== this.cutWanted) {
+      this.cutWanted = want;
+      if (!this.cutBusy) this.requestCut(pose!, floorY);
+    }
+    const useCut = this.mode === 'reveal' && !cutWindows.xray && !!this.cutMesh && !!want && this.cutApplied === want;
+    if (this.cutMesh) this.cutMesh.visible = useCut;
+    if (this.mesh) this.mesh.visible = !useCut;
+    perfContext.splatSet = useCut ? `cut ${this.cutCount.toLocaleString()}` : `whole ${this.numSplats.toLocaleString()}`;
+  }
+
+  private cutRequestKey(pose: { x: number; y: number; yaw: number }, floorY: number): string {
+    const plan = appContext().session.store.plan;
+    if (plan.updatedAt !== this.regionAt) {
+      this.regionAt = plan.updatedAt;
+      this.region = eyeRegion(plan);
+      this.regionKey = this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none';
+    }
+    return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
+  }
+
+  private requestCut(pose: { x: number; y: number; yaw: number }, floorY: number): void {
+    if (!this.region || !this.centers) return;
+    const key = this.cutWanted;
+    // The splat's own frame to plan-space meters (the scan's placement with the room pose left out).
+    const o = captureObjectPose(IDENTITY, pose, floorY);
+    const toPlan = new Matrix4()
+      .compose(new Vector3(o.x, o.y, o.z), new Quaternion().setFromEuler(new Euler(0, o.rotY, 0)), new Vector3(1, 1, 1))
+      .multiply(new Matrix4().makeRotationFromQuaternion(this.upright.quaternion));
+    const req: VisRequest = { id: ++this.cutId, centers: this.centers, toPlan: toPlan.elements.slice(), windows: cutWindows.windows.map((w) => ({ ...w, outline: w.outline.map((p) => ({ ...p })) })), region: this.region };
+    this.cutWorker ??= new Worker(new URL('./splat-visibility.worker.ts', import.meta.url), { type: 'module' });
+    this.cutBusy = true;
+    this.cutWorker.onmessage = (e: MessageEvent<VisReply>) => {
+      if (e.data.id !== this.cutId) return;
+      void this.applyCut(key, e.data.indices, e.data.ms).finally(() => {
+        this.cutBusy = false;
+        // The cuts changed again while this ran: once more for the latest.
+        if (this.cutWanted !== key && this.cutWanted) this.requestCut(this.lastPose ?? pose, this.lastFloorY);
+      });
+    };
+    this.cutWorker.onerror = () => (this.cutBusy = false);
+    this.lastPose = pose;
+    this.lastFloorY = floorY;
+    this.cutWorker.postMessage(req);
+  }
+
+  /** Copy the chosen splats (base and every colour-detail band) into a smaller set and draw that for cut-outs. */
+  private async applyCut(key: string, indices: Uint32Array, ms: number): Promise<void> {
+    const lib = spark;
+    const full = this.full;
+    if (!lib || !full || key !== this.cutWanted) return;
+    const t0 = performance.now();
+    const n = indices.length;
+    const subset = new lib.PackedSplats({ maxSplats: Math.max(1, n), splatEncoding: full.splatEncoding });
+    const dst = subset.ensureSplats(Math.max(1, n));
+    const src = full.packedArray!;
+    for (let i = 0; i < n; i++) {
+      const j = indices[i]! * 4;
+      dst.set(src.subarray(j, j + 4), i * 4);
+    }
+    for (const [level, words] of [[1, 2], [2, 4], [3, 4]] as const) {
+      const from = full.extra[`sh${level}`] as Uint32Array | undefined;
+      if (!from) continue;
+      const to = subset.ensureSplatsSh(level, Math.max(1, n));
+      for (let i = 0; i < n; i++) {
+        const j = indices[i]! * words;
+        to.set(from.subarray(j, j + words), i * words);
+      }
+    }
+    subset.numSplats = n;
+    subset.needsUpdate = true;
+    // Still over the budget: give the smaller set its own level of detail.
+    const lod = splatSettings.lod > 0 && n > splatSettings.lod;
+    if (lod) await subset.createLodSplats();
+    if (key !== this.cutWanted) return subset.dispose();
+    const mesh = new lib.SplatMesh({ packedSplats: subset, lod });
+    await mesh.initialized;
+    if (key !== this.cutWanted || !this.mesh) {
+      mesh.dispose();
+      return;
+    }
+    mesh.maxSh = SH_DEGREE;
+    mesh.visible = false;
+    this.upright.add(mesh);
+    if (this.cutMesh) {
+      this.cutMesh.removeFromParent();
+      this.cutMesh.dispose();
+    }
+    this.cutMesh = mesh;
+    this.cutApplied = key;
+    this.cutCount = n;
+    const share = this.numSplats ? Math.round((n / this.numSplats) * 100) : 0;
+    debugLog.live.splatCut = `${n.toLocaleString()} of ${this.numSplats.toLocaleString()} splats (${share}%) can show through ${cutWindows.windows.length} cut(s); found in ${Math.round(ms)} ms (worker), built in ${Math.round(performance.now() - t0)} ms${lod ? ' with LoD' : ''}`;
+    console.info(`[splat] cut set: ${debugLog.live.splatCut}`);
+  }
+  private full: PackedSplats | null = null;
+  private centers: Float32Array | null = null;
+  private cutMesh: SplatMesh | null = null;
+  private cutWorker: Worker | null = null;
+  private cutBusy = false;
+  private cutId = 0;
+  private cutWanted = '';
+  private cutApplied = '';
+  private cutCount = 0;
+  private region: VisRegion | null = null;
+  private regionAt = '';
+  private regionKey = '';
+  private lastPose: { x: number; y: number; yaw: number } | null = null;
+  private lastFloorY = 0;
+
   /** Something on screen wants the splat this frame. */
   private needed(app: { getValue: (c: typeof AppState, k: 'splatPhoto' | 'revealCount') => unknown }): boolean {
     return !!app.getValue(AppState, 'splatPhoto') || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0;
@@ -183,6 +308,9 @@ export class SplatSystem extends createSystem({
       let mesh: SplatMesh;
       if (decoded.hyperscape) {
         const packed = await toPackedSplats(lib, decoded.splats);
+        // Kept to cut the scan down to what the see-through cuts can show.
+        this.full = packed;
+        this.centers = decoded.splats.centers;
         // Level of detail: a tree of merged splats built on a worker once, so
         // each frame draws at most the budget (lod), finest where you look.
         if (lod) {
@@ -262,6 +390,15 @@ export class SplatSystem extends createSystem({
       this.mesh.dispose();
     }
     this.mesh = null;
+    if (this.cutMesh) {
+      this.cutMesh.removeFromParent();
+      this.cutMesh.dispose();
+    }
+    this.cutMesh = null;
+    this.full = null;
+    this.centers = null;
+    this.cutWanted = this.cutApplied = '';
+    this.cutId++;
     this.loadedFor = null;
     this.failed = false;
   }
@@ -279,6 +416,13 @@ export class SplatSystem extends createSystem({
  */
 function instrumentSpark(spark: unknown): void {
   const sp = spark as Record<string, unknown>;
+  // How many times the scan is drawn per frame: 1 = both eyes in one pass, 2 = once per eye (everything twice).
+  const mesh = spark as { onBeforeRender: (...a: unknown[]) => void };
+  const before = mesh.onBeforeRender;
+  mesh.onBeforeRender = function counted(this: unknown, ...args: unknown[]) {
+    splatWork.draws++;
+    return before.apply(this, args);
+  };
   for (const [name, add] of [
     ['updateInternal', (ms: number) => ((splatWork.updates += 1), (splatWork.updateMs += ms))],
     ['readbackDepth', (ms: number) => ((splatWork.readbacks += 1), (splatWork.readbackMs += ms))],
@@ -293,4 +437,26 @@ function instrumentSpark(spark: unknown): void {
       return out;
     };
   }
+}
+
+/**
+ * Where eyes can be: inside the real walls' footprint (plan-space meters,
+ * a little margin), kneeling to standing height. Null with no real walls
+ * (then the whole scan is drawn).
+ */
+function eyeRegion(plan: Parameters<typeof wallEnds>[0] & { walls: { kind?: string }[] }): VisRegion | null {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const w of plan.walls as Parameters<typeof wallEnds>[1][]) {
+    if ((w as { kind?: string }).kind !== 'existing') continue;
+    const { a, b } = wallEnds(plan, w);
+    for (const p of [a, b]) {
+      minX = Math.min(minX, p.x * INCH_M);
+      maxX = Math.max(maxX, p.x * INCH_M);
+      minZ = Math.min(minZ, p.y * INCH_M);
+      maxZ = Math.max(maxZ, p.y * INCH_M);
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  const m = 0.3;
+  return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
 }

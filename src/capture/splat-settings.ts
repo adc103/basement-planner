@@ -8,8 +8,10 @@
  *   ?splat=lod:0                      everything else as default, LoD off
  *   ?splat=hz:90                      don't drop to 72 Hz while the scan shows
  *
- * Keys: lod (splat budget, 0 = off), px (max splat radius, pixels), std (max
- * standard deviations drawn), alpha (min opacity drawn), sort (min ms between
+ * Keys: lod (splat budget, 0 = off), px (max splat radius, pixels) and std
+ * (max standard deviations drawn), which only shape standard Gaussian scans:
+ * Hyperscape's RayQuadratic kernel sizes its splats itself and ignores both,
+ * alpha (min opacity drawn), sort (min ms between
  * sorts), fov0 / fov (full-detail and foveation cones, degrees), fovea (detail
  * at the cone's edge, 0..1), hz (frame rate while the scan shows, 0 = leave).
  */
@@ -72,5 +74,5 @@ export const splatSettings: SplatSettings = parseSplatSettings(typeof location =
 
 /** One line for the debug report. */
 export function describeSplatSettings(s: SplatSettings): string {
-  return `lod ${s.lod ? s.lod.toLocaleString() : 'off'}, px ${s.px}, std ${s.std.toFixed(2)}, alpha ${s.alpha.toFixed(3)}, fovea ${s.fov0}/${s.fov} deg at ${s.fovea}, ${s.hz ? `${s.hz} Hz` : 'rate unchanged'}`;
+  return `lod ${s.lod ? s.lod.toLocaleString() : 'off'}, px ${s.px} / std ${s.std.toFixed(2)} (standard scans only), alpha ${s.alpha.toFixed(3)}, fovea ${s.fov0}/${s.fov} deg at ${s.fovea}, ${s.hz ? `${s.hz} Hz` : 'rate unchanged'}`;
 }

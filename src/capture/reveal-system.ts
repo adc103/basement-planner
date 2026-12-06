@@ -35,6 +35,7 @@ import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { captureService } from './capture-service.js';
+import { cutWindows } from './cut-windows.js';
 import { SplatSystem } from './splat-system.js';
 
 /** X-ray window: width and height, and how deep behind the surface it looks, meters. */
@@ -174,6 +175,7 @@ export class RevealSystem extends createSystem({
     }
 
     this.updateXray(app, usable, delta);
+    cutWindows.xray = !!this.xray;
 
     // Photo check draws the whole splat normally; it wins over windows.
     const photo = !!app.getValue(AppState, 'splatPhoto');
@@ -308,6 +310,10 @@ export class RevealSystem extends createSystem({
     for (const w of keep.values()) this.dropWindow(w);
     this.windows = next;
     this.clipDirty = true;
+    // For the splat system: only what these cuts can show needs drawing.
+    const planWindows = next.filter((w) => w.inPlan);
+    cutWindows.windows = planWindows.map((w) => w.clip);
+    cutWindows.key = `${this.placedKey}#${planWindows.map((w) => `${w.key}@${w.clip.b0.toFixed(3)},${w.clip.b1.toFixed(3)}`).join('|')}`;
     const ms = performance.now() - t0;
     if (built) {
       revealWork.rebuilds += built;

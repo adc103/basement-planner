@@ -11,9 +11,9 @@ const SUMMARY_S = 2;
 const MAX_TIMELINE = 90;
 
 /** Splat work counters the splat system fills in (see instrumentSpark). */
-export const splatWork = { updates: 0, updateMs: 0, sorts: 0, readbackMs: 0, readbacks: 0, drawnFrames: 0 };
+export const splatWork = { updates: 0, updateMs: 0, sorts: 0, readbackMs: 0, readbacks: 0, drawnFrames: 0, draws: 0 };
 /** What the scene is doing, for tagging each summary (the four measuring cases and turning away). */
-export const perfContext = { splat: 'off', cutsInView: 0, cuts: 0 };
+export const perfContext = { splat: 'off', cutsInView: 0, cuts: 0, splatSet: '' };
 /** Cut-out window rebuilds (wall-slab estimate included), filled by the reveal system. */
 export const revealWork = { rebuilds: 0, ms: 0, worstMs: 0 };
 
@@ -194,7 +194,7 @@ export class PerfProbeSystem extends createSystem({}) {
       `${new Date().toISOString().slice(11, 19)} [splat ${perfContext.splat}, cuts ${perfContext.cutsInView}/${perfContext.cuts} in view] ` +
       `frame ${avg.toFixed(1)} p95 ${p95.toFixed(1)} worst ${worst.toFixed(1)} spikes ${spikes} | ` +
       `cpu systems ${sys.toFixed(1)} (most: ${top.replace(/System$/, '')} ${(topMs / frames).toFixed(1)}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
-      `splat drawn ${sw.drawnFrames}/${frames} frames, updates ${(sw.updates / secs).toFixed(1)}/s ${sw.updates ? (sw.updateMs / sw.updates).toFixed(1) : 0}, ` +
+      `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame` : ''}, updates ${(sw.updates / secs).toFixed(1)}/s ${sw.updates ? (sw.updateMs / sw.updates).toFixed(1) : 0}, ` +
       `sorts ${(sw.sorts / secs).toFixed(1)}/s, readback ${sw.readbacks ? (sw.readbackMs / sw.readbacks).toFixed(1) : 0} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
@@ -217,7 +217,7 @@ export class PerfProbeSystem extends createSystem({}) {
     this.gpuSamples = 0;
     systemTime.total = 0;
     systemTime.byName.clear();
-    sw.updates = sw.updateMs = sw.sorts = sw.readbackMs = sw.readbacks = sw.drawnFrames = 0;
+    sw.updates = sw.updateMs = sw.sorts = sw.readbackMs = sw.readbacks = sw.drawnFrames = sw.draws = 0;
     revealWork.rebuilds = revealWork.ms = revealWork.worstMs = 0;
     roomPoseWork.moves = 0;
     roomPoseWork.worstJumpMm = 0;
