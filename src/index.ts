@@ -65,6 +65,21 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
     console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
   });
+  // Diagnostics: ?sysoff=Name,Name skips those systems (names without "System", any case), to bisect a headset problem.
+  const sysOff = new Set((new URLSearchParams(location.search).get('sysoff') ?? '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
+  if (sysOff.size) {
+    const register = world.registerSystem.bind(world);
+    const skipped: string[] = [];
+    (world as { registerSystem: unknown }).registerSystem = ((cls: { name: string }, opts?: unknown) => {
+      const name = cls.name.replace(/System$/, '');
+      if (sysOff.has(name.toLowerCase())) {
+        skipped.push(name);
+        debugLog.live.sysoff = skipped.join(',');
+        return world;
+      }
+      return (register as (c: unknown, o?: unknown) => unknown)(cls, opts);
+    }) as unknown;
+  }
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
