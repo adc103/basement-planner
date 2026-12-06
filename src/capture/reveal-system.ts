@@ -130,7 +130,13 @@ export class RevealSystem extends createSystem({
     if (!app) return;
     const capture = captureService.current;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const usable = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose;
+    // Built while there is a placed photo scan; shown only while the room's place
+    // is trusted. A moment of doubt (re-entry, a reference reset) hides them,
+    // it doesn't tear them down and rebuild them (that would blink).
+    const built = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose;
+    const usable = built && roomState.ready;
+    // Why cut-outs are (not) working, for the debug report.
+    debugLog.live.revealReady = !capture ? 'no capture' : !capture.meta.hasSplat ? 'capture has no photo scan' : !capture.meta.pose ? (captureService.candidate ? 'scan fit proposed but not accepted (press Done)' : 'scan not placed') : !roomState.ready ? 'waiting for room position' : 'ready';
     const { transform, session } = appContext();
     const plan = session.store.plan;
 
@@ -144,12 +150,12 @@ export class RevealSystem extends createSystem({
     }
     // Not the room pose: windows are in plan space, and planSpace moves them.
     void transform;
-    const placed = usable && pose ? `${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
+    const placed = built && pose ? `${capture.meta.importedAt}:${pose.x},${pose.y},${pose.yaw}` : '';
     const key = placed ? `${placed}#${this.shapesKey}` : '';
     if (key !== this.key) {
       this.key = key;
       this.placedKey = placed;
-      this.rebuild(usable ? this.shapes : []);
+      this.rebuild(built ? this.shapes : []);
     }
 
     this.updateXray(app, usable, delta);

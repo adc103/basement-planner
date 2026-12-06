@@ -88,6 +88,8 @@ export class AlignmentSystem extends createSystem({
     now: () => performance.now(),
   });
   private seenResets = 0;
+  private lockChanges = 0;
+  private lockHistory: string[] = [];
   private lastStatus = '';
   private frame: AnchorFrame | null = null;
   private refSpace: XRReferenceSpace | null = null;
@@ -232,15 +234,24 @@ export class AlignmentSystem extends createSystem({
       app.setValue(AppState, 'anchorHandleBreak', false);
       writeHandle(KEY_PREFIX + appContext().session.store.plan.createdAt, 'no-such-anchor');
     }
-    // Test hook: the plan's place as a stale session would have left it ("dx,dz,deg").
+    // Test hook: the plan's place as a stale session would have left it ("dx,dz,deg"),
+    // or, with ",anchor", placed there as Align would (the anchor follows), the
+    // way a headset leaves the plan at a non-zero room pose.
     const shift = String(app.getValue(AppState, 'planShiftTest') ?? '');
     if (shift) {
       app.setValue(AppState, 'planShiftTest', '');
-      const [dx, dz, deg] = shift.split(',').map(Number);
+      const [dx, dz, deg, how] = shift.split(',');
       const t = appContext().transform;
-      t.tx += dx!;
-      t.tz += dz!;
-      t.theta += ((deg ?? 0) * Math.PI) / 180;
+      t.tx += Number(dx);
+      t.tz += Number(dz);
+      t.theta += (Number(deg ?? 0) * Math.PI) / 180;
+      if (how === 'anchor') {
+        this.lock.placedByHand();
+        if (this.frame && this.refSpace) {
+          const frame = this.frame, ref = this.refSpace;
+          void this.lock.save(() => this.makeAnchor(frame, ref), null);
+        }
+      }
     }
     if (status === this.lastStatus) return;
     this.lastStatus = status;
@@ -248,7 +259,11 @@ export class AlignmentSystem extends createSystem({
     if (!this.lock.ready && app.getValue(AppState, 'tool') !== Tool.None && app.getValue(AppState, 'tool') !== Tool.Align) app.setValue(AppState, 'tool', Tool.None);
     app.setValue(AppState, 'roomLock', status);
     app.setValue(AppState, 'roomLockReason', this.lock.reason);
-    debugLog.live.roomLockStatus = status;
+    // How often it changed, and the last few changes (seconds since load), to spot flicker on a headset.
+    this.lockChanges++;
+    this.lockHistory.push(`${(performance.now() / 1000).toFixed(1)}s ${status}`);
+    if (this.lockHistory.length > 8) this.lockHistory.shift();
+    debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
     if (status === 'lost') this.say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
   }
