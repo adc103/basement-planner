@@ -74,6 +74,29 @@ await enterXR();
 s = { roomLock: await waitLock('placed') , ...state(app) };
 check('after a reload: back in place, nothing imported again', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}`);
 
+// Placed somewhere else by hand (as Align would), it comes back there, not to
+// where Space Setup is: the anchor carries the whole room pose, not just "home".
+setState(app, 'planShiftTest', '0.3,0.2,8,anchor');
+for (let i = 0; i < 20 && !roomLogs().slice(-2).some((l) => /room position saved/.test(l)); i++) await sleep(250);
+await exitXR();
+cli(['xr', 'enter'], {});
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: -1, y: 1.6, z: 0.5 } });
+s = { roomLock: await waitLock('placed'), ...state(app) };
+await sleep(400);
+s = state(app);
+const shifted = s.roomLandmarks.split(',').map(Number);
+check('a hand placement comes back where it was put (landmarks off by the shift, not reset)', s.roomLock === 'placed' && shifted.every((d) => d > 15), `${s.roomLock}; ${s.roomLandmarks}`);
+await exitXR();
+cli(['xr', 'enter'], {});
+await waitLock('placed');
+await sleep(400);
+const again = state(app).roomLandmarks.split(',').map(Number);
+check('and again on the next visit, to the centimetre', again.every((d, i) => Math.abs(d - shifted[i]) < 1), `${shifted} -> ${again}`);
+
+setState(app, 'planShiftTest', '-0.3,-0.2,-8,anchor');
+for (let i = 0; i < 20 && !roomLogs().slice(-2).some((l) => /room position saved/.test(l)); i++) await sleep(250);
+await sleep(300);
+
 // The saved position can't be restored: kept, plan hidden, Realign puts it back.
 setState(app, 'anchorHandleBreak', true);
 await sleep(300);

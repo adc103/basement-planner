@@ -39,6 +39,12 @@ export interface FloorSpaceState {
   session: unknown;
   ready: boolean;
   resets: number;
+  /**
+   * The session's own `local-floor` space, when it has one. Quest can't make
+   * anchors relative to `unbounded` spaces (createAnchor fails with "Anchor
+   * creation failed"), so anchors are made relative to this instead.
+   */
+  localFloor: LevelSpace | null;
 }
 
 export class FloorLeveller {
@@ -82,6 +88,7 @@ export class FloorLeveller {
       this.asked = false;
       this.state.session = session;
       this.state.ready = false;
+      this.state.localFloor = null;
       this.deps.status(session ? 'starting' : 'none');
     }
     if (!session || this.done) return;
@@ -101,6 +108,7 @@ export class FloorLeveller {
           // A late answer to a session that has ended is not this session's floor.
           if (asker !== this.session) return;
           this.floor = space;
+          this.state.localFloor = space;
         },
         () => {
           if (asker !== this.session) return;

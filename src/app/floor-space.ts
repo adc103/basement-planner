@@ -21,7 +21,7 @@ import { FloorLeveller, type LevelFrame, type LevelSession, type LevelSpace } fr
  * reference-space resets (tracking moved the origin), after which it is
  * levelled again and `ready` goes false until then.
  */
-export const floorSpaceState = { session: null as XRSession | null, ready: false, resets: 0 };
+export const floorSpaceState = { session: null as XRSession | null, ready: false, resets: 0, localFloor: null as LevelSpace | null };
 
 export class FloorSpaceSystem extends createSystem({}) {
   private leveller!: FloorLeveller;

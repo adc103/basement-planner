@@ -2,6 +2,7 @@ import { uiFocus } from '../ui/ui-focus.js';
 import {
   XRPlane,
   createSystem,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   Pressed,
@@ -207,8 +208,36 @@ export class AlignmentSystem extends createSystem({
   private makeAnchor(frame: AnchorFrame, refSpace: XRReferenceSpace): Promise<LockAnchor> | null {
     if (!frame.createAnchor) return null;
     const pose = poseFromTransform(appContext().transform);
+    // Quest can't anchor relative to an unbounded space (or one offset from it):
+    // createAnchor fails with "Anchor creation failed". Anchor relative to the
+    // session's local-floor space instead, at the same place in the room.
+    const lf = floorSpaceState.localFloor as XRReferenceSpace | null;
+    if (lf && lf !== refSpace) {
+      const rel = frame.getPose(refSpace, lf); // the tracking space's origin, in local-floor
+      if (rel) {
+        this.mRel.fromArray(rel.transform.matrix);
+        this.mPose.compose(
+          this.tmpP.set(pose.position.x, pose.position.y, pose.position.z),
+          this.tmpQ.set(pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w),
+          this.one,
+        );
+        this.mRel.multiply(this.mPose).decompose(this.tmpP, this.tmpQ, this.tmpS);
+        debugLog.live.anchorSpace = 'local-floor';
+        return frame.createAnchor(
+          new XRRigidTransform({ x: this.tmpP.x, y: this.tmpP.y, z: this.tmpP.z }, { x: this.tmpQ.x, y: this.tmpQ.y, z: this.tmpQ.z, w: this.tmpQ.w }),
+          lf,
+        ) as unknown as Promise<LockAnchor>;
+      }
+    }
+    debugLog.live.anchorSpace = 'tracking space';
     return frame.createAnchor(new XRRigidTransform(pose.position, pose.orientation), refSpace) as unknown as Promise<LockAnchor>;
   }
+  private mRel = new Matrix4();
+  private mPose = new Matrix4();
+  private tmpP = new Vector3();
+  private tmpQ = new Quaternion();
+  private tmpS = new Vector3();
+  private one = new Vector3(1, 1, 1);
 
   /** Copy the anchor's pose into the plan transform, ignoring tiny jitter. */
   private apply(pose: { theta: number; tx: number; tz: number }): void {

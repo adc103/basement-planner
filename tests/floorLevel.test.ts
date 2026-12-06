@@ -13,7 +13,7 @@ const nameOf = (s: LevelSpace) => (s as unknown as { name: string }).name;
 const space = (name: string): LevelSpace & { name: string } => ({ name, addEventListener() {}, removeEventListener() {} });
 
 function setup() {
-  const state = { session: null as unknown, ready: false, resets: 0 };
+  const state = { session: null as unknown, ready: false, resets: 0, localFloor: null as LevelSpace | null };
   let current: LevelSpace = space('unbounded');
   const offsets: string[] = [];
   const leveller = new FloorLeveller(
