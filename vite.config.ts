@@ -29,8 +29,10 @@ export default defineConfig({
     target: 'esnext',
     rollupOptions: { input: './index.html' },
   },
-  // Keep class names so the debug report's per-system timings name real systems.
-  esbuild: { target: 'esnext', keepNames: true },
+  // No keepNames: it puts a naming helper into every function, and fflate builds
+  // its unzip workers from function source, where that helper doesn't exist
+  // (every capture ZIP then reads as "not a ZIP"). Systems are named in index.ts.
+  esbuild: { target: 'esnext' },
   worker: { format: 'es' },
   // @drawcall/uikitml otherwise pulls a second three/@pmndrs/uikit graph
   // (its own three vs the app's super-three alias). Duplicate Component classes break

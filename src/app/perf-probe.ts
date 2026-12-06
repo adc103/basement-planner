@@ -2,6 +2,7 @@ import { createSystem, VisibilityState, type Object3D } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
 import { systemTime } from './safe-systems.js';
 import { roomPoseWork, roomState } from './plan-space.js';
+import { textSpriteWork } from '../ui/text-sprite.js';
 
 /** Frames kept for the rolling numbers (about 10 s at 90 Hz). */
 const RING = 1024;
@@ -198,7 +199,8 @@ export class PerfProbeSystem extends createSystem({}) {
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
       `flash: thin ${this.thinFrames}, undrawn ${this.unrenderedFrames}, twice ${this.doubleFrames}, calls ~${this.callsRef.toFixed(0)}, ` +
-      `visibility flips ${this.flipSummary()}, xr visibility changes ${this.visChanges}`;
+      `visibility flips ${this.flipSummary()}, xr visibility changes ${this.visChanges} | ` +
+      `labels made ${textSpriteWork.created}, reused ${textSpriteWork.reused}, redrawn ${textSpriteWork.redrawn}, textures ${textSpriteWork.textures}`;
     debugLog.perf.push(line);
     if (debugLog.perf.length > MAX_TIMELINE) debugLog.perf.shift();
     debugLog.live.perf = `frame ${avg.toFixed(1)}/${p95.toFixed(1)}/${worst.toFixed(1)} ms`;

@@ -11,12 +11,12 @@ export const worstSystem = { ms: 0, name: '' };
 /** CPU time in system updates, summed since the perf probe last read it, ms, in total and by system. */
 export const systemTime = { total: 0, byName: new Map<string, number>() };
 
-export function guardSystems(world: World): void {
+export function guardSystems(world: World, names: Map<unknown, string> = new Map()): void {
   const seen = new Set<string>();
   for (const system of world.getSystems() as unknown as Array<{ update?: (d: number, t: number) => void; constructor: { name: string } }>) {
     const update = system.update;
     if (typeof update !== 'function') continue;
-    const name = system.constructor.name;
+    const name = names.get(system.constructor) ?? system.constructor.name;
     system.update = function guarded(delta: number, time: number) {
       const t0 = performance.now();
       try {

@@ -1,4 +1,25 @@
-import { DepthSensingSystem, World } from '@iwsdk/core';
+import {
+  DepthSensingSystem,
+  World,
+  InputSystem,
+  PanelUISystem,
+  SceneUnderstandingSystem,
+  GrabSystem,
+  TransformSystem,
+  VisibilitySystem,
+  XRLayerSystem,
+  EnvironmentSystem,
+  LevelSystem,
+  CameraSystem,
+  LightSystem,
+  AudioSystem,
+  EnvironmentRaycastSystem,
+  ScreenSpaceUISystem,
+  CanvasPointerSystem,
+  RuntimeSettingsSystem,
+  FollowSystem,
+  GazeSystem,
+} from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
 import { createAppContext } from './app/context.js';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
@@ -36,6 +57,56 @@ import { installErrorLog, debugLog } from './app/debug-report.js';
 import { dropBoundaryRequests, xrOffFeatures } from './app/no-boundary.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 
+/** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
+const SYSTEM_NAMES = new Map<unknown, string>(
+  Object.entries({
+    FloorSpace: FloorSpaceSystem,
+    UiFocus: UiFocusSystem,
+    WelcomePanel: WelcomePanelSystem,
+    Alignment: AlignmentSystem,
+    PlanSpace: PlanSpaceSystem,
+    PlanView: PlanViewSystem,
+    WallsTool: WallsToolSystem,
+    EditTools: EditToolsSystem,
+    RealTools: RealToolsSystem,
+    RoomsTool: RoomsToolSystem,
+    CutoutTool: CutoutToolSystem,
+    PerfProbe: PerfProbeSystem,
+    SpaceSetup: SpaceSetupSystem,
+    WallItemsView: WallItemsViewSystem,
+    RoomImport: RoomImportSystem,
+    Inspector: InspectorSystem,
+    Menu: MenuSystem,
+    DevStats: DevStatsSystem,
+    DepthSensing: DepthSensingSystem,
+    CeilingView: CeilingViewSystem,
+    LabelScale: LabelScaleSystem,
+    Capture: CaptureSystem,
+    Scan: ScanSystem,
+    Reveal: RevealSystem,
+    Splat: SplatSystem,
+    Lab: LabSystem,
+    Input: InputSystem,
+    PanelUI: PanelUISystem,
+    SceneUnderstanding: SceneUnderstandingSystem,
+    Grab: GrabSystem,
+    Transform: TransformSystem,
+    Visibility: VisibilitySystem,
+    XRLayer: XRLayerSystem,
+    Environment: EnvironmentSystem,
+    Level: LevelSystem,
+    Camera: CameraSystem,
+    Light: LightSystem,
+    Audio: AudioSystem,
+    EnvironmentRaycast: EnvironmentRaycastSystem,
+    ScreenSpaceUI: ScreenSpaceUISystem,
+    CanvasPointer: CanvasPointerSystem,
+    RuntimeSettings: RuntimeSettingsSystem,
+    Follow: FollowSystem,
+    Gaze: GazeSystem,
+  }).map(([name, cls]) => [cls, name]),
+);
+
 installErrorLog();
 // Before World.create, which offers the session: no boundary prompt on Quest.
 dropBoundaryRequests();
@@ -71,7 +142,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     const register = world.registerSystem.bind(world);
     const skipped: string[] = [];
     (world as { registerSystem: unknown }).registerSystem = ((cls: { name: string }, opts?: unknown) => {
-      const name = cls.name.replace(/System$/, '');
+      const name = SYSTEM_NAMES.get(cls) ?? cls.name.replace(/System$/, '');
       if (sysOff.has(name.toLowerCase())) {
         skipped.push(name);
         debugLog.live.sysoff = skipped.join(',');
@@ -115,5 +186,5 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);
   world.registerSystem(LabSystem);
-  guardSystems(world);
+  guardSystems(world, SYSTEM_NAMES);
 });

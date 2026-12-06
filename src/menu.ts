@@ -2,7 +2,7 @@ import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
 import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
-import { disposeTextSprite, makeTextSprite } from './ui/text-sprite.js';
+import { disposeTextSprite, makeTextSprite, setTextSpriteText } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
@@ -448,6 +448,8 @@ export class MenuSystem extends createSystem({
   private setChip(text: string): void {
     if (text === this.chipText) return;
     this.chipText = text;
+    // Same sprite, new text (a fresh one each change blinked the whole app on Quest).
+    if (this.chip && text) return setTextSpriteText(this.chip, text);
     if (this.chip) disposeTextSprite(this.chip);
     this.chip = null;
     if (!text) return;

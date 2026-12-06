@@ -4,38 +4,108 @@ const PX_PER_M = 900;
 
 /**
  * A small always-readable text label (dark pill, light text) for lengths in
- * the scene. Cheap enough for dozens; call `dispose` when replacing it.
+ * the scene. Cheap enough for dozens; call `disposeTextSprite` when done.
+ *
+ * Labels keep their canvas, GPU texture and material for life: changing the
+ * text redraws in place (setTextSpriteText), and a disposed label goes to a
+ * pool for the next one. Building a fresh canvas, texture and material each
+ * time (and freeing the old ones) made the Quest blank every virtual layer
+ * for a frame: the wrist fps chip, rebuilt whenever the number changed,
+ * blinked the whole app every few seconds.
  */
-export function makeTextSprite(text: string, heightM = 0.045, readable = true): Sprite {
+const FONT = '600 48px system-ui, sans-serif';
+const H_PX = 72;
+/** Canvas widths come in steps of this, so a label can change text without a new texture, px. */
+const W_STEP = 256;
+const POOL_MAX = 48;
+const pools: Record<'readable' | 'hint', Sprite[]> = { readable: [], hint: [] };
+let measure: CanvasRenderingContext2D | null = null;
+
+/** Labels made and reused (for tests and the debug report). */
+export const textSpriteWork = { created: 0, reused: 0, redrawn: 0, textures: 0 };
+
+function textWidth(text: string): number {
+  measure ??= document.createElement('canvas').getContext('2d')!;
+  measure.font = FONT;
+  return Math.ceil(measure.measureText(text).width) + 40;
+}
+
+/** A canvas-backed texture at least `w` px wide (whole steps). */
+function newTexture(w: number): CanvasTexture {
   const canvas = document.createElement('canvas');
+  canvas.width = Math.max(W_STEP, Math.ceil(w / W_STEP) * W_STEP);
+  canvas.height = H_PX;
+  const texture = new CanvasTexture(canvas);
+  texture.minFilter = LinearFilter;
+  textSpriteWork.textures++;
+  return texture;
+}
+
+/** Draw `text` into the sprite's own canvas (a wider one only if it no longer fits) and size the sprite. */
+function draw(sprite: Sprite, text: string, heightM: number): void {
+  const w = textWidth(text);
+  const mat = sprite.material;
+  let texture = mat.map as CanvasTexture | null;
+  let canvas = texture?.image as HTMLCanvasElement | undefined;
+  if (!texture || !canvas || canvas.width < w) {
+    // Rare: a longer label than this canvas holds. A new texture of the next step.
+    texture?.dispose();
+    texture = newTexture(w);
+    canvas = texture.image as HTMLCanvasElement;
+    mat.map = texture;
+    mat.needsUpdate = true;
+  }
   const ctx = canvas.getContext('2d')!;
-  const font = '600 48px system-ui, sans-serif';
-  ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + 40;
-  const h = 72;
-  canvas.width = w;
-  canvas.height = h;
-  ctx.font = font;
+  ctx.clearRect(0, 0, canvas.width, H_PX);
+  ctx.font = FONT;
   ctx.fillStyle = 'rgba(17,18,20,0.88)';
   ctx.beginPath();
-  ctx.roundRect(0, 0, w, h, 30);
+  ctx.roundRect(0, 0, w, H_PX, 30);
   ctx.fill();
   ctx.fillStyle = '#fafaf7';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 20, h / 2 + 2);
-  const texture = new CanvasTexture(canvas);
-  texture.minFilter = LinearFilter;
-  // Labels out in the room test depth, so a panel in front of one (the wrist
-  // menu, the inspector) hides it; see-through walls write no depth, so they
-  // never hide a label. Hints near your hand (not `readable`) always show.
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: readable, depthWrite: false, transparent: true }));
-  sprite.renderOrder = -5;
-  const scale = heightM / h;
+  ctx.fillText(text, 20, H_PX / 2 + 2);
+  // Only the drawn part of the canvas shows.
+  texture.repeat.set(w / canvas.width, 1);
+  texture.offset.set(0, 0);
+  texture.needsUpdate = true;
+  const scale = heightM / H_PX;
   sprite.scale.set(w * scale, heightM, 1);
-  sprite.userData.pxPerM = PX_PER_M;
   sprite.userData.base = { x: w * scale, y: heightM };
+  sprite.userData.text = text;
+  sprite.userData.heightM = heightM;
+}
+
+export function makeTextSprite(text: string, heightM = 0.045, readable = true): Sprite {
+  const pool = pools[readable ? 'readable' : 'hint'];
+  let sprite = pool.pop();
+  if (sprite) {
+    textSpriteWork.reused++;
+    sprite.position.set(0, 0, 0);
+    sprite.rotation.set(0, 0, 0);
+    sprite.visible = true;
+    sprite.name = '';
+    sprite.userData = {};
+  } else {
+    textSpriteWork.created++;
+    // Labels out in the room test depth, so a panel in front of one (the wrist
+    // menu, the inspector) hides it; see-through walls write no depth, so they
+    // never hide a label. Hints near your hand (not `readable`) always show.
+    sprite = new Sprite(new SpriteMaterial({ map: newTexture(textWidth(text)), depthTest: readable, depthWrite: false, transparent: true }));
+  }
+  sprite.renderOrder = -5;
+  sprite.userData.pxPerM = PX_PER_M;
+  sprite.userData.readable = readable;
+  draw(sprite, text, heightM);
   if (readable) READABLE.add(sprite);
   return sprite;
+}
+
+/** Change a label's text in place (same canvas, texture and material). */
+export function setTextSpriteText(sprite: Sprite, text: string): void {
+  if (sprite.userData.text === text) return;
+  textSpriteWork.redrawn++;
+  draw(sprite, text, (sprite.userData.heightM as number | undefined) ?? 0.045);
 }
 
 /**
@@ -122,9 +192,16 @@ function declutter(head: { x: number; y: number; z: number }): void {
   }
 }
 
+/** Done with a label: it goes back to the pool (kept on the GPU for the next one), or is freed once the pool is full. */
 export function disposeTextSprite(sprite: Sprite): void {
   READABLE.delete(sprite);
+  sprite.removeFromParent();
+  const pool = pools[sprite.userData.readable === false ? 'hint' : 'readable'];
+  if (pool.length < POOL_MAX && !pool.includes(sprite)) {
+    pool.push(sprite);
+    return;
+  }
+  if (pool.includes(sprite)) return;
   sprite.material.map?.dispose();
   sprite.material.dispose();
-  sprite.removeFromParent();
 }
