@@ -33,7 +33,7 @@ import { UiFocusSystem } from './ui/ui-focus.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
-import { dropBoundaryRequests } from './app/no-boundary.js';
+import { dropBoundaryRequests, xrOffFeatures } from './app/no-boundary.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 
 installErrorLog();
@@ -52,6 +52,14 @@ document.addEventListener('visibilitychange', () => {
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
   debugLog.live.xrFeatures = 'not in XR';
+  // Diagnostics from the page address: ?xroff=feature,... (see no-boundary) and ?near=metres.
+  const off = [...xrOffFeatures()];
+  const near = Number(new URLSearchParams(location.search).get('near'));
+  if (near > 0) {
+    world.camera.near = near;
+    world.camera.updateProjectionMatrix();
+  }
+  if (off.length || near > 0) debugLog.live.diagnostics = `xroff=${off.join(',') || '-'} near=${near > 0 ? near : 'default'}`;
   world.renderer.xr.addEventListener('sessionstart', () => {
     const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
