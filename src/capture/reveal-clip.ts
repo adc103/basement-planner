@@ -62,7 +62,7 @@ export function writeClipUniforms(u: ClipUniforms, windows: ClipWindow[]): numbe
  * inside the slab, walking through a removed wall). Everything else (the
  * wall's own surface, frames on it, the room on this side) is dropped.
  */
-const CLIP_DECLS = /* glsl */ `
+export const CLIP_DECLS = /* glsl */ `
 uniform int revealCount;
 uniform vec4 revealFrame[${MAX_CLIP_WINDOWS}];
 uniform vec4 revealBand[${MAX_CLIP_WINDOWS}];

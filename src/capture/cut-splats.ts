@@ -1,0 +1,260 @@
+import { Euler, type Group, Matrix4, type Object3D, Quaternion, Vector3 } from '@iwsdk/core';
+import { IDENTITY } from '../core/alignment.js';
+import { captureObjectPose } from '../core/scanFit.js';
+import { faceAt, findRoomFaces, type RoomFace } from '../core/rooms.js';
+import { EYE_MAX_Y, EYE_MIN_Y, eyeSideOf, type VisRegion, type VisWindow } from '../core/splatVisibility.js';
+import { wallEnds } from '../core/ops.js';
+import { INCH_M } from '../core/units.js';
+import type { Plan } from '../core/plan.js';
+import { LatestJob } from './latest-job.js';
+import { CutSplatMesh } from './cut-splat-mesh.js';
+import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
+import { cutWindows } from './cut-windows.js';
+import { debugLog } from '../app/debug-report.js';
+
+/**
+ * The see-through cuts' own splat renderer (no Spark): one CutSplatMesh per
+ * combination of sides you can stand on (for each cut, only what is beyond
+ * it from your side). Your current combination is built first, then each one
+ * a single wall crossing away in the background, so walking through a cut
+ * swaps at once. The worker (cut-splat-worker) holds the decoded capture and
+ * builds the sets; nothing is drawn for a combination not built yet.
+ */
+export class CutSplats {
+  private worker: Worker | null = null;
+  private loadedFor = '';
+  private loading: Promise<boolean> | null = null;
+  private count = 0;
+  private sets = new Map<string, CutSplatMesh>();
+  private notes = new Map<string, string>();
+  private base = '';
+  private queued = '';
+  private toPlan: number[] | null = null;
+  private jobs = new LatestJob<Job>((job, current) => this.run(job, current));
+  private nextId = 0;
+  private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
+  private region: VisRegion | null = null;
+  private faces: RoomFace[] = [];
+  private regionAt = '';
+  private regionKey = '';
+  private tmpHead = new Vector3();
+  /** Which set is drawn this frame ('' for none), and its splat count. */
+  shown = { combo: '', count: 0 };
+
+  /** The parent the meshes hang under: the scan's upright frame. */
+  constructor(private parent: Group) {}
+
+  get loaded(): boolean {
+    return this.count > 0;
+  }
+
+  /** Decode this capture's SPZ in the worker (once per capture). */
+  load(key: string, bytes: () => Promise<Uint8Array | null>, maxDegree: number): Promise<boolean> {
+    if (this.loadedFor === key && this.loading) return this.loading;
+    this.unload();
+    this.loadedFor = key;
+    this.loading = (async () => {
+      const raw = await bytes();
+      if (!raw || this.loadedFor !== key) return false;
+      this.worker = new Worker(new URL('./cut-splat-worker.ts', import.meta.url), { type: 'module' });
+      const worker = this.worker;
+      const reply = await new Promise<Extract<CutWorkerReply, { type: 'loaded' }>>((resolve) => {
+        worker.onmessage = (e: MessageEvent<CutWorkerReply>) => {
+          const r = e.data;
+          if (r.type === 'loaded') resolve(r);
+          else if (r.type === 'built') this.pending.get(r.id)?.(r);
+        };
+        worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
+        const req: CutWorkerRequest = { type: 'load', bytes: raw.slice(), maxDegree };
+        worker.postMessage(req);
+      });
+      if (this.loadedFor !== key) return false;
+      if (!reply.ok) {
+        console.error(`[cut-splats] could not load: ${reply.error}`);
+        return false;
+      }
+      this.count = reply.count;
+      debugLog.live.splatLoad = `decode ${Math.round(reply.ms)} ms (worker), ${reply.count.toLocaleString()} splats, own cut-out renderer`;
+      console.info(`[cut-splats] ${debugLog.live.splatLoad}`);
+      return true;
+    })();
+    return this.loading;
+  }
+
+  unload(): void {
+    this.jobs.cancel();
+    for (const resolve of this.pending.values()) resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
+    this.pending.clear();
+    this.worker?.terminate();
+    this.worker = null;
+    this.clearSets();
+    this.base = this.queued = '';
+    this.loadedFor = '';
+    this.loading = null;
+    this.count = 0;
+    this.toPlan = null;
+  }
+
+  private clearSets(): void {
+    for (const m of this.sets.values()) m.dispose();
+    this.sets.clear();
+    this.notes.clear();
+  }
+
+  /**
+   * Each frame while cut-outs show: (re)build what the cuts, the scan's
+   * placement and the walls need, and show the set for the side of each cut
+   * the head is on. `drawing` false hides everything.
+   */
+  update(drawing: boolean, plan: Plan, pose: { x: number; y: number; yaw: number } | null, floorY: number, upright: Quaternion, head: Object3D, planSpace: Object3D): void {
+    const base = this.loaded && pose && cutWindows.windows.length > 0 ? this.baseKey(plan, pose, floorY) : '';
+    if (base !== this.base) {
+      this.base = base;
+      this.queued = '';
+      this.jobs.cancel();
+      this.clearSets();
+      this.toPlan = base ? splatToPlan(pose!, floorY, upright) : null;
+    }
+    let combo = '';
+    if (base && this.region && this.toPlan) {
+      combo = this.eyeCombo(head, planSpace);
+      if (!this.sets.has(combo)) this.want(base, combo);
+      else if (!this.jobs.busy) {
+        for (let i = 0; i < combo.length; i++) {
+          const next = combo.slice(0, i) + (combo[i] === '+' ? '-' : '+') + combo.slice(i + 1);
+          if (!this.sets.has(next)) {
+            this.want(base, next);
+            break;
+          }
+        }
+      }
+    }
+    const set = drawing && combo ? this.sets.get(combo) : undefined;
+    for (const [c, m] of this.sets) m.visible = !!set && c === combo;
+    this.shown = set ? { combo, count: set.count } : { combo: '', count: 0 };
+    if (set) debugLog.live.splatCut = this.notes.get(combo) ?? '';
+  }
+
+  private want(base: string, combo: string): void {
+    if (this.queued === combo) return;
+    this.queued = combo;
+    this.jobs.want({
+      base,
+      combo,
+      toPlan: this.toPlan!,
+      windows: cutWindows.windows.map((w, i) => {
+        const side = combo[i] === '+' ? 1 : -1;
+        const room = this.roomRegion(w, side);
+        return { ...w, outline: w.outline.map((p) => ({ ...p })), eyeSide: side, ...(room ? { eyeRegion: room } : {}) } as VisWindow;
+      }),
+      region: { ...this.region! },
+    });
+  }
+
+  private async run(job: Job, current: () => boolean): Promise<void> {
+    const worker = this.worker;
+    if (!worker) return;
+    const id = ++this.nextId;
+    try {
+      const reply = await new Promise<Extract<CutWorkerReply, { type: 'built' }>>((resolve) => {
+        this.pending.set(id, resolve);
+        const req: CutWorkerRequest = { type: 'build', id, toPlan: job.toPlan, windows: job.windows, region: job.region };
+        worker.postMessage(req);
+      });
+      this.pending.delete(id);
+      if (!current() || job.base !== this.base || reply.id !== id) return;
+      const t0 = performance.now();
+      const mesh = new CutSplatMesh(reply.data);
+      mesh.visible = false;
+      this.parent.add(mesh);
+      // DEBUG
+      this.sets.get(job.combo)?.dispose();
+      this.sets.set(job.combo, mesh);
+      const share = this.count ? Math.round((reply.count / this.count) * 100) : 0;
+      const note = `${reply.count.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; own renderer`;
+      this.notes.set(job.combo, note);
+      console.info(`[cut-splats] ${note}`);
+    } finally {
+      if (this.queued === job.combo) this.queued = '';
+    }
+  }
+
+  /** Which side of each cut the head is on, '+' or '-' per cut. */
+  private eyeCombo(head: Object3D, planSpace: Object3D): string {
+    const p = head.getWorldPosition(this.tmpHead);
+    planSpace.updateMatrixWorld();
+    planSpace.worldToLocal(p);
+    let combo = '';
+    for (const w of cutWindows.windows) combo += eyeSideOf(w, p.x, p.z) > 0 ? '+' : '-';
+    return combo;
+  }
+
+  private baseKey(plan: Plan, pose: { x: number; y: number; yaw: number }, floorY: number): string {
+    if (plan.updatedAt !== this.regionAt) {
+      this.regionAt = plan.updatedAt;
+      this.region = eyeRegion(plan);
+      this.faces = findRoomFaces(plan);
+      this.regionKey = `${this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none'};${this.faces.map((f) => f.key).join('/')}`;
+    }
+    return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
+  }
+
+  /** Where you can stand on one side of a cut: the enclosed room beyond that wall face, or null (the whole basement). */
+  private roomRegion(w: VisWindow, side: 1 | -1): VisRegion | null {
+    let u0 = Infinity, u1 = -Infinity;
+    for (const p of w.outline) {
+      u0 = Math.min(u0, p.u);
+      u1 = Math.max(u1, p.u);
+    }
+    const u = (u0 + u1) / 2;
+    const a = side > 0 ? w.b1 + 0.3 : w.b0 - 0.3;
+    const x = w.ox + w.dx * u - w.dz * a;
+    const z = w.oz + w.dz * u + w.dx * a;
+    const face = faceAt(this.faces, { x: x / INCH_M, y: z / INCH_M });
+    if (!face || face.inner.length < 3) return null;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of face.inner) {
+      minX = Math.min(minX, p.x * INCH_M);
+      maxX = Math.max(maxX, p.x * INCH_M);
+      minZ = Math.min(minZ, p.y * INCH_M);
+      maxZ = Math.max(maxZ, p.y * INCH_M);
+    }
+    const m = 0.1;
+    return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
+  }
+}
+
+interface Job {
+  base: string;
+  combo: string;
+  toPlan: number[];
+  windows: VisWindow[];
+  region: VisRegion;
+}
+
+/** The splats' own frame to plan-space meters (the scan's placement, room pose left out). */
+function splatToPlan(pose: { x: number; y: number; yaw: number }, floorY: number, upright: Quaternion): number[] {
+  const o = captureObjectPose(IDENTITY, pose, floorY);
+  return new Matrix4()
+    .compose(new Vector3(o.x, o.y, o.z), new Quaternion().setFromEuler(new Euler(0, o.rotY, 0)), new Vector3(1, 1, 1))
+    .multiply(new Matrix4().makeRotationFromQuaternion(upright))
+    .elements.slice();
+}
+
+/** Where eyes can be: inside the real walls' footprint, kneeling to standing height (null with no real walls). */
+function eyeRegion(plan: Plan): VisRegion | null {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const w of plan.walls) {
+    if (w.kind !== 'existing') continue;
+    const { a, b } = wallEnds(plan, w);
+    for (const p of [a, b]) {
+      minX = Math.min(minX, p.x * INCH_M);
+      maxX = Math.max(maxX, p.x * INCH_M);
+      minZ = Math.min(minZ, p.y * INCH_M);
+      maxZ = Math.max(maxZ, p.y * INCH_M);
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  const m = 0.3;
+  return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
+}

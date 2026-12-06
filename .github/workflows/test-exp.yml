@@ -1,0 +1,65 @@
+name: Test exp
+
+# Checks every push to the custom-splats experiment (own cut-out renderer). When this passes, the Pages workflow
+# on main rebuilds the site with it under /exp/.
+#
+# The emulator tests run on several machines at once: the smoke test, and the
+# scenarios split into balanced shards (scripts/scenarios.mjs --shard).
+# Everything starts together, so the run takes about as long as the slowest
+# shard plus setup.
+on:
+  push:
+    branches: [custom-splats]
+  pull_request:
+    branches: [custom-splats]
+
+concurrency:
+  group: test-exp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  emulator:
+    name: emulator (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [smoke, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Playwright browser cache
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - if: matrix.part == 'smoke'
+        run: npm run smoke
+      # Scripted user tests in the emulator: pinches, drags, menus, measurements.
+      - if: matrix.part != 'smoke'
+        run: npm run scenarios -- --shard=${{ matrix.part }}
+      - if: always()
+        run: npx @iwsdk/cli dev down || true

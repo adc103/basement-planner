@@ -3,7 +3,7 @@ import type { PackedSplats, SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { decodeInWorker, SH_DEGREE, toPackedSplats } from './splat-pack.js';
 import { gaussianVertexShader, rayquadFragmentShader, rayquadVertexShader } from './rayquad-shaders.js';
 import { revealClip, withRevealClip } from './reveal-clip.js';
-import { upRotation } from '../core/capture.js';
+import { upRotation, type Up } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
@@ -11,6 +11,7 @@ import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, planSpace, roomState } from '../app/plan-space.js';
 import { describeSplatSettings, splatSettings } from './splat-settings.js';
 import { cutWindows } from './cut-windows.js';
+import { CutSplats } from './cut-splats.js';
 import { LatestJob } from './latest-job.js';
 import { EYE_MAX_Y, EYE_MIN_Y, eyeSideOf, type VisRegion, type VisWindow } from '../core/splatVisibility.js';
 import type { VisReply, VisRequest } from './splat-visibility.worker.js';
@@ -119,15 +120,39 @@ export class SplatSystem extends createSystem({
     const pose = this.mode === 'photo' && app.getValue(AppState, 'tool') === Tool.Scan ? captureService.shownPose() : (capture?.meta.pose ?? null);
     // Nothing in room coordinates while the plan's place is restoring or lost.
     const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (this.mode !== 'off' || this.needed(app));
-    if (wanted && !this.mesh && !this.loading && !this.failed) void this.load();
-    this.root.visible = wanted && this.ready && this.mode !== 'off';
+    // Cut-outs draw with their own renderer; only photo check and X-ray (the whole scan, anywhere) need Spark.
+    const cutPath = this.mode !== 'photo' && !cutWindows.xray;
+    if (!capture?.meta.hasSplat) {
+      if (this.cutsFor) this.cuts.unload();
+      this.cutsFor = '';
+    } else if (wanted && cutPath && this.cutsFor !== capture.meta.importedAt) {
+      this.cutsFor = capture.meta.importedAt;
+      const key = this.cutsFor;
+      void this.cuts.load(key, () => loadCaptureSplat(), SH_DEGREE).then((ok) => {
+        if (ok && this.cutsFor === key) {
+          this.setUpright(capture);
+          // Hyperscape's RayQuadratic kernel, in the cut-out renderer.
+          this.queries.app.entities.values().next().value?.setValue(AppState, 'splatKernel', 'rayquad');
+          debugLog.live.splatKernel = 'rayquad (own cut-out renderer)';
+        }
+        else if (!ok && this.cutsFor === key) this.say('The photo scan could not be shown on this device.');
+      });
+    }
+    if (wanted && !cutPath && !this.mesh && !this.loading && !this.failed) void this.load();
+    const sparkShows = wanted && !cutPath && this.ready && this.mode !== 'off';
+    const cutShows = wanted && cutPath && this.cuts.loaded && this.mode === 'reveal';
+    this.root.visible = sparkShows || cutShows;
     if (this.spark) {
-      this.spark.visible = this.root.visible;
+      this.spark.visible = sparkShows;
       const m = this.spark.material as Material;
       m.depthFunc = this.mode === 'reveal' ? GreaterDepth : LessEqualDepth;
     }
-    if (this.mesh) this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
-    this.updateCutSplats(capture?.meta.analysis.floorY ?? 0, capture?.meta.pose ?? null);
+    if (this.mesh) {
+      this.mesh.visible = sparkShows;
+      this.mesh.opacity = this.mode === 'photo' ? PHOTO_OPACITY : 1;
+    }
+    this.cuts.update(cutShows, appContext().session.store.plan, capture?.meta.pose ?? null, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
+    perfContext.splatSet = this.cuts.shown.count ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]` : sparkShows ? `spark ${this.numSplats.toLocaleString()}` : '';
     this.appliedFrame = frameClock.n;
     this.frameRate(this.root.visible);
     perfContext.splat = this.root.visible ? this.mode : 'off';
@@ -137,7 +162,7 @@ export class SplatSystem extends createSystem({
       this.lastSort = sortAt;
       splatWork.sorts++;
     }
-    const st = this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
+    const st = cutPath && this.cutsFor ? (this.cuts.loaded ? 'ready' : 'loading') : this.failed ? 'failed' : this.loading ? 'loading' : this.ready ? 'ready' : 'none';
     app.setValue(AppState, 'splatState', st);
     app.setValue(AppState, 'splatLateModes', renderChecks.lateModeChanges);
     debugLog.live.splat = `${st}/${this.mode}`;
@@ -169,215 +194,9 @@ export class SplatSystem extends createSystem({
     );
   }
 
-  /**
-   * See-through cuts draw only the splats they can show (see splatVisibility),
-   * one set per combination of sides you can be on: for each cut, only what is
-   * beyond it from where you stand. Your current combination is built first,
-   * then (in the background) every one a single wall crossing away, so walking
-   * through a cut swaps sets at once. Sets are worked out on a worker whenever
-   * the cuts, the scan's placement or the walls change. Photo check, X-ray
-   * and a combination not built yet draw the whole scan.
-   */
-  private updateCutSplats(floorY: number, pose: { x: number; y: number; yaw: number } | null): void {
-    const base = this.mesh && this.full && this.centers && pose && cutWindows.windows.length > 0 ? this.cutRequestKey(pose, floorY) : '';
-    if (base !== this.cutBase) {
-      // New cuts, placement or walls: every set is out of date.
-      this.cutBase = base;
-      this.cutQueued = '';
-      this.cutJobs.cancel();
-      for (const e of this.cutSets.values()) {
-        e.mesh.removeFromParent();
-        e.mesh.dispose();
-      }
-      this.cutSets.clear();
-      this.cutToPlan = base ? this.splatToPlan(pose!, floorY) : null;
-    }
-    let combo = '';
-    if (base && this.region && this.centers && this.cutToPlan) {
-      combo = this.eyeCombo();
-      const job = (c: string): CutJob => ({
-        base,
-        combo: c,
-        toPlan: this.cutToPlan!,
-        windows: cutWindows.windows.map((w, i) => {
-          const side = c[i] === '+' ? 1 : -1;
-          const room = this.roomRegion(w, side);
-          return { ...w, outline: w.outline.map((p) => ({ ...p })), eyeSide: side, ...(room ? { eyeRegion: room } : {}) };
-        }),
-        region: { ...this.region! },
-        centers: this.centers!,
-        opacity: this.opacity ?? undefined,
-      });
-      if (!this.cutSets.has(combo)) {
-        if (this.cutQueued !== combo) {
-          this.cutQueued = combo;
-          this.cutJobs.want(job(combo));
-        }
-      } else if (!this.cutJobs.busy) {
-        // Ready for the next crossing: each combination one wall away.
-        for (let i = 0; i < combo.length; i++) {
-          const next = combo.slice(0, i) + (combo[i] === '+' ? '-' : '+') + combo.slice(i + 1);
-          if (!this.cutSets.has(next)) {
-            if (this.cutQueued !== next) {
-              this.cutQueued = next;
-              this.cutJobs.want(job(next));
-            }
-            break;
-          }
-        }
-      }
-    }
-    const set = combo ? this.cutSets.get(combo) : undefined;
-    const useCut = this.mode === 'reveal' && !cutWindows.xray && !!set;
-    for (const [c, e] of this.cutSets) e.mesh.visible = useCut && c === combo;
-    if (this.mesh) this.mesh.visible = !useCut;
-    if (set) debugLog.live.splatCut = set.note;
-    perfContext.splatSet = useCut ? `cut ${set!.count.toLocaleString()} [${combo}]` : `whole ${this.numSplats.toLocaleString()}`;
-  }
-
-  /**
-   * Where you can stand on one side of a cut: the enclosed room just beyond
-   * that wall face (its clear floor's box), or null for the whole basement
-   * when no room closes there.
-   */
-  private roomRegion(w: VisWindow, side: 1 | -1): VisRegion | null {
-    let u0 = Infinity, u1 = -Infinity;
-    for (const p of w.outline) {
-      u0 = Math.min(u0, p.u);
-      u1 = Math.max(u1, p.u);
-    }
-    const u = (u0 + u1) / 2;
-    const a = side > 0 ? w.b1 + 0.3 : w.b0 - 0.3;
-    const x = w.ox + w.dx * u - w.dz * a;
-    const z = w.oz + w.dz * u + w.dx * a;
-    const face = faceAt(this.faces, { x: x / INCH_M, y: z / INCH_M });
-    if (!face || face.inner.length < 3) return null;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const p of face.inner) {
-      minX = Math.min(minX, p.x * INCH_M);
-      maxX = Math.max(maxX, p.x * INCH_M);
-      minZ = Math.min(minZ, p.y * INCH_M);
-      maxZ = Math.max(maxZ, p.y * INCH_M);
-    }
-    const m = 0.1;
-    return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
-  }
-
-  /** Which side of each cut the head is on, '+' or '-' per cut (see eyeSideOf). */
-  private eyeCombo(): string {
-    const head = this.world.camera.getWorldPosition(this.tmpHead);
-    planSpace.updateMatrixWorld();
-    const p = planSpace.worldToLocal(head);
-    let combo = '';
-    for (const w of cutWindows.windows) combo += eyeSideOf(w, p.x, p.z) > 0 ? '+' : '-';
-    return combo;
-  }
-  private tmpHead = new Vector3();
-
-  private cutRequestKey(pose: { x: number; y: number; yaw: number }, floorY: number): string {
-    const plan = appContext().session.store.plan;
-    if (plan.updatedAt !== this.regionAt) {
-      this.regionAt = plan.updatedAt;
-      this.region = eyeRegion(plan);
-      this.faces = findRoomFaces(plan);
-      // Rooms count too: a wall moved inside the basement changes where you can stand on each side of a cut.
-      this.regionKey = `${this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none'};${this.faces.map((f) => f.key).join('/')}`;
-    }
-    return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
-  }
-
-  /** The splat's own frame to plan-space meters (the scan's placement with the room pose left out). */
-  private splatToPlan(pose: { x: number; y: number; yaw: number }, floorY: number): number[] {
-    const o = captureObjectPose(IDENTITY, pose, floorY);
-    return new Matrix4()
-      .compose(new Vector3(o.x, o.y, o.z), new Quaternion().setFromEuler(new Euler(0, o.rotY, 0)), new Vector3(1, 1, 1))
-      .multiply(new Matrix4().makeRotationFromQuaternion(this.upright.quaternion))
-      .elements.slice();
-  }
-
-  /** One visibility job on the worker: its reply, then the smaller set built from it (if still current). */
-  private async runCut(job: CutJob, current: () => boolean): Promise<void> {
-    this.cutWorker ??= new Worker(new URL('./splat-visibility.worker.ts', import.meta.url), { type: 'module' });
-    const worker = this.cutWorker;
-    const id = ++this.cutId;
-    try {
-      const reply = await new Promise<VisReply>((resolve, reject) => {
-        worker.onmessage = (e: MessageEvent<VisReply>) => (e.data.id === id ? resolve(e.data) : undefined);
-        worker.onerror = (e) => reject(e);
-        this.cutAbort = () => reject(new Error('capture unloaded'));
-        const req: VisRequest = { id, centers: job.centers, toPlan: job.toPlan, windows: job.windows, region: job.region, opacity: job.opacity };
-        worker.postMessage(req);
-      });
-      this.cutAbort = null;
-      if (!current() || job.base !== this.cutBase) return;
-      await this.applyCut(job, reply.indices, reply.ms, current);
-    } finally {
-      if (this.cutQueued === job.combo) this.cutQueued = '';
-    }
-  }
-
-  /** Copy the chosen splats (base and every colour-detail band) into a smaller set for this side combination. */
-  private async applyCut(job: CutJob, indices: Uint32Array, ms: number, current: () => boolean): Promise<void> {
-    const lib = spark;
-    const full = this.full;
-    const still = () => current() && job.base === this.cutBase && !!this.mesh;
-    if (!lib || !full || !still()) return;
-    const t0 = performance.now();
-    const n = indices.length;
-    const subset = new lib.PackedSplats({ maxSplats: Math.max(1, n), splatEncoding: full.splatEncoding });
-    const dst = subset.ensureSplats(Math.max(1, n));
-    const src = full.packedArray!;
-    for (let i = 0; i < n; i++) {
-      const j = indices[i]! * 4;
-      dst.set(src.subarray(j, j + 4), i * 4);
-    }
-    for (const [level, words] of [[1, 2], [2, 4], [3, 4]] as const) {
-      const from = full.extra[`sh${level}`] as Uint32Array | undefined;
-      if (!from) continue;
-      const to = subset.ensureSplatsSh(level, Math.max(1, n));
-      for (let i = 0; i < n; i++) {
-        const j = indices[i]! * words;
-        to.set(from.subarray(j, j + words), i * words);
-      }
-    }
-    subset.numSplats = n;
-    subset.needsUpdate = true;
-    // Still over the budget: give the smaller set its own level of detail.
-    const lod = splatSettings.lod > 0 && n > splatSettings.lod;
-    if (lod) await subset.createLodSplats();
-    if (!still()) return subset.dispose();
-    const mesh = new lib.SplatMesh({ packedSplats: subset, lod });
-    await mesh.initialized;
-    if (!still()) {
-      mesh.dispose();
-      return;
-    }
-    mesh.maxSh = SH_DEGREE;
-    mesh.visible = false;
-    this.upright.add(mesh);
-    const share = this.numSplats ? Math.round((n / this.numSplats) * 100) : 0;
-    const note = `${n.toLocaleString()} of ${this.numSplats.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); found in ${Math.round(ms)} ms (worker), built in ${Math.round(performance.now() - t0)} ms${lod ? ' with LoD' : ''}`;
-    this.cutSets.set(job.combo, { mesh, count: n, note });
-    console.info(`[splat] cut set: ${note}`);
-  }
-  private full: PackedSplats | null = null;
-  private centers: Float32Array | null = null;
-  private opacity: Float32Array | null = null;
-  /** The enclosed rooms (wall graph faces), for each cut's standing area; from the same plan as region. */
-  private faces: RoomFace[] = [];
-  /** Built sets, by side combination ('+-' etc.), for the current cuts (cutBase). */
-  private cutSets = new Map<string, { mesh: SplatMesh; count: number; note: string }>();
-  private cutBase = '';
-  private cutQueued = '';
-  private cutToPlan: number[] | null = null;
-  private cutWorker: Worker | null = null;
-  private cutJobs = new LatestJob<CutJob>((job, current) => this.runCut(job, current));
-  private cutId = 0;
-  /** Ends the wait for a worker reply when the worker is stopped. */
-  private cutAbort: (() => void) | null = null;
-  private region: VisRegion | null = null;
-  private regionAt = '';
-  private regionKey = '';
+  /** The see-through cuts' own renderer (no Spark); Spark only loads for photo check and X-ray. */
+  private cuts = new CutSplats(this.upright);
+  private cutsFor = '';
 
   /** Something on screen wants the splat this frame. */
   private needed(app: { getValue: (c: typeof AppState, k: 'splatPhoto' | 'revealCount') => unknown }): boolean {
@@ -402,10 +221,6 @@ export class SplatSystem extends createSystem({
       let mesh: SplatMesh;
       if (decoded.hyperscape) {
         const packed = await toPackedSplats(lib, decoded.splats);
-        // Kept to cut the scan down to what the see-through cuts can show.
-        this.full = packed;
-        this.centers = decoded.splats.centers;
-        this.opacity = decoded.splats.opacity;
         // Level of detail: a tree of merged splats built on a worker once, so
         // each frame draws at most the budget (lod), finest where you look.
         if (lod) {
@@ -425,8 +240,7 @@ export class SplatSystem extends createSystem({
       mesh.maxSh = SH_DEGREE;
       debugLog.live.splatKernel = kernel;
       this.queries.app.entities.values().next().value?.setValue(AppState, 'splatKernel', kernel);
-      const m = upRotation(capture.meta.up ?? { axis: 1, sign: 1 });
-      this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+      this.setUpright(capture);
       this.upright.add(mesh);
       this.mesh = mesh;
       this.loadedFor = capture.meta.importedAt;
@@ -485,24 +299,14 @@ export class SplatSystem extends createSystem({
       this.mesh.dispose();
     }
     this.mesh = null;
-    for (const e of this.cutSets.values()) {
-      e.mesh.removeFromParent();
-      e.mesh.dispose();
-    }
-    this.cutSets.clear();
-    this.full = null;
-    this.centers = null;
-    this.opacity = null;
-    this.cutBase = this.cutQueued = '';
-    this.cutToPlan = null;
-    // Stop the old capture's job outright, so the next capture starts its own at once.
-    this.cutJobs.cancel();
-    this.cutAbort?.();
-    this.cutAbort = null;
-    this.cutWorker?.terminate();
-    this.cutWorker = null;
     this.loadedFor = null;
     this.failed = false;
+  }
+
+  /** The capture's up axis to the scene's: the scan's own frame under its placement. */
+  private setUpright(capture: { meta: { up?: Up } }): void {
+    const m = upRotation(capture.meta.up ?? { axis: 1, sign: 1 });
+    this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
   }
 
   private say(message: string): void {
@@ -541,36 +345,4 @@ function instrumentSpark(spark: unknown): void {
   }
 }
 
-/**
- * Where eyes can be: inside the real walls' footprint (plan-space meters,
- * a little margin), kneeling to standing height. Null with no real walls
- * (then the whole scan is drawn).
- */
-function eyeRegion(plan: Parameters<typeof wallEnds>[0] & { walls: { kind?: string }[] }): VisRegion | null {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const w of plan.walls as Parameters<typeof wallEnds>[1][]) {
-    if ((w as { kind?: string }).kind !== 'existing') continue;
-    const { a, b } = wallEnds(plan, w);
-    for (const p of [a, b]) {
-      minX = Math.min(minX, p.x * INCH_M);
-      maxX = Math.max(maxX, p.x * INCH_M);
-      minZ = Math.min(minZ, p.y * INCH_M);
-      maxZ = Math.max(maxZ, p.y * INCH_M);
-    }
-  }
-  if (!Number.isFinite(minX)) return null;
-  const m = 0.3;
-  return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
-}
 
-/** A visibility job with every input it needs (see LatestJob). */
-interface CutJob {
-  /** The cuts, placement and walls it was asked for, and which side of each cut ('+' / '-'). */
-  base: string;
-  combo: string;
-  toPlan: number[];
-  windows: VisWindow[];
-  region: VisRegion;
-  centers: Float32Array;
-  opacity?: Float32Array;
-}

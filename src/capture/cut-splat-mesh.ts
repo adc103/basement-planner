@@ -1,0 +1,194 @@
+import {
+  type Camera,
+  CustomBlending,
+  DataTexture,
+  DoubleSide,
+  FloatType,
+  GLSL3,
+  GreaterDepth,
+  InstancedBufferGeometry,
+  Float32BufferAttribute,
+  Mesh,
+  NearestFilter,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  RGBAFormat,
+  ShaderMaterial,
+  type WebGLRenderer,
+  Vector2,
+} from '@iwsdk/core';
+import { CLIP_DECLS, revealClip } from './reveal-clip.js';
+import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+
+/**
+ * Draws one cut-out set (CutSplatWorker's output) with Hyperscape's
+ * RayQuadratic kernel: a single instanced draw of fixed, pre-sorted,
+ * colour-baked splats, with the see-through clip. No per-frame processing,
+ * sorting or readback, unlike a general splat renderer: the set only changes
+ * when the cuts do.
+ *
+ * It is an ordinary ShaderMaterial, so with multiview stereo three.js gives
+ * each eye its own modelView, projection and view matrices: one draw, correct
+ * per-eye geometry and clipping.
+ */
+/** Texels per row of the data texture (a multiple of 4: a splat's four texels never wrap). */
+const DATA_WIDTH = 4096;
+
+const vertexShader = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+uniform sampler2D splatData;
+uniform vec2 renderSize;
+
+out vec4 vRgba;
+out vec2 vSplatUv;
+flat out float vCenterLength;
+
+${CLIP_DECLS}
+
+mat3 quatToMat3(vec4 q) {
+    float x = q.x, y = q.y, z = q.z, w = q.w;
+    return mat3(
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y),
+        2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x),
+        2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)
+    );
+}
+
+void main() {
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    int base = gl_InstanceID * 4;
+    ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
+    vec4 t0 = texelFetch(splatData, at, 0);
+    vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
+    vec4 t2 = texelFetch(splatData, at + ivec2(2, 0), 0);
+    vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
+    vec3 center = t0.xyz;
+    float alpha = t0.w;
+    vec3 scales = t2.xyz;
+
+    vec3 viewCenter = (modelViewMatrix * vec4(center, 1.0)).xyz;
+    // One exit at the end (a chain of early returns misrenders on some shader compilers):
+    // every check below only clears 'keep'.
+    bool keep = viewCenter.z < 0.0;
+    if (revealCount > 0) {
+        mat3 revealRot = transpose(mat3(viewMatrix));
+        vec3 revealP = revealRot * (viewCenter - viewMatrix[3].xyz);
+        vec3 revealE = revealRot * (-viewMatrix[3].xyz);
+        keep = keep && revealShows(revealP, revealE);
+    }
+    vec4 clipCenter = projectionMatrix * vec4(viewCenter, 1.0);
+    float clip = 1.4 * clipCenter.w;
+    keep = keep && abs(clipCenter.z) < clipCenter.w && abs(clipCenter.x) <= clip && abs(clipCenter.y) <= clip;
+
+    // RayQuadratic, as Hyperscape (and the Spark port in rayquad-shaders), in view space.
+    // The splat's rotation into this eye's view: R; R^T takes view vectors into the splat's frame.
+    mat3 R = mat3(modelViewMatrix) * quatToMat3(t1);
+    vec3 p = viewCenter * R;
+    vec2 focal = 0.5 * renderSize * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    vec3 s = scales;
+    vec3 f = sqrt(s * s + vec3(0.1 * dot(p, p) / abs(focal.x * focal.y)));
+    vec3 whitened = p / f;
+    float c = max(length(whitened), 1e-6);
+    float splatOpacity = alpha * length(p * s.yzx * s.zxy) / (f.x * f.y * f.z * c);
+    keep = keep && c > 0.00001 && splatOpacity >= 0.0625;
+    vec3 normal = whitened / c;
+    float signZ = normal.z > 0.0 ? 1.0 : -1.0;
+    vec3 v = normal + vec3(0.0, 0.0, signZ);
+    vec3 u = R * (f * (2.0 * v * v.x / dot(v, v) - vec3(1.0, 0.0, 0.0)) * signZ);
+    vec3 w = R * (f * (2.0 * v * v.y / dot(v, v) - vec3(0.0, 1.0, 0.0)));
+    float a = dot(u, u), b = dot(u, w), d = dot(w, w);
+    float angle = (abs(a - d) + abs(b) > 1e-16) ? 0.5 * atan(2.0 * b, a - d) : 0.0;
+    float ca = cos(angle), sa = sin(angle);
+    vec3 qa = u * ca + w * sa, qb = -u * sa + w * ca;
+    float k = 9.0 - 9.0 / (255.0 * max(splatOpacity, 1e-6));
+    keep = keep && k > 0.0 && c * c > k;
+    float extent = sqrt(max(k * c * c / max(c * c - k, 1e-6), 0.0));
+    if (splatOpacity < 0.20) splatOpacity *= 1.0 - clamp((-viewCenter.z - 5.0) / 4.0, 0.0, 1.0);
+    keep = keep && splatOpacity >= 0.0625;
+    vRgba = vec4(t3.rgb, splatOpacity);
+    vCenterLength = c;
+    vSplatUv = extent * position.xy;
+    vec3 pos = viewCenter + qa * vSplatUv.x + qb * vSplatUv.y;
+    gl_Position = keep ? projectionMatrix * vec4(pos, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
+}
+`;
+
+const fragmentShader = /* glsl */ `
+precision highp float;
+in vec4 vRgba;
+in vec2 vSplatUv;
+flat in float vCenterLength;
+layout(location = 0) out highp vec4 fragColor;
+
+void main() {
+    float radial = dot(vSplatUv, vSplatUv), c2 = vCenterLength * vCenterLength;
+    float d = radial / (1.0 + radial / c2);
+    float alpha = vRgba.a * (1.0 - d / 9.0);
+    if (alpha < 1.0 / 255.0) discard;
+    fragColor = vec4(vRgba.rgb * alpha, alpha);
+}
+`;
+
+export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
+  readonly count: number;
+  private readonly texture: DataTexture;
+
+  constructor(data: Float32Array) {
+    const count = data.length / FLOATS_PER_SPLAT;
+    const texels = Math.max(4, count * 4);
+    const height = Math.ceil(texels / DATA_WIDTH);
+    const pixels = new Float32Array(DATA_WIDTH * height * 4);
+    pixels.set(data);
+    const texture = new DataTexture(pixels, DATA_WIDTH, height, RGBAFormat, FloatType);
+    texture.minFilter = texture.magFilter = NearestFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+
+    const geometry = new InstancedBufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    geometry.instanceCount = count;
+
+    const material = new ShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader,
+      fragmentShader,
+      // The clip uniforms are shared with the RevealSystem (same value objects).
+      uniforms: { ...revealClip, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
+      transparent: false,
+      // A splat's quad follows its own axes, so it can face either way.
+      side: DoubleSide,
+      depthWrite: false,
+      depthTest: true,
+      depthFunc: GreaterDepth,
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
+    });
+    super(geometry, material);
+    this.name = 'CutSplats';
+    this.count = count;
+    this.texture = texture;
+    this.frustumCulled = false;
+    this.renderOrder = -99;
+  }
+
+  /** The kernel's footprint depends on the eye's pixel size. */
+  override onBeforeRender = (renderer: WebGLRenderer, _scene: unknown, camera: Camera): void => {
+    const size = this.material.uniforms.renderSize!.value as Vector2;
+    const cams = (camera as Camera & { cameras?: (Camera & { viewport?: { z: number; w: number } })[] }).cameras;
+    const vp = cams?.[0]?.viewport;
+    if (vp && vp.z > 0) size.set(vp.z, vp.w);
+    else renderer.getDrawingBufferSize(size);
+  };
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+    this.texture.dispose();
+    this.removeFromParent();
+  }
+}
