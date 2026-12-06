@@ -1,4 +1,4 @@
-import { createSystem, VisibilityState } from '@iwsdk/core';
+import { createSystem, VisibilityState, type Object3D } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
 import { systemTime } from './safe-systems.js';
 import { roomPoseWork, roomState } from './plan-space.js';
@@ -42,6 +42,19 @@ export class PerfProbeSystem extends createSystem({}) {
   private query: WebGLQuery | null = null;
   private queryOpen = false;
   private queryPending = false;
+  // Flash probe: frames that drew far less than usual (or weren't drawn at
+  // all), and which objects near the top of the scene flipped visibility.
+  private rendersThisFrame = 0;
+  private callsThisFrame = 0;
+  private callsRef = 0;
+  private callsMaxWin = 0;
+  private thinFrames = 0;
+  private unrenderedFrames = 0;
+  private doubleFrames = 0;
+  private lastVis = new Map<Object3D, boolean>();
+  private flips = new Map<string, number>();
+  private visState = '';
+  private visChanges = 0;
 
   init(): void {
     const renderer = this.world.renderer;
@@ -61,6 +74,8 @@ export class PerfProbeSystem extends createSystem({}) {
     };
     scene.onAfterRender = (...args: Parameters<typeof after>) => {
       after.apply(scene, args);
+      this.rendersThisFrame++;
+      this.callsThisFrame += renderer.info.render.calls;
       this.endGpu();
       this.renderMs += performance.now() - t0;
     };
@@ -98,13 +113,58 @@ export class PerfProbeSystem extends createSystem({}) {
 
   update(delta: number): void {
     this.pollGpu();
-    if (this.world.visibilityState.peek() === VisibilityState.NonImmersive) return;
+    const vis = this.world.visibilityState.peek();
+    if (vis !== this.visState) {
+      if (this.visState) this.visChanges++;
+      this.visState = vis;
+    }
+    if (vis === VisibilityState.NonImmersive) {
+      this.rendersThisFrame = this.callsThisFrame = 0;
+      return;
+    }
+    this.flashProbe();
     this.ring[this.head] = delta * 1000;
     this.head = (this.head + 1) % RING;
     this.n = Math.min(RING, this.n + 1);
     this.frames++;
     this.sinceSummary += delta;
     if (this.sinceSummary >= SUMMARY_S) this.summarise();
+  }
+
+  /** Last frame's render: drawn at all, drawn twice, or drawn thin; and visibility flips this frame. */
+  private flashProbe(): void {
+    if (this.rendersThisFrame === 0) this.unrenderedFrames++;
+    else if (this.rendersThisFrame > 1) this.doubleFrames++;
+    else if (this.callsRef > 6 && this.callsThisFrame < this.callsRef * 0.3) this.thinFrames++;
+    if (this.callsThisFrame > this.callsMaxWin) this.callsMaxWin = this.callsThisFrame;
+    this.rendersThisFrame = 0;
+    this.callsThisFrame = 0;
+    this.walk(this.world.scene, 0);
+  }
+  private walked = 0;
+  private walk(o: Object3D, depth: number): void {
+    if (depth === 0) this.walked = 0;
+    for (const c of o.children) {
+      if (++this.walked > 3000) return;
+      const was = this.lastVis.get(c);
+      if (was !== undefined && was !== c.visible) {
+        const name = c.name || c.type;
+        this.flips.set(name, (this.flips.get(name) ?? 0) + 1);
+      }
+      if (was !== c.visible) this.lastVis.set(c, c.visible);
+      if (depth < 4 && c.children.length) this.walk(c, depth + 1);
+    }
+  }
+  private flipSummary(): string {
+    let total = 0;
+    const top: [string, number][] = [];
+    for (const [name, n] of this.flips) {
+      total += n;
+      top.push([name, n]);
+    }
+    top.sort((a, b) => b[1] - a[1]);
+    this.flips.clear();
+    return total ? `${total} (${top.slice(0, 4).map(([k, n]) => `${k} ${n}`).join(', ')})` : '0';
   }
 
   private summarise(): void {
@@ -136,13 +196,20 @@ export class PerfProbeSystem extends createSystem({}) {
       `splat drawn ${sw.drawnFrames}/${frames} frames, updates ${(sw.updates / secs).toFixed(1)}/s ${sw.updates ? (sw.updateMs / sw.updates).toFixed(1) : 0}, ` +
       `sorts ${(sw.sorts / secs).toFixed(1)}/s, readback ${sw.readbacks ? (sw.readbackMs / sw.readbacks).toFixed(1) : 0} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
-      `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}]`;
+      `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
+      `flash: thin ${this.thinFrames}, undrawn ${this.unrenderedFrames}, twice ${this.doubleFrames}, calls ~${this.callsRef.toFixed(0)}, ` +
+      `visibility flips ${this.flipSummary()}, xr visibility changes ${this.visChanges}`;
     debugLog.perf.push(line);
     if (debugLog.perf.length > MAX_TIMELINE) debugLog.perf.shift();
     debugLog.live.perf = `frame ${avg.toFixed(1)}/${p95.toFixed(1)}/${worst.toFixed(1)} ms`;
     console.info(`[perf] ${line}`);
     this.sinceSummary = 0;
     this.frames = 0;
+    // The next window's "usual" draw count: most of this window's peak (median is costlier; a thin frame is under half).
+    this.callsRef = this.callsMaxWin * 0.8;
+    this.callsMaxWin = 0;
+    if (this.lastVis.size > 6000) this.lastVis.clear(); // objects come and go; don't hold the dead ones forever
+    this.thinFrames = this.unrenderedFrames = this.doubleFrames = this.visChanges = 0;
     this.renderMs = 0;
     this.gpuMs = 0;
     this.gpuSamples = 0;

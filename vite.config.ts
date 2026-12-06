@@ -29,7 +29,8 @@ export default defineConfig({
     target: 'esnext',
     rollupOptions: { input: './index.html' },
   },
-  esbuild: { target: 'esnext' },
+  // Keep class names so the debug report's per-system timings name real systems.
+  esbuild: { target: 'esnext', keepNames: true },
   worker: { format: 'es' },
   // @drawcall/uikitml otherwise pulls a second three/@pmndrs/uikit graph
   // (its own three vs the app's super-three alias). Duplicate Component classes break

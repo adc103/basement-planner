@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCATE_TIMEOUT_MS, RoomLock, type LockAnchor, type LockSession } from '../src/plan/room-lock';
+import { LOCATE_TIMEOUT_MS, SAVE_RETRY_MS, RoomLock, type LockAnchor, type LockSession } from '../src/plan/room-lock';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -224,5 +224,60 @@ describe('saving the room position', () => {
     stuck.resolve(anchor('stale'));
     await tick();
     expect(store.plan).toBe('h-fresh');
+  });
+
+  it('a failed save is logged and retried, then reported, keeping the plan placed this visit', async () => {
+    const { lock, store, said, logs, advance } = setup({});
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.floorSpaceReady();
+    let tries = 0;
+    const make = () => (tries++, Promise.reject(new Error('NotAllowedError: no spatial data')));
+    lock.frame(() => null, make);
+    await tick();
+    expect(tries).toBe(1);
+    expect(lock.status).toBe('unanchored');
+    expect(lock.ready).toBe(true);
+    expect(logs.some((l) => /save failed \(try 1\).*no spatial data/.test(l))).toBe(true);
+    expect(said).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      advance(SAVE_RETRY_MS + 1);
+      lock.frame(() => null, make);
+      await tick();
+    }
+    expect(tries).toBe(3);
+    expect(said.at(-1)).toMatch(/Could not save the room position.*no spatial data/);
+    advance(SAVE_RETRY_MS * 3);
+    lock.frame(() => null, make);
+    await tick();
+    expect(tries).toBe(3);
+    expect(store.plan).toBeUndefined();
+  });
+
+  it('a retry that succeeds saves the handle and says nothing alarming', async () => {
+    const { lock, store, said, advance } = setup({});
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.floorSpaceReady();
+    let tries = 0;
+    const make = () => (tries++ === 0 ? Promise.reject(new Error('not tracked yet')) : Promise.resolve(anchor('ok')));
+    lock.frame(() => null, make);
+    await tick();
+    advance(SAVE_RETRY_MS + 1);
+    lock.frame(() => null, make);
+    await tick();
+    await tick();
+    expect(store.plan).toBe('h-ok');
+    expect(lock.status).toBe('placed');
+    expect(said).toEqual([]);
+  });
+
+  it('createAnchor throwing outright counts as a failed save', async () => {
+    const { lock, logs } = setup({});
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.floorSpaceReady();
+    lock.frame(() => null, () => {
+      throw new Error('InvalidStateError: frame not active');
+    });
+    await tick();
+    expect(logs.some((l) => /save failed.*frame not active/.test(l))).toBe(true);
   });
 });

@@ -44,6 +44,9 @@ export type AnchorMaker = () => Promise<LockAnchor> | null;
 
 /** Waiting this long for a restored anchor's first pose means it can't be located here, ms. */
 export const LOCATE_TIMEOUT_MS = 10000;
+/** A failed save is tried this many more times, this far apart, ms. */
+export const SAVE_RETRIES = 2;
+export const SAVE_RETRY_MS = 2000;
 
 export class RoomLock {
   status: LockStatus = 'off';
@@ -58,6 +61,8 @@ export class RoomLock {
   private wantCreate = false;
   /** The save in flight in this epoch (a save from an older epoch doesn't count). */
   private saveToken: object | null = null;
+  /** A failed save waiting to be tried again (in this epoch). */
+  private retry: { at: number; done: string | null; attempt: number } | null = null;
   private get saving(): boolean {
     return this.saveToken !== null;
   }
@@ -170,6 +175,12 @@ export class RoomLock {
    */
   frame(read: PoseReader, make: AnchorMaker): { theta: number; tx: number; tz: number } | null {
     if (!this.session || !this.floorReady) return null;
+    if (this.retry && !this.saving && this.deps.now() >= this.retry.at) {
+      const r = this.retry;
+      this.retry = null;
+      void this.save(make, r.done, 'placed', r.attempt);
+      return null;
+    }
     if (this.wantCreate && !this.saving) {
       this.wantCreate = false;
       void this.save(make, null, 'placed');
@@ -203,9 +214,16 @@ export class RoomLock {
    * Anchor the plan where it is now (after Align or Realign, or the first
    * time), replacing the saved handle only once the new one is saved.
    */
-  async save(make: AnchorMaker, done: string | null, after: 'placed' = 'placed'): Promise<boolean> {
+  async save(make: AnchorMaker, done: string | null, after: 'placed' = 'placed', attempt = 0): Promise<boolean> {
+    if (attempt === 0) this.retry = null;
     const epoch = this.epoch;
-    const pending = make();
+    let pending: Promise<LockAnchor> | null;
+    try {
+      pending = make();
+    } catch (err) {
+      // createAnchor can throw outright (e.g. an inactive frame): same as a rejection.
+      pending = Promise.reject(err);
+    }
     if (!pending) {
       this.status = 'unanchored';
       this.deps.log('anchors not available: placement kept for this visit only');
@@ -234,8 +252,17 @@ export class RoomLock {
       if (done) this.deps.say(done);
       this.deps.log(handle ? 'room position saved' : 'anchor made but not saved: placement kept for this visit only');
     } catch (err) {
+      const why = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      // Always in the debug report, whatever happens next.
+      this.deps.log(`room position save failed (try ${attempt + 1}): ${why}`);
       if (epoch === this.epoch) {
-        this.deps.say(`Could not save the room position: ${err instanceof Error ? err.message : String(err)}`);
+        if (attempt < SAVE_RETRIES) {
+          // Often transient on a headset (tracking still settling just after entering): try again shortly.
+          this.retry = { at: this.deps.now() + SAVE_RETRY_MS, done, attempt: attempt + 1 };
+        } else {
+          this.deps.say(`Could not save the room position: ${why}. The plan stays put this visit, but won't be restored next time.`);
+          this.reason = why;
+        }
         // The old anchor (if any) and its handle stay.
         if (!this.anchor) this.status = 'unanchored';
       }
@@ -267,6 +294,7 @@ export class RoomLock {
 
   private dropAnchor(): void {
     this.saveToken = null;
+    this.retry = null;
     this.anchor?.delete?.();
     this.anchor = null;
     this.wantCreate = false;
