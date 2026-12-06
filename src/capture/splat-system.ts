@@ -11,7 +11,8 @@ import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, roomState } from '../app/plan-space.js';
 import { describeSplatSettings, splatSettings } from './splat-settings.js';
 import { cutWindows } from './cut-windows.js';
-import { EYE_MAX_Y, EYE_MIN_Y, type VisRegion } from '../core/splatVisibility.js';
+import { LatestJob } from './latest-job.js';
+import { EYE_MAX_Y, EYE_MIN_Y, type VisRegion, type VisWindow } from '../core/splatVisibility.js';
 import type { VisReply, VisRequest } from './splat-visibility.worker.js';
 import { IDENTITY } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
@@ -176,9 +177,16 @@ export class SplatSystem extends createSystem({
    */
   private updateCutSplats(floorY: number, pose: { x: number; y: number; yaw: number } | null): void {
     const want = this.mesh && this.full && this.centers && pose && cutWindows.windows.length > 0 ? this.cutRequestKey(pose, floorY) : '';
-    if (want && want !== this.cutWanted) {
+    if (want && want !== this.cutWanted && this.region && this.centers) {
       this.cutWanted = want;
-      if (!this.cutBusy) this.requestCut(pose!, floorY);
+      // Everything the job needs, taken now: a job queued behind a running one keeps its own pose, cuts and region.
+      this.cutJobs.want({
+        key: want,
+        toPlan: this.splatToPlan(pose!, floorY),
+        windows: cutWindows.windows.map((w) => ({ ...w, outline: w.outline.map((p) => ({ ...p })) })),
+        region: { ...this.region },
+        centers: this.centers,
+      });
     }
     const useCut = this.mode === 'reveal' && !cutWindows.xray && !!this.cutMesh && !!want && this.cutApplied === want;
     if (this.cutMesh) this.cutMesh.visible = useCut;
@@ -196,36 +204,37 @@ export class SplatSystem extends createSystem({
     return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
   }
 
-  private requestCut(pose: { x: number; y: number; yaw: number }, floorY: number): void {
-    if (!this.region || !this.centers) return;
-    const key = this.cutWanted;
-    // The splat's own frame to plan-space meters (the scan's placement with the room pose left out).
+  /** The splat's own frame to plan-space meters (the scan's placement with the room pose left out). */
+  private splatToPlan(pose: { x: number; y: number; yaw: number }, floorY: number): number[] {
     const o = captureObjectPose(IDENTITY, pose, floorY);
-    const toPlan = new Matrix4()
+    return new Matrix4()
       .compose(new Vector3(o.x, o.y, o.z), new Quaternion().setFromEuler(new Euler(0, o.rotY, 0)), new Vector3(1, 1, 1))
-      .multiply(new Matrix4().makeRotationFromQuaternion(this.upright.quaternion));
-    const req: VisRequest = { id: ++this.cutId, centers: this.centers, toPlan: toPlan.elements.slice(), windows: cutWindows.windows.map((w) => ({ ...w, outline: w.outline.map((p) => ({ ...p })) })), region: this.region };
+      .multiply(new Matrix4().makeRotationFromQuaternion(this.upright.quaternion))
+      .elements.slice();
+  }
+
+  /** One visibility job on the worker: its reply, then the smaller set built from it (if still current). */
+  private async runCut(job: CutJob, current: () => boolean): Promise<void> {
     this.cutWorker ??= new Worker(new URL('./splat-visibility.worker.ts', import.meta.url), { type: 'module' });
-    this.cutBusy = true;
-    this.cutWorker.onmessage = (e: MessageEvent<VisReply>) => {
-      if (e.data.id !== this.cutId) return;
-      void this.applyCut(key, e.data.indices, e.data.ms).finally(() => {
-        this.cutBusy = false;
-        // The cuts changed again while this ran: once more for the latest.
-        if (this.cutWanted !== key && this.cutWanted) this.requestCut(this.lastPose ?? pose, this.lastFloorY);
-      });
-    };
-    this.cutWorker.onerror = () => (this.cutBusy = false);
-    this.lastPose = pose;
-    this.lastFloorY = floorY;
-    this.cutWorker.postMessage(req);
+    const worker = this.cutWorker;
+    const id = ++this.cutId;
+    const reply = await new Promise<VisReply>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<VisReply>) => (e.data.id === id ? resolve(e.data) : undefined);
+      worker.onerror = (e) => reject(e);
+      this.cutAbort = () => reject(new Error('capture unloaded'));
+      const req: VisRequest = { id, centers: job.centers, toPlan: job.toPlan, windows: job.windows, region: job.region };
+      worker.postMessage(req);
+    });
+    this.cutAbort = null;
+    if (!current()) return;
+    await this.applyCut(job.key, reply.indices, reply.ms, current);
   }
 
   /** Copy the chosen splats (base and every colour-detail band) into a smaller set and draw that for cut-outs. */
-  private async applyCut(key: string, indices: Uint32Array, ms: number): Promise<void> {
+  private async applyCut(key: string, indices: Uint32Array, ms: number, current: () => boolean): Promise<void> {
     const lib = spark;
     const full = this.full;
-    if (!lib || !full || key !== this.cutWanted) return;
+    if (!lib || !full || !current() || key !== this.cutWanted) return;
     const t0 = performance.now();
     const n = indices.length;
     const subset = new lib.PackedSplats({ maxSplats: Math.max(1, n), splatEncoding: full.splatEncoding });
@@ -249,10 +258,10 @@ export class SplatSystem extends createSystem({
     // Still over the budget: give the smaller set its own level of detail.
     const lod = splatSettings.lod > 0 && n > splatSettings.lod;
     if (lod) await subset.createLodSplats();
-    if (key !== this.cutWanted) return subset.dispose();
+    if (!current() || key !== this.cutWanted) return subset.dispose();
     const mesh = new lib.SplatMesh({ packedSplats: subset, lod });
     await mesh.initialized;
-    if (key !== this.cutWanted || !this.mesh) {
+    if (!current() || key !== this.cutWanted || !this.mesh) {
       mesh.dispose();
       return;
     }
@@ -274,16 +283,16 @@ export class SplatSystem extends createSystem({
   private centers: Float32Array | null = null;
   private cutMesh: SplatMesh | null = null;
   private cutWorker: Worker | null = null;
-  private cutBusy = false;
+  private cutJobs = new LatestJob<CutJob>((job, current) => this.runCut(job, current));
   private cutId = 0;
+  /** Ends the wait for a worker reply when the worker is stopped. */
+  private cutAbort: (() => void) | null = null;
   private cutWanted = '';
   private cutApplied = '';
   private cutCount = 0;
   private region: VisRegion | null = null;
   private regionAt = '';
   private regionKey = '';
-  private lastPose: { x: number; y: number; yaw: number } | null = null;
-  private lastFloorY = 0;
 
   /** Something on screen wants the splat this frame. */
   private needed(app: { getValue: (c: typeof AppState, k: 'splatPhoto' | 'revealCount') => unknown }): boolean {
@@ -398,7 +407,12 @@ export class SplatSystem extends createSystem({
     this.full = null;
     this.centers = null;
     this.cutWanted = this.cutApplied = '';
-    this.cutId++;
+    // Stop the old capture's job outright, so the next capture starts its own at once.
+    this.cutJobs.cancel();
+    this.cutAbort?.();
+    this.cutAbort = null;
+    this.cutWorker?.terminate();
+    this.cutWorker = null;
     this.loadedFor = null;
     this.failed = false;
   }
@@ -459,4 +473,13 @@ function eyeRegion(plan: Parameters<typeof wallEnds>[0] & { walls: { kind?: stri
   if (!Number.isFinite(minX)) return null;
   const m = 0.3;
   return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
+}
+
+/** A visibility job with every input it needs (see LatestJob). */
+interface CutJob {
+  key: string;
+  toPlan: number[];
+  windows: VisWindow[];
+  region: VisRegion;
+  centers: Float32Array;
 }
