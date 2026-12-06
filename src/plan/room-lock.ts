@@ -56,7 +56,11 @@ export class RoomLock {
   private anchor: LockAnchor | null = null;
   private restoringSince = 0;
   private wantCreate = false;
-  private saving = false;
+  /** The save in flight in this epoch (a save from an older epoch doesn't count). */
+  private saveToken: object | null = null;
+  private get saving(): boolean {
+    return this.saveToken !== null;
+  }
 
   constructor(private deps: LockDeps) {}
 
@@ -172,7 +176,7 @@ export class RoomLock {
       return null;
     }
     if (!this.anchor) {
-      if (this.status === 'restoring' && !this.saving && this.restoringSince && this.deps.now() - this.restoringSince > LOCATE_TIMEOUT_MS) this.giveUp();
+      if (this.status === 'restoring' && !this.saving && this.deps.now() - this.restoringSince > LOCATE_TIMEOUT_MS) this.giveUp();
       return null;
     }
     const pose = read(this.anchor);
@@ -207,25 +211,28 @@ export class RoomLock {
       this.deps.log('anchors not available: placement kept for this visit only');
       return false;
     }
-    this.saving = true;
+    const token = {};
+    this.saveToken = token;
+    const session = this.session;
+    let old: string | null = null;
+    let handle: string | undefined;
     try {
       const anchor = await pending;
-      const handle = await anchor.requestPersistentHandle?.();
+      handle = await anchor.requestPersistentHandle?.();
       if (epoch !== this.epoch) {
         anchor.delete?.();
         return false;
       }
-      const old = this.deps.readHandle(this.key);
+      // Everything about the active lock is settled here, synchronously, before
+      // any further await: leaving AR during the cleanup below can't undo it.
+      old = this.deps.readHandle(this.key);
       if (handle) this.deps.writeHandle(this.key, handle);
-      // Only now let the old one go.
-      if (old && handle && old !== handle) await this.session?.deletePersistentAnchor?.(old).catch(() => undefined);
       this.anchor?.delete?.();
       this.anchor = anchor;
       this.status = handle ? after : 'unanchored';
       this.restoringSince = this.deps.now();
       if (done) this.deps.say(done);
       this.deps.log(handle ? 'room position saved' : 'anchor made but not saved: placement kept for this visit only');
-      return true;
     } catch (err) {
       if (epoch === this.epoch) {
         this.deps.say(`Could not save the room position: ${err instanceof Error ? err.message : String(err)}`);
@@ -234,17 +241,21 @@ export class RoomLock {
       }
       return false;
     } finally {
-      this.saving = false;
+      if (this.saveToken === token) this.saveToken = null;
     }
+    // Only now let the old one go: cleanup only, it touches no lock state.
+    if (old && handle && old !== handle) await session?.deletePersistentAnchor?.(old).catch(() => undefined);
+    return true;
   }
 
   /** You placed the plan by hand (Align or Realign): it is placed now, whatever happened to the anchor. */
   placedByHand(): void {
     if (!this.session) return;
-    // The old anchor would pull the plan back: let it go (its handle stays until the new one is saved).
-    this.anchor?.delete?.();
-    this.anchor = null;
-    this.wantCreate = false;
+    // A restore still in flight would pull the plan back when it lands, and so
+    // would the old anchor: a new epoch drops both (the saved handle stays
+    // until the replacement is saved).
+    this.epoch++;
+    this.dropAnchor();
     this.status = 'placed';
     this.reason = '';
   }
@@ -255,6 +266,7 @@ export class RoomLock {
   }
 
   private dropAnchor(): void {
+    this.saveToken = null;
     this.anchor?.delete?.();
     this.anchor = null;
     this.wantCreate = false;

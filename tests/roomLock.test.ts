@@ -159,4 +159,70 @@ describe('saving the room position', () => {
     expect(store.plan).toBe('h-old');
     expect(deleted).toContain('late');
   });
+
+  it('Realign after a timeout: the original restore landing during the save is dropped, not applied', async () => {
+    const { lock, store, advance } = setup();
+    const deleted: string[] = [];
+    const slow = deferred<LockAnchor>();
+    lock.sessionStarted(session(() => slow.promise));
+    lock.floorSpaceReady();
+    advance(LOCATE_TIMEOUT_MS + 1);
+    lock.frame(() => null, () => null);
+    expect(lock.status).toBe('lost');
+    // Realign: placed by hand, then the replacement anchor is saving.
+    lock.placedByHand();
+    const made = deferred<LockAnchor>();
+    const saving = lock.save(() => made.promise, 'Saved.');
+    // The original restore finally lands while the save is in flight.
+    slow.resolve(anchor('late', deleted));
+    await tick();
+    expect(deleted).toEqual(['late']);
+    expect(lock.frame((a) => (a.anchorSpace === 'late' ? at(99) : at(0)), () => null)).toBeNull();
+    expect(lock.status).toBe('placed');
+    made.resolve(anchor('realigned'));
+    expect(await saving).toBe(true);
+    expect(store.plan).toBe('h-realigned');
+    expect(lock.frame((a) => (a.anchorSpace === 'realigned' ? at(0) : at(99)), () => null)).toEqual(at(0));
+  });
+
+  it('leaving AR while the old saved anchor is being deleted does not turn the lock back on', async () => {
+    const { lock, store } = setup();
+    const cleanup = deferred<void>();
+    lock.sessionStarted({ restorePersistentAnchor: async () => anchor('a'), deletePersistentAnchor: () => cleanup.promise });
+    lock.floorSpaceReady();
+    await tick();
+    lock.frame(() => at(0), () => null);
+    lock.placedByHand();
+    const saving = lock.save(async () => anchor('b'), null);
+    await tick();
+    await tick();
+    expect(store.plan).toBe('h-b');
+    lock.sessionEnded();
+    expect(lock.status).toBe('off');
+    cleanup.resolve();
+    await saving;
+    expect(lock.status).toBe('off');
+    expect(lock.ready).toBe(true); // off counts as ready, but nothing is placed
+    expect(lock.frame(() => at(5), () => null)).toBeNull();
+  });
+
+  it('a save left over from the previous session does not block the next session first anchor', async () => {
+    const { lock, store } = setup({});
+    const stuck = deferred<LockAnchor>();
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.floorSpaceReady();
+    lock.frame(() => null, () => stuck.promise);
+    lock.sessionEnded();
+    lock.sessionStarted(session(async () => anchor('x')));
+    lock.floorSpaceReady();
+    let made = 0;
+    lock.frame(() => null, () => (made++, Promise.resolve(anchor('fresh'))));
+    await tick();
+    await tick();
+    expect(made).toBe(1);
+    expect(store.plan).toBe('h-fresh');
+    stuck.resolve(anchor('stale'));
+    await tick();
+    expect(store.plan).toBe('h-fresh');
+  });
 });
