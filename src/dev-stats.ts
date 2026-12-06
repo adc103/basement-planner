@@ -8,6 +8,18 @@ export const devToggle = { requested: null as boolean | null };
 
 const SAMPLE_SECONDS = 0.5;
 
+/**
+ * Diagnostics: parts of the overlay to leave out, from the page's `?devparts=`
+ * (comma separated: page, panel, chip), to find which one makes the headset blink.
+ */
+export const devPartsOff: Set<string> = (() => {
+  try {
+    return new Set((new URLSearchParams(location.search).get('devparts') ?? '').split(',').map((p) => p.trim()).filter(Boolean));
+  } catch {
+    return new Set<string>();
+  }
+})();
+
 /** Dev overlay is on with `?dev` in the URL, or after `localStorage['bp:dev'] = '1'`. */
 export function devOverlayRequested(): boolean {
   try {
@@ -74,8 +86,8 @@ export class DevStatsSystem extends createSystem({
     debugLog.live.fps = Math.round(fps);
     debugLog.live.frameMs = Number(frameMs.toFixed(1));
     debugLog.live.drawCalls = info.calls;
-    if (this.domLine) this.domLine.textContent = text;
-    this.panelLine?.setProperties({ text });
+    if (this.domLine && !devPartsOff.has('page')) this.domLine.textContent = text;
+    if (!devPartsOff.has('panel')) this.panelLine?.setProperties({ text });
 
     this.elapsed = 0;
     this.frames = 0;

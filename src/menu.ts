@@ -1,3 +1,4 @@
+import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
 import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
@@ -357,7 +358,7 @@ export class MenuSystem extends createSystem({
     if (visible) this.place(this.panel.object3D);
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
-    const fps = debugLog.live.fps;
+    const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const chip = visible ? '' : toolNow === Tool.None ? 'Menu' : `${TOOL_NAMES[toolNow] ?? toolNow}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
