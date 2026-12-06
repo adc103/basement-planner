@@ -15,6 +15,7 @@ import { LatestJob } from './latest-job.js';
 import { EYE_MAX_Y, EYE_MIN_Y, eyeSideOf, type VisRegion, type VisWindow } from '../core/splatVisibility.js';
 import type { VisReply, VisRequest } from './splat-visibility.worker.js';
 import { IDENTITY } from '../core/alignment.js';
+import { faceAt, findRoomFaces, type RoomFace } from '../core/rooms.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
 
@@ -198,9 +199,14 @@ export class SplatSystem extends createSystem({
         base,
         combo: c,
         toPlan: this.cutToPlan!,
-        windows: cutWindows.windows.map((w, i) => ({ ...w, outline: w.outline.map((p) => ({ ...p })), eyeSide: c[i] === '+' ? 1 : -1 })),
+        windows: cutWindows.windows.map((w, i) => {
+          const side = c[i] === '+' ? 1 : -1;
+          const room = this.roomRegion(w, side);
+          return { ...w, outline: w.outline.map((p) => ({ ...p })), eyeSide: side, ...(room ? { eyeRegion: room } : {}) };
+        }),
         region: { ...this.region! },
         centers: this.centers!,
+        opacity: this.opacity ?? undefined,
       });
       if (!this.cutSets.has(combo)) {
         if (this.cutQueued !== combo) {
@@ -229,6 +235,34 @@ export class SplatSystem extends createSystem({
     perfContext.splatSet = useCut ? `cut ${set!.count.toLocaleString()} [${combo}]` : `whole ${this.numSplats.toLocaleString()}`;
   }
 
+  /**
+   * Where you can stand on one side of a cut: the enclosed room just beyond
+   * that wall face (its clear floor's box), or null for the whole basement
+   * when no room closes there.
+   */
+  private roomRegion(w: VisWindow, side: 1 | -1): VisRegion | null {
+    let u0 = Infinity, u1 = -Infinity;
+    for (const p of w.outline) {
+      u0 = Math.min(u0, p.u);
+      u1 = Math.max(u1, p.u);
+    }
+    const u = (u0 + u1) / 2;
+    const a = side > 0 ? w.b1 + 0.3 : w.b0 - 0.3;
+    const x = w.ox + w.dx * u - w.dz * a;
+    const z = w.oz + w.dz * u + w.dx * a;
+    const face = faceAt(this.faces, { x: x / INCH_M, y: z / INCH_M });
+    if (!face || face.inner.length < 3) return null;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of face.inner) {
+      minX = Math.min(minX, p.x * INCH_M);
+      maxX = Math.max(maxX, p.x * INCH_M);
+      minZ = Math.min(minZ, p.y * INCH_M);
+      maxZ = Math.max(maxZ, p.y * INCH_M);
+    }
+    const m = 0.1;
+    return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
+  }
+
   /** Which side of each cut the head is on, '+' or '-' per cut (see eyeSideOf). */
   private eyeCombo(): string {
     const head = this.world.camera.getWorldPosition(this.tmpHead);
@@ -245,7 +279,9 @@ export class SplatSystem extends createSystem({
     if (plan.updatedAt !== this.regionAt) {
       this.regionAt = plan.updatedAt;
       this.region = eyeRegion(plan);
-      this.regionKey = this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none';
+      this.faces = findRoomFaces(plan);
+      // Rooms count too: a wall moved inside the basement changes where you can stand on each side of a cut.
+      this.regionKey = `${this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none'};${this.faces.map((f) => f.key).join('/')}`;
     }
     return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
   }
@@ -269,7 +305,7 @@ export class SplatSystem extends createSystem({
         worker.onmessage = (e: MessageEvent<VisReply>) => (e.data.id === id ? resolve(e.data) : undefined);
         worker.onerror = (e) => reject(e);
         this.cutAbort = () => reject(new Error('capture unloaded'));
-        const req: VisRequest = { id, centers: job.centers, toPlan: job.toPlan, windows: job.windows, region: job.region };
+        const req: VisRequest = { id, centers: job.centers, toPlan: job.toPlan, windows: job.windows, region: job.region, opacity: job.opacity };
         worker.postMessage(req);
       });
       this.cutAbort = null;
@@ -326,6 +362,9 @@ export class SplatSystem extends createSystem({
   }
   private full: PackedSplats | null = null;
   private centers: Float32Array | null = null;
+  private opacity: Float32Array | null = null;
+  /** The enclosed rooms (wall graph faces), for each cut's standing area; from the same plan as region. */
+  private faces: RoomFace[] = [];
   /** Built sets, by side combination ('+-' etc.), for the current cuts (cutBase). */
   private cutSets = new Map<string, { mesh: SplatMesh; count: number; note: string }>();
   private cutBase = '';
@@ -366,6 +405,7 @@ export class SplatSystem extends createSystem({
         // Kept to cut the scan down to what the see-through cuts can show.
         this.full = packed;
         this.centers = decoded.splats.centers;
+        this.opacity = decoded.splats.opacity;
         // Level of detail: a tree of merged splats built on a worker once, so
         // each frame draws at most the budget (lod), finest where you look.
         if (lod) {
@@ -452,6 +492,7 @@ export class SplatSystem extends createSystem({
     this.cutSets.clear();
     this.full = null;
     this.centers = null;
+    this.opacity = null;
     this.cutBase = this.cutQueued = '';
     this.cutToPlan = null;
     // Stop the old capture's job outright, so the next capture starts its own at once.
@@ -531,4 +572,5 @@ interface CutJob {
   windows: VisWindow[];
   region: VisRegion;
   centers: Float32Array;
+  opacity?: Float32Array;
 }

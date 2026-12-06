@@ -82,4 +82,17 @@ describe('splats seen through a cut', () => {
     expect(eyeSideOf(hole, 0.5, 3)).toBe(1);
     expect(eyeSideOf(hole, 0.5, -3)).toBe(-1);
   });
+
+  it('leaves out splats too faint to ever be drawn', () => {
+    const c = pts([0.5, 1.5, -2], [0.5, 1.4, -2]);
+    expect([...visibleSplats(c, identity, [hole], roomInFront, new Float32Array([0.03, 0.5]))]).toEqual([1]);
+  });
+
+  it('a cut can have its own eye region (the room on its side)', () => {
+    // Off to the side: seen from the wide room, not from a narrow room straight in front of the hole.
+    const c = pts([5, 1.5, -2]);
+    expect([...visibleSplats(c, identity, [hole], { ...roomInFront, maxX: 8 })]).toEqual([0]);
+    const narrow: VisRegion = { minX: 0, maxX: 1, minY: 0.7, maxY: 2.1, minZ: 2, maxZ: 5 };
+    expect([...visibleSplats(c, identity, [{ ...hole, eyeRegion: narrow }], { ...roomInFront, maxX: 8 })]).toEqual([]);
+  });
 });

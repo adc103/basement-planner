@@ -33,7 +33,16 @@ export interface VisWindow {
    * splats kept are then on the other side). Unset: eyes on either side.
    */
   eyeSide?: 1 | -1;
+  /**
+   * Where eyes can be for this cut (the room on its eye side), instead of the
+   * whole basement. Sound for eyes further away too: any line from another
+   * room to the hole crosses this room on the way.
+   */
+  eyeRegion?: VisRegion;
 }
+
+/** The RayQuadratic kernel never draws a splat whose peak opacity is below this (its cutoff is 0.0625, less 8-bit rounding). */
+export const NEVER_DRAWN_OPACITY = 0.06;
 
 /** Which side of a cut's wall a point (plan-space meters) is on: the side whose set to show. */
 export function eyeSideOf(w: VisWindow, x: number, z: number): 1 | -1 {
@@ -147,13 +156,15 @@ function seesThrough(verts: Float64Array, u: number, a: number, y: number, face:
  * per splat in the splat's own frame; `toPlan` is its 4x4 (column-major) to
  * plan-space meters.
  */
-export function visibleSplats(centers: Float32Array, toPlan: ArrayLike<number>, windows: VisWindow[], region: VisRegion): Uint32Array {
+export function visibleSplats(centers: Float32Array, toPlan: ArrayLike<number>, windows: VisWindow[], region: VisRegion, opacity?: Float32Array): Uint32Array {
   const n = centers.length / 3;
-  const prepared = windows.map((w) => ({ w, ...prepare(w, region) }));
+  const prepared = windows.map((w) => ({ w, ...prepare(w, w.eyeRegion ?? region) }));
   const out = new Uint32Array(n);
   let count = 0;
   const m = toPlan;
   for (let i = 0; i < n; i++) {
+    // Too faint to ever be drawn: not worth a slot.
+    if (opacity && opacity[i]! < NEVER_DRAWN_OPACITY) continue;
     const lx = centers[i * 3]!, ly = centers[i * 3 + 1]!, lz = centers[i * 3 + 2]!;
     const x = m[0]! * lx + m[4]! * ly + m[8]! * lz + m[12]!;
     const y = m[1]! * lx + m[5]! * ly + m[9]! * lz + m[13]!;

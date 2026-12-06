@@ -7,6 +7,8 @@ export interface VisRequest {
   toPlan: number[];
   windows: VisWindow[];
   region: VisRegion;
+  /** Peak opacity per splat: those too faint to ever be drawn are left out. */
+  opacity?: Float32Array;
 }
 export interface VisReply {
   id: number;
@@ -16,8 +18,8 @@ export interface VisReply {
 
 self.onmessage = (e: MessageEvent<VisRequest>) => {
   const t0 = performance.now();
-  const { id, centers, toPlan, windows, region } = e.data;
-  const indices = visibleSplats(centers, toPlan, windows, region);
+  const { id, centers, toPlan, windows, region, opacity } = e.data;
+  const indices = visibleSplats(centers, toPlan, windows, region, opacity);
   const reply: VisReply = { id, indices, ms: performance.now() - t0 };
   (self as unknown as Worker).postMessage(reply, [indices.buffer]);
 };
