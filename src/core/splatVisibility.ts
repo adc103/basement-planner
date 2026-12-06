@@ -28,6 +28,17 @@ export interface VisWindow {
   b0: number;
   b1: number;
   outline: { u: number; v: number }[];
+  /**
+   * Only eyes on this side: +1 where across > b1, -1 where across < b0 (the
+   * splats kept are then on the other side). Unset: eyes on either side.
+   */
+  eyeSide?: 1 | -1;
+}
+
+/** Which side of a cut's wall a point (plan-space meters) is on: the side whose set to show. */
+export function eyeSideOf(w: VisWindow, x: number, z: number): 1 | -1 {
+  const a = (x - w.ox) * -w.dz + (z - w.oz) * w.dx;
+  return a >= (w.b0 + w.b1) / 2 ? 1 : -1;
 }
 
 /** Where eyes can be, plan-space meters (x, z horizontal; y up). */
@@ -109,6 +120,7 @@ function prepare(w: VisWindow, r: VisRegion): { sides: Side[]; box: [number, num
   if (walkable && y1 > y0) for (const u of [u0, u1]) for (const a of [w.b0, w.b1]) for (const y of [y0, y1]) inHole.push(u, a, y);
   const sides: Side[] = [];
   for (const sign of [1, -1] as const) {
+    if (w.eyeSide !== undefined && w.eyeSide !== sign) continue;
     const verts = sideVerts(w, r, sign);
     sides.push({ verts, sign, farFace: sign > 0 ? w.b0 : w.b1, nearFace: sign > 0 ? w.b1 : w.b0, inHole: new Float64Array(inHole) });
   }

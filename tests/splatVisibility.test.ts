@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { visibleSplats, type VisRegion, type VisWindow } from '../src/core/splatVisibility';
+import { eyeSideOf, visibleSplats, type VisRegion, type VisWindow } from '../src/core/splatVisibility';
 
 // A wall along x through the origin (n = +z), 20 cm thick, a 1 m square hole from u 0..1, v 1..2.
 const hole: VisWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: -0.1, b1: 0.1, outline: [{ u: 0, v: 1 }, { u: 1, v: 1 }, { u: 1, v: 2 }, { u: 0, v: 2 }] };
@@ -73,5 +73,13 @@ describe('splats seen through a cut', () => {
     const c = pts([8, 1.5, -1]);
     expect([...visibleSplats(c, identity, [hole], roomInFront)]).toEqual([]);
     expect([...visibleSplats(c, identity, [door], roomInFront)]).toEqual([0]);
+  });
+
+  it('one side at a time: eyes in front keep only what is behind, and the reverse', () => {
+    const c = pts([0.5, 1.5, 2], [0.5, 1.5, -2]);
+    expect([...visibleSplats(c, identity, [{ ...hole, eyeSide: 1 }], bothSides)]).toEqual([1]);
+    expect([...visibleSplats(c, identity, [{ ...hole, eyeSide: -1 }], bothSides)]).toEqual([0]);
+    expect(eyeSideOf(hole, 0.5, 3)).toBe(1);
+    expect(eyeSideOf(hole, 0.5, -3)).toBe(-1);
   });
 });
