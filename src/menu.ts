@@ -370,7 +370,8 @@ export class MenuSystem extends createSystem({
     }
     if (this.chip) {
       this.player.gripSpaces.left.getWorldPosition(this.grip);
-      this.chip.position.set(this.grip.x, this.grip.y + 0.07, this.grip.z);
+      // Below the left controller, so the wrist menu (above it) never covers it.
+      this.chip.position.set(this.grip.x, this.grip.y - 0.07, this.grip.z);
       this.chip.visible = this.grip.y > TRACKED_MIN_Y;
     }
 
