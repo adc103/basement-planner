@@ -19,7 +19,7 @@ export interface ClipWindow {
   outline: { u: number; v: number }[];
 }
 
-/** Uniforms handed to Spark (extraUniforms): written in place, so Spark sees changes without re-linking. */
+/** Uniforms shared with the cut-out material: written in place, so it sees changes without re-linking. */
 export function makeClipUniforms() {
   return {
     revealCount: { value: 0 },
@@ -123,27 +123,5 @@ bool revealShows(vec3 p, vec3 e) {
 }
 `;
 
-const CLIP_CALL = /* glsl */ `
-    if (revealCount > 0) {
-        mat3 revealRot = transpose(mat3(viewMatrix));
-        vec3 revealP = revealRot * (viewCenter - viewMatrix[3].xyz);
-        vec3 revealE = revealRot * (-viewMatrix[3].xyz);
-        if (!revealShows(revealP, revealE)) {
-            return;
-        }
-    }
-`;
-
-const ANCHOR = 'if (viewCenter.z >= 0.0) {\n        return;\n    }';
-
-/** Spark's vertex shader with see-through clipping added (both kernels share the anchor). */
-export function withRevealClip(vertexShader: string): string {
-  const at = vertexShader.indexOf(ANCHOR);
-  const main = vertexShader.indexOf('void main');
-  if (at < 0 || main < 0) throw new Error('reveal clip: Spark vertex shader changed; regenerate and update the anchor');
-  const end = at + ANCHOR.length;
-  return vertexShader.slice(0, main) + CLIP_DECLS + '\n' + vertexShader.slice(main, end) + CLIP_CALL + vertexShader.slice(end);
-}
-
-/** The one set of clip uniforms, shared by the Spark renderer and the RevealSystem. */
+/** The one set of clip uniforms, shared by the cut-out renderer and the RevealSystem. */
 export const revealClip = makeClipUniforms();

@@ -108,27 +108,16 @@ export class ScanSystem extends createSystem({
     on('scan-fit', () => this.fit());
     on('scan-next', () => this.nextFit());
     on('scan-confirm', () => this.confirm());
-    on('scan-photo', () =>
-      this.withApp((app) => {
-        const on = !app.getValue(AppState, 'splatPhoto');
-        app.setValue(AppState, 'splatPhoto', on);
-        if (on) app.setValue(AppState, 'scanShown', true);
-        if (on && !captureService.current?.meta.hasSplat) this.say('This capture has no photo scan (.spz), so there is nothing to show.');
-        else if (on) this.say('Photo check: the scan as a photo over the room. If they line up, the fit is right.');
-      }),
-    );
     on('scan-show', () =>
       this.withApp((app) => {
         const shown = !(app.getValue(AppState, 'scanShown') ?? true);
         app.setValue(AppState, 'scanShown', shown);
-        if (!shown) app.setValue(AppState, 'splatPhoto', false);
         this.say(shown ? 'Scan shown.' : 'Scan hidden. It stays lined up; Show scan brings it back.');
       }),
     );
     on('scan-done', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.None);
-        app.setValue(AppState, 'splatPhoto', false);
         // Done closes a preview you didn't keep: say where that leaves the scan.
         const pending = !!captureService.candidate;
         const placed = !!captureService.current?.meta.pose;
@@ -191,7 +180,7 @@ export class ScanSystem extends createSystem({
     if (aligning && !this.wasAligning) {
       app.setValue(AppState, 'scanShown', true);
       // A fit proposed before you opened the tool: say it again (the tool's own hint went over it).
-      if (this.fitState === 'proposed' && captureService.candidate) this.showFit(!!capture?.meta.hasSplat);
+      if (this.fitState === 'proposed' && captureService.candidate) this.showFit();
     }
     this.wasAligning = aligning;
     // Lining up: a stronger ghost and the wall line on the floor too.
@@ -207,28 +196,21 @@ export class ScanSystem extends createSystem({
       this.root.rotation.set(0, o.rotY, 0);
     }
 
-    // Photo check compares the photo with the real room: the ghost mesh would only clutter it.
-    if (this.wallMesh) this.wallMesh.visible = !app.getValue(AppState, 'splatPhoto');
     this.setPanel(aligning);
     if (aligning) {
       this.gather();
       this.dragStep();
       const shown = app.getValue(AppState, 'scanShown') ?? true;
       this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
-      this.doc?.getElementById<UIKit.Text>('scan-photo-label')?.setProperties({ text: app.getValue(AppState, 'splatPhoto') ? 'Photo check: on' : 'Photo check' });
       // Any placement being considered can be accepted.
       const offer = !!captureService.candidate;
       if (offer !== this.offeringAccept) {
         this.offeringAccept = offer;
         this.doc?.getElementById('scan-confirm')?.setProperties({ display: offer ? 'flex' : 'none' });
       }
-      // Photo check needs the photo scan (.spz); hide it for a mesh-only capture.
-      this.doc?.getElementById('scan-photo')?.setProperties({ display: captureService.current?.meta.hasSplat ? 'flex' : 'none' });
     } else {
       this.drag = null;
       this.held = 0;
-      // Photo check belongs to lining up; leaving the tool any way turns it off.
-      if (app.getValue(AppState, 'splatPhoto')) app.setValue(AppState, 'splatPhoto', false);
     }
     app.setValue(AppState, 'scanSamples', this.sampleCount);
     // The accepted placement (a candidate shows in scanCandidate).
@@ -451,7 +433,7 @@ export class ScanSystem extends createSystem({
     this.fitIndex = 0;
     this.fitState = 'proposed';
     this.withApp((app) => app.setValue(AppState, 'scanShown', true));
-    this.showFit(capture.meta.hasSplat);
+    this.showFit();
     return true;
   }
 
@@ -484,10 +466,10 @@ export class ScanSystem extends createSystem({
     const capture = captureService.current;
     if (!capture || this.fits.length < 2) return;
     this.fitIndex = (this.fitIndex + 1) % this.fits.length;
-    this.showFit(capture.meta.hasSplat);
+    this.showFit();
   }
 
-  private showFit(hasSplat: boolean): void {
+  private showFit(): void {
     const r = this.fits[this.fitIndex];
     if (!r) return;
     // A candidate until you accept it: the accepted placement (and cut-outs) stay as they were.
@@ -499,7 +481,7 @@ export class ScanSystem extends createSystem({
     const many = this.fits.length > 1;
     this.doc?.getElementById('scan-next')?.setProperties({ display: many ? 'flex' : 'none' });
     this.doc?.getElementById<UIKit.Text>('scan-next-label')?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
-    const check = hasSplat ? 'Photo check, then Use this fit.' : 'Check it sits on the real walls, then Use this fit (Align scan).';
+    const check = 'Check it sits on the real walls, then Use this fit (Align scan).';
     const why = r.features?.doors ? ' Its doorway matches.' : '';
     this.say(
       many

@@ -141,9 +141,6 @@
       <Button id="view-scan" variant="secondary" style="display: none">
         <ButtonLabel id="view-scan-label">Hide scan</ButtonLabel>
       </Button>
-      <Button id="tool-xray" variant="secondary">
-        <ButtonLabel>X-ray</ButtonLabel>
-      </Button>
     </div>
     <div class="footer">
       <Button id="undo" variant="secondary">

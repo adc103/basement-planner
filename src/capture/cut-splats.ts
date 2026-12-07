@@ -14,7 +14,7 @@ import { debugLog } from '../app/debug-report.js';
 import { splatSettings } from './splat-settings.js';
 
 /**
- * The see-through cuts' own splat renderer (no Spark): one CutSplatMesh per
+ * The see-through cuts' splat renderer: one CutSplatMesh per
  * combination of sides you can stand on (for each cut, only what is beyond
  * it from your side). Your current combination is built first, then each one
  * a single wall crossing away in the background, so walking through a cut

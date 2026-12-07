@@ -3,10 +3,10 @@
 // than traced (a cyan back face 0.28 m behind) and has a yellow picture frame
 // on it, so a cut must show only what lies beyond the whole wall, from any angle. Marking that real wall
 // to remove shows the magenta through it (and only there); keeping it hides it
-// again; a half wall shows it above the cut; X-ray opens a window while held.
+// again; a half wall shows it above the cut.
 // Pixels are counted in runtime screenshots. Saves screenshots.
 import sharp from 'sharp';
-import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -82,18 +82,6 @@ check("the wall's own back face and the frame on it do not show", removedAll.cya
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 8 } });
 check('only through the window', (await magenta('looking away')) < 0.002);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-
-// Photo check shows the grey wall again (the whole scan), not the room behind.
-setState(app, 'tool', 'scan');
-await sleep(300);
-await clickUi('scan-photo');
-check('photo check on from the scan panel', state(app).splatPhoto === true);
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-const photo = await magenta('photo check');
-check('photo check shows the scan as captured (wall in the way)', photo < removed / 3, `${(photo * 100).toFixed(1)}%`);
-setState(app, 'tool', 'none');
-await sleep(200);
-check('leaving the scan tool turns photo check off', state(app).splatPhoto === false);
 
 // Keep it: closed again.
 setState(app, 'tool', 'select');
@@ -229,20 +217,6 @@ await pinch({ x: 0, y: 1.0, z: -8.1 });
 await sleep(300);
 check('deleting the door closes it', state(app).revealCount === 0, `${state(app).revealCount}`);
 
-// X-ray: hold the trigger on a real surface; the window follows and goes when let go.
-setState(app, 'tool', 'xray');
-await sleep(300);
-await aim({ x: 0, y: 1.3, z: -3 });
-cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
-await sleep(500);
-check('X-ray opens a window while held', state(app).revealCount === 1, `${state(app).revealCount}`);
-// The emulator's room wall is nearer than the scan's wall, so the scan's grey
-// wall is what X-ray finds behind it (and no erase boxes left over from before).
-check('X-ray shows what the scan has behind that spot', (await magenta('xray')) < 0.002);
-cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
-await sleep(500);
-check('and closes on release', state(app).revealCount === 0, `${state(app).revealCount}`);
-
 // Pruning is saved: the same cut opened again comes back pruned from storage, without pruning again.
 {
   const removeWall = async () => {
@@ -273,7 +247,8 @@ check('and closes on release', state(app).revealCount === 0, `${state(app).revea
 const perf = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[perf\]/.test(l.message)).map((l) => l.message);
 console.log(perf.slice(-3).join('\n'));
 check('the perf timeline records frames, the scan draw and the cuts in view', perf.some((l) => /splat reveal, cuts [1-9]\d*\/\d+ in view\] frame [\d.]+ p95/.test(l)) && perf.some((l) => /cut rebuilds/.test(l)), perf.at(-1));
-// Off -> cut-out -> off and photo check <-> cut-out all happened above: never a mode change after the draw state was set.
+check('and counts the cut-out renderer\'s draws and splats', perf.some((l) => /[\d.]+ draws\/frame \(1 = both eyes in one pass\), [\d,]+ splats\/draw/.test(l)), perf.filter((l) => /splat reveal/.test(l)).at(-1));
+// Off -> cut-out -> off happened above: never a mode change after the draw state was set.
 const allLogs = cli(['browser', 'logs'], { count: 200 }).result;
 const sinceLoad = Math.max(0, ...allLogs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
 const late = allLogs.filter((l) => l.timestamp > sinceLoad && /\[splat\] late mode change/.test(l.message));

@@ -19,6 +19,7 @@ import {
 } from '@iwsdk/core';
 import { CLIP_DECLS, revealClip } from './reveal-clip.js';
 import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+import { splatWork } from '../app/perf-probe.js';
 
 /**
  * Draws one cut-out set (CutSplatWorker's output) with Hyperscape's
@@ -83,7 +84,7 @@ void main() {
     float clip = 1.4 * clipCenter.w;
     keep = keep && abs(clipCenter.z) < clipCenter.w && abs(clipCenter.x) <= clip && abs(clipCenter.y) <= clip;
 
-    // RayQuadratic, as Hyperscape (and the Spark port in rayquad-shaders), in view space.
+    // RayQuadratic, as Hyperscape, in view space.
     // The splat's rotation into this eye's view: R; R^T takes view vectors into the splat's frame.
     mat3 R = mat3(modelViewMatrix) * quatToMat3(t1);
     vec3 p = viewCenter * R;
@@ -178,6 +179,9 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
 
   /** The kernel's footprint depends on the eye's pixel size. */
   override onBeforeRender = (renderer: WebGLRenderer, _scene: unknown, camera: Camera): void => {
+    // For the perf probe: each call is one draw (both eyes at once under multiview).
+    splatWork.draws++;
+    splatWork.splatsDrawn += this.count;
     const size = this.material.uniforms.renderSize!.value as Vector2;
     const cams = (camera as Camera & { cameras?: (Camera & { viewport?: { z: number; w: number } })[] }).cameras;
     const vp = cams?.[0]?.viewport;

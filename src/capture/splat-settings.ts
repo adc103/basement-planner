@@ -1,64 +1,27 @@
 /**
- * How the photo scan is drawn, tuned for Quest: the defaults below, and a
- * `?splat=` override on the page address to compare settings on a headset
- * without a new build, e.g.
+ * How the photo scan is drawn: the defaults below, and a `?splat=` override
+ * on the page address to compare on a headset without a new build, e.g.
  *
- *   ?splat=stock                      Spark's own defaults (no LoD, no caps, 90 Hz)
- *   ?splat=lod:150000,px:96           a smaller budget, smaller splats
- *   ?splat=lod:0                      everything else as default, LoD off
  *   ?splat=hz:90                      don't drop to 72 Hz while the scan shows
  *   ?splat=prune:0                    cut-outs keep the splats that never show
+ *   ?splat=stock                      neither: the browser's rate, nothing pruned
  *
- * Keys: lod (splat budget, 0 = off), px (max splat radius, pixels) and std
- * (max standard deviations drawn), which only shape standard Gaussian scans:
- * Hyperscape's RayQuadratic kernel sizes its splats itself and ignores both,
- * alpha (min opacity drawn), sort (min ms between
- * sorts), fov0 / fov (full-detail and foveation cones, degrees), fovea (detail
- * at the cone's edge, 0..1), hz (frame rate while the scan shows, 0 = leave),
- * prune (below).
+ * Keys: hz (frame rate while the scan shows, 0 = leave), prune (below).
  */
 export interface SplatSettings {
-  lod: number;
-  px: number;
-  std: number;
-  alpha: number;
-  sort: number;
-  fov0: number;
-  fov: number;
-  fovea: number;
-  behind: number;
   hz: number;
-  /** Cut-out renderer: one triangle per splat (3 corners) instead of a quad (4): 1 = triangle. */
   /** Cut-out sets leave out splats never visible from where you can stand: 0 = off. */
   prune: number;
 }
 
-/** Tuned for a Quest 3 looking through cut-outs: a bounded splat count, no huge faint splats, a steady 72 Hz. */
+/** Tuned for a Quest 3 looking through cut-outs: a steady 72 Hz, never-visible splats left out. */
 export const DEFAULT_SPLAT_SETTINGS: SplatSettings = {
-  lod: 200_000,
-  px: 128,
-  std: 2.5,
-  alpha: 0.02,
-  sort: 0,
-  fov0: 40,
-  fov: 90,
-  fovea: 0.4,
-  behind: 0.1,
   hz: 72,
   prune: 1,
 };
 
-/** Spark as it comes: everything off, all splats, its own size limits. */
+/** Nothing changed: the browser's frame rate, every splat kept. */
 export const STOCK_SPLAT_SETTINGS: SplatSettings = {
-  lod: 0,
-  px: 512,
-  std: Math.sqrt(8),
-  alpha: 0.5 / 255,
-  sort: 0,
-  fov0: 0,
-  fov: 0,
-  fovea: 1,
-  behind: 1,
   hz: 0,
   prune: 0,
 };
@@ -81,5 +44,5 @@ export const splatSettings: SplatSettings = parseSplatSettings(typeof location =
 
 /** One line for the debug report. */
 export function describeSplatSettings(s: SplatSettings): string {
-  return `lod ${s.lod ? s.lod.toLocaleString() : 'off'}, px ${s.px} / std ${s.std.toFixed(2)} (standard scans only), alpha ${s.alpha.toFixed(3)}, fovea ${s.fov0}/${s.fov} deg at ${s.fovea}, ${s.hz ? `${s.hz} Hz` : 'rate unchanged'}${s.prune ? ', pruned' : ', unpruned'}`;
+  return `${s.hz ? `${s.hz} Hz` : 'rate unchanged'} while the scan shows, ${s.prune ? 'pruned' : 'unpruned'}`;
 }

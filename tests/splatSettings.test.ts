@@ -5,14 +5,14 @@ describe('splat settings from the page address', () => {
   it('defaults with no ?splat=', () => {
     expect(parseSplatSettings('').settings).toEqual(DEFAULT_SPLAT_SETTINGS);
   });
-  it('stock is Spark as it comes, and keys override on top', () => {
+  it('stock changes nothing, and keys override on top', () => {
     expect(parseSplatSettings('?splat=stock').settings).toEqual(STOCK_SPLAT_SETTINGS);
-    const s = parseSplatSettings('?splat=stock,lod:150000').settings;
-    expect(s.lod).toBe(150000);
-    expect(s.px).toBe(STOCK_SPLAT_SETTINGS.px);
+    const s = parseSplatSettings('?splat=stock,hz:90').settings;
+    expect(s.hz).toBe(90);
+    expect(s.prune).toBe(STOCK_SPLAT_SETTINGS.prune);
   });
   it('overrides single keys and ignores junk', () => {
-    const s = parseSplatSettings('?splat=lod:0,px:96,hz:90,nope:3,std:-1').settings;
-    expect(s).toMatchObject({ lod: 0, px: 96, hz: 90, std: DEFAULT_SPLAT_SETTINGS.std });
+    const s = parseSplatSettings('?splat=prune:0,nope:3,hz:-1').settings;
+    expect(s).toEqual({ prune: 0, hz: DEFAULT_SPLAT_SETTINGS.hz });
   });
 });

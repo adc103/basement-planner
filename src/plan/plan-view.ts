@@ -115,7 +115,6 @@ export class PlanViewSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
       app.setValue(AppState, 'selectedKind', 'none');
       app.setValue(AppState, 'selectedId', '');
-      app.setValue(AppState, 'splatPhoto', false);
       app.setValue(AppState, 'scanShown', true);
       // Said once the scan is gone, after its own "Capture removed".
       this.startOverMessage = saved ? 'Started over: empty plan, no scan. Undo brings the plan back (not the scan).' : 'Started over, but your plan is not being saved.';

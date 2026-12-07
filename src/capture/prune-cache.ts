@@ -11,7 +11,7 @@ import type { VisRegion, VisWindow } from '../core/splatVisibility.js';
 const DB = 'bp-prune-cache';
 const STORE = 'masks';
 /** Bump when pruning changes what it keeps, so old masks are not reused. */
-const PRUNE_VERSION = 1;
+const PRUNE_VERSION = 2;
 /** Masks kept; the oldest go first. */
 const MAX_ENTRIES = 24;
 

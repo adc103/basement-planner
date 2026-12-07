@@ -17,6 +17,8 @@ import { EYE_MAX_Y, EYE_MIN_Y, type VisRegion, type VisWindow } from './splatVis
  * image unchanged to within 8-bit rounding from views between the samples.
  *
  * Pure: packed data in (cutSplatData's layout and order), packed data out.
+ * Eyes are sampled from 0.35 to 4.5 m out and up to 65 degrees off straight-on
+ * (an eye that close and steep can't see all of the hole and is skipped).
  */
 
 /** A splat is kept if it ever makes up at least this much of a pixel's colour. */
@@ -27,8 +29,9 @@ const FX = (0.5 * EYE_W) / TAN_X, FY = (0.5 * EYE_H) / TAN_Y;
 /** Sampled every this many eye pixels (about 0.9 degrees). */
 const STEP = 10;
 /** Eyes: around each hole at these distances (m) and angles off straight-on (degrees), at these heights, inside the room. */
-const EYE_DISTS = [0.5, 1, 1.8, 3, 4.5];
-const EYE_ANGLES = [-50, -25, 0, 25, 50];
+// Close to the hole and at steep angles too: that is where a view sees the most through it.
+const EYE_DISTS = [0.35, 0.6, 1, 1.8, 3, 4.5];
+const EYE_ANGLES = [-65, -45, -25, 0, 25, 45, 65];
 const EYE_HEIGHTS = [0.9, 1.4, 1.8];
 
 type V3 = [number, number, number];

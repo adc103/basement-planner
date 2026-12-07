@@ -10,8 +10,8 @@ const RING = 1024;
 const SUMMARY_S = 2;
 const MAX_TIMELINE = 90;
 
-/** Splat work counters the splat system fills in (see instrumentSpark). */
-export const splatWork = { updates: 0, updateMs: 0, sorts: 0, readbackMs: 0, readbacks: 0, drawnFrames: 0, draws: 0 };
+/** Splat work counters: frames the scan was drawn (splat system), draws and splats submitted (cut-out renderer). */
+export const splatWork = { drawnFrames: 0, draws: 0, splatsDrawn: 0 };
 /** What the scene is doing, for tagging each summary (the four measuring cases and turning away). */
 export const perfContext = { splat: 'off', cutsInView: 0, cuts: 0, splatSet: '' };
 /** Cut-out window rebuilds (wall-slab estimate included), filled by the reveal system. */
@@ -23,7 +23,7 @@ type TimerExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
  * Frame timing for measuring on the headset: frame intervals (average, 95th
  * percentile, worst, spikes), CPU in system updates and in the render call,
  * GPU time where the browser gives timer queries, and the photo scan's work
- * (Spark updates, depth readbacks, sorts). Every two seconds in AR it writes
+ * (draws and splats submitted). Every two seconds in AR it writes
  * one tagged line (splat mode, cuts in view) to the debug report's
  * Performance timeline and the console, so a walk through the four cases
  * reads as a timeline afterwards. No allocations per frame.
@@ -169,7 +169,6 @@ export class PerfProbeSystem extends createSystem({}) {
   }
 
   private summarise(): void {
-    const secs = this.sinceSummary;
     const frames = Math.max(1, this.frames);
     // This window's intervals are the last `frames` entries of the ring.
     const k = Math.min(frames, this.n);
@@ -194,8 +193,7 @@ export class PerfProbeSystem extends createSystem({}) {
       `${new Date().toISOString().slice(11, 19)} [splat ${perfContext.splat}, cuts ${perfContext.cutsInView}/${perfContext.cuts} in view] ` +
       `frame ${avg.toFixed(1)} p95 ${p95.toFixed(1)} worst ${worst.toFixed(1)} spikes ${spikes} | ` +
       `cpu systems ${sys.toFixed(1)} (most: ${top.replace(/System$/, '')} ${(topMs / frames).toFixed(1)}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
-      `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame` : ''}, updates ${(sw.updates / secs).toFixed(1)}/s ${sw.updates ? (sw.updateMs / sw.updates).toFixed(1) : 0}, ` +
-      `sorts ${(sw.sorts / secs).toFixed(1)}/s, readback ${sw.readbacks ? (sw.readbackMs / sw.readbacks).toFixed(1) : 0} | ` +
+      `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame (1 = both eyes in one pass)` : ''}${sw.draws && sw.splatsDrawn ? `, ${Math.round(sw.splatsDrawn / sw.draws).toLocaleString()} splats/draw` : ''} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
       `flash: thin ${this.thinFrames}, undrawn ${this.unrenderedFrames}, twice ${this.doubleFrames}, calls ~${this.callsRef.toFixed(0)}, ` +
@@ -217,7 +215,7 @@ export class PerfProbeSystem extends createSystem({}) {
     this.gpuSamples = 0;
     systemTime.total = 0;
     systemTime.byName.clear();
-    sw.updates = sw.updateMs = sw.sorts = sw.readbackMs = sw.readbacks = sw.drawnFrames = sw.draws = 0;
+    sw.drawnFrames = sw.draws = sw.splatsDrawn = 0;
     revealWork.rebuilds = revealWork.ms = revealWork.worstMs = 0;
     roomPoseWork.moves = 0;
     roomPoseWork.worstJumpMm = 0;

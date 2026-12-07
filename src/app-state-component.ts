@@ -15,7 +15,6 @@ export const Tool = {
   Ceiling: 'ceiling',
   Soffit: 'soffit',
   Scan: 'scan',
-  Xray: 'xray',
   Cutout: 'cutout',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
@@ -88,9 +87,7 @@ export const AppState = createComponent('AppState', {
   /** Test hook: set true to get the Space Setup walls (plan meters, JSON [[x0,y0,x1,y1],...]) in roomWalls. */
   roomWallsRequested: { type: Types.Boolean, default: false },
   roomWalls: { type: Types.String, default: '' },
-  /** Photo check: show the whole splat over the room. */
-  splatPhoto: { type: Types.Boolean, default: false },
-  /** See-through cut-outs currently drawn (removed walls, cut openings, X-ray). */
+  /** See-through cut-outs currently drawn (removed walls, cut openings). */
   revealCount: { type: Types.Int32, default: 0 },
   /** How the loaded splat is drawn: rayquad (Hyperscape's own SPZ) or gaussian (standard SPZ). */
   splatKernel: { type: Types.String, default: '' },

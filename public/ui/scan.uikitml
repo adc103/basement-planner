@@ -43,7 +43,7 @@
 <Panel class="root">
   <div class="content">
     <div id="scan-title" class="title">Line up the scan</div>
-    <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align. Photo check to confirm.</div>
+    <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align.</div>
     <div class="row">
       <Button id="scan-turn90" variant="secondary">
         <ButtonLabel>Turn 90</ButtonLabel>
@@ -64,9 +64,6 @@
       </Button>
       <Button id="scan-next" variant="secondary" style="display: none">
         <ButtonLabel id="scan-next-label">Other fit</ButtonLabel>
-      </Button>
-      <Button id="scan-photo" variant="secondary">
-        <ButtonLabel id="scan-photo-label">Photo check</ButtonLabel>
       </Button>
       <Button id="scan-show" variant="secondary">
         <ButtonLabel id="scan-show-label">Hide scan</ButtonLabel>

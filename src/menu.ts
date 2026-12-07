@@ -24,7 +24,7 @@ type GroupId = 'room' | 'add' | 'view';
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.RealWall, Tool.RealDoor, Tool.Ceiling, Tool.Align, Tool.Scan],
   add: [Tool.Walls, Tool.Doors, Tool.Rooms, Tool.Pins, Tool.Soffit],
-  view: [Tool.Xray],
+  view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
 const PLACE_TOOLS = new Set<string>(GROUPS.add);
@@ -48,7 +48,6 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
   ['tool-soffit', Tool.Soffit, 'Pinch under a duct or beam at each end.'],
   ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
-  ['tool-xray', Tool.Xray, 'Point at a real wall and hold to see through it.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin.'],
 ];
 /** How long Start over waits for its confirming press, ms. */
@@ -62,7 +61,7 @@ const GROUP_HINTS: Record<GroupId, string> = {
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', xray: 'X-ray', cutout: 'Cut-out',
+  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Raise your left wrist for the menu.';
@@ -98,7 +97,6 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
-  private hasSplat: boolean | null = null;
   private doorLabel: UIKit.Text | null | undefined;
   private pinLabel: UIKit.Text | null | undefined;
   private shown: boolean | null = null;
@@ -138,7 +136,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'tool-xray', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -190,7 +188,6 @@ export class MenuSystem extends createSystem({
       this.withApp((app) => {
         const shown = !(app.getValue(AppState, 'scanShown') ?? true);
         app.setValue(AppState, 'scanShown', shown);
-        if (!shown) app.setValue(AppState, 'splatPhoto', false);
         app.setValue(AppState, 'message', shown ? 'Scan shown.' : 'Scan hidden. It stays lined up.');
       }),
     );
@@ -388,15 +385,11 @@ export class MenuSystem extends createSystem({
     }
     this.updateToast(delta);
     // Scan tools appear only once a capture is imported (no disabled clutter).
-    // X-ray needs the photo scan (.spz), not just the mesh.
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
-    const hasSplat = hasScan && !!captureService.current?.meta.hasSplat;
-    if (hasScan !== this.hasScan || hasSplat !== this.hasSplat) {
+    if (hasScan !== this.hasScan) {
       this.hasScan = hasScan;
-      this.hasSplat = hasSplat;
       this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
       this.doc?.getElementById('view-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
-      this.doc?.getElementById('tool-xray')?.setProperties({ display: hasSplat ? 'flex' : 'none' });
     }
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     if (tool !== this.lastTool) {
