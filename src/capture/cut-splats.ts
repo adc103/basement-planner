@@ -33,6 +33,8 @@ export class CutSplats {
   private toPlan: number[] | null = null;
   private jobs = new LatestJob<Job>((job, current) => this.run(job, current));
   private nextId = 0;
+  /** Sets shown in full, waiting for their pruned version: build id to which set. */
+  private building = new Map<number, { base: string; combo: string; full: number }>();
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
   private faces: RoomFace[] = [];
@@ -64,6 +66,7 @@ export class CutSplats {
           const r = e.data;
           if (r.type === 'loaded') resolve(r);
           else if (r.type === 'built') this.pending.get(r.id)?.(r);
+          else if (r.type === 'pruned') this.swapPruned(r);
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
         const req: CutWorkerRequest = { type: 'load', bytes: raw.slice(), maxDegree };
@@ -86,6 +89,7 @@ export class CutSplats {
     this.jobs.cancel();
     for (const resolve of this.pending.values()) resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
     this.pending.clear();
+    this.building.clear();
     this.worker?.terminate();
     this.worker = null;
     this.clearSets();
@@ -159,7 +163,7 @@ export class CutSplats {
     try {
       const reply = await new Promise<Extract<CutWorkerReply, { type: 'built' }>>((resolve) => {
         this.pending.set(id, resolve);
-        const req: CutWorkerRequest = { type: 'build', id, toPlan: job.toPlan, windows: job.windows, region: job.region };
+        const req: CutWorkerRequest = { type: 'build', id, toPlan: job.toPlan, windows: job.windows, region: job.region, prune: splatSettings.prune > 0 };
         worker.postMessage(req);
       });
       this.pending.delete(id);
@@ -168,9 +172,9 @@ export class CutSplats {
       const mesh = new CutSplatMesh(reply.data, splatSettings.tri > 0);
       mesh.visible = false;
       this.parent.add(mesh);
-      // DEBUG
       this.sets.get(job.combo)?.dispose();
       this.sets.set(job.combo, mesh);
+      this.building.set(id, { base: job.base, combo: job.combo, full: reply.count });
       const share = this.count ? Math.round((reply.count / this.count) * 100) : 0;
       const note = `${reply.count.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; own renderer`;
       this.notes.set(job.combo, note);
@@ -178,6 +182,28 @@ export class CutSplats {
     } finally {
       if (this.queued === job.combo) this.queued = '';
     }
+  }
+
+  /** A set's pruned version arrived: swap it in if that set is still the one shown for its sides. */
+  private swapPruned(r: Extract<CutWorkerReply, { type: 'pruned' }>): void {
+    const b = this.building.get(r.id);
+    this.building.delete(r.id);
+    if (!b || b.base !== this.base || !this.sets.has(b.combo)) return;
+    // Nothing pruned (no eye could look through): keep the set shown.
+    if (r.count === b.full) {
+      console.info(`[cut-splats] [${b.combo}] not pruned (${r.eyes} eyes looked through)`);
+      return;
+    }
+    const old = this.sets.get(b.combo)!;
+    const t0 = performance.now();
+    const mesh = new CutSplatMesh(r.data, splatSettings.tri > 0);
+    mesh.visible = old.visible;
+    this.parent.add(mesh);
+    old.dispose();
+    this.sets.set(b.combo, mesh);
+    const note = `${r.count.toLocaleString()} of ${b.full.toLocaleString()} kept (${Math.round((r.count / Math.max(1, b.full)) * 100)}%) after pruning never-visible splats from ${r.eyes} eyes in ${Math.round(r.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; ${this.notes.get(b.combo) ?? ''}`;
+    this.notes.set(b.combo, note);
+    console.info(`[cut-splats] [${b.combo}] ${note}`);
   }
 
   /** Which side of each cut the head is on, '+' or '-' per cut. */

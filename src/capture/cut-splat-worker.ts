@@ -2,6 +2,7 @@
 import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../core/hyperscapeSpz.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { buildCutData, FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+import { pruneCutData } from '../core/cutPrune.js';
 
 /** Holds one capture's decoded splats and builds cut-out data from them on request (see cutSplatData), off the main thread. */
 let splats: DecodedSplats | null = null;
@@ -23,7 +24,13 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   if (msg.type === 'build' && splats) {
     const t0 = performance.now();
     const data = buildCutData(splats, msg.toPlan, msg.windows, msg.region);
-    postMessage({ type: 'built', id: msg.id, data, count: data.length / FLOATS_PER_SPLAT, ms: performance.now() - t0 } satisfies CutWorkerReply, [data.buffer]);
+    // The full set first, to show at once; then the pruned one to swap in.
+    const full = msg.prune ? data.slice() : data;
+    postMessage({ type: 'built', id: msg.id, data: full, count: full.length / FLOATS_PER_SPLAT, ms: performance.now() - t0 } satisfies CutWorkerReply, [full.buffer]);
+    if (!msg.prune) return;
+    const t1 = performance.now();
+    const pruned = pruneCutData(data, msg.toPlan, msg.windows, msg.region);
+    postMessage({ type: 'pruned', id: msg.id, data: pruned.data, count: pruned.data.length / FLOATS_PER_SPLAT, ms: performance.now() - t1, eyes: pruned.eyes } satisfies CutWorkerReply, [pruned.data.buffer]);
   }
 };
 

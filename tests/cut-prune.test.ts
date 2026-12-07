@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { pruneCutData, pruneEyes } from '../src/core/cutPrune';
+import { FLOATS_PER_SPLAT } from '../src/core/cutSplatData';
+import type { VisRegion, VisWindow } from '../src/core/splatVisibility';
+
+// A wall along x at z = 0 with a 1 x 1 m hole (x -0.5..0.5, y 1..2); eyes at z > 0, splats beyond it.
+const win: VisWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: -0.05, b1: 0.05, outline: [{ u: -0.5, v: 1 }, { u: 0.5, v: 1 }, { u: 0.5, v: 2 }, { u: -0.5, v: 2 }], eyeSide: 1 };
+const region: VisRegion = { minX: -3, maxX: 3, minY: 0, maxY: 2.4, minZ: 0, maxZ: 5 };
+const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+type Splat = { x: number; y: number; z: number; s: [number, number, number]; tag: string };
+function pack(splats: Splat[]): { data: Float32Array; tags: string[] } {
+  // Back to front by distance from the hole, as cutSplatData stores them.
+  const d = (p: Splat) => Math.hypot(p.x, p.y - 1.5, p.z);
+  const sorted = splats.slice().sort((a, b) => d(b) - d(a));
+  const data = new Float32Array(sorted.length * FLOATS_PER_SPLAT);
+  sorted.forEach((p, i) => {
+    data.set([p.x, p.y, p.z, 1, 0, 0, 0, 1, ...p.s, 0, 0.5, 0.5, 0.5, 0], i * FLOATS_PER_SPLAT);
+  });
+  return { data, tags: sorted.map((p) => p.tag) };
+}
+
+describe('pruning never-visible splats from a cut-out set', () => {
+  const splats: Splat[] = [];
+  // An opaque curtain 1 m beyond the wall, wide and tall enough to fill every view through the hole.
+  // Two layers, offset by half a step: one layer of soft splats still lets a little through between them.
+  for (const [o, z] of [[0, -1], [0.04, -1.03]] as const) for (let x = -3 + o; x <= 3.001; x += 0.08) for (let y = -1.5 + o; y <= 5.5; y += 0.08) splats.push({ x, y, z, s: [0.06, 0.06, 0.004], tag: 'curtain' });
+  // Behind it: hidden from everywhere.
+  for (let x = -1; x <= 1; x += 0.2) for (let y = 1; y <= 2; y += 0.2) splats.push({ x, y, z: -3, s: [0.05, 0.05, 0.05], tag: 'behind' });
+  // In front of it, in plain view through the hole.
+  splats.push({ x: 0, y: 1.5, z: -0.5, s: [0.05, 0.05, 0.05], tag: 'front' });
+  const { data, tags } = pack(splats);
+  const { data: out, eyes } = pruneCutData(data, identity, [win], region);
+  const kept = new Set<string>();
+  const keptTags: string[] = [];
+  const key = (a: Float32Array, i: number) => `${a[i * FLOATS_PER_SPLAT]},${a[i * FLOATS_PER_SPLAT + 1]},${a[i * FLOATS_PER_SPLAT + 2]}`;
+  const tagOf = new Map(tags.map((t, i) => [key(data, i), t]));
+  for (let i = 0; i < out.length / FLOATS_PER_SPLAT; i++) {
+    const t = tagOf.get(key(out, i))!;
+    kept.add(t);
+    keptTags.push(t);
+  }
+  it('samples eyes around the hole on the eye side, inside the room', () => {
+    const e = pruneEyes(win, region);
+    expect(e.length).toBeGreaterThan(20);
+    expect(e.every(([x, y, z]) => z > 0.05 && x >= -3 && x <= 3 && y >= 0.7 && y <= 2.1)).toBe(true);
+    expect(eyes).toBe(e.length);
+  });
+  it('drops what the curtain hides and keeps what shows', () => {
+    expect(keptTags.filter((t) => t === 'behind')).toHaveLength(0);
+    expect(kept.has('front')).toBe(true);
+    expect(keptTags.filter((t) => t === 'curtain').length).toBeGreaterThan(100);
+  });
+  it('keeps the set order (back to front)', () => {
+    const pos = new Map(tags.map((t, i) => [key(data, i), i]));
+    const idx = Array.from({ length: out.length / FLOATS_PER_SPLAT }, (_, i) => pos.get(key(out, i))!);
+    expect(idx.every((v, i) => i === 0 || v > idx[i - 1]!)).toBe(true);
+  });
+});
+
+describe('pruning with nowhere to look from', () => {
+  it('keeps the whole set when no eye can look through the hole', () => {
+    // The eye side's room lies wholly behind the wall's plane: no eye position in front of it.
+    const behindRoom: VisRegion = { minX: -3, maxX: 3, minY: 0, maxY: 2.4, minZ: -5, maxZ: -0.1 };
+    const data = new Float32Array(3 * FLOATS_PER_SPLAT);
+    for (let i = 0; i < 3; i++) data.set([i * 0.1, 1.5, -1 - i, 1, 0, 0, 0, 1, 0.05, 0.05, 0.05, 0, 0.5, 0.5, 0.5, 0], i * FLOATS_PER_SPLAT);
+    const r = pruneCutData(data, identity, [{ ...win, eyeRegion: behindRoom }], region);
+    expect(r.eyes).toBe(0);
+    expect(r.data.length).toBe(data.length);
+  });
+});
