@@ -138,13 +138,8 @@ export class CutSplats {
       combo = this.eyeCombo(head, planSpace);
       if (!this.sets.has(combo)) this.want(base, combo);
       else if (!this.jobs.busy) {
-        for (let i = 0; i < combo.length; i++) {
-          const next = combo.slice(0, i) + (combo[i] === '+' ? '-' : '+') + combo.slice(i + 1);
-          if (!this.sets.has(next)) {
-            this.want(base, next);
-            break;
-          }
-        }
+        const next = nextSetToPrepare(combo, cutWindows.windows, (c) => this.sets.has(c));
+        if (next) this.want(base, next);
       }
     }
     const set = drawing && combo ? this.sets.get(combo) : undefined;
@@ -331,4 +326,41 @@ function eyeRegion(plan: Plan): VisRegion | null {
   if (!Number.isFinite(minX)) return null;
   const m = 0.3;
   return { minX: minX - m, maxX: maxX + m, minY: EYE_MIN_Y, maxY: EYE_MAX_Y, minZ: minZ - m, maxZ: maxZ + m };
+}
+
+/**
+ * The next set to have ready while the current one shows: the set for
+ * walking through each wall with cuts (all of that wall's cuts flip
+ * together), in the order the cuts come. Null once all are built.
+ */
+export function nextSetToPrepare(combo: string, windows: Parameters<typeof wallGroups>[0], has: (combo: string) => boolean): string | null {
+  for (const group of wallGroups(windows)) {
+    let next = combo;
+    for (const i of group) next = next.slice(0, i) + (next[i] === '+' ? '-' : '+') + next.slice(i + 1);
+    if (!has(next)) return next;
+  }
+  return null;
+}
+
+/**
+ * Cuts grouped by the wall plane they are in (same line, within a few
+ * centimetres): walking through that wall puts you on the other side of all
+ * of them at once. Indices into `windows`.
+ */
+export function wallGroups(windows: { ox: number; oz: number; dx: number; dz: number; b0: number; b1: number }[]): number[][] {
+  const groups: number[][] = [];
+  for (let i = 0; i < windows.length; i++) {
+    const w = windows[i]!;
+    const g = groups.find((members) => {
+      const v = windows[members[0]!]!;
+      // Parallel (either way round), and w's mid-slab on v's mid-slab line.
+      if (Math.abs(w.dx * v.dz - w.dz * v.dx) > 0.02) return false;
+      const wMid = { x: w.ox - w.dz * ((w.b0 + w.b1) / 2), z: w.oz + w.dx * ((w.b0 + w.b1) / 2) };
+      const across = (wMid.x - v.ox) * -v.dz + (wMid.z - v.oz) * v.dx;
+      return Math.abs(across - (v.b0 + v.b1) / 2) < 0.05;
+    });
+    if (g) g.push(i);
+    else groups.push([i]);
+  }
+  return groups;
 }

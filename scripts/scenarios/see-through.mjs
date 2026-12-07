@@ -158,6 +158,31 @@ check('adding a cut builds only that window (the other is reused)', /^\[reveal\]
 setState(app, 'tool', 'none');
 const both = await magenta('rectangle and triangle');
 check('the triangle shows the room behind too', both > rect, `${(both * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
+// Two cuts in one wall: walking through it puts you behind both at once, and that set is ready (cold cache: built, not saved).
+{
+  const perfSet = () => cli(['browser', 'logs'], { count: 40 }).result.map((l) => l.message).filter((m) => /^\[perf\]/.test(m)).at(-1) ?? '';
+  const shownSides = () => perfSet().match(/own [\d,]+ \[([+-]+)\]/)?.[1] ?? '';
+  for (let i = 0; i < 10; i++) {
+    cli(['browser', 'screenshot']);
+    await sleep(300);
+  }
+  const here = shownSides();
+  const there = [...here].map((c) => (c === '+' ? '-' : '+')).join('');
+  check('two cuts in the wall, both on this side', here.length === 2 && (here === '++' || here === '--'), here);
+  const esc = there.replace(/[+]/g, '\\+');
+  const built = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => new RegExp(`^\\[cut-splats\\].*for sides \\[${esc}\\]`).test(l.message));
+  check('the set for the other side of that wall is ready before you cross', built.length > 0, `[${there}] not built ahead`);
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: -0.5, y: 1.6, z: -9.3 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.5, y: 1.3, z: 0 } });
+  for (let i = 0; i < 16 && shownSides() !== there; i++) {
+    cli(['browser', 'screenshot']);
+    await sleep(300);
+  }
+  check('through a wall with two cuts, the set for behind both is drawn', shownSides() === there, perfSet().slice(0, 160));
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+  await sleep(300);
+}
 // Undo and Redo (wrist menu) bring the window and its clipping back exactly.
 const wrist = () => {
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.4 } });
