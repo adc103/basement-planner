@@ -22,7 +22,8 @@ import { floorSpaceState } from '../app/floor-space.js';
 import { planSpace, roomState } from '../app/plan-space.js';
 import { RoomLock, type LockAnchor } from './room-lock.js';
 import { segmentPoints, spaceSetupSegments } from '../capture/room-walls.js';
-import { dominantAxis, FEATURE_MARGIN, globalAlign, goodRoomFit, roomCorners, wallFaceTargets } from '../core/scanFit.js';
+import { dominantAxis, FEATURE_MARGIN, goodRoomFit, roomCorners, wallFaceTargets, type FitResult } from '../core/scanFit.js';
+import { globalAlignAsync } from '../capture/align-async.js';
 import { computeFootprints } from '../core/wallGeometry.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
@@ -48,7 +49,7 @@ const ROOM_CHECK_MIN_DEG = 1.5;
 /** With several fits about as good, only one this near where the plan already is is trusted, m. */
 const ROOM_CHECK_AMBIGUOUS_M = 0.75;
 
-type Fit = NonNullable<ReturnType<typeof globalAlign>>;
+type Fit = FitResult;
 
 /** Where the plan sat relative to Space Setup's best fit when its place was last set by hand (see roomCheck). */
 const ROOMFIT_PREFIX = 'bp:plan-roomfit:';
@@ -128,6 +129,10 @@ export class AlignmentSystem extends createSystem({
   private seenRestores = 0;
   /** A placement by hand waiting to record its offset from Space Setup (see roomCheck). */
   private recordPending = false;
+  /** A room fit is running in the compute worker. */
+  private fitting = false;
+  /** A finished room fit, waiting to be used at the start of the next frame. */
+  private fitDone: (() => void) | null = null;
   /** Test hook state for anchorDriftTest. */
   private driftNext: { theta: number; tx: number; tz: number } | null = null;
   private drift: { anchor: LockAnchor; theta: number; tx: number; tz: number } | null = null;
@@ -181,6 +186,10 @@ export class AlignmentSystem extends createSystem({
     this.frame = frame;
     this.refSpace = refSpace;
     this.publish(app);
+    // A room fit finished in the worker: use it now, inside this frame.
+    const done = this.fitDone;
+    this.fitDone = null;
+    done?.();
     this.roomCheck(app);
     if (!this.session) {
       this.cursor.visible = false;
@@ -203,7 +212,7 @@ export class AlignmentSystem extends createSystem({
     if (pose) this.apply(pose);
     if (app.getValue(AppState, 'realignRequested')) {
       app.setValue(AppState, 'realignRequested', false);
-      this.realign(app);
+      void this.realign(app);
     }
 
     const tool = app.getValue(AppState, 'tool');
@@ -405,9 +414,16 @@ export class AlignmentSystem extends createSystem({
    * itself, its walls, doors, pins, pictures, cut-outs and the scan's fit,
    * doesn't change). When the room fits more than one way, ask for corners.
    */
-  private realign(app: Entity): void {
-    const fit = this.roomFit();
-    if ('error' in fit) return this.say(app, fit.error);
+  private async realign(app: Entity): Promise<void> {
+    if (this.fitting) return;
+    this.say(app, 'Fitting the plan to your Space Setup room...');
+    const found = await this.roomFit();
+    // Applied next frame (saving an anchor needs this frame's XRFrame).
+    this.fitDone = () => this.finishRealign(app, found);
+  }
+
+  private finishRealign(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>): void {
+    if ('error' in fit) return this.say(app, fit.error === 'moved' ? 'The plan moved while fitting. Try Realign again.' : fit.error);
     const plan = appContext().session.store.plan;
     if (fit.close.length) {
       console.info(`[room] realign: ${fit.close.length + 1} fits about as good; asking for corners`);
@@ -426,7 +442,19 @@ export class AlignmentSystem extends createSystem({
    * best fit (its pose relative to where the plan is now) and the others
    * about as good that doorways and corners don't rule out.
    */
-  private roomFit(): { best: Fit; close: Fit[]; pct: number } | { error: string } {
+  private async roomFit(): Promise<{ best: Fit; close: Fit[]; pct: number } | { error: string }> {
+    this.fitting = true;
+    try {
+      return await this.roomFitNow();
+    } catch (err) {
+      return { error: `The room fit failed (${err instanceof Error ? err.message : String(err)}). Use Align (Room menu) and pinch two corners.` };
+    } finally {
+      this.fitting = false;
+    }
+  }
+
+  /** roomFit's work: the search runs in the compute worker; a placement that moved meanwhile is no answer. */
+  private async roomFitNow(): Promise<{ best: Fit; close: Fit[]; pct: number } | { error: string }> {
     const plan = appContext().session.store.plan;
     // The plan's real walls with their doorways left open (gaps), so a doorway can tell look-alike fits apart.
     const real = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).flatMap((w) => {
@@ -449,7 +477,11 @@ export class AlignmentSystem extends createSystem({
     if (room.length < 2) return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
     const source = wallFaceTargets(real);
     const features = { corners: roomCorners(room), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
-    const r = globalAlign(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
+    const t = appContext().transform;
+    const was = { theta: t.theta, tx: t.tx, tz: t.tz };
+    const { result: r } = await globalAlignAsync(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
+    // The fit is relative to where the plan was when asked: if it moved since (more than anchor noise), it no longer applies.
+    if (Math.hypot(t.tx - was.tx, t.tz - was.tz) > 0.01 || Math.abs(t.theta - was.theta) > 0.01) return { error: 'moved' };
     if (!r || !goodRoomFit(r)) {
       console.info(`[room] fit to Space Setup: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
       return { error: "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners." };
@@ -491,7 +523,7 @@ export class AlignmentSystem extends createSystem({
    * records the new offset instead.
    */
   private roomCheck(app: Entity): void {
-    if ((!this.checkPending && !this.recordPending) || this.lock.status !== 'placed') return;
+    if ((!this.checkPending && !this.recordPending) || this.lock.status !== 'placed' || this.fitting) return;
     const walls = [...this.queries.planes.entities].length;
     const now = performance.now();
     if (walls !== this.checkPlanes) {
@@ -500,8 +532,20 @@ export class AlignmentSystem extends createSystem({
       return;
     }
     if (walls < 3 || now - this.checkSince < ROOM_CHECK_SETTLE_MS) return;
-    const fit = this.roomFit();
     const recording = this.recordPending;
+    const restores = this.lock.restores;
+    void this.roomFit().then((fit) => {
+      // Applied next frame (saving an anchor needs this frame's XRFrame).
+      this.fitDone = () => {
+        // Placed again meanwhile (by hand, or restored afresh): that placement gets its own check.
+        if (this.lock.restores !== restores || this.lock.status !== 'placed') return;
+        if ('error' in fit && fit.error === 'moved') return;
+        this.finishRoomCheck(app, fit, recording);
+      };
+    });
+  }
+
+  private finishRoomCheck(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>, recording: boolean): void {
     this.checkPending = this.recordPending = false;
     const key = ROOMFIT_PREFIX + appContext().session.store.plan.createdAt;
     if ('error' in fit) {

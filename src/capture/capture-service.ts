@@ -1,7 +1,10 @@
 import { formatLength } from '../core/units.js';
 import { AssetManager, Group, Matrix4, Mesh, Vector3, type Object3D } from '@iwsdk/core';
 import { unzip } from 'fflate';
-import { analyzeMesh, cameraPositions, detectUp, wallFaces, pickCaptureFiles, rotatePositions, upRotation, type MeshAnalysis, type Up } from '../core/capture.js';
+import { cameraPositions, pickCaptureFiles, upRotation, type MeshAnalysis, type MeshPart, type Up } from '../core/capture.js';
+import { measureMesh } from './measure-mesh.js';
+import { debugLog } from '../app/debug-report.js';
+import type { MeshResult } from './measure-mesh-messages.js';
 import { clearCapture, loadCaptureMesh, loadCaptureMeta, saveCapture, saveCaptureMeta, type CaptureMeta } from './capture-store.js';
 import type { Pose2 } from '../core/scanFit.js';
 
@@ -47,18 +50,19 @@ class CaptureService {
     const files = pickCaptureFiles(entries);
     if ('error' in files) return this.emit(files.error);
     let scene: Object3D;
-    let positions: Float32Array;
+    let measured: MeshResult;
     try {
-      ({ scene, positions } = await loadMesh(files.mesh));
+      const loaded = await loadMesh(files.mesh);
+      scene = loaded.scene;
+      this.emit(`Measuring the room in ${fileName}...`);
+      // Meshes come Y-up or Z-up (Hyperscape's is Z-up): found in the worker, then measured Y-up.
+      measured = await measureMesh(loaded.parts, null, cameraPositions(files.cameras));
     } catch {
       return this.emit('The room mesh in that ZIP could not be read.');
     }
-    if (positions.length < 9 * 12) return this.emit('The room mesh in that ZIP is nearly empty.');
-    // Meshes come Y-up or Z-up (Hyperscape's is Z-up): find out, then work Y-up.
-    const up = detectUp(positions, cameraPositions(files.cameras));
+    if (measured.triangles < 12) return this.emit('The room mesh in that ZIP is nearly empty.');
+    const { up, analysis, walls } = measured;
     scene = upright(scene, up);
-    const upright3 = rotatePositions(positions, upRotation(up));
-    const analysis = analyzeMesh(upright3);
     const { wallSlice: _slice, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
     const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null };
@@ -67,7 +71,7 @@ class CaptureService {
     } catch {
       return this.emit('Not enough storage on this device to keep the capture.');
     }
-    this.current = { meta, scene, analysis, walls: wallFaces(upright3, analysis.floorY, analysis.ceilingY) };
+    this.current = { meta, scene, analysis, walls };
     this.candidate = null;
     this.emit(describe(meta));
   }
@@ -79,17 +83,21 @@ class CaptureService {
     const mesh = await loadCaptureMesh();
     if (!mesh) return this.emit('The saved capture is missing; import it again.');
     try {
-      const { scene, positions } = await loadMesh(mesh);
+      const t0 = performance.now();
+      const { scene, parts } = await loadMesh(mesh);
+      const loaded = performance.now() - t0;
       const up = meta.up ?? { axis: 1, sign: 1 };
-      const p = rotatePositions(positions, upRotation(up));
-      const analysis = analyzeMesh(p);
+      // Measured in a worker: the room mesh is big, and the app keeps drawing meanwhile.
+      const { analysis, walls, ms } = await measureMesh(parts, up, null);
+      debugLog.live.captureRestore = `mesh loaded in ${Math.round(loaded)} ms, measured in ${Math.round(ms)} ms (worker, off the main thread), ${analysis.triangles.toLocaleString()} triangles`;
+      console.info(`[capture] restore: ${debugLog.live.captureRestore}`);
       // A proposal saved by an older build as if it were the placement: it was never accepted.
       if (meta.pose && meta.confirmed === false) {
         meta.pose = null;
         meta.fit = null;
         saveCaptureMeta(meta);
       }
-      this.current = { meta, scene: upright(scene, up), analysis, walls: wallFaces(p, analysis.floorY, analysis.ceilingY) };
+      this.current = { meta, scene: upright(scene, up), analysis, walls };
       this.candidate = null;
       this.emit(describe(meta));
     } catch {
@@ -161,38 +169,42 @@ function upright(scene: Object3D, up: Up): Object3D {
 
 let loadCount = 0;
 
-/** Load the GLB through the SDK's asset loader and flatten it to world-space triangles. */
-async function loadMesh(glb: Uint8Array): Promise<{ scene: Object3D; positions: Float32Array }> {
+/**
+ * Load the GLB through the SDK's asset loader. Its meshes' vertex data is
+ * copied out for measuring in a worker (see measureMesh); the copies are
+ * plain memory copies, the per-triangle work happens there.
+ */
+async function loadMesh(glb: Uint8Array): Promise<{ scene: Object3D; parts: MeshPart[] }> {
   const url = URL.createObjectURL(new Blob([glb as unknown as BlobPart], { type: 'model/gltf-binary' }));
   try {
     const key = `capture-mesh-${++loadCount}`;
     const gltf = await AssetManager.loadGLTF(url, key);
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
-    // Count triangle corners first so the output is one allocation, even for big scans.
-    const meshes: Mesh[] = [];
-    let corners = 0;
+    const parts: MeshPart[] = [];
+    const v = new Vector3();
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
-      meshes.push(o);
-      const g = o.geometry;
-      corners += g.index ? g.index.count : g.getAttribute('position').count;
-    });
-    const out = new Float32Array(corners * 3);
-    const v = new Vector3();
-    let k = 0;
-    for (const o of meshes) {
       const pos = o.geometry.getAttribute('position');
       const index = o.geometry.index;
-      const count = index ? index.count : pos.count;
-      for (let i = 0; i < count; i++) {
-        v.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld);
-        out[k++] = v.x;
-        out[k++] = v.y;
-        out[k++] = v.z;
+      const matrix = o.matrixWorld.toArray();
+      if (pos.array instanceof Float32Array && !('isInterleavedBufferAttribute' in pos) && pos.itemSize === 3 && !pos.normalized) {
+        // Plain positions: copied as they are.
+        const idx = index ? (index.array instanceof Uint16Array ? index.array.slice() : Uint32Array.from(index.array)) : null;
+        parts.push({ positions: pos.array.slice(0, pos.count * 3), index: idx, matrix });
+      } else {
+        // Packed or quantized positions: read through three.js (rare for Hyperscape's mesh).
+        const out = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          out[i * 3] = v.x;
+          out[i * 3 + 1] = v.y;
+          out[i * 3 + 2] = v.z;
+        }
+        parts.push({ positions: out, index: index ? Uint32Array.from(index.array) : null, matrix });
       }
-    }
-    return { scene, positions: out };
+    });
+    return { scene, parts };
   } finally {
     URL.revokeObjectURL(url);
   }

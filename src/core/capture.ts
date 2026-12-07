@@ -72,6 +72,32 @@ export function upRotation(up: Up): number[] {
   return m[key];
 }
 
+/** One mesh of a loaded glTF: its vertex positions (x, y, z), triangle index if any, and world matrix (column-major 4x4). */
+export interface MeshPart {
+  positions: Float32Array;
+  index: Uint32Array | Uint16Array | null;
+  matrix: number[];
+}
+
+/** World-space triangle corners (x, y, z, three per triangle) from mesh parts. */
+export function flattenTriangles(parts: MeshPart[]): Float32Array {
+  let corners = 0;
+  for (const p of parts) corners += p.index ? p.index.length : p.positions.length / 3;
+  const out = new Float32Array(corners * 3);
+  let k = 0;
+  for (const { positions: pos, index, matrix: m } of parts) {
+    const count = index ? index.length : pos.length / 3;
+    for (let i = 0; i < count; i++) {
+      const v = (index ? index[i]! : i) * 3;
+      const x = pos[v]!, y = pos[v + 1]!, z = pos[v + 2]!;
+      out[k++] = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+      out[k++] = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+      out[k++] = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+    }
+  }
+  return out;
+}
+
 export function rotatePositions(p: Float32Array, m: number[]): Float32Array {
   const out = new Float32Array(p.length);
   for (let i = 0; i < p.length; i += 3) {
