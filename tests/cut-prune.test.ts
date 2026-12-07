@@ -96,3 +96,22 @@ describe('saved pruning', () => {
     expect(Array.from(again)).toEqual(Array.from(pruneCutData(data, identity, [win], region).data));
   });
 });
+
+describe("pruning's hole test is the live clip's", () => {
+  it('both faces of a thick wall, as reveal-clip tests them', async () => {
+    const { holeShows } = await import('../src/core/cutPrune');
+    // A 0.6 m thick wall (across = z from -0.3 to 0.3), hole x -0.5..0.5, y 1..2; eyes at z > 0.3.
+    const h = { o: [0, 0, 0] as [number, number, number], d: [1, 0, 0] as [number, number, number], up: [0, 1, 0] as [number, number, number], n: [0, 0, 1] as [number, number, number], b0: -0.3, b1: 0.3, outline: win.outline, center: [0, 1.5, 0] as [number, number, number] };
+    const eye: [number, number, number] = [0, 1.5, 1.5];
+    expect(holeShows(h, eye, [0, 1.5, -2])).toBe(true); // straight through
+    // Steep: through the near face's outline (x 0.4 at z 0.3) but past the far face's (x 0.6 at z -0.3).
+    expect(holeShows(h, [0, 1.5, 1.5], [1.6 / 1.5, 1.5, -1.6])).toBe(false);
+    // The same line through a thin wall at the near face alone shows: why both faces matter.
+    expect(holeShows({ ...h, b0: 0.29, b1: 0.31 }, [0, 1.5, 1.5], [1.6 / 1.5, 1.5, -1.6])).toBe(true);
+    expect(holeShows(h, eye, [0, 1.5, 0])).toBe(false); // inside the slab
+    expect(holeShows(h, eye, [0, 1.5, 0.8])).toBe(false); // on the eye's side
+    // Standing inside the slab (walking through): only the far face counts.
+    expect(holeShows(h, [0.45, 1.5, 0], [2, 1.5, -1])).toBe(false);
+    expect(holeShows(h, [0.45, 1.5, 0], [0.45, 1.5, -1])).toBe(true);
+  });
+});

@@ -3,7 +3,7 @@ import type { VisRegion, VisWindow } from '../core/splatVisibility.js';
 /** Messages to and from the cut-splat worker (kept apart from the worker itself, which installs a message handler). */
 export type CutWorkerRequest =
   | { type: 'load'; key: string; bytes: Uint8Array; maxDegree: number }
-  | { type: 'build'; id: number; toPlan: number[]; windows: VisWindow[]; region: VisRegion; prune: boolean };
+  | { type: 'build'; id: number; base: string; toPlan: number[]; windows: VisWindow[]; region: VisRegion; prune: boolean };
 
 export type CutWorkerReply =
   | { type: 'loaded'; ok: true; count: number; ms: number }

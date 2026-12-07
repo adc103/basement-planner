@@ -135,6 +135,8 @@ void main() {
 
 export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
   readonly count: number;
+  /** GPU memory its data texture takes, bytes. */
+  readonly bytes: number;
   private readonly texture: DataTexture;
 
   constructor(data: Float32Array) {
@@ -147,6 +149,10 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     texture.minFilter = texture.magFilter = NearestFilter;
     texture.generateMipmaps = false;
     texture.needsUpdate = true;
+    // Once on the GPU, the copy here is not needed again (nothing re-uploads it): let it go.
+    texture.onUpdate = () => {
+      (texture.image as { data: Float32Array | null }).data = null;
+    };
 
     const geometry = new InstancedBufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -172,6 +178,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     super(geometry, material);
     this.name = 'CutSplats';
     this.count = count;
+    this.bytes = pixels.byteLength;
     this.texture = texture;
     this.frustumCulled = false;
     this.renderOrder = -99;
@@ -188,6 +195,13 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     if (vp && vp.z > 0) size.set(vp.z, vp.w);
     else renderer.getDrawingBufferSize(size);
   };
+
+  /** Uploads the data texture now (it would otherwise go up on the first draw, in the frame that shows it); ms on the main thread. */
+  upload(renderer: WebGLRenderer): number {
+    const t0 = performance.now();
+    renderer.initTexture(this.texture);
+    return performance.now() - t0;
+  }
 
   dispose(): void {
     this.geometry.dispose();

@@ -1,4 +1,4 @@
-import { Euler, type Group, Matrix4, type Object3D, Quaternion, Vector3 } from '@iwsdk/core';
+import { Euler, type Group, Matrix4, type Object3D, Quaternion, Vector3, type WebGLRenderer } from '@iwsdk/core';
 import { IDENTITY } from '../core/alignment.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { faceAt, findRoomFaces, type RoomFace } from '../core/rooms.js';
@@ -12,6 +12,13 @@ import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { cutWindows } from './cut-windows.js';
 import { debugLog } from '../app/debug-report.js';
 import { splatSettings } from './splat-settings.js';
+
+/**
+ * GPU memory the cut-out sets may hold together (64 bytes a splat). Past it,
+ * the least recently shown sets go (they are rebuilt, from the saved pruning,
+ * if needed again). A side of a big room is about 5-10 MB.
+ */
+const SET_MEMORY_BYTES = 96 * 1048576;
 
 /**
  * The see-through cuts' splat renderer: one CutSplatMesh per
@@ -43,6 +50,11 @@ export class CutSplats {
   private tmpHead = new Vector3();
   /** Which set is drawn this frame ('' for none), and its splat count. */
   shown = { combo: '', count: 0 };
+  /** Uploads sets to the GPU as they arrive (set by the splat system); without it they go up on first draw. */
+  renderer: WebGLRenderer | null = null;
+  /** When each set was last drawn (frame count), for dropping the least recent over the memory cap. */
+  private lastShown = new Map<string, number>();
+  private frame = 0;
 
   /** The parent the meshes hang under: the scan's upright frame. */
   constructor(private parent: Group) {}
@@ -104,6 +116,7 @@ export class CutSplats {
     for (const m of this.sets.values()) m.dispose();
     this.sets.clear();
     this.notes.clear();
+    this.lastShown.clear();
   }
 
   /**
@@ -135,6 +148,8 @@ export class CutSplats {
       }
     }
     const set = drawing && combo ? this.sets.get(combo) : undefined;
+    this.frame++;
+    if (set) this.lastShown.set(combo, this.frame);
     for (const [c, m] of this.sets) m.visible = !!set && c === combo;
     this.shown = set ? { combo, count: set.count } : { combo: '', count: 0 };
     if (set) debugLog.live.splatCut = this.notes.get(combo) ?? '';
@@ -163,7 +178,7 @@ export class CutSplats {
     try {
       const reply = await new Promise<Extract<CutWorkerReply, { type: 'built' }>>((resolve) => {
         this.pending.set(id, resolve);
-        const req: CutWorkerRequest = { type: 'build', id, toPlan: job.toPlan, windows: job.windows, region: job.region, prune: splatSettings.prune > 0 };
+        const req: CutWorkerRequest = { type: 'build', id, base: job.base, toPlan: job.toPlan, windows: job.windows, region: job.region, prune: splatSettings.prune > 0 };
         worker.postMessage(req);
       });
       this.pending.delete(id);
@@ -172,13 +187,12 @@ export class CutSplats {
       const mesh = new CutSplatMesh(reply.data);
       mesh.visible = false;
       this.parent.add(mesh);
-      this.sets.get(job.combo)?.dispose();
-      this.sets.set(job.combo, mesh);
+      const gpuMs = this.place(job.combo, mesh);
       const full = reply.prunedFrom ?? reply.count;
       if (reply.prunedFrom === undefined) this.building.set(id, { base: job.base, combo: job.combo, full });
       const share = this.count ? Math.round((full / this.count) * 100) : 0;
       const pruned = reply.prunedFrom !== undefined ? `${reply.count.toLocaleString()} of ${full.toLocaleString()} kept (${Math.round((reply.count / Math.max(1, full)) * 100)}%) by the saved pruning; ` : '';
-      const note = `${pruned}${full.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; own renderer`;
+      const note = `${pruned}${full.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), made in ${Math.round(performance.now() - t0 - gpuMs)} ms + sent to the GPU in ${Math.round(gpuMs)} ms; ${this.memory()}`;
       this.notes.set(job.combo, note);
       console.info(`[cut-splats] ${note}`);
     } finally {
@@ -201,11 +215,42 @@ export class CutSplats {
     const mesh = new CutSplatMesh(r.data);
     mesh.visible = old.visible;
     this.parent.add(mesh);
-    old.dispose();
-    this.sets.set(b.combo, mesh);
-    const note = `${r.count.toLocaleString()} of ${b.full.toLocaleString()} kept (${Math.round((r.count / Math.max(1, b.full)) * 100)}%) after pruning never-visible splats from ${r.eyes} eyes in ${Math.round(r.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; ${this.notes.get(b.combo) ?? ''}`;
+    const gpuMs = this.place(b.combo, mesh);
+    const note = `${r.count.toLocaleString()} of ${b.full.toLocaleString()} kept (${Math.round((r.count / Math.max(1, b.full)) * 100)}%) after pruning never-visible splats from ${r.eyes} eyes in ${Math.round(r.ms)} ms (worker), made in ${Math.round(performance.now() - t0 - gpuMs)} ms + sent to the GPU in ${Math.round(gpuMs)} ms; ${this.notes.get(b.combo) ?? ''}`;
     this.notes.set(b.combo, note);
     console.info(`[cut-splats] [${b.combo}] ${note}`);
+  }
+
+  /**
+   * A new set for these sides: replaces the old one, goes to the GPU now
+   * (not in the frame that first shows it), and the least recently shown
+   * other sets go once all of them pass SET_MEMORY_BYTES. ms spent uploading.
+   */
+  private place(combo: string, mesh: CutSplatMesh): number {
+    this.sets.get(combo)?.dispose();
+    this.sets.set(combo, mesh);
+    this.lastShown.set(combo, this.frame);
+    const ms = this.renderer ? mesh.upload(this.renderer) : 0;
+    let total = 0;
+    for (const m of this.sets.values()) total += m.bytes;
+    const others = [...this.sets.keys()].filter((c) => c !== combo && c !== this.shown.combo).sort((a, b) => (this.lastShown.get(a) ?? 0) - (this.lastShown.get(b) ?? 0));
+    for (const c of others) {
+      if (total <= SET_MEMORY_BYTES) break;
+      const m = this.sets.get(c)!;
+      total -= m.bytes;
+      m.dispose();
+      this.sets.delete(c);
+      this.notes.delete(c);
+      this.lastShown.delete(c);
+    }
+    return ms;
+  }
+
+  /** Sets held and their GPU memory, for the debug report. */
+  private memory(): string {
+    let total = 0;
+    for (const m of this.sets.values()) total += m.bytes;
+    return `${this.sets.size} set(s) in memory, ${(total / 1048576).toFixed(0)} MB on the GPU`;
   }
 
   /** Which side of each cut the head is on, '+' or '-' per cut. */

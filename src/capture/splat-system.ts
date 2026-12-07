@@ -10,6 +10,7 @@ import { CutSplats } from './cut-splats.js';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
+import { clearPruneCache } from './prune-cache.js';
 
 /** Draw-state checks: a mode change after the draw state was set this frame would draw one frame stale. */
 export const renderChecks = { lateModeChanges: 0 };
@@ -45,6 +46,7 @@ export class SplatSystem extends createSystem({
     this.root.visible = false;
     this.root.add(this.upright);
     this.world.createTransformEntity(this.root);
+    this.cuts.renderer = this.world.renderer;
     debugLog.live.splatSettings = describeSplatSettings(splatSettings);
   }
 
@@ -62,6 +64,10 @@ export class SplatSystem extends createSystem({
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    if (app.getValue(AppState, 'pruneCacheClearRequested')) {
+      app.setValue(AppState, 'pruneCacheClearRequested', false);
+      void clearPruneCache().then(() => console.info('[cut-splats] saved prunings cleared'));
+    }
     const capture = captureService.current;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const pose = capture?.meta.pose ?? null;

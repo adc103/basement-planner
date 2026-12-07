@@ -28,7 +28,14 @@ function db(): Promise<IDBDatabase | null> {
     try {
       const req = indexedDB.open(DB, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' });
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // Let the cache be deleted (clearPruneCache, from another thread): close, and reopen next time.
+        req.result.onversionchange = () => {
+          req.result.close();
+          opened = null;
+        };
+        resolve(req.result);
+      };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -85,4 +92,16 @@ export async function writePruneMask(key: string, n: number, keep: Uint8Array): 
   } catch {
     // Storage full or blocked: prune again next time.
   }
+}
+
+/** Forget every saved pruning (test hook: cold-cache runs). */
+export function clearPruneCache(): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(DB);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }

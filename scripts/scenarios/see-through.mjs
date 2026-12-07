@@ -12,6 +12,8 @@ const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
 setState(app, 'captureClearRequested', true);
+// Cold: no saved prunings, so each side is built in full and pruned in the background.
+setState(app, 'pruneCacheClearRequested', true);
 await sleep(400);
 setState(app, 'fixtureWallsRequested', true);
 setState(app, 'captureFixtureFile', 'capture-fixture.zip');
@@ -82,6 +84,21 @@ check("the wall's own back face and the frame on it do not show", removedAll.cya
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 8 } });
 check('only through the window', (await magenta('looking away')) < 0.002);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+
+// Walk through the removed wall: the set for the far side is drawn there (built as a neighbour, not left behind pruning).
+{
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.2 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 0 } });
+  const perfSet = () => cli(['browser', 'logs'], { count: 40 }).result.map((l) => l.message).filter((m) => /^\[perf\]/.test(m)).at(-1) ?? '';
+  for (let i = 0; i < 16 && !/own [\d,]+ \[-\]/.test(perfSet()); i++) {
+    cli(['browser', 'screenshot']);
+    await sleep(300);
+  }
+  check('through the cut, the far side\'s set is drawn', /own [\d,]+ \[-\]/.test(perfSet()), perfSet().slice(0, 160));
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+  await sleep(400);
+}
 
 // Keep it: closed again.
 setState(app, 'tool', 'select');

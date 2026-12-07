@@ -2,17 +2,39 @@
 import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../core/hyperscapeSpz.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { buildCutData, FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
-import { applyPruneMask, pruneMask } from '../core/cutPrune.js';
+import { applyPruneMask, Pruner } from '../core/cutPrune.js';
 import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
 
-/** Holds one capture's decoded splats and builds cut-out data from them on request (see cutSplatData), off the main thread. */
+/**
+ * Holds one capture's decoded splats and builds cut-out sets from them on
+ * request (see cutSplatData), off the main thread.
+ *
+ * Builds come first: a set is answered at once, in full (or already pruned,
+ * when a saved pruning fits). Pruning (cutPrune, seconds on a Quest) runs
+ * afterwards one eye at a time, yielding between eyes, so the set for the
+ * side you're walking towards never waits behind it. Pruning for a placement
+ * or cuts that have since changed is dropped.
+ */
 let splats: DecodedSplats | null = null;
 let captureKey = '';
+
+interface PruneJob {
+  id: number;
+  base: string;
+  key: string;
+  data: Float32Array;
+  pruner: Pruner;
+  t0: number;
+  ms: number;
+}
+const pruneQueue: PruneJob[] = [];
+let pumping = false;
 
 self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   const msg = e.data;
   if (msg.type === 'load') {
     const t0 = performance.now();
+    pruneQueue.length = 0;
     try {
       const raw = await gunzip(msg.bytes);
       if (!isHyperscapeSpz(raw)) throw new Error('not a Hyperscape SPZ');
@@ -25,6 +47,8 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
     return;
   }
   if (msg.type === 'build' && splats) {
+    // Sets for another placement or other cuts won't be shown: don't spend time pruning them.
+    for (let i = pruneQueue.length - 1; i >= 0; i--) if (pruneQueue[i]!.base !== msg.base) pruneQueue.splice(i, 1);
     const t0 = performance.now();
     const data = buildCutData(splats, msg.toPlan, msg.windows, msg.region);
     const n = data.length / FLOATS_PER_SPLAT;
@@ -36,15 +60,36 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
       postMessage({ type: 'built', id: msg.id, data: pruned, count: pruned.length / FLOATS_PER_SPLAT, ms: performance.now() - t0, prunedFrom: n } satisfies CutWorkerReply, [pruned.buffer]);
       return;
     }
-    // The full set first, to show at once; then the pruned one to swap in.
+    // The full set first, to show at once; the pruned one swaps in later.
     const full = msg.prune ? data.slice() : data;
     postMessage({ type: 'built', id: msg.id, data: full, count: n, ms: performance.now() - t0 } satisfies CutWorkerReply, [full.buffer]);
     if (!msg.prune) return;
-    const t1 = performance.now();
-    const { keep, eyes } = pruneMask(data, msg.toPlan, msg.windows, msg.region);
-    const pruned = keep ? applyPruneMask(data, keep) : data;
-    if (keep) void writePruneMask(key, n, keep);
-    postMessage({ type: 'pruned', id: msg.id, data: pruned, count: pruned.length / FLOATS_PER_SPLAT, ms: performance.now() - t1, eyes } satisfies CutWorkerReply, [pruned.buffer]);
+    pruneQueue.push({ id: msg.id, base: msg.base, key, data, pruner: new Pruner(data, msg.toPlan, msg.windows, msg.region), t0: performance.now(), ms: 0 });
+    void pump();
   }
 };
 
+/** Works through the pruning queue one eye at a time, letting builds in between. */
+async function pump(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (pruneQueue.length) {
+      const job = pruneQueue[0]!;
+      const t = performance.now();
+      const done = job.pruner.step();
+      job.ms += performance.now() - t;
+      if (done) {
+        pruneQueue.shift();
+        const { keep, eyes } = job.pruner.result();
+        const pruned = keep ? applyPruneMask(job.data, keep) : job.data;
+        if (keep) void writePruneMask(job.key, job.data.length / FLOATS_PER_SPLAT, keep);
+        postMessage({ type: 'pruned', id: job.id, data: pruned, count: pruned.length / FLOATS_PER_SPLAT, ms: job.ms, eyes } satisfies CutWorkerReply, [pruned.buffer]);
+      }
+      // Let a waiting build (or anything else) in.
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally {
+    pumping = false;
+  }
+}

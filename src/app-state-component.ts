@@ -93,6 +93,8 @@ export const AppState = createComponent('AppState', {
   splatKernel: { type: Types.String, default: '' },
   /** Splat loading state for tests and the panel: none, loading, ready, failed. */
   splatState: { type: Types.String, default: 'none' },
+  /** Test hook: forget every saved cut-out pruning (cold-cache runs). */
+  pruneCacheClearRequested: { type: Types.Boolean, default: false },
   /** Test hook: import the synthetic capture at test/capture-fixture.zip. */
   captureFixtureRequested: { type: Types.Boolean, default: false },
   /** File under public/test/ the fixture hook imports. */

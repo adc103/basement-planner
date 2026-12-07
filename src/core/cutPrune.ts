@@ -43,14 +43,39 @@ const norm = (a: V3): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
-/** A cut's hole, in the splats' frame: mid-slab plane origin, along-wall, up and across axes, outline (u, v). */
-interface Hole {
+/**
+ * A cut's hole, in the splats' frame: origin (across 0, height 0), along-wall,
+ * up and across axes, the slab's two faces (across b0 < b1) and the outline
+ * (u along the wall, v height). The same frame the live clip uses (reveal-clip).
+ */
+export interface Hole {
   o: V3;
   d: V3;
   up: V3;
   n: V3;
+  b0: number;
+  b1: number;
   outline: { u: number; v: number }[];
   center: V3;
+}
+
+/**
+ * The live see-through clip (reveal-clip's revealShows) for one window: the
+ * point lies beyond the slab from the eye, and the eye-to-point line passes
+ * through the outline on both faces (only the far face from inside the slab).
+ */
+export function holeShows(h: Hole, e: V3, p: V3): boolean {
+  const ae = dot(sub(e, h.o), h.n), ap = dot(sub(p, h.o), h.n);
+  if (ap >= h.b0 && ap <= h.b1) return false;
+  const eyeInside = ae >= h.b0 && ae <= h.b1;
+  if (!eyeInside && ap > h.b1 === ae > h.b1) return false;
+  const far = ap > h.b1 ? h.b1 : h.b0, near = ap > h.b1 ? h.b0 : h.b1;
+  const at = (b: number): boolean => {
+    const t = (b - ae) / (ap - ae);
+    const q: V3 = [e[0] + t * (p[0] - e[0]) - h.o[0], e[1] + t * (p[1] - e[1]) - h.o[1], e[2] + t * (p[2] - e[2]) - h.o[2]];
+    return inOutline(h.outline, dot(q, h.d), dot(q, h.up));
+  };
+  return at(far) && (eyeInside || at(near));
 }
 
 function inOutline(outline: { u: number; v: number }[], u: number, v: number): boolean {
@@ -104,48 +129,86 @@ export function pruneCutData(data: Float32Array, toPlan: ArrayLike<number>, wind
 
 /** Which splats of the set to keep, one bit each (packed, low bit first); null when no eye could look through a hole (keep all). */
 export function pruneMask(data: Float32Array, toPlan: ArrayLike<number>, windows: VisWindow[], region: VisRegion): { keep: Uint8Array | null; eyes: number } {
-  const n = data.length / FLOATS_PER_SPLAT;
-  const m = toPlan;
-  // Plan space to the splats' frame (toPlan is rigid: its rotation's inverse is the transpose).
-  const toSplat = (p: V3): V3 => {
-    const q: V3 = [p[0] - m[12]!, p[1] - m[13]!, p[2] - m[14]!];
-    return [m[0]! * q[0] + m[1]! * q[1] + m[2]! * q[2], m[4]! * q[0] + m[5]! * q[1] + m[6]! * q[2], m[8]! * q[0] + m[9]! * q[1] + m[10]! * q[2]];
-  };
-  const dirToSplat = (p: V3): V3 => [m[0]! * p[0] + m[1]! * p[1] + m[2]! * p[2], m[4]! * p[0] + m[5]! * p[1] + m[6]! * p[2], m[8]! * p[0] + m[9]! * p[1] + m[10]! * p[2]];
-  const worldUp = dirToSplat([0, 1, 0]);
-  const share = new Float32Array(n);
-  let eyeCount = 0;
-  const looked = new Set<VisWindow>();
-  for (const w of windows) {
-    const a = (w.b0 + w.b1) / 2;
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    for (const p of w.outline) {
-      u0 = Math.min(u0, p.u);
-      u1 = Math.max(u1, p.u);
-      v0 = Math.min(v0, p.v);
-      v1 = Math.max(v1, p.v);
-    }
-    const planAt = (u: number, v: number): V3 => [w.ox + w.dx * u - w.dz * a, v, w.oz + w.dz * u + w.dx * a];
-    const hole: Hole = {
-      o: toSplat(planAt(0, 0)),
-      d: dirToSplat([w.dx, 0, w.dz]),
-      up: worldUp,
-      n: dirToSplat([-w.dz, 0, w.dx]),
-      outline: w.outline,
-      center: toSplat(planAt((u0 + u1) / 2, (v0 + v1) / 2)),
+  const p = new Pruner(data, toPlan, windows, region);
+  while (!p.step());
+  return p.result();
+}
+
+/**
+ * pruneMask one eye at a time, so a worker can do other work (build the set
+ * for the side you're walking to) between steps: step() until it returns
+ * true, then result().
+ */
+export class Pruner {
+  private readonly n: number;
+  private readonly share: Float32Array;
+  private readonly work: { hole: Hole; eye: V3; w: VisWindow }[] = [];
+  private readonly looked = new Set<VisWindow>();
+  private readonly worldUp: V3;
+  private next = 0;
+  private eyes = 0;
+
+  constructor(
+    private readonly data: Float32Array,
+    toPlan: ArrayLike<number>,
+    private readonly windows: VisWindow[],
+    region: VisRegion,
+  ) {
+    this.n = data.length / FLOATS_PER_SPLAT;
+    this.share = new Float32Array(this.n);
+    const m = toPlan;
+    // Plan space to the splats' frame (toPlan is rigid: its rotation's inverse is the transpose).
+    const toSplat = (p: V3): V3 => {
+      const q: V3 = [p[0] - m[12]!, p[1] - m[13]!, p[2] - m[14]!];
+      return [m[0]! * q[0] + m[1]! * q[1] + m[2]! * q[2], m[4]! * q[0] + m[5]! * q[1] + m[6]! * q[2], m[8]! * q[0] + m[9]! * q[1] + m[10]! * q[2]];
     };
-    for (const planEye of pruneEyes(w, region)) {
-      if (drawFrom(data, n, toSplat(planEye), hole, worldUp, share)) {
-        eyeCount++;
-        looked.add(w);
+    const dirToSplat = (p: V3): V3 => [m[0]! * p[0] + m[1]! * p[1] + m[2]! * p[2], m[4]! * p[0] + m[5]! * p[1] + m[6]! * p[2], m[8]! * p[0] + m[9]! * p[1] + m[10]! * p[2]];
+    this.worldUp = dirToSplat([0, 1, 0]);
+    for (const w of windows) {
+      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+      for (const p of w.outline) {
+        u0 = Math.min(u0, p.u);
+        u1 = Math.max(u1, p.u);
+        v0 = Math.min(v0, p.v);
+        v1 = Math.max(v1, p.v);
       }
+      const a = (w.b0 + w.b1) / 2, uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+      const hole: Hole = {
+        o: toSplat([w.ox, 0, w.oz]),
+        d: dirToSplat([w.dx, 0, w.dz]),
+        up: this.worldUp,
+        n: dirToSplat([-w.dz, 0, w.dx]),
+        b0: w.b0,
+        b1: w.b1,
+        outline: w.outline,
+        center: toSplat([w.ox + w.dx * uc - w.dz * a, vc, w.oz + w.dz * uc + w.dx * a]),
+      };
+      for (const planEye of pruneEyes(w, region)) this.work.push({ hole, eye: toSplat(planEye), w });
     }
   }
-  // Seen from nowhere (no eye could look through some hole): keep everything rather than guess.
-  if (eyeCount === 0 || windows.some((w) => !looked.has(w))) return { keep: null, eyes: eyeCount };
-  const keep = new Uint8Array(Math.ceil(n / 8));
-  for (let i = 0; i < n; i++) if (share[i]! >= PRUNE_MIN_SHARE) keep[i >> 3]! |= 1 << (i & 7);
-  return { keep, eyes: eyeCount };
+
+  /** Eye positions in all. */
+  get steps(): number {
+    return this.work.length;
+  }
+
+  /** Draws the set from the next eye; true once every eye has. */
+  step(): boolean {
+    const job = this.work[this.next++];
+    if (job && drawFrom(this.data, this.n, job.eye, job.hole, this.worldUp, this.share)) {
+      this.eyes++;
+      this.looked.add(job.w);
+    }
+    return this.next >= this.work.length;
+  }
+
+  result(): { keep: Uint8Array | null; eyes: number } {
+    // Seen from nowhere (no eye could look through some hole): keep everything rather than guess.
+    if (this.eyes === 0 || this.windows.some((w) => !this.looked.has(w))) return { keep: null, eyes: this.eyes };
+    const keep = new Uint8Array(Math.ceil(this.n / 8));
+    for (let i = 0; i < this.n; i++) if (this.share[i]! >= PRUNE_MIN_SHARE) keep[i >> 3]! |= 1 << (i & 7);
+    return { keep, eyes: this.eyes };
+  }
 }
 
 /** The set's splats whose bit is set in keep (see pruneMask), in order. */
@@ -174,27 +237,27 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
   };
   const viewDir = (d: V3): V3 => [dot(d, right), dot(d, up), -dot(d, fwd)];
   const px = (v: V3): [number, number] => [(v[0] / -v[2]) * FX + EYE_W / 2, (v[1] / -v[2]) * FY + EYE_H / 2];
-  // The hole on screen: its outline at mid-slab.
+  // The hole on screen: bounded by its outline on both faces of the slab.
   const outlinePx: [number, number][] = [];
-  for (const p of hole.outline) {
-    const v = view([hole.o[0] + hole.d[0] * p.u + hole.up[0] * p.v, hole.o[1] + hole.d[1] * p.u + hole.up[1] * p.v, hole.o[2] + hole.d[2] * p.u + hole.up[2] * p.v]);
-    if (v[2] > -0.05) return false;
-    outlinePx.push(px(v));
+  for (const b of [hole.b0, hole.b1]) {
+    for (const p of hole.outline) {
+      const at = (k: 0 | 1 | 2) => hole.o[k] + hole.d[k] * p.u + hole.up[k] * p.v + hole.n[k] * b;
+      const v = view([at(0), at(1), at(2)]);
+      if (v[2] > -0.05) return false;
+      outlinePx.push(px(v));
+    }
   }
   const gw = Math.ceil(EYE_W / STEP), gh = Math.ceil(EYE_H / STEP);
   const mask = new Uint8Array(gw * gh);
   let any = false;
   const minX = Math.max(0, Math.floor(Math.min(...outlinePx.map((p) => p[0])) / STEP)), maxX = Math.min(gw - 1, Math.floor(Math.max(...outlinePx.map((p) => p[0])) / STEP));
   const minY = Math.max(0, Math.floor(Math.min(...outlinePx.map((p) => p[1])) / STEP)), maxY = Math.min(gh - 1, Math.floor(Math.max(...outlinePx.map((p) => p[1])) / STEP));
+  // A pixel looks through the hole when its ray passes the live clip (both faces), as a point far along it.
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
-      const sx = (x + 0.5) * STEP, sy = (y + 0.5) * STEP;
-      let c = false;
-      for (let i = 0, j = outlinePx.length - 1; i < outlinePx.length; j = i++) {
-        const a = outlinePx[i]!, b = outlinePx[j]!;
-        if (a[1] > sy !== b[1] > sy && sx < ((b[0] - a[0]) * (sy - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
-      }
-      if (c) {
+      const rx = ((x + 0.5) * STEP - EYE_W / 2) / FX, ry = ((y + 0.5) * STEP - EYE_H / 2) / FY;
+      const far: V3 = [eye[0] + (right[0] * rx + up[0] * ry + fwd[0]) * 100, eye[1] + (right[1] * rx + up[1] * ry + fwd[1]) * 100, eye[2] + (right[2] * rx + up[2] * ry + fwd[2]) * 100];
+      if (holeShows(hole, eye, far)) {
         mask[y * gw + x] = 1;
         any = true;
       }
@@ -202,19 +265,12 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
   }
   if (!any) return false;
   const T = new Float32Array(gw * gh).fill(1);
-  const toE = dot(sub(hole.o, eye), hole.n);
   // Front to back: the set is stored back to front.
   for (let k = n - 1; k >= 0; k--) {
     const f = k * FLOATS_PER_SPLAT;
     const c: V3 = [data[f]!, data[f + 1]!, data[f + 2]!];
-    // The see-through clip: the line from the eye to the centre passes through the hole.
-    const ce = sub(c, eye);
-    const den = dot(ce, hole.n);
-    if (Math.abs(den) < 1e-9) continue;
-    const t = toE / den;
-    if (!(t > 0 && t < 1)) continue;
-    const hit: V3 = [eye[0] + ce[0] * t - hole.o[0], eye[1] + ce[1] * t - hole.o[1], eye[2] + ce[2] * t - hole.o[2]];
-    if (!inOutline(hole.outline, dot(hit, hole.d), dot(hit, hole.up))) continue;
+    // The live see-through clip, exactly: both faces of the slab.
+    if (!holeShows(hole, eye, c)) continue;
     const vc = view(c);
     const cw = -vc[2];
     if (cw <= 0 || Math.abs(vc[0] / TAN_X) > 1.4 * cw || Math.abs(vc[1] / TAN_Y) > 1.4 * cw) continue;
