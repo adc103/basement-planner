@@ -28,6 +28,7 @@ import { RightSelectTracker } from '../input/right-select.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { uiFocus } from '../ui/ui-focus.js';
+import { previewStatus } from '../capture/preview-status.js';
 
 /** Pinching this close to the first corner closes a free shape, inches. */
 const CLOSE_IN = 3;
@@ -231,8 +232,8 @@ export class CutoutToolSystem extends createSystem({
     appContext().session.store.edit('Cut-out', (d) => {
       id = addCutout(d, wallId, points);
     });
-    const hasSplat = app.getValue(AppState, 'captureLoaded');
-    this.reset(app, id ? (hasSplat ? 'Cut-out added. The photo scan shows what is behind.' : 'Cut-out added.') : 'Too small for a cut-out. Try again.');
+    // Saved in the plan now; what it shows (or what is still needed for that) follows.
+    this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Too small for a cut-out. Try again.');
   }
 
   private reset(app?: Entity, message?: string): void {

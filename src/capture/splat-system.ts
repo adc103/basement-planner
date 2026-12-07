@@ -11,6 +11,7 @@ import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
 import { clearPruneCache } from './prune-cache.js';
+import { previewState } from './preview-status.js';
 
 /** Draw-state checks: a mode change after the draw state was set this frame would draw one frame stale. */
 export const renderChecks = { lateModeChanges: 0 };
@@ -35,6 +36,8 @@ export class SplatSystem extends createSystem({
   /** The capture the cut-out renderer has loaded. */
   private cutsFor = '';
   private mode: 'off' | 'reveal' = 'off';
+  /** The capture's photo scan could not be loaded. */
+  private failed = false;
   /** The frame this system last set the splat's visibility and pose. */
   private appliedFrame = -1;
   /** The frame rate asked for while the scan shows (and what to go back to). */
@@ -76,8 +79,10 @@ export class SplatSystem extends createSystem({
     if (!capture?.meta.hasSplat) {
       if (this.cutsFor) this.cuts.unload();
       this.cutsFor = '';
+      this.failed = false;
     } else if (wanted && this.cutsFor !== capture.meta.importedAt) {
       this.cutsFor = capture.meta.importedAt;
+      this.failed = false;
       const key = this.cutsFor;
       void this.cuts.load(key, () => loadCaptureSplat(), SH_DEGREE).then((ok) => {
         if (this.cutsFor !== key) return;
@@ -86,7 +91,10 @@ export class SplatSystem extends createSystem({
           // Hyperscape's RayQuadratic kernel, in the cut-out renderer.
           app.setValue(AppState, 'splatKernel', 'rayquad');
           debugLog.live.splatKernel = 'rayquad (own cut-out renderer)';
-        } else this.say('The photo scan could not be shown on this device.');
+        } else {
+          this.failed = true;
+          this.say('The photo scan could not be shown on this device.');
+        }
       });
     }
     const shows = wanted && this.cuts.loaded && this.mode === 'reveal';
@@ -97,7 +105,8 @@ export class SplatSystem extends createSystem({
     this.frameRate(shows);
     perfContext.splat = shows ? this.mode : 'off';
     if (shows) splatWork.drawnFrames++;
-    const st = this.cutsFor ? (this.cuts.loaded ? 'ready' : 'loading') : 'none';
+    const st = this.failed ? 'failed' : this.cutsFor ? (this.cuts.loaded ? 'ready' : 'loading') : 'none';
+    previewState.splat = st;
     app.setValue(AppState, 'splatState', st);
     app.setValue(AppState, 'splatLateModes', renderChecks.lateModeChanges);
     debugLog.live.splat = `${st}/${this.mode}`;

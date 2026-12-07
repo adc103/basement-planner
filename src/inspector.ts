@@ -35,6 +35,7 @@ import { ROOM_NAMES } from './tools/rooms-tool.js';
 
 const ROOM_CHIPS = ROOM_NAMES.filter((n) => n !== 'Room');
 import { setPanelActive } from './ui/panel-active.js';
+import { previewStatus } from './capture/preview-status.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
 /** Finished thickness (stud plus drywall both sides) for each stud size, inches. */
@@ -54,6 +55,8 @@ export class InspectorSystem extends createSystem({
   private kpDoc: UIKitMLAsset | undefined;
   private shownKey = '';
   private planVersion = '';
+  /** The selected cut's preview line as last shown. */
+  private statusShown = '';
   private typing = false;
   private buffer = '';
   private head = new Vector3();
@@ -117,7 +120,7 @@ export class InspectorSystem extends createSystem({
       const w = store().plan.walls.find((x) => x.id === id);
       if (!w) return;
       store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
-      this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.'));
+      this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.', w.id));
     }));
     on(this.doc, 'door-kind', edit('Door kind', (id) => {
       const o = store().plan.openings.find((x) => x.id === id);
@@ -126,7 +129,7 @@ export class InspectorSystem extends createSystem({
         const x = d.openings.find((y) => y.id === id);
         if (x) x.kind = x.kind === 'new' ? 'existing' : 'new';
       });
-      this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.'));
+      this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.', o.id));
     }));
     on(this.doc, 'wall-studs', edit('Stud size', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
@@ -297,8 +300,11 @@ export class InspectorSystem extends createSystem({
       this.planVersion = '';
     }
     if (!key || this.typing) return;
-    if (plan.updatedAt !== this.planVersion) {
+    // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
+    const status = this.cutStatus(kind, id);
+    if (plan.updatedAt !== this.planVersion || status !== this.statusShown) {
       this.planVersion = plan.updatedAt;
+      this.statusShown = status;
       this.refresh(kind, id);
     }
   }
@@ -323,6 +329,7 @@ export class InspectorSystem extends createSystem({
       show('wall-cutout', !w.demolish);
       if (w.demolish) {
         text('insp-title', 'Real wall (to remove)');
+        text('insp-info', `${lengthText}, ${formatLength(w.height)} tall. ${this.cutStatus(kind, id)}`);
         text('wall-remove-label', 'Keep wall');
         only('wall-row-3');
       } else if (w.kind === 'existing') {
@@ -347,7 +354,7 @@ export class InspectorSystem extends createSystem({
       const vs = c.points.map((p) => p.v);
       const shape = c.points.length === 4 ? 'Cut-out' : `Cut-out (${c.points.length} corners)`;
       text('insp-title', shape);
-      text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor`);
+      text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor. ${this.cutStatus(kind, id)}`);
       only();
     } else if (kind === Selection.Soffit) {
       const sf = plan.soffits.find((x) => x.id === id)!;
@@ -367,15 +374,29 @@ export class InspectorSystem extends createSystem({
       if (onReal) {
         text('insp-title', `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`);
         text('door-kind-label', o.kind === 'new' ? 'Already there' : 'New cut');
+        const status = this.cutStatus(kind, id);
+        if (status) text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall. ${status}`);
       }
       only('door-row');
       show('door-kind', onReal);
     }
   }
 
-  /** Adds how to see the result when a photo scan is loaded. */
-  private seeThroughHint(message: string): string {
-    return captureService.current?.meta.hasSplat ? `${message} The photo scan shows what is behind.` : message;
+  /** Adds what the cut shows, or what is still needed before it can (see previewStatus). */
+  private seeThroughHint(message: string, id: string): string {
+    return `${message} ${previewStatus(id)}`;
+  }
+
+  /** The cut the selection is, if any (a removed wall, a new opening in a real wall, a cut-out): its preview line. */
+  private cutStatus(kind: string, id: string): string {
+    const plan = appContext().session.store.plan;
+    if (kind === Selection.Cutout) return previewStatus(id);
+    if (kind === Selection.Wall && plan.walls.find((w) => w.id === id)?.demolish) return previewStatus(id);
+    if (kind === Selection.Door) {
+      const o = plan.openings.find((x) => x.id === id);
+      if (o && o.kind === 'new' && plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing') return previewStatus(id);
+    }
+    return '';
   }
 
   /**

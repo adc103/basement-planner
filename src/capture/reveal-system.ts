@@ -34,6 +34,7 @@ import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { cutWindows } from './cut-windows.js';
 import { SplatSystem } from './splat-system.js';
+import { previewState } from './preview-status.js';
 
 /** The window's front face sits this far in front of the wall, so the wall itself never covers it, meters. */
 const FRONT_PAD_M = 0.05;
@@ -121,21 +122,6 @@ export class RevealSystem extends createSystem({
     // it doesn't tear them down and rebuild them (that would blink).
     const built = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose;
     const usable = built && roomState.ready;
-    // Cuts waiting on an unplaced scan say so (once per new cut or capture),
-    // instead of silently showing nothing.
-    const unplaced = inXR && this.shapes.length > 0 && !!capture?.meta.hasSplat && !capture.meta.pose;
-    const hintKey = unplaced ? `${capture!.meta.importedAt}#${this.shapes.length}` : '';
-    if (hintKey !== this.unplacedHint) {
-      this.unplacedHint = hintKey;
-      if (hintKey)
-        app.setValue(
-          AppState,
-          'message',
-          captureService.candidate
-            ? 'Cut-outs show the photo scan, and its fit is not accepted yet: open Scan and press Done when it lines up.'
-            : 'Cut-outs show the photo scan, and it is not lined up with the room yet: open Scan to place it.',
-        );
-    }
     // Why cut-outs are (not) working, for the debug report.
     debugLog.live.revealReady = !capture ? 'no capture' : !capture.meta.hasSplat ? 'capture has no photo scan' : !capture.meta.pose ? (captureService.candidate ? 'scan fit proposed but not accepted (press Done)' : 'scan not placed') : !roomState.ready ? 'waiting for room position' : 'ready';
     const { transform, session } = appContext();
@@ -213,6 +199,8 @@ export class RevealSystem extends createSystem({
     let built = 0;
     let measured = 0;
     let noView = 0;
+    previewState.built.clear();
+    previewState.noView.clear();
     for (const shape of shapes) {
       const k = `${this.placedKey}#${shapeKey(shape)}`;
       let w = keep.get(k);
@@ -223,6 +211,8 @@ export class RevealSystem extends createSystem({
       }
       if (w.measured) measured++;
       if (w.noView) noView++;
+      previewState.built.add(shape.id);
+      if (w.noView) previewState.noView.add(shape.id);
       next.push(w);
     }
     for (const w of keep.values()) this.dropWindow(w);
@@ -348,7 +338,6 @@ export class RevealSystem extends createSystem({
     return out.set(c * dx + s * dz, p.y, -s * dx + c * dz);
   }
   private inViewBuf: Window[] = [];
-  private unplacedHint = '';
 
   /** Hand the windows in view to the splat shader (none when nothing shows). */
   private writeClip(list: Window[]): void {

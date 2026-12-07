@@ -68,7 +68,7 @@ setState(app, 'tool', 'select');
 await pinch({ x: 0, y: 1.2, z: -8.1 });
 check('real wall selected', state(app).selectedKind === 'wall', state(app).selectedKind);
 await clickUi('wall-remove');
-check('wall marked to remove', /photo scan shows what is behind/.test(state(app).message), state(app).message);
+check('wall marked to remove, and says what it shows', /Marked to remove\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message), state(app).message);
 check('one see-through window', state(app).revealCount === 1, `${state(app).revealCount}`);
 for (let i = 0; i < 40 && state(app).splatState !== 'ready'; i++) await sleep(250);
 check('photo scan loaded', state(app).splatState === 'ready', state(app).splatState);

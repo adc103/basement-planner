@@ -12,6 +12,8 @@ import type { Plan, Wall } from './plan.js';
 export interface RevealShape {
   /** What made it, for labels and tests. */
   why: 'removed' | 'opening' | 'cutout';
+  /** The plan item it comes from: the removed wall, the door or opening, or the cut-out. */
+  id: string;
   wallId: string;
   /** Wall's node a on the floor plan, inches, and the wall's direction, radians. */
   ax: number;
@@ -55,7 +57,7 @@ export function revealShapes(plan: Plan): RevealShape[] {
     const base = { wallId: w.id, ax: ends.a.x, ay: ends.a.y, angle: Math.atan2(ends.b.y - ends.a.y, ends.b.x - ends.a.x), depth: w.thickness + 2 * REVEAL_SLACK_IN };
     if (w.demolish) {
       // The whole wall goes; its doors and cut-outs go with it.
-      out.push({ ...base, why: 'removed', outline: rect(0, len, 0, w.height) });
+      out.push({ ...base, id: w.id, why: 'removed', outline: rect(0, len, 0, w.height) });
       continue;
     }
     for (const o of plan.openings) {
@@ -64,11 +66,11 @@ export function revealShapes(plan: Plan): RevealShape[] {
       const to = Math.min(len, o.offset + o.width / 2);
       const top = Math.min(o.sill + o.height, w.height);
       if (to - from < 1 || top - o.sill < 1) continue;
-      out.push({ ...base, why: 'opening', outline: rect(from, to, o.sill, top) });
+      out.push({ ...base, id: o.id, why: 'opening', outline: rect(from, to, o.sill, top) });
     }
     for (const c of plan.cutouts) {
       if (c.wallId !== w.id) continue;
-      out.push({ ...base, why: 'cutout', outline: c.points.map((p) => ({ u: p.u, v: p.v })) });
+      out.push({ ...base, id: c.id, why: 'cutout', outline: c.points.map((p) => ({ u: p.u, v: p.v })) });
     }
   }
   return out;
