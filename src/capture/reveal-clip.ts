@@ -7,7 +7,10 @@ export const MAX_CLIP_CORNERS = 128;
 /**
  * One window through a wall, in world meters: the wall frame (o on the floor,
  * unit direction d, left normal n = (-d.z, d.x)), the slab the cut takes away
- * (b0..b1 across the wall, along n) and the outline (u along d from o, v = world y).
+ * from the scan (b0..b1 across the wall, along n: the wall and whatever hangs
+ * on it, splats inside are dropped), the wall's own two faces (a0..a1, inside
+ * the slab: the opening you look through) and the outline (u along d from o,
+ * v = world y).
  */
 export interface ClipWindow {
   ox: number;
@@ -16,6 +19,8 @@ export interface ClipWindow {
   dz: number;
   b0: number;
   b1: number;
+  a0: number;
+  a1: number;
   outline: { u: number; v: number }[];
 }
 
@@ -25,6 +30,8 @@ export function makeClipUniforms() {
     revealCount: { value: 0 },
     revealFrame: { value: Array.from({ length: MAX_CLIP_WINDOWS }, () => new Vector4()) },
     revealBand: { value: Array.from({ length: MAX_CLIP_WINDOWS }, () => new Vector4()) },
+    /** The wall's two faces (a0, a1): the opening the eye-to-splat line must pass through. */
+    revealFaces: { value: Array.from({ length: MAX_CLIP_WINDOWS }, () => new Vector2()) },
     /** Each outline's bounding box (u min, u max, v min, v max): most splats are rejected by it, without the polygon loop. */
     revealBox: { value: Array.from({ length: MAX_CLIP_WINDOWS }, () => new Vector4()) },
     revealPoly: { value: Array.from({ length: MAX_CLIP_CORNERS }, () => new Vector2()) },
@@ -40,6 +47,7 @@ export function writeClipUniforms(u: ClipUniforms, windows: ClipWindow[]): numbe
     if (n >= MAX_CLIP_WINDOWS || corner + w.outline.length > MAX_CLIP_CORNERS) break;
     u.revealFrame.value[n]!.set(w.ox, w.oz, w.dx, w.dz);
     u.revealBand.value[n]!.set(w.b0, w.b1, corner, w.outline.length);
+    u.revealFaces.value[n]!.set(w.a0, w.a1);
     let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     for (const p of w.outline) {
       if (p.u < u0) u0 = p.u;
@@ -58,14 +66,15 @@ export function writeClipUniforms(u: ClipUniforms, windows: ClipWindow[]): numbe
 /**
  * GLSL: a splat may show through a window only if, seen from this eye, it
  * lies beyond the slab and the line from the eye to it passes through the
- * outline on both faces of the slab (only the far face when the eye stands
- * inside the slab, walking through a removed wall). Everything else (the
+ * outline on both faces of the wall (only the far face when the eye stands
+ * inside the wall, walking through a removed one). Everything else (the
  * wall's own surface, frames on it, the room on this side) is dropped.
  */
 export const CLIP_DECLS = /* glsl */ `
 uniform int revealCount;
 uniform vec4 revealFrame[${MAX_CLIP_WINDOWS}];
 uniform vec4 revealBand[${MAX_CLIP_WINDOWS}];
+uniform vec2 revealFaces[${MAX_CLIP_WINDOWS}];
 uniform vec2 revealPoly[${MAX_CLIP_CORNERS}];
 uniform vec4 revealBox[${MAX_CLIP_WINDOWS}];
 
@@ -101,15 +110,19 @@ bool revealShows(vec3 p, vec3 e) {
         float b1 = revealBand[w].y;
         int start = int(revealBand[w].z + 0.5);
         int count = int(revealBand[w].w + 0.5);
+        float a0 = revealFaces[w].x;
+        float a1 = revealFaces[w].y;
         float ae = dot(e.xz - o, n);
         float ap = dot(p.xz - o, n);
-        // The splat must be outside the slab.
+        // The splat must be outside the slab (the wall and what hangs on it).
         if (ap >= b0 && ap <= b1) continue;
-        float far = ap > b1 ? b1 : b0;
-        float near = ap > b1 ? b0 : b1;
-        bool eyeInside = ae >= b0 && ae <= b1;
-        // Beyond the far face, from the other side (or from inside the slab).
-        if (!eyeInside && (ap > b1) == (ae > b1)) continue;
+        bool splatPos = ap > b1;
+        // The line passes through the wall's own faces: the opening you look through.
+        float far = splatPos ? a1 : a0;
+        float near = splatPos ? a0 : a1;
+        bool eyeInside = ae >= a0 && ae <= a1;
+        // Beyond the wall, from the other side (or from inside the wall).
+        if (!eyeInside && splatPos == (ae > 0.5 * (a0 + a1))) continue;
         // Cheap box tests on both faces first; the polygon loop only for what is inside both boxes.
         vec2 qFar = revealCross(e, p, ae, ap, far, o, d);
         if (!revealInBox(qFar, revealBox[w])) continue;

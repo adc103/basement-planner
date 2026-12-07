@@ -7,6 +7,7 @@ import {
   CustomBlending,
   DepthOccludable,
   FrontSide,
+  GreaterEqualDepth,
   Frustum,
   Matrix4,
   Sphere,
@@ -22,7 +23,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { planToWorld } from '../core/alignment.js';
-import { ccw, outlineBounds, REVEAL_SLACK_IN, revealShapes, wallBand, type RevealShape } from '../core/reveal.js';
+import { ccw, outlineBounds, REVEAL_SLACK_IN, revealShapes, wallBand, wallFaces, type RevealShape } from '../core/reveal.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, revealWork } from '../app/perf-probe.js';
@@ -36,15 +37,23 @@ import { cutWindows } from './cut-windows.js';
 import { SplatSystem } from './splat-system.js';
 import { previewState } from './preview-status.js';
 
-/** The window's front face sits this far in front of the wall, so the wall itself never covers it, meters. */
-const FRONT_PAD_M = 0.05;
+/** Standing this close to a window's wall faces still counts as inside it (walking through), meters. */
+const INSIDE_PAD_M = 0.15;
+/** The slab of scan dropped at a cut reaches at least this far past each wall face (splats sit a little off their surfaces), meters. */
+const FILTER_PAD_M = 0.04;
+/** The opening's inside edges (the cut wall's thickness): an unfinished edge, a little darker at the head, lighter at the sill. */
+const JAMB_COLOR = [0.8, 0.77, 0.71] as const;
 
-/** A window through the real room: a prism drawn three ways (see RevealSystem). */
+/** A window through the real room: the opening at the wall's own faces, drawn four ways (see RevealSystem). */
 interface Window {
-  /** Its own prism geometry. */
-  geometry: BufferGeometry;
+  /** The two caps (the outline at each wall face), the inside edges (jambs, head, sill), and all of it. */
+  caps: BufferGeometry;
+  sides: BufferGeometry;
+  prism: BufferGeometry;
   mask: Mesh;
   maskEntity: Entity;
+  jambs: Mesh;
+  backdrop: Mesh;
   plug: Mesh;
   /** What the splat shader clips against: the wall frame, the slab and the outline. */
   clip: ClipWindow;
@@ -60,6 +69,8 @@ interface Window {
   /** What it was built from (the cut's shape and the scan's placement): reused while that holds. */
   key?: string;
   measured?: boolean;
+  /** Which of the wall's faces the scan showed (see wallFaces). */
+  faces?: 'both' | 'neg' | 'pos' | 'none';
   noView?: boolean;
 }
 
@@ -68,19 +79,25 @@ interface Window {
  * a door or a cut-out of any shape in one), the photo scan shows what is
  * behind it, as a hole through the whole wall.
  *
- * Each window is a slab through the wall (its two faces worked out from the
- * scan's own surfaces near the cut, so a thicker wall or a picture frame is
- * inside it; the modelled thickness where the scan has nothing) with the cut's
- * outline. Three draws before anything else (no stencil):
- *  1. mask: the slab prism's near faces, drawn dark and see-through (so a
- *     window with nothing scanned behind it reads as "gone"), writing depth,
- *     and hidden by real things in front of it (depth occlusion);
- *  2. the splat, drawn only where it is *behind* that depth (greater), and
- *     only splats the eye sees through the outline on both faces of the slab,
- *     beyond its far face (clipped per splat and per eye in the cut-out shader):
- *     the wall's surface, frames on it and this side's room never show;
- *  3. plug: the prism's far faces, writing depth, so plan walls drawn later
- *     still show beyond the window but not inside the wall's thickness.
+ * Each window is the cut's outline through the wall, between the wall's own
+ * two faces (fitted from the scan's surfaces near the cut, so a picture frame
+ * doesn't widen it; the plan's thickness where the scan has none). A wider
+ * slab, the faces plus what hangs on them, is the invisible filter: splats
+ * in it (the wall's own surfaces, frames, trim) are dropped. Five draws
+ * before anything else (no stencil):
+ *  1. mask: the cap at the face you see (the other faces away), depth only,
+ *     hidden by real things in front of it (depth occlusion): nothing below
+ *     draws outside the opening;
+ *  2. backdrop: a dim surface at the far face, through that cap only, so a
+ *     spot nothing was scanned behind reads as gone, not as your wall;
+ *  3. the splat, only behind the backdrop (depth greater), and only splats
+ *     the eye sees through the outline on both faces (clipped per splat and
+ *     per eye in the cut-out shader);
+ *  4. edges: the wall's thickness inside the opening, as an unfinished
+ *     doorway's, drawn over any splat behind them;
+ *  5. plug: the far side's depth, so plan walls drawn later still show beyond
+ *     the opening but not inside the wall's thickness.
+ * Nothing extends past the wall's faces into either room.
  */
 export class RevealSystem extends createSystem({
   app: { required: [AppState] },
@@ -92,21 +109,30 @@ export class RevealSystem extends createSystem({
   private windows: Window[] = [];
   private key = '';
   private maskMat!: MeshBasicMaterial;
+  private maskInsideMat!: MeshBasicMaterial;
+  private jambMat!: MeshBasicMaterial;
+  private backdropMat!: MeshBasicMaterial;
   private plugMat!: MeshBasicMaterial;
   private eye = new Vector3();
   private local = new Vector3();
   private splat: SplatSystem | undefined;
 
   init(): void {
-    this.maskMat = new MeshBasicMaterial({
+    // Stays in the opaque list (transparent false) so it draws before everything (renderOrder).
+    this.maskMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: FrontSide });
+    // Standing inside the wall's thickness: every face around you is the opening.
+    this.maskInsideMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: BackSide });
+    this.jambMat = new MeshBasicMaterial({ vertexColors: true, toneMapped: false, depthWrite: true, depthFunc: GreaterEqualDepth, side: BackSide });
+    this.backdropMat = new MeshBasicMaterial({
       color: 0x050505,
       opacity: 0.6,
-      transparent: false, // stays in the opaque list so it draws before everything (renderOrder)
+      transparent: false,
       blending: CustomBlending,
       blendSrc: SrcAlphaFactor,
       blendDst: OneMinusSrcAlphaFactor,
       depthWrite: true,
-      side: FrontSide,
+      depthFunc: GreaterEqualDepth,
+      side: BackSide,
     });
     this.plugMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthFunc: AlwaysDepth, side: BackSide });
     this.cleanupFuncs.push(() => this.clear());
@@ -156,30 +182,22 @@ export class RevealSystem extends createSystem({
     this.splat?.setMode(inView.length ? 'reveal' : 'off');
 
     for (const w of this.all()) {
-      w.mask.visible = showWindows;
-      w.plug.visible = showWindows;
+      for (const m of [w.mask, w.jambs, w.backdrop, w.plug]) m.visible = showWindows;
     }
     this.writeClip(inView);
     if (showWindows) {
-      // Standing inside a window box (walking through a removed wall), its near
-      // faces are behind you: use its far faces as the mask instead.
+      // Standing inside a window (walking through a removed wall), the face you
+      // came through is behind you: every face around you is the mask instead.
       this.world.camera.getWorldPosition(this.eye);
       this.toPlan(this.eye, this.eyePlan);
       for (const w of this.all()) {
         const inside = this.inside(w, this.eyePlan);
-        w.mask.material = inside ? this.maskInside : this.maskMat;
+        w.mask.geometry = inside ? w.prism : w.caps;
+        w.mask.material = inside ? this.maskInsideMat : this.maskMat;
       }
     }
   }
 
-  private get maskInside(): MeshBasicMaterial {
-    if (!this._maskInside) {
-      this._maskInside = this.maskMat.clone();
-      this._maskInside.side = BackSide;
-    }
-    return this._maskInside;
-  }
-  private _maskInside: MeshBasicMaterial | null = null;
 
   private *all(): Iterable<Window> {
     yield* this.windows;
@@ -201,6 +219,7 @@ export class RevealSystem extends createSystem({
     let noView = 0;
     previewState.built.clear();
     previewState.noView.clear();
+    previewState.faces.clear();
     for (const shape of shapes) {
       const k = `${this.placedKey}#${shapeKey(shape)}`;
       let w = keep.get(k);
@@ -213,6 +232,7 @@ export class RevealSystem extends createSystem({
       if (w.noView) noView++;
       previewState.built.add(shape.id);
       if (w.noView) previewState.noView.add(shape.id);
+      previewState.faces.set(shape.id, w.faces ?? 'none');
       next.push(w);
     }
     for (const w of keep.values()) this.dropWindow(w);
@@ -252,23 +272,27 @@ export class RevealSystem extends createSystem({
       const d = { x: Math.cos(rotY), z: -Math.sin(rotY) };
       const outline = shape.outline.map((p) => ({ u: p.u * INCH_M, v: p.v * INCH_M }));
       const modeledHalf = (shape.depth / 2 - REVEAL_SLACK_IN) * INCH_M;
+      // The filter: the wall and whatever hangs on it. The opening: the wall's own two faces.
       const band = wallBand(points, { x: a.x, z: a.z }, d, shape.outline, modeledHalf);
-      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, prismGeometry(shape.outline, band.b0 - FRONT_PAD_M, band.b1 + FRONT_PAD_M));
+      const faces = wallFaces(points, { x: a.x, z: a.z }, d, shape.outline, 2 * modeledHalf, shape.manual);
+      const b0 = Math.min(band.b0, faces.f0 - FILTER_PAD_M), b1 = Math.max(band.b1, faces.f1 + FILTER_PAD_M);
+      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, shape.outline, faces.f0, faces.f1);
       w.key = key;
       w.measured = band.measured;
+      w.faces = faces.seen;
       w.noView = !!points && !band.behindNeg && !band.behindPos;
       w.rotY = rotY;
-      for (const m of [w.mask, w.plug]) {
+      for (const m of [w.mask, w.jambs, w.backdrop, w.plug]) {
         m.position.set(a.x, 0, a.z);
         m.rotation.set(0, w.rotY, 0);
       }
-      w.clip = { ox: a.x, oz: a.z, dx: d.x, dz: d.z, b0: band.b0, b1: band.b1, outline };
+      w.clip = { ox: a.x, oz: a.z, dx: d.x, dz: d.z, b0, b1, a0: faces.f0, a1: faces.f1, outline };
       const b = outlineBounds(shape.outline);
       const um = (b.u0 + b.u1) / 2;
-      const across = (band.b0 + band.b1) / 2;
+      const across = (faces.f0 + faces.f1) / 2;
       const c = planToWorld(t, { x: shape.ax + Math.cos(shape.angle) * um, y: shape.ay + Math.sin(shape.angle) * um });
       w.center.set(c.x - d.z * across, ((b.v0 + b.v1) / 2) * INCH_M, c.z + d.x * across);
-      w.half.set(((b.u1 - b.u0) / 2) * INCH_M, ((b.v1 - b.v0) / 2) * INCH_M, (band.b1 - band.b0) / 2);
+      w.half.set(((b.u1 - b.u0) / 2) * INCH_M, ((b.v1 - b.v0) / 2) * INCH_M, (faces.f1 - faces.f0) / 2);
       return w;
     }
   }
@@ -354,28 +378,39 @@ export class RevealSystem extends createSystem({
     if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
   }
 
-  private makeWindow(name: string, geometry: BufferGeometry): Window {
-    const mask = new Mesh(geometry, this.maskMat);
+  private makeWindow(name: string, outlineIn: { u: number; v: number }[], f0: number, f1: number): Window {
+    const { caps, sides, prism } = openingGeometry(outlineIn, f0, f1);
+    const mask = new Mesh(caps, this.maskMat);
     mask.name = `RevealMask:${name}`;
     mask.renderOrder = -100;
     mask.frustumCulled = false;
     const maskEntity = this.world.createTransformEntity(mask, { parent: planSpaceEntity(this.world as never) });
     // Real things in front of the window (you, furniture) hide it, and so the splat.
     maskEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
-    const plug = new Mesh(geometry, this.plugMat);
+    const jambs = new Mesh(sides, this.jambMat);
+    jambs.name = `RevealEdges:${name}`;
+    const backdrop = new Mesh(caps, this.backdropMat);
+    backdrop.name = `RevealBackdrop:${name}`;
+    const plug = new Mesh(prism, this.plugMat);
     plug.name = `RevealPlug:${name}`;
+    // Backdrop after the mask (-100), before the splat (-99); the edges after the splat, so they cover
+    // anything drawn behind them (only inside the opening: the mask's depth); then the plug.
+    backdrop.renderOrder = -99.5;
+    jambs.renderOrder = -98.5;
     plug.renderOrder = -98;
-    plug.frustumCulled = false;
-    planSpace.add(plug);
+    for (const m of [jambs, backdrop, plug]) {
+      m.frustumCulled = false;
+      planSpace.add(m);
+    }
     this.clipDirty = true;
-    const clip: ClipWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: 0, b1: 0, outline: [] };
-    return { geometry, mask, maskEntity, plug, clip, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
+    const clip: ClipWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: 0, b1: 0, a0: 0, a1: 0, outline: [] };
+    return { caps, sides, prism, mask, maskEntity, jambs, backdrop, plug, clip, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
   }
 
   private dropWindow(w: Window): void {
     w.maskEntity.dispose();
-    w.plug.removeFromParent();
-    w.geometry.dispose();
+    for (const m of [w.jambs, w.backdrop, w.plug]) m.removeFromParent();
+    for (const g of [w.caps, w.sides, w.prism]) g.dispose();
     this.clipDirty = true;
   }
 
@@ -386,7 +421,7 @@ export class RevealSystem extends createSystem({
     const s = Math.sin(-w.rotY);
     const x = c * this.local.x + s * this.local.z;
     const z = -s * this.local.x + c * this.local.z;
-    return Math.abs(x) < w.half.x + 0.1 && Math.abs(this.local.y) < w.half.y + 0.1 && Math.abs(z) < w.half.z + FRONT_PAD_M + 0.1;
+    return Math.abs(x) < w.half.x + 0.1 && Math.abs(this.local.y) < w.half.y + 0.1 && Math.abs(z) < w.half.z + INSIDE_PAD_M;
   }
 
   private clear(): void {
@@ -400,33 +435,50 @@ export class RevealSystem extends createSystem({
  * meters across, in the wall's frame: x along the wall, y up, z across.
  * Faces point outward so the near faces are the front faces from either side.
  */
-function prismGeometry(outline: { u: number; v: number }[], z0: number, z1: number): BufferGeometry {
+/**
+ * The opening between the wall faces z0 < z1 (meters across the wall, local
+ * z), outline in inches (local x along the wall, y up): its two caps (each
+ * facing out of the wall, so only the one you face draws front-on), its
+ * inside edges (facing into the opening: seen from inside it, they are back
+ * faces) shaded by which way they face, and all of it (the plug, and the mask
+ * from inside the wall).
+ */
+function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: number): { caps: BufferGeometry; sides: BufferGeometry; prism: BufferGeometry } {
   const pts = ccw(outline).map((p) => new Vector2(p.u * INCH_M, p.v * INCH_M));
   const tris = ShapeUtils.triangulateShape(pts, []);
-  const out: number[] = [];
-  const v = (p: Vector2, z: number) => out.push(p.x, p.y, z);
+  const cap: number[] = [];
   for (const [i, j, k] of tris) {
     // Front cap (+z) counter-clockwise seen from +z; back cap reversed.
     const a = pts[i]!, b = pts[j]!, c = pts[k]!;
     const front = ShapeUtils.isClockWise([a, b, c]) ? [a, c, b] : [a, b, c];
-    for (const p of front) v(p, z1);
-    for (const p of [...front].reverse()) v(p, z0);
+    for (const p of front) cap.push(p.x, p.y, z1);
+    for (const p of [...front].reverse()) cap.push(p.x, p.y, z0);
   }
+  const side: number[] = [];
+  const shade: number[] = [];
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!, q = pts[(i + 1) % pts.length]!;
-    v(p, z1), v(p, z0), v(q, z0);
-    v(p, z1), v(q, z0), v(q, z1);
+    side.push(p.x, p.y, z1, p.x, p.y, z0, q.x, q.y, z0, p.x, p.y, z1, q.x, q.y, z0, q.x, q.y, z1);
+    // Counter-clockwise outline: the edge's inward normal is its direction turned left.
+    const ex = q.x - p.x, ey = q.y - p.y, len = Math.hypot(ex, ey) || 1;
+    const up = ex / len; // inward normal's y: +1 on the sill (faces up), -1 at the head (faces down)
+    const k = up > 0.5 ? 1 : up < -0.5 ? 0.72 : 0.86;
+    for (let n = 0; n < 6; n++) shade.push(JAMB_COLOR[0] * k, JAMB_COLOR[1] * k, JAMB_COLOR[2] * k);
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
-  g.computeBoundingSphere();
-  return g;
+  const make = (positions: number[], colors?: number[]) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    if (colors) g.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    g.computeBoundingSphere();
+    return g;
+  };
+  return { caps: make(cap), sides: make(side, shade), prism: make([...cap, ...side]) };
 }
 
 /** A cut's identity for reuse: which wall and where, its shape and depth (rounded so float noise doesn't rebuild). */
 function shapeKey(s: RevealShape): string {
   const r = (v: number) => Math.round(v * 100) / 100;
-  return `${s.why}:${s.wallId}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
+  return `${s.why}:${s.wallId}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}${s.manual ? 'm' : ''}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
 }
 
 /** A plan-space window's clip in room coordinates (the wall frame turned and moved; the slab and outline are unchanged). */

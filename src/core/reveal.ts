@@ -21,6 +21,8 @@ export interface RevealShape {
   angle: number;
   /** Through the wall, inches (traced thickness plus slack on both sides). */
   depth: number;
+  /** The wall's thickness was entered by hand (the scan's best face stays, the other follows it). */
+  manual: boolean;
   outline: { u: number; v: number }[];
 }
 
@@ -54,7 +56,7 @@ export function revealShapes(plan: Plan): RevealShape[] {
     }
     const len = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
     if (len < 1) continue;
-    const base = { wallId: w.id, ax: ends.a.x, ay: ends.a.y, angle: Math.atan2(ends.b.y - ends.a.y, ends.b.x - ends.a.x), depth: w.thickness + 2 * REVEAL_SLACK_IN };
+    const base = { wallId: w.id, ax: ends.a.x, ay: ends.a.y, angle: Math.atan2(ends.b.y - ends.a.y, ends.b.x - ends.a.x), depth: w.thickness + 2 * REVEAL_SLACK_IN, manual: w.thicknessFrom === 'manual' };
     if (w.demolish) {
       // The whole wall goes; its doors and cut-outs go with it.
       out.push({ ...base, id: w.id, why: 'removed', outline: rect(0, len, 0, w.height) });
@@ -182,4 +184,93 @@ export function wallBand(
   const b0 = Math.min(-modeledHalfM, measured ? lo - BAND_MARGIN_M : -modeledHalfM - 2 * IN) - extraM;
   const b1 = Math.max(modeledHalfM, measured ? hi + BAND_MARGIN_M : modeledHalfM + 2 * IN) + extraM;
   return { b0, b1, measured, behindNeg, behindPos };
+}
+
+/** The two faces of a wall at a cut, across the wall (meters, as WallBand), and how each was found. */
+export interface WallFaces {
+  f0: number;
+  f1: number;
+  /** Which faces the scan showed: both, only the - face or the + face, or none (the plan's thickness). */
+  seen: 'both' | 'neg' | 'pos' | 'none';
+}
+
+/** How far around the cut the scan's wall surfaces count towards finding its faces, meters. */
+export const FACE_AREA_MARGIN_M = 0.4;
+/** A wall is this thick at most, and its two faces at least this far apart, meters. */
+const FACE_MIN_SEP_M = 0.05;
+const FACE_MAX_SEP_M = 0.45;
+
+/**
+ * The wall's two faces near a cut, from the scan: where the most flat,
+ * wall-facing surface lies across the wall. A picture frame or trim is a
+ * small surface a little in front of a face and does not move it (the
+ * nearest and farthest surfaces would). With only one face seen, the other
+ * is the wall's thickness behind it; with a thickness you entered, the face
+ * the scan saw best stays put and the other follows the thickness.
+ * Same frame as wallBand; `thicknessM` is the plan's thickness.
+ */
+export function wallFaces(
+  tris: Float32Array | null,
+  o: { x: number; z: number },
+  d: { x: number; z: number },
+  outline: { u: number; v: number }[],
+  thicknessM: number,
+  manual = false,
+): WallFaces {
+  const IN = 0.0254;
+  const n = { x: -d.z, z: d.x };
+  const b = outlineBounds(outline);
+  const m = FACE_AREA_MARGIN_M;
+  const u0 = b.u0 * IN - m, u1 = b.u1 * IN + m, v0 = b.v0 * IN - m, v1 = b.v1 * IN + m;
+  const reach = thicknessM / 2 + BAND_REACH_M + 0.1;
+  const BIN = 0.01;
+  const bins = Math.ceil((2 * reach) / BIN);
+  const hist = new Float64Array(bins);
+  if (tris) {
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      const ex = tris[i + 3]! - tris[i]!, ey = tris[i + 4]! - tris[i + 1]!, ez = tris[i + 5]! - tris[i + 2]!;
+      const fx = tris[i + 6]! - tris[i]!, fy = tris[i + 7]! - tris[i + 1]!, fz = tris[i + 8]! - tris[i + 2]!;
+      const nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+      const len = Math.hypot(nx, ny, nz);
+      if (!len || Math.abs((nx * n.x + nz * n.z) / len) < 0.9) continue;
+      let across = 0, tu0 = Infinity, tu1 = -Infinity, tv0 = Infinity, tv1 = -Infinity;
+      for (let k = 0; k < 9; k += 3) {
+        const rx = tris[i + k]! - o.x, rz = tris[i + k + 2]! - o.z;
+        const u = rx * d.x + rz * d.z, y = tris[i + k + 1]!;
+        across += (rx * n.x + rz * n.z) / 3;
+        tu0 = Math.min(tu0, u), tu1 = Math.max(tu1, u), tv0 = Math.min(tv0, y), tv1 = Math.max(tv1, y);
+      }
+      if (Math.abs(across) > reach) continue;
+      // Counted by how much of it lies around the cut (a big triangle mostly elsewhere counts little).
+      const ou = Math.min(tu1, u1) - Math.max(tu0, u0), ov = Math.min(tv1, v1) - Math.max(tv0, v0);
+      if (ou <= 0 || ov <= 0) continue;
+      const share = (ou / Math.max(1e-6, tu1 - tu0)) * (ov / Math.max(1e-6, tv1 - tv0));
+      hist[Math.min(bins - 1, Math.floor((across + reach) / BIN))]! += (len / 2) * share;
+    }
+  }
+  // Smoothed over 3 cm, then the peaks: surfaces of some size at one depth.
+  const sm = hist.map((_, i) => (hist[i - 1] ?? 0) + hist[i]! + (hist[i + 1] ?? 0));
+  const top = Math.max(0, ...sm);
+  const peaks: { at: number; w: number }[] = [];
+  for (let i = 0; i < bins; i++) {
+    if (sm[i]! < top * 0.1 || sm[i]! < (sm[i - 1] ?? 0) || sm[i]! < (sm[i + 1] ?? 0) || sm[i] === sm[i - 1]) continue;
+    peaks.push({ at: -reach + (i + 0.5) * BIN, w: sm[i]! });
+  }
+  const fromModel = (): WallFaces => ({ f0: -thicknessM / 2, f1: thicknessM / 2, seen: 'none' });
+  if (!top || !peaks.length) return fromModel();
+  // Two faces: the pair a wall's thickness apart with the most surface on its weaker side.
+  let pair: [{ at: number; w: number }, { at: number; w: number }] | null = null;
+  for (const p of peaks) {
+    for (const q of peaks) {
+      const sep = q.at - p.at;
+      if (sep < FACE_MIN_SEP_M || sep > FACE_MAX_SEP_M) continue;
+      if (q.w < top * 0.2 || p.w < top * 0.2) continue;
+      if (!pair || Math.min(p.w, q.w) > Math.min(pair[0].w, pair[1].w)) pair = [p, q];
+    }
+  }
+  if (pair && !manual) return { f0: pair[0].at, f1: pair[1].at, seen: 'both' };
+  // One face known (the best seen): the other is the thickness behind it, away from the plan's line.
+  const best = pair ? (pair[0].w >= pair[1].w ? pair[0] : pair[1]) : peaks.reduce((a, c) => (c.w > a.w ? c : a));
+  const neg = pair ? best === pair[0] : best.at < 0;
+  return neg ? { f0: best.at, f1: best.at + thicknessM, seen: pair ? 'both' : 'neg' } : { f0: best.at - thicknessM, f1: best.at, seen: pair ? 'both' : 'pos' };
 }

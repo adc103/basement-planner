@@ -27,6 +27,9 @@ export interface VisWindow {
   dz: number;
   b0: number;
   b1: number;
+  /** The wall's own faces (inside b0..b1), when known: the opening a line from an eye passes through. */
+  a0?: number;
+  a1?: number;
   outline: { u: number; v: number }[];
   /**
    * Only eyes on this side: +1 where across > b1, -1 where across < b0 (the

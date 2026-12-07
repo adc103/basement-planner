@@ -21,7 +21,7 @@ import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import { appContext } from '../app/context.js';
-import { AppState, Display, Tool } from '../app-state-component.js';
+import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
 
 interface Layer {
@@ -103,6 +103,8 @@ export class PlanViewSystem extends createSystem({
   }
 
   private startOverMessage = '';
+  /** Tool and selection the cut outlines were last drawn for. */
+  private outlinesFor = '';
   private startOverWait = 0;
 
   update(): void {
@@ -146,6 +148,15 @@ export class PlanViewSystem extends createSystem({
       this.applyRealFill();
     }
 
+    // Cut and removed-wall outlines are for editing: the plain preview shows clean
+    // openings. They show with a tool that edits them, or for the one selected.
+    const tool = app.getValue(AppState, 'tool') ?? Tool.None;
+    const outlines = `${tool}|${app.getValue(AppState, 'selectedKind')}|${app.getValue(AppState, 'selectedId')}`;
+    if (outlines !== this.outlinesFor) {
+      this.outlinesFor = outlines;
+      this.dirty = true;
+    }
+
     // Built in plan space (under planSpace): a room-pose change moves the group, no rebuild.
     const { session } = appContext();
     if (!this.dirty) return;
@@ -153,6 +164,10 @@ export class PlanViewSystem extends createSystem({
 
     const plan = session.store.plan;
     const footprints = computeFootprints(plan);
+    const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
+    const selId = app.getValue(AppState, 'selectedId') ?? '';
+    const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
+    const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
     const planned: WallPrism[] = [];
     const real: WallPrism[] = [];
     const realOutline: WallPrism[] = [];
@@ -162,7 +177,7 @@ export class PlanViewSystem extends createSystem({
       const fp = footprints.get(wall.id);
       if (!fp) continue;
       if (wall.demolish) {
-        removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
+        if (editingRemoved || (selKind === Selection.Wall && selId === wall.id)) removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
         continue;
       }
       // Cutaway cuts every wall at waist height, like a doll's house.
@@ -192,7 +207,7 @@ export class PlanViewSystem extends createSystem({
     this.removed.geometry.dispose();
     this.removed.geometry = edges;
     this.removed.visible = removed.length > 0;
-    const cut = cutoutEdges(plan, t);
+    const cut = cutoutEdges(plan, t, editingCuts ? null : selKind === Selection.Cutout ? selId : '');
     const cutGeo = new BufferGeometry();
     cutGeo.setAttribute('position', new BufferAttribute(cut, 3));
     this.cutouts.geometry.dispose();
@@ -260,9 +275,11 @@ export class PlanViewSystem extends createSystem({
 }
 
 /** Outline of every cut-out, on both faces of its wall, in room meters. */
-function cutoutEdges(plan: Plan, t: PlanTransform): Float32Array {
+/** Outlines of the cut-outs: all of them (only = null), the one with id `only`, or none (''). */
+function cutoutEdges(plan: Plan, t: PlanTransform, only: string | null): Float32Array {
   const out: number[] = [];
   for (const c of plan.cutouts) {
+    if (only !== null && c.id !== only) continue;
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
     const { a, b } = wallEnds(plan, w);

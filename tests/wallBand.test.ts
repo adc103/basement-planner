@@ -38,3 +38,30 @@ describe('the slab a cut takes out of the scan', () => {
     expect(b.measured).toBe(false);
   });
 });
+
+describe("a wall's two faces at a cut", async () => {
+  const { wallFaces } = await import('../src/core/reveal');
+  it('both faces from the scan; a frame on one face does not move it', () => {
+    const f = wallFaces(pts([...sheet(0.05), ...sheet(-0.25), ...sheet(0.09, 1.3, 1.6, 1.1, 1.5), ...sheet(-1.5), ...side]), o, d, outline, 0.2);
+    expect(f.seen).toBe('both');
+    expect(f.f0).toBeCloseTo(-0.25, 1);
+    expect(f.f1).toBeCloseTo(0.05, 1);
+    expect(Math.abs(f.f1 - 0.05)).toBeLessThan(0.015); // not the frame at 0.09
+    expect(Math.abs(f.f0 - -0.25)).toBeLessThan(0.015);
+  });
+  it('one face seen: the other is the thickness behind it', () => {
+    const f = wallFaces(pts([...sheet(0.05), ...sheet(-1.5)]), o, d, outline, 0.12);
+    expect(f.seen).toBe('pos');
+    expect(f.f1).toBeCloseTo(0.05, 1);
+    expect(f.f1 - f.f0).toBeCloseTo(0.12, 6);
+  });
+  it('a thickness you entered: the best-seen face stays, the other follows it', () => {
+    // The scan shows the + face clearly and a little of the - face.
+    const f = wallFaces(pts([...sheet(0.05), ...sheet(-0.25, 2.1, 3, 0, 1.2)]), o, d, outline, 0.2, true);
+    expect(Math.abs(f.f1 - 0.05)).toBeLessThan(0.015);
+    expect(f.f1 - f.f0).toBeCloseTo(0.2, 6);
+  });
+  it('no scan there: the plan thickness, centred', () => {
+    expect(wallFaces(null, o, d, outline, 0.12)).toEqual({ f0: -0.06, f1: 0.06, seen: 'none' });
+  });
+});

@@ -55,6 +55,9 @@ export interface Hole {
   n: V3;
   b0: number;
   b1: number;
+  /** The wall's own faces (inside b0..b1): the opening the line must pass through. */
+  a0: number;
+  a1: number;
   outline: { u: number; v: number }[];
   center: V3;
 }
@@ -67,9 +70,10 @@ export interface Hole {
 export function holeShows(h: Hole, e: V3, p: V3): boolean {
   const ae = dot(sub(e, h.o), h.n), ap = dot(sub(p, h.o), h.n);
   if (ap >= h.b0 && ap <= h.b1) return false;
-  const eyeInside = ae >= h.b0 && ae <= h.b1;
-  if (!eyeInside && ap > h.b1 === ae > h.b1) return false;
-  const far = ap > h.b1 ? h.b1 : h.b0, near = ap > h.b1 ? h.b0 : h.b1;
+  const splatPos = ap > h.b1;
+  const eyeInside = ae >= h.a0 && ae <= h.a1;
+  if (!eyeInside && splatPos === ae > 0.5 * (h.a0 + h.a1)) return false;
+  const far = splatPos ? h.a1 : h.a0, near = splatPos ? h.a0 : h.a1;
   const at = (b: number): boolean => {
     const t = (b - ae) / (ap - ae);
     const q: V3 = [e[0] + t * (p[0] - e[0]) - h.o[0], e[1] + t * (p[1] - e[1]) - h.o[1], e[2] + t * (p[2] - e[2]) - h.o[2]];
@@ -180,6 +184,8 @@ export class Pruner {
         n: dirToSplat([-w.dz, 0, w.dx]),
         b0: w.b0,
         b1: w.b1,
+        a0: w.a0 ?? w.b0,
+        a1: w.a1 ?? w.b1,
         outline: w.outline,
         center: toSplat([w.ox + w.dx * uc - w.dz * a, vc, w.oz + w.dz * uc + w.dx * a]),
       };
@@ -239,7 +245,7 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
   const px = (v: V3): [number, number] => [(v[0] / -v[2]) * FX + EYE_W / 2, (v[1] / -v[2]) * FY + EYE_H / 2];
   // The hole on screen: bounded by its outline on both faces of the slab.
   const outlinePx: [number, number][] = [];
-  for (const b of [hole.b0, hole.b1]) {
+  for (const b of [hole.a0, hole.a1]) {
     for (const p of hole.outline) {
       const at = (k: 0 | 1 | 2) => hole.o[k] + hole.d[k] * p.u + hole.up[k] * p.v + hole.n[k] * b;
       const v = view([at(0), at(1), at(2)]);
