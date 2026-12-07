@@ -84,7 +84,7 @@ cli(['xr', 'set-transform'], { device: 'headset', position: { x: -1, y: 1.6, z: 
 s = { roomLock: await waitLock('placed'), ...state(app) };
 await sleep(400);
 s = state(app);
-await sleep(3500);
+for (let i = 0; i < 60 && !roomLogs().some((l) => /check: in place|check: corrected/.test(l)); i++) await sleep(250);
 s = state(app);
 const shifted = s.roomLandmarks.split(',').map(Number);
 check('and the room check leaves a hand placement alone', roomLogs().some((l) => /check: in place/.test(l)) && !roomLogs().some((l) => /check: corrected/.test(l)), roomLogs().filter((l) => /check:/.test(l)).join(' | '));
@@ -98,7 +98,7 @@ check('and again on the next visit, to the centimetre', again.every((d, i) => Ma
 
 setState(app, 'planShiftTest', '-0.3,-0.2,-8,anchor');
 for (let i = 0; i < 20 && !roomLogs().slice(-2).some((l) => /room position saved/.test(l)); i++) await sleep(250);
-await sleep(3500);
+for (let i = 0; i < 60 && !roomLogs().slice(-3).some((l) => /check: offset from Space Setup recorded \(0\.0/.test(l)); i++) await sleep(250);
 check('placed by hand: its offset from Space Setup is recorded once the walls settle', roomLogs().some((l) => /check: offset from Space Setup recorded/.test(l)), roomLogs().slice(-4).join(' | '));
 
 // The anchor comes back off (as a Quest sometimes does): the plan is 25 cm and 6 degrees out on return.
