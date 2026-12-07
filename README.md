@@ -4,8 +4,8 @@ Lay out new walls and doors in your real basement with a Meta Quest 3 or 3S.
 It runs in the Quest Browser (WebXR) on Meta's
 [Immersive Web SDK](https://iwsdk.dev). No PC is needed to use it.
 
-This is the lean rebuild. The original app is kept on the `archive/v0` branch. The
-build plan and milestones are in the project's rebuild plan doc.
+The original app is kept on the `archive/v0` branch. Plans and captures saved
+by older versions of the app are not read; import them again.
 
 ## Using it
 
@@ -74,8 +74,9 @@ tests/           Vitest unit tests
 scripts/         emulator smoke test
 ```
 
-CI runs typecheck, tests, build and the smoke test on every push to `lean`.
-The site deploys to GitHub Pages; `lean` is published under `/next/`.
+CI runs typecheck, tests, build, the smoke test and the emulator scenarios on
+every push to `main`. When they pass, that commit deploys to GitHub Pages as
+the site.
 
 ## License
 

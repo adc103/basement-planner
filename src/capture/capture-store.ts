@@ -14,8 +14,6 @@ export interface CaptureMeta {
   pose: Pose2 | null;
   /** How well the last Fit matched, for the panel: rms meters and share matched. */
   fit: { rms: number; matched: number } | null;
-  /** You confirmed this placement (or placed it by hand): no more automatic proposals. */
-  confirmed?: boolean;
 }
 
 const META_KEY = 'bp:capture:v1';
@@ -34,10 +32,27 @@ export async function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint
   localStorage.setItem(META_KEY, JSON.stringify(meta));
 }
 
+/** The saved capture's summary, or null. One saved by an older version of the app is forgotten (import it again). */
 export function loadCaptureMeta(): CaptureMeta | null {
   try {
     const raw = localStorage.getItem(META_KEY);
-    return raw ? (JSON.parse(raw) as CaptureMeta) : null;
+    const meta = raw ? (JSON.parse(raw) as Partial<CaptureMeta>) : null;
+    if (!meta) return null;
+    const current =
+      typeof meta.name === 'string' &&
+      typeof meta.importedAt === 'string' &&
+      typeof meta.hasSplat === 'boolean' &&
+      !!meta.analysis &&
+      !!meta.up &&
+      (meta.up.axis === 0 || meta.up.axis === 1 || meta.up.axis === 2) &&
+      (meta.up.sign === 1 || meta.up.sign === -1) &&
+      'pose' in meta &&
+      !('confirmed' in meta);
+    if (!current) {
+      void clearCapture();
+      return null;
+    }
+    return meta as CaptureMeta;
   } catch {
     return null;
   }

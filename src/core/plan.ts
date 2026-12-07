@@ -325,26 +325,6 @@ export type Plan = z.infer<typeof PlanSchema>;
 
 export const PLAN_VERSION = 2;
 
-/** Bring an older plan file up to the current version (works on raw JSON). */
-export function migratePlan(json: unknown): unknown {
-  if (!json || typeof json !== 'object') return json;
-  const raw = { ...(json as Record<string, unknown>) };
-  if (raw.version === 1) {
-    // Openings in real walls were real openings.
-    const walls = Array.isArray(raw.walls) ? (raw.walls as Array<{ id?: string; kind?: string; source?: string }>) : [];
-    const kindOf = new Map(walls.map((w) => [w.id, w.kind ?? 'new']));
-    if (Array.isArray(raw.openings))
-      raw.openings = (raw.openings as Array<Record<string, unknown>>).map((o) => ({ kind: kindOf.get(o.wallId as string) ?? 'new', ...o }));
-    // Scanned walls were measured, captured ones partly so.
-    raw.walls = walls.map((w) => ({
-      evidence: w.source === 'scan' ? 'measured' : w.source === 'capture' ? 'partial' : 'manual',
-      ...w,
-    }));
-    raw.version = 2;
-  }
-  return raw;
-}
-
 export function createEmptyPlan(now = new Date()): Plan {
   const iso = now.toISOString();
   return PlanSchema.parse({
@@ -358,7 +338,10 @@ export function createEmptyPlan(now = new Date()): Plan {
 
 /** Validate an unknown JSON value as a plan. Throws a readable error on failure. */
 export function parsePlan(json: unknown): Plan {
-  const result = PlanSchema.safeParse(migratePlan(json));
+  // Only the current format: files from older versions of the app are not read.
+  const version = json && typeof json === 'object' ? (json as { version?: unknown }).version : undefined;
+  if (typeof version === 'number' && version !== PLAN_VERSION) throw new Error(`That plan was saved by an older version of Basement Planner (format ${version}); this version only opens format ${PLAN_VERSION}.`);
+  const result = PlanSchema.safeParse(json);
   if (!result.success) {
     const first = result.error.issues[0];
     throw new Error(

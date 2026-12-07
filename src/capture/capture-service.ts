@@ -86,17 +86,11 @@ class CaptureService {
       const t0 = performance.now();
       const { scene, parts } = await loadMesh(mesh);
       const loaded = performance.now() - t0;
-      const up = meta.up ?? { axis: 1, sign: 1 };
+      const up = meta.up;
       // Measured in a worker: the room mesh is big, and the app keeps drawing meanwhile.
       const { analysis, walls, ms } = await measureMesh(parts, up, null);
       debugLog.live.captureRestore = `mesh loaded in ${Math.round(loaded)} ms, measured in ${Math.round(ms)} ms (worker, off the main thread), ${analysis.triangles.toLocaleString()} triangles`;
       console.info(`[capture] restore: ${debugLog.live.captureRestore}`);
-      // A proposal saved by an older build as if it were the placement: it was never accepted.
-      if (meta.pose && meta.confirmed === false) {
-        meta.pose = null;
-        meta.fit = null;
-        saveCaptureMeta(meta);
-      }
       this.current = { meta, scene: upright(scene, up), analysis, walls };
       this.candidate = null;
       this.emit(describe(meta));
@@ -117,7 +111,7 @@ class CaptureService {
     if (!this.current) return;
     const yaw = Math.atan2(Math.sin(pose.yaw), Math.cos(pose.yaw));
     pose = { ...pose, yaw };
-    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null, confirmed: true };
+    this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null };
     this.candidate = null;
     saveCaptureMeta(this.current.meta);
   }

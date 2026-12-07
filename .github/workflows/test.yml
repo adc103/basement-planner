@@ -1,7 +1,7 @@
-name: Test lean
+name: Test
 
-# Checks every push to the lean rebuild. When this passes, the Pages workflow
-# on main rebuilds the site with lean under /next/.
+# Checks every push to main and every pull request into it. When this passes on
+# main, the Pages workflow deploys that commit as the site.
 #
 # The emulator tests run on several machines at once: the smoke test, and the
 # scenarios split into balanced shards (scripts/scenarios.mjs --shard).
@@ -9,12 +9,12 @@ name: Test lean
 # shard plus setup.
 on:
   push:
-    branches: [lean]
+    branches: [main]
   pull_request:
-    branches: [lean]
+    branches: [main]
 
 concurrency:
-  group: test-lean-${{ github.ref }}
+  group: test-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

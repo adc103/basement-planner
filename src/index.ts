@@ -23,13 +23,13 @@ import {
 import projectOptions from 'virtual:iwsdk-project';
 import { createAppContext } from './app/context.js';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
+import { dropOldStorage } from './core/persistence.js';
 import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
 import { PerfProbeSystem } from './app/perf-probe.js';
 import { PlanSpaceSystem } from './app/plan-space.js';
 import { InspectorSystem } from './inspector.js';
-import { LabSystem } from './lab/lab.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
 import { setupPlanPage } from './page/plan-page.js';
@@ -85,7 +85,6 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     Scan: ScanSystem,
     Reveal: RevealSystem,
     Splat: SplatSystem,
-    Lab: LabSystem,
     Input: InputSystem,
     PanelUI: PanelUISystem,
     SceneUnderstanding: SceneUnderstandingSystem,
@@ -110,6 +109,9 @@ const SYSTEM_NAMES = new Map<unknown, string>(
 installErrorLog();
 // Before World.create, which offers the session: no boundary prompt on Quest.
 dropBoundaryRequests();
+// Storage left by older versions of the app goes before anything reads its own.
+const dropped = dropOldStorage();
+if (dropped.length) console.info(`[planner] removed old storage: ${dropped.join(', ')}`);
 const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();
@@ -173,8 +175,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(DevStatsSystem);
-  // M0 test page: shown with ?lab (LabState.enabled), hidden otherwise.
-  // Depth is optional: it only powers the painted-joists preview.
+  // Depth: real things in front of a see-through cut hide it (DepthOccludable), and the painted-joists preview.
   world.registerSystem(DepthSensingSystem, {
     configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
   });
@@ -185,6 +186,5 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   // RevealSystem decides this frame's see-through (masks, clips, splat mode) before SplatSystem sets the draw state.
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);
-  world.registerSystem(LabSystem);
   guardSystems(world, SYSTEM_NAMES);
 });

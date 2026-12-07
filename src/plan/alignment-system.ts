@@ -50,6 +50,13 @@ const ROOM_CHECK_MIN_DEG = 1.5;
 const ROOM_CHECK_AMBIGUOUS_M = 0.75;
 
 type Fit = FitResult;
+/** Where the plan sits (its plan-to-room transform's turn and offset). */
+type PlanPose = { theta: number; tx: number; tz: number };
+/** The plan has moved (more than anchor noise) since it sat at `was`. */
+function movedSince(was: PlanPose): boolean {
+  const t = appContext().transform;
+  return Math.hypot(t.tx - was.tx, t.tz - was.tz) > 0.01 || Math.abs(t.theta - was.theta) > 0.01;
+}
 
 /** Where the plan sat relative to Space Setup's best fit when its place was last set by hand (see roomCheck). */
 const ROOMFIT_PREFIX = 'bp:plan-roomfit:';
@@ -423,6 +430,7 @@ export class AlignmentSystem extends createSystem({
   }
 
   private finishRealign(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>): void {
+    if ('was' in fit && movedSince(fit.was)) return this.say(app, 'The plan moved while fitting. Try Realign again.');
     if ('error' in fit) return this.say(app, fit.error === 'moved' ? 'The plan moved while fitting. Try Realign again.' : fit.error);
     const plan = appContext().session.store.plan;
     if (fit.close.length) {
@@ -442,7 +450,7 @@ export class AlignmentSystem extends createSystem({
    * best fit (its pose relative to where the plan is now) and the others
    * about as good that doorways and corners don't rule out.
    */
-  private async roomFit(): Promise<{ best: Fit; close: Fit[]; pct: number } | { error: string }> {
+  private async roomFit(): Promise<{ best: Fit; close: Fit[]; pct: number; was: PlanPose } | { error: string }> {
     this.fitting = true;
     try {
       return await this.roomFitNow();
@@ -454,7 +462,7 @@ export class AlignmentSystem extends createSystem({
   }
 
   /** roomFit's work: the search runs in the compute worker; a placement that moved meanwhile is no answer. */
-  private async roomFitNow(): Promise<{ best: Fit; close: Fit[]; pct: number } | { error: string }> {
+  private async roomFitNow(): Promise<{ best: Fit; close: Fit[]; pct: number; was: PlanPose } | { error: string }> {
     const plan = appContext().session.store.plan;
     // The plan's real walls with their doorways left open (gaps), so a doorway can tell look-alike fits apart.
     const real = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).flatMap((w) => {
@@ -481,7 +489,7 @@ export class AlignmentSystem extends createSystem({
     const was = { theta: t.theta, tx: t.tx, tz: t.tz };
     const { result: r } = await globalAlignAsync(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
     // The fit is relative to where the plan was when asked: if it moved since (more than anchor noise), it no longer applies.
-    if (Math.hypot(t.tx - was.tx, t.tz - was.tz) > 0.01 || Math.abs(t.theta - was.theta) > 0.01) return { error: 'moved' };
+    if (movedSince(was)) return { error: 'moved' };
     if (!r || !goodRoomFit(r)) {
       console.info(`[room] fit to Space Setup: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
       return { error: "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners." };
@@ -490,7 +498,7 @@ export class AlignmentSystem extends createSystem({
     const close = (r.alternatives ?? []).filter(
       (a) => Math.max(a.matched, a.covered ?? 0) >= Math.max(r.matched, r.covered ?? 0) - 0.05 && (a.features?.score ?? 0) >= (r.features?.score ?? 0) - FEATURE_MARGIN,
     );
-    return { best: r, close, pct: Math.round(Math.max(r.matched, r.covered ?? 0) * 100) };
+    return { best: r, close, pct: Math.round(Math.max(r.matched, r.covered ?? 0) * 100), was };
   }
 
   /** Move the plan's place in the room by a fit (relative to where it is now) and save it. */
@@ -539,7 +547,8 @@ export class AlignmentSystem extends createSystem({
       this.fitDone = () => {
         // Placed again meanwhile (by hand, or restored afresh): that placement gets its own check.
         if (this.lock.restores !== restores || this.lock.status !== 'placed') return;
-        if ('error' in fit && fit.error === 'moved') return;
+        // Moved since the fit's inputs, even in this frame (a hand placement): the fit no longer applies.
+        if (('error' in fit && fit.error === 'moved') || ('was' in fit && movedSince(fit.was))) return;
         this.finishRoomCheck(app, fit, recording);
       };
     });

@@ -8,7 +8,7 @@ export interface CaptureFiles {
   /** scene_mesh.glb: the room mesh. Required. */
   mesh: Uint8Array;
   meshName: string;
-  /** The splat model (kept for later; nothing renders it yet). */
+  /** The splat model (the photo scan the cut-outs show), when present. */
   spz: Uint8Array | null;
   /** capture_info.json, when present. */
   info: Record<string, unknown> | null;

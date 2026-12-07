@@ -130,8 +130,8 @@ export class SplatSystem extends createSystem({
   }
 
   /** The capture's up axis to the scene's: the scan's own frame under its placement. */
-  private setUpright(capture: { meta: { up?: Up } }): void {
-    const m = upRotation(capture.meta.up ?? { axis: 1, sign: 1 });
+  private setUpright(capture: { meta: { up: Up } }): void {
+    const m = upRotation(capture.meta.up);
     this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
   }
 

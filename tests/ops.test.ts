@@ -191,6 +191,10 @@ describe('parsePlan', () => {
     expect(() => parsePlan({ hello: 1 })).toThrow(/Not a valid plan file/);
   });
 
+  it('does not open plans saved in an older format', () => {
+    expect(() => parsePlan({ ...createEmptyPlan(), version: 1 })).toThrow(/older version of Basement Planner/);
+  });
+
   it('drops dangling walls and openings', () => {
     const p = createEmptyPlan();
     const bad = {

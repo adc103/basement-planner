@@ -1,7 +1,28 @@
 import { createEmptyPlan, parsePlan, type Plan } from './plan.js';
 
-// The lean rebuild shares an origin with the original app, so it keeps its own key.
 const KEY = 'bp:plan:v2';
+
+/**
+ * The app's own storage keys (localStorage). Anything else under `bp:` was left
+ * by an older version of the app and is removed at startup (dropOldStorage).
+ */
+const CURRENT_KEYS = [KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev'];
+
+/** Remove what older versions of the app left in localStorage. */
+export function dropOldStorage(storage: (KV & { length: number; key(i: number): string | null; removeItem(key: string): void }) | null = defaultStorage() as never): string[] {
+  const dropped: string[] = [];
+  try {
+    if (!storage) return dropped;
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const k = storage.key(i);
+      if (k?.startsWith('bp:') && !CURRENT_KEYS.some((c) => k.startsWith(c))) dropped.push(k);
+    }
+    for (const k of dropped) storage.removeItem(k);
+  } catch {
+    // Storage blocked: nothing to tidy.
+  }
+  return dropped;
+}
 
 /** Minimal storage interface so tests can pass a fake. */
 export interface KV {
@@ -72,10 +93,8 @@ export function readBackups(storage: KV | null = defaultStorage()): Backup[] {
     let savedAt: string | null = null;
     try {
       const data = JSON.parse(raw) as { savedAt?: string; plan?: unknown };
-      // Older backups were the plan itself, with no date.
-      const body = data && typeof data === 'object' && 'plan' in data ? data.plan : data;
       savedAt = typeof data?.savedAt === 'string' ? data.savedAt : null;
-      out.push({ source, savedAt, plan: planFromJson(JSON.stringify(body)), error: null });
+      out.push({ source, savedAt, plan: planFromJson(JSON.stringify(data.plan)), error: null });
     } catch (e) {
       out.push({ source, savedAt, plan: null, error: e instanceof Error ? e.message : String(e) });
     }
