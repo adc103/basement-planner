@@ -69,6 +69,9 @@ const doors = targets().find((t) => t.name === 'tool-doors');
 await pinch(doors.position, { after: 500 });
 check('menu press picks the tool', state(app).tool === 'doors', state(app).tool);
 check('menu press adds nothing behind the menu', state(app).walls === w1);
+// Opening another group to look at its tools keeps the tool you are using.
+await pinch(targets().find((t) => t.name === 'group-room').position, { after: 500 });
+check('opening another group keeps the current tool', state(app).tool === 'doors', `${state(app).tool}; ${state(app).message}`);
 
 // Every room tool shows where it is aiming: moving the aim moves something on screen.
 const ROOM_TOOLS = ['walls', 'doors', 'select', 'delete', 'realwall', 'realdoor', 'cutout', 'measure', 'ceiling', 'soffit', 'rooms', 'pins'];

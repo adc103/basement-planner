@@ -1,7 +1,7 @@
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
-import { createSystem, Group, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
+import { createSystem, Group, Pressed, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { disposeTextSprite, makeTextSprite, setTextSpriteText } from './ui/text-sprite.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
@@ -11,6 +11,13 @@ import { MARKER_TYPES } from './core/plan.js';
 import { MARKER_INFO } from './core/plan2d.js';
 
 const ABOVE_WRIST_M = 0.14;
+/** The wrist menu eases moves smaller than this (meters) at this rate per frame; bigger ones it follows at once. */
+const EASE_BEYOND_M = 0.03;
+const EASE_RATE = 0.25;
+/** The wrist menu holds still this long after a press ends, ms. */
+const PRESS_HOLD_MS = 250;
+/** The wrist menu faces this far below the middle of the eyes, meters. */
+const AIM_BELOW_EYES_M = 0.15;
 
 type GroupId = 'room' | 'add' | 'view';
 
@@ -88,6 +95,9 @@ export class MenuSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private panel: Entity | undefined;
+  private target = new Vector3();
+  private placed = false;
+  private holdUntil = 0;
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
   private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
@@ -158,13 +168,11 @@ export class MenuSystem extends createSystem({
           return;
         }
         // Opening a group only shows its tools: nothing changes what a pinch
-        // does until you tap one (a tool already on in this group stays on).
+        // does until you tap one. The tool you were using stays on (checking
+        // another group's settings doesn't interrupt an edit).
         this.setGroup(g);
         const now = app.getValue(AppState, 'tool') ?? Tool.None;
-        if (groupOf(now) !== g) {
-          if (now !== Tool.None) app.setValue(AppState, 'tool', Tool.None);
-          app.setValue(AppState, 'message', GROUP_HINTS[g]);
-        }
+        if (groupOf(now) !== g) app.setValue(AppState, 'message', now === Tool.None ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
       }));
     }
     for (const [id, tool] of TOOL_BUTTONS) {
@@ -353,6 +361,8 @@ export class MenuSystem extends createSystem({
       }
     }
     if (visible) this.place(this.panel.object3D);
+    // Shown again later: it appears where it belongs, not eased from where it was.
+    else this.placed = false;
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
@@ -485,22 +495,34 @@ export class MenuSystem extends createSystem({
     this.toast = null;
   }
 
-  /** Above the left wrist, facing you; in front of you if the left input is lost. */
-  private place(obj: { position: Vector3; lookAt: (x: number, y: number, z: number) => void }): void {
+  /**
+   * Above the left wrist, facing the middle of the headset (not one eye),
+   * a little below the eyes;
+   * in front of you if the left input is lost. Small movements are eased so
+   * the panel doesn't jitter with the hand, and it holds still while being
+   * pressed (and a moment after), so a press lands where you aimed.
+   */
+  private place(obj: { position: Vector3; quaternion: Quaternion; lookAt: (x: number, y: number, z: number) => void }): void {
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
+    const now = performance.now();
+    if (this.panel?.hasComponent(Pressed)) this.holdUntil = now + PRESS_HOLD_MS;
+    if (now < this.holdUntil && this.placed) return;
     if (this.grip.y > TRACKED_MIN_Y) {
-      obj.position.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z);
+      this.target.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z);
     } else {
       this.player.head.getWorldQuaternion(this.headQuat);
       this.fwd.set(-0.25, -0.35, -0.6).applyQuaternion(this.headQuat);
-      obj.position.copy(this.head).add(this.fwd);
+      this.target.copy(this.head).add(this.fwd);
     }
-    // Face a point a little below and right of the eyes, not the eyes
-    // themselves: still easy to read, and a right hand held low (where it
-    // rests) is in front of the panel, so its ray can press it.
-    this.player.head.getWorldQuaternion(this.headQuat);
-    this.fwd.set(0.06, 0, 0).applyQuaternion(this.headQuat);
-    obj.lookAt(this.head.x + this.fwd.x, this.head.y - 0.15, this.head.z + this.fwd.z);
+    // A big move (raising the wrist) follows at once; a small one (hand tremor, tracking noise) is eased.
+    const jump = this.target.distanceTo(obj.position);
+    if (!this.placed || jump > EASE_BEYOND_M) obj.position.copy(this.target);
+    else obj.position.lerp(this.target, EASE_RATE);
+    // Centred on the headset left to right (no lean towards one eye); aimed a little below the eyes,
+    // so a right hand resting low is in front of the panel and its ray can press it.
+    obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
+    this.placed = true;
   }
+
 }
