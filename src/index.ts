@@ -55,7 +55,6 @@ import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
 import { dropBoundaryRequests, xrOffFeatures } from './app/no-boundary.js';
-import { splatSettings } from './capture/splat-settings.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 
 /** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
@@ -130,17 +129,6 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   if (near > 0) {
     world.camera.near = near;
     world.camera.updateProjectionMatrix();
-  }
-  // ?splat=scale:0.7 and aa:0: the AR framebuffer's resolution and anti-aliasing (read when AR starts).
-  if (splatSettings.scale > 0 && splatSettings.scale !== 1) world.renderer.xr.setFramebufferScaleFactor(Math.min(1, Math.max(0.3, splatSettings.scale)));
-  if (!splatSettings.aa) {
-    const gl = world.renderer.getContext();
-    const attrs = gl.getContextAttributes.bind(gl);
-    // three.js sizes the XR layer's samples from the context's antialias attribute.
-    gl.getContextAttributes = () => {
-      const a = attrs();
-      return a ? { ...a, antialias: false } : a;
-    };
   }
   if (off.length || near > 0) debugLog.live.diagnostics = `xroff=${off.join(',') || '-'} near=${near > 0 ? near : 'default'}`;
   world.renderer.xr.addEventListener('sessionstart', () => {

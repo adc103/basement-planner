@@ -69,3 +69,28 @@ describe('pruning with nowhere to look from', () => {
     expect(r.data.length).toBe(data.length);
   });
 });
+
+describe('saved pruning', () => {
+  it('the cache key changes with the capture, placement or cut, not with sub-millimetre noise', async () => {
+    const { pruneKey } = await import('../src/capture/prune-cache');
+    const k = pruneKey('cap|3', identity, [win], region);
+    expect(pruneKey('cap|3', identity, [{ ...win, ox: win.ox + 0.0001 }], region)).toBe(k);
+    expect(pruneKey('cap|3', identity, [{ ...win, ox: win.ox + 0.002 }], region)).not.toBe(k);
+    expect(pruneKey('cap|3', identity, [{ ...win, eyeSide: -1 }], region)).not.toBe(k);
+    expect(pruneKey('other|3', identity, [win], region)).not.toBe(k);
+    const moved = identity.slice();
+    moved[12] = 0.5;
+    expect(pruneKey('cap|3', moved, [win], region)).not.toBe(k);
+  });
+  it('a saved mask applied to the same set gives the same pruned set', async () => {
+    const { pruneMask, applyPruneMask } = await import('../src/core/cutPrune');
+    const splats: Splat[] = [];
+    for (let x = -1; x <= 1; x += 0.1) for (let y = 0.5; y <= 2.5; y += 0.1) splats.push({ x, y, z: -1, s: [0.08, 0.08, 0.004], tag: 'a' });
+    for (let x = -0.5; x <= 0.5; x += 0.25) splats.push({ x, y: 1.5, z: -2.5, s: [0.04, 0.04, 0.04], tag: 'b' });
+    const { data } = pack(splats);
+    const { keep } = pruneMask(data, identity, [win], region);
+    expect(keep).not.toBeNull();
+    const again = applyPruneMask(data, keep!);
+    expect(Array.from(again)).toEqual(Array.from(pruneCutData(data, identity, [win], region).data));
+  });
+});

@@ -95,6 +95,12 @@ export function pruneEyes(w: VisWindow, region: VisRegion): V3[] {
 
 /** The set without splats that never make up PRUNE_MIN_SHARE of a pixel, from any sampled eye. Order kept. */
 export function pruneCutData(data: Float32Array, toPlan: ArrayLike<number>, windows: VisWindow[], region: VisRegion): { data: Float32Array; eyes: number } {
+  const { keep, eyes } = pruneMask(data, toPlan, windows, region);
+  return { data: keep ? applyPruneMask(data, keep) : data, eyes };
+}
+
+/** Which splats of the set to keep, one bit each (packed, low bit first); null when no eye could look through a hole (keep all). */
+export function pruneMask(data: Float32Array, toPlan: ArrayLike<number>, windows: VisWindow[], region: VisRegion): { keep: Uint8Array | null; eyes: number } {
   const n = data.length / FLOATS_PER_SPLAT;
   const m = toPlan;
   // Plan space to the splats' frame (toPlan is rigid: its rotation's inverse is the transpose).
@@ -133,16 +139,24 @@ export function pruneCutData(data: Float32Array, toPlan: ArrayLike<number>, wind
     }
   }
   // Seen from nowhere (no eye could look through some hole): keep everything rather than guess.
-  if (eyeCount === 0 || windows.some((w) => !looked.has(w))) return { data, eyes: eyeCount };
+  if (eyeCount === 0 || windows.some((w) => !looked.has(w))) return { keep: null, eyes: eyeCount };
+  const keep = new Uint8Array(Math.ceil(n / 8));
+  for (let i = 0; i < n; i++) if (share[i]! >= PRUNE_MIN_SHARE) keep[i >> 3]! |= 1 << (i & 7);
+  return { keep, eyes: eyeCount };
+}
+
+/** The set's splats whose bit is set in keep (see pruneMask), in order. */
+export function applyPruneMask(data: Float32Array, keep: Uint8Array): Float32Array {
+  const n = data.length / FLOATS_PER_SPLAT;
   let kept = 0;
-  for (let i = 0; i < n; i++) if (share[i]! >= PRUNE_MIN_SHARE) kept++;
+  for (let i = 0; i < n; i++) if (keep[i >> 3]! & (1 << (i & 7))) kept++;
   const out = new Float32Array(kept * FLOATS_PER_SPLAT);
   for (let i = 0, o = 0; i < n; i++) {
-    if (share[i]! < PRUNE_MIN_SHARE) continue;
+    if (!(keep[i >> 3]! & (1 << (i & 7)))) continue;
     out.set(data.subarray(i * FLOATS_PER_SPLAT, (i + 1) * FLOATS_PER_SPLAT), o);
     o += FLOATS_PER_SPLAT;
   }
-  return { data: out, eyes: eyeCount };
+  return out;
 }
 
 /** Draws the set from one eye through one hole, front to back, raising each splat's largest share. False if the hole can't be seen from there. */

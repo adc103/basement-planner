@@ -243,6 +243,32 @@ cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
 await sleep(500);
 check('and closes on release', state(app).revealCount === 0, `${state(app).revealCount}`);
 
+// Pruning is saved: the same cut opened again comes back pruned from storage, without pruning again.
+{
+  const removeWall = async () => {
+    setState(app, 'tool', 'select');
+    await pinch({ x: 0, y: 1.2, z: -8.1 });
+    await clickUi('wall-remove');
+    setState(app, 'tool', 'none');
+    setState(app, 'selectedKind', 'none');
+    for (let i = 0; i < 4; i++) {
+      cli(['browser', 'screenshot']);
+      await sleep(400);
+    }
+  };
+  const cutLogs = (since = 0) => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => l.timestamp > since && /^\[cut-splats\]/.test(l.message)).map((l) => l.message);
+  const lastTime = () => Math.max(0, ...cli(['browser', 'logs'], { count: 50 }).result.map((l) => l.timestamp));
+  await removeWall();
+  for (let i = 0; i < 20 && !cutLogs().slice(-4).some((m) => /after pruning|not pruned|saved pruning/.test(m)); i++) await sleep(250);
+  await removeWall(); // the wall back
+  const t = lastTime();
+  await removeWall(); // and out again
+  const hit = () => cutLogs(t).some((m) => /by the saved pruning/.test(m));
+  for (let i = 0; i < 20 && !hit(); i++) await sleep(250);
+  check('a cut opened again comes back pruned from storage', hit(), cutLogs(t).join(' | '));
+  await removeWall(); // leave the wall standing
+}
+
 // The perf probe's timeline: tagged lines with frame times and the scan's work.
 const perf = cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[perf\]/.test(l.message)).map((l) => l.message);
 console.log(perf.slice(-3).join('\n'));

@@ -69,7 +69,7 @@ export class CutSplats {
           else if (r.type === 'pruned') this.swapPruned(r);
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
-        const req: CutWorkerRequest = { type: 'load', bytes: raw.slice(), maxDegree };
+        const req: CutWorkerRequest = { type: 'load', key, bytes: raw.slice(), maxDegree };
         worker.postMessage(req);
       });
       if (this.loadedFor !== key) return false;
@@ -169,14 +169,16 @@ export class CutSplats {
       this.pending.delete(id);
       if (!current() || job.base !== this.base || reply.id !== id) return;
       const t0 = performance.now();
-      const mesh = new CutSplatMesh(reply.data, splatSettings.tri > 0);
+      const mesh = new CutSplatMesh(reply.data);
       mesh.visible = false;
       this.parent.add(mesh);
       this.sets.get(job.combo)?.dispose();
       this.sets.set(job.combo, mesh);
-      this.building.set(id, { base: job.base, combo: job.combo, full: reply.count });
-      const share = this.count ? Math.round((reply.count / this.count) * 100) : 0;
-      const note = `${reply.count.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; own renderer`;
+      const full = reply.prunedFrom ?? reply.count;
+      if (reply.prunedFrom === undefined) this.building.set(id, { base: job.base, combo: job.combo, full });
+      const share = this.count ? Math.round((full / this.count) * 100) : 0;
+      const pruned = reply.prunedFrom !== undefined ? `${reply.count.toLocaleString()} of ${full.toLocaleString()} kept (${Math.round((reply.count / Math.max(1, full)) * 100)}%) by the saved pruning; ` : '';
+      const note = `${pruned}${full.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), uploaded in ${Math.round(performance.now() - t0)} ms; own renderer`;
       this.notes.set(job.combo, note);
       console.info(`[cut-splats] ${note}`);
     } finally {
@@ -196,7 +198,7 @@ export class CutSplats {
     }
     const old = this.sets.get(b.combo)!;
     const t0 = performance.now();
-    const mesh = new CutSplatMesh(r.data, splatSettings.tri > 0);
+    const mesh = new CutSplatMesh(r.data);
     mesh.visible = old.visible;
     this.parent.add(mesh);
     old.dispose();

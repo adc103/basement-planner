@@ -7,7 +7,7 @@
  *   ?splat=lod:150000,px:96           a smaller budget, smaller splats
  *   ?splat=lod:0                      everything else as default, LoD off
  *   ?splat=hz:90                      don't drop to 72 Hz while the scan shows
- *   ?splat=scale:0.7,aa:0             diagnostics: render resolution, anti-aliasing off
+ *   ?splat=prune:0                    cut-outs keep the splats that never show
  *
  * Keys: lod (splat budget, 0 = off), px (max splat radius, pixels) and std
  * (max standard deviations drawn), which only shape standard Gaussian scans:
@@ -15,7 +15,7 @@
  * alpha (min opacity drawn), sort (min ms between
  * sorts), fov0 / fov (full-detail and foveation cones, degrees), fovea (detail
  * at the cone's edge, 0..1), hz (frame rate while the scan shows, 0 = leave),
- * tri, prune, scale and aa (below).
+ * prune (below).
  */
 export interface SplatSettings {
   lod: number;
@@ -29,13 +29,8 @@ export interface SplatSettings {
   behind: number;
   hz: number;
   /** Cut-out renderer: one triangle per splat (3 corners) instead of a quad (4): 1 = triangle. */
-  tri: number;
   /** Cut-out sets leave out splats never visible from where you can stand: 0 = off. */
   prune: number;
-  /** The whole app's render resolution in AR (framebuffer scale), 1 = full. Set before entering AR. */
-  scale: number;
-  /** 4x anti-aliasing in AR: 0 = off (edges jaggier). Set before entering AR. */
-  aa: number;
 }
 
 /** Tuned for a Quest 3 looking through cut-outs: a bounded splat count, no huge faint splats, a steady 72 Hz. */
@@ -50,10 +45,7 @@ export const DEFAULT_SPLAT_SETTINGS: SplatSettings = {
   fovea: 0.4,
   behind: 0.1,
   hz: 72,
-  tri: 0,
   prune: 1,
-  scale: 1,
-  aa: 1,
 };
 
 /** Spark as it comes: everything off, all splats, its own size limits. */
@@ -68,10 +60,7 @@ export const STOCK_SPLAT_SETTINGS: SplatSettings = {
   fovea: 1,
   behind: 1,
   hz: 0,
-  tri: 0,
   prune: 0,
-  scale: 1,
-  aa: 1,
 };
 
 export function parseSplatSettings(search: string): { settings: SplatSettings; custom: string } {
@@ -92,5 +81,5 @@ export const splatSettings: SplatSettings = parseSplatSettings(typeof location =
 
 /** One line for the debug report. */
 export function describeSplatSettings(s: SplatSettings): string {
-  return `lod ${s.lod ? s.lod.toLocaleString() : 'off'}, px ${s.px} / std ${s.std.toFixed(2)} (standard scans only), alpha ${s.alpha.toFixed(3)}, fovea ${s.fov0}/${s.fov} deg at ${s.fovea}, ${s.hz ? `${s.hz} Hz` : 'rate unchanged'}, cut-outs ${s.tri ? 'triangles' : 'quads'}${s.prune ? ', pruned' : ', unpruned'}, scale ${s.scale}, aa ${s.aa ? 'on' : 'off'}`;
+  return `lod ${s.lod ? s.lod.toLocaleString() : 'off'}, px ${s.px} / std ${s.std.toFixed(2)} (standard scans only), alpha ${s.alpha.toFixed(3)}, fovea ${s.fov0}/${s.fov} deg at ${s.fovea}, ${s.hz ? `${s.hz} Hz` : 'rate unchanged'}${s.prune ? ', pruned' : ', unpruned'}`;
 }
