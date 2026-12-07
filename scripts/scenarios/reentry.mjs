@@ -15,7 +15,7 @@ const waitLock = async (want, s = 10) => {
   return state(app).roomLock;
 };
 const roomLogs = () => {
-  const logs = cli(['browser', 'logs'], { count: 200 }).result;
+  const logs = cli(['browser', 'logs'], { count: 600 }).result;
   const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
   return logs.filter((l) => l.timestamp > since && /^\[room\]|^\[xr\] reference/.test(l.message)).map((l) => l.message);
 };
@@ -76,18 +76,24 @@ check('after a reload: back in place, nothing imported again', s.roomLock === 'p
 
 // Placed somewhere else by hand (as Align would), it comes back there, not to
 // where Space Setup is: the anchor carries the whole room pose, not just "home".
+const checksBefore = () => roomLogs().filter((l) => /check: (in place|corrected|ambiguous|not checked)/.test(l)).length;
 setState(app, 'planShiftTest', '0.3,0.2,8,anchor');
 for (let i = 0; i < 20 && !roomLogs().slice(-2).some((l) => /room position saved/.test(l)); i++) await sleep(250);
+for (let i = 0; i < 60 && !roomLogs().slice(-3).some((l) => /check: offset from Space Setup recorded/.test(l)); i++) await sleep(250);
 await exitXR();
+const n0 = checksBefore();
 cli(['xr', 'enter'], {});
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: -1, y: 1.6, z: 0.5 } });
 s = { roomLock: await waitLock('placed'), ...state(app) };
 await sleep(400);
 s = state(app);
-for (let i = 0; i < 60 && !roomLogs().some((l) => /check: in place|check: corrected/.test(l)); i++) await sleep(250);
+for (let i = 0; i < 80 && checksBefore() <= n0; i++) await sleep(250);
 s = state(app);
 const shifted = s.roomLandmarks.split(',').map(Number);
-check('and the room check leaves a hand placement alone', roomLogs().some((l) => /check: in place/.test(l)) && !roomLogs().some((l) => /check: corrected/.test(l)), roomLogs().filter((l) => /check:/.test(l)).join(' | '));
+{
+  const last = roomLogs().filter((l) => /check: (in place|corrected|ambiguous|not checked)/.test(l)).pop() ?? '';
+  check('and the room check leaves a hand placement alone', /check: in place/.test(last), last);
+}
 check('a hand placement comes back where it was put (landmarks off by the shift, not reset)', s.roomLock === 'placed' && shifted.every((d) => d > 15), `${s.roomLock}; ${s.roomLandmarks}`);
 await exitXR();
 cli(['xr', 'enter'], {});

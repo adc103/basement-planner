@@ -52,6 +52,8 @@ export class RoomLock {
   status: LockStatus = 'off';
   /** Why it is lost, for the start card. */
   reason = '';
+  /** How many times a saved anchor has placed the plan (restored, not placed by hand). */
+  restores = 0;
   private epoch = 0;
   private session: LockSession | null = null;
   private key = '';
@@ -196,6 +198,7 @@ export class RoomLock {
       return null;
     }
     if (this.status === 'restoring' || this.status === 'lost') {
+      this.restores++;
       this.status = 'placed';
       this.reason = '';
       this.deps.log(`anchor first pose: ${pose.tx.toFixed(3)}, ${pose.tz.toFixed(3)} m, ${((pose.theta * 180) / Math.PI).toFixed(1)} deg`);

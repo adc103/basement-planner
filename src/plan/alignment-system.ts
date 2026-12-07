@@ -125,7 +125,7 @@ export class AlignmentSystem extends createSystem({
   private checkPending = false;
   private checkPlanes = -1;
   private checkSince = 0;
-  private lastRestoring = false;
+  private seenRestores = 0;
   /** A placement by hand waiting to record its offset from Space Setup (see roomCheck). */
   private recordPending = false;
   /** Test hook state for anchorDriftTest. */
@@ -337,6 +337,12 @@ export class AlignmentSystem extends createSystem({
         }
       }
     }
+    // Restored from the anchor (not placed by hand): check it against the room once its walls have arrived.
+    if (this.lock.restores !== this.seenRestores) {
+      this.seenRestores = this.lock.restores;
+      this.checkPending = true;
+      this.checkPlanes = -1;
+    }
     if (status === this.lastStatus) return;
     this.lastStatus = status;
     // Holding: no tool but Align (it places the plan) may stay on.
@@ -349,12 +355,6 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
-    // Restored from the anchor (not placed by hand): check it against the room once its walls have arrived.
-    if (status === 'placed' && this.lastRestoring) {
-      this.checkPending = true;
-      this.checkPlanes = -1;
-    }
-    this.lastRestoring = status === 'restoring';
     if (status === 'lost') this.say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
   }
 
@@ -506,6 +506,7 @@ export class AlignmentSystem extends createSystem({
     const key = ROOMFIT_PREFIX + appContext().session.store.plan.createdAt;
     if ('error' in fit) {
       debugLog.live.roomCheck = `not checked: ${fit.error}`;
+      console.info(`[room] check: ${debugLog.live.roomCheck}`);
       if (recording) writeOffset(key, null);
       return;
     }
@@ -526,6 +527,7 @@ export class AlignmentSystem extends createSystem({
     const turned = Math.abs((c.yaw * 180) / Math.PI);
     if (fit.close.length && (moved > ROOM_CHECK_AMBIGUOUS_M || turned > 20)) {
       debugLog.live.roomCheck = `ambiguous (${fit.close.length + 1} fits), nearest is ${moved.toFixed(2)} m away: left as restored`;
+      console.info(`[room] check: ${debugLog.live.roomCheck}`);
       this.say(app, 'The plan may be off from the room, and the room fits more than one way. Use Align (Room menu) and pinch two corners.');
       return;
     }
