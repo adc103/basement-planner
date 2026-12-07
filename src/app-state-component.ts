@@ -148,6 +148,8 @@ export const AppState = createComponent('AppState', {
   planShiftTest: { type: Types.String, default: '' },
   /** Test hook: replace the saved room-position handle with one that can't be restored. */
   anchorHandleBreak: { type: Types.Boolean, default: false },
+  /** Test hook: the next restored anchor comes back this far off ("dx,dz,deg"), as a Quest's sometimes does. */
+  anchorDriftTest: { type: Types.String, default: '' },
   /** Set by Realign to room: fit the plan as a whole onto Space Setup's walls. */
   realignRequested: { type: Types.Boolean, default: false },
   /** Last hint shown to the user. */

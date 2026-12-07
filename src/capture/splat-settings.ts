@@ -26,6 +26,8 @@ export interface SplatSettings {
   fovea: number;
   behind: number;
   hz: number;
+  /** Cut-out renderer: one triangle per splat (3 corners) instead of a quad (4): 1 = triangle. */
+  tri: number;
 }
 
 /** Tuned for a Quest 3 looking through cut-outs: a bounded splat count, no huge faint splats, a steady 72 Hz. */
@@ -40,6 +42,7 @@ export const DEFAULT_SPLAT_SETTINGS: SplatSettings = {
   fovea: 0.4,
   behind: 0.1,
   hz: 72,
+  tri: 0,
 };
 
 /** Spark as it comes: everything off, all splats, its own size limits. */
@@ -54,6 +57,7 @@ export const STOCK_SPLAT_SETTINGS: SplatSettings = {
   fovea: 1,
   behind: 1,
   hz: 0,
+  tri: 0,
 };
 
 export function parseSplatSettings(search: string): { settings: SplatSettings; custom: string } {

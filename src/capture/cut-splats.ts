@@ -11,6 +11,7 @@ import { CutSplatMesh } from './cut-splat-mesh.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { cutWindows } from './cut-windows.js';
 import { debugLog } from '../app/debug-report.js';
+import { splatSettings } from './splat-settings.js';
 
 /**
  * The see-through cuts' own splat renderer (no Spark): one CutSplatMesh per
@@ -164,7 +165,7 @@ export class CutSplats {
       this.pending.delete(id);
       if (!current() || job.base !== this.base || reply.id !== id) return;
       const t0 = performance.now();
-      const mesh = new CutSplatMesh(reply.data);
+      const mesh = new CutSplatMesh(reply.data, splatSettings.tri > 0);
       mesh.visible = false;
       this.parent.add(mesh);
       // DEBUG

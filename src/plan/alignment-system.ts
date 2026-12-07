@@ -26,6 +26,7 @@ import { dominantAxis, FEATURE_MARGIN, globalAlign, goodRoomFit, roomCorners, wa
 import { computeFootprints } from '../core/wallGeometry.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
+import { composePose, invertPose, poseSize, type Pose2 } from '../core/pose2.js';
 
 // Persistent anchors are a Quest Browser extension to WebXR anchors.
 type PersistableAnchor = XRAnchor & { requestPersistentHandle?: () => Promise<string> };
@@ -39,6 +40,34 @@ const KEY_PREFIX = 'bp:plan-anchor:';
 /** Ignore anchor jitter smaller than this (meters / radians). */
 const EPS_M = 0.0005;
 const EPS_RAD = 0.0005;
+/** Room check after a restore: Space Setup's walls unchanged this long before fitting, ms. */
+const ROOM_CHECK_SETTLE_MS = 2500;
+/** Closer than this to the best fit counts as in place (anchor noise), m / degrees. */
+const ROOM_CHECK_MIN_M = 0.04;
+const ROOM_CHECK_MIN_DEG = 1.5;
+/** With several fits about as good, only one this near where the plan already is is trusted, m. */
+const ROOM_CHECK_AMBIGUOUS_M = 0.75;
+
+type Fit = NonNullable<ReturnType<typeof globalAlign>>;
+
+/** Where the plan sat relative to Space Setup's best fit when its place was last set by hand (see roomCheck). */
+const ROOMFIT_PREFIX = 'bp:plan-roomfit:';
+function readOffset(key: string): Pose2 | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null') as Pose2 | null;
+    return v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.yaw) ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeOffset(key: string, offset: Pose2 | null): void {
+  try {
+    if (offset) localStorage.setItem(key, JSON.stringify(offset));
+    else localStorage.removeItem(key);
+  } catch {
+    // Storage full or blocked: the check then compares with Space Setup itself.
+  }
+}
 
 function readHandle(key: string): string | null {
   try {
@@ -92,6 +121,16 @@ export class AlignmentSystem extends createSystem({
   private lockChanges = 0;
   private lockHistory: string[] = [];
   private lastStatus = '';
+  /** A restored plan waiting for its check against Space Setup (see roomCheck). */
+  private checkPending = false;
+  private checkPlanes = -1;
+  private checkSince = 0;
+  private lastRestoring = false;
+  /** A placement by hand waiting to record its offset from Space Setup (see roomCheck). */
+  private recordPending = false;
+  /** Test hook state for anchorDriftTest. */
+  private driftNext: { theta: number; tx: number; tz: number } | null = null;
+  private drift: { anchor: LockAnchor; theta: number; tx: number; tz: number } | null = null;
   private frame: AnchorFrame | null = null;
   private refSpace: XRReferenceSpace | null = null;
   private select = new RightSelectTracker();
@@ -135,17 +174,19 @@ export class AlignmentSystem extends createSystem({
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    // This frame's XRFrame first: an anchor saved from the hooks or the room check needs it.
+    const xr = this.world.renderer.xr;
+    const frame = this.session ? (xr.getFrame() as AnchorFrame | null) : null;
+    const refSpace = this.session ? xr.getReferenceSpace() : null;
+    this.frame = frame;
+    this.refSpace = refSpace;
     this.publish(app);
+    this.roomCheck(app);
     if (!this.session) {
       this.cursor.visible = false;
       return;
     }
-    const xr = this.world.renderer.xr;
-    const frame = xr.getFrame() as AnchorFrame | null;
-    const refSpace = xr.getReferenceSpace();
     if (!frame || !refSpace) return;
-    this.frame = frame;
-    this.refSpace = refSpace;
 
     // A different plan (import, new) has its own anchor.
     this.lock.planChanged(KEY_PREFIX + appContext().session.store.plan.createdAt);
@@ -201,7 +242,13 @@ export class AlignmentSystem extends createSystem({
     const { x, y, z, w } = pose.transform.orientation;
     const ax = 1 - 2 * (y * y + z * z);
     const az = 2 * (x * z - w * y);
-    return { theta: Math.atan2(az, ax), tx: p.x, tz: p.z }; // theta = -yaw, see core/alignment poseFromTransform
+    // Test hook (anchorDriftTest): the restored anchor reads back off by a set amount.
+    if (this.driftNext && this.lock.status === 'restoring') {
+      this.drift = { anchor: a, ...this.driftNext };
+      this.driftNext = null;
+    }
+    const d = this.drift?.anchor === a ? this.drift : null;
+    return { theta: Math.atan2(az, ax) + (d?.theta ?? 0), tx: p.x + (d?.tx ?? 0), tz: p.z + (d?.tz ?? 0) }; // theta = -yaw, see core/alignment poseFromTransform
   }
 
   /** An anchor at the plan's origin as it is now, in this frame (null where anchors aren't available). */
@@ -263,6 +310,12 @@ export class AlignmentSystem extends createSystem({
       app.setValue(AppState, 'anchorHandleBreak', false);
       writeHandle(KEY_PREFIX + appContext().session.store.plan.createdAt, 'no-such-anchor');
     }
+    const drift = String(app.getValue(AppState, 'anchorDriftTest') ?? '');
+    if (drift) {
+      app.setValue(AppState, 'anchorDriftTest', '');
+      const [dx, dz, deg] = drift.split(',').map(Number);
+      this.driftNext = { tx: dx ?? 0, tz: dz ?? 0, theta: ((deg ?? 0) * Math.PI) / 180 };
+    }
     // Test hook: the plan's place as a stale session would have left it ("dx,dz,deg"),
     // or, with ",anchor", placed there as Align would (the anchor follows), the
     // way a headset leaves the plan at a non-zero room pose.
@@ -276,6 +329,8 @@ export class AlignmentSystem extends createSystem({
       t.theta += (Number(deg ?? 0) * Math.PI) / 180;
       if (how === 'anchor') {
         this.lock.placedByHand();
+        this.recordPending = true;
+        this.checkPlanes = -1;
         if (this.frame && this.refSpace) {
           const frame = this.frame, ref = this.refSpace;
           void this.lock.save(() => this.makeAnchor(frame, ref), null);
@@ -294,6 +349,12 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
+    // Restored from the anchor (not placed by hand): check it against the room once its walls have arrived.
+    if (status === 'placed' && this.lastRestoring) {
+      this.checkPending = true;
+      this.checkPlanes = -1;
+    }
+    this.lastRestoring = status === 'restoring';
     if (status === 'lost') this.say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
   }
 
@@ -345,6 +406,27 @@ export class AlignmentSystem extends createSystem({
    * doesn't change). When the room fits more than one way, ask for corners.
    */
   private realign(app: Entity): void {
+    const fit = this.roomFit();
+    if ('error' in fit) return this.say(app, fit.error);
+    const plan = appContext().session.store.plan;
+    if (fit.close.length) {
+      console.info(`[room] realign: ${fit.close.length + 1} fits about as good; asking for corners`);
+      return this.say(
+        app,
+        plan.reference
+          ? 'Your room fits more than one way round. Use Align (Room menu) and pinch your two reference corners.'
+          : 'Your room fits more than one way round. Use Align (Room menu) and pinch two corners you know.',
+      );
+    }
+    this.applyFit(fit.best, `Realigned to your Space Setup room (${fit.pct}% of walls match). Nothing in the plan changed.`, 'realigned');
+  }
+
+  /**
+   * The plan's real walls fitted, as a whole, onto Space Setup's walls: the
+   * best fit (its pose relative to where the plan is now) and the others
+   * about as good that doorways and corners don't rule out.
+   */
+  private roomFit(): { best: Fit; close: Fit[]; pct: number } | { error: string } {
     const plan = appContext().session.store.plan;
     // The plan's real walls with their doorways left open (gaps), so a doorway can tell look-alike fits apart.
     const real = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).flatMap((w) => {
@@ -363,42 +445,98 @@ export class AlignmentSystem extends createSystem({
     });
     const segs = spaceSetupSegments(this.queries.planes.entities);
     const room = segs.filter((w) => w.label === 'wall');
-    if (real.length < 2) return this.say(app, 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.');
-    if (room.length < 2) return this.say(app, 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.');
+    if (real.length < 2) return { error: 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.' };
+    if (room.length < 2) return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
     const source = wallFaceTargets(real);
     const features = { corners: roomCorners(room), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
     const r = globalAlign(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
     if (!r || !goodRoomFit(r)) {
-      console.info(`[room] realign: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
-      return this.say(app, "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners.");
+      console.info(`[room] fit to Space Setup: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
+      return { error: "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners." };
     }
-    // Still ambiguous: another fit about as good that its doorways don't rule out.
+    // Others about as good that its doorways don't rule out.
     const close = (r.alternatives ?? []).filter(
       (a) => Math.max(a.matched, a.covered ?? 0) >= Math.max(r.matched, r.covered ?? 0) - 0.05 && (a.features?.score ?? 0) >= (r.features?.score ?? 0) - FEATURE_MARGIN,
     );
-    if (close.length) {
-      console.info(`[room] realign: ${close.length + 1} fits about as good; asking for corners`);
-      return this.say(
-        app,
-        plan.reference
-          ? 'Your room fits more than one way round. Use Align (Room menu) and pinch your two reference corners.'
-          : 'Your room fits more than one way round. Use Align (Room menu) and pinch two corners you know.',
-      );
-    }
-    // r maps plan meters into the plan frame under the current transform; fold it into the transform.
+    return { best: r, close, pct: Math.round(Math.max(r.matched, r.covered ?? 0) * 100) };
+  }
+
+  /** Move the plan's place in the room by a fit (relative to where it is now) and save it. */
+  private applyFit(fit: Fit, message: string, what: string, byHand = true): void {
     const t = appContext().transform;
     const c = Math.cos(t.theta), sn = Math.sin(t.theta);
-    t.tx += c * r.pose.x - sn * r.pose.y;
-    t.tz += sn * r.pose.x + c * r.pose.y;
-    t.theta += r.pose.yaw;
+    t.tx += c * fit.pose.x - sn * fit.pose.y;
+    t.tz += sn * fit.pose.x + c * fit.pose.y;
+    t.theta += fit.pose.yaw;
     this.lock.placedByHand();
-    const pct = Math.round(Math.max(r.matched, r.covered ?? 0) * 100);
-    console.info(`[room] realigned: moved ${Math.hypot(r.pose.x, r.pose.y).toFixed(3)} m, turned ${((r.pose.yaw * 180) / Math.PI).toFixed(1)} deg, ${pct}% of walls match`);
+    console.info(`[room] ${what}: moved ${Math.hypot(fit.pose.x, fit.pose.y).toFixed(3)} m, turned ${((fit.pose.yaw * 180) / Math.PI).toFixed(1)} deg`);
+    // Realign puts the plan on Space Setup's fit: its offset is none.
+    if (byHand) writeOffset(ROOMFIT_PREFIX + appContext().session.store.plan.createdAt, { x: 0, y: 0, yaw: 0 });
     if (this.frame && this.refSpace) {
       const frame = this.frame, ref = this.refSpace;
-      void this.lock.save(() => this.makeAnchor(frame, ref), `Realigned to your Space Setup room (${pct}% of walls match). Nothing in the plan changed.`);
+      void this.lock.save(() => this.makeAnchor(frame, ref), message);
     }
     this.logLandmarks();
+  }
+
+  /**
+   * After the plan is restored from its anchor, check it against Space Setup
+   * once the room's walls have finished arriving: Quest sometimes brings an
+   * anchor back a little (or a lot) off. What is compared is the plan's
+   * offset from Space Setup's best fit against the offset recorded when its
+   * place was last set by hand, so a deliberate placement a little off Space
+   * Setup (two-corner Align) is kept and only the anchor's drift is undone.
+   * Among fits about as good, the one nearest the recorded offset wins.
+   * Nothing in the plan changes. After a placement by hand, the same wait
+   * records the new offset instead.
+   */
+  private roomCheck(app: Entity): void {
+    if ((!this.checkPending && !this.recordPending) || this.lock.status !== 'placed') return;
+    const walls = [...this.queries.planes.entities].length;
+    const now = performance.now();
+    if (walls !== this.checkPlanes) {
+      this.checkPlanes = walls;
+      this.checkSince = now;
+      return;
+    }
+    if (walls < 3 || now - this.checkSince < ROOM_CHECK_SETTLE_MS) return;
+    const fit = this.roomFit();
+    const recording = this.recordPending;
+    this.checkPending = this.recordPending = false;
+    const key = ROOMFIT_PREFIX + appContext().session.store.plan.createdAt;
+    if ('error' in fit) {
+      debugLog.live.roomCheck = `not checked: ${fit.error}`;
+      if (recording) writeOffset(key, null);
+      return;
+    }
+    const fits = [fit.best, ...fit.close].map((f) => f.pose);
+    if (recording) {
+      // Where the plan was just put, relative to Space Setup: the fit nearest it.
+      const offset = fits.reduce((a, b) => (poseSize(b) < poseSize(a) ? b : a));
+      writeOffset(key, offset);
+      debugLog.live.roomCheck = `offset from Space Setup recorded (${(Math.hypot(offset.x, offset.y) * 100).toFixed(1)} cm, ${Math.abs((offset.yaw * 180) / Math.PI).toFixed(1)} deg)`;
+      console.info(`[room] check: ${debugLog.live.roomCheck}`);
+      return;
+    }
+    // Restored: the correction that brings the offset back to the recorded one (none recorded: Space Setup itself).
+    const recorded = readOffset(key) ?? { x: 0, y: 0, yaw: 0 };
+    const corrections = fits.map((f) => composePose(f, invertPose(recorded)));
+    const c = corrections.reduce((a, b) => (poseSize(b) < poseSize(a) ? b : a));
+    const moved = Math.hypot(c.x, c.y);
+    const turned = Math.abs((c.yaw * 180) / Math.PI);
+    if (fit.close.length && (moved > ROOM_CHECK_AMBIGUOUS_M || turned > 20)) {
+      debugLog.live.roomCheck = `ambiguous (${fit.close.length + 1} fits), nearest is ${moved.toFixed(2)} m away: left as restored`;
+      this.say(app, 'The plan may be off from the room, and the room fits more than one way. Use Align (Room menu) and pinch two corners.');
+      return;
+    }
+    if (moved < ROOM_CHECK_MIN_M && turned < ROOM_CHECK_MIN_DEG) {
+      debugLog.live.roomCheck = `in place (${(moved * 100).toFixed(1)} cm, ${turned.toFixed(1)} deg from where it was set; ${fit.pct}% of walls match)`;
+      console.info(`[room] check: ${debugLog.live.roomCheck}`);
+      return;
+    }
+    debugLog.live.roomCheck = `corrected ${(moved * 100).toFixed(0)} cm, ${turned.toFixed(1)} deg (${fit.pct}% of walls match${fit.close.length ? `, nearest of ${fit.close.length + 1} fits` : ''})`;
+    if (!readOffset(key)) writeOffset(key, { x: 0, y: 0, yaw: 0 });
+    this.applyFit({ ...fit.best, pose: c }, `Plan re-fitted to your room: it had come back ${(moved * 100).toFixed(0)} cm and ${turned.toFixed(0)} degrees off. Nothing in the plan changed.`, 'room check corrected', false);
   }
 
   private withApp(fn: (app: Entity) => void): void {
@@ -435,6 +573,9 @@ export class AlignmentSystem extends createSystem({
     t.tx = sol.transform.tx;
     t.tz = sol.transform.tz;
     this.lock.placedByHand();
+    // Placed by hand: record how it sits against Space Setup once the walls are in (see roomCheck).
+    this.recordPending = true;
+    this.checkPlanes = -1;
     const off = Math.abs(sol.spanError) >= 0.5 ? ` The corners were ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer'} than recorded.` : '';
     void this.lock.save(() => this.makeAnchor(frame, refSpace), `Plan realigned.${off}`);
   }

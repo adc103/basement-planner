@@ -84,7 +84,10 @@ cli(['xr', 'set-transform'], { device: 'headset', position: { x: -1, y: 1.6, z: 
 s = { roomLock: await waitLock('placed'), ...state(app) };
 await sleep(400);
 s = state(app);
+await sleep(3500);
+s = state(app);
 const shifted = s.roomLandmarks.split(',').map(Number);
+check('and the room check leaves a hand placement alone', roomLogs().some((l) => /check: in place/.test(l)) && !roomLogs().some((l) => /check: corrected/.test(l)), roomLogs().filter((l) => /check:/.test(l)).join(' | '));
 check('a hand placement comes back where it was put (landmarks off by the shift, not reset)', s.roomLock === 'placed' && shifted.every((d) => d > 15), `${s.roomLock}; ${s.roomLandmarks}`);
 await exitXR();
 cli(['xr', 'enter'], {});
@@ -95,9 +98,23 @@ check('and again on the next visit, to the centimetre', again.every((d, i) => Ma
 
 setState(app, 'planShiftTest', '-0.3,-0.2,-8,anchor');
 for (let i = 0; i < 20 && !roomLogs().slice(-2).some((l) => /room position saved/.test(l)); i++) await sleep(250);
+await sleep(3500);
+check('placed by hand: its offset from Space Setup is recorded once the walls settle', roomLogs().some((l) => /check: offset from Space Setup recorded/.test(l)), roomLogs().slice(-4).join(' | '));
+
+// The anchor comes back off (as a Quest sometimes does): the plan is 25 cm and 6 degrees out on return.
+setState(app, 'anchorDriftTest', '0.25,-0.15,6');
 await sleep(300);
+await exitXR();
+cli(['xr', 'enter'], {});
+await waitLock('placed');
+for (let i = 0; i < 30 && !roomLogs().some((l) => /check: corrected|room check corrected/.test(l)); i++) await sleep(250);
+await sleep(500);
+s = state(app);
+check('a drifted anchor is re-fitted to the room on return', roomLogs().some((l) => /room check corrected: moved 0\.2\d* m, turned -?[56]\.\d deg/.test(l)), roomLogs().filter((l) => /check|corrected/.test(l)).join(' | '));
+check('and lines up with the room again (landmarks within 3 cm)', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}; ${s.message}`);
 
 // The saved position can't be restored: kept, plan hidden, Realign puts it back.
+const savesBefore = roomLogs().filter((l) => /room position saved/.test(l)).length;
 setState(app, 'anchorHandleBreak', true);
 await sleep(300);
 await exitXR();
@@ -105,7 +122,7 @@ cli(['xr', 'enter'], {});
 // And the placement in memory is stale (as from another session): 40 cm off and turned 12 degrees.
 setState(app, 'planShiftTest', '0.4,-0.3,12');
 s = { roomLock: await waitLock('lost', 15), ...state(app) };
-check('an unrestorable anchor: lost, not re-anchored somewhere stale', s.roomLock === 'lost' && !roomLogs().slice(-4).some((l) => /room position saved/.test(l)), `${s.roomLock}; ${roomLogs().slice(-4).join(' | ')}`);
+check('an unrestorable anchor: lost, not re-anchored somewhere stale', s.roomLock === 'lost' && roomLogs().filter((l) => /room position saved/.test(l)).length === savesBefore, `${s.roomLock}; ${roomLogs().slice(-4).join(' | ')}`);
 const planShown = cli(['ecs', 'find'], { namePattern: '^PlanSpace$' }).result.entities[0];
 const vis = planShown ? cli(['ecs', 'query'], { entityIndex: planShown.entityIndex }).result : null;
 console.log('PlanSpace', JSON.stringify(vis)?.slice(0, 200));

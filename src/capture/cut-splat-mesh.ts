@@ -136,7 +136,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
   readonly count: number;
   private readonly texture: DataTexture;
 
-  constructor(data: Float32Array) {
+  constructor(data: Float32Array, triangle = false) {
     const count = data.length / FLOATS_PER_SPLAT;
     const texels = Math.max(4, count * 4);
     const height = Math.ceil(texels / DATA_WIDTH);
@@ -148,8 +148,13 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     texture.needsUpdate = true;
 
     const geometry = new InstancedBufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    if (triangle) {
+      // One triangle around the [-1, 1] square (twice its area): 3 kernel runs per splat instead of 4.
+      geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    } else {
+      geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+      geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    }
     geometry.instanceCount = count;
 
     const material = new ShaderMaterial({
