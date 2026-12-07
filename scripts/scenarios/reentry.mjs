@@ -15,7 +15,7 @@ const waitLock = async (want, s = 10) => {
   return state(app).roomLock;
 };
 const roomLogs = () => {
-  const logs = cli(['browser', 'logs'], { count: 600 }).result;
+  const logs = cli(['browser', 'logs'], { count: 200 }).result;
   const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
   return logs.filter((l) => l.timestamp > since && /^\[room\]|^\[xr\] reference/.test(l.message)).map((l) => l.message);
 };
