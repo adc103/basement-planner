@@ -15,5 +15,6 @@ export default defineAssets({
   'length-label': uikitml('length-label.uikitml', 'Length Label'),
   inspector: uikitml('inspector.uikitml', 'Inspector'),
   keypad: uikitml('keypad.uikitml', 'Keypad'),
+  workspace: uikitml('workspace.uikitml', 'AI Workspace'),
   scan: uikitml('scan.uikitml', 'Scan Panel'),
 });

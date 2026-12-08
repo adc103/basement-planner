@@ -1,6 +1,9 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  Color,
+  ShapeUtils,
+  Vector2,
   createSystem,
   DoubleSide,
   FrontSide,
@@ -15,11 +18,14 @@ import { createEmptyPlan, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
+import { FINISH_COLORS } from '../core/plan2d.js';
+import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
+import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
@@ -37,6 +43,11 @@ interface Layer {
  */
 /** Wall height shown in the cutaway display, inches. */
 const CUTAWAY_IN = 36;
+
+/** An After preview may temporarily reveal its affected floor finishes. */
+export function floorLayerVisible(layerEnabled: boolean, review: ProposalReview, plan: Plan): boolean {
+  return layerEnabled || (review.previewCompareMode === 'after' && review.changedRooms.size > 0 && review.isCurrent(plan));
+}
 
 export class PlanViewSystem extends createSystem({
   app: { required: [AppState] },
@@ -56,8 +67,10 @@ export class PlanViewSystem extends createSystem({
    * right there, and a fill would cover the opening you cut.
    */
   private realHoled!: Mesh;
+  private floor!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private inXR = false;
   private dirty = true;
+  private lastPlan?: Plan;
   private display: string | null = null;
 
   init(): void {
@@ -82,6 +95,15 @@ export class PlanViewSystem extends createSystem({
     this.cutouts.renderOrder = -9;
     this.cutouts.frustumCulled = false;
     planSpace.add(this.cutouts);
+    this.floor = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.95 }));
+    this.floor.name = 'RoomFloorFinishes';
+    this.floor.visible = false;
+    planSpace.add(this.floor);
+    this.cleanupFuncs.push(() => {
+      this.floor.removeFromParent();
+      this.floor.geometry.dispose();
+      this.floor.material.dispose();
+    });
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.dirty = true;
     });
@@ -164,10 +186,16 @@ export class PlanViewSystem extends createSystem({
 
     // Built in plan space (under planSpace): a room-pose change moves the group, no rebuild.
     const { session } = appContext();
-    if (!this.dirty) return;
+    const plan = session.review.effectivePlan(session.store.plan);
+    const floorsShown = floorLayerVisible(layerShown(app, 'floors'), session.review, session.store.plan);
+    this.floor.visible = floorsShown && !!this.floor.geometry.getAttribute('position')?.count;
+    reportDrawn('floors', this.floor.visible ? 1 : 0);
+    if (!this.dirty && this.lastPlan === plan) return;
     this.dirty = false;
-
-    const plan = session.store.plan;
+    this.lastPlan = plan;
+    this.drawFloor(plan);
+    this.floor.visible = floorsShown && this.floor.visible;
+    reportDrawn('floors', this.floor.visible ? 1 : 0);
     const footprints = computeFootprints(plan);
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
@@ -237,6 +265,34 @@ export class PlanViewSystem extends createSystem({
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
     app.setValue(AppState, 'canRedo', session.store.canRedo);
+  }
+
+  private drawFloor(plan: Plan): void {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const color = new Color();
+    if (plan.rooms.some((room) => room.finish !== 'none')) {
+      for (const { room, face } of resolveRooms(plan)) {
+        if (!face || room.finish === 'none') continue;
+        const outline = face.inner.map((p) => new Vector2(p.x, p.y));
+        const holes = face.holes.map((ring) => ring.map((p) => new Vector2(p.x, p.y)));
+        const triangles = ShapeUtils.triangulateShape(outline, holes);
+        const points = outline.concat(...holes);
+        color.set(FINISH_COLORS[room.finish]);
+        for (const indices of triangles) for (const i of indices) {
+          const p = points[i]!;
+          positions.push(p.x * INCH_M, 0.006, p.y * INCH_M);
+          colors.push(color.r, color.g, color.b);
+        }
+      }
+    }
+    this.floor.geometry.dispose();
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.computeVertexNormals();
+    this.floor.geometry = geometry;
+    this.floor.visible = positions.length > 0;
   }
 
   private fill(layer: Layer, prisms: WallPrism[], outlineOnly: WallPrism[] = []): void {

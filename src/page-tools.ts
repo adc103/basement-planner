@@ -178,7 +178,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   importInput?.addEventListener('change', onImport);
   const p = session.store.plan;
   const hasPlan = p.walls.length + p.openings.length + p.rooms.length > 0;
-  say(session.restored && hasPlan ? 'Restored your saved plan.' : 'Enter AR, raise your left wrist for the menu, and start with Real > Import room.');
+  say(session.restored && hasPlan ? 'Restored your saved plan.' : 'Enter AR, raise your left wrist for the menu, and start with Setup → Import Space Setup.');
   return () => {
     unsub();
     captureInput?.removeEventListener('change', onCapture);

@@ -18,13 +18,19 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
-check('Room, Add, Measure, View and undo/redo before choosing', ['group-room', 'group-add', 'tool-measure', 'group-view', 'undo'].every((n) => t.has(n)) && !t.has('tool-walls') && !t.has('tool-realwall'), [...t].filter((n) => /group|tool/.test(n)).join(' '));
+check('Room, Add, Measure, View and undo/redo before choosing', ['ask-ai', 'look-ai', 'tool-select', 'group-room', 'group-add', 'tool-measure', 'group-view', 'undo'].every((n) => t.has(n)) && !t.has('pick-walls') && !t.has('tool-realwall'), [...t].filter((n) => /group|tool/.test(n)).join(' '));
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
-check('Add shows things to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && !t.has('tool-realwall') && !t.has('display'));
-await clickUi('tool-doors');
+check('Add shows things to place, nothing else', t.has('pick-walls') && t.has('pick-doors') && t.has('tool-pins') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display'));
+await clickUi('pick-doors');
 t = shown();
+check('Doors presents Planned and Real without activating either', t.has('tool-doors') && t.has('tool-realdoor') && !t.has('door-30') && state(app).tool === 'none');
+await clickUi('door-size');
+check('door sizes appear on request', shown().has('door-30'));
+await clickUi('door-30');
+t = shown();
+check('the chosen door preset controls placement width', state(app).doorWidth === 30, state(app).doorWidth);
 check('picking Door closes the picker and you are placing doors', state(app).tool === 'doors' && !t.has('tool-walls'), `${state(app).tool}; ${[...t].join(' ')}`);
 check('with Done in the footer', t.has('tool-done'));
 await clickUi('tool-done');
@@ -39,10 +45,13 @@ check('and the same press puts it away', state(app).tool === 'none', state(app).
 await clickUi('group-view');
 t = shown();
 check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
-const before = JSON.stringify(state(app).walls);
+const before = state(app);
 await clickUi('display');
-check('a View control changes how walls show, not the plan', /^Walls: /.test(state(app).message) && JSON.stringify(state(app).walls) === before, state(app).message);
+const after = state(app);
+check('View changes the planned-wall display without editing the plan', after.display !== before.display && after.walls === before.walls && /^Planned walls: /.test(after.message), after.message);
 await clickUi('group-add');
+await clickUi('pick-walls');
+check('Walls offers Planned and Real choices', shown().has('tool-walls') && shown().has('tool-realwall'));
 await clickUi('tool-walls');
 check('Wall: placing, with Finish in the footer', state(app).tool === 'walls' && shown().has('finish'), [...shown()].join(' '));
 cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.35, z: -0.6 } });

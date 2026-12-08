@@ -1,0 +1,27 @@
+<style>
+  .root { width: 420px; }
+  .body { flex-direction: column; gap: 12px; padding: 18px; }
+  .row { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  .title { font-size: 24px; color: #15372b; }
+  .title:dark { color: #f3fff8; }
+  .copy { font-size: 16px; line-height: 1.35; color: #314d41; }
+  .copy:dark { color: #dcebe3; }
+</style>
+<Panel class="root">
+  <div class="body">
+    <div class="title">Design assistant</div>
+    <div id="ai-context" class="copy">Point at a surface to add context.</div>
+    <div id="ai-transcript" class="copy"></div>
+    <div id="ai-response" class="copy">Local demo. Choose a named room or planned wall, or mark a surface.</div>
+    <div class="row">
+      <Button id="ai-mark" variant="secondary"><ButtonLabel>Mark area or point</ButtonLabel></Button>
+      <Button id="ai-clear" variant="secondary"><ButtonLabel>Clear latest mark</ButtonLabel></Button>
+      <Button id="ai-look" variant="secondary"><ButtonLabel id="ai-look-label">Look</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="ai-demo" variant="primary"><ButtonLabel id="ai-demo-label">Try demo proposal</ButtonLabel></Button>
+      <Button id="ai-voice" variant="secondary"><ButtonLabel>Dictate</ButtonLabel></Button>
+      <Button id="ai-close" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
+    </div>
+  </div>
+</Panel>

@@ -362,7 +362,8 @@ export class AlignmentSystem extends createSystem({
     if (status === this.lastStatus) return;
     this.lastStatus = status;
     // Holding: no tool but Align (it places the plan) may stay on.
-    if (!this.lock.ready && app.getValue(AppState, 'tool') !== Tool.None && app.getValue(AppState, 'tool') !== Tool.Align) app.setValue(AppState, 'tool', Tool.None);
+    const active = app.getValue(AppState, 'tool');
+    if (!this.lock.ready && active !== Tool.None && active !== Tool.Align && active !== Tool.Workspace) app.setValue(AppState, 'tool', Tool.None);
     app.setValue(AppState, 'roomLock', status);
     app.setValue(AppState, 'roomLockReason', this.lock.reason);
     // How often it changed, and the last few changes (seconds since load), to spot flicker on a headset.

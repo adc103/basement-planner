@@ -1,6 +1,7 @@
 import {
   DepthSensingSystem,
   World,
+  VisibilityState,
   InputSystem,
   PanelUISystem,
   SceneUnderstandingSystem,
@@ -30,8 +31,10 @@ import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
 import { PerfProbeSystem } from './app/perf-probe.js';
 import { PlanSpaceSystem } from './app/plan-space.js';
 import { InspectorSystem } from './inspector.js';
+import { WorkspaceSystem } from './workspace.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
+import { setupCompanion } from './page/companion.js';
 import { setupPlanPage } from './page/plan-page.js';
 import { AlignmentSystem } from './plan/alignment-system.js';
 import { PlanViewSystem } from './plan/plan-view.js';
@@ -86,6 +89,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     Reveal: RevealSystem,
     Splat: SplatSystem,
     Input: InputSystem,
+    Workspace: WorkspaceSystem,
     PanelUI: PanelUISystem,
     SceneUnderstanding: SceneUnderstandingSystem,
     Grab: GrabSystem,
@@ -117,6 +121,7 @@ createAppContext(session);
 void requestPersistentStorage();
 setupPageTools(session);
 setupPlanPage(session);
+setupCompanion(session);
 // Save immediately when the headset sleeps or the tab closes.
 addEventListener('pagehide', () => session.flush());
 document.addEventListener('visibilitychange', () => {
@@ -125,6 +130,29 @@ document.addEventListener('visibilitychange', () => {
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
   debugLog.live.xrFeatures = 'not in XR';
+  const companion = document.getElementById('companion');
+  const enter = document.getElementById('enter-mr') as HTMLButtonElement | null;
+  if (enter) {
+    enter.hidden = !world.xrEnabled;
+    enter.addEventListener('click', async () => {
+      enter.disabled = true;
+      try {
+        await world.launchXR();
+      } catch {
+        const status = document.getElementById('page-status');
+        if (status) status.textContent = 'Mixed reality could not start. Check headset permissions and try again.';
+      } finally {
+        enter.disabled = false;
+      }
+    });
+  }
+  const updateCompanion = (state: VisibilityState) => {
+    const immersive = state !== VisibilityState.NonImmersive;
+    document.body.toggleAttribute('data-immersive', immersive);
+    if (companion) companion.hidden = immersive;
+  };
+  updateCompanion(world.visibilityState.peek());
+  world.visibilityState.subscribe(updateCompanion);
   // Diagnostics from the page address: ?xroff=feature,... (see no-boundary) and ?near=metres.
   const off = [...xrOffFeatures()];
   const near = Number(new URLSearchParams(location.search).get('near'));
@@ -174,6 +202,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(RoomImportSystem);
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
+  world.registerSystem(WorkspaceSystem);
   world.registerSystem(DevStatsSystem);
   // Depth: real things in front of a see-through cut hide it (DepthOccludable), and the painted-joists preview.
   world.registerSystem(DepthSensingSystem, {

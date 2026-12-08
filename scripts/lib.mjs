@@ -106,6 +106,15 @@ export async function clickUi(name) {
   await pinch(t.position, { after: 400 });
 }
 
+// Open the companion tab before looking up capture or plan-file actions.
+export function openPlanFiles() {
+  const page = cli(['browser', 'snapshot'], {}).result.elements;
+  const tab = page.find((e) => e.name === 'Plans & Variants' && e.visible);
+  if (!tab) throw new Error('The Plans & Variants tab is not visible.');
+  cli(['browser', 'interact'], { steps: [{ action: 'click', ref: tab.ref }] });
+  return cli(['browser', 'snapshot'], {}).result.elements;
+}
+
 export function errorsSinceReload() {
   const logs = cli(['browser', 'logs'], { count: 200 }).result;
   const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));

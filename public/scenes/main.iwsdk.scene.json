@@ -113,6 +113,26 @@
       }
     },
     {
+      "id": "workspace",
+      "name": "AI Workspace",
+      "content": {
+        "type": "asset",
+        "asset": "workspace"
+      },
+      "transform": {
+        "position": [
+          0.32,
+          1.4,
+          -0.95
+        ],
+        "scale": 0.085
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {}
+      }
+    },
+    {
       "id": "keypad",
       "name": "Keypad",
       "content": {

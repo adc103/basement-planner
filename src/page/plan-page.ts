@@ -1,5 +1,5 @@
 import type { PlanSession } from '../app/planSession.js';
-import { finishTotals } from '../core/flooring.js';
+import { materialTakeoff } from '../core/takeoff.js';
 import { FINISH_NAMES, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
 
 /**
@@ -22,17 +22,19 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     const plan = session.store.plan;
     svgBox.innerHTML = plan.walls.length
       ? renderPlanSvg(plan, { title: plan.name }) + LEGEND
-      : '<p class="empty">No walls yet. Enter AR, then Import room or draw walls.</p>';
+      : '<p class="empty">No walls yet. Enter AR, then import Space Setup or draw walls.</p>';
     for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = plan.walls.length === 0;
-    // Keep clear of the page's button bar, which wraps on narrow windows.
-    const bar = doc.getElementById('page-tools');
-    if (bar) drawer.style.bottom = `${bar.offsetHeight + 24}px`;
     const list = roomSummaries(plan);
-    const totals = finishTotals(list);
+    const takeoff = materialTakeoff(plan);
+    const totals = takeoff.flooring;
     const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${FINISH_NAMES[r.finish]}</td></tr>`).join('');
     const totalRows = totals
       .map((t) => `<tr><td>${FINISH_NAMES[t.finish]}</td><td>${t.areaSqFt.toFixed(0)} sq ft</td><td>buy ${t.buySqFt} sq ft (+10%)</td></tr>`)
       .join('');
+    const takeoffBox = doc.getElementById('plan-takeoff');
+    if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall assumes two faces and 4 × 8 ft sheets.</p>
+      <dl class="takeoff"><div><dt>Studs</dt><dd>${takeoff.studs}</dd></div><div><dt>Plates</dt><dd>${Math.ceil(takeoff.plateFeet)} ft</dd></div><div><dt>Drywall</dt><dd>${takeoff.drywallSheets} sheets</dd></div></dl>
+      ${takeoff.narrowHallways.length ? `<p><strong>Check hallway clearance</strong></p><ul>${takeoff.narrowHallways.map((hall) => `<li>${esc(hall.name)} · ${hall.clearIn.toFixed(1)} in between wall faces</li>`).join('')}</ul>` : ''}`;
     rooms.innerHTML = list.length
       ? `<table><thead><tr><th>Room</th><th>Area</th><th>Floor</th></tr></thead><tbody>${rows}</tbody></table>` +
         (totals.length ? `<table><thead><tr><th>Flooring</th><th>Area</th><th>To buy</th></tr></thead><tbody>${totalRows}</tbody></table>` : '')

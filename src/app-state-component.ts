@@ -16,12 +16,13 @@ export const Tool = {
   Soffit: 'soffit',
   Scan: 'scan',
   Cutout: 'cutout',
+  Workspace: 'workspace',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Cutaway: 'cutaway', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout', Pin: 'pin' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it
@@ -29,6 +30,8 @@ export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room
  */
 export const AppState = createComponent('AppState', {
   tool: { type: Types.Enum, default: Tool.None, enum: Tool },
+  workspaceOpen: { type: Types.Boolean, default: false },
+  workspaceLook: { type: Types.Boolean, default: false },
   display: { type: Types.Enum, default: Display.Ghost, enum: Display },
   /** Walls in the plan (kept in sync by the plan view). */
   walls: { type: Types.Int32, default: 0 },
@@ -73,6 +76,7 @@ export const AppState = createComponent('AppState', {
   showRealWalls: { type: Types.Boolean, default: true },
   showPlanWalls: { type: Types.Boolean, default: true },
   showCeilings: { type: Types.Boolean, default: true },
+  showFloorFinishes: { type: Types.Boolean, default: false },
   showMeasures: { type: Types.Boolean, default: true },
   showRoomNames: { type: Types.Boolean, default: true },
   /** What each Show layer draws now, e.g. 'pictures:1 realWalls:12 ...' (for tests). */

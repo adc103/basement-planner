@@ -65,6 +65,7 @@ const w1 = state(app).walls;
 setState(app, 'tool', 'walls');
 await sleep(300);
 await pinch(targets().find((t) => t.name === 'group-add').position, { after: 500 });
+await pinch(targets().find((t) => t.name === 'pick-doors').position, { after: 500 });
 const doors = targets().find((t) => t.name === 'tool-doors');
 await pinch(doors.position, { after: 500 });
 check('menu press picks the tool', state(app).tool === 'doors', state(app).tool);
