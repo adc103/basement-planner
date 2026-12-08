@@ -1,6 +1,6 @@
 import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
-import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, type Backup, type BackupSource, type KV } from '../core/persistence.js';
+import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
 import { PlanStore } from '../core/store.js';
 
@@ -20,7 +20,8 @@ export interface PlanSession {
    */
   importJson(text: string): { plan: Plan; saved: boolean; backedUp: boolean };
   /** Empty the plan (undoable, previous plan kept in storage). */
-  startOver(): { saved: boolean; backedUp: boolean };
+  startOver(): { saved: boolean; backedUp: boolean; variantsReset: boolean };
+  onStartOver(fn: () => void): () => void;
   /** Plans kept from before an import, a Start over or a restore, newest first. */
   backups(): Backup[];
   /**
@@ -59,6 +60,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
   let pending: unknown = null;
 
   let saveFailed = false;
+  const startOverListeners = new Set<() => void>();
   const saveListeners = new Set<(failed: boolean) => void>();
   const write = () => {
     pending = null;
@@ -83,9 +85,10 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     pending = setTimer(write, debounceMs);
   });
 
+  const sessionReview = new ProposalReview();
   return {
     store,
-    review: new ProposalReview(),
+    review: sessionReview,
     restored: loaded.restored,
     flush,
     exportJson() {
@@ -103,7 +106,24 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       const backedUp = backup('start-over');
       store.replace('Start over', createEmptyPlan());
       flush();
-      return { saved: !saveFailed, backedUp };
+      sessionReview.discard();
+      let variantsReset = false;
+      try {
+        const target = storage === undefined ? globalThis.localStorage : storage;
+        if (target) {
+          if (target.removeItem) target.removeItem(VARIANTS_KEY);
+          else target.setItem(VARIANTS_KEY, 'null');
+          variantsReset = true;
+        }
+      } catch {
+        // A blocked storage operation must not prevent resetting the live plan.
+      }
+      for (const fn of startOverListeners) fn();
+      return { saved: !saveFailed, backedUp, variantsReset };
+    },
+    onStartOver(fn) {
+      startOverListeners.add(fn);
+      return () => startOverListeners.delete(fn);
     },
     backups: listBackups,
     restoreBackup(source) {
@@ -125,6 +145,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     dispose() {
       flush();
       unsubscribe();
+      startOverListeners.clear();
     },
   };
 }

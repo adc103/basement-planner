@@ -38,6 +38,40 @@ class CaptureService {
     for (const fn of this.listeners) fn(this.current, status);
   }
 
+  /** Capture one browser camera frame. The caller may annotate the canvas before JPEG encoding. */
+  async takePhoto(signal: AbortSignal, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Blob> {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('No browser camera is available.');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 768 } },
+    });
+    const stop = () => stream.getTracks().forEach((track) => track.stop());
+    const video = document.createElement('video');
+    try {
+      signal.throwIfAborted();
+      signal.addEventListener('abort', stop, { once: true });
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
+      signal.throwIfAborted();
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(768, video.videoWidth);
+      canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !canvas.width || !canvas.height) throw new Error('Camera frame unavailable.');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      annotate(ctx);
+      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+      signal.throwIfAborted();
+      if (!jpeg) throw new Error('Camera frame unavailable.');
+      return jpeg;
+    } finally {
+      signal.removeEventListener('abort', stop);
+      stop();
+      video.srcObject = null;
+    }
+  }
+
   /** Import an export ZIP (from the file picker, or a URL in tests). */
   async importZip(bytes: Uint8Array, fileName: string): Promise<void> {
     this.emit(`Reading ${fileName}...`);

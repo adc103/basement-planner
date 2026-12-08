@@ -1,3 +1,5 @@
+import { fixtureWallItems } from '../core/fixtures.js';
+import { fixturesFromScan, reconcileScanFixtures } from '../core/roomScan.js';
 import { formatLength } from '../core/units.js';
 import { createSystem, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
@@ -6,8 +8,7 @@ import { worldToPlan } from '../core/alignment.js';
 import { replaceExistingWalls } from '../core/ops.js';
 import { scanSignature, wallsFromScan, type ScanPlane } from '../core/roomScan.js';
 import { mToIn } from '../core/units.js';
-import { attachWallItems } from '../core/wallItems.js';
-import { collectPlanes, wallArtItems } from './space-setup.js';
+import { collectPlanes, scanFixtureItems } from './space-setup.js';
 import { roomState } from '../app/plan-space.js';
 
 /** Wait this long after the last plane change before importing (planes arrive in bursts). */
@@ -91,21 +92,18 @@ export class RoomImportSystem extends createSystem({
     const seen = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), plan.settings.foundationThickness);
     if (seen.walls.length < 2 || scanSignature(seen.walls, []) !== plan.settings.scanSignature) return;
     const floorY = floorHeight(planes);
-    const art = wallArtItems(planes, this.queries.meshes.entities, floorY);
-    const key = art.map((a) => a.corners.map((c) => `${Math.round(c.p.x)},${Math.round(c.p.y)},${Math.round(c.z)}`).join(';')).sort().join('|');
+    const detected = fixturesFromScan(plan, scanFixtureItems(planes, this.queries.meshes.entities, floorY));
+    const key = JSON.stringify(detected);
     const wallsKey = plan.walls.map((w) => w.id).join(',');
     if (key === this.picturesKey && wallsKey === this.picturesWalls) return;
     const first = this.picturesKey === null;
     this.picturesKey = key;
     this.picturesWalls = wallsKey;
-    const items = attachWallItems(plan, art);
-    const current = plan.wallItems.filter((i) => i.source === 'scan');
-    const same = (a: typeof items[number], b: typeof items[number]) => a.wallId === b.wallId && a.side === b.side && Math.abs(a.u0 - b.u0) < 1 && Math.abs(a.u1 - b.u1) < 1 && Math.abs(a.v0 - b.v0) < 1 && Math.abs(a.v1 - b.v1) < 1;
-    if (items.length === current.length && items.every((i) => current.some((c) => same(i, c)))) return;
-    store.edit('Pictures from Space Setup', (d) => {
-      d.wallItems = [...d.wallItems.filter((i) => i.source !== 'scan'), ...items];
-    });
-    app.setValue(AppState, 'wallItems', store.plan.wallItems.length);
+    const fixtures = reconcileScanFixtures(plan, detected);
+    if (JSON.stringify(fixtures) === JSON.stringify(plan.fixtures)) return;
+    store.edit('Fixtures from Space Setup', (d) => { d.fixtures = fixtures; });
+    const items = fixtureWallItems(store.plan);
+    app.setValue(AppState, 'wallItems', items.length);
     if (!first) app.setValue(AppState, 'message', `Space Setup's pictures updated: ${items.length} on the real walls.`);
   }
   private picturesAt = 0;
@@ -145,11 +143,9 @@ export class RoomImportSystem extends createSystem({
     let pictures = 0;
     store.edit('Import room', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
-      // Pictures Space Setup recognised hang on the real walls they are on (replacing the last import's).
-      const items = attachWallItems(d as never, wallArtItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
-      const ids = new Set(d.walls.map((w) => w.id));
-      d.wallItems = [...d.wallItems.filter((i) => i.source !== 'scan' && ids.has(i.wallId)), ...items];
-      pictures = items.length;
+      const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
+      d.fixtures = reconcileScanFixtures(d, detected);
+      pictures = fixtureWallItems(d).length;
       d.settings.scanSignature = signature;
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
@@ -162,7 +158,7 @@ export class RoomImportSystem extends createSystem({
       return;
     }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
-    app.setValue(AppState, 'wallItems', store.plan.wallItems.length);
+    app.setValue(AppState, 'wallItems', fixtureWallItems(store.plan).length);
     const pics = pictures ? ` ${pictures} picture${pictures === 1 ? '' : 's'} on them.` : '';
     app.setValue(AppState, 'message', `Imported ${count} real walls.${pics} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`);
   }

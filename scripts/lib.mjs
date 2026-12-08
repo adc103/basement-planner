@@ -25,7 +25,7 @@ export async function ensureSession() {
   const status = cli(['dev', 'status']);
   let started = false;
   if (!status.state?.running) {
-    cli(['dev', 'up', '--ai-mode', 'agent'], undefined, { timeout: 180000 });
+    cli(['dev', 'up', '--ai-mode', 'agent', '--allow-browser-automation'], undefined, { timeout: 180000 });
     started = true;
   }
   for (let i = 0; i < 60; i++) {

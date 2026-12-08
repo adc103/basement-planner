@@ -1,3 +1,4 @@
+import { fixtureSoffits, fixtureTop } from '../core/fixtures.js';
 import {
   BufferAttribute,
   DepthOccludable,
@@ -16,7 +17,6 @@ import {
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld } from '../core/alignment.js';
 import { ceilingFor, gridSegments } from '../core/ceiling.js';
-import { soffitTop } from '../core/pick.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { resolveRooms } from '../core/rooms.js';
 import { primaryAxis } from '../core/snapping.js';
@@ -117,14 +117,14 @@ export class CeilingViewSystem extends createSystem({
         }
       }
     }
-    const boxes: WallPrism[] = plan.soffits.map((s) => ({ wallId: s.id, poly: s.poly, z0: s.bottom, z1: soffitTop(plan, s.bottom) }));
+    const boxes: WallPrism[] = fixtureSoffits(plan).map((s) => ({ wallId: s.id, poly: s.poly, z0: s.bottom, z1: fixtureTop(plan, plan.fixtures.find((f) => f.id === s.id)!) }));
     this.fill(this.ceilings, prismPositions(slabs, transform));
     this.fill(this.soffits, prismPositions(boxes, transform));
     const edges = [...prismEdges(boxes, transform), ...grid];
     this.lines.geometry.dispose();
     this.lines.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(edges), 3));
     this.drawPaint(plan, transform);
-    app.setValue(AppState, 'soffits', plan.soffits.length);
+    app.setValue(AppState, 'soffits', fixtureSoffits(plan).length);
     app.setValue(AppState, 'joistHeightIn', plan.settings.joistHeight ?? 0);
   }
 

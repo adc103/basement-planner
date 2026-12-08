@@ -61,7 +61,7 @@ check('first press of Start over only asks', st().walls === before && /Press Sta
 await pinch(open('start-over').position, { after: 1200 });
 check('second press clears the plan', st().walls === 0, `${st().walls} walls`);
 check('and the scan', !st().captureLoaded, String(st().captureLoaded));
-check('and says Undo brings the plan back', /Undo brings the plan back/.test(st().message), st().message);
+check('and says Undo brings the plan back', /Undo restores the previous active plan/.test(st().message), st().message);
 await pinch(open('undo').position, { after: 500 });
 check('Undo brings the plan back', st().walls === before, `${st().walls} walls`);
 

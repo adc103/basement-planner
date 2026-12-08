@@ -1,3 +1,4 @@
+import { fixtureSoffits } from './fixtures.js';
 import type { Vec2 } from './geom2d.js';
 import { formatLength } from './units.js';
 import { add, norm, perp, scale, sub } from './geom2d.js';
@@ -38,8 +39,8 @@ export function soffitPoly(a: Vec2, b: Vec2, width: number): Vec2[] {
 
 /** Soffits that sit over a room: their middle is inside its outline. */
 export function soffitsIn(plan: Plan, outline: Vec2[] | null): Soffit[] {
-  if (!outline) return plan.soffits;
-  return plan.soffits.filter((s) => pointInPolygon(centroid(s.poly), outline));
+  if (!outline) return fixtureSoffits(plan);
+  return fixtureSoffits(plan).filter((s) => pointInPolygon(centroid(s.poly), outline));
 }
 
 /**

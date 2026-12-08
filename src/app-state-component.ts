@@ -17,12 +17,14 @@ export const Tool = {
   Scan: 'scan',
   Cutout: 'cutout',
   Workspace: 'workspace',
+  FixtureRect: 'fixture-rect',
+  FixtureBox: 'fixture-box',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Cutaway: 'cutaway', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout', Pin: 'pin' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout', Pin: 'pin', Fixture: 'fixture', Measure: 'measure' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it

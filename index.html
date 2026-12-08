@@ -28,8 +28,7 @@
           <button id="tab-files" type="button" role="tab" aria-controls="companion-files" aria-selected="false" data-companion-tab="companion-files">Plans &amp; Variants</button>
         </nav>
         <section id="companion-plan" role="tabpanel" aria-labelledby="tab-plan">
-          <div id="page-tools" class="actions"><button id="show-plan" type="button" aria-controls="plan-drawer">Show 2D plan</button></div>
-          <section id="plan-drawer" hidden>
+          <section id="plan-drawer">
             <div class="bar actions">
               <button id="print-plan" type="button">Print or save PDF</button>
               <button id="download-svg" type="button">Download SVG</button>
@@ -47,7 +46,7 @@
           <div class="companion-card">
             <h2>Headset input</h2>
             <label class="check"><input type="checkbox" id="ai-camera" /> Allow on-demand camera capture</label>
-            <p>Tap Look in the headset to request a frame. Demo frames stay on this device.</p>
+            <p>Tap Camera in the headset to request a frame. Demo frames stay on this device.</p>
             <label for="ai-draft">Draft a request for this device</label>
             <textarea id="ai-draft" rows="3" maxlength="500" placeholder="What would you change about this room?"></textarea>
             <button id="ai-save-draft" type="button">Save draft</button>

@@ -1,11 +1,12 @@
 import { generateFraming } from './framing.js';
-import { finishTotals } from './flooring.js';
-import { findRoomFaces, resolveRooms } from './rooms.js';
+import { WASTE, finishTotals } from './flooring.js';
+import { resolveRooms } from './rooms.js';
 import { polygonArea, wallLength } from './ops.js';
+import type { Vec2 } from './geom2d.js';
 import type { Plan } from './plan.js';
 
 /** Planning quantities for new wall construction. Existing framing is excluded. */
-export function materialTakeoff(plan: Plan) {
+export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan)) {
   const planned = plan.walls.filter((wall) => wall.kind === 'new' && !wall.demolish);
   const framing = generateFraming(plan);
   let drywallIn2 = 0;
@@ -16,16 +17,17 @@ export function materialTakeoff(plan: Plan) {
       + cuts.reduce((sum, item) => sum + Math.abs(polygonArea(item.points)), 0);
     drywallIn2 += 2 * Math.max(0, wallLength(plan, wall) * wall.height - removed);
   }
-  const rooms = plan.rooms.length ? resolveRooms(plan, findRoomFaces(plan)) : [];
   return {
     studs: framing.filter((member) => member.kind === 'stud' || member.kind === 'king' || member.kind === 'jack' || member.kind === 'cripple').length,
     plateFeet: framing.filter((member) => member.kind === 'plate').reduce((sum, member) => sum + member.len / 12, 0),
     drywallSqFt: drywallIn2 / 144,
-    drywallSheets: Math.ceil(drywallIn2 / (144 * 32)),
+    drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
     flooring: finishTotals(rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : [])),
     narrowHallways: rooms.flatMap(({ room, face }) => {
-      if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || face?.inner.length !== 4) return [];
-      const [a, b, c, d] = face.inner;
+      if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || !face) return [];
+      const corners = mergeCollinearEdges(face.inner);
+      if (corners.length !== 4) return [];
+      const [a, b, c, d] = corners;
       if (!a || !b || !c || !d) return [];
       const ab = Math.hypot(b.x - a.x, b.y - a.y);
       const bc = Math.hypot(c.x - b.x, c.y - b.y);
@@ -35,4 +37,14 @@ export function materialTakeoff(plan: Plan) {
       return clearIn < 36 ? [{ name: room.name, clearIn }] : [];
     }),
   };
+}
+
+function mergeCollinearEdges(poly: Vec2[]): Vec2[] {
+  return poly.filter((b, i) => {
+    const a = poly[(i + poly.length - 1) % poly.length]!;
+    const c = poly[(i + 1) % poly.length]!;
+    const ux = b.x - a.x, uy = b.y - a.y;
+    const vx = c.x - b.x, vy = c.y - b.y;
+    return ux * vx + uy * vy <= 0 || Math.abs(ux * vy - uy * vx) > 0.001 * Math.hypot(ux, uy) * Math.hypot(vx, vy);
+  });
 }

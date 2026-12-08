@@ -1,3 +1,4 @@
+import { fixtureCategory } from '../core/roomScan.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -84,12 +85,34 @@ export function collectWallArt(planes: ScanPlane[], meshes: Iterable<Entity>): A
   return out;
 }
 
-/** Wall art boxes in plan inches, heights above the floor. */
-export function wallArtItems(planes: ScanPlane[], meshes: Iterable<Entity>, floorY: number): ScanItem[] {
+/** Recognized objects' bounds in plan inches. */
+export function scanFixtureItems(planes: ScanPlane[], meshes: Iterable<Entity>, floorY: number): ScanItem[] {
   const t = appContext().transform;
-  return collectWallArt(planes, meshes).map((a) => ({
-    label: a.label,
-    corners: a.corners.map((c) => ({ p: worldToPlan(t, { x: c.x, z: c.z }), z: mToIn(c.y - floorY) })),
+  const items = collectWallArt(planes, meshes);
+  for (const plane of planes) {
+    const label = fixtureCategory(plane.label);
+    if (label && label !== 'wall art') items.push({ label, corners: plane.points.map((p) => new Vector3(p.x, p.y, p.z)) });
+  }
+  if (!spaceSetupView.hidden) for (const item of spaceSetupView.extraArt) {
+    const label = fixtureCategory(item.label);
+    if (label && label !== 'wall art') items.push({ ...item, label });
+  }
+  if (!spaceSetupView.hidden) for (const mesh of meshes) {
+    const label = fixtureCategory(String(mesh.getValue(XRMesh, 'semanticLabel') ?? ''));
+    const object = mesh.object3D;
+    if (!label || label === 'wall art' || !object) continue;
+    const lo = mesh.getVectorView(XRMesh, 'min');
+    const hi = mesh.getVectorView(XRMesh, 'max');
+    object.updateMatrixWorld(true);
+    const corners: Vector3[] = [];
+    for (const x of [lo[0]!, hi[0]!]) for (const y of [lo[1]!, hi[1]!]) for (const z of [lo[2]!, hi[2]!]) {
+      corners.push(new Vector3(x, y, z).applyMatrix4(object.matrixWorld));
+    }
+    items.push({ label, corners });
+  }
+  return items.map(({ label, corners }) => ({
+    label,
+    corners: corners.map((c) => ({ p: worldToPlan(t, c), z: mToIn(c.y - floorY) })),
   }));
 }
 

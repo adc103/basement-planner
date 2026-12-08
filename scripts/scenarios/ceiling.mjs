@@ -36,7 +36,7 @@ check('pinching the soffit selects it', state(app).selectedKind === 'soffit', st
 // Back beside your head to use the panel.
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 await sleep(300);
-for (let i = 0; i < 3; i++) await clickUi('sf-lower');
+for (let i = 0; i < 3; i++) await clickUi('fixture-z-less');
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const textOf = (sel) => {
   const r = cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result;

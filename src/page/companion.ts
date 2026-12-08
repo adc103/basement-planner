@@ -2,7 +2,7 @@ import type { PlanSession } from '../app/planSession.js';
 import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
 import { parsePlan, type Plan } from '../core/plan.js';
 
-const VARIANTS_KEY = 'bp:plan-variants:v1';
+import { VARIANTS_KEY } from '../core/persistence.js';
 type Variant = { id: string; name: string; plan: Plan | null };
 type Variants = { active: string; list: Variant[] };
 
@@ -38,8 +38,6 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
       if (panel) panel.hidden = !active;
       if (active && focus) tab.focus();
     }
-    const drawer = doc.getElementById('plan-drawer');
-    if (id === 'companion-plan' && drawer?.hidden) doc.getElementById('show-plan')?.click();
   }
   tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => activate(tab.dataset.companionTab ?? ''));
@@ -105,6 +103,10 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     return true;
   };
   refresh();
+  session.onStartOver(() => {
+    variants = readLayoutVariants(null);
+    refresh();
+  });
   picker?.addEventListener('change', () => {
     const next = variants.list.find((item) => item.id === picker.value);
     if (!next?.plan || next.id === variants.active) return;

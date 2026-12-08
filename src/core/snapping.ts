@@ -1,3 +1,4 @@
+import { fixtureBoxes } from './fixtures.js';
 import {
   add,
   dist,
@@ -230,7 +231,7 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     }
   }
   // Corners of scanned objects (furnace, storage...).
-  for (const o of plan.obstacles) {
+  for (const o of fixtureBoxes(plan)) {
     for (const c of o.poly) {
       const d = dist(c, raw);
       if (d <= bestD) {
@@ -320,7 +321,7 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
 
   // Edges of scanned objects (furniture), only when no wall is in reach: a
   // corner near a wall belongs on the wall, not on the sofa in front of it.
-  for (const o of bestE ? [] : plan.obstacles) {
+  for (const o of bestE ? [] : fixtureBoxes(plan)) {
     for (let i = 0; i < o.poly.length; i++) {
       const pr = projectOnSegment(raw, o.poly[i], o.poly[(i + 1) % o.poly.length]);
       const d = dist(pr.point, raw);

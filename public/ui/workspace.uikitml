@@ -11,10 +11,10 @@
   <div class="body">
     <div class="title">Design assistant</div>
     <div id="ai-context" class="copy">Pinch to mark a point. Hold and trace to mark an area.</div>
-    <div id="ai-transcript" class="copy"></div>
-    <div id="ai-response" class="copy">Ready when you are. Talk or point at a surface.</div>
+    <Input id="ai-transcript" size="sm" placeholder="Type or use keyboard dictation" />
+    <div id="ai-response" class="copy">Describe a change or point at a surface.</div>
     <div class="row">
-      <Button id="ai-talk" variant="primary"><ButtonLabel id="ai-talk-label">Talk</ButtonLabel></Button>
+      <Button id="ai-send" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
       <Button id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
       <Button id="ai-close" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
     </div>

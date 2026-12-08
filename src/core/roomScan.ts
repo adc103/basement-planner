@@ -1,3 +1,5 @@
+import { boxFixture, rectFixture, type Fixture, type Plan } from './plan.js';
+import { attachWallItems, isWallArtLabel, type ScanItem } from './wallItems.js';
 import { add, dist, intersectLines, norm, scale, sub, type Vec2 } from './geom2d.js';
 import { convexHull } from './poly.js';
 
@@ -354,4 +356,43 @@ export function scanSignature(walls: Array<{ a: Vec2; b: Vec2 }>, obstacles: Arr
   const str = parts.join('|');
   for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
   return `${walls.length}w${obstacles.length}o:${(h >>> 0).toString(36)}`;
+}
+
+/** Space Setup labels for fixtures. Room boundaries and openings are handled separately. */
+export function fixtureCategory(label: string): string | null {
+  const category = label.trim().toLowerCase().replace(/[_ -]+/g, ' ');
+  if (isWallArtLabel(category) || category === 'screen') return category === 'screen' ? 'screen' : 'wall art';
+  return /^(storage|couch|sofa|table|chair|desk|bed|shelf|cabinet|furniture|other furniture|other|lamp|plant|wall mounted appliance|door frame|stairs|column)$/.test(category)
+    && category !== 'door frame' ? category : null;
+}
+
+export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
+  const fixtures = new Map<string, Fixture>();
+  for (const item of items) {
+    const category = fixtureCategory(item.label);
+    if (!category || item.corners.length < 3) continue;
+    const xs = item.corners.map((c) => c.p.x), ys = item.corners.map((c) => c.p.y), zs = item.corners.map((c) => c.z);
+    const z = Math.max(0, Math.min(...zs));
+    const height = Math.max(...zs) - z;
+    const key = [category, ...[Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), z, height].map((v) => Math.round(v))].join(':');
+    const id = 'scan-fixture:' + key;
+    const wallItem = category === 'wall art' || category === 'screen' ? attachWallItems(plan, [item])[0] : undefined;
+    let fixture: Fixture;
+    if (wallItem) {
+      fixture = rectFixture({ ...wallItem, id, label: category });
+    } else {
+      const poly = convexHull(item.corners.map((c) => c.p));
+      if (poly.length < 3 || height < 1) continue;
+      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height);
+    }
+    fixtures.set(key, { ...fixture, scanKey: key });
+  }
+  return [...fixtures.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+export function reconcileScanFixtures(plan: Plan, detected: Fixture[]): Fixture[] {
+  const kept = plan.fixtures.filter((f) => f.source !== 'scan' || f.locked);
+  const retained = new Set(kept.map((f) => f.scanKey));
+  const ignored = new Set(plan.settings.ignoredScanFixtures);
+  return [...kept, ...detected.filter((f) => !retained.has(f.scanKey) && f.scanKey && !ignored.has(f.scanKey))];
 }
