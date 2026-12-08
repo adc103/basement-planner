@@ -276,7 +276,7 @@ export class InspectorSystem extends createSystem({
       store().edit('Fixture category', (d) => {
         const f = d.fixtures.find((item) => item.id === id);
         if (!f || f.shape === 'point' || f.category === 'soffit') return;
-        const categories = f.shape === 'rect' ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column'];
+        const categories = f.shape === 'rect' ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column', 'furnace', 'water-heater', 'post'];
         const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
         updateFixture(d, id, { category, label: category });
       });

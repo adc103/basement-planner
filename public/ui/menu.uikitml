@@ -25,6 +25,23 @@
 
   .dock-button { flex-shrink: 0; }
 
+  .object-row {
+    flex-direction: row;
+    flex-wrap: no-wrap;
+    gap: 6px;
+  }
+
+  .object-choice {
+    min-width: 48px;
+    padding-left: 4px;
+    padding-right: 4px;
+    flex-shrink: 0;
+  }
+
+  .object-label { font-size: 12px; }
+
+  #object-options { gap: 5px; }
+
   .strip {
     flex-direction: row;
     flex-wrap: wrap;
@@ -103,40 +120,37 @@
         <ButtonLabel id="start-over-label">Start over</ButtonLabel>
       </Button>
     </div>
-    <div id="strip-add" class="strip">
-      <Button id="tool-walls" variant="secondary"><ButtonLabel>Wall</ButtonLabel></Button>
-      <Button id="tool-doors" variant="secondary"><ButtonLabel>Door</ButtonLabel></Button>
-      <Button id="tool-rooms" variant="secondary">
+    <div id="strip-add" class="strip" style="flex-wrap: no-wrap">
+      <Button class="dock-button" id="tool-walls" variant="secondary"><ButtonLabel>Wall</ButtonLabel></Button>
+      <Button class="dock-button" id="tool-doors" variant="secondary"><ButtonLabel>Door</ButtonLabel></Button>
+      <Button class="dock-button" id="tool-rooms" variant="secondary">
         <ButtonLabel>Room name</ButtonLabel>
       </Button>
-      <Button id="tool-pins" variant="secondary">
-        <ButtonIcon>
-          <MapPin></MapPin>
-        </ButtonIcon>
-        <ButtonLabel id="pin-label">Outlet</ButtonLabel>
-      </Button>
-      <Button id="tool-fixture-rect" variant="secondary"><ButtonLabel>Wall fixture</ButtonLabel></Button>
-      <Button id="tool-fixture-box" variant="secondary"><ButtonLabel>Box fixture</ButtonLabel></Button>
-      <Button id="tool-soffit" variant="secondary">
-        <ButtonLabel>Soffit</ButtonLabel>
-      </Button>
+      <Button class="dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
-    <div id="pin-presets" class="strip" style="display: none; flex-direction: column">
-      <div class="groups">
-        <Button id="pin-electrical" variant="secondary"><ButtonLabel>Electrical</ButtonLabel></Button>
-        <Button id="pin-services" variant="secondary"><ButtonLabel>Plumbing / HVAC</ButtonLabel></Button>
-        <Button id="pin-structural" variant="secondary"><ButtonLabel>Structural</ButtonLabel></Button>
+    <div id="object-presets" class="strip" style="display: none; flex-direction: column">
+      <div id="object-groups" class="object-row">
+        <Button id="objects-electrical" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
+        <Button id="objects-mechanical" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>
+        <Button id="objects-structure" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Structure</ButtonLabel></Button>
+        <Button id="objects-furnishings" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Furnishings</ButtonLabel></Button>
       </div>
-      <div class="groups">
-        <Button id="pick-outlet" variant="secondary"><ButtonLabel>Outlet</ButtonLabel></Button>
-        <Button id="pick-switch" variant="secondary"><ButtonLabel>Switch</ButtonLabel></Button>
-        <Button id="pick-light" variant="secondary"><ButtonLabel>Light</ButtonLabel></Button>
-        <Button id="pick-panel" variant="secondary"><ButtonLabel>Panel</ButtonLabel></Button>
-        <Button id="pick-water-heater" variant="secondary"><ButtonLabel>Water heater</ButtonLabel></Button>
-        <Button id="pick-furnace" variant="secondary"><ButtonLabel>Furnace</ButtonLabel></Button>
-        <Button id="pick-drain" variant="secondary"><ButtonLabel>Drain</ButtonLabel></Button>
-        <Button id="pick-pipe" variant="secondary"><ButtonLabel>Pipe</ButtonLabel></Button>
-        <Button id="pick-post" variant="secondary"><ButtonLabel>Post</ButtonLabel></Button>
+      <div id="object-options" class="object-row">
+        <Button id="pick-outlet" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Outlet</ButtonLabel></Button>
+        <Button id="pick-switch" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Switch</ButtonLabel></Button>
+        <Button id="pick-light" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Light</ButtonLabel></Button>
+        <Button id="pick-panel" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Panel</ButtonLabel></Button>
+        <Button id="pick-furnace" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Furnace</ButtonLabel></Button>
+        <Button id="pick-water-heater" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Water heater</ButtonLabel></Button>
+        <Button id="pick-drain" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Drain</ButtonLabel></Button>
+        <Button id="pick-pipe" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Pipe</ButtonLabel></Button>
+        <Button id="pick-post" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Post</ButtonLabel></Button>
+        <Button id="pick-soffit" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Soffit</ButtonLabel></Button>
+        <Button id="pick-wall-frame" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Wall frame / TV</ButtonLabel></Button>
+        <Button id="pick-couch" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Couch</ButtonLabel></Button>
+        <Button id="pick-table" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Table / Desk</ButtonLabel></Button>
+        <Button id="pick-storage" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Storage</ButtonLabel></Button>
+        <Button id="pick-custom-box" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Custom box</ButtonLabel></Button>
       </div>
     </div>
     <div id="strip-view" class="strip">

@@ -18,6 +18,7 @@ import {
   Vector2,
 } from '@iwsdk/core';
 import { CLIP_DECLS, revealClip } from './reveal-clip.js';
+import { REVEAL_ORDER, testOpeningStencil } from './reveal-pass.js';
 import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
 import { splatWork } from '../app/perf-probe.js';
 
@@ -160,6 +161,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     geometry.instanceCount = count;
 
     const material = new ShaderMaterial({
+      ...testOpeningStencil,
       glslVersion: GLSL3,
       vertexShader,
       fragmentShader,
@@ -181,7 +183,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     this.bytes = pixels.byteLength;
     this.texture = texture;
     this.frustumCulled = false;
-    this.renderOrder = -99;
+    this.renderOrder = REVEAL_ORDER.splats;
   }
 
   /** The kernel's footprint depends on the eye's pixel size. */

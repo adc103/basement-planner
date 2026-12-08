@@ -120,6 +120,34 @@ const rectAll = await colours('rectangle cut-out');
 const rect = rectAll.magenta;
 check('the room behind shows through the rectangle', rect > 0.01 && rect < removed, `${(rect * 100).toFixed(1)}%`);
 check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002 && rectAll.yellow < 0.002, JSON.stringify(rectAll));
+// The emulator's back wall at -3.4 m is in front of the captured wall at -8 m.
+// Add the real wall from Space Setup so the full aperture is behind it.
+{
+  setState(app, 'tool', 'cutout');
+  const outlined = await colours('unobstructed rectangle outline');
+  // The outline's antialiased amber pixels land in both warm colour bins.
+  const warm = (pixels) => pixels.orange + pixels.yellow;
+  check('the edit outline shows around the unobstructed window', warm(outlined) > warm(rectAll) + 0.0002, JSON.stringify(outlined));
+  const count = state(app).walls;
+  setState(app, 'tool', 'realwall');
+  await pinch({ x: 0, y: 1.2, z: -3.4 });
+  if (state(app).walls === count) await pinch({ x: -2, y: 1.2, z: -3.4 });
+  check('a real wall was added in front of the cut', state(app).walls === count + 1, state(app).message);
+  setState(app, 'tool', 'none');
+  setState(app, 'selectedKind', 'none');
+  const blocked = await colours('rectangle behind added real wall, no active tool');
+  check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
+  setState(app, 'tool', 'cutout');
+  const blockedOutline = await colours('cutout editing behind added real wall');
+  check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && warm(blockedOutline) < 0.0002, JSON.stringify(blockedOutline));
+  // Remove just the foreground wall. The original opening remains unselected.
+  setState(app, 'tool', 'delete');
+  await pinch({ x: 0, y: 1.2, z: -3.4 });
+  setState(app, 'tool', 'none');
+  check('removing the added wall restores the same reveal', state(app).walls === count
+    && Math.abs((await magenta('rectangle unobstructed again')) - rect) < 0.003, state(app).message);
+}
+
 // At an angle, from both sides of the room: still the room beyond, through both faces of the wall, never the wall's inside.
 for (const x of [2.2, -2.2]) {
   cli(['xr', 'set-transform'], { device: 'headset', position: { x, y: 1.6, z: 0.5 } });
@@ -207,6 +235,7 @@ check('and it shows the same', Math.abs(redone.magenta - both) < 0.003 && redone
 {
   const n = builtLogs().length;
   const tool = state(app).tool;
+  setState(app, 'objectPreset', 'drain');
   setState(app, 'tool', 'pins');
   await sleep(200);
   await pinch({ x: 1.0, y: 0, z: -2.5 });

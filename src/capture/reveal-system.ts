@@ -36,6 +36,7 @@ import { captureService } from './capture-service.js';
 import { cutWindows } from './cut-windows.js';
 import { SplatSystem } from './splat-system.js';
 import { previewState } from './preview-status.js';
+import { REVEAL_ORDER, testOpeningStencil, writeOpeningStencil } from './reveal-pass.js';
 
 /** Standing this close to a window's wall faces still counts as inside it (walking through), meters. */
 const INSIDE_PAD_M = 0.15;
@@ -83,11 +84,10 @@ interface Window {
  * two faces (fitted from the scan's surfaces near the cut, so a picture frame
  * doesn't widen it; the plan's thickness where the scan has none). A wider
  * slab, the faces plus what hangs on them, is the invisible filter: splats
- * in it (the wall's own surfaces, frames, trim) are dropped. Five draws
- * before anything else (no stencil):
- *  1. mask: the cap at the face you see (the other faces away), depth only,
- *     hidden by real things in front of it (depth occlusion): nothing below
- *     draws outside the opening;
+ * in it (the wall's own surfaces, frames, trim) are dropped. After the wall
+ * occlusion pass, five draws use a stencil bit for the visible opening:
+ *  1. mask: the cap at the face you see, hidden by real-world depth sensing
+ *     or a closer plan wall. Only successful fragments set the stencil bit;
  *  2. backdrop: a dim surface at the far face, through that cap only, so a
  *     spot nothing was scanned behind reads as gone, not as your wall;
  *  3. the splat, only behind the backdrop (depth greater), and only splats
@@ -119,11 +119,12 @@ export class RevealSystem extends createSystem({
 
   init(): void {
     // Stays in the opaque list (transparent false) so it draws before everything (renderOrder).
-    this.maskMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: FrontSide });
+    this.maskMat = new MeshBasicMaterial({ ...writeOpeningStencil, colorWrite: false, depthWrite: true, side: FrontSide });
     // Standing inside the wall's thickness: every face around you is the opening.
-    this.maskInsideMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: BackSide });
-    this.jambMat = new MeshBasicMaterial({ vertexColors: true, toneMapped: false, depthWrite: true, depthFunc: GreaterEqualDepth, side: BackSide });
+    this.maskInsideMat = new MeshBasicMaterial({ ...writeOpeningStencil, colorWrite: false, depthWrite: true, side: BackSide });
+    this.jambMat = new MeshBasicMaterial({ ...testOpeningStencil, vertexColors: true, toneMapped: false, depthWrite: true, depthFunc: GreaterEqualDepth, side: BackSide });
     this.backdropMat = new MeshBasicMaterial({
+      ...testOpeningStencil,
       color: 0x050505,
       opacity: 0.6,
       transparent: false,
@@ -134,8 +135,11 @@ export class RevealSystem extends createSystem({
       depthFunc: GreaterEqualDepth,
       side: BackSide,
     });
-    this.plugMat = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthFunc: AlwaysDepth, side: BackSide });
-    this.cleanupFuncs.push(() => this.clear());
+    this.plugMat = new MeshBasicMaterial({ ...testOpeningStencil, colorWrite: false, depthWrite: true, depthFunc: AlwaysDepth, side: BackSide });
+    this.cleanupFuncs.push(() => {
+      this.clear();
+      for (const mat of [this.maskMat, this.maskInsideMat, this.jambMat, this.backdropMat, this.plugMat]) mat.dispose();
+    });
   }
 
   update(): void {
@@ -382,7 +386,7 @@ export class RevealSystem extends createSystem({
     const { caps, sides, prism } = openingGeometry(outlineIn, f0, f1);
     const mask = new Mesh(caps, this.maskMat);
     mask.name = `RevealMask:${name}`;
-    mask.renderOrder = -100;
+    mask.renderOrder = REVEAL_ORDER.mask;
     mask.frustumCulled = false;
     const maskEntity = this.world.createTransformEntity(mask, { parent: planSpaceEntity(this.world as never) });
     // Real things in front of the window (you, furniture) hide it, and so the splat.
@@ -393,11 +397,9 @@ export class RevealSystem extends createSystem({
     backdrop.name = `RevealBackdrop:${name}`;
     const plug = new Mesh(prism, this.plugMat);
     plug.name = `RevealPlug:${name}`;
-    // Backdrop after the mask (-100), before the splat (-99); the edges after the splat, so they cover
-    // anything drawn behind them (only inside the opening: the mask's depth); then the plug.
-    backdrop.renderOrder = -99.5;
-    jambs.renderOrder = -98.5;
-    plug.renderOrder = -98;
+    backdrop.renderOrder = REVEAL_ORDER.backdrop;
+    jambs.renderOrder = REVEAL_ORDER.jambs;
+    plug.renderOrder = REVEAL_ORDER.plug;
     for (const m of [jambs, backdrop, plug]) {
       m.frustumCulled = false;
       planSpace.add(m);

@@ -22,7 +22,31 @@ const drag = async (from, to) => {
   await sleep(400);
 };
 
-setState(app, 'tool', 'fixture-rect');
+const showDock = async (shown) => {
+  cli(['xr', 'set-transform'], { device: LEFT, position: shown
+    ? { x: -0.1, y: 1.3, z: -0.45 } : { x: -0.3, y: 0.9, z: -0.15 } });
+  await sleep(350);
+};
+const pickObject = async (group, id) => {
+  await showDock(true);
+  await clickUi('group-add');
+  await clickUi('tool-objects');
+  await clickUi(`objects-${group}`);
+  await clickUi(`pick-${id}`);
+  await showDock(false);
+};
+
+await pickObject('electrical', 'panel');
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+check('Panel places a wall rectangle with its category and dimensions', state(app).selectedKind === 'fixture'
+  && inspect('#fixture-category-label')?.text === 'Category: Panel'
+  && inspect('#fixture-width-value')?.text === '1\' 4"'
+  && inspect('#fixture-depth-value')?.text === '1"'
+  && inspect('#fixture-height-value')?.text === '2\' 6"'
+  && inspect('#fixture-z-value')?.text === '3\' 6"');
+await clickUi('insp-delete');
+
+await pickObject('furnishings', 'wall-frame');
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
 check('the category button names the wall fixture category', inspect('#fixture-category-label')?.text === 'Category: Wall Art');
@@ -37,7 +61,7 @@ check('holding a wall fixture slides it along the wall and up', movedRect.length
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
-setState(app, 'tool', 'fixture-box');
+await pickObject('furnishings', 'custom-box');
 await pinch({ x: -0.5, y: 0, z: -0.68 });
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
 await clickUi('fixture-height-more');

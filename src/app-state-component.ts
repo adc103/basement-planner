@@ -50,7 +50,7 @@ export const AppState = createComponent('AppState', {
   selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
   selectedId: { type: Types.String, default: '' },
   /** Pin type the Pins tool places (a MARKER_TYPES value). */
-  pinType: { type: Types.String, default: 'outlet' },
+  objectPreset: { type: Types.String, default: 'outlet' },
   /** Set by the menu's Import room button; the room import consumes it. */
   importRequested: { type: Types.Boolean, default: false },
   /** Where the selection is, for tests: wall "ax,ay,bx,by" or door "wallId@offset" (inches). */
