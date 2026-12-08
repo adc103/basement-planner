@@ -9,6 +9,7 @@ import { upsertRoom } from '../core/ops.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
+import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
 
 export const ROOM_NAMES = ['Family room', 'Bedroom', 'Bathroom', 'Office', 'Gym', 'Laundry', 'Storage', 'Utility', 'Room'];
 const LABEL_Y_M = 0.08;
@@ -41,6 +42,8 @@ export class RoomsToolSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     this.drawLabels();
+    this.labels.visible = layerShown(app, 'roomNames') || selectedOf(app, Selection.Room) !== '';
+    reportDrawn('roomNames', this.labels.visible && this.labels.children.length ? 1 : 0);
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || app.getValue(AppState, 'tool') !== Tool.Rooms) {
       this.ring?.hide();

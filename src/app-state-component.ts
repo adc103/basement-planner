@@ -68,6 +68,15 @@ export const AppState = createComponent('AppState', {
   captureInfo: { type: Types.String, default: '' },
   /** Show the aligned scan in the room. */
   scanShown: { type: Types.Boolean, default: true },
+  /** View > Show layers (see app/show-layers.ts); remembered on this device. */
+  showPictures: { type: Types.Boolean, default: true },
+  showRealWalls: { type: Types.Boolean, default: true },
+  showPlanWalls: { type: Types.Boolean, default: true },
+  showCeilings: { type: Types.Boolean, default: true },
+  showMeasures: { type: Types.Boolean, default: true },
+  showRoomNames: { type: Types.Boolean, default: true },
+  /** What each Show layer draws now, e.g. 'pictures:1 realWalls:12 ...' (for tests). */
+  layersDrawn: { type: Types.String, default: '' },
   /** Walls Space Setup has for this room (0 = none or not known yet). */
   spaceSetupWalls: { type: Types.Int16, default: 0 },
   /** Start over: empty plan, no scan (set by the menu or a test). */

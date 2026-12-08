@@ -40,6 +40,7 @@ import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
+import { layerShown, reportDrawn } from '../app/show-layers.js';
 
 class DoorError extends Error {}
 
@@ -150,6 +151,8 @@ export class RealToolsSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     this.drawMeasures();
+    this.measureLines.visible = this.measureLabels.length > 0 && layerShown(app, 'measures');
+    reportDrawn('measures', this.measureLines.visible ? 1 : 0);
     this.drawPins();
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;

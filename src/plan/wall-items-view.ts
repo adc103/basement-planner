@@ -5,6 +5,7 @@ import { planToWorld } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
+import { layerShown, reportDrawn } from '../app/show-layers.js';
 
 /** Drawn this far off the wall face, so it sits on the picture, not inside the wall, meters. */
 const OFF_FACE_M = 0.01;
@@ -32,7 +33,8 @@ export class WallItemsViewSystem extends createSystem({
     const { session } = appContext();
     const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     const plan = session.store.plan;
-    this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive && layerShown(app, 'pictures');
+    reportDrawn('pictures', this.root.visible && plan.wallItems.length ? 1 : 0);
     const key = plan.updatedAt;
     if (key === this.key) return;
     this.key = key;

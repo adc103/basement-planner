@@ -23,6 +23,7 @@ import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wal
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
+import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf, showKey } from '../app/show-layers.js';
 
 interface Layer {
   mesh: Mesh;
@@ -129,6 +130,10 @@ export class PlanViewSystem extends createSystem({
     if (app.getValue(AppState, 'resetRequested')) {
       app.setValue(AppState, 'resetRequested', false);
       appContext().session.store.load(createEmptyPlan());
+      // A reset (test hook) also shows every layer again.
+      for (const l of Object.values(LAYERS)) app.setValue(AppState, l.field, true);
+      app.setValue(AppState, 'scanShown', true);
+      saveShowPrefs(app);
     }
     if (app.getValue(AppState, 'demoRequested')) {
       app.setValue(AppState, 'demoRequested', false);
@@ -151,7 +156,7 @@ export class PlanViewSystem extends createSystem({
     // Cut and removed-wall outlines are for editing: the plain preview shows clean
     // openings. They show with a tool that edits them, or for the one selected.
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
-    const outlines = `${tool}|${app.getValue(AppState, 'selectedKind')}|${app.getValue(AppState, 'selectedId')}`;
+    const outlines = `${tool}|${app.getValue(AppState, 'selectedKind')}|${app.getValue(AppState, 'selectedId')}|${showKey(app)}`;
     if (outlines !== this.outlinesFor) {
       this.outlinesFor = outlines;
       this.dirty = true;
@@ -168,6 +173,11 @@ export class PlanViewSystem extends createSystem({
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
+    // View > Show: a hidden layer keeps only the selected wall (tools that
+    // edit the layer turn it back on in layerShown).
+    const showReal = layerShown(app, 'realWalls');
+    const showPlanned = layerShown(app, 'planWalls');
+    const selWall = selectedOf(app, Selection.Wall);
     const planned: WallPrism[] = [];
     const real: WallPrism[] = [];
     const realOutline: WallPrism[] = [];
@@ -180,6 +190,7 @@ export class PlanViewSystem extends createSystem({
         if (editingRemoved || (selKind === Selection.Wall && selId === wall.id)) removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
         continue;
       }
+      if (!(wall.kind === 'existing' ? showReal : showPlanned) && wall.id !== selWall) continue;
       // Cutaway cuts every wall at waist height, like a doll's house.
       const height = this.display === Display.Cutaway ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
       const shown = height === wall.height ? wall : { ...wall, height };
@@ -199,6 +210,16 @@ export class PlanViewSystem extends createSystem({
       (wall.kind === 'existing' ? real : planned).push(...wallPrisms(fp, shown, plan.openings));
     }
     this.fill(this.planned, planned);
+    let realN = 0;
+    let plannedN = 0;
+    for (const wall of plan.walls) {
+      if (wall.demolish || !footprints.get(wall.id)) continue;
+      const on = wall.id === selWall || (wall.kind === 'existing' ? showReal : showPlanned);
+      if (on && wall.kind === 'existing') realN++;
+      else if (on) plannedN++;
+    }
+    reportDrawn('realWalls', realN);
+    reportDrawn('planWalls', plannedN);
     this.fill(this.real, real, realOutline);
     this.fillHoled(holed);
     const t = PLAN_SPACE;

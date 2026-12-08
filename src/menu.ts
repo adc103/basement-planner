@@ -7,6 +7,7 @@ import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
+import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
 import { MARKER_TYPES } from './core/plan.js';
 import { MARKER_INFO } from './core/plan2d.js';
 
@@ -133,6 +134,10 @@ export class MenuSystem extends createSystem({
   private queued: string | null = null;
   private welcomeUp = false;
   private doc: UIKitMLAsset | undefined;
+  private prefsLoaded = false;
+  /** Show toggles as last drawn on the buttons. */
+  private shownKey = '';
+  private drawnVersion = -1;
 
   init(): void {
     this.toastHolder = new Group();
@@ -146,7 +151,7 @@ export class MenuSystem extends createSystem({
     this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo']) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -196,9 +201,21 @@ export class MenuSystem extends createSystem({
       this.withApp((app) => {
         const shown = !(app.getValue(AppState, 'scanShown') ?? true);
         app.setValue(AppState, 'scanShown', shown);
+        saveShowPrefs(app);
         app.setValue(AppState, 'message', shown ? 'Scan shown.' : 'Scan hidden. It stays lined up.');
       }),
     );
+    // View > Show: hide a layer; it still shows while you edit it, and for what you select.
+    for (const l of Object.values(LAYERS)) {
+      on(l.button, () =>
+        this.withApp((app) => {
+          const shown = !(app.getValue(AppState, l.field) ?? true);
+          app.setValue(AppState, l.field, shown);
+          saveShowPrefs(app);
+          app.setValue(AppState, 'message', shown ? `${l.label}: shown.` : `${l.label}: hidden. They still show while you edit them, or for the one you select.`);
+        }),
+      );
+    }
     on('door-size', () => this.withApp((app) => {
       const width = app.getValue(AppState, 'doorWidth');
       const isDoor = app.getValue(AppState, 'doorIsDoor');
@@ -314,6 +331,23 @@ export class MenuSystem extends createSystem({
     }
     const app = this.queries.app.entities.values().next().value;
     if (!app || !this.panel?.object3D) return;
+    if (!this.prefsLoaded) {
+      this.prefsLoaded = true;
+      loadShowPrefs(app);
+    }
+    const sum = drawnSummary();
+    if (sum.version !== this.drawnVersion) {
+      this.drawnVersion = sum.version;
+      app.setValue(AppState, 'layersDrawn', sum.text);
+    }
+    let shownKey = app.getValue(AppState, 'scanShown') ? '1' : '0';
+    for (const l of Object.values(LAYERS)) shownKey += app.getValue(AppState, l.field) ? '1' : '0';
+    if (shownKey !== this.shownKey) {
+      this.shownKey = shownKey;
+      const lit = (id: string, on: boolean) => this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
+      lit('view-scan', !!app.getValue(AppState, 'scanShown'));
+      for (const l of Object.values(LAYERS)) lit(l.button, !!app.getValue(AppState, l.field));
+    }
     // An edit the plan refused (a door would no longer fit, say): say why.
     // The confirm window ran out: put the label back.
     if (this.startOverArmed && performance.now() - this.startOverArmed > START_OVER_CONFIRM_MS) {

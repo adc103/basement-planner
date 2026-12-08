@@ -23,7 +23,8 @@ import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import type { WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
-import { AppState, Display } from '../app-state-component.js';
+import { AppState, Display, Selection } from '../app-state-component.js';
+import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
 
 /** Drywall and drop-tile thickness as drawn, inches. */
 const SLAB_IN = 0.75;
@@ -85,12 +86,14 @@ export class CeilingViewSystem extends createSystem({
         mat.side = ghost ? DoubleSide : FrontSide;
         mat.needsUpdate = true;
       }
-      // Cutaway looks down into rooms: no ceilings in the way.
-      const shown = display !== Display.Cutaway;
-      this.ceilings.visible = shown;
-      this.soffits.visible = shown;
-      this.lines.visible = shown;
     }
+    // Cutaway looks down into rooms: no ceilings in the way. View > Show can
+    // hide them; they come back with a ceiling tool or a selected soffit.
+    const shown = display !== Display.Cutaway && (layerShown(app, 'ceilings') || selectedOf(app, Selection.Soffit) !== '');
+    this.ceilings.visible = shown;
+    this.soffits.visible = shown;
+    this.lines.visible = shown;
+    reportDrawn('ceilings', shown ? 1 : 0);
     const { session } = appContext();
     const transform = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     if (!this.dirty) return;
@@ -169,6 +172,6 @@ export class CeilingViewSystem extends createSystem({
     geo.computeVertexNormals();
     mesh.geometry.dispose();
     mesh.geometry = geo;
-    mesh.visible = positions.length > 0 && this.display !== Display.Cutaway;
+    mesh.visible = positions.length > 0 && this.display !== Display.Cutaway; // update() applies View > Show next
   }
 }

@@ -34,6 +34,17 @@
     border-color: #8a8d94;
   }
 
+  .show-title {
+    width: 100%;
+    font-size: 14px;
+    color: #3a3b40;
+    padding-top: 4px;
+  }
+
+  .show-title:dark {
+    color: #dddfe3;
+  }
+
   .footer {
     flex-direction: row;
     gap: 6px;
@@ -138,8 +149,27 @@
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Walls: see-through</ButtonLabel>
       </Button>
-      <Button id="view-scan" variant="secondary" style="display: none">
-        <ButtonLabel id="view-scan-label">Hide scan</ButtonLabel>
+      <div class="show-title">Show (lit = on)</div>
+      <Button id="view-scan" variant="primary" style="display: none">
+        <ButtonLabel>Scan</ButtonLabel>
+      </Button>
+      <Button id="show-pictures" variant="primary">
+        <ButtonLabel>Pictures</ButtonLabel>
+      </Button>
+      <Button id="show-realwalls" variant="primary">
+        <ButtonLabel>Real walls</ButtonLabel>
+      </Button>
+      <Button id="show-planwalls" variant="primary">
+        <ButtonLabel>Planned walls</ButtonLabel>
+      </Button>
+      <Button id="show-ceilings" variant="primary">
+        <ButtonLabel>Ceilings</ButtonLabel>
+      </Button>
+      <Button id="show-measures" variant="primary">
+        <ButtonLabel>Measurements</ButtonLabel>
+      </Button>
+      <Button id="show-roomnames" variant="primary">
+        <ButtonLabel>Room names</ButtonLabel>
       </Button>
     </div>
     <div class="footer">
