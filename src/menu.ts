@@ -21,7 +21,6 @@ const PRESS_HOLD_MS = 250;
 const AIM_BELOW_EYES_M = 0.15;
 
 type GroupId = 'room' | 'add' | 'view';
-type PlacementPicker = 'walls' | 'doors' | 'sizes' | 'pins';
 
 /**
  * Dock groups and their tools. Room: getting the real room in and lined up.
@@ -113,8 +112,8 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
-  private doorLabel: UIKit.Text | null | undefined;
   private pinLabel: UIKit.Text | null | undefined;
+  private lastDoorPreset = -1;
   private shown: boolean | null = null;
   private lastMessage = '';
   private lastTool = '';
@@ -143,7 +142,7 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
-  private picker: PlacementPicker | null = null;
+  private pinPicker = false;
   private pinCategory: keyof typeof PIN_CATEGORIES = 'electrical';
   private drawnVersion = -1;
 
@@ -156,10 +155,9 @@ export class MenuSystem extends createSystem({
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
-    this.doorLabel = doc?.getElementById<UIKit.Text>('door-size-label');
     this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'door-size', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -177,13 +175,13 @@ export class MenuSystem extends createSystem({
         // Tapping the open group closes it; otherwise open it and resume its last tool.
         if (this.group === g) {
           this.setGroup(null);
-          this.setPicker(null);
+          this.setPinPicker(false);
           return;
         }
         // Opening a group only shows its tools: nothing changes what a pinch
         // does until you tap one. The tool you were using stays on (checking
         // another group's settings doesn't interrupt an edit).
-        this.setPicker(null);
+        this.setPinPicker(false);
         this.setGroup(g);
         const now = app.getValue(AppState, 'tool') ?? Tool.None;
         if (groupOf(now) !== g) app.setValue(AppState, 'message', now === Tool.None ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
@@ -198,6 +196,10 @@ export class MenuSystem extends createSystem({
       on(id, () =>
         this.withApp((app) => {
           if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.None);
+          if (tool === Tool.Doors) {
+            app.setValue(AppState, 'doorWidth', 32);
+            app.setValue(AppState, 'doorIsDoor', true);
+          }
           this.setTool(app, tool);
           if (PLACE_TOOLS.has(tool)) this.setGroup(null);
         }),
@@ -208,10 +210,10 @@ export class MenuSystem extends createSystem({
     on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
     on('view-scan', () =>
       this.withApp((app) => {
-        const shown = !(app.getValue(AppState, 'scanShown') ?? true);
+        const shown = !app.getValue(AppState, 'scanShown');
         app.setValue(AppState, 'scanShown', shown);
         saveShowPrefs(app);
-        app.setValue(AppState, 'message', shown ? 'Scan shown.' : 'Scan hidden. It stays lined up.');
+        app.setValue(AppState, 'message', shown ? 'Alignment overlay shown.' : 'Alignment overlay hidden.');
       }),
     );
     // View > Show: hide a layer; it still shows while you edit it, and for what you select.
@@ -225,25 +227,23 @@ export class MenuSystem extends createSystem({
         }),
       );
     }
-    on('pick-walls', () => this.setPicker(this.picker === 'walls' ? null : 'walls'));
-    on('pick-doors', () => this.setPicker(this.picker === 'doors' || this.picker === 'sizes' ? null : 'doors'));
-    on('door-size', () => this.setPicker(this.picker === 'sizes' ? 'doors' : 'sizes'));
+    on('wall-planned', () => this.withApp((app) => this.setTool(app, Tool.Walls)));
+    on('door-planned', () => this.withApp((app) => this.setTool(app, Tool.Doors)));
     for (const [i, id] of ['door-30', 'door-32', 'door-36', 'door-open'].entries()) {
       const preset = DOOR_SIZES[i]!;
       on(id, () => this.withApp((app) => {
         app.setValue(AppState, 'doorWidth', preset.width);
         app.setValue(AppState, 'doorIsDoor', preset.door);
-        this.doorLabel?.setProperties({ text: `Planned: ${preset.label}` });
         this.setTool(app, Tool.Doors);
         this.setGroup(null);
         app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
       }));
     }
-    on('tool-pins', () => this.setPicker(this.picker === 'pins' ? null : 'pins'));
+    on('tool-pins', () => this.setPinPicker(!this.pinPicker));
     for (const category of Object.keys(PIN_CATEGORIES) as (keyof typeof PIN_CATEGORIES)[]) {
       on(`pin-${category}`, () => {
         this.pinCategory = category;
-        this.setPicker('pins');
+        this.setPinPicker(true);
       });
     }
     for (const type of MARKER_TYPES) {
@@ -255,15 +255,13 @@ export class MenuSystem extends createSystem({
         app.setValue(AppState, 'message', `${MARKER_INFO[type].name}. Pinch a surface to place it.`);
       }));
     }
-    const openWorkspace = (look: boolean) => this.withApp((app) => {
+    const openWorkspace = () => this.withApp((app) => {
       app.setValue(AppState, 'tool', Tool.Workspace);
       app.setValue(AppState, 'workspaceOpen', true);
-      if (look) app.setValue(AppState, 'workspaceLook', true);
       this.setGroup(null);
     });
-    on('ask-ai', () => openWorkspace(false));
-    on('look-ai', () => openWorkspace(true));
-    on('proposal-revise', () => openWorkspace(false));
+    on('ask-ai', openWorkspace);
+    on('proposal-revise', openWorkspace);
     on('proposal-compare', () => {
       const { review } = appContext().session;
       if (review.activeProposal) review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
@@ -351,13 +349,10 @@ export class MenuSystem extends createSystem({
     app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
   }
 
-  private setPicker(picker: PlacementPicker | null): void {
-    this.picker = picker;
-    this.doc?.getElementById('wall-presets')?.setProperties({ display: picker === 'walls' ? 'flex' : 'none' });
-    this.doc?.getElementById('door-presets')?.setProperties({ display: picker === 'doors' || picker === 'sizes' ? 'flex' : 'none' });
-    this.doc?.getElementById('door-sizes')?.setProperties({ display: picker === 'sizes' ? 'flex' : 'none' });
-    this.doc?.getElementById('pin-presets')?.setProperties({ display: picker === 'pins' ? 'flex' : 'none' });
-    if (picker !== 'pins') return;
+  private setPinPicker(open: boolean): void {
+    this.pinPicker = open;
+    this.doc?.getElementById('pin-presets')?.setProperties({ display: open ? 'flex' : 'none' });
+    if (!open) return;
     for (const [category, types] of Object.entries(PIN_CATEGORIES)) {
       this.doc?.getElementById(`pin-${category}`)?.setProperties({ variant: category === this.pinCategory ? 'primary' : 'secondary' } as never);
       for (const type of types) this.doc?.getElementById(`pick-${type}`)?.setProperties({ display: category === this.pinCategory ? 'flex' : 'none' });
@@ -365,7 +360,7 @@ export class MenuSystem extends createSystem({
   }
 
   private setGroup(g: GroupId | null): void {
-    if (g !== 'add') this.setPicker(null);
+    if (g !== 'add') this.setPinPicker(false);
     this.group = g;
     for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
     for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
@@ -516,9 +511,27 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
       this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
       const placing = tool !== Tool.None && tool !== Tool.Select && tool !== Tool.Workspace;
+      const walls = tool === Tool.Walls || tool === Tool.RealWall;
+      const doors = tool === Tool.Doors || tool === Tool.RealDoor;
+      this.doc?.getElementById('wall-kind-controls')?.setProperties({ display: walls ? 'flex' : 'none' });
+      this.doc?.getElementById('door-kind-controls')?.setProperties({ display: doors ? 'flex' : 'none' });
+      this.doc?.getElementById('door-sizes')?.setProperties({ display: tool === Tool.Doors ? 'flex' : 'none' });
+      this.doc?.getElementById('wall-planned')?.setProperties({ variant: tool === Tool.Walls ? 'primary' : 'secondary' } as never);
+      this.doc?.getElementById('door-planned')?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
       this.doc?.getElementById('tool-controls')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${TOOL_NAMES[tool] ?? tool})` });
+    }
+    if (tool === Tool.Doors) {
+      const width = app.getValue(AppState, 'doorWidth');
+      const isDoor = app.getValue(AppState, 'doorIsDoor');
+      const preset = DOOR_SIZES.findIndex((s) => s.width === width && s.door === isDoor);
+      if (preset !== this.lastDoorPreset) {
+        this.lastDoorPreset = preset;
+        for (const [i, id] of ['door-30', 'door-32', 'door-36', 'door-open'].entries()) {
+          this.doc?.getElementById(id)?.setProperties({ variant: i === preset ? 'primary' : 'secondary' } as never);
+        }
+      }
     }
     // Reset reference corners only with Align, once some are saved.
     const canReset = tool === Tool.Align && !!appContext().session.store.plan.reference;
