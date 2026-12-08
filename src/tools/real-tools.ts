@@ -158,7 +158,7 @@ export class RealToolsSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins || tool === Tool.Ceiling || tool === Tool.Soffit);
     // Aligning a scan only needs the hit-test: it reads surfaceProbe.
-    const probing = inXR && tool === Tool.Scan;
+    const probing = inXR && (tool === Tool.Scan || tool === Tool.Workspace);
     this.setTargeting(active || probing);
     surfaceProbe.hit = false;
     if (probing) {

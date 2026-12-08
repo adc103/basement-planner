@@ -57,7 +57,7 @@
   }
 </style>
 <Panel class="root">
-  <div class="content">
+  <div id="insp-edit" class="content">
     <div id="insp-title" class="title">Wall</div>
     <div id="insp-info" class="info">-</div>
     <div id="wall-row-1" class="row">
@@ -215,6 +215,9 @@
         <ButtonLabel>Raise 1 in</ButtonLabel>
       </Button>
     </div>
+    <div id="pin-row" class="row" style="display: none">
+      <Button id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>
+    </div>
     <div class="row">
       <Button id="insp-delete" variant="secondary">
         <ButtonIcon>
@@ -226,5 +229,9 @@
         <ButtonLabel>Done</ButtonLabel>
       </Button>
     </div>
+  </div>
+  <div id="insp-undo-row" class="content" style="display: none">
+    <div class="info">Deleted from plan</div>
+    <div class="row"><Button id="insp-undo-delete" variant="primary"><ButtonLabel>Undo</ButtonLabel></Button></div>
   </div>
 </Panel>

@@ -18,7 +18,7 @@ const EASE_RATE = 0.25;
 /** The wrist menu holds still this long after a press ends, ms. */
 const PRESS_HOLD_MS = 250;
 /** The wrist menu faces this far below the middle of the eyes, meters. */
-const AIM_BELOW_EYES_M = 0.15;
+const AIM_BELOW_EYES_M = 0.05;
 
 type GroupId = 'room' | 'add' | 'view';
 
@@ -30,8 +30,8 @@ type GroupId = 'room' | 'add' | 'view';
  * selected thing's panel.
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
-  room: [Tool.RealWall, Tool.RealDoor, Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [Tool.Walls, Tool.Doors, Tool.Rooms, Tool.Pins, Tool.Soffit],
+  room: [Tool.Ceiling, Tool.Align, Tool.Scan],
+  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -46,7 +46,6 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch corners on the floor; pinch twice to finish.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
   ['tool-select', Tool.Select, 'Pinch a wall or door, then drag its round handles.'],
-  ['tool-delete', Tool.Delete, 'Point at a wall or door and pinch to delete it.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
@@ -81,6 +80,11 @@ const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
   { width: 36, door: true, label: '36 in door' },
   { width: 36, door: false, label: '36 in opening' },
 ];
+const PIN_CATEGORIES = {
+  electrical: ['outlet', 'switch', 'panel', 'light'],
+  services: ['water-heater', 'furnace', 'drain', 'pipe'],
+  structural: ['post'],
+} as const;
 const TRACKED_MIN_Y = 0.2;
 /** The dock opens when your left wrist is within this angle of where you look, and closes past the second. */
 const SHOW_DEG = 40;
@@ -137,6 +141,9 @@ export class MenuSystem extends createSystem({
   private prefsLoaded = false;
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
+  private reviewKey = '';
+  private picker: 'doors' | 'pins' | null = null;
+  private pinCategory: keyof typeof PIN_CATEGORIES = 'electrical';
   private drawnVersion = -1;
 
   init(): void {
@@ -158,6 +165,7 @@ export class MenuSystem extends createSystem({
 
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
+      if (el) el.name = id;
       el?.addEventListener('click', fn);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
     };
@@ -168,13 +176,13 @@ export class MenuSystem extends createSystem({
         // Tapping the open group closes it; otherwise open it and resume its last tool.
         if (this.group === g) {
           this.setGroup(null);
-          this.setTool(app, Tool.None);
-          app.setValue(AppState, 'message', 'Tools put away. Tap a group to pick one again.');
+          this.setPicker(null);
           return;
         }
         // Opening a group only shows its tools: nothing changes what a pinch
         // does until you tap one. The tool you were using stays on (checking
         // another group's settings doesn't interrupt an edit).
+        this.setPicker(null);
         this.setGroup(g);
         const now = app.getValue(AppState, 'tool') ?? Tool.None;
         if (groupOf(now) !== g) app.setValue(AppState, 'message', now === Tool.None ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
@@ -216,30 +224,62 @@ export class MenuSystem extends createSystem({
         }),
       );
     }
-    on('door-size', () => this.withApp((app) => {
-      const width = app.getValue(AppState, 'doorWidth');
-      const isDoor = app.getValue(AppState, 'doorIsDoor');
-      const i = DOOR_SIZES.findIndex((s) => s.width === width && s.door === isDoor);
-      const next = DOOR_SIZES[(i + 1) % DOOR_SIZES.length];
-      app.setValue(AppState, 'doorWidth', next.width);
-      app.setValue(AppState, 'doorIsDoor', next.door);
-      this.doorLabel?.setProperties({ text: next.label });
-      if (app.getValue(AppState, 'tool') !== Tool.Doors) this.setTool(app, Tool.Doors);
-      app.setValue(AppState, 'message', `${next.label}. Point at a wall and pinch to add it.`);
-    }));
-    on('tool-pins', () => this.withApp((app) => {
-      // First press picks the Pins tool; each press after that moves to the next pin type.
-      if (app.getValue(AppState, 'tool') === Tool.Pins) {
-        const types = MARKER_TYPES as readonly string[];
-        const next = types[(types.indexOf(app.getValue(AppState, 'pinType') ?? 'outlet') + 1) % types.length];
-        app.setValue(AppState, 'pinType', next);
-      } else {
+    on('door-size', () => this.setPicker(this.picker === 'doors' ? null : 'doors'));
+    for (const [i, id] of ['door-30', 'door-32', 'door-36', 'door-open'].entries()) {
+      const preset = DOOR_SIZES[i]!;
+      on(id, () => this.withApp((app) => {
+        app.setValue(AppState, 'doorWidth', preset.width);
+        app.setValue(AppState, 'doorIsDoor', preset.door);
+        this.doorLabel?.setProperties({ text: preset.label });
+        this.setTool(app, Tool.Doors);
+        this.setGroup(null);
+        app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
+      }));
+    }
+    on('tool-pins', () => this.setPicker(this.picker === 'pins' ? null : 'pins'));
+    for (const category of Object.keys(PIN_CATEGORIES) as (keyof typeof PIN_CATEGORIES)[]) {
+      on(`pin-${category}`, () => {
+        this.pinCategory = category;
+        this.setPicker('pins');
+      });
+    }
+    for (const type of MARKER_TYPES) {
+      on(`pick-${type}`, () => this.withApp((app) => {
+        app.setValue(AppState, 'pinType', type);
+        this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
         this.setTool(app, Tool.Pins);
-      }
+        this.setGroup(null);
+        app.setValue(AppState, 'message', `${MARKER_INFO[type].name}. Pinch a surface to place it.`);
+      }));
+    }
+    const openWorkspace = (look: boolean) => this.withApp((app) => {
+      app.setValue(AppState, 'tool', Tool.Workspace);
+      app.setValue(AppState, 'workspaceOpen', true);
+      if (look) app.setValue(AppState, 'workspaceLook', true);
       this.setGroup(null);
-      const type = app.getValue(AppState, 'pinType') as keyof typeof MARKER_INFO;
-      this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
-      app.setValue(AppState, 'message', `Pins: ${MARKER_INFO[type].name}. Pinch a surface to place it; press Pins again for the next type.`);
+    });
+    on('ask-ai', () => openWorkspace(false));
+    on('look-ai', () => openWorkspace(true));
+    on('proposal-revise', () => openWorkspace(false));
+    on('proposal-compare', () => {
+      const { review } = appContext().session;
+      if (review.activeProposal) review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
+    });
+    on('proposal-apply', () => this.withApp((app) => {
+      const { review, store } = appContext().session;
+      const floorChanged = review.changedRooms.size > 0;
+      const applied = review.apply(store);
+      if (applied && floorChanged) {
+        app.setValue(AppState, 'showFloorFinishes', true);
+        saveShowPrefs(app);
+      }
+      this.setTool(app, Tool.None);
+      app.setValue(AppState, 'message', applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.');
+    }));
+    on('proposal-discard', () => this.withApp((app) => {
+      appContext().session.review.discard();
+      this.setTool(app, Tool.None);
+      app.setValue(AppState, 'message', 'Proposal discarded.');
     }));
     // Start over: a second press within a few seconds confirms.
     on('start-over', () =>
@@ -304,10 +344,23 @@ export class MenuSystem extends createSystem({
       return;
     }
     app.setValue(AppState, 'tool', tool);
+    app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
   }
 
+  private setPicker(picker: 'doors' | 'pins' | null): void {
+    this.picker = picker;
+    this.doc?.getElementById('door-presets')?.setProperties({ display: picker === 'doors' ? 'flex' : 'none' });
+    this.doc?.getElementById('pin-presets')?.setProperties({ display: picker === 'pins' ? 'flex' : 'none' });
+    if (picker !== 'pins') return;
+    for (const [category, types] of Object.entries(PIN_CATEGORIES)) {
+      this.doc?.getElementById(`pin-${category}`)?.setProperties({ variant: category === this.pinCategory ? 'primary' : 'secondary' } as never);
+      for (const type of types) this.doc?.getElementById(`pick-${type}`)?.setProperties({ display: category === this.pinCategory ? 'flex' : 'none' });
+    }
+  }
+
   private setGroup(g: GroupId | null): void {
+    if (g !== 'add') this.setPicker(null);
     this.group = g;
     for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
     for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
@@ -364,6 +417,14 @@ export class MenuSystem extends createSystem({
     if (blocked.count !== this.seenBlocked) {
       this.seenBlocked = blocked.count;
       app.setValue(AppState, 'message', blocked.message);
+    }
+    const { review } = appContext().session;
+    const key = review.activeProposal ? review.previewCompareMode : 'normal';
+    if (key !== this.reviewKey) {
+      this.reviewKey = key;
+      this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
+      this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' ? 'none' : 'flex' });
+      this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const visible = inXR && this.wristInView();
@@ -449,7 +510,7 @@ export class MenuSystem extends createSystem({
       // The footer: the current tool's own controls, and Done to go back to selecting.
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
       this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
-      const placing = tool !== Tool.None && tool !== Tool.Select;
+      const placing = tool !== Tool.None && tool !== Tool.Select && tool !== Tool.Workspace;
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${TOOL_NAMES[tool] ?? tool})` });
     }
@@ -462,7 +523,7 @@ export class MenuSystem extends createSystem({
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {
       this.lastDisplay = display;
-      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Walls: see-through' : display === Display.Cutaway ? 'Walls: cutaway' : 'Walls: solid' });
+      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Planned walls: ghost' : display === Display.Cutaway ? 'Planned walls: cutaway' : 'Planned walls: solid' });
     }
   }
 

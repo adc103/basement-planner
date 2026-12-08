@@ -18,11 +18,11 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
-check('Room, Add, Measure, View and undo/redo before choosing', ['group-room', 'group-add', 'tool-measure', 'group-view', 'undo'].every((n) => t.has(n)) && !t.has('tool-walls') && !t.has('tool-realwall'), [...t].filter((n) => /group|tool/.test(n)).join(' '));
+check('Room, Add, Measure, View and undo/redo before choosing', ['ask-ai', 'look-ai', 'tool-select', 'group-room', 'group-add', 'tool-measure', 'group-view', 'undo'].every((n) => t.has(n)) && !t.has('tool-walls') && !t.has('tool-realwall'), [...t].filter((n) => /group|tool/.test(n)).join(' '));
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
-check('Add shows things to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && !t.has('tool-realwall') && !t.has('display'));
+check('Add shows things to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && t.has('tool-realwall') && !t.has('display'));
 await clickUi('tool-doors');
 t = shown();
 check('picking Door closes the picker and you are placing doors', state(app).tool === 'doors' && !t.has('tool-walls'), `${state(app).tool}; ${[...t].join(' ')}`);
@@ -41,7 +41,7 @@ t = shown();
 check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
 const before = JSON.stringify(state(app).walls);
 await clickUi('display');
-check('a View control changes how walls show, not the plan', /^Walls: /.test(state(app).message) && JSON.stringify(state(app).walls) === before, state(app).message);
+check('a View control changes how walls show, not the plan', /^Planned walls: /.test(state(app).message) && JSON.stringify(state(app).walls) === before, state(app).message);
 await clickUi('group-add');
 await clickUi('tool-walls');
 check('Wall: placing, with Finish in the footer', state(app).tool === 'walls' && shown().has('finish'), [...shown()].join(' '));

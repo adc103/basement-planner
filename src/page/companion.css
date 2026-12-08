@@ -1,0 +1,51 @@
+:root { color-scheme: light; color: #19382d; background: #edf1eb; font: 16px/1.5 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+#companion { position: relative; margin: 24px auto 90px; max-width: min(880px, calc(100% - 28px)); padding: clamp(16px, 4vw, 30px); border: 1px solid #ced9cf; border-radius: 19px; background: #fcfdf9; box-shadow: 0 12px 35px #233b2712; }
+#scene-container { position: fixed; inset: 0; }
+.companion-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; background: #245c46; color: white; }
+h1 { font-size: clamp(22px, 4vw, 32px); margin: 0; letter-spacing: -.035em; }
+h2 { font-size: 19px; margin: 0 0 8px; }
+p { margin: 8px 0; }
+.companion-tabs, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.companion-tabs { border-bottom: 1px solid #d7e0d7; padding-bottom: 14px; margin: 20px 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+#companion button, #restore-dialog button, #companion select, #companion input:not([type=checkbox]), #companion textarea { min-height: 42px; padding: 8px 13px; border: 1px solid #c4d2c6; border-radius: 9px; background: #fff; }
+#companion button, #restore-dialog button, summary { cursor: pointer; }
+#companion button, #restore-dialog button { font-weight: 600; }
+#companion button:hover:not(:disabled), #restore-dialog button:hover { background: #edf6ee; }
+#companion #enter-mr { margin-inline-start: auto; background: #245c46; color: white; }
+#companion #enter-mr:hover { background: #194934; }
+#companion button[aria-selected=true] { color: #fff; background: #245c46; border-color: #245c46; }
+#companion button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #438e70; outline-offset: 2px; }
+.companion-card { padding: 15px; border: 1px solid #d7e3d8; border-radius: 12px; margin-bottom: 12px; }
+.companion-card label:not(.check) { display: block; margin: 8px 0 3px; font-weight: 600; }
+.companion-card textarea { display: block; resize: vertical; width: 100%; margin: 5px 0 8px; }
+.companion-card #variant-name { min-width: 0; }
+.check { display: flex; align-items: center; gap: 8px; }
+#ai-camera { width: 19px; height: 19px; accent-color: #245c46; }
+.danger { color: #a13734; }
+#plan-drawer { padding-top: 12px; }
+#plan-svg { border: 1px solid #d7e3d8; background: #fff; margin-top: 12px; border-radius: 12px; padding: 10px; }
+#plan-svg > svg { display: block; width: 100%; height: auto; }
+#plan-rooms table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+#plan-rooms th, #plan-rooms td { padding: 6px 8px; border-bottom: 1px solid #e0e9e0; text-align: left; }
+#plan-takeoff { margin-top: 18px; }
+.takeoff { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.takeoff > div { background: #ebf3eb; padding: 10px; border-radius: 9px; }
+.takeoff dd { font-size: 20px; margin: 0; font-weight: 700; }
+.empty, .legend { color: #53685b; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+#restore-dialog { max-width: min(520px, 90vw); border: 0; border-radius: 13px; padding: 20px; }
+#restore-list { display: grid; gap: 8px; margin-bottom: 12px; }
+#restore-list small { display: block; }
+#dev-overlay { position: fixed; right: 12px; top: 12px; z-index: 10; padding: 5px 8px; border-radius: 6px; background: #15251c; color: #c5efca; font: 12px monospace; }
+@media print {
+  body { background: #fff; color: #111; }
+  #scene-container, #dev-overlay, #companion > :not(#companion-plan), #page-tools, #plan-drawer .bar { display: none !important; }
+  #companion { max-width: none; border: 0; margin: 0; padding: 0; box-shadow: none; }
+}

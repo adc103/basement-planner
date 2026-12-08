@@ -22,7 +22,7 @@ await sleep(1500); // Space Setup planes arrive
 // Opening the Real group picks Trace wall; tapping Trace wall then must keep it on.
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(500);
-await clickUi('group-room');
+await clickUi('group-add');
 await clickUi('tool-realwall');
 check('Room group, then Trace real wall: the tool stays on', state(app).tool === 'realwall', state(app).tool);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });

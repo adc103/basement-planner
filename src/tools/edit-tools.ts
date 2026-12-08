@@ -1,3 +1,4 @@
+import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -217,7 +218,10 @@ export class EditToolsSystem extends createSystem({
     }
     if (sel.end) {
       if (this.drag) this.endDrag(app);
-      else if (this.armed && !this.pressUi && !this.armed.handle && !this.armed.pin) this.click(app, tool, this.armed);
+      else if (this.armed && !this.pressUi && !this.armed.handle) {
+        if (this.armed.pin) this.selectItem(app, Selection.Pin, this.armed.pin.id);
+        else this.click(app, tool, this.armed);
+      }
       this.armed = null;
     }
 
@@ -461,6 +465,13 @@ export class EditToolsSystem extends createSystem({
     if (tool === Tool.Select) {
       if (hit?.opening) return this.selectItem(app, Selection.Door, hit.opening.id);
       if (hit) return this.selectItem(app, Selection.Wall, hit.wall.id);
+      const floor = this.floorPoint();
+      if (floor && plan.rooms.length) {
+        const faces = findRoomFaces(plan);
+        const face = faceAt(faces, floor);
+        const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
+        if (named) return this.selectItem(app, Selection.Room, named.room.id);
+      }
       this.selectItem(app, Selection.None, '');
     }
   }

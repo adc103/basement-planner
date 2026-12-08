@@ -1,10 +1,12 @@
 import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, type Backup, type BackupSource, type KV } from '../core/persistence.js';
+import { ProposalReview } from '../core/proposal.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
   readonly store: PlanStore;
+  readonly review: ProposalReview;
   /** True when the plan came from a previous visit. */
   readonly restored: boolean;
   /** Write any pending change right away (page hide, before export). */
@@ -83,6 +85,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
 
   return {
     store,
+    review: new ProposalReview(),
     restored: loaded.restored,
     flush,
     exportJson() {

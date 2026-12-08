@@ -5,53 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <link rel="icon" href="data:," />
     <title>Basement Planner</title>
-    <style>
-      body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
-      #page-tools {
-        position: fixed; left: 12px; bottom: 12px; z-index: 10;
-        display: flex; gap: 8px; align-items: center;
-        padding: 8px 10px; border-radius: 10px;
-        background: rgba(20, 21, 24, 0.85); color: #eee;
-      }
-      #page-tools button, #page-tools label {
-        font: inherit; cursor: pointer; padding: 6px 10px; border-radius: 6px;
-        border: 1px solid #555; background: #2b2d31; color: #eee;
-      }
-      #page-tools input[type='file'] { display: none; }
-      #plan-drawer {
-        position: fixed; inset: 12px 12px 64px auto; width: min(720px, calc(100vw - 24px)); z-index: 9;
-        overflow: auto; padding: 16px; border-radius: 12px; background: #fff; color: #1c1d20;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
-      }
-      #plan-drawer[hidden] { display: none; }
-      #plan-drawer .bar { display: flex; gap: 8px; margin-bottom: 12px; }
-      #plan-drawer .bar button { font: inherit; cursor: pointer; padding: 6px 10px; border-radius: 6px; border: 1px solid #bbb; background: #f4f4f2; }
-      #plan-svg svg { width: 100%; height: auto; }
-      #plan-rooms table { border-collapse: collapse; margin-top: 12px; width: 100%; }
-      #plan-rooms th, #plan-rooms td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e5e5e5; }
-      #plan-drawer .empty { color: #666; }
-      #restore-dialog { max-width: 520px; border: 0; border-radius: 12px; padding: 18px 20px; font: 14px/1.45 system-ui, sans-serif; }
-      #restore-dialog h2 { margin: 0 0 6px; font-size: 18px; }
-      #restore-dialog p { margin: 0 0 12px; color: #444; }
-      #restore-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-      #restore-list button { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccd; background: #f6f7fa; cursor: pointer; font: inherit; }
-      #restore-list button:disabled { opacity: 0.55; cursor: default; }
-      #restore-list small { display: block; color: #666; }
-      #plan-drawer .bar button:disabled { opacity: 0.45; cursor: default; }
-      #plan-drawer .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; color: #3b4656; font-size: 13px; }
-      #plan-drawer .legend span { display: inline-flex; align-items: center; gap: 6px; }
-      @media print {
-        body > *:not(#plan-drawer) { display: none !important; }
-        #plan-drawer { position: static; inset: auto; width: auto; box-shadow: none; padding: 0; overflow: visible; }
-        #plan-drawer[hidden] { display: block; }
-        #plan-drawer .bar { display: none; }
-      }
-      #dev-overlay {
-        position: fixed; right: 12px; top: 12px; z-index: 10;
-        padding: 4px 8px; border-radius: 6px;
-        background: rgba(0, 0, 0, 0.7); color: #9f9; font: 12px ui-monospace, monospace;
-      }
-    </style>
+    <link rel="stylesheet" href="/src/page/companion.css" />
   </head>
   <body>
     <div id="scene-container"></div>
@@ -61,28 +15,78 @@
       <div id="restore-list"></div>
       <div class="bar"><button id="restore-cancel" type="button">Cancel</button></div>
     </dialog>
-    <div id="page-tools">
-      <button id="show-plan" type="button">Show 2D plan</button>
-      <button id="export-plan" type="button">Export plan</button>
-      <button id="import-plan-btn" type="button">Import plan</button>
-      <input id="import-plan" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
-      <button id="import-capture-btn" type="button">Import capture</button>
-      <input id="import-capture" type="file" accept=".zip,application/zip" tabindex="-1" aria-hidden="true" />
-      <button id="remove-capture" type="button" hidden>Remove capture</button>
-      <button id="toggle-fps" type="button">Show frame rate</button>
-      <button id="copy-report" type="button">Copy debug report</button>
-      <button id="start-over" type="button">Start over</button>
-      <button id="restore-plan" type="button" hidden>Restore previous plan</button>
-      <span id="page-status" aria-live="polite"></span>
-    </div>
-    <div id="plan-drawer" hidden>
-      <div class="bar">
-        <button id="print-plan" type="button">Print or save PDF</button>
-        <button id="download-svg" type="button">Download SVG</button>
-      </div>
-      <div id="plan-svg"></div>
-      <div id="plan-rooms"></div>
-    </div>
+    <main id="companion">
+      <header class="companion-header">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4zM4 13h9V4m0 9h7m-7 0v7"/></svg></span>
+        <h1>Basement Planner</h1>
+        <button id="enter-mr" type="button" hidden>Enter mixed reality</button>
+      </header>
+      <nav class="companion-tabs" role="tablist" aria-label="Companion workspace">
+        <button id="tab-plan" type="button" role="tab" aria-controls="companion-plan" aria-selected="true" data-companion-tab="companion-plan">2D Plan &amp; Takeoff</button>
+        <button id="tab-ai" type="button" role="tab" aria-controls="companion-ai" aria-selected="false" data-companion-tab="companion-ai">AI Setup</button>
+        <button id="tab-files" type="button" role="tab" aria-controls="companion-files" aria-selected="false" data-companion-tab="companion-files">Plans &amp; Variants</button>
+      </nav>
+      <section id="companion-plan" role="tabpanel" aria-labelledby="tab-plan">
+        <div id="page-tools" class="actions"><button id="show-plan" type="button" aria-controls="plan-drawer">Show 2D plan</button></div>
+        <section id="plan-drawer" hidden>
+          <div class="bar actions">
+            <button id="print-plan" type="button">Print or save PDF</button>
+            <button id="download-svg" type="button">Download SVG</button>
+          </div>
+          <div id="plan-svg"></div>
+          <div id="plan-rooms"></div>
+          <div id="plan-takeoff"></div>
+        </section>
+      </section>
+      <section id="companion-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
+        <div class="companion-card">
+          <h2>AI connection</h2>
+          <p>The headset workspace is running in local demo mode. Provider credentials and device pairing will be available when an AI service is connected.</p>
+        </div>
+        <div class="companion-card">
+          <h2>Headset input</h2>
+          <label class="check"><input type="checkbox" id="ai-camera" /> Allow on-demand camera capture</label>
+          <p>Tap Look in the headset to request a frame. Demo frames stay on this device.</p>
+          <label for="ai-draft">Draft a request for this device</label>
+          <textarea id="ai-draft" rows="3" maxlength="500" placeholder="What would you change about this room?"></textarea>
+          <button id="ai-save-draft" type="button">Save draft</button>
+        </div>
+      </section>
+      <section id="companion-files" role="tabpanel" aria-labelledby="tab-files" hidden>
+        <div class="companion-card">
+          <h2>Layout variants</h2>
+          <p>Variants are saved in this browser. They share the room’s photo capture.</p>
+          <label for="variant-picker">Current variant</label>
+          <select id="variant-picker"></select>
+          <label for="variant-name">Name for the copy</label>
+          <div class="actions"><input id="variant-name" maxlength="40" placeholder="Office layout" /><button id="variant-copy" type="button">Duplicate current plan</button></div>
+        </div>
+        <div class="companion-card">
+          <h2>Plan files</h2>
+          <div class="actions">
+            <button id="export-plan" type="button">Export plan</button>
+            <button id="import-plan-btn" type="button">Import plan</button>
+            <input id="import-plan" type="file" accept="application/json,.json" hidden />
+            <button id="restore-plan" type="button" hidden>Restore previous plan</button>
+            <button id="start-over" class="danger" type="button">Start over</button>
+          </div>
+        </div>
+        <div class="companion-card">
+          <h2>Photo capture</h2>
+          <div class="actions">
+            <button id="import-capture-btn" type="button">Import capture</button>
+            <input id="import-capture" type="file" accept=".zip,application/zip" hidden />
+            <button id="remove-capture" type="button" hidden>Remove capture</button>
+          </div>
+        </div>
+        <details class="companion-card">
+          <summary>Diagnostics</summary>
+          <div class="actions"><button id="toggle-fps" type="button">Show frame rate</button><button id="copy-report" type="button">Copy debug report</button></div>
+        </details>
+      </section>
+      <p id="page-status" role="status"></p>
+      <p id="companion-feedback" role="status"></p>
+    </main>
     <div id="dev-overlay" hidden></div>
     <script type="module" src="/src/index.ts"></script>
   </body>

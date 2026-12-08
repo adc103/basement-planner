@@ -6,6 +6,7 @@ import { appContext } from './app/context.js';
 import { AppState, Selection, Tool } from './app-state-component.js';
 import {
   deleteRoom,
+  deleteMarker,
   deleteOpening,
   deleteWall,
   flipOpening,
@@ -25,10 +26,10 @@ import {
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, PAINTS, type Plan, type Soffit } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Plan, type Soffit } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
 import type { Draft } from 'immer';
-import { FINISH_NAMES } from './core/plan2d.js';
+import { FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
@@ -50,6 +51,7 @@ export class InspectorSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private panel: Entity | undefined;
+  private deleted: { until: number; plan: Plan; kind: string; id: string } | null = null;
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
@@ -233,14 +235,33 @@ export class InspectorSystem extends createSystem({
       if (!app) return;
       const id = app.getValue(AppState, 'selectedId') ?? '';
       const kind = app.getValue(AppState, 'selectedKind');
+      const before = store().plan;
+      if (kind === Selection.Pin) store().edit('Delete pin', (d) => deleteMarker(d, id));
       if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
       if (kind === Selection.Room) store().edit('Remove room name', (d) => deleteRoom(d, id));
       if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
+      if (before === store().plan || !kind) return;
+      this.deleted = { until: performance.now() + 4500, plan: store().plan, kind, id };
       this.select(app, Selection.None, '');
       this.say('Deleted.');
     });
+    on(this.doc, 'insp-undo-delete', () => {
+      const app = this.app();
+      const deleted = this.deleted;
+      this.deleted = null;
+      if (!app || !deleted || deleted.plan !== store().plan || performance.now() >= deleted.until) return;
+      store().undo();
+      this.select(app, deleted.kind as (typeof Selection)[keyof typeof Selection], deleted.id);
+      this.say('Restored.');
+    });
+    on(this.doc, 'pin-type', edit('Change pin type', (id) => {
+      store().edit('Change pin type', (d) => {
+        const pin = d.markers.find((m) => m.id === id);
+        if (pin) pin.type = MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]!;
+      });
+    }));
     on(this.doc, 'insp-close', () => {
       const app = this.app();
       if (app) this.select(app, Selection.None, '');
@@ -277,6 +298,7 @@ export class InspectorSystem extends createSystem({
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const plan = appContext().session.store.plan;
     const exists =
+      (kind === Selection.Pin && plan.markers.some((pin) => pin.id === id)) ||
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
@@ -287,19 +309,22 @@ export class InspectorSystem extends createSystem({
       this.select(app, Selection.None, '');
       return;
     }
-    const key = inXR && exists ? `${kind}:${id}` : '';
+    const available = inXR && app.getValue(AppState, 'tool') !== Tool.Workspace;
+    if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now() > this.deleted.until)) this.deleted = null;
+    const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
-      const wasShown = this.shownKey !== '';
       this.shownKey = key;
       this.typing = false;
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
-      this.leader.visible = key !== '';
-      void wasShown;
-      if (key) this.placeNear(kind, id);
+      const undo = key === 'undo-delete';
+      this.doc?.getElementById('insp-edit')?.setProperties({ display: undo ? 'none' : 'flex' });
+      this.doc?.getElementById('insp-undo-row')?.setProperties({ display: undo ? 'flex' : 'none' });
+      this.leader.visible = key !== '' && !undo;
+      if (key && !undo) this.placeNear(kind, id);
       this.planVersion = '';
     }
-    if (!key || this.typing) return;
+    if (!key || key === 'undo-delete' || this.typing) return;
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
     if (plan.updatedAt !== this.planVersion || status !== this.statusShown) {
@@ -314,7 +339,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row', 'pin-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
@@ -336,6 +361,11 @@ export class InspectorSystem extends createSystem({
         text('wall-remove-label', 'Remove wall');
         only('wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3');
       } else only('wall-row-1', 'wall-row-2', 'wall-row-4');
+    } else if (kind === Selection.Pin) {
+      const pin = plan.markers.find((item) => item.id === id)!;
+      text('insp-title', MARKER_INFO[pin.type].name);
+      text('insp-info', `${formatLength(pin.z)} above floor`);
+      only('pin-row');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
@@ -441,6 +471,13 @@ export class InspectorSystem extends createSystem({
   private selectionAnchor(kind: string, id: string): boolean {
     const { session, transform } = appContext();
     const plan = session.store.plan;
+    if (kind === Selection.Pin) {
+      const pin = plan.markers.find((item) => item.id === id);
+      if (!pin) return false;
+      const w = planToWorld(transform, pin);
+      this.anchor.set(w.x, pin.z * INCH_M, w.z);
+      return true;
+    }
     if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id);
       const face = r && faceAt(findRoomFaces(plan), r.seed);
