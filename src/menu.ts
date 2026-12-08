@@ -336,7 +336,7 @@ export class MenuSystem extends createSystem({
       const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
       const next = order[(now + 1) % order.length];
       app.setValue(AppState, 'display', next);
-      app.setValue(AppState, 'message', next === Display.Ghost ? 'Walls: see-through.' : next === Display.Cutaway ? 'Walls: cut away at waist height.' : 'Walls: solid.');
+      app.setValue(AppState, 'message', next === Display.Ghost ? 'Planned walls: ghost.' : next === Display.Cutaway ? 'Planned walls: cut away at waist height.' : 'Planned walls: solid.');
     }));
   }
 

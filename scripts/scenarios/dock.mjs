@@ -45,9 +45,10 @@ check('and the same press puts it away', state(app).tool === 'none', state(app).
 await clickUi('group-view');
 t = shown();
 check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
-const before = JSON.stringify(state(app).walls);
+const before = state(app);
 await clickUi('display');
-check('a View control changes how walls show, not the plan', /^Planned walls: /.test(state(app).message) && JSON.stringify(state(app).walls) === before, state(app).message);
+const after = state(app);
+check('View changes the planned-wall display without editing the plan', after.display !== before.display && after.walls === before.walls && /^Planned walls: /.test(after.message), after.message);
 await clickUi('group-add');
 await clickUi('pick-walls');
 check('Walls offers Planned and Real choices', shown().has('tool-walls') && shown().has('tool-realwall'));
