@@ -39,6 +39,15 @@
 
   .object-label { font-size: 13px; }
 
+  .object-options { gap: 5px; }
+
+  .object-options .object-choice {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .object-options .object-label { font-size: 12px; }
+
   .strip {
     flex-direction: row;
     flex-wrap: wrap;
@@ -132,7 +141,7 @@
         <Button id="objects-structure" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Structure</ButtonLabel></Button>
         <Button id="objects-furnishings" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Furnishings</ButtonLabel></Button>
       </div>
-      <div id="object-options" class="object-row">
+      <div id="object-options" class="object-row object-options">
         <Button id="pick-outlet" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Outlet</ButtonLabel></Button>
         <Button id="pick-switch" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Switch</ButtonLabel></Button>
         <Button id="pick-light" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Light</ButtonLabel></Button>

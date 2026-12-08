@@ -125,7 +125,9 @@ check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002
 {
   setState(app, 'tool', 'cutout');
   const outlined = await colours('unobstructed rectangle outline');
-  check('the edit outline shows around the unobstructed window', outlined.orange > rectAll.orange + 0.0002, JSON.stringify(outlined));
+  // The outline's antialiased amber pixels land in both warm colour bins.
+  const warm = (pixels) => pixels.orange + pixels.yellow;
+  check('the edit outline shows around the unobstructed window', warm(outlined) > warm(rectAll) + 0.0002, JSON.stringify(outlined));
   const count = state(app).walls;
   setState(app, 'tool', 'realwall');
   await pinch({ x: 0, y: 1.2, z: -3.4 });
@@ -137,7 +139,7 @@ check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002
   check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
   setState(app, 'tool', 'cutout');
   const blockedOutline = await colours('cutout editing behind added real wall');
-  check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && blockedOutline.orange < 0.002, JSON.stringify(blockedOutline));
+  check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && warm(blockedOutline) < 0.0002, JSON.stringify(blockedOutline));
   // Remove just the foreground wall. The original opening remains unselected.
   setState(app, 'tool', 'delete');
   await pinch({ x: 0, y: 1.2, z: -3.4 });

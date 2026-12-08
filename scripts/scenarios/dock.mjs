@@ -69,7 +69,9 @@ for (const [group, options] of Object.entries(choices)) {
   const ids = options.map((id) => `pick-${id}`);
   const layout = dockLayout('#object-options .object-choice');
   const visible = layout.elements.filter((el) => el.state.displayed).map((el) => el.id);
-  check(`only ${group} choices fill the second row without overflowing`, visible.join() === ids.join() && fits(layout, ids), visible.join(' '));
+  check(`only ${group} choices fill the second row without overflowing`, visible.join() === ids.join() && fits(layout, ids),
+    `${layout.panel.computedSize?.width} wide; ${layout.elements.filter((el) => el.state.displayed)
+      .map((el) => `${el.id}@${el.layout.relativeCenter?.[0]}±${el.layout.size?.[0] / 2}${el.state.clipped ? ' clipped' : ''}`).join(' ')}`);
 }
 await clickUi('pick-couch');
 const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
