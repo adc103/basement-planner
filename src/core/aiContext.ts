@@ -3,6 +3,7 @@ import type { SpatialMark } from './marks.js';
 import { wallEnds, wallLength } from './ops.js';
 import type { Plan } from './plan.js';
 import { resolveRooms } from './rooms.js';
+import { materialTakeoff } from './takeoff.js';
 
 export interface AISelection { kind: string; id: string }
 
@@ -15,12 +16,12 @@ const xy = (p: { x: number; y: number }) => [inches(p.x), inches(p.y)];
 export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null) {
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
-    return { id: w.id, a: xy(a), b: xy(b), w: inches(w.thickness), h: inches(w.height), kind: w.kind,
+    return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
       removed: w.demolish, locked: w.locked, paint: w.paint };
   });
   const openings = sorted(plan.openings).map((o) => ({
-    id: o.id, wall: o.wallId, type: o.type, kind: o.kind, at: inches(o.offset), w: inches(o.width),
-    h: inches(o.height), z: inches(o.sill), hinge: o.hinge, swing: o.swing, locked: o.locked,
+    id: o.id, wall: o.wallId, type: o.type, kind: o.kind, offset: inches(o.offset), width: inches(o.width),
+    height: inches(o.height), sill: inches(o.sill), hinge: o.hinge, swing: o.swing, locked: o.locked,
   }));
   const fixtures = sorted(plan.fixtures).map((f) => {
     const poly = fixtureFootprint(plan, f);
@@ -32,7 +33,8 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
       bounds: [[Math.min(...xs), Math.min(...ys), f.z], [Math.max(...xs), Math.max(...ys), top]].map((p) => p.map(inches)),
       assetId: f.assetId, materialId: f.materialId };
   });
-  const rooms = resolveRooms(plan).map(({ room, face }) => ({
+  const resolved = resolveRooms(plan);
+  const rooms = resolved.map(({ room, face }) => ({
     id: room.id, label: room.name, finish: room.finish, seed: xy(room.seed), inner: face?.inner.map(xy) ?? null,
     holes: face?.holes.map((hole) => hole.map(xy)) ?? [],
   }));
@@ -48,7 +50,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
   });
   // Planning envelopes. Panel manufacturer, service voltage and jurisdiction can change the required workspace.
   const panels = sorted(plan.fixtures).filter((f) => f.category === 'panel').map((f) => ({
-    id: f.id, origin: [f.x, f.y, f.z].map(inches), wall: f.attachment.kind === 'wall' ? f.attachment.wallId : null,
+    id: f.id, origin: panelOrigin(plan, f).map(inches), wall: f.attachment.kind === 'wall' ? f.attachment.wallId : null,
     side: f.attachment.kind === 'wall' ? f.attachment.side : null,
     planningEnvelope: [Math.max(30, inches(f.width)), 36, Math.max(78, inches(fixtureTop(plan, f)))],
   }));
@@ -56,5 +58,15 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, clearances: { doors, panels } };
+    selection, clearances: { doors, panels, narrowHallways: materialTakeoff(plan, resolved).narrowHallways
+      .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
+}
+
+function panelOrigin(plan: Plan, fixture: Plan['fixtures'][number]) {
+  if (fixture.shape === 'rect') {
+    const p = fixtureFootprint(plan, fixture);
+    if (p.length) return [p.reduce((sum, v) => sum + v.x / p.length, 0), p.reduce((sum, v) => sum + v.y / p.length, 0), fixture.z];
+  }
+  return [fixture.x, fixture.y, fixture.z];
 }

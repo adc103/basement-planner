@@ -1,5 +1,5 @@
 // Manual fixture parity and proposal review through the actual Quest UI.
-import { LEFT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
@@ -10,10 +10,30 @@ setState(app, 'roomSetup', 'done');
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 
+const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
+const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
+const drag = async (from, to) => {
+  await aim(from);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(400);
+  await aim(to);
+  await sleep(650);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(400);
+};
+
 setState(app, 'tool', 'fixture-rect');
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
+check('the category button names the wall fixture category', inspect('#fixture-category-label')?.text === 'Category: Wall Art');
+await clickUi('fixture-category');
+check('cycling updates the category label', inspect('#fixture-category-label')?.text === 'Category: Screen');
 await clickUi('fixture-height-less');
+const rect = state(app).selectionInfo.split(',').map(Number);
+await clickUi('insp-close');
+await drag({ x: 0.6, y: 1.2, z: -1.02 }, { x: 0.95, y: 1.4, z: -1.02 });
+const movedRect = state(app).selectionInfo.split(',').map(Number);
+check('holding a wall fixture slides it along the wall and up', movedRect.length === 2 && Math.abs(movedRect[0] - rect[0]) > 5 && movedRect[1] - rect[1] > 3, `${rect} -> ${movedRect}`);
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
@@ -21,13 +41,34 @@ setState(app, 'tool', 'fixture-box');
 await pinch({ x: -0.5, y: 0, z: -0.68 });
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
 await clickUi('fixture-height-more');
+const box = state(app).selectionInfo.split(',').map(Number);
 await clickUi('insp-close');
+await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 });
+const movedBox = state(app).selectionInfo.split(',').map(Number);
+check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
+await clickUi('insp-close');
+
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+await sleep(350);
+await clickUi('group-view');
+check('box fixture fill is drawn', /fixtures:1/.test(state(app).layersDrawn));
+await clickUi('show-fixtures');
+check('View can hide the box fixture layer', /fixtures:0/.test(state(app).layersDrawn));
+await clickUi('show-fixtures');
+check('View can restore the box fixture layer', /fixtures:1/.test(state(app).layersDrawn));
+await clickUi('group-view');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+await sleep(300);
 
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('a neutral pinch selects the planned wall', state(app).selectedKind === 'wall');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
 await clickUi('ask-ai');
+await pinch({ x: -0.2, y: 1.25, z: -1.02 });
+const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
+const context = cli(['ui', 'inspect'], { entityIndex: workspace.entityIndex, selector: '#ai-context' }).result.elements[0]?.text;
+check('a planned wall accepts an AI mark', /1 mark/.test(context ?? ''), context);
 await clickUi('ai-demo');
 await clickUi('ai-close');
 const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];

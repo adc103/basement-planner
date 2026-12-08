@@ -31,7 +31,7 @@ import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
-import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf, showKey } from '../app/show-layers.js';
+import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
 type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, string];
 interface WallGeometryState {
@@ -73,6 +73,7 @@ export class PlanViewSystem extends createSystem({
   private removed!: LineSegments;
   /** Cut-outs in real walls: their outline on both faces. */
   private cutouts!: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private readonly emptyCutoutDepth = new BufferGeometry();
   private cutoutDepth!: Mesh<BufferGeometry, MeshBasicMaterial>;
   /**
    * Real walls with cut-outs, filled with the holes left open (the flat
@@ -87,6 +88,7 @@ export class PlanViewSystem extends createSystem({
   private floorInputs: readonly unknown[] = [];
   private fixtureInputs?: Plan['fixtures'];
   private highlightInputs: readonly unknown[] = [];
+  private fixtureFill!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private fixtureEdges!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private highlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private display: string | null = null;
@@ -114,7 +116,7 @@ export class PlanViewSystem extends createSystem({
     this.cutouts.frustumCulled = false;
     // After the opaque reveal pass and Ghost fills, write wall depth for the
     // editing edges. Ghost fills and real XR outlines do not provide that depth.
-    this.cutoutDepth = new Mesh(new BufferGeometry(), new MeshBasicMaterial({
+    this.cutoutDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
       side: DoubleSide, colorWrite: false, depthWrite: true, transparent: true, forceSinglePass: true,
     }));
     this.cutoutDepth.name = 'CutoutWallDepth';
@@ -122,12 +124,6 @@ export class PlanViewSystem extends createSystem({
     this.cutoutDepth.frustumCulled = false;
     this.cutoutDepth.visible = false;
     planSpace.add(this.cutoutDepth, this.cutouts);
-    this.cleanupFuncs.push(() => {
-      for (const object of [this.cutoutDepth, this.cutouts]) {
-        object.removeFromParent();
-        object.material.dispose();
-      }
-    });
     this.floor = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.95 }));
     this.floor.name = 'RoomFloorFinishes';
     this.floor.visible = false;
@@ -137,6 +133,11 @@ export class PlanViewSystem extends createSystem({
       this.floor.geometry.dispose();
       this.floor.material.dispose();
     });
+    this.fixtureFill = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
+      color: 0xc28c43, transparent: true, opacity: 0.18, roughness: 0.9, depthWrite: false, side: DoubleSide,
+    }));
+    this.fixtureFill.name = 'FixtureBoxFill';
+    this.fixtureFill.renderOrder = -10;
     this.fixtureEdges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xc28c43, depthWrite: false }));
     this.fixtureEdges.name = 'FixtureBoxOutlines';
     this.highlights = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
@@ -145,16 +146,28 @@ export class PlanViewSystem extends createSystem({
     this.highlights.name = 'ProposalHighlights';
     this.highlights.renderOrder = -6;
     this.highlights.frustumCulled = false;
-    planSpace.add(this.fixtureEdges, this.highlights);
+    planSpace.add(this.fixtureFill, this.fixtureEdges, this.highlights);
     this.cleanupFuncs.push(() => {
-      for (const object of [this.fixtureEdges, this.highlights]) {
+      for (const object of [this.fixtureFill, this.fixtureEdges, this.highlights]) {
         object.removeFromParent();
         object.geometry.dispose();
         object.material.dispose();
       }
       const geometries = new Set(this.wallCache.flatMap((state) => state.geometry));
+      const materials = new Set<LineSegments['material'] | Mesh['material']>();
+      for (const object of this.wallObjects()) {
+        object.removeFromParent();
+        geometries.add(object.geometry);
+        materials.add(object.material);
+      }
+      geometries.add(this.emptyCutoutDepth);
       for (const geometry of geometries) geometry.dispose();
+      for (const material of materials) {
+        if (Array.isArray(material)) material.forEach((item) => item.dispose());
+        else material.dispose();
+      }
       this.wallCache.length = 0;
+      this.activeWalls = undefined;
     });
   }
 
@@ -221,7 +234,9 @@ export class PlanViewSystem extends createSystem({
     }
 
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
-    const outlines = `${tool}|${app.getValue(AppState, 'selectedKind')}|${app.getValue(AppState, 'selectedId')}|${showKey(app)}`;
+    const cutOrRemoved = tool === Tool.Cutout || tool === Tool.RealWall || tool === Tool.Delete ? tool : '';
+    const outlineSelection = app.getValue(AppState, 'selectedKind') === Selection.Cutout ? selectedOf(app, Selection.Cutout) : '';
+    const outlines = `${cutOrRemoved}|${selectedOf(app, Selection.Wall)}|${outlineSelection}|${layerShown(app, 'realWalls')}|${layerShown(app, 'planWalls')}`;
     const { session } = appContext();
     const base = session.store.plan;
     const review = session.review;
@@ -232,9 +247,16 @@ export class PlanViewSystem extends createSystem({
     }
     if (this.fixtureInputs !== plan.fixtures) {
       this.fixtureInputs = plan.fixtures;
-      this.drawEdges(this.fixtureEdges, prismEdges(fixtureBoxes(plan).map((f) =>
-        ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 })), PLAN_SPACE));
+      const boxes = fixtureBoxes(plan).map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
+      this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
+      this.fixtureFill.geometry.dispose();
+      this.fixtureFill.geometry = new BufferGeometry()
+        .setAttribute('position', new BufferAttribute(prismPositions(boxes, PLAN_SPACE), 3));
+      this.fixtureFill.geometry.computeVertexNormals();
     }
+    const fixturesShown = layerShown(app, 'fixtures') && !!this.fixtureFill.geometry.getAttribute('position')?.count;
+    this.fixtureFill.visible = this.fixtureEdges.visible = fixturesShown;
+    reportDrawn('fixtures', fixturesShown ? 1 : 0);
     const activeProposal = review.isCurrent(base) ? review.activeProposal : null;
     const highlightedPlan = activeProposal ? plan : null;
     if (this.highlightInputs[0] !== activeProposal || this.highlightInputs[1] !== highlightedPlan) {
@@ -264,14 +286,18 @@ export class PlanViewSystem extends createSystem({
       }
       this.wallCache.splice(this.wallCache.indexOf(state), 1);
     } else {
-      if (!this.activeWalls) for (const object of objects) object.geometry.dispose();
+      if (!this.activeWalls) for (const object of objects) {
+        if (object.geometry !== this.emptyCutoutDepth) object.geometry.dispose();
+      }
       const counts = this.drawWalls(plan, app, tool);
       state = { key, counts, geometry: objects.map((object) => object.geometry), visible: objects.map((object) => object.visible) };
     }
     this.wallCache.push(state);
     this.activeWalls = state;
     // Retain both geometry snapshots for a proposal comparison without rebuilding either.
-    if (this.wallCache.length > 4) for (const geometry of this.wallCache.shift()!.geometry) geometry.dispose();
+    if (this.wallCache.length > 4) for (const geometry of this.wallCache.shift()!.geometry) {
+      if (geometry !== this.emptyCutoutDepth) geometry.dispose();
+    }
     reportDrawn('realWalls', state.counts[0]);
     reportDrawn('planWalls', state.counts[1]);
   }
@@ -363,7 +389,7 @@ export class PlanViewSystem extends createSystem({
       const depthGeo = new BufferGeometry();
       depthGeo.setAttribute('position', new BufferAttribute(positions, 3));
       this.cutoutDepth.geometry = depthGeo;
-    } else this.cutoutDepth.geometry = new BufferGeometry();
+    } else this.cutoutDepth.geometry = this.emptyCutoutDepth;
     const cutGeo = new BufferGeometry();
     cutGeo.setAttribute('position', new BufferAttribute(cut, 3));
     this.cutouts.geometry = cutGeo;

@@ -1,6 +1,6 @@
+import { insideOutline } from './wallFace.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
-import { planToWorld } from './alignment.js';
-import { worldToPlan, type PlanTransform } from './alignment.js';
+import { planToWorld, worldToPlan, type PlanTransform } from './alignment.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Measure, Opening, Plan, Wall } from './plan.js';
 import { INCH_M } from './units.js';
@@ -11,10 +11,18 @@ export interface Ray3 {
   dir: { x: number; y: number; z: number };
 }
 
-export interface WallPick {
-  wall: Wall;
-  /** Distance along the ray, meters. */
+interface SurfacePick {
   distance: number;
+  normal: Ray3['dir'];
+}
+
+function worldNormal(transform: PlanTransform, x: number, y: number, z: number): Ray3['dir'] {
+  const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
+  return { x: x * c - z * s, y, z: x * s + z * c };
+}
+
+export interface WallPick extends SurfacePick {
+  wall: Wall;
   /** Position along the wall from end a, inches. */
   along: number;
   /** Height of the hit above the floor, inches. */
@@ -37,7 +45,7 @@ export interface NodePick {
  * through its centerline, thickened by half its thickness so grazing rays
  * still count. Plan in inches, ray in room meters.
  */
-export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 20, includeRemoved = false): WallPick | null {
+export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 20, includeRemoved = false, surfaceOnly?: (wall: Wall) => boolean): WallPick | null {
   let best: WallPick | null = null;
   // Work in plan space: convert the ray origin and a second point.
   const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
@@ -45,7 +53,7 @@ export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 
   const dx = f.x - o.x; // inches per meter of ray travel
   const dy = f.y - o.y;
   for (const wall of plan.walls) {
-    if (wall.demolish && !includeRemoved) continue;
+    if ((wall.demolish && !includeRemoved) || (surfaceOnly && !surfaceOnly(wall))) continue;
     const { a, b } = wallEnds(plan, wall);
     const ex = b.x - a.x;
     const ey = b.y - a.y;
@@ -59,12 +67,12 @@ export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 
     const denom = dx * nx + dy * ny;
     const half = wall.thickness / 2;
     // Distance (meters along the ray) to each face; take the nearer face.
-    const candidates: number[] = [];
+    const candidates: Array<{ distance: number; side: number }> = [];
     if (Math.abs(denom) > 1e-9) {
       const off = (o.x - a.x) * nx + (o.y - a.y) * ny;
-      for (const face of [half, -half]) candidates.push((face - off) / denom);
+      for (const side of [1, -1]) candidates.push({ distance: (half * side - off) / denom, side });
     }
-    for (const s of candidates) {
+    for (const { distance: s, side } of candidates) {
       if (s <= 0 || s > maxDistance) continue;
       const px = o.x + dx * s;
       const py = o.y + dy * s;
@@ -81,7 +89,8 @@ export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 
             height >= op.sill &&
             height <= op.sill + op.height,
         );
-        best = { wall, distance: s, along: clamped, height, length, opening };
+        if (surfaceOnly && (opening || plan.cutouts.some((cut) => cut.wallId === wall.id && insideOutline({ u: clamped, v: height }, cut.points)))) continue;
+        best = { wall, distance: s, normal: worldNormal(t, nx * side, 0, ny * side), along: clamped, height, length, opening };
       }
     }
   }
@@ -149,12 +158,14 @@ export function raySegmentMiss(ray: Ray3, a: P3, b: P3): { miss: number; distanc
  * The fixture whose volume the ray enters first (from below or the side), with
  * the distance along the ray in meters.
  */
-export function pickFixture(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15, accepts: (f: Fixture) => boolean = (f) => f.shape !== 'point'): { fixture: Fixture; distance: number } | null {
+export type FixturePick = SurfacePick & { fixture: Fixture };
+
+export function pickFixture(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15, accepts: (f: Fixture) => boolean = (f) => f.shape !== 'point'): FixturePick | null {
   const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
   const f = worldToPlan(t, { x: ray.origin.x + ray.dir.x, z: ray.origin.z + ray.dir.z });
   const dx = f.x - o.x;
   const dy = f.y - o.y;
-  let best: { fixture: Fixture; distance: number } | null = null;
+  let best: FixturePick | null = null;
   for (const f of plan.fixtures) {
     if (!accepts(f)) continue;
     const poly = fixtureFootprint(plan, f);
@@ -164,12 +175,16 @@ export function pickFixture(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance
     // Clip the ray against the box: its height slab, then each footprint edge (convex footprint).
     let t0 = 0;
     let t1 = maxDistance;
+    let nx0 = 0, ny0 = 0, nz0 = 0;
     if (Math.abs(ray.dir.y) < 1e-9) {
       if (ray.origin.y < z0 || ray.origin.y > z1) continue;
     } else {
       const a = (z0 - ray.origin.y) / ray.dir.y;
       const b = (z1 - ray.origin.y) / ray.dir.y;
-      t0 = Math.max(t0, Math.min(a, b));
+      if (Math.min(a, b) > t0) {
+        t0 = Math.min(a, b);
+        ny0 = a < b ? -1 : 1;
+      }
       t1 = Math.min(t1, Math.max(a, b));
     }
     const ccw = signedArea2(poly) > 0;
@@ -190,12 +205,25 @@ export function pickFixture(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance
         continue;
       }
       const tt = -num / den;
-      if (den > 0) t0 = Math.max(t0, tt);
-      else t1 = Math.min(t1, tt);
+      if (den > 0) {
+        if (tt > t0) {
+          t0 = tt;
+          const length = Math.hypot(nx, ny);
+          nx0 = -nx / length;
+          ny0 = 0;
+          nz0 = -ny / length;
+        }
+      } else t1 = Math.min(t1, tt);
     }
-    if (t0 <= t1 && t0 > 0 && (!best || t0 < best.distance)) best = { fixture: f, distance: t0 };
+    if (t0 <= t1 && t0 > 0 && (!best || t0 < best.distance)) best = { fixture: f, distance: t0, normal: worldNormal(t, nx0, ny0, nz0) };
   }
   return best;
+}
+
+/** Nearest visible designed surface. Real-room hit testing is the caller's fallback. */
+export function pickDesignSurface(plan: Plan, transform: PlanTransform, ray: Ray3, plannedWalls: boolean, acceptsFixture: (f: Fixture) => boolean): SurfacePick | null {
+  const wall = plannedWalls ? pickWall(plan, transform, ray, 15, false, (w) => w.kind === 'new') : null;
+  return pickFixture(plan, transform, ray, wall?.distance ?? 15, acceptsFixture) ?? wall;
 }
 
 export function pickMeasure(plan: Plan, transform: PlanTransform, ray: Ray3, maxDistance = 15) {

@@ -204,30 +204,30 @@
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
       <div class="row">
         <Button id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
-        <Button id="fixture-category" variant="secondary"><ButtonLabel>Next category</ButtonLabel></Button>
+        <Button id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
       </div>
-      <div class="row">
-        <div class="copy">Width</div>
+      <div id="fixture-width-row" class="row">
+        <div class="info">Width</div>
         <Button id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-width-value" class="copy"></div>
+        <div id="fixture-width-value" class="info"></div>
         <Button id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
-      <div class="row">
-        <div class="copy">Depth</div>
+      <div id="fixture-depth-row" class="row">
+        <div class="info">Depth</div>
         <Button id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-depth-value" class="copy"></div>
+        <div id="fixture-depth-value" class="info"></div>
         <Button id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
-      <div class="row">
-        <div class="copy">Height</div>
+      <div id="fixture-height-row" class="row">
+        <div class="info">Height</div>
         <Button id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-height-value" class="copy"></div>
+        <div id="fixture-height-value" class="info"></div>
         <Button id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div class="row">
-        <div class="copy">Elevation</div>
+        <div class="info">Elevation</div>
         <Button id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-z-value" class="copy"></div>
+        <div id="fixture-z-value" class="info"></div>
         <Button id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
     </div>

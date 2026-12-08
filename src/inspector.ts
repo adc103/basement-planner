@@ -276,7 +276,7 @@ export class InspectorSystem extends createSystem({
       store().edit('Fixture category', (d) => {
         const f = d.fixtures.find((item) => item.id === id);
         if (!f || f.shape === 'point' || f.category === 'soffit') return;
-        const categories = f.shape === 'rect' ? ['wall art', 'screen'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column'];
+        const categories = f.shape === 'rect' ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column'];
         const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
         updateFixture(d, id, { category, label: category });
       });
@@ -379,6 +379,9 @@ export class InspectorSystem extends createSystem({
     const fixture = plan.fixtures.find((item) => item.id === id);
     if (fixture) {
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
+      const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
+      text('fixture-category-label', `Category: ${category}`);
+      for (const dimension of ['width', 'depth', 'height']) show(`fixture-${dimension}-row`, fixture.shape !== 'point');
       text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
       const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {

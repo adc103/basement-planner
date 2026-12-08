@@ -1,6 +1,6 @@
 name: Test
 
-# Checks every push to main and every pull request into it. When this passes on
+# Checks every push to main and pull requests, including stacked branches. When this passes on
 # main, the Pages workflow deploys that commit as the site.
 #
 # The emulator tests run on several machines at once: the smoke test, and the
@@ -11,7 +11,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 concurrency:
   group: test-${{ github.ref }}

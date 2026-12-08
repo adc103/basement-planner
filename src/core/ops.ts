@@ -662,6 +662,28 @@ export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): 
   d.fixtures[index] = next;
 }
 
+/** Move a volume fixture along its attachment, preserving shape and dimensions. */
+export function moveFixtureOnSurface(d: Draft<Plan>, id: string, at: { x: number; y: number; z: number }): boolean {
+  const f = d.fixtures.find((item) => item.id === id);
+  if (!f || f.shape === 'point' || f.locked) return false;
+  if (f.shape === 'box') {
+    if (f.x === at.x && f.y === at.y) return false;
+    updateFixture(d, id, { x: at.x, y: at.y });
+    return true;
+  }
+  const attachment = f.attachment;
+  const wall = d.walls.find((item) => item.id === attachment.wallId);
+  if (!wall || wall.demolish) return false;
+  const { along, length } = locateOnWall(d, wall, at);
+  if (f.width > length || f.height > wall.height) return false;
+  const half = f.width / 2;
+  const offset = Math.max(half, Math.min(length - half, along));
+  const z = Math.max(0, Math.min(wall.height - f.height, at.z));
+  if (offset === attachment.offset && z === f.z) return false;
+  updateFixture(d, id, { z, attachment: { ...attachment, offset } });
+  return true;
+}
+
 export function deleteFixture(d: Draft<Plan>, id: string): void {
   const f = d.fixtures.find((item) => item.id === id);
   if (!f || f.locked) return;

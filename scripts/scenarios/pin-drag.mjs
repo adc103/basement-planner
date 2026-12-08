@@ -77,6 +77,15 @@ cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
 await sleep(300);
 check('one move', /^Moved\. On the floor/.test(state(app).message), state(app).message);
 
+cli(['xr', 'set-transform'], { device: RIGHT, position: C0 });
+await pinch({ x: p.x * IN, y: p.z * IN, z: p.y * IN });
+check('a neutral pinch selects the point pin', state(app).selectedKind === 'pin', state(app).selectedKind);
+const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0];
+const visible = (id) => cli(['ui', 'inspect'], { entityIndex: panel.entityIndex, selector: `#${id}` }).result.elements[0]?.state.displayed === true;
+check('point inspector keeps elevation and phase and hides volume controls',
+  ['pin-type', 'fixture-kind', 'fixture-z-more'].every(visible)
+    && ['fixture-width-more', 'fixture-depth-more', 'fixture-height-more'].every((id) => !visible(id)));
+
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);
