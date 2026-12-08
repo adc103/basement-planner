@@ -233,7 +233,7 @@ export class MenuSystem extends createSystem({
       on(id, () => this.withApp((app) => {
         app.setValue(AppState, 'doorWidth', preset.width);
         app.setValue(AppState, 'doorIsDoor', preset.door);
-        this.doorLabel?.setProperties({ text: `Planned · ${preset.label}` });
+        this.doorLabel?.setProperties({ text: `Planned: ${preset.label}` });
         this.setTool(app, Tool.Doors);
         this.setGroup(null);
         app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);

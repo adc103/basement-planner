@@ -122,7 +122,7 @@
       <Button id="tool-realwall" variant="secondary"><ButtonLabel>Trace real wall</ButtonLabel></Button>
     </div>
     <div id="door-presets" class="strip" style="display: none">
-      <Button id="tool-doors" variant="secondary"><ButtonLabel id="door-size-label">Planned · 32 in door</ButtonLabel></Button>
+      <Button id="tool-doors" variant="secondary"><ButtonLabel id="door-size-label">Planned: 32 in door</ButtonLabel></Button>
       <Button id="tool-realdoor" variant="secondary"><ButtonLabel>Trace real door</ButtonLabel></Button>
       <Button id="door-size" variant="secondary"><ButtonLabel>Sizes</ButtonLabel></Button>
     </div>
