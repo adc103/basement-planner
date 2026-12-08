@@ -65,15 +65,15 @@
     <div class="groups">
       <Button id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       <Button id="look-ai" variant="secondary"><ButtonLabel>Look</ButtonLabel></Button>
+      <Button id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
       <Button id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
     <div class="groups">
-      <Button id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
-      <Button id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
-      <Button id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
-      <Button id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
       <Button id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
+      <Button id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
+      <Button id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
+      <Button id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
     </div>
     <div id="strip-room" class="strip">
       <Button id="import-room" variant="secondary">

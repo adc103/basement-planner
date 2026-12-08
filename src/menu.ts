@@ -18,7 +18,7 @@ const EASE_RATE = 0.25;
 /** The wrist menu holds still this long after a press ends, ms. */
 const PRESS_HOLD_MS = 250;
 /** The wrist menu faces this far below the middle of the eyes, meters. */
-const AIM_BELOW_EYES_M = 0.05;
+const AIM_BELOW_EYES_M = 0.15;
 
 type GroupId = 'room' | 'add' | 'view';
 type PlacementPicker = 'walls' | 'doors' | 'sizes' | 'pins';
