@@ -1,3 +1,5 @@
+import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
+import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
 import { BufferAttribute, BufferGeometry, createSystem, LineBasicMaterial, LineSegments, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
 import { planToWorld, worldToPlan } from './core/alignment.js';
 import { handlesFor } from './core/handles.js';
@@ -19,16 +21,13 @@ import {
   setWallRemoved,
   setWallLength,
   deleteSoffit,
-  setSoffitBottom,
-  setSoffitWidth,
   setWallThickness,
   wallLength,
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Plan, type Soffit } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import type { Draft } from 'immer';
 import { FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
@@ -231,25 +230,14 @@ export class InspectorSystem extends createSystem({
     });
     on(this.doc, 'rc-lower', nudgeCeiling(-1));
     on(this.doc, 'rc-higher', nudgeCeiling(1));
-    const soffitEdit = (fn: (d: Draft<Plan>, s: Soffit) => void) => edit('Soffit', (id) => {
-      store().edit('Soffit', (d) => {
-        const sf = d.soffits.find((x) => x.id === id);
-        if (sf) fn(d, sf as Soffit);
-      });
-    });
-    on(this.doc, 'sf-narrower', soffitEdit((d, sf) => void setSoffitWidth(d, sf.id, (sf.width ?? 16) - 2)));
-    on(this.doc, 'sf-wider', soffitEdit((d, sf) => void setSoffitWidth(d, sf.id, (sf.width ?? 16) + 2)));
-    on(this.doc, 'sf-lower', soffitEdit((d, sf) => void setSoffitBottom(d, sf.id, sf.bottom - 1)));
-    on(this.doc, 'sf-higher', soffitEdit((d, sf) => {
-      const joists = d.settings.joistHeight;
-      if (joists === null || sf.bottom + 1 < joists) setSoffitBottom(d, sf.id, sf.bottom + 1);
-    }));
     on(this.doc, 'insp-delete', () => {
       const app = this.app();
       if (!app) return;
       const id = app.getValue(AppState, 'selectedId') ?? '';
       const kind = app.getValue(AppState, 'selectedKind');
       const before = store().plan;
+      if (kind === Selection.Measure) store().edit('Delete measurement', (d) => deleteMeasure(d, id));
+      if (kind === Selection.Fixture) store().edit('Delete fixture', (d) => deleteFixture(d, id));
       if (kind === Selection.Pin) store().edit('Delete pin', (d) => deleteMarker(d, id));
       if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
@@ -270,12 +258,42 @@ export class InspectorSystem extends createSystem({
       this.select(app, deleted.kind as (typeof Selection)[keyof typeof Selection], deleted.id);
       this.say('Restored.');
     });
-    on(this.doc, 'pin-type', edit('Change pin type', (id) => {
+    on(this.doc, 'pin-type', () => {
+      const id = this.app()?.getValue(AppState, 'selectedId');
+      if (!id) return;
       store().edit('Change pin type', (d) => {
-        const pin = d.markers.find((m) => m.id === id);
-        if (pin) pin.type = MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]!;
+        const pin = fixtureMarkers(d).find((f) => f.id === id);
+        if (pin) updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
+      });
+    });
+    on(this.doc, 'fixture-kind', edit('Fixture phase', (id) => {
+      store().edit('Fixture phase', (d) => {
+        const f = d.fixtures.find((item) => item.id === id);
+        if (f) updateFixture(d, id, { kind: f.kind === 'real' ? 'new' : 'real' });
       });
     }));
+    on(this.doc, 'fixture-category', edit('Fixture category', (id) => {
+      store().edit('Fixture category', (d) => {
+        const f = d.fixtures.find((item) => item.id === id);
+        if (!f || f.shape === 'point' || f.category === 'soffit') return;
+        const categories = f.shape === 'rect' ? ['wall art', 'screen'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column'];
+        const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
+        updateFixture(d, id, { category, label: category });
+      });
+    }));
+    for (const field of ['width', 'depth', 'height', 'z'] as const) {
+      for (const [name, step] of [['less', -1], ['more', 1]] as const) {
+        on(this.doc, `fixture-${field}-${name}`, edit('Resize fixture', (id) => {
+          store().edit('Resize fixture', (d) => {
+            const f = d.fixtures.find((item) => item.id === id);
+            if (!f) return;
+            const value = field === 'height' ? fixtureTop(d, f) - f.z : f[field];
+            const next = Math.max(field === 'z' ? 0 : 0.25, value + step);
+            updateFixture(d, id, { [field]: next });
+          });
+        }));
+      }
+    }
     on(this.doc, 'insp-close', () => {
       const app = this.app();
       if (app) this.select(app, Selection.None, '');
@@ -312,11 +330,13 @@ export class InspectorSystem extends createSystem({
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const plan = appContext().session.store.plan;
     const exists =
-      (kind === Selection.Pin && plan.markers.some((pin) => pin.id === id)) ||
+      (kind === Selection.Measure && plan.measures.some((m) => m.id === id)) ||
+      (kind === Selection.Fixture && plan.fixtures.some((f) => f.id === id)) ||
+      (kind === Selection.Pin && fixtureMarkers(plan).some((pin) => pin.id === id)) ||
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
-      (kind === Selection.Soffit && plan.soffits.some((x) => x.id === id)) ||
+      (kind === Selection.Soffit && fixtureSoffits(plan).some((x) => x.id === id)) ||
       (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
@@ -353,9 +373,18 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row', 'pin-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
+    const fixture = plan.fixtures.find((item) => item.id === id);
+    if (fixture) {
+      show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
+      text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
+      const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
+      for (const field of ['width', 'depth', 'height', 'z'] as const) {
+        text(`fixture-${field}-value`, formatLength(dimensions[field]));
+      }
+    }
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
@@ -376,11 +405,21 @@ export class InspectorSystem extends createSystem({
         text('wall-remove-label', 'Remove wall');
         only('wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3');
       } else only('wall-row-1', 'wall-row-2', 'wall-row-4');
+    } else if (kind === Selection.Measure) {
+      const { a, b } = plan.measures.find((m) => m.id === id)!;
+      text('insp-title', 'Measurement');
+      text('insp-info', formatLength(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)));
+      only();
+    } else if (kind === Selection.Fixture) {
+      const f = plan.fixtures.find((item) => item.id === id)!;
+      text('insp-title', f.label || f.category);
+      text('insp-info', f.kind === 'real' ? 'Existing fixture' : 'Planned fixture');
+      only('fixture-row');
     } else if (kind === Selection.Pin) {
-      const pin = plan.markers.find((item) => item.id === id)!;
+      const pin = fixtureMarkers(plan).find((item) => item.id === id)!;
       text('insp-title', MARKER_INFO[pin.type].name);
       text('insp-info', `${formatLength(pin.z)} above floor`);
-      only('pin-row');
+      only('pin-row', 'fixture-row');
     } else if (kind === Selection.Room) {
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
@@ -402,13 +441,11 @@ export class InspectorSystem extends createSystem({
       text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor. ${this.cutStatus(kind, id)}`);
       only();
     } else if (kind === Selection.Soffit) {
-      const sf = plan.soffits.find((x) => x.id === id)!;
+      const sf = fixtureSoffits(plan).find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
       text('insp-title', 'Soffit');
       text('insp-info', `${len ? `${formatLength(len)} long, ` : ''}${sf.width ? `${formatLength(sf.width)} wide, ` : ''}bottom ${formatLength(sf.bottom)} off the floor`);
-      only('soffit-row');
-      show('sf-narrower', !!sf.width);
-      show('sf-wider', !!sf.width);
+      only('fixture-row');
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
@@ -484,8 +521,24 @@ export class InspectorSystem extends createSystem({
   private selectionAnchor(kind: string, id: string): boolean {
     const { session, transform } = appContext();
     const plan = session.store.plan;
+    if (kind === Selection.Measure || kind === Selection.Fixture) {
+      const measure = plan.measures.find((m) => m.id === id);
+      const f = plan.fixtures.find((item) => item.id === id);
+      if (kind === Selection.Measure && measure) {
+        const { a, b } = measure;
+        const at = planToWorld(transform, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        this.anchor.set(at.x, (a.z + b.z) / 2 * INCH_M, at.z);
+      } else if (f) {
+        const poly = fixtureFootprint(plan, f);
+        if (!poly.length) return false;
+        const center = poly.reduce((sum, p) => ({ x: sum.x + p.x / poly.length, y: sum.y + p.y / poly.length }), { x: 0, y: 0 });
+        const at = planToWorld(transform, center);
+        this.anchor.set(at.x, (f.z + fixtureTop(plan, f)) / 2 * INCH_M, at.z);
+      } else return false;
+      return true;
+    }
     if (kind === Selection.Pin) {
-      const pin = plan.markers.find((item) => item.id === id);
+      const pin = fixtureMarkers(plan).find((item) => item.id === id);
       if (!pin) return false;
       const w = planToWorld(transform, pin);
       this.anchor.set(w.x, pin.z * INCH_M, w.z);
@@ -512,7 +565,7 @@ export class InspectorSystem extends createSystem({
       return true;
     }
     if (kind === Selection.Soffit) {
-      const sf = plan.soffits.find((x) => x.id === id);
+      const sf = fixtureSoffits(plan).find((x) => x.id === id);
       if (!sf) return false;
       const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), { x: 0, y: 0 });
       const w = planToWorld(transform, c);

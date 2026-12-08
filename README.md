@@ -4,8 +4,7 @@ Lay out new walls and doors in your real basement with a Meta Quest 3 or 3S.
 It runs in the Quest Browser (WebXR) on Meta's
 [Immersive Web SDK](https://iwsdk.dev). No PC is needed to use it.
 
-The original app is kept on the `archive/v0` branch. Plans and captures saved
-by older versions of the app are not read; import them again.
+The original app is kept on the `archive/v0` branch. The current plan format is v3. Recognized v1 and v2 plans are migrated on load or import. Older photo captures may need to be imported again.
 
 ## Using it
 
@@ -17,18 +16,17 @@ with your right.
 | --- | --- |
 | **Walls** | Pinch corners on the floor. Snaps to corners, 90 degree guides and whole inches; shows a live length. Pinch the same spot twice, close the loop, press B or Finish to stop. |
 | **Doors** | Point at a wall and pinch to add a door. The size button cycles 30, 32, 36 in doors and a 36 in opening. |
-| **Select** | Pinch a wall or door for its panel (exact length on a keypad, height, 2x4 or 2x6, real or planned; door width, flip, type). Hold and move to drag a corner, wall or door. |
+| **Inspect** | With no placement tool active, pinch a wall or door for its panel (exact length on a keypad, height, 2x4 or 2x6, real or planned; door width, flip, type). Hold and move to drag a corner, wall or door. |
 | **Delete** | Pinch a wall or door to remove it. |
 | **Real wall** | Pinch a real wall near each end to add it to the plan as a real wall. |
 | **Real door** | Pinch the wall just left and right of a real doorway to add it. |
 | **Measure** | Pinch two points; the distance is saved in the plan. |
 | **Rooms** | Pinch the floor inside an area closed in by walls to name it; set its name and floor in the panel. |
 | **Pins** | Mark outlets, switches, the panel, lights, water heater, furnace, drains, pipes and posts. Press Pins again for the next type; pinch a pin to remove it. Wall outlets, switches and panels snap to standard heights. |
-| **Import room** | Bring in your Space Setup walls (also happens on its own when Space Setup changes). |
+| **Import room** | Bring in your Space Setup walls (automatic refresh is opt-in). |
 | **Align** | Pinch two real corners: the first time records them, later it snaps the plan back to them. |
 
-Undo, Redo and Ghost/Solid are in the menu. On the flat page, **Show 2D
-plan** opens a dimensioned floor plan with a room list and flooring totals,
+Undo, Redo and Ghost/Solid are in the menu. On the flat page, **2D Plan & Takeoff** shows a dimensioned floor plan with a room list, flooring totals, and material estimates,
 ready to print, save as PDF or download as SVG. Your plan saves automatically on
 the headset and stays anchored to your room between visits. On the flat page,
 **Export plan** downloads a backup file and **Import plan** restores one.

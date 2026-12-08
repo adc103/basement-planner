@@ -68,7 +68,6 @@
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
       <Button class="dock-button" id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-      <Button class="dock-button" id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
       <Button class="dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button class="dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
@@ -116,6 +115,8 @@
         </ButtonIcon>
         <ButtonLabel id="pin-label">Outlet</ButtonLabel>
       </Button>
+      <Button id="tool-fixture-rect" variant="secondary"><ButtonLabel>Wall fixture</ButtonLabel></Button>
+      <Button id="tool-fixture-box" variant="secondary"><ButtonLabel>Box fixture</ButtonLabel></Button>
       <Button id="tool-soffit" variant="secondary">
         <ButtonLabel>Soffit</ButtonLabel>
       </Button>

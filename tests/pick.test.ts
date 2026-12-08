@@ -82,9 +82,9 @@ describe('raySegmentMiss', () => {
   });
 });
 
-describe('pickSoffit', () => {
+describe('pickFixture', () => {
   it('hits a soffit from below and misses beside it', async () => {
-    const { pickSoffit } = await import('../src/core/pick');
+    const { pickFixture } = await import('../src/core/pick');
     const { addSoffitAlong, setJoistHeight } = await import('../src/core/ops');
     const { createEmptyPlan } = await import('../src/core/plan');
     const { PlanStore } = await import('../src/core/store');
@@ -96,8 +96,8 @@ describe('pickSoffit', () => {
     });
     const t = { theta: 0, tx: 0, tz: 0 };
     const up = (x: number, z: number) => ({ origin: { x, y: 1.2, z: 0 }, dir: (() => { const v = { x: 0, y: 2.2 - 1.2, z }; const l = Math.hypot(v.y, v.z); return { x: 0, y: v.y / l, z: v.z / l }; })() });
-    const hit = pickSoffit(s.plan, t, up(1.0, -1.52));
-    expect(hit?.soffit.id).toBe(s.plan.soffits[0].id);
-    expect(pickSoffit(s.plan, t, up(-1.0, -1.52))).toBeNull();
+    const hit = pickFixture(s.plan, t, up(1.0, -1.52));
+    expect(hit?.fixture.id).toBe(s.plan.fixtures[0].id);
+    expect(pickFixture(s.plan, t, up(-1.0, -1.52))).toBeNull();
   });
 });

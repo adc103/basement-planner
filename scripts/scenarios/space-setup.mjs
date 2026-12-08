@@ -45,37 +45,38 @@ await clickUi('start-import');
 s = await waitFor(app, (v) => v.walls > 0, 4);
 check('Use this room brings in the real walls', s.walls === 4 && /Imported 4 real walls/.test(s.message), `${s.walls}; ${s.message}`);
 check('and the card and preview go', s.roomSetup === 'done' && !targets().some((t) => t.name === 'start-import'), s.roomSetup);
-check('the pictures Space Setup recognised hang on the real walls', s.wallItems === 3, `${s.wallItems}`);
+check('the pictures and screen Space Setup recognised hang on the real walls', s.wallItems === 4, `${s.wallItems}`);
 await sleep(300);
 console.log('imported room screenshot', cli(['browser', 'screenshot']).screenshotPath);
 // A picture that arrives later (as a labelled mesh), with the walls unchanged: it is added without re-importing.
 const wallsBefore = st(app).walls;
+const wallFixtures = st(app).wallItems;
 const frame = (x0, x1, y0, y1, z) => ({ label: 'wall art', corners: [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [[x, y, z], [x, y, z + 0.03]])) });
 setState(app, 'wallArtTest', JSON.stringify([frame(1.2, 1.8, 1.2, 1.6, -3.4 + 0.01)]));
-s = await waitFor(app, (v) => v.wallItems === 4, 4);
-check('a picture that arrives later is added, walls left alone', s.wallItems === 4 && s.walls === wallsBefore && /pictures updated: 4/.test(s.message), `${s.wallItems}; ${s.message}`);
+s = await waitFor(app, (v) => v.wallItems === wallFixtures + 1, 4);
+check('a picture that arrives later is added, walls left alone', s.wallItems === wallFixtures + 1 && s.walls === wallsBefore && s.message.includes(`wall fixtures updated: ${wallFixtures + 1}`), `${s.wallItems}; ${s.message}`);
 check('picture outlines drawn', /pictures:1/.test(st(app).layersDrawn), st(app).layersDrawn);
 setState(app, 'showPictures', false);
 await sleep(200);
-check('View > Show Pictures off hides them (the plan keeps them)', /pictures:0/.test(st(app).layersDrawn) && st(app).wallItems === 4, st(app).layersDrawn);
+check('View > Show Pictures off hides them (the plan keeps them)', /pictures:0/.test(st(app).layersDrawn) && st(app).wallItems === wallFixtures + 1, st(app).layersDrawn);
 setState(app, 'showPictures', true);
 await sleep(200);
 // A rescan with the same walls but a different picture: the old one goes, the new one comes.
 const withLate = st(app).wallItemsInfo;
 setState(app, 'wallArtTest', JSON.stringify([frame(-2.0, -1.7, 0.9, 1.3, -3.4 + 0.01)]));
 s = await waitFor(app, (v) => v.wallItemsInfo !== withLate, 4);
-check('same walls, different pictures: the pictures follow', s.wallItems === 4 && s.walls === wallsBefore && s.wallItemsInfo !== withLate, `${withLate} -> ${s.wallItemsInfo}`);
+check('same walls, different pictures: the pictures follow', s.wallItems === wallFixtures + 1 && s.walls === wallsBefore && s.wallItemsInfo !== withLate, `${withLate} -> ${s.wallItemsInfo}`);
 setState(app, 'wallArtTest', '');
-s = await waitFor(app, (v) => v.wallItems === 3, 4);
-check('and back to the three it had', s.wallItems === 3, `${s.wallItems}`);
+s = await waitFor(app, (v) => v.wallItems === wallFixtures, 4);
+check('and back to the original wall fixtures', s.wallItems === wallFixtures, `${s.wallItems}`);
 // Leaving AR takes Space Setup's planes and meshes away: the saved pictures stay.
 cli(['xr', 'exit'], {});
 await sleep(2500);
-check('pictures survive leaving AR (no planes to see)', st(app).wallItems === 3, `${st(app).wallItems}`);
+check('pictures survive leaving AR (no planes to see)', st(app).wallItems === wallFixtures, `${st(app).wallItems}`);
 await enterXR();
 for (let i = 0; i < 40 && st(app).roomLock !== 'placed'; i++) await sleep(250);
 await sleep(1500);
-check('and are still there back in AR', st(app).wallItems === 3 && st(app).roomLock === 'placed', `${st(app).wallItems}; ${st(app).roomLock}`);
+check('and are still there back in AR', st(app).wallItems === wallFixtures && st(app).roomLock === 'placed', `${st(app).wallItems}; ${st(app).roomLock}`);
 
 // 2. No room saved, and no room scan from the browser: the way to Settings.
 app = await freshApp();

@@ -201,19 +201,35 @@
       </Button>
     </div>
     <div id="ceil-info" class="info">-</div>
-    <div id="soffit-row" class="chips">
-      <Button id="sf-narrower" variant="secondary">
-        <ButtonLabel>Width -2 in</ButtonLabel>
-      </Button>
-      <Button id="sf-wider" variant="secondary">
-        <ButtonLabel>+2 in</ButtonLabel>
-      </Button>
-      <Button id="sf-lower" variant="secondary">
-        <ButtonLabel>Lower 1 in</ButtonLabel>
-      </Button>
-      <Button id="sf-higher" variant="secondary">
-        <ButtonLabel>Raise 1 in</ButtonLabel>
-      </Button>
+    <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
+      <div class="row">
+        <Button id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
+        <Button id="fixture-category" variant="secondary"><ButtonLabel>Next category</ButtonLabel></Button>
+      </div>
+      <div class="row">
+        <div class="copy">Width</div>
+        <Button id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <div id="fixture-width-value" class="copy"></div>
+        <Button id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div class="row">
+        <div class="copy">Depth</div>
+        <Button id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <div id="fixture-depth-value" class="copy"></div>
+        <Button id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div class="row">
+        <div class="copy">Height</div>
+        <Button id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <div id="fixture-height-value" class="copy"></div>
+        <Button id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div class="row">
+        <div class="copy">Elevation</div>
+        <Button id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <div id="fixture-z-value" class="copy"></div>
+        <Button id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
     </div>
     <div id="pin-row" class="row" style="display: none">
       <Button id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>

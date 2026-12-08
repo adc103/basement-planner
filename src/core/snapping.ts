@@ -1,3 +1,4 @@
+import { fixtureBoxes } from './fixtures.js';
 import {
   add,
   dist,
@@ -229,16 +230,6 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
       best = { point: { x: n.x, y: n.y }, kind: 'endpoint', guides: [], targetId: n.id };
     }
   }
-  // Corners of scanned objects (furnace, storage...).
-  for (const o of plan.obstacles) {
-    for (const c of o.poly) {
-      const d = dist(c, raw);
-      if (d <= bestD) {
-        bestD = d;
-        best = { point: { ...c }, kind: 'endpoint', guides: [], targetId: o.id };
-      }
-    }
-  }
   if (best) return best;
 
   bestD = tol;
@@ -318,9 +309,21 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
     bestE = { point, kind: 'edge', guides: used, targetId: w.id };
   }
 
+  // Fixture corners can guide a layout, but a nearby wall must win so a
+  // new partition actually joins the existing room boundary.
+  const boxes = bestE ? [] : fixtureBoxes(plan);
+  let cornerDistance = tol * 1.5;
+  for (const box of boxes) for (const corner of box.poly) {
+    const distance = dist(corner, raw);
+    if (distance > cornerDistance) continue;
+    cornerDistance = distance;
+    best = { point: { ...corner }, kind: 'endpoint', guides: [], targetId: box.id };
+  }
+  if (best) return best;
+
   // Edges of scanned objects (furniture), only when no wall is in reach: a
   // corner near a wall belongs on the wall, not on the sofa in front of it.
-  for (const o of bestE ? [] : plan.obstacles) {
+  for (const o of boxes) {
     for (let i = 0; i < o.poly.length; i++) {
       const pr = projectOnSegment(raw, o.poly[i], o.poly[(i + 1) % o.poly.length]);
       const d = dist(pr.point, raw);

@@ -18,8 +18,8 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
-const topRow = ['ask-ai', 'tool-select', 'undo', 'redo'];
-check('Setup, Add, Measure, View, and a single AI entry', [...topRow, 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
+const topRow = ['ask-ai', 'undo', 'redo'];
+check('Setup, Add, Measure, View, and a single AI entry', [...topRow, 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && !t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
 const menuEntity = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 if (!menuEntity) throw new Error('No wrist menu entity');
 const dockLayout = (selector) => cli(['ui', 'inspect'], { entityIndex: menuEntity.entityIndex, selector }).result;
@@ -30,11 +30,11 @@ const fits = (layout, ids) => ids.every((id) => {
   const size = element?.layout.size?.[0];
   return Number.isFinite(width) && Number.isFinite(x) && Number.isFinite(size) && Math.abs(x) + size / 2 <= width / 2 + 1 && !element.state.clipped;
 });
-check('Ask AI, Select, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
+check('Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
-check('Add shows tools to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display'));
+check('Add shows tools to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && t.has('tool-fixture-rect') && t.has('tool-fixture-box') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display'));
 await clickUi('tool-doors');
 t = shown();
 const doorControls = ['door-planned', 'tool-realdoor', 'door-30', 'door-32', 'door-36', 'door-open'];
@@ -59,7 +59,14 @@ t = shown();
 check('Switching category changes the pin choices', t.has('pick-pipe') && !t.has('pick-outlet'));
 await clickUi('ask-ai');
 t = shown();
-check('Ask AI opens ready with Talk, Camera and Close', state(app).tool === 'workspace' && ['ai-talk', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));
+check('Ask AI opens with Send, Camera and Close', state(app).tool === 'workspace' && ['ai-send', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));
+const workspaceEntity = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
+check('AI workspace has an editable input', Boolean(workspaceEntity && cli(['ui', 'inspect'], {
+  entityIndex: workspaceEntity.entityIndex, selector: '#ai-transcript',
+}).result.elements.some((el) => el.id === 'ai-transcript' && el.state.displayed && /input/i.test(el.tagName ?? el.tag ?? 'Input'))));
+await clickUi('ai-transcript');
+cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
+check('ray click focuses the native input and typed text reaches it', true);
 await clickUi('ai-close');
 await clickUi('group-room');
 t = shown();

@@ -1,3 +1,6 @@
+import { layerShown } from '../app/show-layers.js';
+import { deleteFixture, deleteMeasure, locateOnWall, placeFixture } from '../core/ops.js';
+import { fixtureMarkers } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
   BufferAttribute,
@@ -34,7 +37,6 @@ import {
   clampOpeningOffset,
   deleteCutout,
   deleteOpening,
-  deleteSoffit,
   deleteWall,
   moveMarker,
   mergeNode,
@@ -46,7 +48,7 @@ import {
   wallLength,
   wallClearLength,
 } from '../core/ops.js';
-import { pickSoffit, pickWall, type Ray3, type WallPick } from '../core/pick.js';
+import { pickFixture, pickMeasure, pickWall, type Ray3, type WallPick } from '../core/pick.js';
 import type { Opening } from '../core/plan.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { slideWallTo } from '../core/slide.js';
@@ -169,7 +171,7 @@ export class EditToolsSystem extends createSystem({
     const picked = app.getValue(AppState, 'tool');
     const tool = picked === Tool.None ? Tool.Select : picked;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete)) {
+    if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete && tool !== Tool.FixtureRect && tool !== Tool.FixtureBox)) {
       this.cancelDrag();
       this.snapVis.hideHeld();
       this.setHighlight('', null);
@@ -280,7 +282,7 @@ export class EditToolsSystem extends createSystem({
       return { x: drag.grab.x - ((b.y - a.y) / len) * drag.across, y: drag.grab.y + ((b.x - a.x) / len) * drag.across };
     }
     if (drag.kind === 'pin') {
-      const m = plan.markers.find((x) => x.id === drag.markerId);
+      const m = fixtureMarkers(plan).find((x) => x.id === drag.markerId);
       return m ? { x: m.x, y: m.y } : null;
     }
     const door = plan.openings.find((o) => o.id === drag.openingId);
@@ -417,16 +419,50 @@ export class EditToolsSystem extends createSystem({
     const { store } = appContext().session;
     const plan = store.plan;
     const hit = at.wall;
-    // A soffit overhead counts when the ray reaches it before any wall.
-    const soffit = tool === Tool.Select || tool === Tool.Delete ? pickSoffit(plan, appContext().transform, this.ray) : null;
-    if (soffit && (!hit || soffit.distance < hit.distance)) {
-      const id = soffit.soffit.id;
-      if (tool === Tool.Delete) {
-        store.edit('Delete soffit', (d) => deleteSoffit(d, id));
-        this.clearSelection(app, id);
-        return this.say(app, 'Soffit deleted.');
+    if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
+      const rect = tool === Tool.FixtureRect;
+      const floor = rect ? null : this.floorPoint();
+      if ((rect && !hit) || (!rect && !floor)) return this.say(app, rect ? 'Point at a wall.' : 'Point at the floor.');
+      const id = store.edit('Place fixture', (d) => {
+        if (rect && hit) {
+          const width = Math.min(24, hit.length);
+          const offset = Math.max(width / 2, Math.min(hit.length - width / 2, hit.along));
+          const height = Math.min(18, hit.wall.height);
+          const z = Math.max(0, Math.min(hit.wall.height - height, hit.height - height / 2));
+          const here = worldToPlan(appContext().transform, this.ray.origin);
+          const side = locateOnWall(plan, hit.wall, here).across < 0 ? -1 : 1;
+          return placeFixture(d, { shape: 'rect', kind: 'new', category: 'wall art', label: 'Wall fixture', x: 0, y: 0, width, depth: 1, height, z,
+            attachment: { kind: 'wall', wallId: hit.wall.id, offset, side } });
+        }
+        return placeFixture(d, { ...floor!, shape: 'box', kind: 'new', category: 'box', label: 'Box fixture',
+          width: 24, depth: 24, height: 24, z: 0, attachment: { kind: 'floor' } });
+      });
+      if (id) {
+        app.setValue(AppState, 'tool', Tool.None);
+        this.selectItem(app, Selection.Fixture, id);
+        this.say(app, 'Fixture added.');
       }
-      return this.selectItem(app, Selection.Soffit, id);
+      return;
+    }
+    if (tool === Tool.Select || tool === Tool.Delete) {
+      const transform = appContext().transform;
+      const wallDistance = (hit?.distance ?? 15) + 0.04;
+      const fixture = pickFixture(plan, transform, this.ray, wallDistance, (f) =>
+        f.shape === 'box' || f.shape === 'rect' && layerShown(app, 'pictures'));
+      const measure = layerShown(app, 'measures') ? pickMeasure(plan, transform, this.ray, wallDistance) : null;
+      if (measure && (!fixture || measure.distance < fixture.distance)) {
+        const id = measure.measure.id;
+        if (tool === Tool.Select) return this.selectItem(app, Selection.Measure, id);
+        store.edit('Delete measurement', (d) => deleteMeasure(d, id));
+        return this.clearSelection(app, id);
+      }
+      if (fixture) {
+        const id = fixture.fixture.id;
+        if (tool === Tool.Select) return this.selectItem(app, fixture.fixture.category === 'soffit' ? Selection.Soffit : Selection.Fixture, id);
+        store.edit('Delete fixture', (d) => deleteFixture(d, id));
+        this.clearSelection(app, id);
+        return this.say(app, 'Fixture deleted.');
+      }
     }
     // A cut-out under the ray in a real wall comes before the wall itself.
     const cut = hit && (tool === Tool.Select || tool === Tool.Delete) ? plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points)) : undefined;
@@ -777,7 +813,7 @@ export class EditToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const r = this.ray;
     let best: { id: string; reach: number; miss: number } | null = null;
-    for (const m of session.store.plan.markers) {
+    for (const m of fixtureMarkers(session.store.plan)) {
       const w = planToWorld(transform, m);
       const vx = w.x - r.origin.x;
       const vy = m.z * INCH_M - r.origin.y;
@@ -798,7 +834,7 @@ export class EditToolsSystem extends createSystem({
     this.smoothOn = false;
     const { store } = appContext().session;
     const plan = store.plan;
-    const m = plan.markers.find((x) => x.id === id);
+    const m = fixtureMarkers(plan).find((x) => x.id === id);
     if (!m) return;
     this.grabZ = m.z;
     const faces = wallFaces(plan);
@@ -823,7 +859,7 @@ export class EditToolsSystem extends createSystem({
       const where = r.on?.kind === 'floor' ? 'on the floor' : r.on ? 'on the wall' : 'free (pull back to a wall or the floor to set it on one)';
       app.setValue(AppState, 'message', `Pin ${where}.`);
     }
-    const m = store.plan.markers.find((x) => x.id === drag.markerId);
+    const m = fixtureMarkers(store.plan).find((x) => x.id === drag.markerId);
     if (!m) return this.cancelDrag();
     const p = { x: Math.round(r.p.x * 4) / 4, y: Math.round(r.p.y * 4) / 4, z: Math.round(r.p.z * 4) / 4 };
     if (p.x === m.x && p.y === m.y && p.z === m.z) return;

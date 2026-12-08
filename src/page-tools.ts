@@ -54,11 +54,11 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   // Start over: empty plan and no scan. Confirmed first; the plan comes back with Undo.
   const startBtn = doc.getElementById('start-over');
   const onStartOver = () => {
-    const ok = typeof confirm === 'function' ? confirm('Start over? This clears every wall, door, room and import, and removes the scan. Undo in AR brings the plan back, not the scan.') : true;
+    const ok = typeof confirm === 'function' ? confirm('Start over? This clears the plan, its variants and the photo scan. Undo in AR restores the active plan only.') : true;
     if (!ok) return;
-    const { saved, backedUp } = session.startOver();
+    const { saved, backedUp, variantsReset } = session.startOver();
     void captureService.remove();
-    say(!saved ? 'Started over, but this browser is not saving.' : backedUp ? 'Started over with an empty plan. Restore previous plan brings the old one back (not the scan).' : 'Started over with an empty plan. Undo in AR brings the old one back this session.');
+    say(saved && !variantsReset ? 'Plan cleared. This browser could not reset saved variants.' : !saved ? 'Started over, but this browser is not saving.' : backedUp ? 'Started over with an empty plan. Restore previous plan brings the old one back (not the scan).' : 'Started over with an empty plan. Undo in AR brings the old one back this session.');
     refreshRestore();
   };
   startBtn?.addEventListener('click', onStartOver);

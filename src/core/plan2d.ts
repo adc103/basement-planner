@@ -1,3 +1,4 @@
+import { fixtureBoxes, fixtureMarkers, fixtureSoffits } from './fixtures.js';
 import { lockMarks } from './lockGeom.js';
 import { add, distToSegment, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallClearLength, wallEnds } from './ops.js';
@@ -63,24 +64,26 @@ export interface RoomSummary {
 }
 
 /** Named rooms with their current area (rooms whose walls no longer close are skipped). */
-export function roomSummaries(plan: Plan): RoomSummary[] {
-  return resolveRooms(plan)
+export function roomSummaries(plan: Plan, rooms = resolveRooms(plan)): RoomSummary[] {
+  return rooms
     .filter((r) => r.face)
     .map((r) => ({ name: r.room.name, areaSqFt: r.face!.areaSqFt, finish: r.room.finish }));
 }
 
-export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
+export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}, roomLayout?: {
+  faces: ReturnType<typeof findRoomFaces>; rooms: ReturnType<typeof resolveRooms>;
+}): string {
   const showDims = opts.showDimensions ?? true;
   const showFinish = opts.showFinishes ?? true;
   const fps = computeFootprints(plan);
-  const faces = findRoomFaces(plan);
-  const rooms = resolveRooms(plan, faces);
+  const faces = roomLayout?.faces ?? findRoomFaces(plan);
+  const rooms = roomLayout?.rooms ?? resolveRooms(plan, faces);
 
   // Bounds of everything drawn.
   const all: Vec2[] = [];
   for (const fp of fps.values()) all.push(fp.leftA, fp.leftB, fp.rightA, fp.rightB);
-  for (const o of plan.obstacles) all.push(...o.poly);
-  for (const m of plan.markers) all.push(m);
+  for (const o of fixtureBoxes(plan)) all.push(...o.poly);
+  for (const m of fixtureMarkers(plan)) all.push(m);
   for (const m of plan.measures) all.push(m.a, m.b);
   if (!all.length) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 120" class="plan-svg"><text x="200" y="64" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16" fill="#8a96a3">Nothing drawn yet</text></svg>`;
@@ -112,19 +115,19 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   for (const face of faces) {
     const r = named.get(face.key);
     // Keep the label clear of soffits drawn in the room.
-    const overhead = plan.soffits.filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
+    const overhead = fixtureSoffits(plan).filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
     const at = overhead.length ? labelSpot(face.inner, [...face.holes, ...overhead], face.center) : face.center;
     const fill = showFinish && r ? FINISH_COLORS[r.room.finish] : FINISH_COLORS.none;
     out.push(`<polygon points="${pts(face.inner)}" fill="${fill}" stroke="none"/>`);
   }
   // Built-ins: benches, counters, cabinets.
-  for (const bx of plan.boxes) {
+  for (const bx of fixtureBoxes(plan).filter((f) => f.kind === 'new')) {
     out.push(`<polygon points="${pts(bx.poly)}" fill="#efe3cf" stroke="#8a6a3a" stroke-width="0.8"/>`);
     const c = centroid(bx.poly);
     out.push(`<text x="${f(c.x)}" y="${f(c.y)}" font-size="${f(text * 0.8)}" text-anchor="middle" dominant-baseline="middle" fill="#6b4f25">${esc(bx.label)}</text>`);
   }
   // Scanned objects.
-  for (const o of plan.obstacles) {
+  for (const o of fixtureBoxes(plan).filter((f) => f.kind === 'real')) {
     out.push(`<polygon points="${pts(o.poly)}" fill="#f3ece1" stroke="#a08a6a" stroke-width="0.8" stroke-dasharray="3 2"/>`);
     const c = centroid(o.poly);
     out.push(`<text x="${f(c.x)}" y="${f(c.y)}" font-size="${f(text * 0.8)}" text-anchor="middle" dominant-baseline="middle" fill="#7a6545">${esc(cap(o.label))}</text>`);
@@ -217,7 +220,7 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   for (const face of faces) {
     const r = named.get(face.key);
     // Keep the label clear of soffits drawn in the room.
-    const overhead = plan.soffits.filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
+    const overhead = fixtureSoffits(plan).filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
     const at = overhead.length ? labelSpot(face.inner, [...face.holes, ...overhead], face.center) : face.center;
     const lines = r
       ? [
@@ -236,7 +239,7 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   }
 
   // Soffits (dashed: they are overhead).
-  for (const sf of plan.soffits) {
+  for (const sf of fixtureSoffits(plan)) {
     out.push(`<polygon points="${pts(sf.poly)}" fill="none" stroke="#6b5fd0" stroke-width="0.8" stroke-dasharray="5 3"/>`);
     const c = centroid(sf.poly);
     out.push(
@@ -254,7 +257,7 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}): string {
   }
 
   // Utility pins.
-  for (const m of plan.markers) {
+  for (const m of fixtureMarkers(plan)) {
     const info = MARKER_INFO[m.type];
     const r = text * 0.75;
     out.push(`<circle cx="${f(m.x)}" cy="${f(m.y)}" r="${f(r)}" fill="${info.color}" stroke="#ffffff" stroke-width="0.6"/>`);

@@ -1,3 +1,5 @@
+import { fixtureMarkers } from '../src/core/fixtures';
+import { addMarker } from '../src/core/ops';
 import { describe, expect, it } from 'vitest';
 import { createEmptyPlan, parsePlan, type Plan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
@@ -192,7 +194,7 @@ describe('parsePlan', () => {
   });
 
   it('migrates v1 plans and rejects unknown formats', () => {
-    expect(parsePlan({ ...createEmptyPlan(), version: 1 }).version).toBe(2);
+    expect(parsePlan({ ...createEmptyPlan(), version: 1 }).version).toBe(3);
     expect(() => parsePlan({ ...createEmptyPlan(), version: 99 })).toThrow(/unsupported Basement Planner format/);
   });
 
@@ -401,7 +403,7 @@ describe('importing the same room again', () => {
       ops.addOpening(d, { wallId: south.id, type: 'door', offset: 50, width: 32, height: 80, sill: 0 });
       ops.setWallRemoved(d, east.id, true);
       ops.addCutout(d, east.id, [{ u: 20, v: 10 }, { u: 60, v: 10 }, { u: 60, v: 40 }, { u: 20, v: 40 }]);
-      d.markers.push({ id: 'm1', type: 'outlet', x: 199, y: 75, z: 12, wallId: east.id, note: '' } as never);
+      addMarker(d, { type: 'outlet', x: 199, y: 75, z: 12, wallId: east.id, note: '' });
       // A planned wall teed into the north wall splits it in two.
       ops.addWallBetween(d, { x: 120, y: 150 }, { x: 120, y: 60 }, { height: 96, thickness: 4.5 });
     });
@@ -415,7 +417,7 @@ describe('importing the same room again', () => {
     expect(p.openings.filter((o) => o.wallId === south.id)).toHaveLength(1);
     expect(p.walls.find((w) => w.id === east.id)?.demolish).toBe(true);
     expect(p.cutouts.filter((c) => c.wallId === east.id)).toHaveLength(1);
-    expect(p.markers[0]!.wallId).toBe(east.id);
+    expect(fixtureMarkers(p)[0]!.wallId).toBe(east.id);
     // The teed wall still meets the north wall at a shared corner (rooms stay closed).
     const planned = p.walls.find((w) => w.kind === 'new')!;
     const tee = [planned.a, planned.b].find((id) => p.walls.filter((w) => w.a === id || w.b === id).length === 3);

@@ -31,7 +31,7 @@ type GroupId = 'room' | 'add' | 'view';
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit],
+  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit, Tool.FixtureRect, Tool.FixtureBox],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -45,7 +45,6 @@ function groupOf(tool: string): GroupId | null {
 const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch corners on the floor; pinch twice to finish.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
-  ['tool-select', Tool.Select, 'Pinch a wall or door, then drag its round handles.'],
   ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
@@ -53,6 +52,8 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside walls to name the room.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
+  ['tool-fixture-rect', Tool.FixtureRect, 'Point at a wall and pinch to place a rectangle.'],
+  ['tool-fixture-box', Tool.FixtureBox, 'Point at the floor and pinch to place a box.'],
   ['tool-soffit', Tool.Soffit, 'Pinch under a duct or beam at each end.'],
   ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
   ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin.'],
@@ -68,7 +69,7 @@ const GROUP_HINTS: Record<GroupId, string> = {
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out',
+  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out', 'fixture-rect': 'Wall fixture', 'fixture-box': 'Box fixture',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Raise your left wrist for the menu.';
@@ -103,6 +104,7 @@ export class MenuSystem extends createSystem({
   private target = new Vector3();
   private placed = false;
   private holdUntil = 0;
+  private statusText = '';
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
   private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
@@ -290,7 +292,7 @@ export class MenuSystem extends createSystem({
         if (now - this.startOverArmed > START_OVER_CONFIRM_MS) {
           this.startOverArmed = now;
           label?.setProperties({ text: 'Press again to erase' });
-          app.setValue(AppState, 'message', 'Start over clears every wall, door, room and import, and the scan. Press Start over again to do it.');
+          app.setValue(AppState, 'message', 'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.');
           return;
         }
         this.startOverArmed = 0;
@@ -481,12 +483,16 @@ export class MenuSystem extends createSystem({
     if (message !== this.lastMessage) {
       this.lastMessage = message;
       if (message) {
-        this.status?.setProperties({ text: message });
         if (!visible) {
           if (this.welcomeUp) this.queued = message;
           else this.showToast(message);
         }
       }
+    }
+    const statusText = review.activeProposal?.summary ?? message;
+    if (statusText !== this.statusText) {
+      this.statusText = statusText;
+      this.status?.setProperties({ text: statusText });
     }
     this.updateToast(delta);
     // Scan tools appear only once a capture is imported (no disabled clutter).

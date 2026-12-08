@@ -1,8 +1,9 @@
+import { validateFixture } from './fixtures.js';
 import type { Draft } from 'immer';
 import { soffitPoly } from './ceiling.js';
 import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
 import { z } from 'zod';
-import { FramingSchema, MarkerSchema, newId, type Cutout, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
+import { FramingSchema, MarkerSchema, markerFixture, soffitFixture, boxFixture, newId, type Fixture, type Cutout, ObstacleSchema, OpeningSchema, RoomSchema, SoffitSchema, WallSchema, type Evidence, type Measure, type Plan, type PlanNode, type Room, type Wall } from './plan.js';
 import { EditBlocked } from './blocked.js';
 export { EditBlocked };
 
@@ -122,6 +123,10 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
   // A wall cannot meet another in the middle of a door or window.
   const inOpening = d.openings.find((o) => o.wallId === w.id && Math.abs(o.offset - cut) < o.width / 2 + OPENING_END_CLEARANCE);
   if (inOpening) throw new EditBlocked(`A wall cannot meet another in a ${inOpening.type} opening. End it beside the ${inOpening.type}.`);
+  for (const f of d.fixtures) {
+    if (f.shape === 'rect' && f.attachment.wallId === w.id && Math.abs(f.attachment.offset - cut) < f.width / 2)
+      throw new EditBlocked('A wall cannot split through a wall fixture.');
+  }
   const second = {
     ...JSON.parse(JSON.stringify(w)),
     id: newId('w'),
@@ -150,6 +155,15 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
     if (mid > cut) {
       c.wallId = second.id;
       for (const p of c.points) p.u -= cut;
+    }
+  }
+  for (const f of d.fixtures) {
+    if (f.attachment.kind !== 'wall' || f.attachment.wallId !== w.id) continue;
+    if (f.shape === 'rect' && f.attachment.offset > cut) {
+      f.attachment.wallId = second.id;
+      f.attachment.offset -= cut;
+    } else if (f.shape === 'point' && locateOnWall(d, second, f).along > 0) {
+      f.attachment.wallId = second.id;
     }
   }
   return node.id;
@@ -252,7 +266,10 @@ export function deleteWall(d: Draft<Plan>, wallId: string): void {
   d.openings = d.openings.filter((o) => o.wallId !== wallId);
   d.cutouts = d.cutouts.filter((c) => c.wallId !== wallId);
   d.constraints = d.constraints.filter((c) => c.a !== wallId && c.b !== wallId);
-  for (const m of d.markers) if (m.wallId === wallId) m.wallId = null;
+  d.fixtures = d.fixtures.filter((f) => f.shape !== 'rect' || f.attachment.wallId !== wallId);
+  for (const f of d.fixtures) {
+    if (f.shape === 'point' && f.attachment.kind === 'wall' && f.attachment.wallId === wallId) f.attachment = { kind: 'floor' };
+  }
   pruneNodes(d);
 }
 
@@ -355,7 +372,7 @@ function userEditsOn(d: Draft<Plan>, w: Wall, scannedIds: Set<string>): string[]
   if (doors.length) out.push(doors.length === 1 ? `a ${doors[0]!.type}` : `${doors.length} doors or windows`);
   if (w.demolish) out.push('a removal mark');
   if (d.cutouts.some((c) => c.wallId === w.id)) out.push('a cut-out');
-  if (d.markers.some((m) => m.wallId === w.id)) out.push('a pin');
+  if (d.fixtures.some((f) => f.attachment.kind === 'wall' && f.attachment.wallId === w.id && f.source !== 'scan')) out.push('a fixture');
   if (d.constraints.some((c) => c.a === w.id || c.b === w.id)) out.push('a lock');
   const joined = d.walls.some((x) => !scannedIds.has(x.id) && x.id !== w.id && [x.a, x.b].some((n) => n === w.a || n === w.b));
   if (joined) out.push('a wall joined to it');
@@ -614,21 +631,42 @@ function markThicknessSource(d: Draft<Plan>, w: Draft<Wall>, sg: { bothFaces?: b
 
 export function addMarker(d: Draft<Plan>, m: MarkerInput): string {
   const id = newId('m');
-  d.markers.push(MarkerSchema.parse({ ...m, id }));
+  d.fixtures.push(markerFixture(MarkerSchema.parse({ ...m, id })));
   return id;
 }
 
 export function deleteMarker(d: Draft<Plan>, id: string): void {
-  d.markers = d.markers.filter((m) => m.id !== id);
+  deleteFixture(d, id);
 }
 
 export function moveMarker(d: Draft<Plan>, id: string, p: { x: number; y: number; z: number }, wallId: string | null): void {
-  const m = d.markers.find((x) => x.id === id);
-  if (!m) return;
-  m.x = p.x;
-  m.y = p.y;
-  m.z = p.z;
-  m.wallId = wallId;
+  const f = d.fixtures.find((x) => x.id === id);
+  if (f?.shape !== 'point') return;
+  updateFixture(d, id, { ...p, attachment: wallId ? { kind: 'wall', wallId, offset: 0, side: 1 } : { kind: 'floor' } });
+}
+
+export function placeFixture(d: Draft<Plan>, input: Omit<Fixture, 'id'> | Record<string, unknown>, id = newId('fx')): string {
+  if (d.fixtures.some((f) => f.id === id)) throw new EditBlocked('That fixture already exists.');
+  d.fixtures.push(validateFixture(d, { ...input, id }));
+  return id;
+}
+
+export type FixturePatch = Partial<Pick<Fixture, 'x' | 'y' | 'z' | 'width' | 'depth' | 'height' | 'category' | 'label' | 'attachment' | 'kind'>>;
+
+export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): void {
+  const index = d.fixtures.findIndex((f) => f.id === id);
+  const f = d.fixtures[index];
+  if (!f || f.locked) throw new EditBlocked('That fixture is missing or locked.');
+  if (Object.entries(patch).every(([key, value]) => f[key as keyof Fixture] === value)) return;
+  const next = validateFixture(d, { ...f, ...patch, source: 'manual', ...(patch.height === undefined ? {} : { toJoists: false }) });
+  d.fixtures[index] = next;
+}
+
+export function deleteFixture(d: Draft<Plan>, id: string): void {
+  const f = d.fixtures.find((item) => item.id === id);
+  if (!f || f.locked) return;
+  if (f.scanKey && !d.settings.ignoredScanFixtures.includes(f.scanKey)) d.settings.ignoredScanFixtures.push(f.scanKey);
+  d.fixtures = d.fixtures.filter((item) => item.id !== id);
 }
 
 export function upsertRoom(d: Draft<Plan>, seed: Vec2, patch: Partial<Omit<Room, 'id' | 'seed'>>, existingId?: string): string {
@@ -657,8 +695,11 @@ export function deleteMeasure(d: Draft<Plan>, id: string): void {
 }
 
 export function setObstacles(d: Draft<Plan>, obstacles: ObstacleInput[]): void {
-  d.obstacles = d.obstacles.filter((o) => o.source === 'manual' || o.locked);
-  for (const o of obstacles) d.obstacles.push(ObstacleSchema.parse({ ...o, id: newId('ob'), poly: o.poly.map((p) => ({ ...p })) }));
+  d.fixtures = d.fixtures.filter((f) => f.shape !== 'box' || f.source !== 'scan' || f.locked || f.scanKey);
+  for (const raw of obstacles) {
+    const o = ObstacleSchema.parse({ ...raw, id: newId('ob') });
+    d.fixtures.push(boxFixture({ ...o, kind: 'real', category: o.label || 'object' }, o.poly, 0, o.height));
+  }
 }
 
 // --- Ceiling ----------------------------------------------------------------------
@@ -666,7 +707,7 @@ export function setObstacles(d: Draft<Plan>, obstacles: ObstacleInput[]): void {
 export function addSoffit(d: Draft<Plan>, poly: Vec2[], bottom: number): string | null {
   if (poly.length < 3) return null;
   const id = newId('sf');
-  d.soffits.push(SoffitSchema.parse({ id, poly: poly.map((p) => ({ x: p.x, y: p.y })), bottom }));
+  d.fixtures.push(soffitFixture(SoffitSchema.parse({ id, poly, bottom })));
   return id;
 }
 
@@ -674,15 +715,13 @@ export function addSoffit(d: Draft<Plan>, poly: Vec2[], bottom: number): string 
 export function addSoffitAlong(d: Draft<Plan>, a: Vec2, b: Vec2, width: number, bottom: number): string | null {
   if (dist(a, b) < 6) return null;
   const id = newId('sf');
-  d.soffits.push(SoffitSchema.parse({ id, poly: soffitPoly(a, b, width), a: { ...a }, b: { ...b }, width, bottom }));
+  d.fixtures.push(soffitFixture(SoffitSchema.parse({ id, poly: soffitPoly(a, b, width), a, b, width, bottom })));
   return id;
 }
 
 export function setSoffitWidth(d: Draft<Plan>, id: string, width: number): boolean {
-  const s = d.soffits.find((x) => x.id === id);
-  if (!s || !s.a || !s.b || width < 2) return false;
-  s.width = width;
-  s.poly = soffitPoly(s.a, s.b, width);
+  if (width < 2 || !d.fixtures.some((f) => f.id === id && f.category === 'soffit')) return false;
+  updateFixture(d, id, { depth: width });
   return true;
 }
 
@@ -695,12 +734,11 @@ export function setJoistHeight(d: Draft<Plan>, height: number): void {
 }
 
 export function deleteSoffit(d: Draft<Plan>, id: string): void {
-  d.soffits = d.soffits.filter((s) => s.id !== id);
+  deleteFixture(d, id);
 }
 
 export function setSoffitBottom(d: Draft<Plan>, id: string, bottom: number): void {
-  const s = d.soffits.find((x) => x.id === id);
-  if (s && bottom > 0) s.bottom = bottom;
+  if (bottom > 0 && d.fixtures.some((f) => f.id === id)) updateFixture(d, id, { z: bottom });
 }
 
 /** Ceiling height and type for a room (its overrides or the plan default). */

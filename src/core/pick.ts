@@ -1,6 +1,8 @@
+import { fixtureFootprint, fixtureTop } from './fixtures.js';
+import { planToWorld } from './alignment.js';
 import { worldToPlan, type PlanTransform } from './alignment.js';
 import { wallEnds } from './ops.js';
-import type { Opening, Plan, Soffit, Wall } from './plan.js';
+import type { Fixture, Measure, Opening, Plan, Wall } from './plan.js';
 import { INCH_M } from './units.js';
 
 export interface Ray3 {
@@ -143,24 +145,22 @@ export function raySegmentMiss(ray: Ray3, a: P3, b: P3): { miss: number; distanc
   return { miss: Math.hypot(px, py, pz), distance: s };
 }
 
-/** Soffit box top when the joists were never measured: a foot above its underside. */
-export function soffitTop(plan: Plan, bottom: number): number {
-  return Math.max(plan.settings.joistHeight ?? bottom + 12, bottom + 1);
-}
-
 /**
- * The soffit whose box the ray enters first (from below or the side), with
+ * The fixture whose volume the ray enters first (from below or the side), with
  * the distance along the ray in meters.
  */
-export function pickSoffit(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15): { soffit: Soffit; distance: number } | null {
+export function pickFixture(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15, accepts: (f: Fixture) => boolean = (f) => f.shape !== 'point'): { fixture: Fixture; distance: number } | null {
   const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
   const f = worldToPlan(t, { x: ray.origin.x + ray.dir.x, z: ray.origin.z + ray.dir.z });
   const dx = f.x - o.x;
   const dy = f.y - o.y;
-  let best: { soffit: Soffit; distance: number } | null = null;
-  for (const s of plan.soffits) {
-    const z0 = s.bottom * INCH_M;
-    const z1 = soffitTop(plan, s.bottom) * INCH_M;
+  let best: { fixture: Fixture; distance: number } | null = null;
+  for (const f of plan.fixtures) {
+    if (!accepts(f)) continue;
+    const poly = fixtureFootprint(plan, f);
+    if (poly.length < 3) continue;
+    const z0 = f.z * INCH_M;
+    const z1 = fixtureTop(plan, f) * INCH_M;
     // Clip the ray against the box: its height slab, then each footprint edge (convex footprint).
     let t0 = 0;
     let t1 = maxDistance;
@@ -172,7 +172,6 @@ export function pickSoffit(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance 
       t0 = Math.max(t0, Math.min(a, b));
       t1 = Math.min(t1, Math.max(a, b));
     }
-    const poly = s.poly;
     const ccw = signedArea2(poly) > 0;
     for (let i = 0; i < poly.length && t0 <= t1; i++) {
       const p = poly[i];
@@ -194,7 +193,18 @@ export function pickSoffit(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance 
       if (den > 0) t0 = Math.max(t0, tt);
       else t1 = Math.min(t1, tt);
     }
-    if (t0 <= t1 && t0 > 0 && (!best || t0 < best.distance)) best = { soffit: s, distance: t0 };
+    if (t0 <= t1 && t0 > 0 && (!best || t0 < best.distance)) best = { fixture: f, distance: t0 };
+  }
+  return best;
+}
+
+export function pickMeasure(plan: Plan, transform: PlanTransform, ray: Ray3, maxDistance = 15) {
+  let best: { measure: Measure; miss: number; distance: number } | null = null;
+  for (const measure of plan.measures) {
+    const a = planToWorld(transform, measure.a);
+    const b = planToWorld(transform, measure.b);
+    const hit = raySegmentMiss(ray, { ...a, y: measure.a.z * INCH_M }, { ...b, y: measure.b.z * INCH_M });
+    if (hit.distance > 0 && hit.distance <= maxDistance && hit.miss < 0.08 && (!best || hit.miss < best.miss)) best = { measure, ...hit };
   }
   return best;
 }

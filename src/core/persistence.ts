@@ -1,6 +1,7 @@
 import { createEmptyPlan, parsePlan, type Plan } from './plan.js';
 
 const KEY = 'bp:plan:v2';
+export const VARIANTS_KEY = 'bp:plan-variants:v1';
 const PREVIOUS_PLAN_KEY = 'bp:plan:v1';
 
 /**
@@ -29,6 +30,7 @@ export function dropOldStorage(storage: (KV & { length: number; key(i: number): 
 export interface KV {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 function defaultStorage(): KV | null {

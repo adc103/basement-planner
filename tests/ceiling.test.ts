@@ -1,3 +1,4 @@
+import { fixtureSoffits } from '../src/core/fixtures';
 import { describe, expect, it } from 'vitest';
 import { ceilingFor, dropHeight, soffitPoly } from '../src/core/ceiling';
 import { addSoffitAlong, addWallBetween, setJoistHeight, setSoffitWidth, upsertRoom } from '../src/core/ops';
@@ -68,9 +69,9 @@ describe('ceiling ops', () => {
   });
   it('soffit width rebuilds its footprint', () => {
     const s = room(92, 84);
-    const id = s.plan.soffits[0].id;
+    const id = fixtureSoffits(s.plan)[0].id;
     s.edit('w', (d) => void setSoffitWidth(d, id, 24));
-    const p = s.plan.soffits[0].poly;
+    const p = fixtureSoffits(s.plan)[0].poly;
     expect(Math.abs(p[0].y - p[3].y)).toBeCloseTo(24);
     expect(soffitPoly({ x: 0, y: 0 }, { x: 10, y: 0 }, 4)).toHaveLength(4);
   });

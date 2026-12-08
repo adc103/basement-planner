@@ -1,7 +1,7 @@
 // Measure along a planned wall, remove that measurement, then (where neither
 // Space Setup nor a scan knows the wall: the two-pinch fallback) trace a real
 // wall on one side of a doorway and add the door past its end.
-import { enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -19,6 +19,15 @@ check('measures between points on a planned wall', /Measured 3' 3/.test(msg), ms
 await pinch({ x: 0, y: 1.0, z: -1.02 });
 msg = state(app).message;
 check('pinching a measurement removes it', /removed/.test(msg), msg);
+
+// The same saved line is selectable from the neutral tool and deletable in the inspector.
+await pinch({ x: -0.5, y: 1.0, z: -1.02 });
+await pinch({ x: 0.5, y: 1.0, z: -1.02 });
+setState(app, 'tool', 'none');
+await pinch({ x: 0, y: 1.0, z: -1.02 });
+check('saved tape is selectable with no placement tool', state(app).selectedKind === 'measure', state(app).selectedKind);
+await clickUi('insp-delete');
+check('inspector deletes the saved measurement', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
 // Real room: start empty so the ray reaches the emulated room's walls, and
 // leave Space Setup out so the tools fall back to two pinches.

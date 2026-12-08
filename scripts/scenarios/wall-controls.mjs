@@ -14,8 +14,8 @@ for (let i = 0; i < 16 && state(app).walls < 4; i++) await sleep(250);
 check('room imported', state(app).walls === 4, `${state(app).walls}`);
 setState(app, 'tool', 'select');
 await sleep(300);
-// The emulator room's back wall is at z = -3.4 m; pinch it beside the picture.
-await pinch({ x: -1.6, y: 1.0, z: -3.4 });
+// The emulator room's back wall is at z = -3.4 m; pinch above the imported fixtures.
+await pinch({ x: -1.6, y: 2.45, z: -3.4 });
 await sleep(400);
 check('a real wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
 const info = () => {

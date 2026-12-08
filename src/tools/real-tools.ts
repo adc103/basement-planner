@@ -1,3 +1,4 @@
+import { fixtureMarkers } from '../core/fixtures.js';
 import { uiFocus } from '../ui/ui-focus.js';
 import {
   XRPlane,
@@ -33,7 +34,7 @@ import type { Plan } from '../core/plan.js';
 
 /** A point on the plan in meters. */
 type Vec2M = { x: number; y: number };
-import { pickWall, raySegmentMiss, type Ray3 } from '../core/pick.js';
+import { pickMeasure, pickWall, type Ray3 } from '../core/pick.js';
 import { MARKER_TYPES, type Marker } from '../core/plan.js';
 import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
@@ -56,7 +57,6 @@ const CORNER_JOIN_IN = 6;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
-const MEASURE_HIT_M = 0.05;
 const DOOR_HEIGHT = 80;
 /** Standard mounting heights for wall pins, inches to the center. */
 const PIN_HEIGHT: Partial<Record<Marker['type'], number>> = { outlet: 12, switch: 48, panel: 54 };
@@ -92,7 +92,7 @@ export class RealToolsSystem extends createSystem({
   private measureLines!: LineSegments;
   private measureLabels: Sprite[] = [];
   private pins!: Group;
-  private pinsKey = '';
+  private drawnFixtures?: Plan['fixtures'];
   private pinGeo!: SphereGeometry;
   private pinMats = new Map<string, MeshBasicMaterial>();
   private measuresKey = '';
@@ -247,14 +247,7 @@ export class RealToolsSystem extends createSystem({
   /** The saved measurement the ray passes closest to, within reach. */
   private measureUnderRay(): string | null {
     const { session, transform } = appContext();
-    let best: { id: string; miss: number } | null = null;
-    for (const m of session.store.plan.measures) {
-      const a = planToWorld(transform, m.a);
-      const b = planToWorld(transform, m.b);
-      const { miss } = raySegmentMiss(this.ray, { x: a.x, y: m.a.z * INCH_M, z: a.z }, { x: b.x, y: m.b.z * INCH_M, z: b.z });
-      if (miss < MEASURE_HIT_M && (!best || miss < best.miss)) best = { id: m.id, miss };
-    }
-    return best?.id ?? null;
+    return pickMeasure(session.store.plan, transform, this.ray)?.measure.id ?? null;
   }
 
   /** Reticle position and surface normal (the hit pose's +Y axis). */
@@ -583,7 +576,7 @@ export class RealToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const { store } = session;
     const plan = store.plan;
-    const near = plan.markers.find((m) => {
+    const near = fixtureMarkers(plan).find((m) => {
       const w = planToWorld(transform, m);
       return Math.hypot(w.x - hit.p.x, m.z * INCH_M - hit.p.y, w.z - hit.p.z) < PIN_HIT_M;
     });
@@ -706,16 +699,17 @@ export class RealToolsSystem extends createSystem({
     const { session } = appContext();
     const transform = PLAN_SPACE;
     const plan = session.store.plan;
-    const key = plan.markers.map((m) => `${m.id}:${m.x}:${m.y}:${m.z}`).join(',');
-    if (key === this.pinsKey) return;
-    this.pinsKey = key;
+    if (plan.fixtures === this.drawnFixtures) return;
+    this.drawnFixtures = plan.fixtures;
+    const marks = fixtureMarkers(plan);
     // For tests and the CLI: every pin's spot and the wall it is on.
-    this.queries.app.entities.values().next().value?.setValue(AppState, 'pinsInfo', plan.markers.map((m) => `${m.x},${m.y},${m.z}@${m.wallId ?? 'floor'}`).join('|'));
+    this.queries.app.entities.values().next().value?.setValue(AppState, 'pinsInfo', marks.map((m) => `${m.x},${m.y},${m.z}@${m.wallId ?? 'floor'}`).join('|'));
     for (const c of [...this.pins.children]) {
       if ((c as Sprite).isSprite) disposeTextSprite(c as Sprite);
       else c.removeFromParent();
     }
-    for (const m of plan.markers) {
+    for (const m of marks) {
+      const fixture = plan.fixtures.find((f) => f.id === m.id)!;
       const info = MARKER_INFO[m.type];
       let mat = this.pinMats.get(info.color);
       if (!mat) {
@@ -725,6 +719,7 @@ export class RealToolsSystem extends createSystem({
       const w = planToWorld(transform, m);
       const dot = new Mesh(this.pinGeo, mat);
       dot.position.set(w.x, m.z * INCH_M, w.z);
+      dot.scale.set(fixture.width / 4, fixture.height / 4, fixture.depth / 4);
       this.pins.add(dot);
       const label = makeTextSprite(info.name, 0.035);
       label.position.set(w.x, m.z * INCH_M + 0.06, w.z);

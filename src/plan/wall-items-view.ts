@@ -1,3 +1,5 @@
+import type { Plan } from '../core/plan.js';
+import { fixtureWallItems } from '../core/fixtures.js';
 import { BufferAttribute, BufferGeometry, createSystem, Group, LineBasicMaterial, LineSegments, VisibilityState } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
@@ -11,7 +13,7 @@ import { layerShown, reportDrawn } from '../app/show-layers.js';
 const OFF_FACE_M = 0.01;
 
 /**
- * Pictures Space Setup recognised on real walls (plan.wallItems): a yellow
+ * Pictures Space Setup recognised on real walls (fixtureWallItems(plan)): a yellow
  * outline on the wall face, in AR, so you can see what the scan found (and
  * plan around it).
  */
@@ -19,7 +21,10 @@ export class WallItemsViewSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private root = new Group();
-  private key = '';
+  private fixtures?: Plan['fixtures'];
+  private walls?: Plan['walls'];
+  private nodes?: Plan['nodes'];
+  private count = 0;
   private mat = new LineBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.85 });
 
   init(): void {
@@ -34,20 +39,26 @@ export class WallItemsViewSystem extends createSystem({
     const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     const plan = session.store.plan;
     this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive && layerShown(app, 'pictures');
-    reportDrawn('pictures', this.root.visible && plan.wallItems.length ? 1 : 0);
-    const key = plan.updatedAt;
-    if (key === this.key) return;
-    this.key = key;
-    app.setValue(AppState, 'wallItems', plan.wallItems.length);
-    app.setValue(AppState, 'wallItemsInfo', plan.wallItems.map((i) => `${i.wallId}:${Math.round(i.u0)}-${Math.round(i.u1)}`).sort().join('|'));
+    if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes) {
+      reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
+      return;
+    }
+    this.fixtures = plan.fixtures;
+    this.walls = plan.walls;
+    this.nodes = plan.nodes;
+    const items = fixtureWallItems(plan);
+    this.count = items.length;
+    reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
+    app.setValue(AppState, 'wallItems', this.count);
+    app.setValue(AppState, 'wallItemsInfo', items.map((i) => `${i.wallId}:${Math.round(i.u0)}-${Math.round(i.u1)}`).sort().join('|'));
     for (const c of [...this.root.children]) {
       c.removeFromParent();
       (c as LineSegments).geometry.dispose();
     }
     const pts: number[] = [];
-    for (const item of plan.wallItems) {
+    for (const item of items) {
       const w = plan.walls.find((x) => x.id === item.wallId);
-      if (!w) continue;
+      if (!w || w.demolish) continue;
       let ends;
       try {
         ends = wallEnds(plan, w);

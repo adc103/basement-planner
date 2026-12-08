@@ -1,3 +1,4 @@
+import { findRoomFaces, resolveRooms } from '../core/rooms.js';
 import type { PlanSession } from '../app/planSession.js';
 import { materialTakeoff } from '../core/takeoff.js';
 import { FINISH_NAMES, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
@@ -9,7 +10,6 @@ import { FINISH_NAMES, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
  */
 export function setupPlanPage(session: PlanSession, doc: Document = document): () => void {
   const drawer = doc.getElementById('plan-drawer');
-  const toggle = doc.getElementById('show-plan');
   const svgBox = doc.getElementById('plan-svg');
   const rooms = doc.getElementById('plan-rooms');
   const printBtn = doc.getElementById('print-plan');
@@ -20,19 +20,21 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
   const render = () => {
     timer = null;
     const plan = session.store.plan;
+    const faces = findRoomFaces(plan);
+    const resolved = resolveRooms(plan, faces);
     svgBox.innerHTML = plan.walls.length
-      ? renderPlanSvg(plan, { title: plan.name }) + LEGEND
+      ? renderPlanSvg(plan, { title: plan.name }, { faces, rooms: resolved }) + LEGEND
       : '<p class="empty">No walls yet. Enter AR, then import Space Setup or draw walls.</p>';
     for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = plan.walls.length === 0;
-    const list = roomSummaries(plan);
-    const takeoff = materialTakeoff(plan);
+    const list = roomSummaries(plan, resolved);
+    const takeoff = materialTakeoff(plan, resolved);
     const totals = takeoff.flooring;
     const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${FINISH_NAMES[r.finish]}</td></tr>`).join('');
     const totalRows = totals
       .map((t) => `<tr><td>${FINISH_NAMES[t.finish]}</td><td>${t.areaSqFt.toFixed(0)} sq ft</td><td>buy ${t.buySqFt} sq ft (+10%)</td></tr>`)
       .join('');
     const takeoffBox = doc.getElementById('plan-takeoff');
-    if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall assumes two faces and 4 × 8 ft sheets.</p>
+    if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall assumes two faces and 4 × 8 ft sheets with 10% waste.</p>
       <dl class="takeoff"><div><dt>Studs</dt><dd>${takeoff.studs}</dd></div><div><dt>Plates</dt><dd>${Math.ceil(takeoff.plateFeet)} ft</dd></div><div><dt>Drywall</dt><dd>${takeoff.drywallSheets} sheets</dd></div></dl>
       ${takeoff.narrowHallways.length ? `<p><strong>Check hallway clearance</strong></p><ul>${takeoff.narrowHallways.map((hall) => `<li>${esc(hall.name)} · ${hall.clearIn.toFixed(1)} in between wall faces</li>`).join('')}</ul>` : ''}`;
     rooms.innerHTML = list.length
@@ -41,15 +43,10 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
       : '<p class="empty">No rooms named yet. Use the Rooms tool in AR.</p>';
   };
   const schedule = () => {
-    if (drawer.hidden || timer) return;
+    if (timer) return;
     timer = setTimeout(render, 200);
   };
 
-  const onToggle = () => {
-    drawer.hidden = !drawer.hidden;
-    if (toggle) toggle.textContent = drawer.hidden ? 'Show 2D plan' : 'Hide 2D plan';
-    if (!drawer.hidden) render();
-  };
   const onPrint = () => {
     render();
     window.print();
@@ -64,12 +61,11 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  toggle?.addEventListener('click', onToggle);
+  render();
   printBtn?.addEventListener('click', onPrint);
   svgBtn?.addEventListener('click', onSvg);
   const unsubscribe = session.store.subscribe(schedule);
   return () => {
-    toggle?.removeEventListener('click', onToggle);
     printBtn?.removeEventListener('click', onPrint);
     svgBtn?.removeEventListener('click', onSvg);
     unsubscribe();

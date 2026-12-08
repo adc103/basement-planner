@@ -1,3 +1,4 @@
+import { setObstacles } from '../src/core/ops';
 import { describe, expect, it } from 'vitest';
 import { createEmptyPlan, type Plan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
@@ -159,7 +160,8 @@ describe('corners on a thick wall', () => {
   const room = planWith((s) =>
     s.edit('w', (d) => {
       addWallBetween(d, { x: 102, y: -100 }, { x: 102, y: 100 }, { height: 96, thickness: 14 });
-      d.obstacles.push({ id: 'o1', label: 'cabinet', poly: [{ x: 80, y: -20 }, { x: 95, y: -20 }, { x: 95, y: 20 }, { x: 80, y: 20 }], height: 30, source: 'scan' } as never);
+      setObstacles(d, [{ label: 'cabinet', poly: [{ x: 80, y: -20 }, { x: 95, y: -20 }, { x: 95, y: 20 }, { x: 80, y: 20 }], height: 30, source: 'scan' }]);
+      d.fixtures[0].id = 'o1';
     }),
   );
   it('aiming at the face lands on the centre line, so walls join', () => {
@@ -170,6 +172,10 @@ describe('corners on a thick wall', () => {
   it('the wall wins over furniture standing in front of it', () => {
     const r = snap(room, { x: 97.5, y: 0 }, opts({ tolerance: 5 }));
     expect(r.point.x).toBeCloseTo(102, 5);
+  });
+  it('prefers a wall join over a nearby furniture corner and keeps free furniture snaps', () => {
+    expect(snap(room, { x: 95, y: 20 }, opts({ tolerance: 5 }))).toMatchObject({ kind: 'edge', point: { x: 102, y: 20 } });
+    expect(snap(room, { x: 80, y: 20 }, opts({ tolerance: 5 }))).toMatchObject({ kind: 'endpoint', targetId: 'o1' });
   });
 });
 

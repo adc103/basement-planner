@@ -1,5 +1,8 @@
+import type { Input } from '@pmndrs/uikit-horizon';
+import { captureService } from './capture/capture-service.js';
+import { drawFrameMarks } from './capture/mark-frame.js';
 import {
-  BufferAttribute, BufferGeometry, createSystem, Group, LineBasicMaterial, LineSegments, Pressed, Quaternion,
+  BufferAttribute, BufferGeometry, createSystem, Euler, Group, LineBasicMaterial, LineSegments, Pressed, Quaternion,
   Vector3, VisibilityState, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
@@ -7,9 +10,7 @@ import { appContext } from './app/context.js';
 import { planSpace, roomState } from './app/plan-space.js';
 import { workspacePreferences } from './app/workspace-preferences.js';
 import { worldToPlan } from './core/alignment.js';
-import type { Proposal } from './core/proposal.js';
 import { pointMarkFromHit, type SpatialMark } from './core/marks.js';
-import { wallEnds } from './core/ops.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
 import { RightSelectTracker } from './input/right-select.js';
@@ -17,20 +18,9 @@ import { surfaceProbe } from './tools/surface-probe.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { uiFocus } from './ui/ui-focus.js';
 
-const READY = 'Ready when you are. Talk or point at a surface.';
-
+const READY = 'Describe a change or point at a surface.';
 type XYZ = [number, number, number];
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
-type Dictation = {
-  start(): void;
-  abort(): void;
-  stop(): void;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-};
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
@@ -49,17 +39,11 @@ export class WorkspaceSystem extends createSystem({
   private readonly lines = new LineSegments(new BufferGeometry(), this.material);
   private start: PointMark | null = null;
   private baseId = '';
-  private drawnProposal: Proposal | null = null;
-  private drawnCompare: 'before' | 'after' = 'after';
   private serial = 0;
   private open = false;
+  private readonly yaw = new Euler(0, 0, 0, 'YXZ');
+  private cameraRequest: AbortController | null = null;
   private cameraFrame: Blob | null = null;
-  private cameraRequest = 0;
-  private dictation: Dictation | null = null;
-  private response = READY;
-  private listening = false;
-  private sendPending = false;
-  private canSend = false;
   private transcript = '';
   private selectedKind = '';
   private selectedId = '';
@@ -101,7 +85,21 @@ export class WorkspaceSystem extends createSystem({
         this.say('Camera frame removed. Tap Camera to take another.');
       } else void this.look();
     });
-    on('ai-talk', (app) => this.talkOrSend(app));
+    const input = this.doc?.getElementById<Input>('ai-transcript');
+    if (input) {
+      input.name = 'ai-transcript';
+      input.input.element.maxLength = 500;
+      input.input.element.setAttribute('aria-label', 'Design request');
+      input.setProperties({ disabled: true, value: '', onValueChange: (value: string) => {
+        this.transcript = value;
+        input.setProperties({ value });
+      } });
+    }
+    on('ai-send', (app) => {
+      if (!this.transcript.trim()) return this.say('Enter a request first, or try the demo.');
+      input?.input.blur();
+      this.propose(app);
+    });
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.overlay.removeFromParent();
@@ -123,6 +121,7 @@ export class WorkspaceSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR && (this.open || session.review.activeProposal || app.getValue(AppState, 'tool') === Tool.Workspace)) {
       session.review.discard();
+      this.marks.length = 0;
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'tool', Tool.None);
     }
@@ -141,19 +140,17 @@ export class WorkspaceSystem extends createSystem({
         if (draft !== this.loadedDraft) {
           this.loadedDraft = draft;
           this.transcript = draft;
-          this.canSend = !!draft.trim();
         }
-        this.updateTalkLabel();
-        this.setText('ai-transcript', this.transcript);
+        this.doc?.getElementById<Input>('ai-transcript')?.setProperties({ value: this.transcript, disabled: false });
         this.say(session.review.activeProposal?.summary ?? READY);
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
         this.start = null;
+        this.draw();
         this.stopInput();
       }
     }
-    this.overlay.visible = inXR && app.getValue(AppState, 'tool') === Tool.Workspace;
-    if (this.drawnProposal !== session.review.activeProposal || this.drawnCompare !== session.review.previewCompareMode) this.draw();
+    this.overlay.visible = inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     if (!show) return;
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
@@ -183,12 +180,13 @@ export class WorkspaceSystem extends createSystem({
           if (surfaceProbe.hit && this.path.length < 96) this.samplePath();
           const s = this.start;
           this.marks.push(this.path.length < 3 ? s : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! });
-          this.draw();
         }
         this.start = null;
+        this.draw();
       }
-    } else {
+    } else if (this.start) {
       this.start = null;
+      this.draw();
     }
   }
 
@@ -204,13 +202,13 @@ export class WorkspaceSystem extends createSystem({
     const s = this.start!;
     const n = s.normal!;
     const off = (p.x - s.x) * n[0] + (p.y - s.y) * n[1] + (z - s.z) * n[2];
-    if (Math.abs(off) < 3) this.path.push([p.x - off * n[0], p.y - off * n[1], z - off * n[2]]);
+    if (Math.abs(off) < 3) {
+      this.path.push([p.x - off * n[0], p.y - off * n[1], z - off * n[2]]);
+      this.draw();
+    }
   }
 
   private draw(): void {
-    const { store, review } = appContext().session;
-    this.drawnProposal = review.activeProposal;
-    this.drawnCompare = review.previewCompareMode;
     const vertices: number[] = [];
     const point = (p: XYZ) => vertices.push(p[0] * INCH_M, p[2] * INCH_M, p[1] * INCH_M);
     const polygon = (points: XYZ[]) => points.forEach((p, i) => { point(p); point(points[(i + 1) % points.length]!); });
@@ -230,20 +228,14 @@ export class WorkspaceSystem extends createSystem({
         polygon(ring);
       }
     }
-    if (review.activeProposal && review.previewCompareMode === 'after') {
-      const plan = review.effectivePlan(store.plan);
-      for (const wall of plan.walls) {
-        if (!review.changedWalls.has(wall.id)) continue;
-        const { a, b } = wallEnds(plan, wall);
-        polygon([[a.x, a.y, 0], [a.x, a.y, wall.height], [b.x, b.y, wall.height], [b.x, b.y, 0]]);
-      }
-      const faces = review.changedRooms.size ? findRoomFaces(plan) : [];
-      for (const room of plan.rooms) {
-        const face = review.changedRooms.has(room.id) ? faceAt(faces, room.seed) : null;
-        if (face) polygon(face.inner.map((p) => [p.x, p.y, 0.35]));
+    if (this.start) {
+      const n = this.start.normal!;
+      const offset = ([x, y, z]: XYZ): XYZ => [x + n[0] * 0.35, y + n[1] * 0.35, z + n[2] * 0.35];
+      for (let i = 1; i < this.path.length; i++) {
+        point(offset(this.path[i - 1]!));
+        point(offset(this.path[i]!));
       }
     }
-    // Replace the GPU buffer only when marks or proposal change.
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
     const previous = this.lines.geometry;
@@ -285,13 +277,15 @@ export class WorkspaceSystem extends createSystem({
     if (!object) return;
     this.player.head.getWorldPosition(this.head);
     this.player.head.getWorldQuaternion(this.orientation);
-    this.aim.set(0.30, -0.12, -0.92).applyQuaternion(this.orientation);
+    this.yaw.setFromQuaternion(this.orientation, 'YXZ');
+    this.yaw.set(0, this.yaw.y, 0, 'YXZ');
+    this.orientation.setFromEuler(this.yaw);
+    this.aim.set(0.30, -0.08, -0.92).applyQuaternion(this.orientation);
     object.position.copy(this.head).add(this.aim);
-    object.lookAt(this.head);
+    object.quaternion.copy(this.orientation);
   }
 
   private say(text: string): void {
-    this.response = text;
     this.setText('ai-response', text);
   }
 
@@ -300,115 +294,28 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private stopInput(): void {
-    this.cameraRequest++;
+    this.cameraRequest?.abort();
+    this.cameraRequest = null;
     this.cameraFrame = null;
-    const dictation = this.dictation;
-    this.dictation = null;
-    this.listening = false;
-    this.sendPending = false;
-    dictation?.abort();
-  }
-
-  private updateTalkLabel(): void {
-    this.setText('ai-talk-label', this.listening || this.canSend ? 'Send' : 'Talk');
-  }
-
-  private talkOrSend(app: Entity): void {
-    if (this.sendPending) return;
-    if (this.dictation) {
-      this.sendPending = true;
-      try {
-        this.dictation.stop();
-      } catch {
-        this.dictation = null;
-        this.sendPending = false;
-        this.listening = false;
-        this.updateTalkLabel();
-        if (this.canSend) this.sendDraft(app);
-        else this.say(READY);
-      }
-      return;
-    }
-    if (this.canSend) {
-      this.sendDraft(app);
-      return;
-    }
-    const w = window as Window & { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
-    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Recognition) return this.say('Voice input is unavailable in this browser. Try the demo or enter a draft in AI Setup.');
-    const input = new Recognition();
-    input.continuous = true;
-    input.interimResults = true;
-    input.onresult = (event) => {
-      if (this.dictation !== input) return;
-      this.transcript = Array.from(event.results, (result) => result[0]?.transcript ?? '').join(' ').trim().slice(0, 500);
-      this.canSend = !!this.transcript;
-      this.setText('ai-transcript', this.transcript);
-    };
-    input.onerror = (event) => {
-      if (this.dictation !== input || event.error === 'no-speech') return;
-      this.say('Voice input stopped. You can still use the demo.');
-    };
-    input.onend = () => {
-      if (this.dictation !== input) return;
-      this.dictation = null;
-      this.listening = false;
-      const send = this.sendPending;
-      this.sendPending = false;
-      this.updateTalkLabel();
-      if (send && this.canSend) this.sendDraft(app);
-      else if (this.canSend) this.say('Ready to send.');
-      else if (this.response === 'Listening...') this.say('Ready when you are. Tap Talk to listen again.');
-    };
-    this.dictation = input;
-    try {
-      input.start();
-      this.listening = true;
-      this.setText('ai-transcript', '');
-      this.updateTalkLabel();
-      this.say('Listening...');
-    } catch {
-      this.dictation = null;
-      this.say('Could not start voice input.');
-    }
-  }
-
-  private sendDraft(app: Entity): void {
-    this.canSend = false;
-    this.updateTalkLabel();
-    this.propose(app);
+    const input = this.doc?.getElementById<Input>('ai-transcript');
+    input?.input.blur();
+    input?.setProperties({ disabled: true });
   }
 
   private async look(): Promise<void> {
     if (!workspacePreferences().camera) return this.say('Enable camera input in AI Setup on the companion page first.');
-    if (!navigator.mediaDevices?.getUserMedia) return this.say('No browser camera is available in this session.');
-    const request = ++this.cameraRequest;
+    if (this.cameraRequest) return;
+    const request = new AbortController();
+    this.cameraRequest = request;
     this.say('Requesting a camera frame…');
-    let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 768 } } });
-      if (request !== this.cameraRequest) return;
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.srcObject = stream;
-      await video.play();
-      if (request !== this.cameraRequest) return;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.min(768, video.videoWidth);
-      canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
-      const ctx = canvas.getContext('2d');
-      if (!ctx || !canvas.width || !canvas.height) throw new Error('Camera frame unavailable.');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const frame = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
-      if (request !== this.cameraRequest) return;
-      if (!frame) throw new Error('Camera frame unavailable.');
-      this.cameraFrame = frame;
-      this.say('Camera frame captured. The local demo keeps it on this device.');
+      this.cameraFrame = await captureService.takePhoto(request.signal, (ctx) =>
+        drawFrameMarks(ctx, this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera, appContext().transform, this.marks));
+      this.say('Camera frame captured with spatial marks. It stays on this device in demo mode.');
     } catch {
-      if (request === this.cameraRequest) this.say('The browser could not provide a camera frame.');
+      if (!request.signal.aborted) this.say('The browser could not provide a camera frame.');
     } finally {
-      stream?.getTracks().forEach((track) => track.stop());
+      if (this.cameraRequest === request) this.cameraRequest = null;
     }
   }
 }
