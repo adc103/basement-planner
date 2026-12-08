@@ -8,7 +8,7 @@ import { planSpace, roomState } from './app/plan-space.js';
 import { workspacePreferences } from './app/workspace-preferences.js';
 import { worldToPlan } from './core/alignment.js';
 import type { Proposal } from './core/proposal.js';
-import type { SpatialMark } from './core/marks.js';
+import { pointMarkFromHit, type SpatialMark } from './core/marks.js';
 import { wallEnds } from './core/ops.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
@@ -40,9 +40,8 @@ export class WorkspaceSystem extends createSystem({
   private readonly marks: SpatialMark[] = [];
   private readonly path: XYZ[] = [];
   private readonly overlay = new Group();
-  private readonly geometry = new BufferGeometry();
   private readonly material = new LineBasicMaterial({ color: 0x46e2bc });
-  private readonly lines = new LineSegments(this.geometry, this.material);
+  private readonly lines = new LineSegments(new BufferGeometry(), this.material);
   private start: PointMark | null = null;
   private baseId = '';
   private drawnProposal: Proposal | null = null;
@@ -104,7 +103,7 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.overlay.removeFromParent();
-      this.geometry.dispose();
+      this.lines.geometry.dispose();
       this.material.dispose();
     });
   }
@@ -186,15 +185,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private hitPoint(): PointMark {
-    const p = worldToPlan(appContext().transform, surfaceProbe.p);
-    const n = surfaceProbe.n;
-    const theta = appContext().transform.theta;
-    return {
-      id: `mark-${++this.serial}`, kind: 'point',
-      surface: n.y > 0.5 ? 'floor' : n.y < -0.5 ? 'ceiling' : 'wall',
-      x: p.x, y: p.y, z: surfaceProbe.p.y / INCH_M,
-      normal: [n.x * Math.cos(theta) + n.z * Math.sin(theta), n.z * Math.cos(theta) - n.x * Math.sin(theta), n.y],
-    };
+    return pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, surfaceProbe.p, surfaceProbe.n);
   }
 
   private samplePath(): void {
@@ -245,8 +236,11 @@ export class WorkspaceSystem extends createSystem({
       }
     }
     // Replace the GPU buffer only when marks or proposal change.
-    this.geometry.dispose();
-    this.geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
+    const previous = this.lines.geometry;
+    this.lines.geometry = geometry;
+    previous.dispose();
   }
 
   private propose(app: Entity): void {

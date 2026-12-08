@@ -25,6 +25,7 @@ import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { computeFootprints, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
+import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
@@ -42,6 +43,11 @@ interface Layer {
  */
 /** Wall height shown in the cutaway display, inches. */
 const CUTAWAY_IN = 36;
+
+/** An After preview may temporarily reveal its affected floor finishes. */
+export function floorLayerVisible(layerEnabled: boolean, review: ProposalReview, plan: Plan): boolean {
+  return layerEnabled || (review.previewCompareMode === 'after' && review.changedRooms.size > 0 && review.isCurrent(plan));
+}
 
 export class PlanViewSystem extends createSystem({
   app: { required: [AppState] },
@@ -181,7 +187,7 @@ export class PlanViewSystem extends createSystem({
     // Built in plan space (under planSpace): a room-pose change moves the group, no rebuild.
     const { session } = appContext();
     const plan = session.review.effectivePlan(session.store.plan);
-    const floorsShown = layerShown(app, 'floors') || session.review.changedRooms.size > 0;
+    const floorsShown = floorLayerVisible(layerShown(app, 'floors'), session.review, session.store.plan);
     this.floor.visible = floorsShown && !!this.floor.geometry.getAttribute('position')?.count;
     reportDrawn('floors', this.floor.visible ? 1 : 0);
     if (!this.dirty && this.lastPlan === plan) return;

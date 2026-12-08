@@ -21,6 +21,7 @@ const PRESS_HOLD_MS = 250;
 const AIM_BELOW_EYES_M = 0.05;
 
 type GroupId = 'room' | 'add' | 'view';
+type PlacementPicker = 'walls' | 'doors' | 'sizes' | 'pins';
 
 /**
  * Dock groups and their tools. Room: getting the real room in and lined up.
@@ -142,7 +143,7 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
-  private picker: 'doors' | 'pins' | null = null;
+  private picker: PlacementPicker | null = null;
   private pinCategory: keyof typeof PIN_CATEGORIES = 'electrical';
   private drawnVersion = -1;
 
@@ -224,13 +225,15 @@ export class MenuSystem extends createSystem({
         }),
       );
     }
-    on('door-size', () => this.setPicker(this.picker === 'doors' ? null : 'doors'));
+    on('pick-walls', () => this.setPicker(this.picker === 'walls' ? null : 'walls'));
+    on('pick-doors', () => this.setPicker(this.picker === 'doors' || this.picker === 'sizes' ? null : 'doors'));
+    on('door-size', () => this.setPicker(this.picker === 'sizes' ? 'doors' : 'sizes'));
     for (const [i, id] of ['door-30', 'door-32', 'door-36', 'door-open'].entries()) {
       const preset = DOOR_SIZES[i]!;
       on(id, () => this.withApp((app) => {
         app.setValue(AppState, 'doorWidth', preset.width);
         app.setValue(AppState, 'doorIsDoor', preset.door);
-        this.doorLabel?.setProperties({ text: preset.label });
+        this.doorLabel?.setProperties({ text: `Planned · ${preset.label}` });
         this.setTool(app, Tool.Doors);
         this.setGroup(null);
         app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
@@ -348,9 +351,11 @@ export class MenuSystem extends createSystem({
     app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
   }
 
-  private setPicker(picker: 'doors' | 'pins' | null): void {
+  private setPicker(picker: PlacementPicker | null): void {
     this.picker = picker;
-    this.doc?.getElementById('door-presets')?.setProperties({ display: picker === 'doors' ? 'flex' : 'none' });
+    this.doc?.getElementById('wall-presets')?.setProperties({ display: picker === 'walls' ? 'flex' : 'none' });
+    this.doc?.getElementById('door-presets')?.setProperties({ display: picker === 'doors' || picker === 'sizes' ? 'flex' : 'none' });
+    this.doc?.getElementById('door-sizes')?.setProperties({ display: picker === 'sizes' ? 'flex' : 'none' });
     this.doc?.getElementById('pin-presets')?.setProperties({ display: picker === 'pins' ? 'flex' : 'none' });
     if (picker !== 'pins') return;
     for (const [category, types] of Object.entries(PIN_CATEGORIES)) {
@@ -511,6 +516,7 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
       this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
       const placing = tool !== Tool.None && tool !== Tool.Select && tool !== Tool.Workspace;
+      this.doc?.getElementById('tool-controls')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${TOOL_NAMES[tool] ?? tool})` });
     }

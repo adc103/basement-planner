@@ -1,10 +1,7 @@
 <!--
-  Wrist dock, shown in AR above the left hand or controller. Top level: Room
-  (getting the real room in and lined up), Add (pick one: the picker closes
-  and you are placing it), Measure, and View (how things show, never
-  geometry). With no tool on, a pinch selects; what you can do to a thing is
-  on its own panel. The footer has Undo, Redo and the current tool's Finish,
-  shape or Done.
+  Wrist dock, shown in AR above the left hand or controller. The two main rows hold AI, history, and
+  common tools. A third row appears only for active tool controls.
+  Add reveals the Planned and Real choices when Walls or Doors is selected.
   Text uses a dark color plus a light :dark variant because the Horizon Panel
   follows the color scheme.
 -->
@@ -16,8 +13,8 @@
 
   .content {
     flex-direction: column;
-    gap: 10px;
-    padding: 16px;
+    gap: 6px;
+    padding: 12px;
   }
 
   .groups {
@@ -68,33 +65,15 @@
     <div class="groups">
       <Button id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       <Button id="look-ai" variant="secondary"><ButtonLabel>Look</ButtonLabel></Button>
-      <Button id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
+      <Button id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
+      <Button id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
-    <div class="groups" style="margin-top: 6px">
-      <Button id="group-room" variant="secondary">
-        <ButtonIcon>
-          <House></House>
-        </ButtonIcon>
-        <ButtonLabel>Setup</ButtonLabel>
-      </Button>
-      <Button id="group-add" variant="secondary">
-        <ButtonIcon>
-          <Plus></Plus>
-        </ButtonIcon>
-        <ButtonLabel>Add</ButtonLabel>
-      </Button>
-      <Button id="tool-measure" variant="secondary">
-        <ButtonIcon>
-          <Ruler></Ruler>
-        </ButtonIcon>
-        <ButtonLabel>Measure</ButtonLabel>
-      </Button>
-      <Button id="group-view" variant="secondary">
-        <ButtonIcon>
-          <Eye></Eye>
-        </ButtonIcon>
-        <ButtonLabel>View</ButtonLabel>
-      </Button>
+    <div class="groups">
+      <Button id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
+      <Button id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
+      <Button id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
+      <Button id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
+      <Button id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
     </div>
     <div id="strip-room" class="strip">
       <Button id="import-room" variant="secondary">
@@ -123,23 +102,8 @@
       </Button>
     </div>
     <div id="strip-add" class="strip">
-      <Button id="tool-walls" variant="secondary">
-        <ButtonLabel>Wall</ButtonLabel>
-      </Button>
-      <Button id="tool-realwall" variant="secondary"><ButtonLabel>Trace real wall</ButtonLabel></Button>
-      <Button id="tool-realdoor" variant="secondary"><ButtonLabel>Trace real door</ButtonLabel></Button>
-      <Button id="tool-doors" variant="secondary">
-        <ButtonLabel>Door</ButtonLabel>
-      </Button>
-      <Button id="door-size" variant="secondary">
-        <ButtonLabel id="door-size-label">32 in door</ButtonLabel>
-      </Button>
-      <div id="door-presets" class="strip" style="display: none">
-        <Button id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
-        <Button id="door-32" variant="secondary"><ButtonLabel>32 in</ButtonLabel></Button>
-        <Button id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
-        <Button id="door-open" variant="secondary"><ButtonLabel>Open 36 in</ButtonLabel></Button>
-      </div>
+      <Button id="pick-walls" variant="secondary"><ButtonLabel>Walls</ButtonLabel></Button>
+      <Button id="pick-doors" variant="secondary"><ButtonLabel>Doors</ButtonLabel></Button>
       <Button id="tool-rooms" variant="secondary">
         <ButtonLabel>Room name</ButtonLabel>
       </Button>
@@ -149,6 +113,25 @@
         </ButtonIcon>
         <ButtonLabel id="pin-label">Outlet</ButtonLabel>
       </Button>
+      <Button id="tool-soffit" variant="secondary">
+        <ButtonLabel>Soffit</ButtonLabel>
+      </Button>
+    </div>
+    <div id="wall-presets" class="strip" style="display: none">
+      <Button id="tool-walls" variant="secondary"><ButtonLabel>Planned wall</ButtonLabel></Button>
+      <Button id="tool-realwall" variant="secondary"><ButtonLabel>Trace real wall</ButtonLabel></Button>
+    </div>
+    <div id="door-presets" class="strip" style="display: none">
+      <Button id="tool-doors" variant="secondary"><ButtonLabel id="door-size-label">Planned · 32 in door</ButtonLabel></Button>
+      <Button id="tool-realdoor" variant="secondary"><ButtonLabel>Trace real door</ButtonLabel></Button>
+      <Button id="door-size" variant="secondary"><ButtonLabel>Sizes</ButtonLabel></Button>
+    </div>
+    <div id="door-sizes" class="strip" style="display: none">
+      <Button id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
+      <Button id="door-32" variant="secondary"><ButtonLabel>32 in</ButtonLabel></Button>
+      <Button id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
+      <Button id="door-open" variant="secondary"><ButtonLabel>Open 36 in</ButtonLabel></Button>
+    </div>
       <div id="pin-presets" class="strip" style="display: none">
         <Button id="pin-electrical" variant="secondary"><ButtonLabel>Electrical</ButtonLabel></Button>
         <Button id="pin-services" variant="secondary"><ButtonLabel>Plumbing / HVAC</ButtonLabel></Button>
@@ -163,10 +146,6 @@
         <Button id="pick-pipe" variant="secondary"><ButtonLabel>Pipe</ButtonLabel></Button>
         <Button id="pick-post" variant="secondary"><ButtonLabel>Post</ButtonLabel></Button>
       </div>
-      <Button id="tool-soffit" variant="secondary">
-        <ButtonLabel>Soffit</ButtonLabel>
-      </Button>
-    </div>
     <div id="strip-view" class="strip">
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
@@ -195,17 +174,7 @@
         <ButtonLabel>Room names</ButtonLabel>
       </Button>
     </div>
-    <div class="footer">
-      <Button id="undo" variant="secondary">
-        <ButtonIcon>
-          <Undo2></Undo2>
-        </ButtonIcon>
-      </Button>
-      <Button id="redo" variant="secondary">
-        <ButtonIcon>
-          <Redo2></Redo2>
-        </ButtonIcon>
-      </Button>
+    <div id="tool-controls" class="footer" style="display: none">
       <Button id="finish" variant="primary" style="display: none">
         <ButtonLabel>Finish wall run</ButtonLabel>
       </Button>
@@ -223,6 +192,6 @@
       <Button id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
       <Button id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
     </div>
-    <div id="menu-status" class="status">Pinch something to select it, or pick from Room or Add.</div>
+    <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>
 </Panel>

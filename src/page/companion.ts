@@ -3,20 +3,28 @@ import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace
 import { parsePlan, type Plan } from '../core/plan.js';
 
 const VARIANTS_KEY = 'bp:plan-variants:v1';
-type Variant = { id: string; name: string; plan: Plan };
+type Variant = { id: string; name: string; plan: Plan | null };
 type Variants = { active: string; list: Variant[] };
 
-function loadVariants(plan: Plan): Variants {
-  const initial = { active: 'original', list: [{ id: 'original', name: 'Original', plan }] };
+export function readLayoutVariants(raw: string | null): Variants {
+  const initial = { active: 'original', list: [{ id: 'original', name: 'Original', plan: null }] };
   try {
-    const saved = JSON.parse(localStorage.getItem(VARIANTS_KEY) ?? 'null') as Variants | null;
+    const saved = JSON.parse(raw ?? 'null') as Variants | null;
     if (!saved || !Array.isArray(saved.list) || saved.list.length > 20) return initial;
-    const list = saved.list.filter((entry) => typeof entry?.id === 'string' && typeof entry.name === 'string')
-      .map((entry) => ({ ...entry, name: entry.name.slice(0, 40), plan: parsePlan(entry.plan) }));
+    const list = saved.list
+      .filter((entry) => typeof entry?.id === 'string' && typeof entry.name === 'string')
+      // The active plan lives in bp:plan:v2. Older variant records may carry a stale copy.
+      .map((entry) => ({ id: entry.id, name: entry.name.slice(0, 40), plan: entry.id === saved.active ? null : parsePlan(entry.plan) }));
+    if (new Set(list.map((item) => item.id)).size !== list.length) return initial;
     return list.some((item) => item.id === saved.active) ? { active: saved.active, list } : initial;
   } catch {
     return initial;
   }
+}
+
+/** Snapshot the latest saved plan only when parking the active layout. */
+export function parkActiveVariant(state: Variants, plan: Plan): Variant[] {
+  return state.list.map((item) => item.id === state.active ? { ...item, plan } : item);
 }
 
 export function setupCompanion(session: PlanSession, doc: Document = document): void {
@@ -65,7 +73,13 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     say(saveWorkspacePreferences({ draft: draft?.value.trim() ?? '' }) ? 'Draft is ready in Ask AI on this browser.' : 'This browser could not save the draft.');
   });
 
-  let variants = loadVariants(session.store.plan);
+  let savedVariants: string | null = null;
+  try {
+    savedVariants = localStorage.getItem(VARIANTS_KEY);
+  } catch {
+    // Planning can continue if browser storage is unavailable.
+  }
+  let variants = readLayoutVariants(savedVariants);
   const picker = doc.getElementById('variant-picker') as HTMLSelectElement | null;
   const name = doc.getElementById('variant-name') as HTMLInputElement | null;
   const refresh = () => {
@@ -90,14 +104,28 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     refresh();
     return true;
   };
-  const snapshot = () => variants.list.map((item) => item.id === variants.active ? { ...item, plan: session.store.plan } : item);
   refresh();
   picker?.addEventListener('change', () => {
     const next = variants.list.find((item) => item.id === picker.value);
-    if (!next || next.id === variants.active || !save({ active: next.id, list: snapshot() })) return;
-    session.review.discard();
+    if (!next?.plan || next.id === variants.active) return;
+    const previous = variants;
+    const oldPlan = session.store.plan;
+    session.flush();
+    if (session.saveFailed) {
+      refresh();
+      return say('The current plan could not be saved. Export it before switching.');
+    }
+    const list = parkActiveVariant(variants, oldPlan).map((item) => item.id === next.id ? { ...item, plan: null } : item);
+    if (!save({ active: next.id, list })) return;
     session.store.load(next.plan);
     session.flush();
+    if (session.saveFailed) {
+      session.store.load(oldPlan);
+      session.flush();
+      save(previous);
+      return say('The new variant could not be saved. The previous plan is still open.');
+    }
+    session.review.discard();
     say(`Opened ${next.name}.`);
   });
   doc.getElementById('variant-copy')?.addEventListener('click', () => {
@@ -105,8 +133,10 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     if (!title) return say('Enter a name for the new variant.');
     if (variants.list.length >= 20) return say('This browser already has 20 saved variants.');
     if (variants.list.some((item) => item.name.toLowerCase() === title.toLowerCase())) return say('Choose a different variant name.');
-    const entry = { id: globalThis.crypto.randomUUID(), name: title, plan: session.store.plan };
-    if (!save({ active: entry.id, list: [...snapshot(), entry] })) return;
+    const entry = { id: globalThis.crypto.randomUUID(), name: title, plan: null };
+    session.flush();
+    if (session.saveFailed) return say('The current plan could not be saved. Export it before duplicating.');
+    if (!save({ active: entry.id, list: [...parkActiveVariant(variants, session.store.plan), entry] })) return;
     if (name) name.value = '';
     say(`Created ${title} from the current plan.`);
   });

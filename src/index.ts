@@ -131,21 +131,28 @@ document.addEventListener('visibilitychange', () => {
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
   debugLog.live.xrFeatures = 'not in XR';
   const companion = document.getElementById('companion');
-  const enter = document.getElementById('enter-mr');
+  const enter = document.getElementById('enter-mr') as HTMLButtonElement | null;
   if (enter) {
     enter.hidden = !world.xrEnabled;
     enter.addEventListener('click', async () => {
+      enter.disabled = true;
       try {
         await world.launchXR();
       } catch {
         const status = document.getElementById('page-status');
         if (status) status.textContent = 'Mixed reality could not start. Check headset permissions and try again.';
+      } finally {
+        enter.disabled = false;
       }
     });
   }
-  world.visibilityState.subscribe((state) => {
-    if (companion) companion.hidden = state !== VisibilityState.NonImmersive;
-  });
+  const updateCompanion = (state: VisibilityState) => {
+    const immersive = state !== VisibilityState.NonImmersive;
+    document.body.toggleAttribute('data-immersive', immersive);
+    if (companion) companion.hidden = immersive;
+  };
+  updateCompanion(world.visibilityState.peek());
+  world.visibilityState.subscribe(updateCompanion);
   // Diagnostics from the page address: ?xroff=feature,... (see no-boundary) and ?near=metres.
   const off = [...xrOffFeatures()];
   const near = Number(new URLSearchParams(location.search).get('near'));

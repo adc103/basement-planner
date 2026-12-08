@@ -26,7 +26,7 @@ function finish(code) {
 try {
   const status = cli(['dev', 'status']);
   if (!status.state?.running) {
-    cli(['dev', 'up', '--ai-mode', 'agent'], undefined, { timeout: 180000 });
+    cli(['dev', 'up', '--ai-mode', 'agent', '--allow-browser-automation'], undefined, { timeout: 180000 });
     startedHere = true;
   }
   let ready = false;
@@ -47,7 +47,13 @@ try {
   const enterBtn = cli(['ui', 'inspect'], { entityIndex: panel.entities[0].entityIndex, selector: '#xr-button' }).result;
   check('Enter AR button shown on the flat page', enterBtn.elements?.[0]?.state?.displayed === true);
 
-  cli(['xr', 'enter'], {});
+  if (startedHere) {
+    cli(['browser', 'run', 'scripts/check-companion.mjs'], undefined, { timeout: 45000 });
+    check('desktop canvas is reachable and Enter mixed reality starts the session', true);
+  } else {
+    console.log('note  reusing a runtime; checking XR entry through the SDK rather than the companion button');
+    cli(['xr', 'enter'], {});
+  }
   await sleep(2000);
   const xr = cli(['xr', 'status']).result;
   check('AR session active', xr.sessionActive === true && xr.sessionMode === 'immersive-ar', xr.sessionMode);

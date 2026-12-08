@@ -19,12 +19,14 @@ await sleep(400);
 await enterXR();
 await sleep(1500); // Space Setup planes arrive
 
-// Opening the Real group picks Trace wall; tapping Trace wall then must keep it on.
+// Trace through Add > Walls. Opening the picker does not switch the tool.
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(500);
 await clickUi('group-add');
+await clickUi('pick-walls');
+check('opening Walls does not activate a placement tool', state(app).tool === 'none', state(app).tool);
 await clickUi('tool-realwall');
-check('Room group, then Trace real wall: the tool stays on', state(app).tool === 'realwall', state(app).tool);
+check('Add, Walls, Trace real wall activates tracing', state(app).tool === 'realwall', state(app).tool);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(300);
 // A pinch on furniture is explained, and pinching a wall next still finds it.
