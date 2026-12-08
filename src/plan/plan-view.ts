@@ -18,7 +18,7 @@ import {
 } from '@iwsdk/core';
 import { createEmptyPlan, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
-import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
+import { PLAN_SPACE, planSpace, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { FINISH_COLORS } from '../core/plan2d.js';
 import { resolveRooms } from '../core/rooms.js';
@@ -31,9 +31,10 @@ import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
+import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, string];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -75,6 +76,7 @@ export class PlanViewSystem extends createSystem({
   private cutouts!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private readonly emptyCutoutDepth = new BufferGeometry();
   private cutoutDepth!: Mesh<BufferGeometry, MeshBasicMaterial>;
+  private ghostOutlineDepth!: Mesh<BufferGeometry, MeshBasicMaterial>;
   /**
    * Real walls with cut-outs, filled with the holes left open (the flat
    * page's model view). In AR real walls are never filled: your real wall is
@@ -87,6 +89,9 @@ export class PlanViewSystem extends createSystem({
   private activeWalls?: WallGeometryState;
   private floorInputs: readonly unknown[] = [];
   private fixtureInputs?: Plan['fixtures'];
+  private revealWalls?: Plan['walls'];
+  private revealOpenings?: Plan['openings'];
+  private wallsCanReveal = false;
   private highlightInputs: readonly unknown[] = [];
   private fixtureFill!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private fixtureEdges!: LineSegments<BufferGeometry, LineBasicMaterial>;
@@ -114,16 +119,23 @@ export class PlanViewSystem extends createSystem({
     this.cutouts.name = 'CutoutEdges';
     this.cutouts.renderOrder = -7;
     this.cutouts.frustumCulled = false;
-    // After the opaque reveal pass and Ghost fills, write wall depth for the
-    // editing edges. Ghost fills and real XR outlines do not provide that depth.
     this.cutoutDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
-      side: DoubleSide, colorWrite: false, depthWrite: true, transparent: true, forceSinglePass: true,
+      side: DoubleSide, colorWrite: false, depthWrite: true, transparent: false,
     }));
     this.cutoutDepth.name = 'CutoutWallDepth';
-    this.cutoutDepth.renderOrder = -8;
-    this.cutoutDepth.frustumCulled = false;
-    this.cutoutDepth.visible = false;
-    planSpace.add(this.cutoutDepth, this.cutouts);
+    this.cutoutDepth.renderOrder = REVEAL_ORDER.walls;
+    // Ghost walls stay see-through in the reveal. Their depth is only needed
+    // after their translucent fill and before the editing outlines.
+    this.ghostOutlineDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
+      side: DoubleSide, colorWrite: false, depthWrite: true, transparent: true, forceSinglePass: true,
+    }));
+    this.ghostOutlineDepth.name = 'GhostCutoutOutlineDepth';
+    this.ghostOutlineDepth.renderOrder = -8;
+    for (const mesh of [this.cutoutDepth, this.ghostOutlineDepth]) {
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+    }
+    planSpace.add(this.cutoutDepth, this.ghostOutlineDepth, this.cutouts);
     this.floor = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.95 }));
     this.floor.name = 'RoomFloorFinishes';
     this.floor.visible = false;
@@ -265,17 +277,28 @@ export class PlanViewSystem extends createSystem({
     }
     this.floor.visible = floorLayerVisible(layerShown(app, 'floors'), review, base) && !!this.floor.geometry.getAttribute('position')?.count;
     reportDrawn('floors', this.floor.visible ? 1 : 0);
-    this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, outlines], app, tool);
+    // RevealSystem runs later in the frame. Use the same committed sources so
+    // the occluders are ready on the first frame a window can draw.
+    const capture = captureService.current;
+    if (this.revealWalls !== base.walls || this.revealOpenings !== base.openings) {
+      this.revealWalls = base.walls;
+      this.revealOpenings = base.openings;
+      this.wallsCanReveal = base.walls.some((wall) => wall.kind === 'existing' && wall.demolish)
+        || base.openings.some((opening) => opening.kind === 'new' && base.walls.some((wall) => wall.id === opening.wallId && wall.kind === 'existing'));
+    }
+    const reveals = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose
+      && (this.wallsCanReveal || base.cutouts.length > 0);
+    this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines], app, tool, reveals);
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
     app.setValue(AppState, 'canRedo', session.store.canRedo);
   }
 
   private wallObjects() {
-    return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.cutouts];
+    return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.ghostOutlineDepth, this.cutouts];
   }
 
-  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string): void {
+  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean): void {
     if (this.activeWalls && same(key, this.activeWalls.key)) return;
     const objects = this.wallObjects();
     let state = this.wallCache.find((entry) => same(key, entry.key));
@@ -289,7 +312,7 @@ export class PlanViewSystem extends createSystem({
       if (!this.activeWalls) for (const object of objects) {
         if (object.geometry !== this.emptyCutoutDepth) object.geometry.dispose();
       }
-      const counts = this.drawWalls(plan, app, tool);
+      const counts = this.drawWalls(plan, app, tool, reveals);
       state = { key, counts, geometry: objects.map((object) => object.geometry), visible: objects.map((object) => object.visible) };
     }
     this.wallCache.push(state);
@@ -302,13 +325,14 @@ export class PlanViewSystem extends createSystem({
     reportDrawn('planWalls', state.counts[1]);
   }
 
-  private drawWalls(plan: Plan, app: Entity, tool: string): [number, number] {
+  private drawWalls(plan: Plan, app: Entity, tool: string, reveals: boolean): [number, number] {
     const footprints = computeFootprints(plan);
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
     const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : selKind === Selection.Cutout ? selId : '');
-    const needsCutoutDepth = cut.length > 0 && (this.inXR || this.display === Display.Ghost);
+    const needsCutoutDepth = reveals || cut.length > 0;
+    const ghost = this.display === Display.Ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
     // View > Show: a hidden layer keeps only the selected wall (tools that
     // edit the layer turn it back on in layerShown).
@@ -324,6 +348,7 @@ export class PlanViewSystem extends createSystem({
     const paint = new Map(plan.walls.flatMap((wall) => wall.paint ? [[wall.id, PAINT_COLOR[wall.paint]] as const] : []));
     const depthPrisms: WallPrism[] = [];
     const depthHoled: HoleVertex[] = [];
+    const ghostDepth: WallPrism[] = [];
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
       if (!fp) continue;
@@ -333,33 +358,35 @@ export class PlanViewSystem extends createSystem({
       }
       const existing = wall.kind === 'existing';
       const visible = wall.id === selWall || (existing ? showReal : showPlanned);
-      const blocksCutout = needsCutoutDepth && (existing ? this.inXR || visible : visible);
-      if (!visible && !blocksCutout) continue;
+      if (!visible) continue;
+      const blocksCutout = needsCutoutDepth && (existing || !ghost);
       // Real walls keep their physical height in XR even during a planned cutaway.
       const height = this.display === Display.Cutaway && !(existing && this.inXR) ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
       const shown = height === wall.height ? wall : { ...wall, height };
       const cuts = plan.cutouts.filter((c) => c.wallId === wall.id);
-      if (wall.kind === 'existing' && cuts.length) {
-        // Cut-outs, doors and windows all as holes through the fill.
+      const openings = plan.openings.filter((o) => o.wallId === wall.id);
+      const holedDepth = blocksCutout && existing && (cuts.length > 0 || openings.some((o) => o.kind === 'new'));
+      if (existing && (cuts.length || holedDepth)) {
         const holes: FacePoint[][] = cuts.map((c) => c.points);
-        for (const o of plan.openings.filter((x) => x.wallId === wall.id)) {
+        for (const o of openings) {
           const u0 = o.offset - o.width / 2;
           const u1 = o.offset + o.width / 2;
           holes.push([{ u: u0, v: o.sill }, { u: u1, v: o.sill }, { u: u1, v: o.sill + o.height }, { u: u0, v: o.sill + o.height }]);
         }
         const triangles = holedWallTriangles(fp, height, holes);
-        if (visible) {
+        if (holedDepth) depthHoled.push(...triangles);
+        if (cuts.length) {
           holed.push(...triangles);
           const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
           for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
           realOutline.push(...wallPrisms(fp, shown, []));
+          continue;
         }
-        if (blocksCutout) depthHoled.push(...triangles);
-        continue;
       }
-      const prisms = wallPrisms(fp, shown, plan.openings);
-      if (visible) (existing ? real : planned).push(...prisms);
-      if (blocksCutout) depthPrisms.push(...prisms);
+      const prisms = wallPrisms(fp, shown, openings);
+      (existing ? real : planned).push(...prisms);
+      if (blocksCutout && !holedDepth) depthPrisms.push(...prisms);
+      if (!existing && ghost && cut.length) ghostDepth.push(...prisms);
     }
     this.fill(this.planned, planned, paint, 0xe9e4da);
     let realN = 0;
@@ -377,24 +404,29 @@ export class PlanViewSystem extends createSystem({
     edges.setAttribute('position', new BufferAttribute(prismEdges(removed, t), 3));
     this.removed.geometry = edges;
     this.removed.visible = removed.length > 0;
-    this.cutoutDepth.visible = depthPrisms.length > 0 || depthHoled.length > 0;
-    if (this.cutoutDepth.visible) {
-      const prisms = prismPositions(depthPrisms, t);
-      const positions = new Float32Array(prisms.length + depthHoled.length * 3);
-      positions.set(prisms);
-      depthHoled.forEach((v, i) => {
-        const w = planToWorld(t, v.p);
-        positions.set([w.x, v.h * INCH_M, w.z], prisms.length + i * 3);
-      });
-      const depthGeo = new BufferGeometry();
-      depthGeo.setAttribute('position', new BufferAttribute(positions, 3));
-      this.cutoutDepth.geometry = depthGeo;
-    } else this.cutoutDepth.geometry = this.emptyCutoutDepth;
+    this.fillCutoutDepth(this.cutoutDepth, depthPrisms, depthHoled);
+    this.fillCutoutDepth(this.ghostOutlineDepth, ghostDepth, []);
     const cutGeo = new BufferGeometry();
     cutGeo.setAttribute('position', new BufferAttribute(cut, 3));
     this.cutouts.geometry = cutGeo;
     this.cutouts.visible = cut.length > 0;
     return [realN, plannedN];
+  }
+
+  private fillCutoutDepth(mesh: typeof this.cutoutDepth, walls: WallPrism[], holes: HoleVertex[]): void {
+    mesh.visible = walls.length > 0 || holes.length > 0;
+    if (!mesh.visible) {
+      mesh.geometry = this.emptyCutoutDepth;
+      return;
+    }
+    const prisms = prismPositions(walls, PLAN_SPACE);
+    const positions = new Float32Array(prisms.length + holes.length * 3);
+    positions.set(prisms);
+    holes.forEach((v, i) => {
+      const w = planToWorld(PLAN_SPACE, v.p);
+      positions.set([w.x, v.h * INCH_M, w.z], prisms.length + i * 3);
+    });
+    mesh.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
   }
 
   private drawEdges(object: LineSegments, positions: Float32Array): void {

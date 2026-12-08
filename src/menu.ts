@@ -8,13 +8,10 @@ import { roomState } from './app/plan-space.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
-import { MARKER_TYPES } from './core/plan.js';
-import { MARKER_INFO } from './core/plan2d.js';
+import { OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
+import { OneEuroFilter } from './ui/one-euro.js';
 
 const ABOVE_WRIST_M = 0.14;
-/** The wrist menu eases moves smaller than this (meters) at this rate per frame; bigger ones it follows at once. */
-const EASE_BEYOND_M = 0.03;
-const EASE_RATE = 0.25;
 /** The wrist menu holds still this long after a press ends, ms. */
 const PRESS_HOLD_MS = 250;
 /** The wrist menu faces this far below the middle of the eyes, meters. */
@@ -52,11 +49,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside walls to name the room.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
-  ['tool-fixture-rect', Tool.FixtureRect, 'Point at a wall and pinch to place a rectangle.'],
-  ['tool-fixture-box', Tool.FixtureBox, 'Point at the floor and pinch to place a box.'],
-  ['tool-soffit', Tool.Soffit, 'Pinch under a duct or beam at each end.'],
   ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
-  ['tool-pins', Tool.Pins, 'Pinch a surface to place a pin.'],
 ];
 /** How long Start over waits for its confirming press, ms. */
 const START_OVER_CONFIRM_MS = 4000;
@@ -67,6 +60,27 @@ const GROUP_HINTS: Record<GroupId, string> = {
   view: 'View: how walls and the scan show. Nothing here changes the plan.',
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
+const OBJECT_TOOLS: Record<ObjectPreset['shape'], ToolId> = {
+  point: Tool.Pins, rect: Tool.FixtureRect, box: Tool.FixtureBox, soffit: Tool.Soffit,
+};
+const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
+  point: 'Point at the matching surface and pinch.',
+  rect: 'Point at a wall and pinch.',
+  box: 'Point at the floor and pinch.',
+  soffit: 'Pinch under a duct or beam at each end.',
+};
+
+function activeObject(app: Entity, tool: string): ObjectPreset | undefined {
+  const preset = objectPreset(app.getValue(AppState, 'objectPreset'));
+  return preset && OBJECT_TOOLS[preset.shape] === tool ? preset : undefined;
+}
+
+for (const shape of Object.keys(OBJECT_TOOLS) as ObjectPreset['shape'][]) HINTS.set(OBJECT_TOOLS[shape], OBJECT_HINTS[shape]);
+
+function toolHint(app: Entity, tool: string): string | undefined {
+  const preset = activeObject(app, tool);
+  return preset ? `${preset.label}. ${OBJECT_HINTS[preset.shape]}` : HINTS.get(tool);
+}
 const TOOL_NAMES: Record<string, string> = {
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
   measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out', 'fixture-rect': 'Wall fixture', 'fixture-box': 'Box fixture',
@@ -81,11 +95,6 @@ const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
   { width: 36, door: true, label: '36 in door' },
   { width: 36, door: false, label: '36 in opening' },
 ];
-const PIN_CATEGORIES = {
-  electrical: ['outlet', 'switch', 'panel', 'light'],
-  services: ['water-heater', 'furnace', 'drain', 'pipe'],
-  structural: ['post'],
-} as const;
 const TRACKED_MIN_Y = 0.2;
 /** The dock opens when your left wrist is within this angle of where you look, and closes past the second. */
 const SHOW_DEG = 40;
@@ -102,6 +111,10 @@ export class MenuSystem extends createSystem({
 }) {
   private panel: Entity | undefined;
   private target = new Vector3();
+  // Position uses meters, so beta 6.5 is 0.65 per decimeter/second.
+  private readonly filterX = new OneEuroFilter();
+  private readonly filterY = new OneEuroFilter();
+  private readonly filterZ = new OneEuroFilter();
   private placed = false;
   private holdUntil = 0;
   private statusText = '';
@@ -114,11 +127,11 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
-  private pinLabel: UIKit.Text | null | undefined;
   private lastDoorPreset = -1;
   private shown: boolean | null = null;
   private lastMessage = '';
   private lastTool = '';
+  private lastPreset?: ObjectPreset;
   private lastDisplay = '';
   private grip = new Vector3();
   private head = new Vector3();
@@ -144,8 +157,8 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
-  private pinPicker = false;
-  private pinCategory: keyof typeof PIN_CATEGORIES = 'electrical';
+  private objectPicker = false;
+  private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
 
   init(): void {
@@ -157,9 +170,8 @@ export class MenuSystem extends createSystem({
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
-    this.pinLabel = doc?.getElementById<UIKit.Text>('pin-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-soffit', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-pins', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
+    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-objects', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -177,13 +189,13 @@ export class MenuSystem extends createSystem({
         // Tapping the open group closes it; otherwise open it and resume its last tool.
         if (this.group === g) {
           this.setGroup(null);
-          this.setPinPicker(false);
+          this.setObjectPicker(false);
           return;
         }
         // Opening a group only shows its tools: nothing changes what a pinch
         // does until you tap one. The tool you were using stays on (checking
         // another group's settings doesn't interrupt an edit).
-        this.setPinPicker(false);
+        this.setObjectPicker(false);
         this.setGroup(g);
         const now = app.getValue(AppState, 'tool') ?? Tool.None;
         if (groupOf(now) !== g) app.setValue(AppState, 'message', now === Tool.None ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
@@ -191,7 +203,6 @@ export class MenuSystem extends createSystem({
     }
     for (const [id, tool] of TOOL_BUTTONS) {
       this.toolBtns.push([tool, doc?.getElementById(id)]);
-      if (tool === Tool.Pins) continue;
       // Tapping the tool already on keeps it on and repeats how it works
       // (Measure, on its own, toggles). Picking something to add closes the
       // picker: you are placing it.
@@ -241,20 +252,18 @@ export class MenuSystem extends createSystem({
         app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
       }));
     }
-    on('tool-pins', () => this.setPinPicker(!this.pinPicker));
-    for (const category of Object.keys(PIN_CATEGORIES) as (keyof typeof PIN_CATEGORIES)[]) {
-      on(`pin-${category}`, () => {
-        this.pinCategory = category;
-        this.setPinPicker(true);
+    on('tool-objects', () => this.setObjectPicker(!this.objectPicker));
+    for (const group of OBJECT_GROUPS) {
+      on(`objects-${group}`, () => {
+        this.objectGroup = group;
+        this.setObjectPicker(true);
       });
     }
-    for (const type of MARKER_TYPES) {
-      on(`pick-${type}`, () => this.withApp((app) => {
-        app.setValue(AppState, 'pinType', type);
-        this.pinLabel?.setProperties({ text: MARKER_INFO[type].name });
-        this.setTool(app, Tool.Pins);
+    for (const preset of OBJECT_PRESETS) {
+      on(`pick-${preset.id}`, () => this.withApp((app) => {
+        app.setValue(AppState, 'objectPreset', preset.id);
+        this.setTool(app, OBJECT_TOOLS[preset.shape]);
         this.setGroup(null);
-        app.setValue(AppState, 'message', `${MARKER_INFO[type].name}. Pinch a surface to place it.`);
       }));
     }
     const openWorkspace = () => this.withApp((app) => {
@@ -348,21 +357,24 @@ export class MenuSystem extends createSystem({
     }
     app.setValue(AppState, 'tool', tool);
     app.setValue(AppState, 'workspaceOpen', false);
-    app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (HINTS.get(tool) ?? ''));
+    app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (toolHint(app, tool) ?? ''));
   }
 
-  private setPinPicker(open: boolean): void {
-    this.pinPicker = open;
-    this.doc?.getElementById('pin-presets')?.setProperties({ display: open ? 'flex' : 'none' });
+  private setObjectPicker(open: boolean): void {
+    this.objectPicker = open;
+    this.doc?.getElementById('object-presets')?.setProperties({ display: open ? 'flex' : 'none' });
+    this.doc?.getElementById('tool-objects')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
     if (!open) return;
-    for (const [category, types] of Object.entries(PIN_CATEGORIES)) {
-      this.doc?.getElementById(`pin-${category}`)?.setProperties({ variant: category === this.pinCategory ? 'primary' : 'secondary' } as never);
-      for (const type of types) this.doc?.getElementById(`pick-${type}`)?.setProperties({ display: category === this.pinCategory ? 'flex' : 'none' });
+    for (const group of OBJECT_GROUPS) {
+      this.doc?.getElementById(`objects-${group}`)?.setProperties({ variant: group === this.objectGroup ? 'primary' : 'secondary' } as never);
+    }
+    for (const preset of OBJECT_PRESETS) {
+      this.doc?.getElementById(`pick-${preset.id}`)?.setProperties({ display: preset.group === this.objectGroup ? 'flex' : 'none' });
     }
   }
 
   private setGroup(g: GroupId | null): void {
-    if (g !== 'add') this.setPinPicker(false);
+    if (g !== 'add') this.setObjectPicker(false);
     this.group = g;
     for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
     for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
@@ -441,6 +453,8 @@ export class MenuSystem extends createSystem({
     }
     if (!inXR) {
       this.wasXR = false;
+      this.placed = false;
+      this.holdUntil = 0;
       this.setChip('');
       return this.hideToast();
     }
@@ -457,13 +471,15 @@ export class MenuSystem extends createSystem({
         this.welcomeUp = true;
       }
     }
-    if (visible) this.place(this.panel.object3D);
+    if (visible) this.place(this.panel.object3D, delta);
     // Shown again later: it appears where it belongs, not eased from where it was.
     else this.placed = false;
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
-    const chip = visible ? '' : toolNow === Tool.None ? 'Menu' : `${TOOL_NAMES[toolNow] ?? toolNow}  -  menu`;
+    const preset = activeObject(app, toolNow);
+    const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
+    const chip = visible ? '' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
@@ -502,11 +518,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
       this.doc?.getElementById('view-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
     }
-    const tool = app.getValue(AppState, 'tool') ?? Tool.None;
-    if (tool !== this.lastTool) {
+    const tool = toolNow;
+    if (tool !== this.lastTool || preset !== this.lastPreset) {
       this.lastTool = tool;
+      this.lastPreset = preset;
       // Follow tool changes from anywhere (keys, tests, other systems).
-      const hint = HINTS.get(tool);
+      const hint = toolHint(app, tool);
       if (hint && app.getValue(AppState, 'message') !== hint) app.setValue(AppState, 'message', hint);
       // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
@@ -526,7 +543,7 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('door-planned')?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
       this.doc?.getElementById('tool-controls')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
-      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${TOOL_NAMES[tool] ?? tool})` });
+      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${toolName})` });
     }
     if (tool === Tool.Doors) {
       const width = app.getValue(AppState, 'doorWidth');
@@ -622,12 +639,11 @@ export class MenuSystem extends createSystem({
    * the panel doesn't jitter with the hand, and it holds still while being
    * pressed (and a moment after), so a press lands where you aimed.
    */
-  private place(obj: { position: Vector3; quaternion: Quaternion; lookAt: (x: number, y: number, z: number) => void }): void {
+  private place(obj: { position: Vector3; lookAt: (x: number, y: number, z: number) => void }, delta: number): void {
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
     const now = performance.now();
     if (this.panel?.hasComponent(Pressed)) this.holdUntil = now + PRESS_HOLD_MS;
-    if (now < this.holdUntil && this.placed) return;
     if (this.grip.y > TRACKED_MIN_Y) {
       this.target.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z);
     } else {
@@ -635,10 +651,17 @@ export class MenuSystem extends createSystem({
       this.fwd.set(-0.25, -0.35, -0.6).applyQuaternion(this.headQuat);
       this.target.copy(this.head).add(this.fwd);
     }
-    // A big move (raising the wrist) follows at once; a small one (hand tremor, tracking noise) is eased.
-    const jump = this.target.distanceTo(obj.position);
-    if (!this.placed || jump > EASE_BEYOND_M) obj.position.copy(this.target);
-    else obj.position.lerp(this.target, EASE_RATE);
+    const { x, y, z } = this.target;
+    if (!this.placed) {
+      obj.position.set(this.filterX.reset(x), this.filterY.reset(y), this.filterZ.reset(z));
+    } else if (now < this.holdUntil) {
+      this.filterX.hold(x);
+      this.filterY.hold(y);
+      this.filterZ.hold(z);
+      return;
+    } else {
+      obj.position.set(this.filterX.update(x, delta), this.filterY.update(y, delta), this.filterZ.update(z, delta));
+    }
     // Centred on the headset left to right (no lean towards one eye); aimed a little below the eyes,
     // so a right hand resting low is in front of the panel and its ray can press it.
     obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);

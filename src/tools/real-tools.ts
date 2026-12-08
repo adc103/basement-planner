@@ -1,4 +1,4 @@
-import { fixtureMarkers } from '../core/fixtures.js';
+import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
 import { uiFocus } from '../ui/ui-focus.js';
 import {
   XRPlane,
@@ -35,7 +35,6 @@ import type { Plan } from '../core/plan.js';
 /** A point on the plan in meters. */
 type Vec2M = { x: number; y: number };
 import { pickMeasure, pickWall, type Ray3 } from '../core/pick.js';
-import { MARKER_TYPES, type Marker } from '../core/plan.js';
 import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
@@ -58,8 +57,6 @@ const CORNER_JOIN_IN = 6;
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
 const DOOR_HEIGHT = 80;
-/** Standard mounting heights for wall pins, inches to the center. */
-const PIN_HEIGHT: Partial<Record<Marker['type'], number>> = { outlet: 12, switch: 48, panel: 54 };
 /** Pinching within this distance of a pin removes it, meters. */
 const PIN_HIT_M = 0.1;
 
@@ -584,14 +581,21 @@ export class RealToolsSystem extends createSystem({
       store.edit('Remove pin', (d) => deleteMarker(d, near.id));
       return this.say(app, `${MARKER_INFO[near.type].name} removed.`);
     }
-    const typeName = app.getValue(AppState, 'pinType') ?? 'outlet';
-    const type = (MARKER_TYPES as readonly string[]).includes(typeName) ? (typeName as Marker['type']) : 'outlet';
+    const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
+    const preset = selected?.shape === 'point' ? selected : OBJECT_PRESETS[0];
+    const type = preset.category;
     const p = worldToPlan(transform, { x: hit.p.x, z: hit.p.z });
     const vertical = Math.abs(hit.n.y) < 0.5;
+    if (preset.surface === 'wall' && !vertical) return this.say(app, `Point at a wall to place the ${preset.label.toLowerCase()}.`);
+    if (preset.surface === 'ceiling' && hit.n.y > -0.5) return this.say(app, 'Point up at a ceiling or joist to place the light.');
+    if ((preset.surface === 'floor' && hit.n.y < 0.5) || (preset.surface === 'floor-or-wall' && hit.n.y <= -0.5)) {
+      return this.say(app, preset.surface === 'floor' ? 'Point at the floor to place the drain.' : 'Point at the floor or a wall to place the pipe.');
+    }
     let wallId: string | null = null;
     if (vertical) {
       let best = DOOR_WALL_TOL_IN;
       for (const w of plan.walls) {
+        if (w.demolish) continue;
         const { a, b } = wallEnds(plan, w);
         const d = distToSegment(p, a, b);
         if (d < best) {
@@ -600,9 +604,10 @@ export class RealToolsSystem extends createSystem({
         }
       }
     }
-    const height = vertical && PIN_HEIGHT[type] !== undefined ? PIN_HEIGHT[type]! : mToIn(hit.p.y);
-    store.edit('Add pin', (d) => void addMarker(d, { type, x: p.x, y: p.y, z: height, wallId }));
-    this.say(app, `${MARKER_INFO[type].name} added${vertical && PIN_HEIGHT[type] ? ` at ${formatLength(height)} high` : ''}. Pinch it again to remove it.`);
+    const height = preset.elevation === 'joists' ? plan.settings.joistHeight ?? plan.settings.wallHeight
+      : preset.elevation === 'hit' ? mToIn(hit.p.y) : preset.elevation;
+    store.edit(`Add ${preset.label}`, (d) => void addMarker(d, { type, x: p.x, y: p.y, z: height, wallId, note: preset.label }));
+    this.say(app, `${preset.label} added${height > 0 ? ` at ${formatLength(height)} high` : ''}. Pinch it again to remove it.`);
   }
 
   /** Line and length from the first pick to the reticle while choosing the second. */

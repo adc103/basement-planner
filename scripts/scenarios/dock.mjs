@@ -34,7 +34,11 @@ check('Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
-check('Add shows tools to place, nothing else', t.has('tool-walls') && t.has('tool-doors') && t.has('tool-pins') && t.has('tool-fixture-rect') && t.has('tool-fixture-box') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display'));
+const add = ['tool-walls', 'tool-doors', 'tool-rooms', 'tool-objects'];
+const addLayout = dockLayout('#strip-add .dock-button');
+check('Add shows exactly Wall, Door, Room name and Objects', add.every((id) => t.has(id))
+  && addLayout.elements.length === 4 && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display'));
+check('all four Add buttons fit within the dock width', fits(addLayout, add));
 await clickUi('tool-doors');
 t = shown();
 const doorControls = ['door-planned', 'tool-realdoor', 'door-30', 'door-32', 'door-36', 'door-open'];
@@ -51,12 +55,29 @@ check('with Done in the footer', t.has('tool-done'));
 await clickUi('tool-done');
 check('Done goes back to selecting', state(app).tool === 'none' && /select/.test(state(app).message), `${state(app).tool}; ${state(app).message}`);
 await clickUi('group-add');
-await clickUi('tool-pins');
-t = shown();
-check('Pin categories and electrical choices appear together', ['pin-electrical', 'pin-services', 'pin-structural', 'pick-outlet'].every((id) => t.has(id)) && !t.has('pick-pipe'));
-await clickUi('pin-services');
-t = shown();
-check('Switching category changes the pin choices', t.has('pick-pipe') && !t.has('pick-outlet'));
+await clickUi('tool-objects');
+const groups = ['objects-electrical', 'objects-mechanical', 'objects-structure', 'objects-furnishings'];
+check('all four Objects categories fit in the first row', groups.every((id) => shown().has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
+const choices = {
+  electrical: ['outlet', 'switch', 'light', 'panel'],
+  mechanical: ['furnace', 'water-heater', 'drain', 'pipe'],
+  structure: ['post', 'soffit'],
+  furnishings: ['wall-frame', 'couch', 'table', 'storage', 'custom-box'],
+};
+for (const [group, options] of Object.entries(choices)) {
+  if (group !== 'electrical') await clickUi(`objects-${group}`);
+  const ids = options.map((id) => `pick-${id}`);
+  const layout = dockLayout('#object-options .object-choice');
+  const visible = layout.elements.filter((el) => el.state.displayed).map((el) => el.id);
+  check(`only ${group} choices fill the second row without overflowing`, visible.join() === ids.join() && fits(layout, ids), visible.join(' '));
+}
+await clickUi('pick-couch');
+const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
+check('a box preset closes the picker and names itself in Done', state(app).tool === 'fixture-box'
+  && state(app).objectPreset === 'couch' && footerLabel() === 'Done (Couch)' && !shown().has('tool-objects'));
+await clickUi('group-add');
+check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
+await clickUi('tool-done');
 await clickUi('ask-ai');
 t = shown();
 check('Ask AI opens with Send, Camera and Close', state(app).tool === 'workspace' && ['ai-send', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));

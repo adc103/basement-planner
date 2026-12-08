@@ -21,7 +21,15 @@ for (const p of [{ x: -1.5, z: -1.2 }, { x: 1.5, z: -1.2 }, { x: 1.5, z: -3.6 },
 check('room drawn', state(app).walls === 4);
 
 // 3. A duct: two points on the "underside" (the emulated room has none; the ceiling stands in).
-setState(app, 'tool', 'soffit');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+await sleep(350);
+await clickUi('group-add');
+await clickUi('tool-objects');
+await clickUi('objects-structure');
+await clickUi('pick-soffit');
+check('Objects > Structure > Soffit starts the two-point tool', state(app).tool === 'soffit' && state(app).objectPreset === 'soffit');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+await sleep(350);
 await pinch({ x: -0.8, y: 3.0, z: -2.4 });
 await pinch({ x: 0.8, y: 3.0, z: -2.4 });
 check('soffit added from two points', state(app).soffits === 1, state(app).message);

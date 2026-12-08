@@ -1,6 +1,6 @@
 import { layerShown } from '../app/show-layers.js';
 import { deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
-import { fixtureFootprint, fixtureMarkers } from '../core/fixtures.js';
+import { fixtureFootprint, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
   BufferAttribute,
@@ -458,27 +458,35 @@ export class EditToolsSystem extends createSystem({
     const plan = store.plan;
     const hit = at.wall;
     if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
-      const rect = tool === Tool.FixtureRect;
-      const floor = rect ? null : this.floorPoint();
-      if ((rect && !hit) || (!rect && !floor)) return this.say(app, rect ? 'Point at a wall.' : 'Point at the floor.');
-      const id = store.edit('Place fixture', (d) => {
-        if (rect && hit) {
-          const width = Math.min(24, hit.length);
-          const offset = Math.max(width / 2, Math.min(hit.length - width / 2, hit.along));
-          const height = Math.min(18, hit.wall.height);
-          const z = Math.max(0, Math.min(hit.wall.height - height, hit.height - height / 2));
-          const here = worldToPlan(appContext().transform, this.ray.origin);
-          const side = locateOnWall(plan, hit.wall, here).across < 0 ? -1 : 1;
-          return placeFixture(d, { shape: 'rect', kind: 'new', category: 'wall art', label: 'Wall fixture', x: 0, y: 0, width, depth: 1, height, z,
-            attachment: { kind: 'wall', wallId: hit.wall.id, offset, side } });
-        }
-        return placeFixture(d, { ...floor!, shape: 'box', kind: 'new', category: 'box', label: 'Box fixture',
-          width: 24, depth: 24, height: 24, z: 0, attachment: { kind: 'floor' } });
-      });
+      const shape = tool === Tool.FixtureRect ? 'rect' : 'box';
+      const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
+      const preset = selected?.shape === shape ? selected : objectPreset(shape === 'rect' ? 'wall-frame' : 'custom-box');
+      if (preset?.shape !== 'rect' && preset?.shape !== 'box') return;
+      const dims = objectPresetDimensions(plan.settings, preset);
+      const common = { ...dims, kind: 'new' as const, category: preset.category, label: preset.label };
+      let id: string | undefined;
+      if (preset.shape === 'rect') {
+        if (!hit) return this.say(app, 'Point at a wall.');
+        if (dims.width > hit.length || dims.height > hit.wall.height) return this.say(app, `${preset.label} does not fit on that wall.`);
+        const offset = Math.max(dims.width / 2, Math.min(hit.length - dims.width / 2, hit.along));
+        const elevation = preset.elevation === 'aim' ? hit.height - dims.height / 2 : preset.elevation;
+        const z = Math.max(0, Math.min(hit.wall.height - dims.height, elevation));
+        const here = worldToPlan(appContext().transform, this.ray.origin);
+        const side = locateOnWall(plan, hit.wall, here).across < 0 ? -1 : 1;
+        id = store.edit(`Place ${preset.label}`, (draft) => placeFixture(draft, {
+          ...common, shape: 'rect', x: 0, y: 0, z, attachment: { kind: 'wall', wallId: hit.wall.id, offset, side },
+        }));
+      } else {
+        const floor = this.floorPoint();
+        if (!floor) return this.say(app, 'Point at the floor.');
+        id = store.edit(`Place ${preset.label}`, (draft) => placeFixture(draft, {
+          ...common, ...floor, shape: 'box', z: 0, attachment: { kind: 'floor' },
+        }));
+      }
       if (id) {
         app.setValue(AppState, 'tool', Tool.None);
         this.selectItem(app, Selection.Fixture, id);
-        this.say(app, 'Fixture added.');
+        this.say(app, `${preset.label} added.`);
       }
       return;
     }

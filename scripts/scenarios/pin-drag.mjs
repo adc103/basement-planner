@@ -3,7 +3,7 @@
 // goes onto the side wall; pulled well away it comes off, and its bottom
 // sets on the floor. The hand is moved so the held point goes exactly where
 // asked (the pin is held on the end of the ray).
-import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, RIGHT } from '../lib.mjs';
+import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -16,8 +16,14 @@ check('room imported', state(app).walls === 4);
 
 // The emulator room: back wall's inside face at z = -3.4 m, right wall's at x = 2.5 m.
 const IN = 0.0254;
-setState(app, 'tool', 'pins');
-await sleep(300);
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+await sleep(350);
+await clickUi('group-add');
+await clickUi('tool-objects');
+await clickUi('pick-outlet');
+check('Objects > Outlet starts point placement', state(app).tool === 'pins' && state(app).objectPreset === 'outlet');
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
+await sleep(350);
 await pinch({ x: -1.0, y: 1.0, z: -3.4 });
 const pins = () => state(app).pinsInfo.split('|').filter(Boolean).map((s) => {
   const [xyz, on] = s.split('@');
@@ -25,7 +31,7 @@ const pins = () => state(app).pinsInfo.split('|').filter(Boolean).map((s) => {
   return { x, y, z, on };
 });
 let p = pins()[0];
-check('a pin on the back wall', !!p && p.on !== 'floor', state(app).pinsInfo);
+check('an outlet on the back wall at 12 in', !!p && p.on !== 'floor' && p.z === 12, state(app).pinsInfo);
 const back = p.on;
 setState(app, 'tool', 'none');
 await sleep(300);

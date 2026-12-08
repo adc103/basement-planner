@@ -38,6 +38,7 @@
       "canvasPointerEvents": true
     },
     "render": {
+      "stencil": true,
       "fov": 70,
       "near": 0.001,
       "far": 200,
