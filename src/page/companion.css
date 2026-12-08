@@ -35,6 +35,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .companion-card #variant-name { min-width: 0; }
 .check { display: flex; align-items: center; gap: 8px; }
 #ai-camera { width: 19px; height: 19px; accent-color: #245c46; }
+#ai-setup-form select, #ai-setup-form input { display: block; width: 100%; }
+#ai-setup-form .actions { margin-top: 8px; }
+#ai-connection-status:empty { display: none; }
 .danger { color: #a13734; }
 #plan-drawer { padding-top: 12px; }
 #plan-svg { border: 1px solid #d7e3d8; background: #fff; margin-top: 12px; border-radius: 12px; padding: 10px; }

@@ -1,3 +1,5 @@
+import { loadAIConfig, redactAISecrets } from '../ai/config.js';
+
 /**
  * What to send when something goes wrong on the headset: recent errors, what
  * was loaded, and the frame rate, as plain text you can paste anywhere.
@@ -22,7 +24,7 @@ export const debugLog = {
 };
 
 function record(text: string): void {
-  debugLog.errors.push({ at: new Date().toISOString().slice(11, 19), text: text.slice(0, 400) });
+  debugLog.errors.push({ at: new Date().toISOString().slice(11, 19), text: redactReport(text).slice(0, 400) });
   if (debugLog.errors.length > MAX_ERRORS) debugLog.errors.shift();
   debugLog.version++;
 }
@@ -58,11 +60,25 @@ export interface ReportInput {
   xr: string;
 }
 
+function redactReport(text: string): string {
+  return redactAISecrets(text).replace(/([?&](?:code|state|api[_-]?key|token)=)[^&#\s)"']+/gi, '$1[redacted]');
+}
+
+function reportUrl(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.origin + url.pathname;
+  } catch {
+    return redactReport(raw);
+  }
+}
+
 /** The report text. Pure apart from reading debugLog. */
 export function buildReport(input: ReportInput, env: { userAgent: string; url: string; version: string }): string {
+  loadAIConfig(); // Register a saved key even if the workspace has never opened.
   const lines = [
     `Basement Planner debug report ${new Date().toISOString()}`,
-    `App ${env.version}  ${env.url}`,
+    `App ${env.version}  ${reportUrl(env.url)}`,
     `Browser ${env.userAgent}`,
     `XR ${input.xr}`,
     `Plan: ${input.plan.walls} walls (${input.plan.real} real, ${input.plan.removed} to remove), ${input.plan.openings} doors/openings, ${input.plan.rooms} rooms; saved ${input.plan.updatedAt}`,
@@ -73,5 +89,5 @@ export function buildReport(input: ReportInput, env: { userAgent: string; url: s
     `Errors (${debugLog.errors.length}):`,
     ...(debugLog.errors.length ? debugLog.errors.map((e) => `  ${e.at} ${e.text}`) : ['  none']),
   ];
-  return lines.join('\n');
+  return redactReport(lines.join('\n'));
 }

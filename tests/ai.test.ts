@@ -1,0 +1,253 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAIClient, jpegMessage, testConnection } from '../src/ai/client';
+import { AI_CONFIG_KEY, defaultAIConfig, isLiveAI, loadAIConfig, normalizeAIConfig, saveAIConfig } from '../src/ai/config';
+import { completeOpenRouterSignIn, OPENROUTER_PKCE_KEY, openRouterSignInUrl, pkceChallenge } from '../src/ai/openrouter-auth';
+import { aiService, parseAIResponse } from '../src/ai/service';
+import { buildReport, debugLog } from '../src/app/debug-report';
+import { createPlanSession } from '../src/app/planSession';
+import { saveWorkspacePreferences } from '../src/app/workspace-preferences';
+import { addWallBetween } from '../src/core/ops';
+import { dropOldStorage } from '../src/core/persistence';
+import { createEmptyPlan } from '../src/core/plan';
+import { PlanStore } from '../src/core/store';
+
+const KEY = 'test-provider-key-secret-57830';
+const config = { ...defaultAIConfig('openrouter'), apiKey: KEY };
+const local = defaultAIConfig('custom');
+const ping = [{ role: 'user', content: 'Reply in JSON.' }] as const;
+const response = (body: unknown, status = 200) => Response.json(body, { status });
+const completion = (message: string) => response({ choices: [{ message: { content: message } }] });
+const model = (value: unknown) => completion(JSON.stringify(value));
+
+function storage() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    get length() { return values.size; },
+    key: (i: number) => [...values.keys()][i] ?? null,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('OpenAI-compatible client', () => {
+  it('sends OpenRouter attribution, an abort signal and an inlined JPEG', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model({ reply: 'OK' }));
+    const controller = new AbortController();
+    const photo = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+    const message = await jpegMessage('Check this wall.', photo, controller.signal);
+    const client = createAIClient({ ...config, baseUrl: 'https://unrelated.invalid' }, {
+      fetch, origin: 'https://planner.test/path/?code=private',
+    });
+    await client.complete([message], controller.signal);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(init).toMatchObject({
+      method: 'POST', signal: controller.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      headers: { Authorization: `Bearer ${KEY}`, 'HTTP-Referer': 'https://planner.test', 'X-Title': 'Basement Planner' },
+    });
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      model: config.model, response_format: { type: 'json_object' },
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: 'Check this wall.' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/2Q==' } },
+      ] }],
+    });
+  });
+
+  it('uses OpenAI and custom endpoints with only their applicable headers', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(completion('pong')).mockResolvedValueOnce(completion('pong'));
+    await testConnection({ ...defaultAIConfig('openai'), apiKey: KEY, baseUrl: 'https://wrong.invalid/v1' }, undefined, { fetch });
+    await testConnection({ ...local, baseUrl: 'http://localhost:1234/v1/' }, undefined, { fetch });
+    const [[openAI, direct], [custom, localInit]] = fetch.mock.calls;
+    expect(openAI).toBe('https://api.openai.com/v1/chat/completions');
+    expect(direct?.headers).toEqual({ 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` });
+    expect(JSON.parse(String(direct?.body)).max_completion_tokens).toBe(64);
+    expect(custom).toBe('http://localhost:1234/v1/chat/completions');
+    expect(localInit?.headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  it('retries only format rejections without JSON mode and remembers the fallback', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(response({ error: { message: 'Unsupported parameter response_format' } }, 400))
+      .mockResolvedValueOnce(model({ reply: 'OK' })).mockResolvedValueOnce(model({ reply: 'Again' }));
+    const client = createAIClient(local, { fetch });
+    await client.complete(ping);
+    await client.complete(ping);
+    const [first, retry, next] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(first.response_format).toEqual({ type: 'json_object' });
+    expect(retry).not.toHaveProperty('response_format');
+    expect(next).toEqual(retry);
+  });
+
+  it.each([
+    [401, { error: 'bad-token' }, /API key/],
+    [404, { error: { code: 'model_not_found' } }, /model could not be found/],
+    [429, { error: 'busy' }, /rate limited/],
+    [503, null, /temporarily unavailable/],
+  ])('translates HTTP %i without echoing provider error data', async (status, body, message) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response(body, status));
+    await expect(testConnection(config, undefined, { fetch })).rejects.toThrow(message);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives network and custom CORS guidance and honors cancellation before and during fetch', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError(`network ${KEY}`));
+    await expect(testConnection(local, undefined, { fetch })).rejects.toThrow(/CORS/);
+    await expect(testConnection(config, undefined, { fetch })).rejects.toThrow(/internet connection/);
+    const aborted = new AbortController();
+    aborted.abort();
+    fetch.mockClear();
+    await expect(testConnection(config, aborted.signal, { fetch })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+
+    const live = new AbortController();
+    const pending = vi.fn<typeof globalThis.fetch>().mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
+    }));
+    const waiting = testConnection(config, live.signal, { fetch: pending });
+    live.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    expect(pending).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a keyless local custom endpoint live and guards remote and malformed URLs', async () => {
+    expect(isLiveAI(local)).toBe(true);
+    expect(isLiveAI({ ...defaultAIConfig('openai') })).toBe(false);
+    expect(() => normalizeAIConfig({ ...local, baseUrl: 'https://user:pass@server.invalid/?token=x' })).toThrow(/credentials/);
+    expect(() => normalizeAIConfig({ ...local, baseUrl: 'http://remote.invalid/v1' })).toThrow(/HTTPS/);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(testConnection({ ...local, baseUrl: 'https://remote.invalid/v1' }, undefined, { fetch })).rejects.toThrow(/API key/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenRouter PKCE', () => {
+  it('uses the RFC 7636 SHA-256 challenge and creates independent URL-safe state', async () => {
+    await expect(pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).resolves.toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
+    const transient = storage();
+    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev', transient));
+    const pending = JSON.parse(transient.getItem(OPENROUTER_PKCE_KEY)!);
+    const callback = new URL(redirect.searchParams.get('callback_url')!);
+    expect(redirect.origin + redirect.pathname).toBe('https://openrouter.ai/auth');
+    expect(redirect.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(redirect.searchParams.get('code_challenge')).toBe(await pkceChallenge(pending.verifier));
+    expect(callback.searchParams.get('state')).toBe(pending.state);
+    expect(pending.state).not.toBe(pending.verifier);
+    expect(redirect.href).not.toContain(pending.verifier);
+  });
+
+  it('cleans the URL synchronously, consumes state, and stores only the exchanged key with the chosen model', async () => {
+    const transient = storage(), persistent = storage();
+    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model' }));
+    const callback = new URL(redirect.searchParams.get('callback_url')!);
+    callback.searchParams.set('code', 'one-use-oauth-code');
+    const { verifier } = JSON.parse(transient.getItem(OPENROUTER_PKCE_KEY)!);
+    const replace = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => {
+      expect(replace).toHaveBeenCalledWith('https://planner.test/app/?dev=#ai');
+      expect(transient.getItem(OPENROUTER_PKCE_KEY)).toBeNull();
+      return response({ key: KEY });
+    });
+    await expect(completeOpenRouterSignIn({ url: callback.href, replace, session: transient, storage: persistent }, fetch)).resolves.toBe(true);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe('https://openrouter.ai/api/v1/auth/keys');
+    expect(JSON.parse(String(init?.body))).toEqual({ code: 'one-use-oauth-code', code_verifier: verifier, code_challenge_method: 'S256' });
+    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model' });
+    expect(persistent.values.size).toBe(1);
+  });
+
+  it('cleans rejected callbacks and prevents state mismatch and replay', async () => {
+    const transient = storage(), persistent = storage();
+    await openRouterSignInUrl('https://planner.test/', transient);
+    const replace = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const nav = { url: 'https://planner.test/?code=unexpected&state=wrong', replace, session: transient, storage: persistent };
+    await expect(completeOpenRouterSignIn(nav, fetch)).rejects.toThrow(/could not be verified/);
+    await expect(completeOpenRouterSignIn(nav, fetch)).rejects.toThrow(/expired/);
+    expect(replace).toHaveBeenCalledWith('https://planner.test/');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('design assistant service', () => {
+  it('strips fenced JSON and validates reply and proposal independently', () => {
+    const plan = createEmptyPlan();
+    expect(parseAIResponse('\n```json\n{"reply":"36 inches."}\n```\n', plan)).toEqual({ result: { reply: '36 inches.' } });
+    expect(parseAIResponse('{"reply":"I can try.","proposal":{"summary":"x","changes":[{"kind":"bogus"}]}}', plan)).toMatchObject({
+      reply: 'I can try.', error: expect.stringContaining('changes'),
+    });
+    expect(parseAIResponse('{"reply":"   "}', plan)).toHaveProperty('error');
+  });
+
+  it('repairs a dry-run failure once using the exact error and the current proposal and history', async () => {
+    const store = new PlanStore(createEmptyPlan());
+    const wall = store.edit('Wall', (d) => addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 }))!;
+    const plan = store.plan;
+    const first = { reply: 'I drafted an edit.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: 'missing', height: 90 }] } };
+    const corrected = { reply: 'Drafted a 90-inch wall.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: wall, height: 90 }] } };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model(first)).mockResolvedValueOnce(model(corrected));
+    const result = await aiService.ask({
+      config, plan, selection: { kind: 'wall', id: wall }, marks: [], prompt: 'Make it shorter.',
+      activeProposal: { summary: 'Raise the wall', changes: [{ kind: 'wallHeight', id: wall, height: 100 }] },
+      history: Array.from({ length: 8 }, (_, i) => ({ prompt: `Question ${i}`, reply: `Answer ${i}` })),
+    }, { fetch });
+    expect(result).toEqual(corrected);
+    expect(store.plan).toBe(plan);
+    expect(store.plan.walls[0]?.height).toBe(96);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [initial, retry] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(initial.messages).toHaveLength(14);
+    expect(initial.messages[1]).toMatchObject({ content: 'Question 2' });
+    expect(initial.messages.at(-1).content).toContain('Raise the wall');
+    expect(initial.messages.at(-1).content).toContain('Make it shorter.');
+    expect(retry.messages.at(-1).content).toContain('Choose a wall that is staying and unlocked.');
+  });
+
+  it('keeps parsed replies when the only repair fails, including a transport failure', async () => {
+    const input = { config, plan: createEmptyPlan(), selection: null, marks: [], prompt: 'Move the wall.' };
+    for (const retry of [model({ reply: 'Here is a safer idea.', proposal: [] }), new TypeError('offline')]) {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model({ reply: 'Try a shorter wall.', proposal: [] }));
+      if (retry instanceof Error) fetch.mockRejectedValueOnce(retry);
+      else fetch.mockResolvedValueOnce(retry);
+      const answer = await aiService.ask(input, { fetch });
+      expect(answer.reply).toMatch(/idea|shorter wall/);
+      expect(answer.issue).toMatch(/proposal could not/);
+      expect(answer.proposal).toBeUndefined();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
+  });
+});
+
+describe('credential storage', () => {
+  it('retains AI config across startup and excludes keys from exports, backups, workspace drafts and debug reports', () => {
+    const db = storage();
+    vi.stubGlobal('localStorage', db);
+    saveAIConfig(config);
+    db.setItem('bp:retired-key', 'old');
+    expect(dropOldStorage(db)).toEqual(['bp:retired-key']);
+    expect(loadAIConfig().apiKey).toBe(KEY);
+    const session = createPlanSession({ storage: db });
+    session.startOver();
+    expect(session.exportJson()).not.toContain(KEY);
+    expect(JSON.stringify(session.backups())).not.toContain(KEY);
+    saveWorkspacePreferences({ draft: `draft with ${KEY}`, camera: false });
+    expect(db.getItem('bp:ai-workspace')).not.toContain(KEY);
+    expect([...db.values].filter(([, value]) => value.includes(KEY)).map(([name]) => name)).toEqual([AI_CONFIG_KEY]);
+
+    debugLog.errors.push({ at: '12:10:00', text: `Unexpected key ${KEY}` });
+    try {
+      const report = buildReport({ plan: { walls: 0, real: 0, removed: 0, openings: 0, rooms: 0, updatedAt: 'now' }, capture: 'none', xr: 'none' },
+        { userAgent: 'Test', url: `https://planner.test/?api_key=${KEY}&code=private-code`, version: '1' });
+      expect(report).not.toContain(KEY);
+      expect(report).not.toContain('private-code');
+      expect(report).toContain('[redacted]');
+    } finally {
+      debugLog.errors.pop();
+      session.dispose();
+    }
+  });
+});
