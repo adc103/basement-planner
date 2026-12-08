@@ -137,6 +137,12 @@ check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002
   setState(app, 'selectedKind', 'none');
   const blocked = await colours('rectangle behind added real wall, no active tool');
   check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
+  setState(app, 'showRealWalls', false);
+  const hidden = await magenta('rectangle behind added real wall, real wall overlays hidden');
+  const hiddenState = state(app);
+  check('hiding real wall overlays leaves physical wall occlusion active',
+    hiddenState.showRealWalls === false && /\brealWalls:0\b/.test(hiddenState.layersDrawn)
+      && hiddenState.revealCount === 1 && hidden < 0.002, `${hiddenState.layersDrawn}; ${hidden} magenta`);
   setState(app, 'tool', 'cutout');
   const blockedOutline = await colours('cutout editing behind added real wall');
   check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && warm(blockedOutline) < 0.0002, JSON.stringify(blockedOutline));
@@ -144,8 +150,9 @@ check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002
   setState(app, 'tool', 'delete');
   await pinch({ x: 0, y: 1.2, z: -3.4 });
   setState(app, 'tool', 'none');
-  check('removing the added wall restores the same reveal', state(app).walls === count
+  check('removing the added wall restores the same reveal with real wall overlays hidden', state(app).walls === count
     && Math.abs((await magenta('rectangle unobstructed again')) - rect) < 0.003, state(app).message);
+  setState(app, 'showRealWalls', true);
 }
 
 // At an angle, from both sides of the room: still the room beyond, through both faces of the wall, never the wall's inside.
