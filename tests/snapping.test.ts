@@ -173,6 +173,10 @@ describe('corners on a thick wall', () => {
     const r = snap(room, { x: 97.5, y: 0 }, opts({ tolerance: 5 }));
     expect(r.point.x).toBeCloseTo(102, 5);
   });
+  it('prefers a wall join over a nearby furniture corner and keeps free furniture snaps', () => {
+    expect(snap(room, { x: 95, y: 20 }, opts({ tolerance: 5 }))).toMatchObject({ kind: 'edge', point: { x: 102, y: 20 } });
+    expect(snap(room, { x: 80, y: 20 }, opts({ tolerance: 5 }))).toMatchObject({ kind: 'endpoint', targetId: 'o1' });
+  });
 });
 
 describe('ending a wall on a real wall', () => {

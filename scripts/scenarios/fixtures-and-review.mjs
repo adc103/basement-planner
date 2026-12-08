@@ -7,6 +7,8 @@ setState(app, 'demoRequested', true);
 await sleep(500);
 await enterXR();
 setState(app, 'roomSetup', 'done');
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 
 setState(app, 'tool', 'fixture-rect');
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
@@ -14,7 +16,6 @@ check('placing a wall rectangle opens the fixture inspector', state(app).selecte
 await clickUi('fixture-height-less');
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
-await clickUi('insp-close').catch(() => {}); // The timed delete notice can already be gone.
 
 setState(app, 'tool', 'fixture-box');
 await pinch({ x: -0.5, y: 0, z: -0.68 });

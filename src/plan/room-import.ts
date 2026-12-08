@@ -64,23 +64,17 @@ export class RoomImportSystem extends createSystem({
       }
       return;
     }
-    this.syncPictures(app);
+    this.syncFixtures(app);
     if (!requested && !settled) return;
     if (requested) app.setValue(AppState, 'importRequested', false);
     if (settled) this.changedAt = -1;
     this.importRoom(app, requested);
   }
 
-  /**
-   * Pictures, on their own clock: Space Setup's wall art can arrive later (a
-   * labelled mesh after the planes) or change while the walls stay put, and
-   * neither should need the walls rebuilt or a manual re-import. Every second
-   * or so, if what is recognised changed, the scanned pictures on the real
-   * walls are replaced (your own stay). One undo step each time.
-   */
-  private syncPictures(app: Entity): void {
-    if (this.elapsed < this.picturesAt) return;
-    this.picturesAt = this.elapsed + PICTURES_EVERY_S;
+  /** Refresh detected fixtures independently of walls as Space Setup geometry arrives. */
+  private syncFixtures(app: Entity): void {
+    if (this.elapsed < this.fixturesAt) return;
+    this.fixturesAt = this.elapsed + PICTURES_EVERY_S;
     const { session } = appContext();
     const { store } = session;
     const plan = store.plan;
@@ -95,20 +89,20 @@ export class RoomImportSystem extends createSystem({
     const detected = fixturesFromScan(plan, scanFixtureItems(planes, this.queries.meshes.entities, floorY));
     const key = JSON.stringify(detected);
     const wallsKey = plan.walls.map((w) => w.id).join(',');
-    if (key === this.picturesKey && wallsKey === this.picturesWalls) return;
-    const first = this.picturesKey === null;
-    this.picturesKey = key;
-    this.picturesWalls = wallsKey;
+    if (key === this.fixturesKey && wallsKey === this.fixturesWalls) return;
+    const first = this.fixturesKey === null;
+    this.fixturesKey = key;
+    this.fixturesWalls = wallsKey;
     const fixtures = reconcileScanFixtures(plan, detected);
     if (JSON.stringify(fixtures) === JSON.stringify(plan.fixtures)) return;
     store.edit('Fixtures from Space Setup', (d) => { d.fixtures = fixtures; });
     const items = fixtureWallItems(store.plan);
     app.setValue(AppState, 'wallItems', items.length);
-    if (!first) app.setValue(AppState, 'message', `Space Setup's pictures updated: ${items.length} on the real walls.`);
+    if (!first) app.setValue(AppState, 'message', `Space Setup's wall fixtures updated: ${items.length} on the real walls.`);
   }
-  private picturesAt = 0;
-  private picturesKey: string | null = null;
-  private picturesWalls = '';
+  private fixturesAt = 0;
+  private fixturesKey: string | null = null;
+  private fixturesWalls = '';
 
   private importRoom(app: Entity, manual: boolean): void {
     const { session, transform } = appContext();
@@ -140,12 +134,12 @@ export class RoomImportSystem extends createSystem({
         : settings.wallHeight;
     let count = 0;
     const refusedBefore = store.blocked.count;
-    let pictures = 0;
+    let wallFixtures = 0;
     store.edit('Import room', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
       const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
       d.fixtures = reconcileScanFixtures(d, detected);
-      pictures = fixtureWallItems(d).length;
+      wallFixtures = fixtureWallItems(d).length;
       d.settings.scanSignature = signature;
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;
@@ -159,7 +153,7 @@ export class RoomImportSystem extends createSystem({
     }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'wallItems', fixtureWallItems(store.plan).length);
-    const pics = pictures ? ` ${pictures} picture${pictures === 1 ? '' : 's'} on them.` : '';
-    app.setValue(AppState, 'message', `Imported ${count} real walls.${pics} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`);
+    const attached = wallFixtures ? ` ${wallFixtures} wall fixture${wallFixtures === 1 ? '' : 's'} on them.` : '';
+    app.setValue(AppState, 'message', `Imported ${count} real walls.${attached} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`);
   }
 }
