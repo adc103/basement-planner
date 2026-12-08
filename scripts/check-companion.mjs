@@ -7,13 +7,14 @@ export default async function checkCompanion({ page, frame }) {
   const scene = runtime.locator('#scene-container');
   const companion = runtime.locator('#companion');
   await enter.waitFor({ state: 'visible' });
-  await scene.locator('canvas').first().waitFor({ state: 'visible' });
-  const [room, panel] = await Promise.all([scene.boundingBox(), companion.boundingBox()]);
+  const canvas = scene.locator('canvas').first();
+  await canvas.waitFor({ state: 'visible' });
+  const [room, panel] = await Promise.all([canvas.boundingBox(), companion.boundingBox()]);
   assert.ok(room && panel, 'The canvas and companion have visible bounds');
   const overlaps = room.x < panel.x + panel.width && panel.x < room.x + room.width &&
     room.y < panel.y + panel.height && panel.y < room.y + room.height;
   assert.ok(!overlaps, 'The companion stays outside the desktop canvas');
-  const hitCanvas = await scene.evaluate((element) => {
+  const hitCanvas = await canvas.evaluate((element) => {
     const { x, y, width, height } = element.getBoundingClientRect();
     return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   });
