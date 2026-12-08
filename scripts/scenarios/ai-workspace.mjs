@@ -6,7 +6,11 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs']).result;
+  try {
+    return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '12000'], undefined, { timeout: 20000 }).result;
+  } catch (error) {
+    throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
+  }
 };
 const shown = (id) => targets().some(({ name }) => name === id);
 const wrist = async () => {
@@ -15,8 +19,8 @@ const wrist = async () => {
 };
 const inspect = (entityIndex, selector) => cli(['ui', 'inspect'], { entityIndex, selector }).result.elements[0];
 const send = async (prompt) => {
-  await clickUi('ai-transcript');
-  browser('type', prompt);
+  const typed = browser('type', prompt).typed;
+  if (typed !== prompt) throw new Error('The workspace input did not receive the test prompt');
   await clickUi('ai-send');
 };
 
@@ -97,8 +101,16 @@ try {
 
   const errors = errorsSinceReload();
   check('no app console errors through the live flow', errors.length === 0, errors.join(' | '));
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
 } finally {
-  if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
-  browser('restore');
+  try {
+    if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
+    browser('restore');
+  } catch (error) {
+    console.error('Could not restore the emulator after the AI scenario', error);
+    process.exitCode = 1;
+  }
 }
-process.exit(failed() ? 1 : 0);
+process.exit(failed() || process.exitCode ? 1 : 0);

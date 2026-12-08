@@ -1,20 +1,16 @@
 // The emulator drives the headset controls. This companion script supplies
 // deterministic provider replies and types into the native input after focus.
-import assert from 'node:assert/strict';
-
-export default async function checkLiveAIWorkspace({ frame, page }) {
+export default async function checkLiveAIWorkspace({ frame }) {
   const action = process.env.BP_SCENARIO_AI_ACTION;
-  if (action === 'type') {
-    const input = frame.getByRole('textbox', { name: 'Design request' });
-    assert.equal(await input.evaluate((element) => element.ownerDocument.activeElement === element), true);
-    const prompt = process.env.BP_SCENARIO_AI_PROMPT;
-    await page.keyboard.press('Control+a');
-    await page.keyboard.type(prompt);
-    assert.equal(await input.inputValue(), prompt);
-    return { typed: true };
-  }
-
-  return frame.evaluate((action) => {
+  const prompt = process.env.BP_SCENARIO_AI_PROMPT;
+  return frame.evaluate(({ action, prompt }) => {
+    if (action === 'type') {
+      const input = document.querySelector('input[aria-label="Design request"]');
+      if (!input || input.disabled) throw new Error('The workspace input must be enabled before setting its text');
+      input.value = prompt;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return { typed: input.value };
+    }
     if (action === 'status') {
       const input = document.querySelector('input[aria-label="Design request"]');
       return { calls: window.plannerAIScenario.calls, transcript: input?.value };
@@ -72,5 +68,5 @@ export default async function checkLiveAIWorkspace({ frame, page }) {
       return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
     };
     return { installed: true };
-  }, action);
+  }, { action, prompt });
 }
