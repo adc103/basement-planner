@@ -1,6 +1,6 @@
 // Import a (synthetic) Hyperscape export, see it measured, survive a reload,
 // then remove it from the page.
-import { cli, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, entity } from '../lib.mjs';
+import { cli, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, setState, sleep, state, entity } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -24,8 +24,8 @@ app = entity('AppState');
 for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);
 check('capture restored after a reload', state(app).captureLoaded === true && state(app).captureInfo.endsWith(`|${tris}`), state(app).captureInfo);
 
-// Remove it from the page's toolbar.
-const els = cli(['browser', 'snapshot'], {}).result.elements;
+// Remove it from Photo capture in the companion.
+const els = openPlanFiles();
 const remove = els.find((e) => e.name === 'Remove capture' && e.visible);
 check('Remove capture button shown', !!remove);
 if (remove) cli(['browser', 'interact'], { steps: [{ action: 'click', ref: remove.ref }] });

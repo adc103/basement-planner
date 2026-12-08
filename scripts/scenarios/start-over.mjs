@@ -2,7 +2,7 @@
 // confirming second press; Undo brings the plan back. Also: a wall drawn into
 // a doorway is refused with a reason, and the page's import buttons are real
 // buttons (reachable with the keyboard).
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, pinch, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -13,8 +13,8 @@ setState(app, 'captureFixtureFile', 'capture-room.zip');
 setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
 
-const page = cli(['browser', 'snapshot']).result.elements;
-const buttons = page.filter((e) => e.role === 'button').map((e) => e.name);
+const page = openPlanFiles();
+const buttons = page.filter((e) => e.role === 'button' && e.visible).map((e) => e.name);
 check('Import plan and Import capture are buttons', buttons.includes('Import plan') && buttons.includes('Import capture'), buttons.join(', '));
 check('the page has Start over', buttons.includes('Start over'));
 
@@ -74,8 +74,8 @@ check('no console errors before the reload', errorsBefore.length === 0, errorsBe
 cli(['browser', 'reload'], {});
 await sleep(4000);
 const app2 = (await import('../lib.mjs')).entity('AppState');
-let els = cli(['browser', 'snapshot']).result.elements;
-const restore = els.find((e) => e.name === 'Restore previous plan');
+let els = openPlanFiles();
+const restore = els.find((e) => e.name === 'Restore previous plan' && e.visible);
 check('the page offers Restore previous plan after a reload', !!restore);
 cli(['browser', 'interact'], { steps: [{ action: 'click', ref: restore.ref }] });
 await sleep(600);
