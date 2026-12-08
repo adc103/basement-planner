@@ -1,0 +1,104 @@
+// Run the actual live workspace through the headset UI with a browser-local
+// provider stub. No credential, network service, or camera is needed.
+import { LEFT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+const browser = (action, prompt = '') => {
+  process.env.BP_SCENARIO_AI_ACTION = action;
+  process.env.BP_SCENARIO_AI_PROMPT = prompt;
+  return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs']).result;
+};
+const shown = (id) => targets().some(({ name }) => name === id);
+const wrist = async () => {
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+  await sleep(400);
+};
+const inspect = (entityIndex, selector) => cli(['ui', 'inspect'], { entityIndex, selector }).result.elements[0];
+const send = async (prompt) => {
+  await clickUi('ai-transcript');
+  browser('type', prompt);
+  await clickUi('ai-send');
+};
+
+await ensureSession();
+if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
+const app = await freshApp();
+setState(app, 'demoRequested', true);
+await sleep(450);
+
+try {
+  browser('install');
+  await enterXR();
+  setState(app, 'roomSetup', 'done');
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+  check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
+
+  await wrist();
+  await clickUi('ask-ai');
+  const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
+  const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0].entityIndex;
+  const reply = () => inspect(workspace, '#ai-response')?.text;
+  const summary = () => inspect(menu, '#menu-status')?.text;
+  check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
+  await pinch({ x: -0.2, y: 1.25, z: -1.02 });
+  await send('Make this wall 106 inches');
+
+  let { calls, transcript } = browser('status');
+  check('live Send forwards the text, selected wall and spatial mark in JSON mode',
+    calls.length === 1 && calls[0].prompt === 'Make this wall 106 inches'
+      && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
+      && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks === 1);
+  check('Send shows the reply, clears the input and opens proposal review',
+    reply() === 'I suggest 106 inches.' && transcript === '' && shown('proposal-apply') && shown('ai-new-chat'), reply());
+
+  await clickUi('ai-close');
+  check('the dock keeps the proposal summary after Close', summary() === 'Set wall to 106 inches', summary());
+  await clickUi('proposal-revise');
+  await send('Make it 110 inches instead');
+  ({ calls } = browser('status'));
+  check('Revise sends conversation history and the active preview against the unchanged base wall',
+    calls.length === 2 && calls[1].priorSummary === 'Set wall to 106 inches' && calls[1].height === 96
+      && calls[1].history[0]?.content === 'Make this wall 106 inches'
+      && calls[1].history[1]?.content === 'I suggest 106 inches.');
+  check('the revised preview replaces the first one', summary() === 'Set wall to 110 inches', summary());
+  await clickUi('ai-close');
+  await clickUi('proposal-apply');
+  check('Apply commits the revision as an undoable change', /^Proposal applied/.test(state(app).message) && state(app).canUndo);
+
+  await clickUi('ask-ai');
+  await clickUi('ai-new-chat');
+  check('New chat clears the history control', !shown('ai-new-chat'));
+  await send('How tall is the wall now?');
+  ({ calls, transcript } = browser('status'));
+  check('a fresh question reads the committed height and produces only a reply',
+    calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
+      && transcript === '' && reply() === 'The wall is 110 inches tall.' && !shown('proposal-apply'), reply());
+
+  await send('Hold this request until Close');
+  check('a pending request shows Thinking', reply() === 'Thinking…', reply());
+  await clickUi('ai-close');
+  check('Close aborts the actual fetch signal', browser('status').calls[3]?.canceled === true);
+
+  await clickUi('ask-ai');
+  await send('Hold this request until XR ends');
+  cli(['xr', 'exit'], {});
+  await sleep(300);
+  check('leaving XR aborts the actual fetch signal', browser('status').calls[4]?.canceled === true);
+
+  await enterXR();
+  await wrist();
+  setState(app, 'startOverRequested', true);
+  await sleep(450);
+  await clickUi('ask-ai');
+  check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+  await clickUi('ai-close');
+
+  const errors = errorsSinceReload();
+  check('no app console errors through the live flow', errors.length === 0, errors.join(' | '));
+} finally {
+  if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
+  browser('restore');
+}
+process.exit(failed() ? 1 : 0);
