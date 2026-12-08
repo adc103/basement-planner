@@ -35,14 +35,33 @@ export const SNAP_COLOR: Record<SnapKind, number> = {
 /** How far a guide line runs past the snapped point, meters. */
 const GUIDE_REACH_M = 0.6;
 
-/**
- * What a dragging tool shows so you can see where you are and what it snapped
- * to: the dashed guide lines and a ring at the snapped spot on the floor, and
- * a line from your hand to the point you hold (the pointer while dragging).
- */
 /** Segments in the curved pointer. */
-const CURVE_SEGMENTS = 16;
+export const CURVE_SEGMENTS = 16;
 
+export function writePointerCurve(positions: Float32Array, from: Vector3, to: Vector3, dir?: Vector3): void {
+  const segments = positions.length / 6;
+  const reach = from.distanceTo(to) * 0.5;
+  const cx = dir ? from.x + dir.x * reach : (from.x + to.x) / 2;
+  const cy = dir ? from.y + dir.y * reach : (from.y + to.y) / 2;
+  const cz = dir ? from.z + dir.z * reach : (from.z + to.z) / 2;
+  let x = from.x, y = from.y, z = from.z;
+  for (let i = 0; i < segments; i++) {
+    const k = i * 6;
+    positions[k] = x;
+    positions[k + 1] = y;
+    positions[k + 2] = z;
+    const t = (i + 1) / segments;
+    const u = 1 - t;
+    x = u * u * from.x + 2 * u * t * cx + t * t * to.x;
+    y = u * u * from.y + 2 * u * t * cy + t * t * to.y;
+    z = u * u * from.z + 2 * u * t * cz + t * t * to.z;
+    positions[k + 3] = x;
+    positions[k + 4] = y;
+    positions[k + 5] = z;
+  }
+}
+
+/** Guides for a floor snap and the curved pointer from the hand to a held item. */
 export class SnapVisuals {
   readonly root = new Group();
   private guides: LineSegments;
@@ -123,20 +142,7 @@ export class SnapVisuals {
    * so it lands on the held thing even when that isn't straight down the ray.
    */
   showHeld(from: Vector3, to: Vector3, dir?: Vector3): void {
-    const L = from.distanceTo(to);
-    const cx = dir ? from.x + dir.x * L * 0.5 : (from.x + to.x) / 2;
-    const cy = dir ? from.y + dir.y * L * 0.5 : (from.y + to.y) / 2;
-    const cz = dir ? from.z + dir.z * L * 0.5 : (from.z + to.z) / 2;
-    const at = (t: number, k: number) => {
-      const u = 1 - t;
-      this.buf[k] = u * u * from.x + 2 * u * t * cx + t * t * to.x;
-      this.buf[k + 1] = u * u * from.y + 2 * u * t * cy + t * t * to.y;
-      this.buf[k + 2] = u * u * from.z + 2 * u * t * cz + t * t * to.z;
-    };
-    for (let i = 0; i < CURVE_SEGMENTS; i++) {
-      at(i / CURVE_SEGMENTS, i * 6);
-      at((i + 1) / CURVE_SEGMENTS, i * 6 + 3);
-    }
+    writePointerCurve(this.buf, from, to, dir);
     setPositions(this.held, this.buf);
     this.held.visible = true;
     this.heldDot.position.copy(to);

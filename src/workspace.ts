@@ -17,13 +17,18 @@ import { surfaceProbe } from './tools/surface-probe.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { uiFocus } from './ui/ui-focus.js';
 
+const READY = 'Ready when you are. Talk or point at a surface.';
+
 type XYZ = [number, number, number];
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type Dictation = {
   start(): void;
   abort(): void;
+  stop(): void;
+  continuous: boolean;
+  interimResults: boolean;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
 
@@ -51,12 +56,15 @@ export class WorkspaceSystem extends createSystem({
   private cameraFrame: Blob | null = null;
   private cameraRequest = 0;
   private dictation: Dictation | null = null;
-  private response = 'Local demo. Select a named room or a planned wall, or mark the floor of a named room.';
+  private response = READY;
+  private listening = false;
+  private sendPending = false;
+  private canSend = false;
   private transcript = '';
   private selectedKind = '';
   private selectedId = '';
-  private marking = false;
   private paintedMarks = -1;
+  private loadedDraft = '';
   private paintedCamera = false;
 
   init(): void {
@@ -82,12 +90,6 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceOpen', false);
       if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.None);
     });
-    on('ai-mark', () => {
-      if (appContext().session.review.activeProposal) return this.say('Discard or apply the preview before adding marks.');
-      this.marking = !this.marking;
-      this.start = null;
-      this.say(this.marking ? 'Pinch a surface for a point. Hold and trace a loop for an area.' : 'Marking paused.');
-    });
     on('ai-clear', () => {
       this.marks.pop();
       this.draw();
@@ -96,10 +98,10 @@ export class WorkspaceSystem extends createSystem({
     on('ai-look', () => {
       if (this.cameraFrame) {
         this.cameraFrame = null;
-        this.say('Camera frame removed. Tap Look to take another.');
+        this.say('Camera frame removed. Tap Camera to take another.');
       } else void this.look();
     });
-    on('ai-voice', () => this.listen());
+    on('ai-talk', (app) => this.talkOrSend(app));
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.overlay.removeFromParent();
@@ -122,7 +124,6 @@ export class WorkspaceSystem extends createSystem({
     if (!inXR && (this.open || session.review.activeProposal || app.getValue(AppState, 'tool') === Tool.Workspace)) {
       session.review.discard();
       app.setValue(AppState, 'workspaceOpen', false);
-      app.setValue(AppState, 'workspaceLook', false);
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
@@ -136,12 +137,17 @@ export class WorkspaceSystem extends createSystem({
       setPanelActive(this.panel, show);
       if (show) {
         this.place();
-        this.transcript = workspacePreferences().draft || this.transcript;
+        const draft = workspacePreferences().draft;
+        if (draft !== this.loadedDraft) {
+          this.loadedDraft = draft;
+          this.transcript = draft;
+          this.canSend = !!draft.trim();
+        }
+        this.updateTalkLabel();
         this.setText('ai-transcript', this.transcript);
-        this.setText('ai-response', session.review.activeProposal?.summary ?? this.response);
-        this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Try demo proposal');
+        this.say(session.review.activeProposal?.summary ?? READY);
+        this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
-        this.marking = false;
         this.start = null;
         this.stopInput();
       }
@@ -149,10 +155,6 @@ export class WorkspaceSystem extends createSystem({
     this.overlay.visible = inXR && app.getValue(AppState, 'tool') === Tool.Workspace;
     if (this.drawnProposal !== session.review.activeProposal || this.drawnCompare !== session.review.previewCompareMode) this.draw();
     if (!show) return;
-    if (app.getValue(AppState, 'workspaceLook')) {
-      app.setValue(AppState, 'workspaceLook', false);
-      void this.look();
-    }
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
     if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedCamera !== !!this.cameraFrame) {
@@ -160,11 +162,15 @@ export class WorkspaceSystem extends createSystem({
       this.selectedKind = kind;
       this.paintedMarks = this.marks.length;
       this.paintedCamera = !!this.cameraFrame;
-      const selection = id ? `Selected ${kind} · ` : '';
-      this.setText('ai-context', selection + this.marks.length + ' marks' + (this.cameraFrame ? ' · Camera frame' : ''));
-      this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Look');
+      const context: string[] = [];
+      if (id && kind !== 'none') context.push('Selected ' + kind);
+      if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
+      if (this.cameraFrame) context.push('Camera frame');
+      this.setText('ai-context', context.join(' / ') || 'Pinch to mark a point. Hold and trace to mark an area.');
+      this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
+      this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
-    if (this.marking && roomState.ready && !session.review.activeProposal) {
+    if (roomState.ready && !session.review.activeProposal) {
       const input = this.input.xr;
       const event = this.tracker.update(input, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
         this.path.length = 0;
@@ -174,13 +180,15 @@ export class WorkspaceSystem extends createSystem({
       if (this.start && surfaceProbe.hit && !uiFocus.onPanel && this.path.length < 96 && input.getSelectState('right').active) this.samplePath();
       if (event) {
         if (this.start && !event.pressedUi && !uiFocus.onPanel) {
-          if (surfaceProbe.hit) this.samplePath();
+          if (surfaceProbe.hit && this.path.length < 96) this.samplePath();
           const s = this.start;
           this.marks.push(this.path.length < 3 ? s : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! });
           this.draw();
         }
         this.start = null;
       }
+    } else {
+      this.start = null;
     }
   }
 
@@ -264,7 +272,6 @@ export class WorkspaceSystem extends createSystem({
         const height = previous?.kind === 'wallHeight' ? previous.height + (previous.height > wall.height ? -3 : 3) : wall.height + (wall.height > 234 ? -6 : 6);
         review.propose(plan, { summary: `Demo: set planned wall height to ${height} in.`, changes: [{ kind: 'wallHeight', id: wall.id, height }] });
       } else return this.say('For this demo, select a planned wall or a named room. You can also mark a point in a named room.');
-      this.marking = false;
       this.draw();
       this.say(review.activeProposal!.summary);
       this.setText('ai-demo-label', 'Try alternative');
@@ -297,31 +304,79 @@ export class WorkspaceSystem extends createSystem({
     this.cameraFrame = null;
     const dictation = this.dictation;
     this.dictation = null;
+    this.listening = false;
+    this.sendPending = false;
     dictation?.abort();
   }
 
-  private listen(): void {
-    if (this.dictation) return;
+  private updateTalkLabel(): void {
+    this.setText('ai-talk-label', this.listening || this.canSend ? 'Send' : 'Talk');
+  }
+
+  private talkOrSend(app: Entity): void {
+    if (this.sendPending) return;
+    if (this.dictation) {
+      this.sendPending = true;
+      try {
+        this.dictation.stop();
+      } catch {
+        this.dictation = null;
+        this.sendPending = false;
+        this.listening = false;
+        this.updateTalkLabel();
+        if (this.canSend) this.sendDraft(app);
+        else this.say(READY);
+      }
+      return;
+    }
+    if (this.canSend) {
+      this.sendDraft(app);
+      return;
+    }
     const w = window as Window & { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
     const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Recognition) return this.say('Dictation is unavailable in this browser. Enter a draft in AI Setup on the companion page.');
+    if (!Recognition) return this.say('Voice input is unavailable in this browser. Try the demo or enter a draft in AI Setup.');
     const input = new Recognition();
-    input.onresult = (e) => {
+    input.continuous = true;
+    input.interimResults = true;
+    input.onresult = (event) => {
       if (this.dictation !== input) return;
-      this.transcript = (e.results[0]?.[0]?.transcript ?? '').slice(0, 500);
+      this.transcript = Array.from(event.results, (result) => result[0]?.transcript ?? '').join(' ').trim().slice(0, 500);
+      this.canSend = !!this.transcript;
       this.setText('ai-transcript', this.transcript);
-      this.say('Transcript ready. The demo uses the selection or mark to generate a sample proposal.');
     };
-    input.onerror = () => { if (this.dictation === input) this.say('Dictation failed. You can still use the demo proposal.'); };
-    input.onend = () => { if (this.dictation === input) this.dictation = null; };
+    input.onerror = (event) => {
+      if (this.dictation !== input || event.error === 'no-speech') return;
+      this.say('Voice input stopped. You can still use the demo.');
+    };
+    input.onend = () => {
+      if (this.dictation !== input) return;
+      this.dictation = null;
+      this.listening = false;
+      const send = this.sendPending;
+      this.sendPending = false;
+      this.updateTalkLabel();
+      if (send && this.canSend) this.sendDraft(app);
+      else if (this.canSend) this.say('Ready to send.');
+      else if (this.response === 'Listening...') this.say('Ready when you are. Tap Talk to listen again.');
+    };
     this.dictation = input;
     try {
       input.start();
-      this.say('Listening…');
+      this.listening = true;
+      this.setText('ai-transcript', '');
+      this.updateTalkLabel();
+      this.say('Listening...');
     } catch {
       this.dictation = null;
-      this.say('Could not start dictation.');
+      this.say('Could not start voice input.');
     }
+  }
+
+  private sendDraft(app: Entity): void {
+    this.canSend = false;
+    this.updateTalkLabel();
+    this.propose(app);
   }
 
   private async look(): Promise<void> {

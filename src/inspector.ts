@@ -36,6 +36,7 @@ import { ROOM_NAMES } from './tools/rooms-tool.js';
 
 const ROOM_CHIPS = ROOM_NAMES.filter((n) => n !== 'Room');
 import { setPanelActive } from './ui/panel-active.js';
+import { CURVE_SEGMENTS, writePointerCurve } from './ui/snap-visuals.js';
 import { previewStatus } from './capture/preview-status.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
@@ -65,18 +66,25 @@ export class InspectorSystem extends createSystem({
   private quat = new Quaternion();
   private offset = new Vector3();
   private anchor = new Vector3();
-  private leader!: LineSegments;
+  private leader!: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private readonly leaderPositions = new Float32Array(CURVE_SEGMENTS * 6);
+  private readonly leaderStart = new Vector3();
+  private readonly leaderDirection = new Vector3();
 
   init(): void {
     this.leader = new LineSegments(
-      new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(6), 3)),
-      new LineBasicMaterial({ color: 0x38bdf8, depthTest: false, transparent: true, opacity: 0.8 }),
+      new BufferGeometry().setAttribute('position', new BufferAttribute(this.leaderPositions, 3)),
+      new LineBasicMaterial({ color: 0x38bdf8, depthTest: false, depthWrite: false, transparent: true, opacity: 0.4 }),
     );
     this.leader.name = 'InspectorLeader';
     this.leader.renderOrder = 19;
     this.leader.frustumCulled = false;
     this.leader.visible = false;
     this.world.createTransformEntity(this.leader);
+    this.cleanupFuncs.push(() => {
+      this.leader.geometry.dispose();
+      this.leader.material.dispose();
+    });
     this.panel = this.world.getSceneEntity('inspector');
     this.keypad = this.world.getSceneEntity('keypad');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('inspector');
@@ -109,7 +117,13 @@ export class InspectorSystem extends createSystem({
       this.say(hint);
     };
     on(this.doc, 'wall-add-door', placeOn(Tool.Doors, 'Point at the spot on the wall and pinch to add the door. Done (on the menu) when finished.'));
-    on(this.doc, 'wall-cutout', placeOn(Tool.Cutout, 'Pinch two corners of the hole on the wall. Done (on the menu) when finished.'));
+    const startCutout = placeOn(Tool.Cutout, 'Pinch two corners of the hole on the wall. Done (on the menu) when finished.');
+    on(this.doc, 'wall-cutout', () => {
+      const app = this.app();
+      if (app?.getValue(AppState, 'selectedKind') !== Selection.Wall) return;
+      const wall = store().plan.walls.find((w) => w.id === app.getValue(AppState, 'selectedId'));
+      if (wall?.kind === 'existing' && !wall.demolish) startCutout();
+    });
     on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
       if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
@@ -341,6 +355,7 @@ export class InspectorSystem extends createSystem({
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
     const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'soffit-row', 'pin-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
+    show('wall-cutout', false);
     if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
@@ -351,7 +366,7 @@ export class InspectorSystem extends createSystem({
       text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
-      show('wall-cutout', !w.demolish);
+      show('wall-cutout', w.kind === 'existing' && !w.demolish);
       if (w.demolish) {
         text('insp-title', 'Real wall (to remove)');
         text('insp-info', `${lengthText}, ${formatLength(w.height)} tall. ${this.cutStatus(kind, id)}`);
@@ -403,7 +418,7 @@ export class InspectorSystem extends createSystem({
       const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
       if (onReal) {
         text('insp-title', `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`);
-        text('door-kind-label', o.kind === 'new' ? 'Already there' : 'New cut');
+        text('door-kind-label', o.kind === 'new' ? 'Mark as existing' : 'Mark as planned');
         const status = this.cutStatus(kind, id);
         if (status) text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall. ${status}`);
       }
@@ -459,12 +474,10 @@ export class InspectorSystem extends createSystem({
     }
     const p = this.panel?.object3D?.position;
     if (!p) return;
-    const pos = this.leader.geometry.getAttribute('position') as BufferAttribute;
-    // From the panel's edge nearest the thing to the thing.
-    pos.setXYZ(0, p.x - rx * 0.2, p.y, p.z - rz * 0.2);
-    pos.setXYZ(1, this.anchor.x, this.anchor.y, this.anchor.z);
-    pos.needsUpdate = true;
-    this.leader.geometry.computeBoundingSphere();
+    this.leaderStart.set(p.x - rx * 0.2, p.y, p.z - rz * 0.2);
+    this.leaderDirection.set(-rx, -0.2, -rz).normalize();
+    writePointerCurve(this.leaderPositions, this.leaderStart, this.anchor, this.leaderDirection);
+    this.leader.geometry.getAttribute('position').needsUpdate = true;
   }
 
   /** World point the selection is about: wall middle or door center at handle height, room label. */

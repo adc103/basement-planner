@@ -31,7 +31,6 @@ export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room
 export const AppState = createComponent('AppState', {
   tool: { type: Types.Enum, default: Tool.None, enum: Tool },
   workspaceOpen: { type: Types.Boolean, default: false },
-  workspaceLook: { type: Types.Boolean, default: false },
   display: { type: Types.Enum, default: Display.Ghost, enum: Display },
   /** Walls in the plan (kept in sync by the plan view). */
   walls: { type: Types.Int32, default: 0 },
@@ -70,7 +69,7 @@ export const AppState = createComponent('AppState', {
   captureLoaded: { type: Types.Boolean, default: false },
   captureInfo: { type: Types.String, default: '' },
   /** Show the aligned scan in the room. */
-  scanShown: { type: Types.Boolean, default: true },
+  scanShown: { type: Types.Boolean, default: false },
   /** View > Show layers (see app/show-layers.ts); remembered on this device. */
   showPictures: { type: Types.Boolean, default: true },
   showRealWalls: { type: Types.Boolean, default: true },

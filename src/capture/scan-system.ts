@@ -20,6 +20,7 @@ import {
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
 import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, goodFit, goodRoomFit, roomCorners, wallFaceTargets, type FitResult, type Pose2, type RoomFeatures } from '../core/scanFit.js';
+import { saveShowPrefs } from '../app/show-layers.js';
 import { debugLog } from '../app/debug-report.js';
 import { globalAlignAsync } from './align-async.js';
 import { roomState } from '../app/plan-space.js';
@@ -108,13 +109,10 @@ export class ScanSystem extends createSystem({
     on('scan-fit', () => this.fit());
     on('scan-next', () => this.nextFit());
     on('scan-confirm', () => this.confirm());
-    on('scan-show', () =>
-      this.withApp((app) => {
-        const shown = !(app.getValue(AppState, 'scanShown') ?? true);
-        app.setValue(AppState, 'scanShown', shown);
-        this.say(shown ? 'Scan shown.' : 'Scan hidden. It stays lined up; Show scan brings it back.');
-      }),
-    );
+    on('scan-show', () => {
+      this.previewShown = !this.previewShown;
+      this.say(this.previewShown ? 'Scan shown.' : 'Scan hidden. It stays lined up; Show scan brings it back.');
+    });
     on('scan-done', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.None);
@@ -140,6 +138,8 @@ export class ScanSystem extends createSystem({
   }
 
   private wasAligning = false;
+  private previewShown = true;
+  private lastPreviewShown?: boolean;
 
   update(): void {
     const app = this.queries.app.entities.values().next().value;
@@ -176,9 +176,9 @@ export class ScanSystem extends createSystem({
     app.setValue(AppState, 'scanCandidate', fmt(cand?.pose));
     app.setValue(AppState, 'scanFits', this.fits.length);
 
-    // Opening the scan tool shows the scan; after that Hide scan is obeyed, in the tool and out of it.
+    // The alignment tool has a temporary preview independent of the View preference.
     if (aligning && !this.wasAligning) {
-      app.setValue(AppState, 'scanShown', true);
+      this.previewShown = true;
       // A fit proposed before you opened the tool: say it again (the tool's own hint went over it).
       if (this.fitState === 'proposed' && captureService.candidate) this.showFit();
     }
@@ -188,7 +188,7 @@ export class ScanSystem extends createSystem({
     this.floorLine.visible = aligning;
     // Lining up shows the candidate; everywhere else, the accepted placement.
     const pose = (aligning ? captureService.shownPose() : capture?.meta.pose) ?? null;
-    this.root.visible = !!capture && !!pose && inXR && roomState.ready && (app.getValue(AppState, 'scanShown') ?? true);
+    this.root.visible = !!capture && !!pose && inXR && roomState.ready && (aligning ? this.previewShown : !!app.getValue(AppState, 'scanShown'));
     if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
     if (capture && pose) {
       const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
@@ -200,8 +200,10 @@ export class ScanSystem extends createSystem({
     if (aligning) {
       this.gather();
       this.dragStep();
-      const shown = app.getValue(AppState, 'scanShown') ?? true;
-      this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: shown ? 'Hide scan' : 'Show scan' });
+      if (this.previewShown !== this.lastPreviewShown) {
+        this.lastPreviewShown = this.previewShown;
+        this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: this.previewShown ? 'Hide scan' : 'Show scan' });
+      }
       // Any placement being considered can be accepted.
       const offer = !!captureService.candidate;
       if (offer !== this.offeringAccept) {
@@ -379,6 +381,7 @@ export class ScanSystem extends createSystem({
     const [px, py] = applyPose(pose, cx, cz);
     const yaw = pose.yaw + by;
     const [rx, ry] = applyPose({ yaw, x: 0, y: 0 }, cx, cz);
+    this.previewShown = true;
     captureService.setPose({ yaw, x: px - rx, y: py - ry });
   }
 
@@ -432,7 +435,6 @@ export class ScanSystem extends createSystem({
     this.fits = [r, ...(r.alternatives ?? [])].filter(plausible);
     this.fitIndex = 0;
     this.fitState = 'proposed';
-    this.withApp((app) => app.setValue(AppState, 'scanShown', true));
     this.showFit();
     return true;
   }
@@ -446,9 +448,14 @@ export class ScanSystem extends createSystem({
   /** Use this fit: the candidate becomes the placement (saved, restored next time, used by cut-outs). */
   private confirm(): void {
     if (!captureService.acceptCandidate()) return;
+    this.previewShown = false;
+    this.withApp((app) => {
+      app.setValue(AppState, 'scanShown', false);
+      saveShowPrefs(app);
+    });
     this.fitState = 'none';
     this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
-    this.say('Fit kept. The scan stays here, also next time you open the plan.');
+    this.say('Fit kept. Alignment overlay hidden. Show it again from View.');
   }
 
   /** Space Setup's corners and doorways (plan meters), to tell look-alike fits apart. */
@@ -473,6 +480,7 @@ export class ScanSystem extends createSystem({
     const r = this.fits[this.fitIndex];
     if (!r) return;
     // A candidate until you accept it: the accepted placement (and cut-outs) stay as they were.
+    this.previewShown = true;
     captureService.setCandidate(r.pose, { rms: r.rms, matched: r.matched });
     this.fitState = 'proposed';
     this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'flex' });
@@ -526,6 +534,7 @@ export class ScanSystem extends createSystem({
       return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
     }
     // Shown for you to accept, like any proposal: the placement in use (and cut-outs) stays until Use this fit.
+    this.previewShown = true;
     captureService.setCandidate(r.pose, { rms: r.rms, matched: agree });
     const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
     this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it. Use this fit to keep it.`);

@@ -1,7 +1,7 @@
 <!--
   Wrist dock, shown in AR above the left hand or controller. The two main rows hold AI, history, and
   common tools. A third row appears only for active tool controls.
-  Add reveals the Planned and Real choices when Walls or Doors is selected.
+  Wall and Door start placement from Add. Their presets appear in the active footer.
   Text uses a dark color plus a light :dark variant because the Horizon Panel
   follows the color scheme.
 -->
@@ -19,8 +19,11 @@
 
   .groups {
     flex-direction: row;
-    gap: 8px;
+    gap: 6px;
+    flex-wrap: wrap;
   }
+
+  .dock-button { flex-shrink: 0; }
 
   .strip {
     flex-direction: row;
@@ -44,6 +47,7 @@
 
   .footer {
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 6px;
     align-items: center;
   }
@@ -62,12 +66,11 @@
 <Panel class="root">
   <div class="content">
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
-    <div class="groups">
-      <Button id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-      <Button id="look-ai" variant="secondary"><ButtonLabel>Look</ButtonLabel></Button>
-      <Button id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
-      <Button id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
-      <Button id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
+    <div id="dock-primary" class="groups">
+      <Button class="dock-button" id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
+      <Button class="dock-button" id="tool-select" variant="secondary"><ButtonLabel>Select</ButtonLabel></Button>
+      <Button class="dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
+      <Button class="dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
     <div class="groups">
       <Button id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
@@ -102,8 +105,8 @@
       </Button>
     </div>
     <div id="strip-add" class="strip">
-      <Button id="pick-walls" variant="secondary"><ButtonLabel>Walls</ButtonLabel></Button>
-      <Button id="pick-doors" variant="secondary"><ButtonLabel>Doors</ButtonLabel></Button>
+      <Button id="tool-walls" variant="secondary"><ButtonLabel>Wall</ButtonLabel></Button>
+      <Button id="tool-doors" variant="secondary"><ButtonLabel>Door</ButtonLabel></Button>
       <Button id="tool-rooms" variant="secondary">
         <ButtonLabel>Room name</ButtonLabel>
       </Button>
@@ -117,25 +120,13 @@
         <ButtonLabel>Soffit</ButtonLabel>
       </Button>
     </div>
-    <div id="wall-presets" class="strip" style="display: none">
-      <Button id="tool-walls" variant="secondary"><ButtonLabel>Planned wall</ButtonLabel></Button>
-      <Button id="tool-realwall" variant="secondary"><ButtonLabel>Trace real wall</ButtonLabel></Button>
-    </div>
-    <div id="door-presets" class="strip" style="display: none">
-      <Button id="tool-doors" variant="secondary"><ButtonLabel id="door-size-label">Planned: 32 in door</ButtonLabel></Button>
-      <Button id="tool-realdoor" variant="secondary"><ButtonLabel>Trace real door</ButtonLabel></Button>
-      <Button id="door-size" variant="secondary"><ButtonLabel>Sizes</ButtonLabel></Button>
-    </div>
-    <div id="door-sizes" class="strip" style="display: none">
-      <Button id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
-      <Button id="door-32" variant="secondary"><ButtonLabel>32 in</ButtonLabel></Button>
-      <Button id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
-      <Button id="door-open" variant="secondary"><ButtonLabel>Open 36 in</ButtonLabel></Button>
-    </div>
-      <div id="pin-presets" class="strip" style="display: none">
+    <div id="pin-presets" class="strip" style="display: none; flex-direction: column">
+      <div class="groups">
         <Button id="pin-electrical" variant="secondary"><ButtonLabel>Electrical</ButtonLabel></Button>
         <Button id="pin-services" variant="secondary"><ButtonLabel>Plumbing / HVAC</ButtonLabel></Button>
         <Button id="pin-structural" variant="secondary"><ButtonLabel>Structural</ButtonLabel></Button>
+      </div>
+      <div class="groups">
         <Button id="pick-outlet" variant="secondary"><ButtonLabel>Outlet</ButtonLabel></Button>
         <Button id="pick-switch" variant="secondary"><ButtonLabel>Switch</ButtonLabel></Button>
         <Button id="pick-light" variant="secondary"><ButtonLabel>Light</ButtonLabel></Button>
@@ -146,6 +137,7 @@
         <Button id="pick-pipe" variant="secondary"><ButtonLabel>Pipe</ButtonLabel></Button>
         <Button id="pick-post" variant="secondary"><ButtonLabel>Post</ButtonLabel></Button>
       </div>
+    </div>
     <div id="strip-view" class="strip">
       <Button id="display" variant="secondary">
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
@@ -174,7 +166,22 @@
         <ButtonLabel>Room names</ButtonLabel>
       </Button>
     </div>
-    <div id="tool-controls" class="footer" style="display: none">
+    <div id="tool-controls" style="display: none; flex-direction: column; gap: 6px">
+      <div id="wall-kind-controls" class="groups" style="display: none">
+        <Button id="wall-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
+        <Button id="tool-realwall" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
+      </div>
+      <div id="door-kind-controls" class="groups" style="display: none">
+        <Button class="dock-button" id="door-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
+        <Button class="dock-button" id="tool-realdoor" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
+      </div>
+      <div id="door-sizes" class="groups" style="display: none">
+        <Button class="dock-button" id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
+        <Button class="dock-button" id="door-32" variant="primary"><ButtonLabel>32 in</ButtonLabel></Button>
+        <Button class="dock-button" id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
+        <Button class="dock-button" id="door-open" variant="secondary"><ButtonLabel>Open</ButtonLabel></Button>
+      </div>
+      <div class="footer">
       <Button id="finish" variant="primary" style="display: none">
         <ButtonLabel>Finish wall run</ButtonLabel>
       </Button>
@@ -184,6 +191,7 @@
       <Button id="tool-done" variant="secondary" style="display: none">
         <ButtonLabel id="tool-done-label">Done</ButtonLabel>
       </Button>
+      </div>
     </div>
     </div>
     <div id="dock-review" class="strip" style="display: none">

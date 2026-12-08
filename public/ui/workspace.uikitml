@@ -10,18 +10,17 @@
 <Panel class="root">
   <div class="body">
     <div class="title">Design assistant</div>
-    <div id="ai-context" class="copy">Point at a surface to add context.</div>
+    <div id="ai-context" class="copy">Pinch to mark a point. Hold and trace to mark an area.</div>
     <div id="ai-transcript" class="copy"></div>
-    <div id="ai-response" class="copy">Local demo. Choose a named room or planned wall, or mark a surface.</div>
+    <div id="ai-response" class="copy">Ready when you are. Talk or point at a surface.</div>
     <div class="row">
-      <Button id="ai-mark" variant="secondary"><ButtonLabel>Mark area or point</ButtonLabel></Button>
-      <Button id="ai-clear" variant="secondary"><ButtonLabel>Clear latest mark</ButtonLabel></Button>
-      <Button id="ai-look" variant="secondary"><ButtonLabel id="ai-look-label">Look</ButtonLabel></Button>
+      <Button id="ai-talk" variant="primary"><ButtonLabel id="ai-talk-label">Talk</ButtonLabel></Button>
+      <Button id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
+      <Button id="ai-close" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="ai-demo" variant="primary"><ButtonLabel id="ai-demo-label">Try demo proposal</ButtonLabel></Button>
-      <Button id="ai-voice" variant="secondary"><ButtonLabel>Dictate</ButtonLabel></Button>
-      <Button id="ai-close" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
+      <Button id="ai-clear" variant="secondary" style="display: none"><ButtonLabel>Clear latest mark</ButtonLabel></Button>
+      <Button id="ai-demo" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>
   </div>
 </Panel>

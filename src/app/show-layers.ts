@@ -17,7 +17,7 @@ export const LAYERS = {
   roomNames: { field: 'showRoomNames', button: 'show-roomnames', label: 'Room names', tools: [Tool.Rooms] as ToolId[] },
 } as const;
 export type LayerId = keyof typeof LAYERS;
-type ShowField = (typeof LAYERS)[LayerId]['field'] | 'scanShown';
+type ShowField = (typeof LAYERS)[LayerId]['field'] | 'alignmentOverlay';
 
 const KEY = 'bp:show';
 
@@ -30,13 +30,13 @@ export function loadShowPrefs(app: Entity): void {
     saved = {};
   }
   for (const l of Object.values(LAYERS)) if (typeof saved[l.field] === 'boolean') app.setValue(AppState, l.field, saved[l.field]);
-  if (typeof saved.scanShown === 'boolean') app.setValue(AppState, 'scanShown', saved.scanShown);
+  if (typeof saved.alignmentOverlay === 'boolean') app.setValue(AppState, 'scanShown', saved.alignmentOverlay);
 }
 
 export function saveShowPrefs(app: Entity): void {
   const out: Partial<Record<ShowField, boolean>> = {};
   for (const l of Object.values(LAYERS)) out[l.field] = !!app.getValue(AppState, l.field);
-  out.scanShown = !!app.getValue(AppState, 'scanShown');
+  out.alignmentOverlay = !!app.getValue(AppState, 'scanShown');
   try {
     localStorage.setItem(KEY, JSON.stringify(out));
   } catch {

@@ -100,7 +100,7 @@
       <Button id="wall-remove" variant="secondary">
         <ButtonLabel id="wall-remove-label">Remove wall</ButtonLabel>
       </Button>
-      <Button id="wall-cutout" variant="secondary">
+      <Button id="wall-cutout" variant="secondary" style="display: none">
         <ButtonLabel>Cut out</ButtonLabel>
       </Button>
     </div>

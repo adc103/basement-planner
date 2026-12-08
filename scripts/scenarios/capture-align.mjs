@@ -78,6 +78,7 @@ check('fit snaps onto the traced walls', Math.abs(yaw - truth.yaw) < 0.3 && Math
 // (The fixture's long wall is thicker than traced, with a frame on it, so the fit lands within about a centimeter.)
 check('panel reports the match', /^Fit kept/.test(state(app).message) || /^Fitted: its walls line up within (half a centimeter|1(\.\d)? cm); \d+% of what was seen agrees/.test(state(app).message), state(app).message);
 await sleep(300);
+check('confirmation hides the overlay and keeps its View setting off', !state(app).scanDrawn && !state(app).scanShown);
 console.log('after fit', cli(['browser', 'screenshot']).screenshotPath);
 
 // A deliberately wrong turn is refused, not "fitted" into a bad place.
