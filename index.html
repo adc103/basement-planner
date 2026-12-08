@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="referrer" content="same-origin" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <link rel="icon" href="data:," />
     <title>Basement Planner</title>
@@ -39,14 +40,46 @@
           </section>
         </section>
         <section id="companion-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
-          <div class="companion-card">
+          <form id="ai-setup-form" class="companion-card" autocomplete="off">
             <h2>AI connection</h2>
-            <p>The headset workspace is running in local demo mode. Provider credentials and device pairing will be available when an AI service is connected.</p>
-          </div>
+            <label for="ai-provider">Provider</label>
+            <select id="ai-provider">
+              <option value="demo">Local demo</option>
+              <option value="openrouter">OpenRouter (recommended — Claude, GPT, Gemini &amp; BYOK)</option>
+              <option value="openai">OpenAI</option>
+              <option value="custom">Custom (OpenAI-compatible)</option>
+            </select>
+            <div id="ai-openrouter" hidden>
+              <p>OpenRouter gives you access to Claude, GPT, and Gemini. You can also bring your own provider keys through OpenRouter BYOK.</p>
+              <button id="ai-openrouter-sign-in" type="button">Sign in with OpenRouter</button>
+            </div>
+            <div id="ai-live-settings" hidden>
+              <div id="ai-custom-endpoint" hidden>
+                <label for="ai-base-url">Base URL</label>
+                <input id="ai-base-url" type="url" placeholder="http://localhost:11434/v1" spellcheck="false" />
+              </div>
+              <label for="ai-api-key">API key</label>
+              <input id="ai-api-key" type="password" autocomplete="off" spellcheck="false" />
+              <div class="actions">
+                <button id="ai-reveal-key" type="button" aria-pressed="false">Show key</button>
+                <button id="ai-clear-key" type="button">Clear key</button>
+              </div>
+              <label for="ai-model-preset">Model preset</label>
+              <select id="ai-model-preset"></select>
+              <label for="ai-model">Model ID</label>
+              <input id="ai-model" type="text" spellcheck="false" />
+              <p>Keys are saved in this browser profile. Live requests send the plan context and any attached photo to the selected provider. API access and billing are separate from ChatGPT Plus, Claude Pro, and Gemini AI Pro subscriptions.</p>
+            </div>
+            <div class="actions">
+              <button id="ai-save-config" type="submit">Save AI settings</button>
+              <button id="ai-test-connection" type="button" hidden>Test connection</button>
+            </div>
+            <p id="ai-connection-status" role="status"></p>
+          </form>
           <div class="companion-card">
             <h2>Headset input</h2>
             <label class="check"><input type="checkbox" id="ai-camera" /> Allow on-demand camera capture</label>
-            <p>Tap Camera in the headset to request a frame. Demo frames stay on this device.</p>
+            <p>Tap Camera in the headset to request a frame. An attached frame is included when you send a live request.</p>
             <label for="ai-draft">Draft a request for this device</label>
             <textarea id="ai-draft" rows="3" maxlength="500" placeholder="What would you change about this room?"></textarea>
             <button id="ai-save-draft" type="button">Save draft</button>

@@ -1,3 +1,6 @@
+import { testConnection } from '../ai/client.js';
+import { AIProviders, defaultAIConfig, isLiveAI, loadAIConfig, MODEL_PRESETS, normalizeAIConfig, saveAIConfig, type AIConfig } from '../ai/config.js';
+import { completeOpenRouterSignIn, openRouterSignInUrl } from '../ai/openrouter-auth.js';
 import type { PlanSession } from '../app/planSession.js';
 import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
 import { parsePlan, type Plan } from '../core/plan.js';
@@ -50,6 +53,7 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     });
   });
   activate('companion-plan');
+  setupAIConnection(doc, () => activate('companion-ai'));
 
   const status = doc.getElementById('companion-feedback');
   const say = (message: string) => { if (status) status.textContent = message; };
@@ -142,4 +146,170 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     if (name) name.value = '';
     say(`Created ${title} from the current plan.`);
   });
+}
+
+function setupAIConnection(doc: Document, activate: () => void): void {
+  const form = doc.querySelector<HTMLFormElement>('#ai-setup-form');
+  const provider = doc.querySelector<HTMLSelectElement>('#ai-provider');
+  const key = doc.querySelector<HTMLInputElement>('#ai-api-key');
+  const model = doc.querySelector<HTMLInputElement>('#ai-model');
+  const url = doc.querySelector<HTMLInputElement>('#ai-base-url');
+  const preset = doc.querySelector<HTMLSelectElement>('#ai-model-preset');
+  const reveal = doc.querySelector<HTMLButtonElement>('#ai-reveal-key');
+  const test = doc.querySelector<HTMLButtonElement>('#ai-test-connection');
+  const signIn = doc.querySelector<HTMLButtonElement>('#ai-openrouter-sign-in');
+  const status = doc.getElementById('ai-connection-status');
+  const win = doc.defaultView;
+  if (!form || !provider || !key || !model || !url || !preset || !reveal || !test || !signIn || !status || !win) return;
+  let current = loadAIConfig();
+  let request: AbortController | null = null;
+  const show = (id: string, on: boolean) => {
+    const element = doc.getElementById(id);
+    if (element) element.hidden = !on;
+  };
+  const say = (text: string) => { status.textContent = text; };
+  const errorText = (error: unknown) => error instanceof Error ? error.message : 'The AI settings could not be used.';
+  const maskKey = () => {
+    key.type = 'password';
+    reveal.textContent = 'Show key';
+    reveal.setAttribute('aria-pressed', 'false');
+  };
+  const render = (config: AIConfig) => {
+    provider.value = config.provider;
+    key.value = config.apiKey ?? '';
+    key.placeholder = config.provider === 'custom' ? 'Optional for local servers' : '';
+    model.value = config.model;
+    url.value = config.baseUrl;
+    maskKey();
+    const options = [{ id: '', label: 'Custom model ID' }, ...MODEL_PRESETS[config.provider]];
+    preset.replaceChildren(...options.map(({ id, label }) => {
+      const option = doc.createElement('option');
+      option.value = id;
+      option.textContent = label;
+      return option;
+    }));
+    preset.value = MODEL_PRESETS[config.provider].some((option) => option.id === config.model) ? config.model : '';
+    show('ai-openrouter', config.provider === 'openrouter');
+    show('ai-custom-endpoint', config.provider === 'custom');
+    show('ai-live-settings', config.provider !== 'demo');
+    test.hidden = config.provider === 'demo';
+  };
+  const cancelTest = () => {
+    request?.abort();
+    request = null;
+    test.disabled = false;
+  };
+  const draft = (): AIConfig => {
+    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, baseUrl: url.value });
+    if (next.provider === 'custom' && current.provider === 'custom' && next.baseUrl !== current.baseUrl && next.apiKey === current.apiKey) {
+      return { ...next, apiKey: undefined };
+    }
+    return next;
+  };
+  const savedStatus = () => {
+    if (current.provider === 'demo') return 'Local demo is active.';
+    return isLiveAI(current) ? 'AI settings saved. Ask AI will use this provider.' : 'AI settings saved. Add an API key to turn on live requests.';
+  };
+  render(current);
+  provider.addEventListener('change', () => {
+    cancelTest();
+    const choice = AIProviders.parse(provider.value);
+    render(choice === current.provider ? current : defaultAIConfig(choice));
+    say('Save AI settings to use this configuration in the headset.');
+  });
+  for (const field of [url, model, key]) field.addEventListener('input', () => {
+    cancelTest();
+    if (field === model && preset.value !== model.value) preset.value = '';
+  });
+  url.addEventListener('change', () => {
+    if (current.provider === 'custom' && key.value && key.value === current.apiKey
+      && url.value.trim().replace(/\/+$/, '') !== current.baseUrl) {
+      key.value = '';
+      maskKey();
+      say('Base URL changed. Enter a key for the new endpoint if it requires one.');
+    }
+  });
+  preset.addEventListener('change', () => {
+    cancelTest();
+    if (preset.value) model.value = preset.value;
+    else model.focus();
+  });
+  reveal.addEventListener('click', () => {
+    if (key.type === 'text') return maskKey();
+    key.type = 'text';
+    reveal.textContent = 'Hide key';
+    reveal.setAttribute('aria-pressed', 'true');
+  });
+  doc.getElementById('ai-clear-key')?.addEventListener('click', () => {
+    cancelTest();
+    const visibleKey = key.value;
+    try {
+      if (current.provider === provider.value) current = saveAIConfig({ ...current, apiKey: undefined });
+      key.value = '';
+      maskKey();
+      say(current.provider === provider.value ? 'API key cleared.' : 'Key entry cleared. Save AI settings to switch providers.');
+    } catch (error) {
+      key.value = visibleKey;
+      say(errorText(error));
+    }
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    cancelTest();
+    try {
+      current = saveAIConfig(draft());
+      render(current);
+      say(savedStatus());
+    } catch (error) {
+      say(errorText(error));
+    }
+  });
+  test.addEventListener('click', () => {
+    cancelTest();
+    const controller = new AbortController();
+    request = controller;
+    test.disabled = true;
+    say('Testing connection…');
+    void Promise.resolve().then(() => testConnection(draft(), controller.signal)).then(() => {
+      if (request === controller) say('Connection worked. Save AI settings to use this configuration in the headset.');
+    }).catch((error: unknown) => {
+      if (request === controller) say(errorText(error));
+    }).finally(() => {
+      if (request === controller) cancelTest();
+    });
+  });
+  signIn.addEventListener('click', () => {
+    signIn.disabled = true;
+    say('Opening OpenRouter…');
+    void Promise.resolve().then(async () => {
+      const config = draft();
+      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model });
+      win.location.assign(link);
+    }).catch(() => {
+      say('Could not start OpenRouter sign-in. Check that this browser can save site data, or enter an API key.');
+      signIn.disabled = false;
+    });
+  });
+  if (new URL(win.location.href).searchParams.has('code')) {
+    activate();
+    say('Finishing OpenRouter sign-in…');
+    for (const control of [provider, key, model, url, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
+      if (control) control.disabled = true;
+    }
+    let session: Storage | null = null;
+    let storage: Storage | null = null;
+    try { session = win.sessionStorage; } catch { /* callback still strips the code */ }
+    try { storage = win.localStorage; } catch { /* callback still strips the code */ }
+    void completeOpenRouterSignIn({
+      url: win.location.href, replace: (cleaned) => win.history.replaceState(win.history.state, '', cleaned), session, storage,
+    }).then(() => {
+      current = loadAIConfig();
+      render(current);
+      say('OpenRouter is connected. Ask AI is ready.');
+    }).catch((error: unknown) => say(errorText(error))).finally(() => {
+      for (const control of [provider, key, model, url, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
+        if (control) control.disabled = false;
+      }
+    });
+  }
 }

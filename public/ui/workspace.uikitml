@@ -20,6 +20,7 @@
     </div>
     <div class="row">
       <Button id="ai-clear" variant="secondary" style="display: none"><ButtonLabel>Clear latest mark</ButtonLabel></Button>
+      <Button id="ai-new-chat" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
       <Button id="ai-demo" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>
   </div>

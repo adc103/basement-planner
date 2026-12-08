@@ -1,3 +1,5 @@
+import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
+import { aiService, HISTORY_LIMIT, type AITurn } from './ai/service.js';
 import type { Input } from '@pmndrs/uikit-horizon';
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
@@ -50,6 +52,8 @@ export class WorkspaceSystem extends createSystem({
   private open = false;
   private readonly yaw = new Euler(0, 0, 0, 'YXZ');
   private cameraRequest: AbortController | null = null;
+  private aiRequest: AbortController | null = null;
+  private readonly history: AITurn[] = [];
   private cameraFrame: Blob | null = null;
   private transcript = '';
   private selectedKind = '';
@@ -78,6 +82,7 @@ export class WorkspaceSystem extends createSystem({
       this.cleanupFuncs.push(() => target.removeEventListener('click', click));
     };
     on('ai-close', (app) => {
+      this.cancelAIRequest();
       app.setValue(AppState, 'workspaceOpen', false);
       if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.None);
     });
@@ -85,7 +90,10 @@ export class WorkspaceSystem extends createSystem({
       this.marks.pop();
       this.draw();
     });
-    on('ai-demo', (app) => this.propose(app));
+    on('ai-demo', (app) => {
+      if (!isLiveAI(loadAIConfig())) this.propose(app);
+    });
+    on('ai-new-chat', () => this.resetConversation());
     on('ai-look', () => {
       if (this.cameraFrame) {
         this.cameraFrame = null;
@@ -113,12 +121,14 @@ export class WorkspaceSystem extends createSystem({
         input.setProperties({ value });
       } });
     }
-    on('ai-send', () => {
-      const text = this.transcript.trim();
-      if (!text) return this.say('Enter a request first, or try the demo.');
-      input?.input.blur();
-      this.say(`Demo mode received: "${text}". Custom prompts require an AI provider. See AI Setup in the companion.`);
-    });
+    on('ai-send', (app) => { void this.send(app); });
+    const xr = this.world.renderer.xr;
+    const end = () => this.stopInput();
+    xr.addEventListener('sessionend', end);
+    this.cleanupFuncs.push(
+      () => xr.removeEventListener('sessionend', end),
+      appContext().session.onStartOver(() => this.resetConversation()),
+    );
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.overlay.removeFromParent();
@@ -145,6 +155,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
+      if (this.baseId) this.resetConversation();
       this.baseId = current.createdAt;
       this.marks.length = 0;
       this.draw();
@@ -161,7 +172,8 @@ export class WorkspaceSystem extends createSystem({
           this.transcript = draft;
         }
         this.doc?.getElementById<Input>('ai-transcript')?.setProperties({ value: this.transcript, disabled: false });
-        this.say(session.review.activeProposal?.summary ?? READY);
+        this.say(session.review.activeProposal?.summary ?? this.history.at(-1)?.reply ?? READY);
+        this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
         this.start = null;
@@ -328,7 +340,82 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById<UIKit.Text>(id)?.setProperties({ text });
   }
 
+  private refreshChatControls(live: boolean): void {
+    this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
+    this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.history.length ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-send')?.setProperties({ disabled: this.aiRequest !== null });
+  }
+
+  private cancelAIRequest(): void {
+    this.aiRequest?.abort();
+    this.aiRequest = null;
+    this.doc?.getElementById('ai-send')?.setProperties({ disabled: false });
+  }
+
+  private clearTranscript(): void {
+    this.transcript = '';
+    this.doc?.getElementById<Input>('ai-transcript')?.setProperties({ value: '' });
+  }
+
+  private resetConversation(): void {
+    this.cancelAIRequest();
+    this.history.length = 0;
+    this.clearTranscript();
+    this.doc?.getElementById('ai-new-chat')?.setProperties({ display: 'none' });
+    this.say(READY);
+  }
+
+  private async send(app: Entity): Promise<void> {
+    if (this.aiRequest) return;
+    const config = loadAIConfig();
+    const live = isLiveAI(config);
+    this.refreshChatControls(live);
+    const prompt = redactAISecrets(this.transcript.trim());
+    if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
+    this.doc?.getElementById<Input>('ai-transcript')?.input.blur();
+    if (!live) {
+      return this.say(`Demo mode received: "${prompt}". Custom prompts require an AI provider. See AI Setup in the companion.`);
+    }
+    const { session } = appContext();
+    const base = session.store.plan;
+    const review = session.review;
+    const proposal = review.isCurrent(base) ? review.activeProposal : null;
+    const kind = app.getValue(AppState, 'selectedKind');
+    const id = app.getValue(AppState, 'selectedId');
+    const request = new AbortController();
+    this.aiRequest = request;
+    this.refreshChatControls(true);
+    this.say('Thinking…');
+    try {
+      const result = await aiService.ask({
+        config, plan: base, marks: this.marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
+        prompt, history: this.history, activeProposal: proposal, photo: this.cameraFrame, signal: request.signal,
+      });
+      if (this.aiRequest !== request || request.signal.aborted) return;
+      if (session.store.plan !== base || review.activeProposal !== proposal) {
+        this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');
+        return;
+      }
+      if (result.proposal) review.propose(base, result.proposal);
+      const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
+      this.history.push({ prompt, reply });
+      if (this.history.length > HISTORY_LIMIT) this.history.shift();
+      this.say(reply);
+      this.clearTranscript();
+    } catch (error) {
+      if (this.aiRequest === request && !request.signal.aborted) {
+        this.say(error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.');
+      }
+    } finally {
+      if (this.aiRequest === request) {
+        this.aiRequest = null;
+        this.refreshChatControls(true);
+      }
+    }
+  }
+
   private stopInput(): void {
+    this.cancelAIRequest();
     this.cameraRequest?.abort();
     this.cameraRequest = null;
     this.cameraFrame = null;
@@ -342,13 +429,13 @@ export class WorkspaceSystem extends createSystem({
     if (this.cameraRequest) return;
     const request = new AbortController();
     this.cameraRequest = request;
-    this.say('Requesting a camera frame…');
+    if (!this.aiRequest) this.say('Requesting a camera frame…');
     try {
       this.cameraFrame = await captureService.takePhoto(request.signal, (ctx) =>
         drawFrameMarks(ctx, this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera, appContext().transform, this.marks));
-      this.say('Camera frame captured with spatial marks. It stays on this device in demo mode.');
+      if (!this.aiRequest) this.say('Camera frame attached. Remove it before sending if you want a text-only request.');
     } catch {
-      if (!request.signal.aborted) this.say('The browser could not provide a camera frame.');
+      if (!request.signal.aborted && !this.aiRequest) this.say('The browser could not provide a camera frame.');
     } finally {
       if (this.cameraRequest === request) this.cameraRequest = null;
     }

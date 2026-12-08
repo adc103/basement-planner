@@ -1,3 +1,5 @@
+import { loadAIConfig, redactAISecrets } from '../ai/config.js';
+
 const KEY = 'bp:ai-workspace';
 
 export interface WorkspacePreferences {
@@ -16,7 +18,12 @@ export function workspacePreferences(): WorkspacePreferences {
 
 export function saveWorkspacePreferences(patch: Partial<WorkspacePreferences>): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...workspacePreferences(), ...patch }));
+    loadAIConfig();
+    const next = { ...workspacePreferences(), ...patch };
+    localStorage.setItem(KEY, JSON.stringify({
+      camera: next.camera,
+      draft: redactAISecrets(next.draft).slice(0, 500),
+    }));
     return true;
   } catch {
     return false;
