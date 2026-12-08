@@ -6,10 +6,12 @@ import {
   Vector3, VisibilityState, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
+import { layerShown } from './app/show-layers.js';
 import { appContext } from './app/context.js';
 import { planSpace, roomState } from './app/plan-space.js';
 import { workspacePreferences } from './app/workspace-preferences.js';
 import { worldToPlan } from './core/alignment.js';
+import { pickDesignSurface, type Ray3 } from './core/pick.js';
 import { pointMarkFromHit, type SpatialMark } from './core/marks.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
@@ -21,6 +23,7 @@ import { uiFocus } from './ui/ui-focus.js';
 const READY = 'Describe a change or point at a surface.';
 type XYZ = [number, number, number];
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
+type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
@@ -31,6 +34,10 @@ export class WorkspaceSystem extends createSystem({
   private readonly head = new Vector3();
   private readonly aim = new Vector3();
   private readonly orientation = new Quaternion();
+  private readonly rayOrigin = new Vector3();
+  private readonly rayDirection = new Vector3();
+  private readonly rayRotation = new Quaternion();
+  private readonly hit = { p: new Vector3(), n: new Vector3() };
   private readonly tracker = new RightSelectTracker();
   private readonly marks: SpatialMark[] = [];
   private readonly path: XYZ[] = [];
@@ -88,17 +95,29 @@ export class WorkspaceSystem extends createSystem({
     const input = this.doc?.getElementById<Input>('ai-transcript');
     if (input) {
       input.name = 'ai-transcript';
-      input.input.element.maxLength = 500;
-      input.input.element.setAttribute('aria-label', 'Design request');
+      const native = input.input.element;
+      native.maxLength = 500;
+      native.inputMode = 'text';
+      native.setAttribute('aria-label', 'Design request');
+      // Quest's system keyboard focuses the DOM input and may scroll it into
+      // view while typing. Keep UIKit's invisible input inside the viewport.
+      native.style.position = 'fixed';
+      native.style.left = '0';
+      native.style.width = '1px';
+      native.style.height = '1px';
+      on('ai-transcript', () => {
+        if (native.ownerDocument.activeElement !== native) native.focus({ preventScroll: true });
+      });
       input.setProperties({ disabled: true, value: '', onValueChange: (value: string) => {
         this.transcript = value;
         input.setProperties({ value });
       } });
     }
-    on('ai-send', (app) => {
-      if (!this.transcript.trim()) return this.say('Enter a request first, or try the demo.');
+    on('ai-send', () => {
+      const text = this.transcript.trim();
+      if (!text) return this.say('Enter a request first, or try the demo.');
       input?.input.blur();
-      this.propose(app);
+      this.say(`Demo mode received: "${text}". Custom prompts require an AI provider. See AI Setup in the companion.`);
     });
     this.cleanupFuncs.push(() => {
       this.stopInput();
@@ -169,15 +188,17 @@ export class WorkspaceSystem extends createSystem({
     }
     if (roomState.ready && !session.review.activeProposal) {
       const input = this.input.xr;
+      const select = input.getSelectState('right');
+      const hit = !uiFocus.onPanel && (select.start || select.active || select.end) ? this.markSurface(app) : null;
       const event = this.tracker.update(input, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
         this.path.length = 0;
-        this.start = uiFocus.onPanel || !surfaceProbe.hit ? null : this.hitPoint();
+        this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
         if (this.start) this.path.push([this.start.x, this.start.y, this.start.z]);
       });
-      if (this.start && surfaceProbe.hit && !uiFocus.onPanel && this.path.length < 96 && input.getSelectState('right').active) this.samplePath();
+      if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
       if (event) {
         if (this.start && !event.pressedUi && !uiFocus.onPanel) {
-          if (surfaceProbe.hit && this.path.length < 96) this.samplePath();
+          if (hit && this.path.length < 96) this.samplePath(hit);
           const s = this.start;
           this.marks.push(this.path.length < 3 ? s : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! });
         }
@@ -190,13 +211,27 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private hitPoint(): PointMark {
-    return pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, surfaceProbe.p, surfaceProbe.n);
+  private markSurface(app: Entity): SurfaceHit | null {
+    const space = this.player.raySpaces.right;
+    space.getWorldPosition(this.rayOrigin);
+    space.getWorldQuaternion(this.rayRotation);
+    this.rayDirection.set(0, 0, -1).applyQuaternion(this.rayRotation);
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    const boxes = layerShown(app, 'fixtures');
+    const rects = layerShown(app, 'pictures');
+    const soffits = layerShown(app, 'ceilings');
+    const picked = pickDesignSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection }, layerShown(app, 'planWalls'),
+      (f) => f.shape === 'rect' ? rects : f.shape === 'box' && (f.category === 'soffit' ? soffits : boxes));
+    if (!picked) return surfaceProbe.hit ? surfaceProbe : null;
+    this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, picked.distance);
+    this.hit.n.copy(picked.normal);
+    return this.hit;
   }
 
-  private samplePath(): void {
-    const p = worldToPlan(appContext().transform, surfaceProbe.p);
-    const z = surfaceProbe.p.y / INCH_M;
+  private samplePath(hit: SurfaceHit): void {
+    const p = worldToPlan(appContext().transform, hit.p);
+    const z = hit.p.y / INCH_M;
     const last = this.path.at(-1)!;
     if (Math.hypot(last[0] - p.x, last[1] - p.y, last[2] - z) < 2) return;
     const s = this.start!;

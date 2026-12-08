@@ -67,6 +67,9 @@ check('AI workspace has an editable input', Boolean(workspaceEntity && cli(['ui'
 await clickUi('ai-transcript');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
 check('ray click focuses the native input and typed text reaches it', true);
+await clickUi('ai-send');
+const response = cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector: '#ai-response' }).result.elements[0]?.text;
+check('Send acknowledges the typed prompt without creating a canned proposal', /Demo mode received: "Try a taller wall"/.test(response ?? '') && !shown().has('proposal-apply'), response);
 await clickUi('ai-close');
 await clickUi('group-room');
 t = shown();

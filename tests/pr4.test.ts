@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createPlanSession } from '../src/app/planSession';
+import { IDENTITY } from '../src/core/alignment';
+import { pickDesignSurface } from '../src/core/pick';
 import { buildAIContext } from '../src/core/aiContext';
 import { fixtureFootprint } from '../src/core/fixtures';
-import { addOpening, addWallBetween, deleteFixture, updateFixture, upsertRoom } from '../src/core/ops';
+import { addOpening, addWallBetween, deleteFixture, moveFixtureOnSurface, placeFixture, updateFixture, upsertRoom } from '../src/core/ops';
 import { VARIANTS_KEY } from '../src/core/persistence';
 import { createEmptyPlan, parsePlan } from '../src/core/plan';
 import { applyProposal, ProposalReview } from '../src/core/proposal';
@@ -45,6 +47,46 @@ describe('unified fixtures', () => {
     ]);
     expect(plan).not.toHaveProperty('markers');
     expect(parsePlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
+  });
+
+  it('clamps a wall rectangle and moves a box horizontally, grouping drag frames into one undo', () => {
+    const { store, wall } = seededWall();
+    store.edit('Fixtures', (d) => {
+      placeFixture(d, { ...fixtureBox, z: 10 }, 'bench');
+      placeFixture(d, {
+        ...fixtureBox, shape: 'rect', category: 'whiteboard', source: 'scan', scanKey: 'whiteboard-a', z: 20,
+        attachment: { kind: 'wall', wallId: wall, offset: 32, side: -1 },
+      }, 'board');
+    });
+    const before = store.plan;
+    store.begin('Move fixture');
+    expect(store.edit('Move fixture', (d) => moveFixtureOnSurface(d, 'board', { x: -25, y: 100, z: -10 }))).toBe(true);
+    expect(store.plan.fixtures[1]).toMatchObject({ z: 0, attachment: { offset: 10, side: -1, wallId: wall } });
+    expect(store.edit('Move fixture', (d) => moveFixtureOnSurface(d, 'board', { x: 175, y: 15, z: 120 }))).toBe(true);
+    expect(store.edit('Move fixture', (d) => moveFixtureOnSurface(d, 'board', { x: 176, y: 15, z: 125 }))).toBe(false);
+    store.end();
+    expect(store.plan.fixtures[1]).toMatchObject({ z: 78, source: 'manual', scanKey: 'whiteboard-a', attachment: { offset: 134, side: -1, wallId: wall } });
+    expect(store.undo()).toBe('Move fixture');
+    expect(store.plan).toEqual(before);
+    store.edit('Move fixture', (d) => moveFixtureOnSurface(d, 'bench', { x: 60, y: 70, z: 90 }));
+    expect(store.plan.fixtures[0]).toMatchObject({ x: 60, y: 70, z: 10, height: 18, width: 20 });
+  });
+
+  it('picks the nearest solid planned surface and returns the correct normal for walls and fixture faces', () => {
+    const store = new PlanStore(createEmptyPlan());
+    store.edit('Walls and bench', (d) => {
+      const front = addWallBetween(d, { x: 0, y: -100 }, { x: 144, y: -100 }, { thickness: 4, height: 96 })!;
+      addOpening(d, { wallId: front, type: 'door', width: 32, height: 80, offset: 40 });
+      addWallBetween(d, { x: 0, y: -140 }, { x: 144, y: -140 }, { thickness: 4, height: 96 });
+      placeFixture(d, { ...fixtureBox, x: 72, y: -60 }, 'bench');
+    });
+    const ray = (x: number) => ({ origin: { x: x * 0.0254, y: 0.3, z: 0 }, dir: { x: 0, y: 0, z: -1 } });
+    const boxes = (f: typeof store.plan.fixtures[number]) => f.shape === 'box';
+    expect(pickDesignSurface(store.plan, IDENTITY, ray(72), true, boxes)).toMatchObject({ distance: expect.closeTo(54 * 0.0254), normal: { x: expect.closeTo(0), y: 0, z: 1 } });
+    expect(pickDesignSurface(store.plan, IDENTITY, ray(72), true, () => false)).toMatchObject({ distance: expect.closeTo(98 * 0.0254), normal: { x: expect.closeTo(0), y: 0, z: 1 } });
+    expect(pickDesignSurface(store.plan, IDENTITY, ray(40), true, boxes)?.distance).toBeCloseTo(138 * 0.0254);
+    const top = pickDesignSurface(store.plan, IDENTITY, { origin: { x: 72 * 0.0254, y: 2, z: -60 * 0.0254 }, dir: { x: 0, y: -1, z: 0 } }, false, boxes);
+    expect(top?.normal).toEqual({ x: 0, y: 1, z: 0 });
   });
 
   it('imports rects and volumes, keeps manual edits on refresh and remembers deleted detections', () => {
@@ -125,6 +167,10 @@ describe('proposal operations and payload', () => {
     const selected = { id: 'panel', kind: 'fixture' };
     const context = buildAIContext(plan, marks, selected);
     expect(JSON.stringify(context)).toBe(JSON.stringify(buildAIContext(structuredClone(plan), marks, selected)));
+    expect(context.walls[0]).toMatchObject({ thickness: 4, length: 144, height: 96 });
+    expect(context.walls[0]).not.toHaveProperty('w');
+    expect(context.openings[0]).toMatchObject({ offset: 50, width: 32, height: 80, sill: 0 });
+    expect(context.openings[0]).not.toHaveProperty('at');
     expect(context.fixtures[0]?.bounds).toEqual([[18, 0, 48], [22, 4, 52]]);
     expect(context.marks[0]).toMatchObject({ point: [4.12, 8, 0] });
     expect(context.clearances.doors[0]).toMatchObject({ toA: 34, toB: 78, swingRadius: 32 });
@@ -146,6 +192,7 @@ describe('companion changes', () => {
     expect(rooms[0]?.face?.inner).toHaveLength(5);
     const takeoff = materialTakeoff(plan, rooms);
     expect(takeoff.narrowHallways).toEqual([{ name: 'Hallway', clearIn: 32 }]);
+    expect(buildAIContext(plan, [], null).clearances.narrowHallways).toEqual(takeoff.narrowHallways);
     expect(takeoff.drywallSqFt).toBe(480);
     expect(takeoff.drywallSheets).toBe(17);
   });

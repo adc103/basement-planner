@@ -74,6 +74,7 @@ export const AppState = createComponent('AppState', {
   scanShown: { type: Types.Boolean, default: false },
   /** View > Show layers (see app/show-layers.ts); remembered on this device. */
   showPictures: { type: Types.Boolean, default: true },
+  showFixtures: { type: Types.Boolean, default: true },
   showRealWalls: { type: Types.Boolean, default: true },
   showPlanWalls: { type: Types.Boolean, default: true },
   showCeilings: { type: Types.Boolean, default: true },

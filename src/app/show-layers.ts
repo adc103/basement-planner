@@ -9,6 +9,7 @@ import { AppState, Selection, Tool, type ToolId } from '../app-state-component.j
  */
 export const LAYERS = {
   pictures: { field: 'showPictures', button: 'show-pictures', label: 'Pictures', tools: [] as ToolId[] },
+  fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Fixtures', tools: [Tool.FixtureBox] as ToolId[] },
   realWalls: { field: 'showRealWalls', button: 'show-realwalls', label: 'Real walls', tools: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Delete, Tool.Align] as ToolId[] },
   planWalls: { field: 'showPlanWalls', button: 'show-planwalls', label: 'Planned walls', tools: [Tool.Walls, Tool.Doors, Tool.Delete] as ToolId[] },
   floors: { field: 'showFloorFinishes', button: 'show-floor-finishes', label: 'Floor finishes', tools: [Tool.Rooms] as ToolId[] },
@@ -58,9 +59,6 @@ export function selectedOf(app: Entity, kind: (typeof Selection)[keyof typeof Se
 }
 
 /** One string that changes whenever what the layers show could change. */
-export function showKey(app: Entity): string {
-  return Object.keys(LAYERS).map((k) => (layerShown(app, k as LayerId) ? '1' : '0')).join('');
-}
 
 /**
  * What each layer actually draws (walls drawn, or 1/0), reported by the

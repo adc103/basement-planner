@@ -150,6 +150,7 @@
       <Button id="show-pictures" variant="primary">
         <ButtonLabel>Pictures</ButtonLabel>
       </Button>
+      <Button id="show-fixtures" variant="primary"><ButtonLabel>Fixtures</ButtonLabel></Button>
       <Button id="show-realwalls" variant="primary">
         <ButtonLabel>Real walls</ButtonLabel>
       </Button>

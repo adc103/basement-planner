@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 export default async function checkWorkspaceInput({ page, frame }) {
   const runtime = frame ?? page;
   const input = runtime.getByRole('textbox', { name: 'Design request' });
-  // UIKit's backing input is off-screen. A ray click should already have focused it.
+  // The invisible input stays in the viewport so Quest typing cannot scroll the page.
   assert.equal(await input.evaluate((element) => element.ownerDocument.activeElement === element), true);
+  assert.equal(await input.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.top >= 0 && bounds.left < element.ownerDocument.documentElement.clientWidth;
+  }), true);
   await page.keyboard.type('Try a taller wall');
   assert.equal(await input.inputValue(), 'Try a taller wall');
   return { editable: true };

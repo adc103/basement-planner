@@ -71,6 +71,8 @@ export interface SnapOptions {
   maxGuideNodes?: number;
   /** Ignore this node and its walls (the corner being dragged). */
   excludeNodeId?: string;
+  /** Use floor and wall guides without snapping to fixture edges or corners. */
+  ignoreFixtures?: boolean;
   /** Points the user hovered recently (SketchUp-style inference): guides run through them. */
   acquired?: Vec2[];
   /** More points to give angle guides from, like from: a dragged corner's other neighbours. */
@@ -311,7 +313,7 @@ export function snap(fullPlan: Plan, raw: Vec2, opts: SnapOptions): SnapResult {
 
   // Fixture corners can guide a layout, but a nearby wall must win so a
   // new partition actually joins the existing room boundary.
-  const boxes = bestE ? [] : fixtureBoxes(plan);
+  const boxes = bestE || opts.ignoreFixtures ? [] : fixtureBoxes(plan);
   let cornerDistance = tol * 1.5;
   for (const box of boxes) for (const corner of box.poly) {
     const distance = dist(corner, raw);
