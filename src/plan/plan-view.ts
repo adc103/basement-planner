@@ -121,6 +121,7 @@ export class PlanViewSystem extends createSystem({
     this.cutouts.frustumCulled = false;
     this.cutoutDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
       side: DoubleSide, colorWrite: false, depthWrite: true, transparent: false,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     }));
     this.cutoutDepth.name = 'CutoutWallDepth';
     this.cutoutDepth.renderOrder = REVEAL_ORDER.walls;
@@ -128,6 +129,7 @@ export class PlanViewSystem extends createSystem({
     // after their translucent fill and before the editing outlines.
     this.ghostOutlineDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
       side: DoubleSide, colorWrite: false, depthWrite: true, transparent: true, forceSinglePass: true,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     }));
     this.ghostOutlineDepth.name = 'GhostCutoutOutlineDepth';
     this.ghostOutlineDepth.renderOrder = -8;
@@ -358,8 +360,10 @@ export class PlanViewSystem extends createSystem({
       }
       const existing = wall.kind === 'existing';
       const visible = wall.id === selWall || (existing ? showReal : showPlanned);
-      if (!visible) continue;
-      const blocksCutout = needsCutoutDepth && (existing || !ghost);
+      // XR real-wall visibility controls the overlay. The physical wall can
+      // still stand between the viewer and a reveal while its overlay is hidden.
+      const blocksCutout = needsCutoutDepth && (existing ? this.inXR || visible : visible && !ghost);
+      if (!visible && !blocksCutout) continue;
       // Real walls keep their physical height in XR even during a planned cutaway.
       const height = this.display === Display.Cutaway && !(existing && this.inXR) ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
       const shown = height === wall.height ? wall : { ...wall, height };
@@ -376,17 +380,19 @@ export class PlanViewSystem extends createSystem({
         const triangles = holedWallTriangles(fp, height, holes);
         if (holedDepth) depthHoled.push(...triangles);
         if (cuts.length) {
-          holed.push(...triangles);
-          const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
-          for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
-          realOutline.push(...wallPrisms(fp, shown, []));
+          if (visible) {
+            holed.push(...triangles);
+            const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
+            for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
+            realOutline.push(...wallPrisms(fp, shown, []));
+          }
           continue;
         }
       }
       const prisms = wallPrisms(fp, shown, openings);
-      (existing ? real : planned).push(...prisms);
+      if (visible) (existing ? real : planned).push(...prisms);
       if (blocksCutout && !holedDepth) depthPrisms.push(...prisms);
-      if (!existing && ghost && cut.length) ghostDepth.push(...prisms);
+      if (visible && !existing && ghost && cut.length) ghostDepth.push(...prisms);
     }
     this.fill(this.planned, planned, paint, 0xe9e4da);
     let realN = 0;

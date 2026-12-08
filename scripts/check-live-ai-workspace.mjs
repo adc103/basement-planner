@@ -1,9 +1,9 @@
 // The emulator drives the headset controls. This companion script supplies
 // deterministic provider replies and types into the native input after focus.
-export default async function checkLiveAIWorkspace({ frame }) {
+export default async function checkLiveAIWorkspace({ page, frame }) {
   const action = process.env.BP_SCENARIO_AI_ACTION;
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
-  return frame.evaluate(({ action, prompt }) => {
+  return (frame ?? page).evaluate(({ action, prompt }) => {
     if (action === 'type') {
       const input = document.querySelector('input[aria-label="Design request"]');
       if (!input || input.disabled) throw new Error('The workspace input must be enabled before setting its text');
