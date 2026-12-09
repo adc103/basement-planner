@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, RIGHT, cli, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -37,6 +37,19 @@ if (t) {
   check('panel button works where it now sits', s.canUndo && !undoBefore, `canUndo ${undoBefore} -> ${s.canUndo}`);
 }
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
+const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
+const initialLeader = spatial();
+check('Inspector renders a thick ribbon and anchor endpoint', initialLeader.leader?.mesh && initialLeader.leader.visible && initialLeader.anchor?.visible);
+const [ax,ay,az]=initialLeader.anchor.position;
+await aim({x:ax,y:ay,z:az});
+cli(['xr','set-select-value'],{device:RIGHT,value:1});
+await sleep(450);
+await aim({x:ax,y:ay,z:az-0.30});
+await sleep(650);
+cli(['xr','set-select-value'],{device:RIGHT,value:0});
+await sleep(300);
+const moved = spatial().anchor.position;
+check('dragging selected wall updates the ribbon endpoint', Math.hypot(...moved.map((v,i)=>v-initialLeader.anchor.position[i])) > 0.06);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

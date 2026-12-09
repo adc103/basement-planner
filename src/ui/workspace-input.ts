@@ -1,82 +1,100 @@
 const DRAFT_LIMIT = 500;
 
-/** The composer is the source of truth for both the system keyboard and the
- * in-app keyboard. Native edits can reach the DOM while XR frames are paused. */
+/** A fresh native editing target per keyboard session. XR may pause while editing. */
 export class WorkspaceInput {
-  private readonly input: HTMLInputElement;
+  private input?: HTMLInputElement;
   private session: XRSession | null = null;
   private poll?: ReturnType<typeof setInterval>;
   private lastRead = '';
+  private enabled = true;
 
-  constructor(doc: Document, private readonly onText: (value: string) => void) {
-    const input = this.input = doc.createElement('input');
+  constructor(private readonly doc: Document, private readonly onText: (value: string) => void) {}
+
+  private mount(text: string): HTMLInputElement {
+    this.unmount();
+    const input = this.input = this.doc.createElement('input');
     input.type = 'text';
     input.inputMode = 'text';
     input.maxLength = DRAFT_LIMIT;
     input.autocomplete = 'off';
+    input.disabled = !this.enabled;
     input.setAttribute('aria-label', 'Design request');
-    // Give the OS a rendered, on-screen DOM editing target. The immersive
-    // compositor displays the spatial chat while this native field has focus.
     Object.assign(input.style, {
       position: 'fixed', top: '8px', left: '8px', width: 'min(320px, 80vw)',
       height: '36px', zIndex: '1', fontSize: '16px',
     });
-    for (const event of ['input', 'change', 'compositionend', 'blur']) input.addEventListener(event, this.read);
+    input.defaultValue = input.value = this.lastRead = text;
+    input.addEventListener('input', this.onInput);
+    for (const event of ['change', 'compositionend', 'blur']) input.addEventListener(event, this.read);
+    this.doc.body.append(input);
+    return input;
+  }
+
+  private unmount(): void {
+    clearInterval(this.poll);
+    this.poll = undefined;
+    const input = this.input;
+    if (!input) return;
+    input.removeEventListener('input', this.onInput);
+    for (const event of ['change', 'compositionend', 'blur']) input.removeEventListener(event, this.read);
+    input.remove();
+    this.input = undefined;
   }
 
   open(text: string, session: XRSession | null): void {
-    this.write(text);
-    this.input.ownerDocument.body.append(this.input);
+    this.close();
+    this.mount(text);
     this.session = session;
     this.session?.addEventListener('visibilitychange', this.read);
-    this.input.ownerDocument.addEventListener('visibilitychange', this.read);
+    this.doc.addEventListener('visibilitychange', this.read);
   }
 
   write(text: string): void {
-    if (this.input.value !== text) this.input.value = text;
-    this.lastRead = this.input.value;
+    if (this.input) this.input.value = text;
+    this.lastRead = text;
   }
 
-  read = (): void => {
-    if (!this.input.isConnected || this.lastRead === this.input.value) return;
-    this.lastRead = this.input.value;
+  private sync(allowEmpty: boolean): void {
+    const input = this.input;
+    if (!input?.isConnected || this.lastRead === input.value) return;
+    if (!input.value && !allowEmpty) return;
+    this.lastRead = input.value;
     this.onText(this.lastRead);
+  }
+
+  private onInput = (event: Event): void => {
+    const type = (event as InputEvent).inputType ?? '';
+    this.sync(/^(delete|insertReplacementText|insertFromPaste|insertFromDrop)/.test(type));
   };
 
-  /** Keep a native text target for hardware keyboards as well as Quest typing. */
+  read = (): void => { this.sync(false); };
+
   focus(text = this.lastRead): boolean {
-    if (!this.input.isConnected || this.input.disabled) return false;
+    if (!this.input?.isConnected || !this.enabled) return false;
     const session = this.session as (XRSession & { isSystemKeyboardSupported?: boolean }) | null;
-    // The native keyboard can dismiss without blurring its DOM target. Re-focus
-    // synchronously from the click and seed both the initial and current value
-    // before Quest opens its editor, rather than opening a stale/empty field.
-    this.write(text);
-    if (this.input.ownerDocument.activeElement === this.input) this.input.blur();
-    this.input.defaultValue = text;
-    this.write(text);
-    this.input.setSelectionRange(text.length, text.length);
-    this.input.focus({ preventScroll: true });
-    if (this.input.ownerDocument.activeElement !== this.input) return false;
-    this.poll ??= setInterval(this.read, 80);
+    const input = this.mount(text);
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(text.length, text.length);
+    if (this.doc.activeElement !== input) return false;
+    this.poll = setInterval(this.read, 80);
     return session?.isSystemKeyboardSupported !== false;
   }
 
   setEnabled(enabled: boolean): void {
-    this.input.disabled = !enabled;
+    this.enabled = enabled;
+    if (this.input) this.input.disabled = !enabled;
   }
 
   blur(): void {
     this.read();
-    this.input.blur();
+    this.input?.blur();
   }
 
   close(): void {
     this.blur();
-    clearInterval(this.poll);
-    this.poll = undefined;
+    this.unmount();
     this.session?.removeEventListener('visibilitychange', this.read);
     this.session = null;
-    this.input.ownerDocument.removeEventListener('visibilitychange', this.read);
-    this.input.remove();
+    this.doc.removeEventListener('visibilitychange', this.read);
   }
 }

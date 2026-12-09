@@ -1,7 +1,8 @@
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
 import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
-import { BufferAttribute, BufferGeometry, createSystem, LineBasicMaterial, LineSegments, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { createSystem, DoubleSide, Mesh, MeshBasicMaterial, SphereGeometry, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { RibbonStroke } from './ui/ribbon-stroke.js';
 import { planToWorld, worldToPlan } from './core/alignment.js';
 import { handlesFor } from './core/handles.js';
 import { INCH_M } from './core/units.js';
@@ -66,25 +67,37 @@ export class InspectorSystem extends createSystem({
   private quat = new Quaternion();
   private offset = new Vector3();
   private anchor = new Vector3();
-  private leader!: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private leader!: Mesh;
+  private readonly ribbon = new RibbonStroke(CURVE_SEGMENTS + 1);
+  private readonly leaderPoints = Array.from({ length: CURVE_SEGMENTS + 1 }, () => new Vector3());
+  private readonly leaderAnchorPosition = new Vector3(Infinity, Infinity, Infinity);
+  private readonly leaderPanelDirection = new Vector3(Infinity, Infinity, Infinity);
+  private lastLeaderPlan?: Plan;
+  private readonly anchorTransform = new Vector3(Infinity, Infinity, Infinity);
+  private leaderDot!: Mesh;
+  private panelDot!: Mesh;
   private readonly leaderPositions = new Float32Array(CURVE_SEGMENTS * 6);
   private readonly leaderPanelPosition = new Vector3(Infinity, Infinity, Infinity);
   private readonly leaderStart = new Vector3();
   private readonly leaderDirection = new Vector3();
 
   init(): void {
-    this.leader = new LineSegments(
-      new BufferGeometry().setAttribute('position', new BufferAttribute(this.leaderPositions, 3)),
-      new LineBasicMaterial({ color: 0x38bdf8, depthTest: false, depthWrite: false, transparent: true, opacity: 0.4 }),
-    );
+    const material = new MeshBasicMaterial({ color: 0x9eeaff, side: DoubleSide, depthTest: false, depthWrite: false });
+    this.leader = new Mesh(this.ribbon.geometry, material);
     this.leader.name = 'InspectorLeader';
     this.leader.renderOrder = 19;
     this.leader.frustumCulled = false;
     this.leader.visible = false;
+    const dots = new SphereGeometry(0.012, 12, 8);
+    this.leaderDot = new Mesh(dots, material);
+    this.leaderDot.name = 'InspectorLeaderAnchor';
+    this.panelDot = new Mesh(dots, material);
+    this.leader.add(this.leaderDot, this.panelDot);
     this.world.createTransformEntity(this.leader);
     this.cleanupFuncs.push(() => {
-      this.leader.geometry.dispose();
-      this.leader.material.dispose();
+      this.ribbon.dispose();
+      dots.dispose();
+      material.dispose();
     });
     this.panel = this.world.getSceneEntity('inspector');
     this.keypad = this.world.getSceneEntity('keypad');
@@ -103,6 +116,7 @@ export class InspectorSystem extends createSystem({
       const id = app?.getValue(AppState, 'selectedId');
       if (app && id) fn(id);
       this.planVersion = '';
+      this.lastLeaderPlan = undefined;
     };
     const store = () => appContext().session.store;
 
@@ -350,7 +364,7 @@ export class InspectorSystem extends createSystem({
       this.select(app, Selection.None, '');
       return;
     }
-    const available = inXR && app.getValue(AppState, 'tool') !== Tool.Workspace;
+    const available = inXR && !app.getValue(AppState, 'workspaceOpen');
     if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now() > this.deleted.until)) this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
@@ -364,8 +378,15 @@ export class InspectorSystem extends createSystem({
       this.leader.visible = key !== '' && !undo;
       if (key && !undo) this.placeNear(kind, id);
       this.planVersion = '';
+      this.lastLeaderPlan = undefined;
     }
     if (!key || key === 'undo-delete' || this.typing) return;
+    const { theta, tx, tz } = appContext().transform;
+    if (plan !== this.lastLeaderPlan || theta !== this.anchorTransform.x || tx !== this.anchorTransform.y || tz !== this.anchorTransform.z) {
+      this.anchorTransform.set(theta, tx, tz);
+      this.lastLeaderPlan = plan;
+      this.leader.visible = this.selectionAnchor(plan, kind, id, this.anchor);
+    }
     this.refreshLeader();
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
@@ -496,10 +517,10 @@ export class InspectorSystem extends createSystem({
   /**
    * Put the panel between you and the selected thing, a little to the right
    * of it so the thing (and its handles) stay visible, at a comfortable reach;
-   * a thin leader line ties the panel to what it describes.
+   * a thick leader ribbon ties the panel to what it describes.
    */
   private placeNear(kind: string, id: string): void {
-    if (!this.selectionAnchor(kind, id)) return this.placeInFront();
+    if (!this.selectionAnchor(appContext().session.store.plan, kind, id, this.anchor)) return this.placeInFront();
     this.player.head.getWorldPosition(this.head);
     const dx = this.anchor.x - this.head.x;
     const dz = this.anchor.z - this.head.z;
@@ -528,34 +549,42 @@ export class InspectorSystem extends createSystem({
     const panel = this.panel?.object3D;
     if (!panel || !this.leader.visible) return;
     panel.getWorldPosition(this.leaderStart);
-    if (this.leaderStart.equals(this.leaderPanelPosition)) return;
-    this.leaderPanelPosition.copy(this.leaderStart);
     panel.getWorldDirection(this.leaderDirection);
+    if (this.leaderStart.equals(this.leaderPanelPosition) && this.anchor.equals(this.leaderAnchorPosition)
+      && this.leaderDirection.equals(this.leaderPanelDirection)) return;
+    this.leaderPanelPosition.copy(this.leaderStart);
+    this.leaderAnchorPosition.copy(this.anchor);
+    this.leaderPanelDirection.copy(this.leaderDirection);
     const { x, z } = this.leaderDirection;
     this.leaderDirection.set(-z, -0.2, x).normalize();
     this.leaderStart.x -= z * 0.2;
     this.leaderStart.z += x * 0.2;
     writePointerCurve(this.leaderPositions, this.leaderStart, this.anchor, this.leaderDirection);
-    this.leader.geometry.getAttribute('position').needsUpdate = true;
+    this.leaderPoints[0]!.copy(this.leaderStart);
+    for (let i = 1; i <= CURVE_SEGMENTS; i++) this.leaderPoints[i]!.fromArray(this.leaderPositions, i * 6 - 3);
+    this.ribbon.reset();
+    this.ribbon.append(this.leaderPoints, 0.006);
+    this.ribbon.finish();
+    this.panelDot.position.copy(this.leaderStart);
+    this.leaderDot.position.copy(this.anchor);
   }
 
   /** World point the selection is about: wall middle or door center at handle height, room label. */
-  private selectionAnchor(kind: string, id: string): boolean {
-    const { session, transform } = appContext();
-    const plan = session.store.plan;
+  private selectionAnchor(plan: Plan, kind: string, id: string, out: Vector3): boolean {
+    const { transform } = appContext();
     if (kind === Selection.Measure || kind === Selection.Fixture) {
       const measure = plan.measures.find((m) => m.id === id);
       const f = plan.fixtures.find((item) => item.id === id);
       if (kind === Selection.Measure && measure) {
         const { a, b } = measure;
         const at = planToWorld(transform, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-        this.anchor.set(at.x, (a.z + b.z) / 2 * INCH_M, at.z);
+        out.set(at.x, (a.z + b.z) / 2 * INCH_M, at.z);
       } else if (f) {
         const poly = fixtureFootprint(plan, f);
         if (!poly.length) return false;
         const center = poly.reduce((sum, p) => ({ x: sum.x + p.x / poly.length, y: sum.y + p.y / poly.length }), { x: 0, y: 0 });
         const at = planToWorld(transform, center);
-        this.anchor.set(at.x, (f.z + fixtureTop(plan, f)) / 2 * INCH_M, at.z);
+        out.set(at.x, (f.z + fixtureTop(plan, f)) / 2 * INCH_M, at.z);
       } else return false;
       return true;
     }
@@ -563,7 +592,7 @@ export class InspectorSystem extends createSystem({
       const pin = fixtureMarkers(plan).find((item) => item.id === id);
       if (!pin) return false;
       const w = planToWorld(transform, pin);
-      this.anchor.set(w.x, pin.z * INCH_M, w.z);
+      out.set(w.x, pin.z * INCH_M, w.z);
       return true;
     }
     if (kind === Selection.Room) {
@@ -571,7 +600,7 @@ export class InspectorSystem extends createSystem({
       const face = r && faceAt(findRoomFaces(plan), r.seed);
       if (!face) return false;
       const w = planToWorld(transform, face.center);
-      this.anchor.set(w.x, 0.05, w.z);
+      out.set(w.x, 0.05, w.z);
       return true;
     }
     if (kind === Selection.Cutout) {
@@ -583,7 +612,7 @@ export class InspectorSystem extends createSystem({
       const u = c.points.reduce((s, p) => s + p.u, 0) / c.points.length;
       const v = c.points.reduce((s, p) => s + p.v, 0) / c.points.length;
       const at = planToWorld(transform, { x: a.x + ((b.x - a.x) * u) / len, y: a.y + ((b.y - a.y) * u) / len });
-      this.anchor.set(at.x, v * INCH_M, at.z);
+      out.set(at.x, v * INCH_M, at.z);
       return true;
     }
     if (kind === Selection.Soffit) {
@@ -591,13 +620,13 @@ export class InspectorSystem extends createSystem({
       if (!sf) return false;
       const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), { x: 0, y: 0 });
       const w = planToWorld(transform, c);
-      this.anchor.set(w.x, sf.bottom * INCH_M, w.z);
+      out.set(w.x, sf.bottom * INCH_M, w.z);
       return true;
     }
     const h = handlesFor(plan, kind, id).find((x) => x.kind !== 'node');
     if (!h) return false;
     const w = planToWorld(transform, h);
-    this.anchor.set(w.x, h.z * INCH_M, w.z);
+    out.set(w.x, h.z * INCH_M, w.z);
     return true;
   }
 

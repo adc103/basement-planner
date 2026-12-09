@@ -116,6 +116,10 @@ const posted = workspaceText('.chat-user-copy');
 const response = workspaceText('.chat-assistant-copy');
 check('Send shows the latest keyboard value and a separate demo reply',
   posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
+await clickUi('ai-edit-message-1');
+check('editing a previous request exposes the clear draft action', shown().has('ai-draft-clear'));
+await clickUi('ai-draft-clear');
+check('Clear empties the draft and disappears', workspaceText('#ai-transcript-label') === 'Type or dictate a request' && !shown().has('ai-draft-clear'));
 check('native composer has no in-app keyboard', !shown().has('ai-keyboard-toggle') && !shown().has('ai-key-q'));
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 3, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 3, y: 1.6, z: -2 } });

@@ -15,6 +15,9 @@ export interface AIViewer {
   position: number[];
   forward: number[];
   right: number[];
+  inFrontPoint: [number, number];
+  facingViewerYaw: number;
+  awayFromViewerYaw: number;
   roomId: string | null;
   unnamedRoomSeed: number[] | null;
   lookingAt: { kind: 'wall' | 'fixture' | 'floor'; id?: string; point: number[]; distanceIn: number } | null;
@@ -28,6 +31,22 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
   const forward = length > 1e-6 ? [fx / length, fy / length] : [0,-1];
   const faces = findRoomFaces(plan);
   const face = faceAt(faces, at);
+  let advance = 60;
+  if (face) {
+    // Intersect the forward ray with the finished boundary and interior holes.
+    for (const loop of [face.inner, ...face.holes]) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i]!, b = loop[(i + 1) % loop.length]!;
+        const ex = b.x - a.x, ey = b.y - a.y;
+        const cross = forward[0] * ey - forward[1] * ex;
+        if (Math.abs(cross) < 1e-9) continue;
+        const ax = a.x - at.x, ay = a.y - at.y;
+        const t = (ax * ey - ay * ex) / cross;
+        const u = (ax * forward[1] - ay * forward[0]) / cross;
+        if (t >= 0 && u >= 0 && u <= 1) advance = Math.min(advance, Math.max(0, t - 18));
+      }
+    }
+  }
   const room = face ? resolveRooms(plan, faces).find((entry) => entry.face === face)?.room : undefined;
   const floorDistance = gaze.dir.y < -0.0001 && gaze.origin.y >= 0 ? -gaze.origin.y / gaze.dir.y : Infinity;
   const max = Math.min(15, floorDistance);
@@ -45,6 +64,9 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
       distanceIn: inches(distance / INCH_M) };
   }
   return { position: [inches(at.x), inches(at.y), inches(gaze.origin.y / INCH_M)],
+    inFrontPoint: [inches(at.x + forward[0] * advance), inches(at.y + forward[1] * advance)],
+    facingViewerYaw: Math.round(Math.atan2(forward[0], -forward[1]) * 1000) / 1000,
+    awayFromViewerYaw: Math.atan2(-forward[0], forward[1]),
     forward, right: [-forward[1], forward[0]], roomId: room?.id ?? null,
     unnamedRoomSeed: face && !room ? xy(openSpot(face.inner, face.holes)) : null, lookingAt };
 }

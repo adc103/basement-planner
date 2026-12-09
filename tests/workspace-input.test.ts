@@ -9,7 +9,7 @@ function setup(supported?: boolean) {
     selectionStart = 0;
     selectionEnd = 0;
     disabled = false;
-    setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
+    setSelectionRange(start: number, end: number) { expect(document.activeElement).toBe(this); this.selectionStart = start; this.selectionEnd = end; }
     isConnected = false;
     ownerDocument = document;
     setAttribute() {}
@@ -27,7 +27,7 @@ function setup(supported?: boolean) {
   const session = Object.assign(new EventTarget(), { isSystemKeyboardSupported: supported });
   const composer = new WorkspaceInput(document as unknown as Document, changed);
   composer.open('Existing text', session as unknown as XRSession);
-  return { composer, native: native!, session, changed };
+  return { composer, get native() { return native!; }, session, changed };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -35,8 +35,10 @@ afterEach(() => vi.useRealTimers());
 describe('Ask AI keyboard input', () => {
   it('syncs native typing and dictation without key events or an XR frame', () => {
     vi.useFakeTimers();
-    const { composer, native, session, changed } = setup(true);
+    const fixture = setup(true);
+    const { composer, session, changed } = fixture;
     expect(composer.focus()).toBe(true);
+    const native = fixture.native;
     session.dispatchEvent(new Event('visibilitychange'));
     native.value = 'Type while XR is paused';
     vi.advanceTimersByTime(100);
@@ -52,13 +54,23 @@ describe('Ask AI keyboard input', () => {
   });
 
   it('reopens the native editor with the complete current draft and caret, even if the keyboard left it focused', () => {
-    const { composer, native, changed } = setup(true);
+    const fixture = setup(true);
+    const { composer, changed } = fixture;
+    const initial = fixture.native;
     composer.focus('Original');
-    native.value = 'Original with more text';
-    native.dispatchEvent(new Event('input'));
+    const old = fixture.native;
+    expect(old).not.toBe(initial);
+    expect(initial.isConnected).toBe(false);
+    old.value = 'Original with more text';
+    old.dispatchEvent(new Event('input'));
     // Quest may clear its native target when dismissing/re-opening the OS editor.
-    native.value = '';
-    composer.focus('Original with more text');
+    old.value = '';
+    composer.read();
+    expect(changed).toHaveBeenLastCalledWith('Original with more text');
+    composer.focus();
+    const native = fixture.native;
+    expect(native).not.toBe(old);
+    expect(old.isConnected).toBe(false);
     expect(native.defaultValue).toBe('Original with more text');
     expect(native.value).toBe('Original with more text');
     expect(native.selectionStart).toBe(native.value.length);
@@ -67,12 +79,20 @@ describe('Ask AI keyboard input', () => {
     native.value += '!';
     native.dispatchEvent(new Event('input'));
     expect(changed).toHaveBeenLastCalledWith('Original with more text!');
+    native.value = '';
+    native.dispatchEvent(Object.assign(new Event('input'), { inputType: 'deleteContentBackward' }));
+    expect(changed).toHaveBeenLastCalledWith('');
+    composer.write('Another draft');
+    composer.write('');
+    expect(native.value).toBe('');
     composer.close();
   });
 
   it('keeps native focus for physical keyboards when the OS keyboard feature is absent', () => {
-    const { composer, native, changed } = setup(false);
+    const fixture = setup(false);
+    const { composer, changed } = fixture;
     expect(composer.focus()).toBe(false);
+    const native = fixture.native;
     expect(native.ownerDocument.activeElement).toBe(native);
     expect(native.value).toBe('Existing text');
     native.value += ' !';

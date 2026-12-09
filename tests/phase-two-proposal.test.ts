@@ -147,6 +147,15 @@ describe('Architecture B contextual flooring and orientation', () => {
     expect(viewer.position).toEqual([39.37,39.37,62.99]);
     expect(viewer.forward).toEqual([0,-1]);
     expect(viewer.right).toEqual([1,0]);
+    expect(viewer.facingViewerYaw).toBe(0);
+    expect(Math.abs(viewer.awayFromViewerYaw)).toBeCloseTo(Math.PI);
+    expect(viewer.inFrontPoint[0]).toBeCloseTo(39.37);
+    expect(viewer.inFrontPoint[1]).toBeGreaterThanOrEqual(18);
+    expect(viewer.inFrontPoint[1]).toBeLessThan(39.37);
+    const east = buildViewerContext(createEmptyPlan(), IDENTITY, {origin:{x:0,y:1.6,z:0},dir:{x:1,y:0,z:0}});
+    expect(east.inFrontPoint).toEqual([60,0]);
+    expect(east.facingViewerYaw).toBeCloseTo(Math.PI / 2, 3);
+    expect(east.awayFromViewerYaw).toBeCloseTo(-Math.PI / 2);
     expect(viewer.unnamedRoomSeed).not.toBeNull();
     expect(viewer.lookingAt?.kind).toBe('wall');
     expect(buildAIContext(plan,[],null,viewer).viewer).toEqual(viewer);

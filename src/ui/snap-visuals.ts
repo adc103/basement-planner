@@ -1,7 +1,7 @@
 import {
   BufferGeometry,
+  DoubleSide,
   Group,
-  LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
   Mesh,
@@ -11,6 +11,7 @@ import {
   Vector3,
   type World,
 } from '@iwsdk/core';
+import { RibbonStroke } from './ribbon-stroke.js';
 import { planToWorld } from '../core/alignment.js';
 import { add, norm, scale, sub, type Vec2 } from '../core/geom2d.js';
 import type { SnapKind, SnapResult } from '../core/snapping.js';
@@ -67,7 +68,9 @@ export class SnapVisuals {
   private guides: LineSegments;
   private cursor: Mesh;
   private cursorMat: MeshBasicMaterial;
-  private held: LineSegments;
+  private held: Mesh;
+  private readonly ribbon = new RibbonStroke(CURVE_SEGMENTS + 1);
+  private readonly points = Array.from({ length: CURVE_SEGMENTS + 1 }, () => new Vector3());
   private heldDot: Mesh;
   private buf = new Float32Array(CURVE_SEGMENTS * 6);
 
@@ -83,10 +86,11 @@ export class SnapVisuals {
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
     this.cursor.renderOrder = 22;
-    this.held = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.7, depthTest: false }));
+    this.held = new Mesh(this.ribbon.geometry, new MeshBasicMaterial({ color: 0xf8fafc, side: DoubleSide, depthTest: false, depthWrite: false }));
     this.held.renderOrder = 23;
     this.held.frustumCulled = false;
     this.heldDot = new Mesh(new SphereGeometry(0.012, 12, 8), new MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, transparent: true }));
+    this.heldDot.name = name + 'SurfaceDot';
     this.heldDot.renderOrder = 24;
     this.root.add(this.guides, this.cursor, this.held, this.heldDot);
     this.hide();
@@ -143,10 +147,26 @@ export class SnapVisuals {
    */
   showHeld(from: Vector3, to: Vector3, dir?: Vector3): void {
     writePointerCurve(this.buf, from, to, dir);
-    setPositions(this.held, this.buf);
+    this.points[0]!.copy(from);
+    for (let i = 1; i <= CURVE_SEGMENTS; i++) this.points[i]!.fromArray(this.buf, i * 6 - 3);
+    this.ribbon.reset();
+    this.ribbon.append(this.points, 0.003);
+    this.ribbon.finish();
     this.held.visible = true;
     this.heldDot.position.copy(to);
     this.heldDot.visible = true;
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    this.ribbon.dispose();
+    this.guides.geometry.dispose();
+    (this.guides.material as LineDashedMaterial).dispose();
+    this.cursor.geometry.dispose();
+    this.cursorMat.dispose();
+    (this.held.material as MeshBasicMaterial).dispose();
+    this.heldDot.geometry.dispose();
+    (this.heldDot.material as MeshBasicMaterial).dispose();
   }
 
   hideHeld(): void {

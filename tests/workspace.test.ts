@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { Vector3, UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
 import { WorkspaceChat } from '../src/ui/workspace-chat';
@@ -11,6 +11,7 @@ import { PlanStore } from '../src/core/store';
 import { pickRecordedMarkSurface } from '../src/core/pick';
 import { IDENTITY, worldToPlan } from '../src/core/alignment';
 import { INCH_M } from '../src/core/units';
+import { RibbonStroke } from '../src/ui/ribbon-stroke';
 import { markStrokePositions } from '../src/ui/mark-stroke';
 import { floorLayerVisible } from '../src/plan/plan-view';
 import { readLayoutVariants, parkActiveVariant } from '../src/page/companion';
@@ -250,5 +251,50 @@ describe('canceling a chat turn', () => {
     expect(chat.hasMessages).toBe(false);
     messages.dispose();
     empty.dispose();
+  });
+});
+
+describe('shared XR ribbons and inline assistant turn', () => {
+  it('writes finite triangle geometry for open vertical 3D curves and closed surface strokes', () => {
+    const ribbon = new RibbonStroke(4);
+    const points = [new Vector3(), new Vector3(0, 1, 0), new Vector3(1, 1, 1)];
+    for (const normal of [undefined, new Vector3(0, 1, 0)]) {
+      ribbon.reset();
+      ribbon.append(points, 0.006, !!normal, normal);
+      ribbon.finish();
+      expect(ribbon.geometry.drawRange.count).toBeGreaterThan(12);
+      expect(ribbon.copyPositions().every(Number.isFinite)).toBe(true);
+      expect(ribbon.copyPositions().length).toBe(ribbon.geometry.drawRange.count * 3);
+    }
+    ribbon.dispose();
+  });
+
+  it('collapses the live assistant thought inside the reply, toggles it and rolls back pending turns', () => {
+    const messages = new UIKit.Container();
+    const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : undefined };
+    const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset);
+    const user = chat.append('user', 'Put a table nearby');
+    chat.beginAssistantTurn();
+    chat.updateThought('Thinking...', 3, 'Checking fit');
+    const bubble = messages.children[1] as UIKit.Container;
+    const pill = bubble.children[1] as UIKit.Container;
+    const label = pill.children[0] as UIKit.Text;
+    const body = pill.children[1] as UIKit.Text;
+    expect(label.properties.peek().text).toContain('Thinking... 3s');
+    expect(body.properties.peek().text).toBe('Checking fit');
+    chat.finishAssistantTurn('Table preview', 4);
+    expect(label.properties.peek().text).toContain('Thought for 4s');
+    expect(body.properties.peek().display).toBe('none');
+    pill.dispatchEvent({type:'click'} as never);
+    expect(body.properties.peek().display).toBe('flex');
+    expect(bubble.children).toHaveLength(3);
+    const pending = chat.append('user', 'Move it');
+    chat.beginAssistantTurn();
+    chat.popPendingTurn(pending);
+    expect(messages.children).toHaveLength(2);
+    chat.popPendingTurn(user);
+    expect(messages.children).toHaveLength(2);
+    chat.clear();
+    messages.dispose();
   });
 });

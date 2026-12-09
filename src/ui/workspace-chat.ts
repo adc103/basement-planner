@@ -2,7 +2,8 @@ import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { chatBlocks, headsetText } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
-type Message = { role: Role; text: string; bubble: UIKit.Container };
+type Thought = { pill: UIKit.Container; label: UIKit.Text; body: UIKit.Text; expanded: boolean; excerpt: string; stage: string; seconds: number; done: boolean };
+type Message = { role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
 const MESSAGE_LIMIT = 40;
 
 export class WorkspaceChat {
@@ -12,6 +13,8 @@ export class WorkspaceChat {
   private scrollTo?: Message;
   private scrollFrames = 0;
   private messageSerial = 0;
+  private thoughtSerial = 0;
+  private pending?: Message;
   private earlier?: boolean;
   private later?: boolean;
 
@@ -20,10 +23,58 @@ export class WorkspaceChat {
     this.messages = doc.getElementById<UIKit.Container>('ai-messages') ?? undefined;
   }
 
-  setThought(excerpt: string): void {
-    this.doc.getElementById<UIKit.Text>('ai-thought')?.setProperties({
-      display: excerpt ? 'flex' : 'none', text: excerpt ? 'Thinking: ' + headsetText(excerpt.slice(-220)).replace(/\s+/g, ' ') : '',
-    });
+  beginAssistantTurn(): void {
+    const entry = this.append('assistant', '');
+    if (!entry) return;
+    this.pending = entry;
+    const id = `ai-thought-toggle-${++this.thoughtSerial}`;
+    const pill = new UIKit.Container({ id, flexDirection: 'column', padding: 7, gap: 4,
+      width: '100%', minWidth: 0, borderRadius: 7, backgroundColor: '#41454b' }, ['chat-thought-pill']);
+    pill.name = id;
+    const label = new UIKit.Text({ text: 'Thinking... 0s v', fontSize: 15, color: '#d0d2d5' }, ['chat-thought-label']);
+    const body = new UIKit.Text({ text: '', width: '100%', minWidth: 0, flexShrink: 1,
+      color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, maxHeight: 58, overflow: 'hidden' }, ['chat-thought-copy']);
+    pill.add(label, body);
+    entry.bubble.add(pill);
+    const thought: Thought = entry.thought = { pill, label, body, expanded: true, excerpt: '', stage: '', seconds: 0, done: false };
+    pill.addEventListener('click', () => { thought.expanded = !thought.expanded; this.paintThought(thought); });
+    this.paintThought(thought);
+  }
+
+  updateThought(stage: string, seconds: number, excerpt?: string): void {
+    const thought = this.pending?.thought;
+    if (!thought) return;
+    thought.stage = stage;
+    thought.seconds = seconds;
+    if (excerpt) thought.excerpt = headsetText(excerpt.slice(-220)).replace(/\s+/g, ' ');
+    this.paintThought(thought);
+  }
+
+  finishAssistantTurn(text: string, elapsedSec: number): void {
+    const entry = this.pending;
+    this.pending = undefined;
+    if (!entry) { this.append('assistant', text); return; }
+    const thought = entry.thought!;
+    thought.done = true;
+    thought.seconds = elapsedSec;
+    thought.expanded = false;
+    this.paintThought(thought);
+    if (!thought.excerpt && elapsedSec < 1) thought.pill.setProperties({ display: 'none' });
+    entry.text = text;
+    this.addCopy(entry.bubble, false, text);
+    this.scrollTo = entry;
+    this.scrollFrames = 2;
+  }
+
+  popPendingTurn(user: Message | undefined): void {
+    if (this.pending && this.entries.at(-1) === this.pending) this.remove(this.entries.pop()!);
+    this.pending = undefined;
+    this.popLastUser(user);
+  }
+
+  private paintThought(thought: Thought): void {
+    thought.label.setProperties({ text: (thought.done ? `Thought for ${Math.floor(thought.seconds)}s` : `Thinking... ${Math.floor(thought.seconds)}s`) + (thought.expanded ? ' v' : ' >') });
+    thought.body.setProperties({ display: thought.expanded ? 'flex' : 'none', text: thought.excerpt || thought.stage || 'Preparing your request' });
   }
 
   get hasMessages(): boolean {
@@ -48,6 +99,18 @@ export class WorkspaceChat {
     bubble.add(new UIKit.Text({
       text: user ? this.onEdit ? 'You | Tap to edit' : 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
     }));
+    if (text) this.addCopy(bubble, user, text);
+    this.doc.getElementById('ai-empty')?.setProperties({ display: 'none' });
+    this.messages.add(bubble);
+    const entry = { role, text, bubble };
+    this.entries.push(entry);
+    if (this.entries.length > MESSAGE_LIMIT) this.remove(this.entries.shift()!);
+    this.scrollTo = entry;
+    this.scrollFrames = 2;
+    return entry;
+  }
+
+  private addCopy(bubble: UIKit.Container, user: boolean, text: string): void {
     const blocks = user ? [{ kind: 'text', text: headsetText(text) }] : chatBlocks(text);
     for (const block of blocks) {
       const copy = new UIKit.Text({
@@ -59,14 +122,6 @@ export class WorkspaceChat {
       }, [user ? 'chat-user-copy' : 'chat-assistant-copy']);
       bubble.add(copy);
     }
-    this.doc.getElementById('ai-empty')?.setProperties({ display: 'none' });
-    this.messages.add(bubble);
-    const entry = { role, text, bubble };
-    this.entries.push(entry);
-    if (this.entries.length > MESSAGE_LIMIT) this.remove(this.entries.shift()!);
-    this.scrollTo = entry;
-    this.scrollFrames = 2;
-    return entry;
   }
 
   popLastUser(pending: Message | undefined): void {
@@ -84,6 +139,7 @@ export class WorkspaceChat {
   clear(): void {
     for (const entry of this.entries) this.remove(entry);
     this.entries.length = 0;
+    this.pending = undefined;
     this.scrollTo = undefined;
     if (this.thread) this.thread.scrollPosition.value = [0, 0];
     this.doc.getElementById('ai-empty')?.setProperties({ display: 'flex' });
@@ -91,10 +147,11 @@ export class WorkspaceChat {
 
   private remove(entry: Message): void {
     entry.bubble.removeFromParent();
-    for (const child of [...entry.bubble.children]) {
-      if (child instanceof UIKit.Component) child.dispose();
-    }
-    entry.bubble.dispose();
+    const dispose = (component: UIKit.Component<any>) => {
+      for (const child of [...component.children]) if (child instanceof UIKit.Component) dispose(child);
+      component.dispose();
+    };
+    dispose(entry.bubble);
   }
 
   scroll(direction: -1 | 1): void {
@@ -114,7 +171,7 @@ export class WorkspaceChat {
       const messageHeight = this.scrollTo.bubble.size.peek()?.[1];
       if (height && messageHeight) {
         // If this reply is tall, reveal its beginning so it can be read in order.
-        const top = this.scrollTo.role === 'assistant' ? Math.max(0, messageHeight - height + 24) : 0;
+        const top = this.scrollTo.role === 'assistant' ? Math.max(0, messageHeight - height + 40) : 0;
         this.thread.scrollPosition.value = [0, Math.max(0, max - top)];
         this.scrollTo = undefined;
       }
