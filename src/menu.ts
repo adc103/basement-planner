@@ -111,6 +111,7 @@ const TOAST_S = 4;
 export class MenuSystem extends createSystem({
   app: { required: [AppState] },
 }) {
+  private lastSelectTool = '';
   private panel: Entity | undefined;
   private target = new Vector3();
   // Position uses meters, so beta 6.5 is 0.65 per decimeter/second.
@@ -223,6 +224,12 @@ export class MenuSystem extends createSystem({
         }),
       );
     }
+    on('tool-select', () => this.withApp(app => {
+      this.setGroup(null);
+      this.setObjectPicker(false);
+      this.setTool(app, Tool.Select);
+      app.setValue(AppState, 'message', 'Point at any wall, door, cutout, or object to select or hold to move.');
+    }));
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.None)));
     // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
     on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
@@ -479,6 +486,10 @@ export class MenuSystem extends createSystem({
     // Shown again later: it appears where it belongs, not eased from where it was.
     else this.placed = false;
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
+    if (toolNow !== this.lastSelectTool) {
+      this.lastSelectTool = toolNow;
+      this.doc?.getElementById('tool-select')?.setProperties({ variant: toolNow === Tool.Select || toolNow === Tool.None ? 'primary' : 'secondary' });
+    }
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);

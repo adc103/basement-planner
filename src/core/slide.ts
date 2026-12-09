@@ -10,7 +10,7 @@ import type { Vec2 } from './geom2d.js';
  * would no longer fit), so the next step is measured from where the wall
  * really stands and backing off works.
  */
-export function slideWallTo(store: PlanStore, wallId: string, normal: Vec2, current: number, target: number): number {
+export function slideWallTo(store: Pick<PlanStore, 'edit'>, wallId: string, normal: Vec2, current: number, target: number): number {
   const step = target - current;
   if (step === 0) return current;
   const ok = store.edit('Move wall', (d) => {

@@ -99,7 +99,8 @@ export class SplatSystem extends createSystem({
     }
     const shows = wanted && this.cuts.loaded && this.mode === 'reveal';
     this.root.visible = shows;
-    this.cuts.update(shows, appContext().session.store.plan, pose, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
+    const {session}=appContext();
+    this.cuts.update(shows, session.review.effectivePlan(session.store.plan), pose, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
     perfContext.splatSet = this.cuts.shown.count ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]` : '';
     this.appliedFrame = frameClock.n;
     this.frameRate(shows);

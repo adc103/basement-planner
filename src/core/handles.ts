@@ -1,4 +1,4 @@
-import { wallEnds } from './ops.js';
+import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
 
 /** Height of grab handles above the floor, inches: about waist height. */
@@ -7,6 +7,7 @@ export const HANDLE_HEIGHT_IN = 36;
 export type Handle =
   | { kind: 'node'; nodeId: string; x: number; y: number; z: number }
   | { kind: 'wall'; wallId: string; x: number; y: number; z: number }
+  | { kind: 'aperture'; id: string; wallId: string; cutout: boolean; edge: string; x:number;y:number;z:number }
   | { kind: 'door'; openingId: string; wallId: string; x: number; y: number; z: number };
 
 /**
@@ -27,14 +28,21 @@ export function handlesFor(plan: Plan, kind: string, id: string): Handle[] {
       { kind: 'wall', wallId: w.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z },
     ];
   }
-  if (kind === 'door') {
-    const o = plan.openings.find((x) => x.id === id);
-    const w = o && plan.walls.find((x) => x.id === o.wallId);
-    if (!o || !w) return [];
-    const { a, b } = wallEnds(plan, w);
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const t = o.offset / len;
-    return [{ kind: 'door', openingId: o.id, wallId: w.id, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: Math.min(HANDLE_HEIGHT_IN, o.sill + o.height / 2) }];
+  if (kind === 'door' || kind === 'cutout') {
+    const o = kind === 'door' ? plan.openings.find(x=>x.id===id) : undefined;
+    const c = kind === 'cutout' ? plan.cutouts.find(x=>x.id===id) : undefined;
+    const w = plan.walls.find(x=>x.id===(o?.wallId ?? c?.wallId));
+    if (!w || (!o && !c)) return [];
+    const {a,b} = wallEnds(plan,w);
+    const len=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
+    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,x:a.x+(b.x-a.x)*u/len,y:a.y+(b.y-a.y)*u/len,z});
+    const {u,v,width,height}=bounds;
+    const result=[at(u,v+height/2,'left'),at(u+width,v+height/2,'right'),at(u+width/2,v+height,'top')];
+    if(c||o?.type!=='door') result.push(at(u+width/2,v,'bottom'));
+    if(c) result.push(at(u,v,'left-bottom'),at(u+width,v,'right-bottom'),at(u,v+height,'left-top'),at(u+width,v+height,'right-top'));
+    result.unshift(at(u+width/2,v+height/2,'move'));
+    return result;
   }
   return [];
 }

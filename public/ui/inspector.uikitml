@@ -69,8 +69,9 @@
         <ButtonLabel>Length</ButtonLabel>
       </Button>
       <Button id="wall-lower" variant="secondary">
-        <ButtonLabel>Height -6 in</ButtonLabel>
+        <ButtonLabel>-6 in</ButtonLabel>
       </Button>
+      <Button id="wall-height-val" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
       <Button id="wall-higher" variant="secondary">
         <ButtonLabel>+6 in</ButtonLabel>
       </Button>
@@ -91,7 +92,7 @@
         <ButtonLabel>Move by...</ButtonLabel>
       </Button>
       <Button id="wall-thick" variant="secondary">
-        <ButtonLabel>Thickness...</ButtonLabel>
+        <ButtonLabel id="wall-thick-value">Thickness...</ButtonLabel>
       </Button>
       <Button id="wall-add-door" variant="secondary">
         <ButtonLabel>Add door</ButtonLabel>
@@ -105,10 +106,21 @@
         <ButtonLabel>Cut out</ButtonLabel>
       </Button>
     </div>
+    <div id="door-width-row" class="row">
+      <Button id="door-width-less" variant="secondary"><ButtonLabel>-2 in</ButtonLabel></Button>
+      <Button id="door-width" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
+      <Button id="door-width-more" variant="secondary"><ButtonLabel>+2 in</ButtonLabel></Button>
+    </div>
+    <div id="door-size-row" class="row">
+      <Button id="door-height-val" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
+      <Button id="door-sill-val" variant="secondary"><ButtonLabel id="door-sill-value">Sill</ButtonLabel></Button>
+    </div>
+    <div id="cutout-size-row" class="row">
+      <Button id="cut-width-val" variant="secondary"><ButtonLabel id="cut-width-value">Width</ButtonLabel></Button>
+      <Button id="cut-height-val" variant="secondary"><ButtonLabel id="cut-height-value">Height</ButtonLabel></Button>
+      <Button id="cut-sill-val" variant="secondary"><ButtonLabel id="cut-sill-value">Sill</ButtonLabel></Button>
+    </div>
     <div id="door-row" class="row">
-      <Button id="door-width" variant="secondary">
-        <ButtonLabel id="door-width-label">Width</ButtonLabel>
-      </Button>
       <Button id="door-flip" variant="secondary">
         <ButtonLabel>Flip</ButtonLabel>
       </Button>
@@ -197,6 +209,7 @@
       <Button id="rc-lower" variant="secondary">
         <ButtonLabel>Lower 1 in</ButtonLabel>
       </Button>
+      <Button id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
       <Button id="rc-higher" variant="secondary">
         <ButtonLabel>Raise 1 in</ButtonLabel>
       </Button>
@@ -211,25 +224,26 @@
       <div id="fixture-width-row" class="row">
         <div class="info">Width</div>
         <Button id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-width-value" class="info"></div>
+        <Button id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value"></ButtonLabel></Button>
         <Button id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-depth-row" class="row">
         <div class="info">Depth</div>
         <Button id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-depth-value" class="info"></div>
+        <Button id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value"></ButtonLabel></Button>
         <Button id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-height-row" class="row">
         <div class="info">Height</div>
         <Button id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-height-value" class="info"></div>
+        <Button id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value"></ButtonLabel></Button>
         <Button id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div class="row">
         <div class="info">Elevation</div>
         <Button id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <div id="fixture-z-value" class="info"></div>
+        <Button id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value"></ButtonLabel></Button>
+        <Button id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
         <Button id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
     </div>

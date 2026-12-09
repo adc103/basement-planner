@@ -264,7 +264,7 @@ try {
   await send('Put a table in front of me');
   check('unmarked spatial prompt uses viewer placement and yaw', browser('status').calls.at(-1).marks.length === 0 &&
     browser('status').calls.at(-1).viewer.inFrontPoint.length === 2 && Number.isFinite(browser('status').calls.at(-1).viewer.facingViewerYaw) && shown('ai-proposal-apply'));
-  await clickUi('ai-proposal-apply');
+  const originalPreview = browser('preview-fixture');
   const [tableX, tableY] = browser('status').calls.at(-1).viewer.inFrontPoint.map(i => i * 0.0254);
   const table = { x: tableX, y: 0.45, z: tableY };
   await aim(table);
@@ -280,6 +280,13 @@ try {
   check('table can be selected and moved while chat remains open without Inspector', shown('ai-send') && !shown('fixture-rotate') &&
     state(app).selectedId === 'nearby-table' && Math.hypot(moved[0]*0.0254-tableX,moved[1]*0.0254-tableY)>0.12 &&
     state(app).workspaceMarkCount === 0);
+  const adjustedPreview = browser('preview-fixture');
+  check('dragging the table edits the unapplied preview only', originalPreview.committed===null && adjustedPreview.committed===null &&
+    adjustedPreview.active && shown('ai-proposal-apply') && Math.hypot(adjustedPreview.preview.x-originalPreview.preview.x,adjustedPreview.preview.y-originalPreview.preview.y)>5);
+  await clickUi('ai-proposal-apply');
+  const committedPreview=browser('preview-fixture');
+  check('Apply commits the manually dragged preview location', committedPreview.committed?.x===adjustedPreview.preview?.x &&
+    committedPreview.committed?.y===adjustedPreview.preview?.y && !committedPreview.active);
   await clickUi('ai-look');
   check('camera opt-in is required before opening the viewfinder', !state(app).workspaceCamera && status()?.includes('Enable camera input'));
   browser('camera-enable');

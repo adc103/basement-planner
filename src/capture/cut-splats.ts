@@ -45,7 +45,7 @@ export class CutSplats {
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
   private faces: RoomFace[] = [];
-  private regionAt = '';
+  private regionAt?: Plan;
   private regionKey = '';
   private tmpHead = new Vector3();
   /** Which set is drawn this frame ('' for none), and its splat count. */
@@ -259,8 +259,8 @@ export class CutSplats {
   }
 
   private baseKey(plan: Plan, pose: { x: number; y: number; yaw: number }, floorY: number): string {
-    if (plan.updatedAt !== this.regionAt) {
-      this.regionAt = plan.updatedAt;
+    if (plan !== this.regionAt) {
+      this.regionAt = plan;
       this.region = eyeRegion(plan);
       this.faces = findRoomFaces(plan);
       this.regionKey = `${this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none'};${this.faces.map((f) => f.key).join('/')}`;

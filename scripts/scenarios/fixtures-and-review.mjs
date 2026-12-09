@@ -65,6 +65,10 @@ check('a resized wall rectangle can be deleted in its inspector', state(app).sel
 await pickObject('furnishings', 'custom-box');
 await pinch({ x: -0.5, y: 0, z: -0.68 });
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
+await clickUi('fixture-width-val');
+for(const key of ['k2','k5','kdecimal','k5','kok'])await clickUi(key);
+check('fixture width keypad accepts fractional inches',inspect('#fixture-width-value')?.text.includes('1/2'));
+
 await clickUi('fixture-height-more');
 const box = state(app).selectionInfo.split(',').map(Number);
 await clickUi('insp-close');

@@ -21,6 +21,7 @@ export interface AIRequest {
   prompt: string;
   history?: readonly AITurn[];
   activeProposal?: Proposal | null;
+  adjustedPreviewPlan?: Plan | null;
   photo?: Blob | null;
   photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
   signal?: AbortSignal;
@@ -68,6 +69,7 @@ export const aiService = {
     const context = {
       plan: buildAIContext(plan, marks, selection, input.viewer),
       activeProposal: activeProposal ?? undefined,
+      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer) : undefined,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };

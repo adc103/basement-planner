@@ -1,3 +1,5 @@
+import { cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
+import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
 import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
@@ -59,6 +61,7 @@ export class InspectorSystem extends createSystem({
   private kpDoc: UIKitMLAsset | undefined;
   private shownKey = '';
   private planVersion = '';
+  private lastInfoPlan?: Plan;
   /** The selected cut's preview line as last shown. */
   private statusShown = '';
   private typing = false;
@@ -120,7 +123,7 @@ export class InspectorSystem extends createSystem({
       this.planVersion = '';
       this.lastLeaderPlan = undefined;
     };
-    const store = () => appContext().session.store;
+    const store = editTarget;
 
     on(this.doc, 'wall-length', () => this.openKeypad('length'));
     on(this.doc, 'wall-thick', () => this.openKeypad('thickness'));
@@ -174,17 +177,17 @@ export class InspectorSystem extends createSystem({
       const w = store().plan.walls.find((x) => x.id === id);
       if (w) store().edit(w.kind === 'new' ? 'Mark wall real' : 'Mark wall planned', (d) => setWallKind(d, id, w.kind === 'new' ? 'existing' : 'new'));
     }));
-    on(this.doc, 'door-width', edit('Door width', (id) => {
-      const o = store().plan.openings.find((x) => x.id === id);
-      if (!o) return;
-      // Next standard width that fits.
-      const start = DOOR_WIDTHS.findIndex((w) => w > o.width);
-      for (let i = 0; i < DOOR_WIDTHS.length; i++) {
-        const w = DOOR_WIDTHS[((start < 0 ? 0 : start) + i) % DOOR_WIDTHS.length];
-        if (store().edit('Door width', (d) => setOpeningWidth(d, id, w))) return;
-      }
-      this.say("That width doesn't fit on this wall.");
+    on(this.doc,'door-width',()=>this.openDimension('door-width'));
+    on(this.doc,'door-height-val',()=>this.openDimension('door-height'));
+    on(this.doc,'door-sill-val',()=>this.openDimension('door-sill'));
+    for(const step of [-2,2])on(this.doc,step<0?'door-width-less':'door-width-more',edit('Door width',id=>{
+      const o=store().plan.openings.find(x=>x.id===id);
+      if(o&&!store().edit('Door width',d=>setOpeningWidth(d,id,o.width+step)))this.say("That width doesn't fit.");
     }));
+    on(this.doc,'wall-height-val',()=>this.openDimension('wall-height'));
+    for(const field of ['width','height','sill'])on(this.doc,'cut-'+field+'-val',()=>this.openDimension('cut-'+field));
+    on(this.doc,'ceiling-height-val',()=>this.openDimension('ceiling'));
+    on(this.doc,'pin-elev-val',()=>this.openDimension('fixture-z'));
     on(this.doc, 'door-flip', edit('Flip door', (id) => store().edit('Flip door', (d) => flipOpening(d, id))));
     on(this.doc, 'door-type', edit('Door type', (id) => {
       store().edit('Door type', (d) => {
@@ -305,6 +308,7 @@ export class InspectorSystem extends createSystem({
       });
     }));
     for (const field of ['width', 'depth', 'height', 'z'] as const) {
+      on(this.doc, `fixture-${field==='z'?'elev':field}-val`,()=>this.openDimension('fixture-'+field));
       for (const [name, step] of [['less', -1], ['more', 1]] as const) {
         on(this.doc, `fixture-${field}-${name}`, edit('Resize fixture', (id) => {
           store().edit('Resize fixture', (d) => {
@@ -326,7 +330,7 @@ export class InspectorSystem extends createSystem({
     const keys: [string, string][] = [
       ['k0', '0'], ['k1', '1'], ['k2', '2'], ['k3', '3'], ['k4', '4'],
       ['k5', '5'], ['k6', '6'], ['k7', '7'], ['k8', '8'], ['k9', '9'],
-      ['kft', "' "], ['kin', '"'], ['kslash', '/'], ['kspace', ' '],
+      ['kft', "'"], ['kin', '"'], ['kslash', '/'], ['kspace', ' '], ['kdecimal','.'],
     ];
     for (const [id, text] of keys) on(this.kpDoc, id, () => this.type(text));
     on(this.kpDoc, 'kback', () => {
@@ -351,7 +355,7 @@ export class InspectorSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const exists =
       (kind === Selection.Measure && plan.measures.some((m) => m.id === id)) ||
       (kind === Selection.Fixture && plan.fixtures.some((f) => f.id === id)) ||
@@ -392,7 +396,8 @@ export class InspectorSystem extends createSystem({
     this.refreshLeader();
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
-    if (plan.updatedAt !== this.planVersion || status !== this.statusShown) {
+    if (plan !== this.lastInfoPlan || plan.updatedAt !== this.planVersion || status !== this.statusShown) {
+      this.lastInfoPlan=plan;
       this.planVersion = plan.updatedAt;
       this.statusShown = status;
       this.refresh(kind, id);
@@ -400,11 +405,11 @@ export class InspectorSystem extends createSystem({
   }
 
   private refresh(kind: string, id: string): void {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
@@ -414,6 +419,9 @@ export class InspectorSystem extends createSystem({
       const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
       text('fixture-category-label', `Category: ${category}`);
       for (const dimension of ['width', 'depth', 'height']) show(`fixture-${dimension}-row`, fixture.shape !== 'point');
+      show('fixture-elev-val',fixture.shape!=='point');
+      show('pin-elev-val',fixture.shape==='point');
+      text('pin-elev-value',formatLength(fixture.z));
       text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
       const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {
@@ -428,6 +436,8 @@ export class InspectorSystem extends createSystem({
       const lengthText = Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
       const from = w.thicknessFrom === 'faces' ? ', measured from both faces' : w.thicknessFrom === 'default' ? ', assumed: only one face seen' : w.thicknessFrom === 'manual' ? ', set by you' : '';
       text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
+      text('wall-height-value',formatLength(w.height));
+      text('wall-thick-value',formatLength(w.thickness)+' thick');
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
       show('wall-cutout', w.kind === 'existing' && !w.demolish);
@@ -464,6 +474,7 @@ export class InspectorSystem extends createSystem({
       for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
+      text('ceiling-height-value',c.height===null?'Height':formatLength(c.height));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []), 'ceil-info');
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
@@ -474,7 +485,10 @@ export class InspectorSystem extends createSystem({
       const shape = c.points.length === 4 ? 'Cut-out' : `Cut-out (${c.points.length} corners)`;
       text('insp-title', shape);
       text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor. ${this.cutStatus(kind, id)}`);
-      only();
+      text('cut-width-value',formatLength(Math.max(...us)-Math.min(...us)));
+      text('cut-height-value',formatLength(Math.max(...vs)-Math.min(...vs)));
+      text('cut-sill-value','Sill '+formatLength(Math.min(...vs)));
+      only('cutout-size-row');
     } else if (kind === Selection.Soffit) {
       const sf = fixtureSoffits(plan).find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
@@ -494,7 +508,10 @@ export class InspectorSystem extends createSystem({
         const status = this.cutStatus(kind, id);
         if (status) text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall. ${status}`);
       }
-      only('door-row');
+      text('door-height-value','Height '+formatLength(o.height));
+      text('door-sill-value','Sill '+formatLength(o.sill));
+      only('door-row','door-width-row','door-size-row');
+      show('door-sill-val',o.type!=='door');
       show('door-kind', onReal);
     }
   }
@@ -506,7 +523,7 @@ export class InspectorSystem extends createSystem({
 
   /** The cut the selection is, if any (a removed wall, a new opening in a real wall, a cut-out): its preview line. */
   private cutStatus(kind: string, id: string): string {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     if (kind === Selection.Cutout) return previewStatus(id);
     if (kind === Selection.Wall && plan.walls.find((w) => w.id === id)?.demolish) return previewStatus(id);
     if (kind === Selection.Door) {
@@ -522,7 +539,7 @@ export class InspectorSystem extends createSystem({
    * a thick leader ribbon ties the panel to what it describes.
    */
   private placeNear(kind: string, id: string): void {
-    if (!this.selectionAnchor(appContext().session.store.plan, kind, id, this.anchor)) return this.placeInFront();
+    if (!this.selectionAnchor(editTarget().plan, kind, id, this.anchor)) return this.placeInFront();
     this.player.head.getWorldPosition(this.head);
     const dx = this.anchor.x - this.head.x;
     const dz = this.anchor.z - this.head.z;
@@ -652,25 +669,54 @@ export class InspectorSystem extends createSystem({
   // --- Keypad ----------------------------------------------------------------
 
   /** What the keypad is typing: the wall's length, its thickness, or how far to move it. */
+  private dimension?: {label:string; currentInches:number;min:number;max:number;allowFeetInches:boolean;apply:(inches:number)=>boolean};
+  private openDimension(field:string):void {
+    const id=this.app()?.getValue(AppState,'selectedId');if(!id)return;
+    const store=editTarget(),plan=store.plan;
+    const spec=(label:string,currentInches:number,min:number,max:number,apply:(value:number)=>boolean)=>
+      this.openKeypad({label,currentInches,min,max,allowFeetInches:true,apply});
+    const w=plan.walls.find(x=>x.id===id),o=plan.openings.find(x=>x.id===id),c=plan.cutouts.find(x=>x.id===id),f=plan.fixtures.find(x=>x.id===id);
+    if(field==='wall-height'&&w) return spec('Wall height',w.height,24,240,v=>store.edit('Wall height',d=>(setWallHeight(d,id,v),true)));
+    if(o){
+      const host=plan.walls.find(x=>x.id===o.wallId);if(!host)return;
+      if(field==='door-width')return spec('Opening width',o.width,.25,wallLength(plan,host),v=>store.edit('Opening width',d=>setOpeningWidth(d,id,v)));
+      if(field==='door-height')return spec('Opening height',o.height,.25,host.height-o.sill,v=>store.edit('Opening height',d=>setOpeningHeight(d,id,v)));
+      if(field==='door-sill')return spec('Opening sill',o.sill,0,host.height-o.height,v=>store.edit('Opening sill',d=>setOpeningSill(d,id,v)));
+    }
+    if(c&&field.startsWith('cut-')){
+      const b=cutoutBounds(c),key=field.slice(4) as 'width'|'height'|'sill';
+      return spec('Cutout '+key,key==='sill'?b.v:b[key],key==='sill'?0:2,2400,v=>store.edit('Resize cutout',d=>setCutoutBounds(d,id,{[key]:v})));
+    }
+    if(f&&field.startsWith('fixture-')){
+      const key=field.slice(8) as 'width'|'depth'|'height'|'z';
+      return spec(key==='z'?'Elevation':key,key==='height'?fixtureTop(plan,f)-f.z:f[key],key==='z'?0:.25,2400,v=>store.edit('Resize fixture',d=>(updateFixture(d,id,{[key]:v}),true)));
+    }
+    if(field==='ceiling'){
+      const r=plan.rooms.find(x=>x.id===id);if(!r)return;
+      const h=ceilingFor(plan,r,faceAt(findRoomFaces(plan),r.seed)?.outline??null).height;
+      if(h!==null)return spec('Ceiling height',h,1,plan.settings.joistHeight??2400,v=>store.edit('Ceiling height',d=>{const room=d.rooms.find(x=>x.id===id);if(!room)return false;room.ceilingHeight=v;return true;}));
+    }
+  }
   private kpMode: 'length' | 'thickness' | 'move' = 'length';
   /** Move: toward you instead of away. */
   private moveToward = false;
 
-  private openKeypad(mode: 'length' | 'thickness' | 'move'): void {
+  private openKeypad(mode: 'length' | 'thickness' | 'move' | NonNullable<InspectorSystem['dimension']>): void {
     const app = this.app();
     const id = app?.getValue(AppState, 'selectedId');
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const wall = plan.walls.find((w) => w.id === id);
-    if (!wall) return;
+    if (typeof mode==='string'&&!wall) return;
+    this.dimension=typeof mode==='string'?undefined:mode;
     this.typing = true;
     this.buffer = '';
-    this.kpMode = mode;
+    this.kpMode = typeof mode==='string'?mode:'length';
     this.moveToward = false;
     const label =
-      mode === 'length'
-        ? `Wall length (now ${formatLength(wallClearLength(plan, wall))})`
+      typeof mode!=='string' ? `${mode.label} (now ${formatLength(mode.currentInches)})` : mode === 'length'
+        ? `Wall length (now ${formatLength(wallClearLength(plan, wall!))})`
         : mode === 'thickness'
-          ? `Thickness (now ${formatLength(wall.thickness)}${wall.knownFace ? '; the seen face stays put' : ''})`
+          ? `Thickness (now ${formatLength(wall!.thickness)}${wall!.knownFace ? '; the seen face stays put' : ''})`
           : 'Move the wall by';
     this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: label });
     this.kpDoc?.getElementById('kflip')?.setProperties({ display: mode === 'move' ? 'flex' : 'none' });
@@ -695,9 +741,18 @@ export class InspectorSystem extends createSystem({
 
   private showBuffer(): void {
     this.kpDoc?.getElementById<UIKit.Text>('kp-value')?.setProperties({ text: this.buffer ? this.buffer : '_' });
+    const inches=parseLength(this.buffer);
+    this.kpDoc?.getElementById<UIKit.Text>('kp-preview')?.setProperties({text:inches===null?'':formatLength(inches)});
   }
 
   private commitKeypad(): void {
+    if(this.dimension){
+      const entry=this.dimension,value=parseLength(this.buffer);
+      if(value===null||value<entry.min||value>entry.max||(!entry.allowFeetInches&&this.buffer.includes("'"))||!entry.apply(value)){
+        this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({text:'Dimension does not fit. Check the value and available space.'});return;
+      }
+      this.say(`${entry.label}: ${formatLength(value)}`);this.closeKeypad();return;
+    }
     if (this.kpMode !== 'length') return this.commitWallEdit();
     const length = parseLength(this.buffer);
     if (length === null || length < 1) {
@@ -706,11 +761,11 @@ export class InspectorSystem extends createSystem({
     }
     const id = this.app()?.getValue(AppState, 'selectedId');
     // You type the length you see (face to face of real walls it runs into): add back what those ends take off.
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const wall = plan.walls.find((w) => w.id === id);
     const extra = wall ? wallLength(plan, wall) - wallClearLength(plan, wall) : 0;
     if (!id) return this.closeKeypad();
-    const store = appContext().session.store;
+    const store = editTarget();
     const refused = store.blocked.count;
     const ok = store.edit('Wall length', (d) => {
       if (!setWallLength(d, id, length + extra)) return false;
@@ -744,7 +799,7 @@ export class InspectorSystem extends createSystem({
       return;
     }
     const id = this.app()?.getValue(AppState, 'selectedId') as string | undefined;
-    const store = appContext().session.store;
+    const store = editTarget();
     const wall = store.plan.walls.find((w) => w.id === id);
     if (!id || !wall) return this.closeKeypad();
     const refused = store.blocked.count;
@@ -775,6 +830,7 @@ export class InspectorSystem extends createSystem({
 
   private closeKeypad(): void {
     this.typing = false;
+    this.dimension=undefined;
     setPanelActive(this.keypad, false);
     setPanelActive(this.panel, this.shownKey !== '');
     this.planVersion = '';

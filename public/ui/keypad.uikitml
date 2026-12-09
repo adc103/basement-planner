@@ -46,11 +46,12 @@
   <div class="content">
     <div id="kp-label" class="label">Wall length</div>
     <div id="kp-value" class="value">_</div>
+    <div id="kp-preview" class="label"></div>
     <div class="row">
       <Button id="k7" class="key" variant="secondary"><ButtonLabel>7</ButtonLabel></Button>
       <Button id="k8" class="key" variant="secondary"><ButtonLabel>8</ButtonLabel></Button>
       <Button id="k9" class="key" variant="secondary"><ButtonLabel>9</ButtonLabel></Button>
-      <Button id="kft" class="key" variant="secondary"><ButtonLabel>ft</ButtonLabel></Button>
+      <Button id="kft" class="key" variant="secondary"><ButtonLabel>'</ButtonLabel></Button>
     </div>
     <div class="row">
       <Button id="k4" class="key" variant="secondary"><ButtonLabel>4</ButtonLabel></Button>
@@ -71,6 +72,7 @@
       <Button id="kok" class="key"><ButtonLabel>OK</ButtonLabel></Button>
     </div>
     <div class="row">
+      <Button id="kdecimal" class="key" variant="secondary"><ButtonLabel>.</ButtonLabel></Button>
       <Button id="kflip" variant="secondary" style="display: none"><ButtonLabel id="kflip-label">Away from me</ButtonLabel></Button>
       <Button id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
     </div>

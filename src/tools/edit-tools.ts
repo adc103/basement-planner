@@ -1,5 +1,7 @@
+import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
+import { editTarget } from '../app/edit-target.js';
 import { layerShown } from '../app/show-layers.js';
-import { deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
+import { CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
@@ -17,13 +19,11 @@ import {
   VisibilityState,
   type Entity,
   type Sprite,
-  ShapeUtils,
-  Vector2,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
-import type { Cutout, Fixture, Plan } from '../core/plan.js';
+import type { Fixture, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
@@ -60,7 +60,6 @@ import { interaction } from '../input/interaction-router.js';
 import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
-import { RibbonStroke } from '../ui/ribbon-stroke.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
@@ -98,7 +97,10 @@ type FixtureDrag = DragBase & {
   flush: BoxWallSnap | null;
 };
 
+type ApertureDrag = DragBase & {kind:'aperture';id:string; wallId:string;cutout:boolean;edge:string;plane:NonNullable<FixtureDrag['plane']>;
+  startU:number;startV:number;bounds:{u:number;v:number;width:number;height:number};pointerZ:number;pointerU:number;grabU:number;grabV:number};
 type Drag =
+  | ApertureDrag
   | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
   | (DragBase & { kind: 'wall'; wallId: string; start: Vec2; ends: { a: Vec2; b: Vec2; thickness: number }; across: number; fine: number })
   | (DragBase & { kind: 'door'; openingId: string; wallId: string; grabAlong: number; startOffset: number; fine: number })
@@ -135,17 +137,10 @@ export class EditToolsSystem extends createSystem({
   private hoverApp?: Entity;
   private readonly acceptsHoverFixture = (f: Fixture) => !!this.hoverApp && this.fixtureVisible(this.hoverApp, f);
   private fixtureHit: FixturePick | null = null;
-  private readonly fixtureRibbon = new RibbonStroke(32);
-  private readonly fixtureOutline = new Mesh(this.fixtureRibbon.geometry, new MeshBasicMaterial({ color: COLOR.select, side: DoubleSide, depthTest: false, depthWrite: false }));
-  private readonly selectionRibbon = new RibbonStroke(32);
-  private readonly selectionOutline = new Mesh(this.selectionRibbon.geometry, new MeshBasicMaterial({ color: 0xa2e9ff, side: DoubleSide, depthTest: false, depthWrite: false }));
-  private outlinePlan?: Plan;
-  private readonly outlineBottom = Array.from({ length: 4 }, () => new Vector3());
-  private readonly outlineTop = Array.from({ length: 4 }, () => new Vector3());
-  private readonly outlineEdge = [new Vector3(), new Vector3()];
-  private readonly outlineTransform = new Vector3(Infinity, Infinity, Infinity);
-  private outlineFixture = '';
-  private outlineSelected = '';
+  private readonly hoverVisual = new SelectionVisuals('FixtureHoverOutline');
+  private readonly selectedVisual = new SelectionVisuals('FixtureSelectionOutline');
+  private measureHit: ReturnType<typeof pickMeasure> = null;
+  private dragSnapped = false;
   private wallHit: WallPick | null = null;
   private snapVis!: SnapVisuals;
   private pHand = new Vector3();
@@ -154,6 +149,7 @@ export class EditToolsSystem extends createSystem({
   private armed: ArmedPick | null = null;
   private handles: Handle[] = [];
   private handlesKey = '';
+  private handlesPlan?: Plan;
   private handleGroup!: Group;
   private handleGeo!: SphereGeometry;
   private handleMats: MeshBasicMaterial[] = [];
@@ -173,19 +169,11 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = 5;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
-    this.fixtureOutline.name = 'FixtureHoverOutline';
-    this.selectionOutline.name = 'FixtureSelectionOutline';
-    for (const outline of [this.fixtureOutline, this.selectionOutline]) {
-      outline.frustumCulled = false;
-      outline.visible = false;
-      outline.renderOrder = 20;
-      this.world.createTransformEntity(outline);
-    }
+    this.world.createTransformEntity(this.hoverVisual.mesh);
+    this.world.createTransformEntity(this.selectedVisual.mesh);
     this.cleanupFuncs.push(() => {
-      this.fixtureRibbon.dispose();
-      this.selectionRibbon.dispose();
-      this.fixtureOutline.material.dispose();
-      this.selectionOutline.material.dispose();
+      this.hoverVisual.dispose();
+      this.selectedVisual.dispose();
       this.highlight.geometry.dispose();
       this.highlightMat.dispose();
     });
@@ -213,7 +201,7 @@ export class EditToolsSystem extends createSystem({
     if (!roomState.ready) {
       this.setHandles([]);
       this.snapVis.hide();
-      this.highlight.visible = this.fixtureOutline.visible = this.selectionOutline.visible = false;
+      this.highlight.visible = false; this.hoverVisual.hide();this.selectedVisual.hide();
       if (this.drag) this.cancelDrag();
       return;
     }
@@ -225,7 +213,7 @@ export class EditToolsSystem extends createSystem({
       this.cancelDrag();
       this.snapVis.hideHeld();
       this.setHighlight('', null);
-      this.fixtureOutline.visible = this.selectionOutline.visible = false;
+      this.hoverVisual.hide();this.selectedVisual.hide();
       this.setHandles([]);
       this.setLabels('', []);
       return;
@@ -234,7 +222,7 @@ export class EditToolsSystem extends createSystem({
     if (tool !== Tool.Select) this.cancelDrag();
     this.updateRay();
     const { session, transform } = appContext();
-    const plan = session.store.plan;
+    const plan = editTarget().plan;
     if (tool === Tool.Select) this.refreshHandles(app);
     else this.setHandles([]);
     if (!this.drag) {
@@ -244,10 +232,13 @@ export class EditToolsSystem extends createSystem({
       // Handles and point pins are explicit visible grab targets (drawn on
       // top of surfaces). Keep them accessible even when a scanned box spans
       // the ray in front; otherwise pick the nearest fixture/wall surface.
-      this.pinHit = tool === Tool.Select && interaction.roomPointerActive && !this.hoverHandle ? this.pinUnderRay() : null;
+      this.pinHit = (tool === Tool.Select || tool === Tool.Delete) && interaction.roomPointerActive && !this.hoverHandle ? this.pinUnderRay() : null;
       this.hoverApp = app;
       this.fixtureHit = interaction.roomPointerActive && !this.hoverHandle && !this.pinHit && (tool === Tool.Select || tool === Tool.Delete)
         ? pickFixture(plan, transform, this.ray, (this.wallHit?.distance ?? 15) + 0.04, this.acceptsHoverFixture) : null;
+      this.measureHit = interaction.roomPointerActive && !this.hoverHandle && !this.pinHit && (tool===Tool.Select||tool===Tool.Delete) && layerShown(app,'measures')
+        ? pickMeasure(plan,transform,this.ray,this.fixtureHit?.distance??((this.wallHit?.distance??15)+.04)) : null;
+      if(this.measureHit) this.fixtureHit=null;
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
@@ -256,10 +247,11 @@ export class EditToolsSystem extends createSystem({
     if (sel.start) {
       this.pressUi = pressed || !interaction.roomPointerActive;
       this.held = 0;
+      this.dragSnapped=false;
       const picking = !this.pressUi && (tool === Tool.Select || tool === Tool.Delete);
       const maxDistance = this.wallHit ? this.wallHit.distance + 0.04 : 15;
       const fixture = picking ? this.fixtureHit : null;
-      const measure = picking && layerShown(app, 'measures') ? pickMeasure(plan, transform, this.ray, maxDistance) : null;
+      const measure = picking ? this.measureHit : null;
       this.armed = {
         wall: this.wallHit,
         handle: this.hoverHandle,
@@ -286,6 +278,16 @@ export class EditToolsSystem extends createSystem({
           if (app.getValue(AppState, 'workspaceOpen')) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
           this.armed = null;
         }
+      } else if (this.armed?.wall && !this.armed.measure && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
+        const hit = this.armed.wall;
+        const cut = !hit.opening && plan.cutouts.find(c=>c.wallId===hit.wall.id&&insideOutline({u:hit.along,v:hit.height},c.points));
+        if(hit.opening || cut) {
+          if(this.beginAperture(hit.wall.id, hit.opening?.id ?? (cut ? cut.id : ''), !!cut, 'move', hit.along, hit.height, hit.distance)) this.armed = null;
+        } else if(!hit.wall.locked) {
+          const {a,b}=wallEnds(plan,hit.wall),t=hit.along/(hit.length||1);
+          this.beginDrag({kind:'wall',wallId:hit.wall.id,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:hit.height});
+          this.armed=null;
+        }
       }
     }
     interaction.objectDrag = this.drag !== null;
@@ -298,20 +300,23 @@ export class EditToolsSystem extends createSystem({
     if (sel.end) {
       if (this.drag) this.endDrag(app);
       else if (this.armed && !this.pressUi && !this.armed.handle) {
-        if (this.armed.pin) this.selectItem(app, Selection.Pin, this.armed.pin.id);
+        if (this.armed.pin) {
+          if(tool===Tool.Delete){editTarget().edit('Delete pin',d=>deleteFixture(d,this.armed!.pin!.id));this.clearSelection(app,this.armed.pin.id);}
+          else this.selectItem(app, Selection.Pin, this.armed.pin.id);
+        }
         else this.click(app, tool, this.armed);
       }
       this.armed = null;
     }
 
-    this.refreshFixtureOutlines(app, tool);
+    this.refreshSelectionVisuals(app,tool);
     this.handleGroup.visible = interaction.roomPointerActive;
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
       this.snapVis.hide();
       this.setLabels('', []);
     } else {
-      this.drawHover(tool);
+      if(tool===Tool.Doors) this.drawHover(tool); else this.setHighlight('',null);
       if (!this.drag) this.aimPointer();
     }
   }
@@ -326,6 +331,7 @@ export class EditToolsSystem extends createSystem({
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
     else if (this.pinHit) reach = this.pinHit.reach;
+    else if (this.measureHit) reach = this.measureHit.distance;
     else if (this.fixtureHit) reach = this.fixtureHit.distance;
     else if (this.wallHit) reach = this.wallHit.distance;
     if (reach <= 0) return this.snapVis.hideHeld();
@@ -351,14 +357,14 @@ export class EditToolsSystem extends createSystem({
     if (!p) return;
     const w = planToWorld(appContext().transform, p);
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
-    this.pHeld.set(w.x, (drag.kind === 'pin' ? drag.z : drag.kind === 'fixture' ? drag.pointerZ : drag.grabZ) * INCH_M, w.z);
+    this.pHeld.set(w.x, (drag.kind === 'pin' ? drag.z : drag.kind === 'fixture' || drag.kind==='aperture' ? drag.pointerZ : drag.grabZ) * INCH_M, w.z);
     this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
     this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
   }
 
   /** Where the grabbed handle is now (plan inches). */
   private heldHandle(drag: Drag): Vec2 | null {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     if (drag.kind === 'node') {
       const n = plan.nodes.find((x) => x.id === drag.nodeId);
       return n ? { x: n.x, y: n.y } : null;
@@ -375,6 +381,11 @@ export class EditToolsSystem extends createSystem({
     if (drag.kind === 'fixture') {
       const fixture = plan.fixtures.find((f) => f.id === drag.id);
       return fixture ? this.fixtureCenter(plan, fixture) : null;
+    }
+    if(drag.kind==='aperture') {
+      const w=plan.walls.find(x=>x.id===drag.wallId);if(!w)return null;
+      const {a,b}=wallEnds(plan,w),len=wallLength(plan,w)||1;
+      return {x:a.x+(b.x-a.x)*drag.pointerU/len,y:a.y+(b.y-a.y)*drag.pointerU/len};
     }
     const door = plan.openings.find((o) => o.id === drag.openingId);
     const wall = plan.walls.find((w) => w.id === drag.wallId);
@@ -409,8 +420,8 @@ export class EditToolsSystem extends createSystem({
     if (!left && !right) return;
     const step = (right ? 1 : -1) * FINE_STEP_IN;
     const rv = this.viewRight();
-    const plan = appContext().session.store.plan;
-    if (drag.kind === 'pin' || drag.kind === 'fixture') return;
+    const plan = editTarget().plan;
+    if (drag.kind === 'pin' || drag.kind === 'fixture' || drag.kind === 'aperture') return;
     if (drag.kind === 'node') {
       // Along the room axis nearest your view's right.
       const ax = { x: Math.cos(drag.axis), y: Math.sin(drag.axis) };
@@ -506,7 +517,7 @@ export class EditToolsSystem extends createSystem({
 
   private fixtureVisible(app: Entity, fixture: Fixture): boolean {
     if (fixture.shape === 'rect') {
-      const modeled = fixture.assetId && resolveFixtureModel(appContext().session.store.plan.models, fixture.assetId);
+      const modeled = fixture.assetId && resolveFixtureModel(editTarget().plan.models, fixture.assetId);
       return layerShown(app, 'pictures') && (!modeled || layerShown(app, 'fixtures'));
     }
     if (fixture.shape !== 'box') return false;
@@ -514,7 +525,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private click(app: Entity, tool: string, at: ArmedPick): void {
-    const { store } = appContext().session;
+    const store = editTarget();
     const plan = store.plan;
     const hit = at.wall;
     if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
@@ -629,11 +640,12 @@ export class EditToolsSystem extends createSystem({
   /** Rebuild the handle spheres when the selection, plan or alignment changes. */
   private refreshHandles(app: Entity): void {
     const { session, transform } = appContext();
-    const plan = session.store.plan;
+    const plan = editTarget().plan;
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const key = `${kind}:${id}:${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}`;
-    if (key === this.handlesKey) return;
+    if (key === this.handlesKey && this.handlesPlan === plan) return;
+    this.handlesPlan = plan;
     this.handlesKey = key;
     this.setHandles(handlesFor(plan, kind, id));
     let info = '';
@@ -715,7 +727,7 @@ export class EditToolsSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind');
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const { session, transform } = appContext();
-    const { store } = session;
+    const store = editTarget();
     const plan = store.plan;
     // Your view's right, in plan space.
     this.player.head.getWorldQuaternion(this.q);
@@ -746,7 +758,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private alongWall(wallId: string, p: Vec2): number {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const w = plan.walls.find((x) => x.id === wallId);
     if (!w) return 0;
     const { a, b } = wallEnds(plan, w);
@@ -755,7 +767,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private wallSummary(wallId: string): string {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const w = plan.walls.find((x) => x.id === wallId);
     if (!w) return '';
     return `${formatLength(wallClearLength(plan, w))} long.`;
@@ -764,9 +776,12 @@ export class EditToolsSystem extends createSystem({
   // --- Drags -----------------------------------------------------------------
 
   private beginDrag(h: Handle): void {
+    if(h.kind==='aperture') {
+      this.beginAperture(h.wallId,h.id,h.cutout,h.edge,this.alongWall(h.wallId,h),h.z,this.reachTo(h));return;
+    }
     this.smoothOn = false;
     this.grabZ = h.z;
-    const { store } = appContext().session;
+    const store = editTarget();
     const plan = store.plan;
     if (h.kind === 'node') {
       // A corner moves like drawing its walls: angle (90 degree) and length snaps from every wall's other end.
@@ -801,7 +816,7 @@ export class EditToolsSystem extends createSystem({
     const drag = this.drag;
     if (!drag || !drag.moved) return this.setLabels('', []);
     const { session, transform } = appContext();
-    const plan = session.store.plan;
+    const plan = editTarget().plan;
     const items: { text: string; at: Vec2; z: number }[] = [];
     const wallLabel = (wallId: string) => {
       const w = plan.walls.find((x) => x.id === wallId);
@@ -816,6 +831,11 @@ export class EditToolsSystem extends createSystem({
         const own = plan.walls.find((x) => x.id === drag.wallId);
         if (own && w.id !== own.id && (w.a === own.a || w.b === own.a || w.a === own.b || w.b === own.b)) wallLabel(w.id);
       }
+    }
+    if(drag.kind==='aperture'){
+      const c=plan.cutouts.find(x=>x.id===drag.id),o=plan.openings.find(x=>x.id===drag.id),p=this.heldHandle(drag);
+      const b=c?cutoutBounds(c):o?{width:o.width,height:o.height,v:o.sill}:null;
+      if(b&&p)items.push({text:`${formatLength(b.width)} x ${formatLength(b.height)} | sill ${formatLength(b.v)}`,at:p,z:drag.pointerZ+8});
     }
     if (drag.kind === 'door') {
       const c = doorClearances(plan, drag.openingId);
@@ -840,8 +860,9 @@ export class EditToolsSystem extends createSystem({
   private continueDrag(app: Entity): void {
     const drag = this.drag!;
     const { session, transform } = appContext();
-    const { store } = session;
+    const store = editTarget();
     const plan = store.plan;
+    if (drag.kind === 'aperture') return this.continueAperture(drag);
     if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
     if (drag.kind === 'fixture') return this.continueFixtureDrag(app, drag);
     if (drag.kind === 'node') {
@@ -870,6 +891,7 @@ export class EditToolsSystem extends createSystem({
       });
       // Refused (a door would not fit): no snap shown for a spot the corner never reached.
       if (!ok) return this.snapVis.hideSnap();
+      this.dragSnapped = result.kind !== 'free';
       this.snapVis.showSnap(result);
       app.setValue(AppState, 'message', result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
@@ -897,6 +919,7 @@ export class EditToolsSystem extends createSystem({
         return; // the refusal's reason is already on screen
       }
       drag.across = now;
+      this.dragSnapped=!!s.guide;
       if (s.guide) {
         const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
         this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
@@ -913,7 +936,7 @@ export class EditToolsSystem extends createSystem({
       if (offset === door.offset) return;
       if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
       drag.moved = true;
-      store.edit('Move door', (d) => void moveOpening(d, drag.openingId, offset));
+      store.edit('Move door', (d) => void slideOpening(d, drag.openingId, offset));
       app.setValue(AppState, 'message', 'Sliding door.');
     }
   }
@@ -923,7 +946,7 @@ export class EditToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const r = this.ray;
     let best: { id: string; reach: number; miss: number } | null = null;
-    for (const m of fixtureMarkers(session.store.plan)) {
+    for (const m of fixtureMarkers(editTarget().plan)) {
       const w = planToWorld(transform, m);
       const vx = w.x - r.origin.x;
       const vy = m.z * INCH_M - r.origin.y;
@@ -942,7 +965,7 @@ export class EditToolsSystem extends createSystem({
   /** Hold a pin and move it: its back snaps onto a wall face or its bottom onto the floor (see surfaceSnap). */
   private beginPinDrag(id: string, reach: number): void {
     this.smoothOn = false;
-    const { store } = appContext().session;
+    const store = editTarget();
     const plan = store.plan;
     const m = fixtureMarkers(plan).find((x) => x.id === id);
     if (!m) return;
@@ -958,7 +981,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private continuePinDrag(app: Entity, drag: Extract<Drag, { kind: 'pin' }>): void {
-    const { store } = appContext().session;
+    const store = editTarget();
     const held2 = this.heldPoint(drag.reach);
     const raw = { x: held2.x + drag.offset.x, y: held2.y + drag.offset.y, z: this.held3.y / INCH_M + drag.offset.z };
     const r = surfaceSnap(raw, drag.on, drag.faces);
@@ -998,8 +1021,65 @@ export class EditToolsSystem extends createSystem({
     return { ...p, z: (origin.y + dir.y * reach) / INCH_M };
   }
 
+  private beginAperture(wallId:string,id:string,cutout:boolean,edge:string,u:number,v:number,reach:number):boolean {
+    const store=editTarget(),plan=store.plan,w=plan.walls.find(x=>x.id===wallId);
+    const c=cutout?plan.cutouts.find(x=>x.id===id):undefined,o=!cutout?plan.openings.find(x=>x.id===id):undefined;
+    if(!w||(!c&&!o)||c?.locked||o?.locked) return false;
+    const {a,b}=wallEnds(plan,w),aw=planToWorld(appContext().transform,a),bw=planToWorld(appContext().transform,b);
+    const plane={point:new Vector3(aw.x,0,aw.z),normal:new Vector3(aw.z-bw.z,0,bw.x-aw.x).normalize()};
+    const hit=this.rectHeldPoint(plane);
+    if(!hit)return false;
+    const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
+    this.drag={kind:'aperture',wallId,id,cutout,edge,plane,bounds,startU:this.alongWall(wallId,hit),startV:hit.z,
+      pointerU:u,pointerZ:v,grabU:u-bounds.u,grabV:v-bounds.v,reach,extra:0,moved:false,grab:{x:hit.x,y:hit.y},grabZ:v};
+    store.begin(cutout?'Adjust cutout':'Adjust opening');return true;
+  }
+
+  private continueAperture(drag:ApertureDrag):void {
+    const store=editTarget(),plan=store.plan,w=plan.walls.find(x=>x.id===drag.wallId);
+    const o=plan.openings.find(x=>x.id===drag.id),c=plan.cutouts.find(x=>x.id===drag.id);
+    const hit=this.rectHeldPoint(drag.plane);
+    if(!w||!hit||(!o&&!c))return;
+    const du=this.alongWall(w.id,hit)-drag.startU,dv=hit.z-drag.startV;
+    const b=drag.bounds,len=wallLength(plan,w);
+    if(!drag.moved&&Math.hypot(du,dv)<DRAG_START_IN)return;
+    let ok=false;
+    if(drag.edge==='move') {
+      if(c) {
+        const now=cutoutBounds(c);
+        ok=store.edit('Move cutout',d=>moveCutout(d,c.id,b.u+du-now.u,b.v+dv-now.v));
+      } else if(o) {
+        ok=store.edit('Slide opening',d=>{
+          const moved=slideOpening(d,o.id,b.u+b.width/2+du);
+          if(o.type!=='door')setOpeningSill(d,o.id,Math.max(0,Math.min(w.height-o.height,b.v+dv)));
+          return moved;
+        });
+      }
+    } else {
+      const gap=c?0:OPENING_END_CLEARANCE, min=c?CUTOUT_MIN_IN:1;
+      let left=b.u,right=b.u+b.width,bottom=b.v,top=b.v+b.height;
+      if(drag.edge.includes('left'))left=Math.max(gap,Math.min(right-min,left+du));
+      if(drag.edge.includes('right'))right=Math.min(len-gap,Math.max(left+min,right+du));
+      if(drag.edge.includes('bottom')&&o?.type!=='door')bottom=Math.max(0,Math.min(top-min,bottom+dv));
+      if(drag.edge.includes('top'))top=Math.min(w.height,Math.max(bottom+min,top+dv));
+      if(c) ok=store.edit('Resize cutout',d=>{
+        if(!setCutoutBounds(d,c.id,{width:right-left,height:top-bottom,sill:bottom}))return false;
+        const next=d.cutouts.find(x=>x.id===c.id)!;
+        return moveCutout(d,c.id,left-cutoutBounds(next).u,0);
+      }); else if(o) ok=store.edit('Resize opening',d=>setOpeningBounds(d,o.id,{offset:(left+right)/2,width:right-left,height:top-bottom,sill:bottom}));
+    }
+    if(ok) {
+      drag.moved=true;
+      const next=store.plan,ap=next.openings.find(x=>x.id===drag.id),cut=next.cutouts.find(x=>x.id===drag.id);
+      const box=cut?cutoutBounds(cut):ap?{u:ap.offset-ap.width/2,v:ap.sill,width:ap.width,height:ap.height}:b;
+      drag.pointerU=drag.edge==='move'?box.u+drag.grabU:drag.edge.includes('left')?box.u:drag.edge.includes('right')?box.u+box.width:box.u+box.width/2;
+      drag.pointerZ=drag.edge==='move'?box.v+drag.grabV:drag.edge.includes('bottom')?box.v:drag.edge.includes('top')?box.v+box.height:box.v+box.height/2;
+    }
+  }
+
   private beginFixtureDrag(hit: FixturePick): boolean {
-    const { session: { store }, transform } = appContext();
+    const { transform } = appContext();
+    const store = editTarget();
     const plan = store.plan;
     const f = plan.fixtures.find((item) => item.id === hit.fixture.id);
     if (!f || f.locked || f.shape === 'point') return false;
@@ -1034,7 +1114,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private continueFixtureDrag(app: Entity, drag: FixtureDrag): void {
-    const { store } = appContext().session;
+    const store = editTarget();
     const plan = store.plan;
     const f = plan.fixtures.find((item) => item.id === drag.id);
     if (!f || f.locked || f.shape !== drag.shape) return this.cancelDrag();
@@ -1067,7 +1147,7 @@ export class EditToolsSystem extends createSystem({
 
   private endDrag(app: Entity): void {
     const drag = this.drag!;
-    const { store } = appContext().session;
+    const store = editTarget();
     if (drag.kind === 'node' && drag.moved) {
       // Dropped on another corner: join them.
       const node = store.plan.nodes.find((n) => n.id === drag.nodeId);
@@ -1083,6 +1163,8 @@ export class EditToolsSystem extends createSystem({
       const f = store.plan.fixtures.find((item) => item.id === drag.id);
       if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
     }
+    if (drag.kind==='aperture') this.selectItem(app,drag.cutout?Selection.Cutout:Selection.Door,drag.id);
+    if (drag.kind==='wall') this.selectItem(app,Selection.Wall,drag.wallId);
     if (!drag.moved) {
       // A press with no movement is a click: select what was under the ray.
       if (drag.kind === 'pin') this.selectItem(app, Selection.Pin, drag.markerId);
@@ -1098,7 +1180,7 @@ export class EditToolsSystem extends createSystem({
   private cancelDrag(): void {
     interaction.objectDrag = false;
     if (!this.drag) return;
-    appContext().session.store.end();
+    editTarget().end();
     this.drag = null;
     interaction.objectDrag = false;
     this.snapVis.hide();
@@ -1107,7 +1189,7 @@ export class EditToolsSystem extends createSystem({
   // --- Hover highlight -------------------------------------------------------
 
   private drawHover(tool: string): void {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const app = this.queries.app.entities.values().next().value;
     const hit = this.wallHit;
     if (this.fixtureHit || this.drag?.kind === 'fixture') return this.setHighlight('', null);
@@ -1122,59 +1204,11 @@ export class EditToolsSystem extends createSystem({
       }
       return;
     }
-    const color = tool === Tool.Delete ? COLOR.delete : COLOR.select;
-    const corner = this.drag?.kind === 'node' ? this.drag.nodeId : null;
-    if (corner) {
-      const id = corner;
-      const node = plan.nodes.find((n) => n.id === id);
-      const key = `node:${id}:${node?.x}:${node?.y}`;
-      if (node && key !== this.hoverKey) {
-        const r = 4;
-        const post: WallPrism = {
-          wallId: id,
-          poly: [
-            { x: node.x - r, y: node.y - r },
-            { x: node.x + r, y: node.y - r },
-            { x: node.x + r, y: node.y + r },
-            { x: node.x - r, y: node.y + r },
-          ],
-          z0: 0,
-          z1: 100,
-        };
-        this.setHighlight(key, [post], color);
-      }
-      return;
-    }
-    if (!hit) return this.setHighlight('', null);
-    // A cut-out under the ray is what a pinch would pick: light it, not its wall.
-    if ((tool === Tool.Select || tool === Tool.Delete) && !hit.opening) {
-      const cut = plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points));
-      if (cut) {
-        const key = `cut:${cut.id}:${color}:${plan.updatedAt}`;
-        if (key !== this.hoverKey) {
-          this.hoverKey = key;
-          setPositions(this.highlight, cutoutFill(plan, cut, appContext().transform), true);
-          this.highlightMat.color.setHex(color);
-          this.highlight.visible = true;
-        }
-        return;
-      }
-    }
-    if (hit.opening) {
-      const o: Opening = hit.opening;
-      const key = `open:${o.id}:${o.offset}:${color}`;
-      if (key !== this.hoverKey) this.setHighlight(key, [this.openingPrism(o.wallId, o.offset, o.width, o.sill + o.height)!], color);
-      return;
-    }
-    const key = `wall:${hit.wall.id}:${color}:${plan.updatedAt}`;
-    if (key !== this.hoverKey) {
-      const fp = computeFootprints(plan).get(hit.wall.id);
-      this.setHighlight(key, fp ? wallPrisms(fp, hit.wall, plan.openings) : null, color);
-    }
+    this.setHighlight('',null);
   }
 
   private openingPrism(wallId: string, offset: number, width: number, height: number): WallPrism | null {
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     const fp = computeFootprints(plan).get(wallId);
     if (!fp) return null;
     const pad = 0.5; // a hair thicker than the wall so it shows on both faces
@@ -1188,66 +1222,37 @@ export class EditToolsSystem extends createSystem({
     return { wallId, poly, z0: 0, z1: height };
   }
 
-  private refreshFixtureOutlines(app: Entity, tool: string): void {
-    const plan = appContext().session.store.plan;
-    const { theta, tx, tz } = appContext().transform;
-    const changed = this.outlinePlan !== plan || theta !== this.outlineTransform.x || tx !== this.outlineTransform.y || tz !== this.outlineTransform.z;
-    if (changed) this.outlineTransform.set(theta, tx, tz);
-    const active = this.drag?.kind === 'fixture' ? this.drag : null;
-    const hover = interaction.roomPointerActive && (tool === Tool.Select || tool === Tool.Delete)
-      ? active?.id ?? this.fixtureHit?.fixture.id ?? '' : '';
-    const kind = app.getValue(AppState, 'selectedKind');
-    const selected = tool === Tool.Select && (kind === Selection.Fixture || kind === Selection.Soffit)
-      ? app.getValue(AppState, 'selectedId') ?? '' : '';
-    const hoverFixture = hover ? plan.fixtures.find((f) => f.id === hover) : undefined;
-    const selectedFixture = selected ? plan.fixtures.find((f) => f.id === selected) : undefined;
-    this.fixtureOutline.visible = !!hoverFixture && this.fixtureVisible(app, hoverFixture);
-    this.selectionOutline.visible = selected !== hover && !!selectedFixture && this.fixtureVisible(app, selectedFixture);
-    this.fixtureOutline.material.color.setHex(active ? active.flush ? 0x46e2bc : 0xfacc15 : tool === Tool.Delete ? COLOR.delete : COLOR.select);
-    if (changed || this.outlineFixture !== hover) {
-      this.outlineFixture = hover;
-      if (hoverFixture) this.writeFixtureOutline(plan, hoverFixture, this.fixtureRibbon);
-    }
-    if (changed || this.outlineSelected !== selected) {
-      this.outlineSelected = selected;
-      if (selectedFixture) this.writeFixtureOutline(plan, selectedFixture, this.selectionRibbon);
-    }
-    this.outlinePlan = plan;
-  }
-
-  private writeFixtureOutline(plan: Plan, fixture: Fixture, ribbon: RibbonStroke): void {
-    const { transform } = appContext();
-    const poly = fixtureFootprint(plan, fixture);
-    if (poly.length < 3) { ribbon.reset(); ribbon.finish(); return; }
-    // Scans can have irregular outlines. Draw the bounds of those
-    // outlines using the same four reusable corner vectors as regular boxes.
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    if (poly.length !== 4) {
-      for (const p of poly) {
-        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+  private refreshSelectionVisuals(app:Entity,tool:string):void {
+    const plan=editTarget().plan,t=appContext().transform;
+    let kind='',id='';
+    let color:number=tool===Tool.Delete?SELECTION_COLOR.delete:SELECTION_COLOR.hover;
+    const drag=this.drag;
+    if(interaction.roomPointerActive&&(tool===Tool.Select||tool===Tool.Delete)){
+      if(drag){
+        color=(drag.kind==='fixture'&&drag.flush)||(drag.kind==='pin'&&drag.on)||this.dragSnapped?SELECTION_COLOR.snapped:SELECTION_COLOR.grabbed;
+        if(drag.kind==='fixture'){kind='fixture';id=drag.id;}
+        else if(drag.kind==='pin'){kind='pin';id=drag.markerId;}
+        else if(drag.kind==='aperture'){kind=drag.cutout?'cutout':'door';id=drag.id;}
+        else if(drag.kind==='door'){kind='door';id=drag.openingId;}
+        else if(drag.kind==='wall'){kind='wall';id=drag.wallId;}
+        else if(drag.kind==='node'){kind='wall';id=plan.walls.find(w=>w.a===drag.nodeId||w.b===drag.nodeId)?.id??'';}
+      }else if(this.hoverHandle){
+        const h=this.hoverHandle;
+        if(h.kind==='aperture'){kind=h.cutout?'cutout':'door';id=h.id;}
+        else if(h.kind==='door'){kind='door';id=h.openingId;}
+        else if(h.kind==='wall'){kind='wall';id=h.wallId;}
+        else {kind='wall';id=plan.walls.find(w=>w.a===h.nodeId||w.b===h.nodeId)?.id??'';}
+      }else if(this.pinHit){kind='pin';id=this.pinHit.id;}
+      else if(this.measureHit){kind='measure';id=this.measureHit.measure.id;}
+      else if(this.fixtureHit){kind='fixture';id=this.fixtureHit.fixture.id;}
+      else if(this.wallHit){
+        const h=this.wallHit,cut=!h.opening&&plan.cutouts.find(c=>c.wallId===h.wall.id&&insideOutline({u:h.along,v:h.height},c.points));
+        kind=h.opening?'door':cut?'cutout':'wall';id=h.opening?.id||(cut?cut.id:h.wall.id);
       }
     }
-    const bottom = this.outlineBottom, top = this.outlineTop;
-    const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
-    const height = fixtureTop(plan, fixture) * INCH_M;
-    for (let i = 0; i < 4; i++) {
-      const px = poly.length === 4 ? poly[i]!.x : i < 2 ? minX : maxX;
-      const py = poly.length === 4 ? poly[i]!.y : i === 0 || i === 3 ? minY : maxY;
-      const x = (c * px - s * py) * INCH_M + transform.tx;
-      const z = (s * px + c * py) * INCH_M + transform.tz;
-      bottom[i]!.set(x, fixture.z * INCH_M, z);
-      top[i]!.set(x, height, z);
-    }
-    ribbon.reset();
-    ribbon.append(bottom, 0.006, true);
-    ribbon.append(top, 0.006, true);
-    for (let i = 0; i < 4; i++) {
-      this.outlineEdge[0]!.copy(bottom[i]!);
-      this.outlineEdge[1]!.copy(top[i]!);
-      ribbon.append(this.outlineEdge, 0.006);
-    }
-    ribbon.finish();
+    this.hoverVisual.show(plan,t,kind,id,color);
+    const selected=app.getValue(AppState,'selectedId')??'';
+    this.selectedVisual.show(plan,t,app.getValue(AppState,'selectedKind')??'',tool===Tool.Select&&selected!==id?selected:'',SELECTION_COLOR.selected);
   }
 
   private setHighlight(key: string, prisms: WallPrism[] | null, color = COLOR.select): void {
@@ -1264,27 +1269,4 @@ export class EditToolsSystem extends createSystem({
   private say(app: Entity, message: string): void {
     app.setValue(AppState, 'message', message);
   }
-}
-
-/** A cut-out filled in on both faces of its wall (room meters), for the hover highlight. */
-function cutoutFill(plan: Plan, c: Cutout, t: PlanTransform): Float32Array {
-  const w = plan.walls.find((x) => x.id === c.wallId);
-  if (!w) return new Float32Array(0);
-  const { a, b } = wallEnds(plan, w);
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const dx = (b.x - a.x) / len;
-  const dy = (b.y - a.y) / len;
-  const pts = c.points.map((p) => new Vector2(p.u, p.v));
-  const tris = ShapeUtils.triangulateShape(pts, []);
-  const out: number[] = [];
-  for (const side of [-1, 1]) {
-    const off = side * (w.thickness / 2 + 0.3);
-    for (const tri of tris)
-      for (const i of tri) {
-        const p = c.points[i]!;
-        const q = planToWorld(t, { x: a.x + dx * p.u - dy * off, y: a.y + dy * p.u + dx * off });
-        out.push(q.x, p.v * INCH_M, q.z);
-      }
-  }
-  return new Float32Array(out);
 }
