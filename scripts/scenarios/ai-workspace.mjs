@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
@@ -47,13 +47,20 @@ try {
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
   await pinch({ x: -0.2, y: 1.25, z: -1.02 });
+  await aim({ x: -0.6, y: 1.0, z: -1.02 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(300);
+  await aim({ x: -0.25, y: 1.0, z: -1.02 });
+  await aim({ x: -0.35, y: 1.25, z: -1.02 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(300);
   await send('Make this wall 106 inches');
 
   let { calls, transcript } = browser('status');
-  check('live Send forwards the text, selected wall and spatial mark in JSON mode',
+  check('live Send forwards the text, selected wall, point and area trace in JSON mode',
     calls.length === 1 && calls[0].prompt === 'Make this wall 106 inches'
       && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
-      && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks === 1);
+      && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
   check('Send shows the reply, clears the input and opens proposal review',
     reply() === 'I suggest 106 inches.' && transcript === '' && shown('proposal-apply') && shown('ai-new-chat'), reply());
 

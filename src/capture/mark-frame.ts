@@ -1,6 +1,6 @@
 import { Vector3, type Camera } from '@iwsdk/core';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
-import type { SpatialMark } from '../core/marks.js';
+import { smoothMarkPath, type SpatialMark } from '../core/marks.js';
 import { INCH_M } from '../core/units.js';
 
 /** Frame annotation uses the viewer camera at capture time. Browser video does not expose calibrated intrinsics. */
@@ -18,7 +18,8 @@ export function drawFrameMarks(ctx: CanvasRenderingContext2D, camera: Camera, tr
   };
   ctx.save();
   ctx.strokeStyle = '#46e2bc';
-  ctx.lineWidth = Math.max(2, width / 240);
+  ctx.lineWidth = Math.max(3, width / 180);
+  ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const mark of marks) {
     ctx.beginPath();
@@ -26,7 +27,7 @@ export function drawFrameMarks(ctx: CanvasRenderingContext2D, camera: Camera, tr
       const at = project(mark.x, mark.y, mark.z);
       if (at) ctx.arc(...at, Math.max(6, width / 100), 0, Math.PI * 2);
     } else {
-      const polygon = mark.points.map(([x, y, z]) => project(x, y, z));
+      const polygon = smoothMarkPath(mark.points, true).map(([x, y, z]) => project(x, y, z));
       if (polygon.every((p) => p !== null)) {
         polygon.forEach((p, index) => index ? ctx.lineTo(...p) : ctx.moveTo(...p));
         ctx.closePath();

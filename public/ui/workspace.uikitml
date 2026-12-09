@@ -6,12 +6,15 @@
   .title:dark { color: #f3fff8; }
   .copy { font-size: 16px; line-height: 1.35; color: #314d41; }
   .copy:dark { color: #dcebe3; }
+  .prompt-label { max-width: 340px; flex-shrink: 1; text-align: left; }
 </style>
 <Panel class="root">
   <div class="body">
     <div class="title">Design assistant</div>
     <div id="ai-context" class="copy">Pinch to mark a point. Hold and trace to mark an area.</div>
-    <Input id="ai-transcript" size="sm" placeholder="Type or use keyboard dictation" />
+    <Button id="ai-transcript" variant="secondary">
+      <ButtonLabel id="ai-transcript-label" class="prompt-label">Type or dictate a request</ButtonLabel>
+    </Button>
     <div id="ai-response" class="copy">Describe a change or point at a surface.</div>
     <div class="row">
       <Button id="ai-send" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>

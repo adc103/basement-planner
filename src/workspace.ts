@@ -1,10 +1,9 @@
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
 import { aiService, HISTORY_LIMIT, type AITurn } from './ai/service.js';
-import type { Input } from '@pmndrs/uikit-horizon';
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
-  BufferAttribute, BufferGeometry, createSystem, Euler, Group, LineBasicMaterial, LineSegments, Pressed, Quaternion,
+  BufferAttribute, BufferGeometry, createSystem, DoubleSide, Euler, Group, Mesh, MeshBasicMaterial, Pressed, Quaternion,
   Vector3, VisibilityState, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
@@ -14,16 +13,17 @@ import { planSpace, roomState } from './app/plan-space.js';
 import { workspacePreferences } from './app/workspace-preferences.js';
 import { worldToPlan } from './core/alignment.js';
 import { pickDesignSurface, type Ray3 } from './core/pick.js';
-import { pointMarkFromHit, type SpatialMark } from './core/marks.js';
+import { pointMarkFromHit, type MarkPoint, type SpatialMark } from './core/marks.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
 import { RightSelectTracker } from './input/right-select.js';
 import { surfaceProbe } from './tools/surface-probe.js';
+import { markStrokePositions } from './ui/mark-stroke.js';
 import { setPanelActive } from './ui/panel-active.js';
+import { WorkspaceInput } from './ui/workspace-input.js';
 import { uiFocus } from './ui/ui-focus.js';
 
 const READY = 'Describe a change or point at a surface.';
-type XYZ = [number, number, number];
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
@@ -42,10 +42,11 @@ export class WorkspaceSystem extends createSystem({
   private readonly hit = { p: new Vector3(), n: new Vector3() };
   private readonly tracker = new RightSelectTracker();
   private readonly marks: SpatialMark[] = [];
-  private readonly path: XYZ[] = [];
+  private readonly path: MarkPoint[] = [];
   private readonly overlay = new Group();
-  private readonly material = new LineBasicMaterial({ color: 0x46e2bc });
-  private readonly lines = new LineSegments(new BufferGeometry(), this.material);
+  private readonly material = new MeshBasicMaterial({ color: 0x46e2bc, side: DoubleSide });
+  private readonly savedStrokes = new Mesh(new BufferGeometry(), this.material);
+  private readonly activeStroke = new Mesh(new BufferGeometry(), this.material);
   private start: PointMark | null = null;
   private baseId = '';
   private serial = 0;
@@ -56,6 +57,7 @@ export class WorkspaceSystem extends createSystem({
   private readonly history: AITurn[] = [];
   private cameraFrame: Blob | null = null;
   private transcript = '';
+  private promptInput?: WorkspaceInput;
   private selectedKind = '';
   private selectedId = '';
   private paintedMarks = -1;
@@ -67,8 +69,10 @@ export class WorkspaceSystem extends createSystem({
     this.doc = this.world.getSceneObject<UIKitMLAsset>('workspace');
     setPanelActive(this.panel, false);
     this.overlay.name = 'AI spatial context';
-    this.lines.frustumCulled = false;
-    this.overlay.add(this.lines);
+    this.savedStrokes.name = 'AI saved marks';
+    this.activeStroke.name = 'AI active mark';
+    this.savedStrokes.visible = this.activeStroke.visible = false;
+    this.overlay.add(this.savedStrokes, this.activeStroke);
     planSpace.add(this.overlay);
     const on = (id: string, handler: (app: Entity) => void) => {
       const target = this.doc?.getElementById(id);
@@ -100,26 +104,9 @@ export class WorkspaceSystem extends createSystem({
         this.say('Camera frame removed. Tap Camera to take another.');
       } else void this.look();
     });
-    const input = this.doc?.getElementById<Input>('ai-transcript');
-    if (input) {
-      input.name = 'ai-transcript';
-      const native = input.input.element;
-      native.maxLength = 500;
-      native.inputMode = 'text';
-      native.setAttribute('aria-label', 'Design request');
-      // Quest's system keyboard focuses the DOM input and may scroll it into
-      // view while typing. Keep UIKit's invisible input inside the viewport.
-      native.style.position = 'fixed';
-      native.style.left = '0';
-      native.style.width = '1px';
-      native.style.height = '1px';
-      on('ai-transcript', () => {
-        if (native.ownerDocument.activeElement !== native) native.focus({ preventScroll: true });
-      });
-      input.setProperties({ disabled: true, value: '', onValueChange: (value: string) => {
-        this.transcript = value;
-        input.setProperties({ value });
-      } });
+    if (this.doc?.getElementById('ai-transcript')) {
+      this.promptInput = new WorkspaceInput(document, (value) => this.updateTranscript(value));
+      on('ai-transcript', () => this.promptInput?.focus());
     }
     on('ai-send', (app) => { void this.send(app); });
     const xr = this.world.renderer.xr;
@@ -132,7 +119,8 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.overlay.removeFromParent();
-      this.lines.geometry.dispose();
+      this.savedStrokes.geometry.dispose();
+      this.activeStroke.geometry.dispose();
       this.material.dispose();
     });
   }
@@ -169,20 +157,21 @@ export class WorkspaceSystem extends createSystem({
         const draft = workspacePreferences().draft;
         if (draft !== this.loadedDraft) {
           this.loadedDraft = draft;
-          this.transcript = draft;
+          this.updateTranscript(draft);
         }
-        this.doc?.getElementById<Input>('ai-transcript')?.setProperties({ value: this.transcript, disabled: false });
+        this.promptInput?.open(this.transcript, this.world.renderer.xr.getSession());
         this.say(session.review.activeProposal?.summary ?? this.history.at(-1)?.reply ?? READY);
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
-        this.start = null;
-        this.draw();
+        this.clearTrace();
         this.stopInput();
       }
     }
     this.overlay.visible = inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     if (!show) return;
+    // The Quest keyboard can change the native value while XR is blurred.
+    this.promptInput?.read();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
     if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedCamera !== !!this.cameraFrame) {
@@ -205,7 +194,10 @@ export class WorkspaceSystem extends createSystem({
       const event = this.tracker.update(input, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
         this.path.length = 0;
         this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
-        if (this.start) this.path.push([this.start.x, this.start.y, this.start.z]);
+        if (this.start) {
+          this.path.push([this.start.x, this.start.y, this.start.z]);
+          this.drawTrace();
+        }
       });
       if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
       if (event) {
@@ -213,14 +205,11 @@ export class WorkspaceSystem extends createSystem({
           if (hit && this.path.length < 96) this.samplePath(hit);
           const s = this.start;
           this.marks.push(this.path.length < 3 ? s : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! });
+          this.draw();
         }
-        this.start = null;
-        this.draw();
+        this.clearTrace();
       }
-    } else if (this.start) {
-      this.start = null;
-      this.draw();
-    }
+    } else if (this.start) this.clearTrace();
   }
 
   private markSurface(app: Entity): SurfaceHit | null {
@@ -251,43 +240,29 @@ export class WorkspaceSystem extends createSystem({
     const off = (p.x - s.x) * n[0] + (p.y - s.y) * n[1] + (z - s.z) * n[2];
     if (Math.abs(off) < 3) {
       this.path.push([p.x - off * n[0], p.y - off * n[1], z - off * n[2]]);
-      this.draw();
+      this.drawTrace();
     }
   }
 
   private draw(): void {
-    const vertices: number[] = [];
-    const point = (p: XYZ) => vertices.push(p[0] * INCH_M, p[2] * INCH_M, p[1] * INCH_M);
-    const polygon = (points: XYZ[]) => points.forEach((p, i) => { point(p); point(points[(i + 1) % points.length]!); });
-    for (const mark of this.marks) {
-      const n = mark.normal ?? [0, 0, 1];
-      if (mark.kind === 'area') polygon(mark.points.map(([x, y, z]) => [x + n[0] * 0.3, y + n[1] * 0.3, z + n[2] * 0.3]));
-      else {
-        this.aim.set(...n).normalize();
-        this.orientation.setFromUnitVectors(this.head.set(0, 0, 1), this.aim);
-        const cx = mark.x + n[0] * 0.3, cy = mark.y + n[1] * 0.3, cz = mark.z + n[2] * 0.3;
-        const ring: XYZ[] = [];
-        for (let i = 0; i < 16; i++) {
-          const a = i * Math.PI / 8;
-          this.head.set(3 * Math.cos(a), 3 * Math.sin(a), 0).applyQuaternion(this.orientation);
-          ring.push([cx + this.head.x, cy + this.head.y, cz + this.head.z]);
-        }
-        polygon(ring);
-      }
-    }
-    if (this.start) {
-      const n = this.start.normal!;
-      const offset = ([x, y, z]: XYZ): XYZ => [x + n[0] * 0.35, y + n[1] * 0.35, z + n[2] * 0.35];
-      for (let i = 1; i < this.path.length; i++) {
-        point(offset(this.path[i - 1]!));
-        point(offset(this.path[i]!));
-      }
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
-    const previous = this.lines.geometry;
-    this.lines.geometry = geometry;
-    previous.dispose();
+    this.setStroke(this.savedStrokes, markStrokePositions(this.marks));
+  }
+
+  private drawTrace(): void {
+    this.setStroke(this.activeStroke, markStrokePositions([], this.path, this.start?.normal));
+  }
+
+  private clearTrace(): void {
+    if (!this.start) return;
+    this.start = null;
+    this.path.length = 0;
+    this.activeStroke.visible = false;
+  }
+
+  private setStroke(mesh: Mesh<BufferGeometry, MeshBasicMaterial>, positions: Float32Array): void {
+    mesh.geometry.dispose();
+    mesh.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
+    mesh.visible = positions.length > 0;
   }
 
   private propose(app: Entity): void {
@@ -327,9 +302,11 @@ export class WorkspaceSystem extends createSystem({
     this.yaw.setFromQuaternion(this.orientation, 'YXZ');
     this.yaw.set(0, this.yaw.y, 0, 'YXZ');
     this.orientation.setFromEuler(this.yaw);
-    this.aim.set(0.30, -0.08, -0.92).applyQuaternion(this.orientation);
+    // Center the card above the main pointing area and face the viewer.
+    this.aim.set(0, 0.17, -0.92).applyQuaternion(this.orientation);
     object.position.copy(this.head).add(this.aim);
-    object.quaternion.copy(this.orientation);
+    object.parent?.worldToLocal(object.position);
+    object.lookAt(this.head);
   }
 
   private say(text: string): void {
@@ -352,9 +329,17 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-send')?.setProperties({ disabled: false });
   }
 
+  private updateTranscript(value: string): void {
+    if (this.transcript === value) return;
+    this.transcript = value;
+    const characters = Array.from(value);
+    const preview = characters.length > 72 ? '…' + characters.slice(-72).join('') : value;
+    this.setText('ai-transcript-label', preview || 'Type or dictate a request');
+  }
+
   private clearTranscript(): void {
-    this.transcript = '';
-    this.doc?.getElementById<Input>('ai-transcript')?.setProperties({ value: '' });
+    this.promptInput?.write('');
+    this.updateTranscript('');
   }
 
   private resetConversation(): void {
@@ -370,9 +355,10 @@ export class WorkspaceSystem extends createSystem({
     const config = loadAIConfig();
     const live = isLiveAI(config);
     this.refreshChatControls(live);
+    this.promptInput?.read();
     const prompt = redactAISecrets(this.transcript.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
-    this.doc?.getElementById<Input>('ai-transcript')?.input.blur();
+    this.promptInput?.blur();
     if (!live) {
       return this.say(`Demo mode received: "${prompt}". Custom prompts require an AI provider. See AI Setup in the companion.`);
     }
@@ -419,9 +405,7 @@ export class WorkspaceSystem extends createSystem({
     this.cameraRequest?.abort();
     this.cameraRequest = null;
     this.cameraFrame = null;
-    const input = this.doc?.getElementById<Input>('ai-transcript');
-    input?.input.blur();
-    input?.setProperties({ disabled: true });
+    this.promptInput?.close();
   }
 
   private async look(): Promise<void> {

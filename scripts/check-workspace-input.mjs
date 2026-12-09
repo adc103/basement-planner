@@ -11,5 +11,7 @@ export default async function checkWorkspaceInput({ page, frame }) {
   }), true);
   await page.keyboard.type('Try a taller wall');
   assert.equal(await input.inputValue(), 'Try a taller wall');
+  // Simulate a native keyboard value arriving without a desktop key event.
+  await input.evaluate((element) => { element.value += ' with storage'; });
   return { editable: true };
 }
