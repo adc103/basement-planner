@@ -204,7 +204,7 @@ export class FixtureModels {
     this.boxes.name = 'ProceduralFixtureBoxes';
     this.rects.name = 'ProceduralWallFixtures';
     for (const finish of MODEL_FINISHES) {
-      const map = finish === 'glass' ? null : finishTexture(finish);
+      const map = finish === 'glass' || typeof document === 'undefined' ? null : finishTexture(finish);
       this.materials.set(finish, { map, solid: sharedMaterial(map, false),
         translucent: sharedMaterial(map, true), ghost: sharedMaterial(map, true, 0.38) });
     }
@@ -295,7 +295,7 @@ export class FixtureModels {
       const face = (wall.thickness + fixture.depth) * side / 2;
       x = a.x + c * offset - s * face;
       y = a.y + s * offset + c * face;
-      yaw = angle + (side === 1 ? Math.PI : 0);
+      yaw = angle + (side === -1 ? Math.PI : 0);
     } else {
       yaw = fixture.yaw;
     }

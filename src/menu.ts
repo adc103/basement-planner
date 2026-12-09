@@ -298,7 +298,7 @@ export class MenuSystem extends createSystem({
         const saved = session.savePlanAsVariant(review.previewPlan, review.activeProposal.summary);
         review.discard();
         this.setTool(app, Tool.None);
-        app.setValue(AppState, 'message', `Saved as variant "${saved.name}". Switch layouts in Companion → Plans & Variants.`);
+        app.setValue(AppState, 'message', `Saved as variant "${saved.name}". Switch layouts in Companion > Plans & Variants.`);
       } catch (error) {
         this.reviewFeedback = error instanceof Error ? error.message : 'Could not save the variant.';
       }

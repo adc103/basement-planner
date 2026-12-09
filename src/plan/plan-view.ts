@@ -171,6 +171,7 @@ export class PlanViewSystem extends createSystem({
     this.highlights.name = 'ProposalHighlights';
     this.highlights.renderOrder = -6;
     this.highlights.frustumCulled = false;
+    this.removedHighlights.frustumCulled = false;
     this.fixtureModels = new FixtureModels();
     planSpace.add(this.fixtureFill, this.fixtureEdges, this.fixtureModels.boxes, this.fixtureModels.rects, this.highlights, this.removedHighlights);
     this.cleanupFuncs.push(() => {

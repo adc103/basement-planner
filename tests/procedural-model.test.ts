@@ -1,9 +1,10 @@
+import { Vector3 } from '@iwsdk/core';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_MODELS } from '../src/core/builtinModels';
 import { OBJECT_PRESETS } from '../src/core/fixtures';
-import { createEmptyPlan, parsePlan } from '../src/core/plan';
+import { createEmptyPlan, FixtureSchema, parsePlan, WallSchema } from '../src/core/plan';
 import { ProceduralModelSchema } from '../src/core/proceduralModel';
-import { compileFixtureModel, disposeFixtureModel } from '../src/plan/fixture-models';
+import { compileFixtureModel, disposeFixtureModel, FixtureModels } from '../src/plan/fixture-models';
 
 const sample = {
   bounds: [32, 20, 60],
@@ -31,6 +32,30 @@ describe('declarative fixture models', () => {
       expect(ProceduralModelSchema.safeParse(BUILTIN_MODELS[preset.assetId]).success, preset.id).toBe(true);
     }
     expect(OBJECT_PRESETS.find((preset) => preset.id === 'custom-box')).not.toHaveProperty('assetId');
+  });
+
+  it.each([[120, 0], [96, 72]])('faces wall fixtures outward along a wall ending at (%i, %i)', (x, y) => {
+    const plan = createEmptyPlan();
+    plan.nodes = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x, y }];
+    plan.walls = [WallSchema.parse({ id: 'w', a: 'a', b: 'b', height: 96, thickness: 6 })];
+    const sides = [1, -1] as const;
+    plan.fixtures = sides.map((side) => FixtureSchema.parse({
+      id: `panel-${side}`, kind: 'new', shape: 'rect', category: 'panel', assetId: 'panel',
+      x: 0, y: 0, z: 42, width: 16, depth: 1, height: 30,
+      attachment: { kind: 'wall', wallId: 'w', offset: 60, side },
+    }));
+    const models = new FixtureModels();
+    try {
+      models.rebuild(plan, null);
+      expect(models.rects.children).toHaveLength(2);
+      const outward = new Vector3(-y, 0, x).normalize();
+      for (const side of sides) {
+        const front = models.rects.getObjectByName(`FixtureModel:panel-${side}`)!.getWorldDirection(new Vector3());
+        expect(front.dot(outward)).toBeCloseTo(side);
+      }
+    } finally {
+      models.dispose();
+    }
   });
 
   it('accepts all primitives, holes and mirrorX while enforcing shape and geometry budgets', () => {

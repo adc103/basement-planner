@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -20,6 +20,12 @@ check('panel within comfortable reach', reach > 0.5 && reach < 1.1, `${reach.toF
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.6, y: 1.1, z: -1.02 } });
 await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
+if (!hands) {
+  const pose = await gripPanel(panel, 'wall-lower');
+  check('grip moves the inspector and release keeps its position', pose.movement > 0.12 && pose.releasedMovement < 0.025,
+    JSON.stringify(pose));
+  check('grip by itself leaves the selected wall and edit history alone', state(app).selectedKind === 'wall' && !state(app).canUndo);
+}
 // Its Height -6 in button lowers the wall (wall-height-down). Press via its target.
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 const undoBefore = state(app).canUndo;

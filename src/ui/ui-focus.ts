@@ -1,4 +1,5 @@
 import { createSystem, Hovered, Pressed, Raycaster, RayInteractable, Vector3, type Intersection, type Object3D } from '@iwsdk/core';
+import { panelGrip } from './panel-grip.js';
 
 /**
  * Whether the right (tool) ray is on a panel this frame. Tools read it to hide
@@ -29,7 +30,8 @@ export class UiFocusSystem extends createSystem({
   }
 
   update(): void {
-    uiFocus.onPanel = false;
+    uiFocus.onPanel = panelGrip.hand === 'right';
+    if (uiFocus.onPanel) return;
     if (this.queries.hovered.entities.size === 0 && this.queries.pressed.entities.size === 0) return;
     const space = this.player.raySpaces.right;
     space.getWorldPosition(this.origin);

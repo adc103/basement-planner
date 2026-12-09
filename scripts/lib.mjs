@@ -91,6 +91,29 @@ export async function pinch(target, { hold = 0.12, after = 250 } = {}) {
   await sleep(after);
 }
 
+/** Aim, squeeze, move the controller ray, and release a floating panel. */
+export async function gripPanel(entityIndex, targetName) {
+  const target = targets().find(({ name }) => name === targetName);
+  if (!target) throw new Error(`No panel target ${targetName} for grip`);
+  const pose = () => state(entityIndex, 'Transform').position;
+  const squeeze = (value) => cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value }] });
+  const before = pose();
+  await aim(target.position);
+  squeeze(1);
+  let moved;
+  try {
+    await sleep(180);
+    await aim({ ...target.position, x: target.position.x + 0.2, y: target.position.y + 0.05 });
+    moved = pose();
+  } finally {
+    squeeze(0);
+  }
+  await aim(target.position);
+  const released = pose();
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return { movement: distance(before, moved), releasedMovement: distance(moved, released) };
+}
+
 export function targets() {
   return cli(['xr', 'list-targets']).result.targets;
 }

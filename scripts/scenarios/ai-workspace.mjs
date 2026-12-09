@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
@@ -99,18 +99,24 @@ try {
     calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
       && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
-  check('rich and long replies keep the composer within a fixed card',
-    Number.isFinite(emptyHeight) && cardHeight() === emptyHeight && shown('ai-send')
+  check('the wider and taller card keeps the composer visible for an unusually long reply',
+    emptyHeight >= 690 && layout(workspace, '#ai-thread').panel.computedSize?.width >= 760 &&
+      cardHeight() === emptyHeight && shown('ai-send')
       && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
   for (let i = 0; i < 8 && tail()?.state.clipped && !inspect(workspace, '#ai-later').state.disabled; i++) await clickUi('ai-later');
   check('Later reveals the end of a long answer', tail()?.state.visible === true);
   await clickUi('ai-earlier');
   check('Earlier scrolls back through the answer', inspect(workspace, '#ai-later').state.disabled === false);
 
+  await send('Summarize that in a few points.');
+  const summaryTitle = replies().find((reply) => reply.text === 'Wall summary');
+  const summaryEnd = replies().find((reply) => reply.text === 'End of the summary.');
+  check('the whole nine-point reply is visible when it arrives', summaryTitle?.state.visible === true &&
+    !summaryTitle?.state.clipped && summaryEnd?.state.visible === true && !summaryEnd?.state.clipped);
   await send('Hold this request until Stop');
   check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
   await clickUi('ai-stop');
-  check('Stop aborts the fetch and leaves the draft available', browser('status').calls[3]?.canceled === true
+  check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
   const stopped = 'Hold this request until Stop';
@@ -155,6 +161,11 @@ try {
   await sleep(450);
   await clickUi('ask-ai');
   check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+  if (!hands) {
+    const pose = await gripPanel(workspace, 'ai-close');
+    check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025,
+      JSON.stringify(pose));
+  }
   await clickUi('ai-close');
 
   const errors = errorsSinceReload();
