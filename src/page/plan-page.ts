@@ -1,3 +1,4 @@
+import { floorRegions } from '../core/flooring.js';
 import { findRoomFaces, resolveRooms } from '../core/rooms.js';
 import type { PlanSession } from '../app/planSession.js';
 import { materialTakeoff } from '../core/takeoff.js';
@@ -26,8 +27,8 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
       ? renderPlanSvg(plan, { title: plan.name }, { faces, rooms: resolved }) + LEGEND
       : '<p class="empty">No walls yet. Enter AR, then import Space Setup or draw walls.</p>';
     for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = plan.walls.length === 0;
-    const list = roomSummaries(plan, resolved);
-    const takeoff = materialTakeoff(plan, resolved);
+    const list = plan.settings.defaultFloorFinish !== 'none' ? floorRegions(plan, faces, resolved) : roomSummaries(plan, resolved);
+    const takeoff = materialTakeoff(plan, resolved, faces);
     const totals = takeoff.flooring;
     const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${FINISH_NAMES[r.finish]}</td></tr>`).join('');
     const totalRows = totals

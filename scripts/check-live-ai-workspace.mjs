@@ -13,9 +13,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if (action === 'status') {
       const input = document.querySelector('input[aria-label="Design request"]');
-      return { calls: window.plannerAIScenario.calls, transcript: input?.value };
+      return { calls: window.plannerAIScenario.calls, transcript: input?.value, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
     }
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
+    if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
+    if (action === 'seed-floor') return window.plannerAIScenario.seedFloor();
     if (action === 'restore') {
       window.plannerAIScenario?.restore();
       return { restored: true };
@@ -25,6 +27,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     // Load Vite modules while the browser is idle, before the immersive session.
     const { planSpace } = await import('/src/app/plan-space.ts');
     const { appContext } = await import('/src/app/context.ts');
+    const { prepareModelScript, executeModelScript } = await import('/src/plan/model-sandbox.ts');
+    const { addWallBetween } = await import('/src/core/ops.ts');
+    const isolated = await executeModelScript('if(typeof localStorage!=="undefined" || typeof parent!=="undefined") throw Error("parent storage exposed"); add(new THREE.BoxGeometry(1,1,1));');
+    let timedOut=false, rejectedOverflow=false;
+    try {await executeModelScript('while(true){}');} catch(e){timedOut=/timed out/i.test(e.message);}
+    try {await prepareModelScript({kind:'script',bounds:[20,20,20],code:'for(let i=0;i<20;i++) add(new THREE.SphereGeometry(10,48,32))'});} catch(e){rejectedOverflow=/25,000 triangles/.test(e.message);}
+    if(isolated.length!==1||!timedOut||!rejectedOverflow) throw Error('Sandbox budget or opaque-origin isolation failed');
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
     const key = 'bp:ai-config:v1';
     const saved = localStorage.getItem(key);
@@ -33,6 +42,20 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
       calls,
+      seedFloor() {
+        const { session } = appContext();
+        session.store.edit('Seed unnamed gapped floor',draft=>{
+          const points=[{x:0,y:0},{x:120,y:0},{x:120,y:-120},{x:0,y:-120}];
+          for(let i=0;i<3;i++)addWallBetween(draft,points[i],points[i+1],{height:96,thickness:4.5});
+        });
+        return {rooms:session.store.plan.rooms.length};
+      },
+      unnamedFloor() {
+        const {session}=appContext();
+        const floor=planSpace.getObjectByName('RoomFloorFinishes');
+        const base=session.store.plan;
+        return {rooms:base.rooms.length,finish:base.settings.defaultFloorFinish,preview:session.review.previewPlan?.settings.defaultFloorFinish,visible:floor?.visible,vertices:floor?.geometry.getAttribute('position')?.count??0};
+      },
       phaseTwo() {
         const { session } = appContext();
         const model = planSpace.getObjectByName('FixtureModel:phase-two-chair');
@@ -41,6 +64,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const saved = variants.list.find((entry) => entry.name === 'Add a chair and finish the studio');
         return {
           modelParts: model?.children.length ?? 0,
+          solid: model?.children.every(m=>!m.material.transparent && m.material.depthWrite && m.material.opacity===1) ?? false,
           ceilingVertices: ceiling?.geometry.getAttribute('position')?.count ?? 0,
           active: variants.active,
           activeHasFixture: session.store.plan.fixtures.some((fixture) => fixture.id === 'phase-two-chair'),
@@ -66,6 +90,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const call = {
         prompt,
         selected: context.plan.selection?.kind,
+        viewer: context.plan.viewer,
+        stream: request.stream,
         height: wall?.height,
         marks: context.plan.marks.map((mark) => mark.kind),
         priorSummary: context.activeProposal?.summary,
@@ -83,18 +109,27 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           reject(options.signal.reason);
         }, { once: true }));
       }
+      if(prompt==='Stream a thought'){
+        const encoder=new TextEncoder();
+        const chunk=delta=>encoder.encode('data: '+JSON.stringify({choices:[{index:0,delta}]})+'\n\n');
+        let timer;
+        return new Response(new ReadableStream({
+          start(controller){
+            controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
+            timer=setTimeout(()=>{controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.'})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+          },
+          cancel(){clearTimeout(timer);}
+        }),{headers:{'content-type':'text/event-stream'}});
+      }
+      if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });
       if (prompt === 'Add a chair and finish the studio') {
         const room = context.plan.rooms[0];
         const changes = [
           { kind: 'defineModel', id: 'phase-two-oak-chair', model: {
-            bounds: [20, 20, 34], materials: { oak: { finish: 'wood', color: '#885a35' } },
-            parts: [
-              { type: 'box', size: [20, 20, 2], pos: [0, 0, 18], material: 'oak' },
-              { type: 'box', size: [20, 2, 15], pos: [0, 9, 26.5], material: 'oak' },
-              { type: 'box', size: [2, 2, 17], pos: [8, 8, 8.5], material: 'oak', mirrorX: true },
-              { type: 'box', size: [2, 2, 17], pos: [8, -8, 8.5], material: 'oak', mirrorX: true },
-            ],
+            kind: 'script', bounds: [20,20,34],
+            code: `add(roundedBox(20,20,2,.5),{color:'#885a35',finish:'wood',pos:[0,0,18]}); for(const x of [-8,8]) for(const y of [-8,8]) add(new THREE.BoxGeometry(2,2,17),{color:'#885a35',finish:'wood',pos:[x,y,8.5]}); add(roundedBox(20,2,15,.5),{color:'#885a35',finish:'wood',pos:[0,9,26.5]});`,
+
           } },
           { kind: 'placeFixture', fixture: { id: 'phase-two-chair', assetId: 'phase-two-oak-chair', category: 'chair',
             kind: 'new', shape: 'box', x: 25, y: -75, z: 0, width: 20, depth: 20, height: 34, attachment: { kind: 'floor' } } },
@@ -120,6 +155,6 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         ].join('\n') };
       return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
     };
-    return { installed: true };
+    return { installed: true, isolated: true, timedOut, rejectedOverflow };
   }, { action, prompt });
 }

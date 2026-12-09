@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAIClient, jpegMessage, testConnection } from '../src/ai/client';
 import { AI_CONFIG_KEY, defaultAIConfig, isLiveAI, loadAIConfig, normalizeAIConfig, saveAIConfig } from '../src/ai/config';
 import { completeOpenRouterSignIn, OPENROUTER_PKCE_KEY, openRouterSignInUrl, pkceChallenge } from '../src/ai/openrouter-auth';
+import * as sandbox from '../src/plan/model-sandbox';
 import { aiService, parseAIResponse } from '../src/ai/service';
 import { buildReport, debugLog } from '../src/app/debug-report';
 import { createPlanSession } from '../src/app/planSession';
@@ -45,10 +46,12 @@ describe('OpenAI-compatible client', () => {
     await client.complete([message], controller.signal);
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
-    expect(init).toMatchObject({
-      method: 'POST', signal: controller.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      headers: { Authorization: `Bearer ${KEY}`, 'HTTP-Referer': 'https://planner.test', 'X-Title': 'Basement Planner' },
-    });
+    expect(init).toMatchObject({method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get('Authorization')).toBe(`Bearer ${KEY}`);
+    expect(headers.get('HTTP-Referer')).toBe('https://planner.test');
+    expect(headers.get('X-Title')).toBe('Basement Planner');
     expect(JSON.parse(String(init?.body))).toMatchObject({
       model: config.model, response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: [
@@ -64,10 +67,12 @@ describe('OpenAI-compatible client', () => {
     await testConnection({ ...local, baseUrl: 'http://localhost:1234/v1/' }, undefined, { fetch });
     const [[openAI, direct], [custom, localInit]] = fetch.mock.calls;
     expect(openAI).toBe('https://api.openai.com/v1/chat/completions');
-    expect(direct?.headers).toEqual({ 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` });
+    expect(new Headers(direct?.headers).get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(new Headers(direct?.headers).get('content-type')).toBe('application/json');
     expect(JSON.parse(String(direct?.body)).max_completion_tokens).toBe(64);
     expect(custom).toBe('http://localhost:1234/v1/chat/completions');
-    expect(localInit?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(new Headers(localInit?.headers).get('authorization')).toBeNull();
+    expect(new Headers(localInit?.headers).get('content-type')).toBe('application/json');
   });
 
   it('retries only format rejections without JSON mode and remembers the fallback', async () => {
@@ -109,11 +114,26 @@ describe('OpenAI-compatible client', () => {
       init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
     }));
     const waiting = testConnection(config, live.signal, { fetch: pending });
+    await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(1));
     live.abort();
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
     expect(pending).toHaveBeenCalledTimes(1);
   });
 
+
+  it('streams provider reasoning and JSON content, and falls back if streaming is unsupported', async () => {
+    const chunk = (delta: unknown) => `data: ${JSON.stringify({choices:[{delta,index:0}]})}\n\n`;
+    const response = new Response(chunk({reasoning:'Checking doorway clearance'}) + chunk({content:'{"reply":"Clear."}'}) + 'data: [DONE]\n\n',
+      {headers:{'content-type':'text/event-stream'}});
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response);
+    const onThought = vi.fn();
+    expect(await createAIClient(config,{fetch}).complete(ping,undefined,8192,onThought)).toBe('{"reply":"Clear."}');
+    expect(onThought).toHaveBeenCalledWith('Checking doorway clearance');
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).stream).toBe(true);
+    fetch.mockResolvedValueOnce(Response.json({error:{message:'Streaming not supported'}},{status:400})).mockResolvedValueOnce(model({reply:'OK'}));
+    expect(await createAIClient(local,{fetch}).complete(ping)).toBe('{"reply":"OK"}');
+    expect(JSON.parse(String(fetch.mock.calls[2][1]?.body)).stream).toBe(false);
+  });
   it('keeps a keyless local custom endpoint live and guards remote and malformed URLs', async () => {
     expect(isLiveAI(local)).toBe(true);
     expect(isLiveAI({ ...defaultAIConfig('openai') })).toBe(false);
@@ -142,7 +162,7 @@ describe('OpenRouter PKCE', () => {
 
   it('cleans the URL synchronously, consumes state, and stores only the exchanged key with the chosen model', async () => {
     const transient = storage(), persistent = storage();
-    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model' }));
+    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' }));
     const callback = new URL(redirect.searchParams.get('callback_url')!);
     callback.searchParams.set('code', 'one-use-oauth-code');
     const { verifier } = JSON.parse(transient.getItem(OPENROUTER_PKCE_KEY)!);
@@ -156,7 +176,7 @@ describe('OpenRouter PKCE', () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe('https://openrouter.ai/api/v1/auth/keys');
     expect(JSON.parse(String(init?.body))).toEqual({ code: 'one-use-oauth-code', code_verifier: verifier, code_challenge_method: 'S256' });
-    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model' });
+    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' });
     expect(persistent.values.size).toBe(1);
   });
 
@@ -197,7 +217,7 @@ describe('design assistant service', () => {
       history: Array.from({ length: 8 }, (_, i) => ({ prompt: `Question ${i}`, reply: `Answer ${i}` })),
     }, { fetch });
     expect(result).toEqual(corrected);
-    expect(onProgress.mock.calls.flat()).toEqual(['prepare', 'waiting', 'checking', 'repairing']);
+    expect(onProgress.mock.calls.flat()).toEqual(['prepare', 'waiting', 'checking', 'repairing', 'checking']);
     expect(store.plan).toBe(plan);
     expect(store.plan.walls[0]?.height).toBe(96);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -207,6 +227,29 @@ describe('design assistant service', () => {
     expect(initial.messages.at(-1).content).toContain('Raise the wall');
     expect(initial.messages.at(-1).content).toContain('Make it shorter.');
     expect(retry.messages.at(-1).content).toContain('Choose a wall that is staying and unlocked.');
+  });
+
+  it('uses at most two hidden repairs, including malformed JSON and invalid operation IDs', async () => {
+    const good={reply:'Floors updated.',proposal:{summary:'Floor finish',changes:[{kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:true}]}};
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(completion('not json'))
+      .mockResolvedValueOnce(model({reply:'Wall edit',proposal:{summary:'Fix',changes:[{kind:'wallHeight',id:'missing',height:100}]}}))
+      .mockResolvedValueOnce(model(good));
+    const result=await aiService.ask({config,plan:createEmptyPlan(),selection:null,marks:[],prompt:'Flooring'},{fetch});
+    expect(result).toEqual(good);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(String(fetch.mock.calls[2][1]?.body)).messages.at(-1).content).toContain('Choose a wall');
+  });
+
+  it('feeds exact sandbox compiler errors into hidden repair before approving a model', async () => {
+    const proposed=(code:string)=>({reply:'Furniture preview',proposal:{summary:'Custom table',changes:[{kind:'defineModel',id:'custom-table',model:{kind:'script',bounds:[24,24,30],code}}]}});
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model(proposed('const x = ;'))).mockResolvedValueOnce(model(proposed('add(new THREE.BoxGeometry(24,24,30));')));
+    const prepare=vi.spyOn(sandbox,'prepareModelScript').mockRejectedValueOnce(new Error('Unexpected token ;')).mockResolvedValueOnce([]);
+    try {
+      const result=await aiService.ask({config,plan:createEmptyPlan(),selection:null,marks:[],prompt:'Make a custom table.'},{fetch});
+      expect(result.proposal?.changes[0]).toMatchObject({model:{code:'add(new THREE.BoxGeometry(24,24,30));'}});
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).messages.at(-1).content).toContain('Model custom-table: Unexpected token ;');
+    } finally {prepare.mockRestore();}
   });
 
   it('repairs a Phase 2 proposal with a malformed model reference once', async () => {
@@ -227,17 +270,17 @@ describe('design assistant service', () => {
     expect(plan.fixtures).toEqual([]);
   });
 
-  it('keeps parsed replies when the only repair fails, including a transport failure', async () => {
+  it('keeps parsed replies when both repair attempts fail, including a transport failure', async () => {
     const input = { config, plan: createEmptyPlan(), selection: null, marks: [], prompt: 'Move the wall.' };
     for (const retry of [model({ reply: 'Here is a safer idea.', proposal: [] }), new TypeError('offline')]) {
       const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model({ reply: 'Try a shorter wall.', proposal: [] }));
       if (retry instanceof Error) fetch.mockRejectedValueOnce(retry);
-      else fetch.mockResolvedValueOnce(retry);
+      else fetch.mockResolvedValueOnce(retry).mockResolvedValueOnce(retry.clone());
       const answer = await aiService.ask(input, { fetch });
       expect(answer.reply).toMatch(/idea|shorter wall/);
       expect(answer.issue).toMatch(/proposal could not/);
       expect(answer.proposal).toBeUndefined();
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(retry instanceof Error ? 2 : 3);
     }
   });
 });

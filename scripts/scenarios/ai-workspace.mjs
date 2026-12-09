@@ -38,7 +38,8 @@ setState(app, 'demoRequested', true);
 await sleep(450);
 
 try {
-  browser('install');
+  const isolated = browser('install');
+  check('opaque-origin worker isolates scripts and enforces timeout and triangle budget', isolated.isolated && isolated.timedOut && isolated.rejectedOverflow);
   await enterXR();
   setState(app, 'roomSetup', 'done');
   cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
@@ -65,6 +66,11 @@ try {
 
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
+  check('live chat exposes Speak and voice reply controls', shown('ai-speak') && shown('ai-voice'));
+  const initialVoice=browser('status').voiceReplies;
+  await clickUi('ai-voice');
+  check('voice reply toggle persists to this browser', browser('status').voiceReplies === !initialVoice);
+  if (browser('status').voiceReplies) await clickUi('ai-voice');
   await pinch({ x: -0.52, y: 1.25, z: -1.02 });
   await aim({ x: -0.92, y: 1.0, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
@@ -79,7 +85,7 @@ try {
   check('live Send forwards the text, selected wall, point and area trace in JSON mode',
     calls.length === 1 && calls[0].prompt === 'Make this wall 106 inches'
       && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
-      && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
+      && calls[0].stream && calls[0].viewer?.position.length===3 && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
   check('Send shows the reply, clears the input and opens proposal review',
     replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
   const userBubble = inspect(workspace, '.chat-user-bubble');
@@ -148,11 +154,18 @@ try {
   check('resending the restored draft adds exactly one user bubble and receives a reply',
     users().filter((entry) => entry.text === stopped).length === 1 && replies().some((entry) => entry.text === 'Ready to continue.'));
 
+  await send('Stream a thought');
+  const thought = inspect(workspace, '#ai-thought');
+  check('provider reasoning streams into the live thought preview', thought?.text?.includes('Checking doorway clearance') && thought.state.visible);
+  await sleep(7000);
+  check('thought preview collapses when the streamed reply arrives', !inspect(workspace, '#ai-thought')?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.'));
+
   const phaseTwo = 'Add a chair and finish the studio';
   await send(phaseTwo);
+  await sleep(1500);
   const after = browser('phase-two');
-  check('Phase 2 previews the custom mesh and ceiling without committing the fixture or model',
-    after.modelParts === 1 && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('ai-proposal-save-variant'), JSON.stringify(after));
+  check('Script furniture renders solid and previews the ceiling without committing the fixture or model',
+    after.modelParts === 1 && after.solid && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('ai-proposal-save-variant'), JSON.stringify(after));
   await clickUi('ai-proposal-compare');
   const before = browser('phase-two');
   check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
@@ -187,6 +200,13 @@ try {
   check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
   await clickUi('ai-start-takeoff');
   check('quick starter immediately sends its own prompt', browser('status').calls.some((call) => call.prompt === 'Material takeoff'));
+  browser('seed-floor');
+  await send('Finish whole floor');
+  const floor=browser('unnamed-floor');
+  check('unnamed gapped floor previews across the hull', floor.rooms===0 && floor.preview==='lvp' && floor.vertices>0 && floor.visible, JSON.stringify(floor));
+  await clickUi('ai-proposal-apply');
+  const appliedFloor=browser('unnamed-floor');
+  check('Apply commits whole-floor finish and enables the layer', appliedFloor.finish==='lvp' && appliedFloor.visible);
   if (!hands) {
     const pose = await gripPanel(workspace, 'ai-close', true);
     check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,

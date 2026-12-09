@@ -1,3 +1,7 @@
+import { isScriptModel } from './proceduralModel.js';
+import { worldToPlan, type PlanTransform } from './alignment.js';
+import { pickFixture, pickWall, type Ray3 } from './pick.js';
+import { INCH_M } from './units.js';
 import { BUILTIN_MODELS } from './builtinModels.js';
 import { ceilingFor } from './ceiling.js';
 import { fixtureFootprint, fixtureSoffits, fixtureTop } from './fixtures.js';
@@ -7,6 +11,44 @@ import type { Plan } from './plan.js';
 import { faceAt, findRoomFaces, openSpot, resolveRooms } from './rooms.js';
 import { materialTakeoff } from './takeoff.js';
 
+export interface AIViewer {
+  position: number[];
+  forward: number[];
+  right: number[];
+  roomId: string | null;
+  unnamedRoomSeed: number[] | null;
+  lookingAt: { kind: 'wall' | 'fixture' | 'floor'; id?: string; point: number[]; distanceIn: number } | null;
+}
+
+export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: Ray3, heading = gaze.dir): AIViewer {
+  const at = worldToPlan(transform, gaze.origin);
+  const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
+  const fx = c * heading.x + s * heading.z, fy = -s * heading.x + c * heading.z;
+  const length = Math.hypot(fx, fy);
+  const forward = length > 1e-6 ? [fx / length, fy / length] : [0,-1];
+  const faces = findRoomFaces(plan);
+  const face = faceAt(faces, at);
+  const room = face ? resolveRooms(plan, faces).find((entry) => entry.face === face)?.room : undefined;
+  const floorDistance = gaze.dir.y < -0.0001 && gaze.origin.y >= 0 ? -gaze.origin.y / gaze.dir.y : Infinity;
+  const max = Math.min(15, floorDistance);
+  const wall = pickWall(plan, transform, gaze, max, false, () => true);
+  const fixture = pickFixture(plan, transform, gaze, wall?.distance ?? max);
+  const distance = fixture?.distance ?? wall?.distance ?? floorDistance;
+  let lookingAt: AIViewer['lookingAt'] = null;
+  if (distance >= 0 && distance <= 15) {
+    const position = worldToPlan(transform, {
+      x: gaze.origin.x + gaze.dir.x * distance, z: gaze.origin.z + gaze.dir.z * distance,
+    });
+    lookingAt = { kind: fixture ? 'fixture' : wall ? 'wall' : 'floor',
+      ...(fixture ? { id: fixture.fixture.id } : wall ? { id: wall.wall.id } : {}),
+      point: [inches(position.x), inches(position.y), inches((gaze.origin.y + gaze.dir.y * distance) / INCH_M)],
+      distanceIn: inches(distance / INCH_M) };
+  }
+  return { position: [inches(at.x), inches(at.y), inches(gaze.origin.y / INCH_M)],
+    forward, right: [-forward[1], forward[0]], roomId: room?.id ?? null,
+    unnamedRoomSeed: face && !room ? xy(openSpot(face.inner, face.holes)) : null, lookingAt };
+}
+
 export interface AISelection { kind: string; id: string }
 
 const sorted = <T extends { id: string }>(items: readonly T[]) =>
@@ -15,7 +57,7 @@ const inches = (value: number) => Math.round(value * 100) / 100;
 const xy = (p: { x: number; y: number }) => [inches(p.x), inches(p.y)];
 
 /** JSON-ready design context. All geometry, including clearance dimensions, is in plan inches. */
-export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null) {
+export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null) {
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
@@ -31,7 +73,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     const ys = poly.length ? poly.map((p) => p.y) : [f.y];
     const top = fixtureTop(plan, f);
     return { id: f.id, shape: f.shape, category: f.category, label: f.label, kind: f.kind, locked: f.locked,
-      attachment: f.attachment, size: [f.width, f.depth, top - f.z].map(inches),
+      attachment: f.attachment, yaw: f.shape === 'box' ? f.yaw : undefined, size: [f.width, f.depth, top - f.z].map(inches),
       bounds: [[Math.min(...xs), Math.min(...ys), f.z], [Math.max(...xs), Math.max(...ys), top]].map((p) => p.map(inches)),
       assetId: f.assetId, materialId: f.materialId };
   });
@@ -42,12 +84,14 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     const seed = xy(openSpot(face.inner, face.holes));
     return faceAt(faces, { x: seed[0], y: seed[1] }) === face ? [{ seed, areaSqFt: inches(face.areaSqFt) }] : [];
   });
-  const takeoff = materialTakeoff(plan, resolved);
+  const takeoff = materialTakeoff(plan, resolved, faces);
   const selectedAsset = selection?.kind === 'fixture' || selection?.kind === 'pin' || selection?.kind === 'soffit'
     ? plan.fixtures.find(({ id }) => id === selection.id)?.assetId : undefined;
+  const recent = new Set(Object.keys(plan.models).slice(-6));
   const models = sorted(Object.entries({ ...BUILTIN_MODELS, ...plan.models }).map(([id, model]) => ({
-    id, bounds: model.bounds, partCount: model.parts.length,
-    ...(id === selectedAsset && Object.hasOwn(plan.models, id) ? { materials: model.materials, parts: model.parts } : {}),
+    id, bounds: model.bounds, partCount: isScriptModel(model) ? 0 : model.parts.length,
+    ...(isScriptModel(model) ? { kind: 'script' } : {}),
+    ...(id === selectedAsset || recent.has(id) ? (isScriptModel(model) ? { code: model.code } : { materials: model.materials, parts: model.parts }) : {}),
   })));
   const ceiling = {
     joistHeight: plan.settings.joistHeight,
@@ -89,7 +133,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
+    selection, viewer, defaultFloorFinish: plan.settings.defaultFloorFinish, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

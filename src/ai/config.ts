@@ -11,6 +11,8 @@ const configSchema = z.object({
   apiKey: z.string().trim().max(4096).optional(),
   model: z.string().trim().max(256),
   baseUrl: z.string().trim().max(2048),
+  sttModel: z.string().trim().max(256).optional(),
+  ttsModel: z.string().trim().max(256).optional(),
 });
 export type AIConfig = z.infer<typeof configSchema>;
 type ConfigStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -51,11 +53,12 @@ function localHost(hostname: string): boolean {
 export function normalizeAIConfig(input: unknown): AIConfig {
   const parsed = configSchema.safeParse(input);
   if (!parsed.success) throw new Error('Enter a valid provider, model, and endpoint.');
-  const { provider, model, apiKey, baseUrl } = parsed.data;
+  const { provider, model, apiKey, baseUrl, sttModel, ttsModel } = parsed.data;
+  const voice = { ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}) };
   if (provider === 'demo') return defaultAIConfig();
   if (!model) throw new Error('Enter the provider’s Model ID.');
   if (apiKey && /[^!-~]/.test(apiKey)) throw new Error('Enter the API key without spaces or line breaks.');
-  if (provider !== 'custom') return { provider, model, apiKey: apiKey || undefined, baseUrl: defaultAIConfig(provider).baseUrl };
+  if (provider !== 'custom') return { ...voice, provider, model, apiKey: apiKey || undefined, baseUrl: defaultAIConfig(provider).baseUrl };
   let endpoint: URL;
   try {
     endpoint = new URL(baseUrl);
@@ -73,7 +76,7 @@ export function normalizeAIConfig(input: unknown): AIConfig {
   if (apiKey && endpoint.protocol === 'http:' && !loopback(endpoint.hostname)) throw new Error('Use HTTPS to send an API key over your local network.');
   const url = endpoint.href.replace(/\/+$/, '');
   if (/\/chat\/completions$/i.test(url)) throw new Error('Enter the Base URL before /chat/completions, for example http://localhost:11434/v1.');
-  return { provider, model, apiKey: apiKey || undefined, baseUrl: url };
+  return { ...voice, provider, model, apiKey: apiKey || undefined, baseUrl: url };
 }
 
 export function needsAPIKey(config: AIConfig): boolean {
@@ -141,4 +144,9 @@ export function saveAIConfig(input: AIConfig, storage = browserStorage()): AICon
     throw new Error('This browser could not save AI settings. Check storage permissions and try again.');
   }
   return config;
+}
+
+export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: string } {
+  const prefix = config.provider === 'openrouter' ? 'openai/' : '';
+  return { sttModel: config.sttModel || prefix + 'gpt-4o-mini-transcribe', ttsModel: config.ttsModel || prefix + 'gpt-4o-mini-tts' };
 }

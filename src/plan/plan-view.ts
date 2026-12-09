@@ -1,4 +1,5 @@
-import { resolveFixtureModel } from '../core/builtinModels.js';
+import { floorRegions } from '../core/flooring.js';
+
 import { FixtureModels } from './fixture-models.js';
 import { ceilingFor } from '../core/ceiling.js';
 import { fixtureBoxes, fixtureFootprint, fixtureTop } from '../core/fixtures.js';
@@ -62,7 +63,7 @@ const CUTAWAY_IN = 36;
 
 /** An After preview may temporarily reveal its affected floor finishes. */
 export function floorLayerVisible(layerEnabled: boolean, review: ProposalReview, plan: Plan): boolean {
-  return layerEnabled || (review.previewCompareMode === 'after' && review.changedRooms.size > 0 && review.isCurrent(plan));
+  return layerEnabled || (review.previewCompareMode === 'after' && (review.changedRooms.size > 0 || review.changedDefaultFloor) && review.isCurrent(plan));
 }
 
 export class PlanViewSystem extends createSystem({
@@ -92,6 +93,7 @@ export class PlanViewSystem extends createSystem({
   private activeWalls?: WallGeometryState;
   private floorInputs: readonly unknown[] = [];
   private fixturePlan?: Plan;
+  private modelRevision = -1;
   private comparisonPlan?: Plan | null;
   private fixtureModels!: FixtureModels;
   private revealWalls?: Plan['walls'];
@@ -269,19 +271,20 @@ export class PlanViewSystem extends createSystem({
     const base = session.store.plan;
     const review = session.review;
     const plan = review.effectivePlan(base);
-    if (this.floorInputs[0] !== plan.nodes || this.floorInputs[1] !== plan.walls || this.floorInputs[2] !== plan.rooms) {
-      this.floorInputs = [plan.nodes, plan.walls, plan.rooms];
+    if (this.floorInputs[0] !== plan.nodes || this.floorInputs[1] !== plan.walls || this.floorInputs[2] !== plan.rooms || this.floorInputs[3] !== plan.settings.defaultFloorFinish) {
+      this.floorInputs = [plan.nodes, plan.walls, plan.rooms, plan.settings.defaultFloorFinish];
       this.drawFloor(plan);
     }
     const compare = review.isCurrent(base) ? plan === base ? review.previewPlan : base : null;
     const fixturePlan = this.fixturePlan;
     if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models ||
         fixturePlan.nodes !== plan.nodes || fixturePlan.walls !== plan.walls ||
-        fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare) {
+        fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare || this.modelRevision !== this.fixtureModels.revision) {
       this.fixturePlan = plan;
       this.comparisonPlan = compare;
+      this.modelRevision = this.fixtureModels.revision;
       this.fixtureModels.rebuild(plan, compare);
-      const boxes = fixtureBoxes(plan).filter((f) => !f.assetId || !resolveFixtureModel(plan.models, f.assetId))
+      const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.boxes.children.some(child => child.name === `FixtureModel:${f.id}`))
         .map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
       this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
       this.fixtureFill.geometry.dispose();
@@ -292,7 +295,6 @@ export class PlanViewSystem extends createSystem({
     const fixtureLayer = layerShown(app, 'fixtures');
     const boxesShown = fixtureLayer && !!this.fixtureFill.geometry.getAttribute('position')?.count;
     this.fixtureFill.visible = this.fixtureEdges.visible = boxesShown;
-    this.fixtureModels.setGhost(display === Display.Ghost);
     this.fixtureModels.boxes.visible = fixtureLayer;
     this.fixtureModels.rects.visible = fixtureLayer && layerShown(app, 'pictures');
     reportDrawn('fixtures', boxesShown || (fixtureLayer && this.fixtureModels.boxes.children.length > 0) ||
@@ -488,14 +490,14 @@ export class PlanViewSystem extends createSystem({
     const positions: number[] = [];
     const colors: number[] = [];
     const color = new Color();
-    if (plan.rooms.some((room) => room.finish !== 'none')) {
-      for (const { room, face } of resolveRooms(plan)) {
-        if (!face || room.finish === 'none') continue;
-        const outline = face.inner.map((p) => new Vector2(p.x, p.y));
-        const holes = face.holes.map((ring) => ring.map((p) => new Vector2(p.x, p.y)));
+    {
+      for (const region of floorRegions(plan)) {
+        if (region.finish === 'none') continue;
+        const outline = region.outline.map((p) => new Vector2(p.x, p.y));
+        const holes = region.holes.map((ring) => ring.map((p) => new Vector2(p.x, p.y)));
         const triangles = ShapeUtils.triangulateShape(outline, holes);
         const points = outline.concat(...holes);
-        color.set(FINISH_COLORS[room.finish]);
+        color.set(FINISH_COLORS[region.finish]);
         for (const indices of triangles) for (const i of indices) {
           const p = points[i]!;
           positions.push(p.x * INCH_M, 0.006, p.y * INCH_M);

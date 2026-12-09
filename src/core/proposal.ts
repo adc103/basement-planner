@@ -19,7 +19,7 @@ function enclosedFace(faces: RoomFace[], seed: { x: number; y: number }): RoomFa
   return face && pointInPolygon(seed, face.inner) && !face.holes.some((hole) => pointInPolygon(seed, hole)) ? face : undefined;
 }
 const fixtureMove = z.object({
-  x: z.number().optional(), y: z.number().optional(), z: z.number().optional(),
+  x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), yaw: z.number().optional(),
   attachment: z.union([z.object({ kind: z.literal('floor') }), z.object({
     kind: z.literal('wall'), wallId: z.string(), offset: z.number(), side: z.union([z.literal(1), z.literal(-1)]),
   })]).optional(),
@@ -33,6 +33,7 @@ export const ProposalSchema = z.object({
   summary: z.string().trim().min(1).max(240),
   changes: z.array(z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('wallHeight'), id: z.string(), height: z.number().min(24).max(240) }),
+    z.object({ kind: z.literal('setDefaultFloorFinish'), finish: z.enum(FINISHES), applyToRooms: z.boolean().default(true) }),
     z.object({ kind: z.literal('floorFinish'), id: z.string(), finish: z.enum(FINISHES) }),
     // The optional ref can be used as a wallId later in this proposal.
     z.object({ kind: z.literal('addWall'), ref: z.string().min(1).optional(), a: point, b: point, height: z.number().min(24).max(240).optional(), thickness: z.number().min(0.5).max(36).optional() }),
@@ -55,7 +56,7 @@ export const ProposalSchema = z.object({
     z.object({ kind: z.literal('deleteCutout'), id: z.string() }),
     z.object({ kind: z.literal('deleteFixture'), id: z.string() }),
     z.object({ kind: z.literal('updateFixture'), id: z.string(), category: z.string().trim().min(1).max(80).optional(),
-      label: z.string().trim().max(120).optional(), kindPhase: z.enum(['real', 'new']).optional(),
+      label: z.string().trim().max(120).optional(), kindPhase: z.enum(['real', 'new']).optional(), yaw: z.number().optional(),
       assetId: ModelIdSchema.nullable().optional(), materialId: ModelIdSchema.nullable().optional() }),
     z.object({ kind: z.literal('defineModel'), id: ModelIdSchema, model: ProceduralModelSchema }),
     z.object({ kind: z.literal('placeFixture'), fixture: FixtureSchema }),
@@ -103,6 +104,12 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           setWallHeight(draft, wall.id, change.height);
           break;
         }
+        case 'setDefaultFloorFinish':
+          draft.settings.defaultFloorFinish = change.finish;
+          if (change.applyToRooms) for (const room of draft.rooms) {
+            if (!room.locked) room.finish = change.finish;
+          }
+          break;
         case 'floorFinish': {
           roomForEdit(change.id).finish = change.finish;
           break;
@@ -212,10 +219,11 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'updateFixture': {
-          const { id, category, label, kindPhase, assetId, materialId } = change;
+          const { id, category, label, kindPhase, assetId, materialId, yaw } = change;
           checkAsset(assetId);
           updateFixture(draft, id, {
             ...(category === undefined ? {} : { category }),
+            ...(yaw === undefined ? {} : { yaw }),
             ...(label === undefined ? {} : { label }),
             ...(kindPhase === undefined ? {} : { kind: kindPhase }),
             ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
@@ -227,6 +235,8 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           if (draft.fixtures.some((fixture) => fixture.locked && fixture.assetId === change.id)) {
             throw new Error('That model is used by a locked fixture. Define a new model ID instead.');
           }
+          // Preserve insertion recency so recent model definitions can be edited in later AI turns.
+          if (Object.hasOwn(draft.models, change.id)) delete draft.models[change.id];
           draft.models[change.id] = change.model;
           break;
         case 'placeFixture': {
@@ -295,6 +305,7 @@ export class ProposalReview {
   private after: Plan | null = null;
   changedWalls = new Set<string>();
   changedRooms = new Set<string>();
+  changedDefaultFloor = false;
   changedOpenings = new Set<string>();
   changedFixtures = new Set<string>();
   changedCutouts = new Set<string>();
@@ -312,6 +323,7 @@ export class ProposalReview {
     this.previewCompareMode = 'after';
     this.changedWalls = changedIds(plan.walls, after.walls);
     this.changedRooms = changedIds(plan.rooms, after.rooms);
+    this.changedDefaultFloor = plan.settings.defaultFloorFinish !== after.settings.defaultFloorFinish;
     this.changedOpenings = changedIds(plan.openings, after.openings);
     this.changedFixtures = changedIds(plan.fixtures, after.fixtures);
     this.changedCutouts = changedIds(plan.cutouts, after.cutouts);
@@ -355,6 +367,7 @@ export class ProposalReview {
     this.base = this.after = this.activeProposal = null;
     this.changedWalls.clear();
     this.changedRooms.clear();
+    this.changedDefaultFloor = false;
     this.changedOpenings.clear();
     this.changedFixtures.clear();
     this.changedCutouts.clear();

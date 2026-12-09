@@ -19,6 +19,12 @@ export class WorkspaceChat {
     this.messages = doc.getElementById<UIKit.Container>('ai-messages') ?? undefined;
   }
 
+  setThought(excerpt: string): void {
+    this.doc.getElementById<UIKit.Text>('ai-thought')?.setProperties({
+      display: excerpt ? 'flex' : 'none', text: excerpt ? 'Thinking: ' + headsetText(excerpt.slice(-220)).replace(/\s+/g, ' ') : '',
+    });
+  }
+
   get hasMessages(): boolean {
     return this.entries.length > 0;
   }

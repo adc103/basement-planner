@@ -1,4 +1,7 @@
-import type { Finish } from './plan.js';
+import { convexHull } from './poly.js';
+import { findRoomFaces, resolveRooms, type RoomFace } from './rooms.js';
+import { polygonArea } from './geom2d.js';
+import type { Finish, Plan } from './plan.js';
 import type { RoomSummary } from './plan2d.js';
 
 /** Extra flooring to buy for cuts and mistakes. */
@@ -21,4 +24,26 @@ export function finishTotals(rooms: RoomSummary[]): FinishTotal[] {
   return [...by.entries()]
     .map(([finish, areaSqFt]) => ({ finish, areaSqFt, buySqFt: Math.ceil(areaSqFt * (1 + WASTE)) }))
     .sort((a, b) => b.areaSqFt - a.areaSqFt);
+}
+
+export interface FloorRegion extends RoomSummary {
+  outline: { x: number; y: number }[];
+  holes: { x: number; y: number }[][];
+}
+
+/** Assign a finish exactly once per enclosed face. For a wholly open layout,
+ * the hull of non-demolished wall endpoints is a conservative preview. */
+export function floorRegions(plan: Plan, faces: RoomFace[] = findRoomFaces(plan), assigned = resolveRooms(plan, faces)): FloorRegion[] {
+  const regions = faces.map((face) => {
+    const room = assigned.find((entry) => entry.face === face)?.room;
+    return { name: room?.name ?? 'Unnamed room', finish: room?.finish && room.finish !== 'none' ? room.finish : plan.settings.defaultFloorFinish,
+      outline: face.inner, holes: face.holes, areaSqFt: face.areaSqFt };
+  });
+  if (!faces.length && plan.settings.defaultFloorFinish !== 'none') {
+    const ids = new Set(plan.walls.filter((wall) => !wall.demolish).flatMap((wall) => [wall.a, wall.b]));
+    const outline = convexHull(plan.nodes.filter((node) => ids.has(node.id)).map(({ x, y }) => ({ x, y })));
+    if (outline.length >= 3) regions.push({ name: 'Estimated floor', finish: plan.settings.defaultFloorFinish,
+      outline, holes: [], areaSqFt: Math.abs(polygonArea(outline)) / 144 });
+  }
+  return regions;
 }

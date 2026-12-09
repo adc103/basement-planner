@@ -1,5 +1,6 @@
+import OpenAI from 'openai';
 import { z } from 'zod';
-import { needsAPIKey, normalizeAIConfig, registerAISecret, type AIConfig } from './config.js';
+import { needsAPIKey, normalizeAIConfig, registerAISecret, redactAISecrets, type AIConfig } from './config.js';
 
 type Content = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
 export type AIMessage = { role: 'system' | 'user' | 'assistant'; content: Content };
@@ -9,11 +10,6 @@ const completionSchema = z.object({ choices: z.array(z.object({
   finish_reason: z.string().nullable().optional(),
   message: z.object({ content: z.string().nullable(), refusal: z.string().nullable().optional() }),
 })).min(1) });
-
-async function jsonBody(response: Response): Promise<unknown> {
-  const text = await response.text();
-  try { return JSON.parse(text); } catch { return text; }
-}
 
 function responseFormatRejected(status: number, body: unknown): boolean {
   if (status !== 400 && status !== 422) return false;
@@ -53,60 +49,110 @@ export async function jpegMessage(text: string, photo?: Blob | null, signal?: Ab
   ] };
 }
 
-export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
+/** Providers share the official SDK, with keys confined to the configured
+ * endpoint. Local endpoints may omit authentication. */
+export function createProviderSDK(input: AIConfig, options: ClientOptions = {}): OpenAI {
   const config = normalizeAIConfig(input);
   if (config.provider === 'demo') throw new Error('Choose a live provider in AI Setup first.');
   if (needsAPIKey(config) && !config.apiKey) throw new Error('Save an API key for this provider in AI Setup first.');
   registerAISecret(config.apiKey);
-  const request = options.fetch ?? globalThis.fetch;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+  const defaultHeaders: Record<string, string | null> = {};
+  if (!config.apiKey) defaultHeaders.Authorization = null;
   if (config.provider === 'openrouter') {
     const origin = options.origin ?? globalThis.location?.origin;
     if (origin) {
-      try { headers['HTTP-Referer'] = new URL(origin).origin; } catch { /* optional attribution */ }
+      try { defaultHeaders['HTTP-Referer'] = new URL(origin).origin; } catch { /* optional attribution */ }
     }
-    headers['X-Title'] = 'Basement Planner';
+    defaultHeaders['X-Title'] = 'Basement Planner';
   }
-  let jsonMode = true;
+  return new OpenAI({
+    apiKey: config.apiKey ?? 'local-no-key',
+    baseURL: config.baseUrl,
+    dangerouslyAllowBrowser: true,
+    defaultHeaders,
+    fetch: options.fetch ?? globalThis.fetch,
+    fetchOptions: { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' },
+    maxRetries: 0,
+  });
+}
 
-  const send = async (messages: readonly AIMessage[], signal: AbortSignal | undefined, limit: number) => {
-    signal?.throwIfAborted();
-    try {
-      const response = await request(`${config.baseUrl}/chat/completions`, {
-        method: 'POST', headers, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-        body: JSON.stringify({
-          model: config.model, messages,
-          ...(config.provider === 'openai' ? { max_completion_tokens: limit } : { max_tokens: limit }),
-          ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      });
-      const body = await jsonBody(response);
-      signal?.throwIfAborted();
-      return { response, body };
-    } catch (error) {
-      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
-      if (config.provider === 'custom') {
-        throw new Error('This browser could not reach the custom endpoint. Check its URL, allow this site’s origin in CORS, and use HTTPS if the browser blocks HTTP.');
-      }
-      throw new Error('The AI provider could not be reached. Check your internet connection and try again.');
-    }
-  };
+type ThoughtDelta = { reasoning?: unknown; reasoning_content?: unknown; reasoning_details?: unknown };
+function thoughtText(delta: ThoughtDelta): string {
+  if (typeof delta.reasoning === 'string') return delta.reasoning;
+  if (typeof delta.reasoning_content === 'string') return delta.reasoning_content;
+  if (Array.isArray(delta.reasoning_details)) return delta.reasoning_details
+    .map((detail) => typeof detail?.text === 'string' ? detail.text : typeof detail?.summary === 'string' ? detail.summary : '').join('');
+  return '';
+}
+
+function completionText(body: unknown): string {
+  const parsed = completionSchema.safeParse(body);
+  if (!parsed.success) throw new Error('The endpoint did not return a Chat Completions response. Check OpenAI compatibility.');
+  const response = parsed.data.choices[0]!;
+  if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
+  return response.message.content ?? '';
+}
+
+export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
+  const config = normalizeAIConfig(input);
+  const sdk = createProviderSDK(config, options);
+  let jsonMode = true;
+  let streaming = true;
 
   return {
-    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = 3200): Promise<string> {
-      let out = await send(messages, signal, limit);
-      if (jsonMode && !out.response.ok && responseFormatRejected(out.response.status, out.body)) {
-        jsonMode = false;
-        out = await send(messages, signal, limit);
+    sdk,
+    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = 8192, onThought?: (excerpt: string) => void): Promise<string> {
+      let partial = false;
+      while (true) {
+        signal?.throwIfAborted();
+        const params = {
+          model: config.model,
+          messages: messages as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+          ...(config.provider === 'openai' ? { max_completion_tokens: limit } : { max_tokens: limit }),
+          ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
+        };
+        try {
+          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal }));
+          const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal }).withResponse();
+          // Some compatible endpoints return JSON even when stream:true.
+          if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json());
+          let reply = '', thoughts = '';
+          let lastThought = -Infinity;
+          for await (const chunk of data) {
+            signal?.throwIfAborted();
+            if ((chunk as unknown as {error?: unknown}).error) throw new Error('The provider interrupted the response. Try again.');
+            const choice = chunk.choices?.[0];
+            if (!choice?.delta) continue;
+            partial = true;
+            if (choice.delta.refusal || choice.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
+            reply += choice.delta.content ?? '';
+            const fragment = thoughtText(choice.delta as ThoughtDelta);
+            if (fragment && onThought) {
+              thoughts = (thoughts + fragment).slice(-360);
+              const now = performance.now();
+              if (now - lastThought >= 140) {
+                lastThought = now;
+                onThought(redactAISecrets(thoughts));
+              }
+            }
+          }
+          return reply;
+        } catch (error) {
+          if (signal?.aborted) signal.throwIfAborted();
+          if (error instanceof Error && ['AbortError', 'APIUserAbortError'].includes(error.name)) throw new DOMException('Aborted','AbortError');
+          const status = (error as { status?: number })?.status;
+          const body = (error as { error?: unknown })?.error ?? (error instanceof Error ? error.message : String(error));
+          if (!partial && status && jsonMode && responseFormatRejected(status, body)) { jsonMode = false; continue; }
+          if (!partial && streaming && config.provider === 'custom' && status && [400, 405, 415, 422, 501].includes(status)
+              && /stream/i.test(JSON.stringify(body))) { streaming = false; continue; }
+          if (status) throw requestError(status, body);
+          if (error instanceof OpenAI.APIConnectionError) {
+            if (config.provider === 'custom') throw new Error('This browser could not reach the custom endpoint. Check its URL, allow this site’s origin in CORS, and use HTTPS if the browser blocks HTTP.');
+            throw new Error('The AI provider could not be reached. Check your internet connection and try again.');
+          }
+          throw error;
+        }
       }
-      if (!out.response.ok) throw requestError(out.response.status, out.body);
-      const parsed = completionSchema.safeParse(out.body);
-      if (!parsed.success) throw new Error('The endpoint did not return a Chat Completions response. Check OpenAI compatibility.');
-      const response = parsed.data.choices[0]!;
-      if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
-      // An empty or truncated text response may still be eligible for the service's JSON repair.
-      return response.message.content ?? '';
     },
   };
 }

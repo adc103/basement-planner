@@ -56,26 +56,26 @@ function polygonsCross(a: readonly Point[], b: readonly Point[]): boolean {
 }
 
 const polygon = z.array(z.tuple([coordinate, coordinate])).min(3).max(24).refine(isSimplePolygon, 'Use a simple polygon with positive area.');
-const segments = z.number().int().min(3).max(16);
+const segments = z.number().int().min(2).max(18).transform((n) => Math.max(3, Math.min(16, n)));
 const style = { material: ModelIdSchema, mirrorX: z.boolean().optional() };
 const transform = { ...style, pos: vector, rot: z.tuple([rotation, rotation, rotation]).optional() };
-const material = z.strictObject({
-  color: z.string().regex(/^#[a-f0-9]{6}$/i),
+const material = z.object({
+  color: z.string().regex(/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i).transform((c) => c.length === 4 ? "#" + [...c.slice(1)].map((v) => v + v).join("") : c),
   finish: z.enum(MODEL_FINISHES),
   roughness: unit.optional(),
   metalness: unit.optional(),
   opacity: unit.optional(),
 });
 
-export const ProceduralModelSchema = z.strictObject({
+export const DeclarativeModelSchema = z.object({
   bounds: dimensions,
   materials: z.record(ModelIdSchema, material).refine((entries) => Object.keys(entries).length <= 24, 'Use at most 24 materials.'),
   parts: z.array(z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal('box'), size: dimensions, ...transform }),
-    z.strictObject({ type: z.literal('cylinder'), radiusTop: radius, radiusBottom: radius, height: size, radialSegments: segments.optional(), ...transform }),
-    z.strictObject({ type: z.literal('sphere'), radius: size, scale: z.tuple([size.max(16), size.max(16), size.max(16)]).optional(), ...transform }),
-    z.strictObject({ type: z.literal('extrude'), shape: polygon, holes: z.array(polygon).max(4).optional(), depth: size, bevel: z.number().min(0).max(6).optional(), ...transform }),
-    z.strictObject({ type: z.literal('sweep'), path: z.array(vector).min(2).max(24), profile: z.union([z.tuple([size, size]), z.strictObject({ radius: size })]), segments: segments.optional(), ...style }),
+    z.object({ type: z.literal('box'), size: dimensions, ...transform }),
+    z.object({ type: z.literal('cylinder'), radiusTop: radius, radiusBottom: radius, height: size, radialSegments: segments.optional(), ...transform }),
+    z.object({ type: z.literal('sphere'), radius: size, scale: z.tuple([size.max(16), size.max(16), size.max(16)]).optional(), ...transform }),
+    z.object({ type: z.literal('extrude'), shape: polygon, holes: z.array(polygon).max(4).optional(), depth: size, bevel: z.number().min(0).max(6).optional(), ...transform }),
+    z.object({ type: z.literal('sweep'), path: z.array(vector).min(2).max(24), profile: z.union([z.tuple([size, size]), z.object({ radius: size })]), segments: segments.optional(), ...style }),
   ])).min(1).max(48),
 }).superRefine((model, ctx) => {
   model.parts.forEach((part, i) => {
@@ -93,5 +93,10 @@ export const ProceduralModelSchema = z.strictObject({
   });
 });
 
+export const ScriptModelSchema = z.object({ kind: z.literal('script'), bounds: dimensions, code: z.string().min(1).max(12000) });
+export type ScriptModel = z.infer<typeof ScriptModelSchema>;
+export type DeclarativeModel = z.infer<typeof DeclarativeModelSchema>;
+export const ProceduralModelSchema = z.union([ScriptModelSchema, DeclarativeModelSchema]);
+export const isScriptModel = (model: ProceduralModel): model is ScriptModel => 'code' in model;
 export type ProceduralModel = z.infer<typeof ProceduralModelSchema>;
 export type ModelFinish = typeof MODEL_FINISHES[number];
