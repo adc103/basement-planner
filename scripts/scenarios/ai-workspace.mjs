@@ -18,6 +18,7 @@ const browser = (action, prompt = '') => {
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
 };
+const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const shown = (id) => targets().some(({ name }) => name === id);
 const waitUntil = async (predicate, timeout = 12000) => {
   const deadline = Date.now() + timeout;
@@ -80,11 +81,15 @@ try {
   await clickUi('ai-voice');
   check('voice reply toggle persists to this browser', browser('status').voiceReplies === !initialVoice);
   if (browser('status').voiceReplies) await clickUi('ai-voice');
+  await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+  check('neutral select while chat is open creates no marks', state(app).workspaceMarkCount === 0 && state(app).selectedKind === 'wall');
   await clickUi('ai-mark');
   await wrist();
   check('Mark surface hides the central chat and shows the return control', state(app).workspaceMarking && shown('ai-mark-done') && !shown('ai-transcript'));
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.1 } });
   await sleep(300);
+  await aim({ x: -0.52, y: 1.25, z: -1.02 });
+  check('Mark surface provides a visible ring before selecting', spatial().reticle?.visible === true);
   await pinch({ x: -0.52, y: 1.25, z: -1.02 });
   await aim({ x: -0.92, y: 1.0, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
@@ -184,9 +189,29 @@ try {
     users().filter((entry) => entry.text === stopped).length === 1 && replies().some((entry) => entry.text === 'Ready to continue.'));
 
   await send('Stream a thought');
-  const thought = inspect(workspace, '#ai-thought');
-  check('provider reasoning streams into the live thought preview', thought?.text?.includes('Checking doorway clearance') && thought.state.visible);
-  check('thought preview collapses when the streamed reply arrives', await waitUntil(() => !inspect(workspace, '#ai-thought')?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
+  const thought = () => layout(workspace, '.chat-thought-copy').elements.at(-1);
+  const thoughtLabel = () => layout(workspace, '.chat-thought-label').elements.at(-1);
+  check('provider reasoning streams inside the assistant turn', thought()?.text?.includes('Checking doorway clearance') && thought()?.state.visible);
+  check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
+  // Finalizing a streamed thought collapses its box and schedules a scroll
+  // after Yoga layout. Wait for that position before sampling XR targets.
+  await sleep(450);
+  const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
+  const targetBefore = targets().find(t=>t.name===pill.id);
+  await clickUi(pill.id);
+  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance'), 2500),
+    JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
+  await sleep(450);
+  await clickUi(pill.id);
+  check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' >') && !thought()?.state.visible, 2500));
+  await sleep(450);
+  const messages = inspect(workspace, '#ai-messages');
+  const finalBubble = layout(workspace, '.chat-assistant-bubble').elements.at(-1);
+  // The bubble's relativeCenter is relative to its messages container.
+  const clearance = finalBubble.layout.relativeCenter[1] + (messages.layout.size[1] - finalBubble.layout.size[1]) / 2;
+  const padding = Number.parseFloat(spatial().messagesPadding);
+  check('last message has generous bottom clearance', padding >= 32 && clearance >= 32 && !finalBubble.state.clipped,
+    JSON.stringify({ padding, clearance, messages: messages.layout, bubble: finalBubble.layout }));
 
   const phaseTwo = 'Add a chair and finish the studio';
   await send(phaseTwo);
@@ -236,6 +261,25 @@ try {
   await clickUi('ai-proposal-apply');
   const appliedFloor=browser('unnamed-floor');
   check('Apply commits whole-floor finish and enables the layer', appliedFloor.finish==='lvp' && appliedFloor.visible);
+  await send('Put a table in front of me');
+  check('unmarked spatial prompt uses viewer placement and yaw', browser('status').calls.at(-1).marks.length === 0 &&
+    browser('status').calls.at(-1).viewer.inFrontPoint.length === 2 && Number.isFinite(browser('status').calls.at(-1).viewer.facingViewerYaw) && shown('ai-proposal-apply'));
+  await clickUi('ai-proposal-apply');
+  const [tableX, tableY] = browser('status').calls.at(-1).viewer.inFrontPoint.map(i => i * 0.0254);
+  const table = { x: tableX, y: 0.45, z: tableY };
+  await aim(table);
+  const hover = spatial();
+  check('fixture surface pointer and outline appear while Ask AI is open', hover.pointer?.visible && hover.hover?.visible && hover.hover.mesh);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(450);
+  await aim({ x: tableX - 0.45, y: 0.45, z: tableY + 0.15 });
+  await sleep(650);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(400);
+  const moved = state(app).selectionInfo.split(',').map(Number);
+  check('table can be selected and moved while chat remains open without Inspector', shown('ai-send') && !shown('fixture-rotate') &&
+    state(app).selectedId === 'nearby-table' && Math.hypot(moved[0]*0.0254-tableX,moved[1]*0.0254-tableY)>0.12 &&
+    state(app).workspaceMarkCount === 0);
   if (!hands) {
     const pose = await gripPanel(workspace, 'ai-close', true);
     check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,

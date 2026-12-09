@@ -28,9 +28,11 @@ export class RoomsToolSystem extends createSystem({
   private labelKey = '';
   private o = new Vector3();
   private d = new Vector3();
-  private ring: SnapVisuals | null = null;
+  private ring!: SnapVisuals;
 
   init(): void {
+    this.ring = new SnapVisuals(this.world, 'RoomsCursor');
+    this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
     planSpace.add(this.labels); // built in plan space
@@ -48,7 +50,6 @@ export class RoomsToolSystem extends createSystem({
       return;
     }
     // A ring where you'd name a room; none while pointing at a panel.
-    this.ring ??= new SnapVisuals(this.world, 'RoomsCursor');
     const spot = !interaction.roomPointerActive ? null : this.floorPoint();
     if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);
     else this.ring.hide();

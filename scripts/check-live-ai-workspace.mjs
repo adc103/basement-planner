@@ -8,7 +8,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const input = document.querySelector('input[aria-label="Design request"]');
       if (!input || input.disabled) throw new Error('The workspace input must be enabled before setting its text');
       input.value = prompt;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: prompt ? 'insertText' : 'deleteContentBackward' }));
       return { typed: input.value };
     }
     if (action === 'status') {
@@ -130,6 +130,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           },
           cancel(){clearTimeout(timer);}
         }),{headers:{'content-type':'text/event-stream'}});
+      }
+      if (prompt === 'Put a table in front of me') {
+        const [x,y] = context.plan.viewer.inFrontPoint;
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Here is a table in front of you.',proposal:{summary:'Place table nearby',changes:[{
+          kind:'placeFixture',fixture:{id:'nearby-table',category:'table',kind:'new',shape:'box',x,y,z:0,width:30,depth:24,height:30,
+            yaw:context.plan.viewer.facingViewerYaw,attachment:{kind:'floor'}}
+        }]}})}}]});
       }
       if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });

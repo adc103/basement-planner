@@ -10,6 +10,7 @@ setState(app, 'roomSetup', 'done');
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 
+const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
 const drag = async (from, to) => {
@@ -67,10 +68,17 @@ check('placing a box opens the fixture inspector', state(app).selectedKind === '
 await clickUi('fixture-height-more');
 const box = state(app).selectionInfo.split(',').map(Number);
 await clickUi('insp-close');
+await aim({ x: -0.55, y: 0.3, z: -0.50 });
+const hover = spatial();
+check('hovering a floor box shows a crisp surface dot and ribbon outline', hover.hover?.visible && hover.hover.mesh && hover.pointer?.visible);
 await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 });
 const movedBox = state(app).selectionInfo.split(',').map(Number);
 check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
 check('a box dragged near the front wall snaps flush to its face', Math.abs(Math.abs(movedBox[1] + 40) - 14.25) < 0.35, movedBox.join(','));
+const anchorBefore = spatial().anchor.position;
+await clickUi('fixture-height-more');
+const anchorAfter = spatial().anchor.position;
+check('selected fixture resizing updates the live Inspector ribbon endpoint', spatial().leader.mesh && anchorAfter[1] > anchorBefore[1]);
 const yawBefore = state(app).selectedYaw;
 await clickUi('fixture-rotate');
 check('Inspector Rotate turns a floor fixture 45 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) < 0.02);
@@ -121,7 +129,11 @@ check('a neutral pinch selects the planned wall', state(app).selectedKind === 'w
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
 await clickUi('ask-ai');
+await clickUi('ai-mark');
+await showDock(false);
 await pinch({ x: -0.52, y: 1.25, z: -1.02 });
+await showDock(true);
+await clickUi('ai-mark-done');
 const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
 const context = cli(['ui', 'inspect'], { entityIndex: workspace.entityIndex, selector: '#ai-context' }).result.elements[0]?.text;
 check('a planned wall accepts an AI mark', /1 mark/.test(context ?? ''), context);

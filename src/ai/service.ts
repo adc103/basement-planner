@@ -11,7 +11,7 @@ import { AI_SYSTEM_PROMPT } from './prompt.js';
 
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
-export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'repairing';
+export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
 export type AIResult = { reply: string; proposal?: Proposal; issue?: string };
 export interface AIRequest {
   config: AIConfig;
@@ -90,6 +90,7 @@ export const aiService = {
         try {
           for (const change of result.proposal?.changes ?? []) {
             if (change.kind === 'defineModel' && isScriptModel(change.model)) {
+              onProgress?.('compiling');
               try { await prepareModelScript(change.model, signal); }
               catch (error) { throw new Error(`Model ${change.id}: ${error instanceof Error ? error.message : 'Invalid script.'}`); }
             }

@@ -1,0 +1,22 @@
+// Inspect the actual rendered meshes, rather than relying on selection flags.
+export default async function checkSpatialPolish({ page, frame }) {
+  return (frame ?? page).evaluate(async () => {
+    const { planSpace } = await import('/src/app/plan-space.ts');
+    let root = planSpace;
+    while (root.parent) root = root.parent;
+    const read = name => {
+      const node = root.getObjectByName(name);
+      if (!node) return null;
+      let visible = node.visible;
+      for (let parent = node.parent; parent; parent = parent.parent) visible &&= parent.visible;
+      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray() };
+    };
+    let messagesPadding;
+    root.traverse(node => {
+      const props = node.properties?.peek?.();
+      if (props?.id === 'ai-messages') messagesPadding = props.paddingBottom;
+    });
+    return { messagesPadding, leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+      hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot') };
+  });
+}

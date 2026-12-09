@@ -1,13 +1,14 @@
 import { layerShown } from '../app/show-layers.js';
 import { deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
-import { fixtureFootprint, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
+import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
   BufferAttribute,
   BufferGeometry,
   createSystem,
   Group,
+  DoubleSide,
   Mesh,
   SphereGeometry,
   MeshBasicMaterial,
@@ -59,6 +60,7 @@ import { interaction } from '../input/interaction-router.js';
 import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { RibbonStroke } from '../ui/ribbon-stroke.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
@@ -130,6 +132,20 @@ export class EditToolsSystem extends createSystem({
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
   private q = new Quaternion();
   private hoverKey = '';
+  private hoverApp?: Entity;
+  private readonly acceptsHoverFixture = (f: Fixture) => !!this.hoverApp && this.fixtureVisible(this.hoverApp, f);
+  private fixtureHit: FixturePick | null = null;
+  private readonly fixtureRibbon = new RibbonStroke(32);
+  private readonly fixtureOutline = new Mesh(this.fixtureRibbon.geometry, new MeshBasicMaterial({ color: COLOR.select, side: DoubleSide, depthTest: false, depthWrite: false }));
+  private readonly selectionRibbon = new RibbonStroke(32);
+  private readonly selectionOutline = new Mesh(this.selectionRibbon.geometry, new MeshBasicMaterial({ color: 0xa2e9ff, side: DoubleSide, depthTest: false, depthWrite: false }));
+  private outlinePlan?: Plan;
+  private readonly outlineBottom = Array.from({ length: 4 }, () => new Vector3());
+  private readonly outlineTop = Array.from({ length: 4 }, () => new Vector3());
+  private readonly outlineEdge = [new Vector3(), new Vector3()];
+  private readonly outlineTransform = new Vector3(Infinity, Infinity, Infinity);
+  private outlineFixture = '';
+  private outlineSelected = '';
   private wallHit: WallPick | null = null;
   private snapVis!: SnapVisuals;
   private pHand = new Vector3();
@@ -157,7 +173,24 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = 5;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.fixtureOutline.name = 'FixtureHoverOutline';
+    this.selectionOutline.name = 'FixtureSelectionOutline';
+    for (const outline of [this.fixtureOutline, this.selectionOutline]) {
+      outline.frustumCulled = false;
+      outline.visible = false;
+      outline.renderOrder = 20;
+      this.world.createTransformEntity(outline);
+    }
+    this.cleanupFuncs.push(() => {
+      this.fixtureRibbon.dispose();
+      this.selectionRibbon.dispose();
+      this.fixtureOutline.material.dispose();
+      this.selectionOutline.material.dispose();
+      this.highlight.geometry.dispose();
+      this.highlightMat.dispose();
+    });
     this.snapVis = new SnapVisuals(this.world, 'EditSnap');
+    this.cleanupFuncs.push(() => this.snapVis.dispose());
     this.handleGroup = new Group();
     this.handleGroup.name = 'SelectionHandles';
     this.world.createTransformEntity(this.handleGroup);
@@ -180,18 +213,19 @@ export class EditToolsSystem extends createSystem({
     if (!roomState.ready) {
       this.setHandles([]);
       this.snapVis.hide();
-      this.highlight.visible = false;
+      this.highlight.visible = this.fixtureOutline.visible = this.selectionOutline.visible = false;
       if (this.drag) this.cancelDrag();
       return;
     }
     // With no tool on, a pinch selects (selecting is the default, not a tool you pick).
     const picked = app.getValue(AppState, 'tool');
-    const tool = picked === Tool.None ? Tool.Select : picked;
+    const tool = picked === Tool.None || (picked === Tool.Workspace && !app.getValue(AppState, 'workspaceMarking')) ? Tool.Select : picked;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete && tool !== Tool.FixtureRect && tool !== Tool.FixtureBox)) {
       this.cancelDrag();
       this.snapVis.hideHeld();
       this.setHighlight('', null);
+      this.fixtureOutline.visible = this.selectionOutline.visible = false;
       this.setHandles([]);
       this.setLabels('', []);
       return;
@@ -207,7 +241,13 @@ export class EditToolsSystem extends createSystem({
       // Pointing at a panel: nothing in the room is aimed at.
       this.wallHit = !interaction.roomPointerActive ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
       this.setHover(tool === Tool.Select && interaction.roomPointerActive ? this.handleUnderRay() : null);
+      // Handles and point pins are explicit visible grab targets (drawn on
+      // top of surfaces). Keep them accessible even when a scanned box spans
+      // the ray in front; otherwise pick the nearest fixture/wall surface.
       this.pinHit = tool === Tool.Select && interaction.roomPointerActive && !this.hoverHandle ? this.pinUnderRay() : null;
+      this.hoverApp = app;
+      this.fixtureHit = interaction.roomPointerActive && !this.hoverHandle && !this.pinHit && (tool === Tool.Select || tool === Tool.Delete)
+        ? pickFixture(plan, transform, this.ray, (this.wallHit?.distance ?? 15) + 0.04, this.acceptsHoverFixture) : null;
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
@@ -218,7 +258,7 @@ export class EditToolsSystem extends createSystem({
       this.held = 0;
       const picking = !this.pressUi && (tool === Tool.Select || tool === Tool.Delete);
       const maxDistance = this.wallHit ? this.wallHit.distance + 0.04 : 15;
-      const fixture = picking ? pickFixture(plan, transform, this.ray, maxDistance, (f) => this.fixtureVisible(app, f)) : null;
+      const fixture = picking ? this.fixtureHit : null;
       const measure = picking && layerShown(app, 'measures') ? pickMeasure(plan, transform, this.ray, maxDistance) : null;
       this.armed = {
         wall: this.wallHit,
@@ -239,7 +279,13 @@ export class EditToolsSystem extends createSystem({
         this.beginPinDrag(this.armed.pin.id, this.armed.pin.reach);
         this.armed = null;
       } else if (this.armed?.fixture && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
-        if (this.beginFixtureDrag(this.armed.fixture)) this.armed = null;
+        if (this.beginFixtureDrag(this.armed.fixture)) {
+          const f = this.armed.fixture.fixture;
+          // While chat is open, update the scene context immediately. Outside
+          // chat defer a new Inspector until release so it cannot steal the drag.
+          if (app.getValue(AppState, 'workspaceOpen')) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
+          this.armed = null;
+        }
       }
     }
     interaction.objectDrag = this.drag !== null;
@@ -258,6 +304,7 @@ export class EditToolsSystem extends createSystem({
       this.armed = null;
     }
 
+    this.refreshFixtureOutlines(app, tool);
     this.handleGroup.visible = interaction.roomPointerActive;
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
@@ -278,6 +325,8 @@ export class EditToolsSystem extends createSystem({
     if (!interaction.roomPointerActive) return this.snapVis.hideHeld();
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
+    else if (this.pinHit) reach = this.pinHit.reach;
+    else if (this.fixtureHit) reach = this.fixtureHit.distance;
     else if (this.wallHit) reach = this.wallHit.distance;
     if (reach <= 0) return this.snapVis.hideHeld();
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
@@ -1061,6 +1110,7 @@ export class EditToolsSystem extends createSystem({
     const plan = appContext().session.store.plan;
     const app = this.queries.app.entities.values().next().value;
     const hit = this.wallHit;
+    if (this.fixtureHit || this.drag?.kind === 'fixture') return this.setHighlight('', null);
     if (tool === Tool.Doors && hit && !this.drag) {
       const width = app?.getValue(AppState, 'doorWidth') ?? 32;
       const offset = clampOpeningOffset(hit.length, width, hit.along);
@@ -1136,6 +1186,68 @@ export class EditToolsSystem extends createSystem({
       return { x: p.x + (dx / l) * pad, y: p.y + (dy / l) * pad };
     });
     return { wallId, poly, z0: 0, z1: height };
+  }
+
+  private refreshFixtureOutlines(app: Entity, tool: string): void {
+    const plan = appContext().session.store.plan;
+    const { theta, tx, tz } = appContext().transform;
+    const changed = this.outlinePlan !== plan || theta !== this.outlineTransform.x || tx !== this.outlineTransform.y || tz !== this.outlineTransform.z;
+    if (changed) this.outlineTransform.set(theta, tx, tz);
+    const active = this.drag?.kind === 'fixture' ? this.drag : null;
+    const hover = interaction.roomPointerActive && (tool === Tool.Select || tool === Tool.Delete)
+      ? active?.id ?? this.fixtureHit?.fixture.id ?? '' : '';
+    const kind = app.getValue(AppState, 'selectedKind');
+    const selected = tool === Tool.Select && (kind === Selection.Fixture || kind === Selection.Soffit)
+      ? app.getValue(AppState, 'selectedId') ?? '' : '';
+    const hoverFixture = hover ? plan.fixtures.find((f) => f.id === hover) : undefined;
+    const selectedFixture = selected ? plan.fixtures.find((f) => f.id === selected) : undefined;
+    this.fixtureOutline.visible = !!hoverFixture && this.fixtureVisible(app, hoverFixture);
+    this.selectionOutline.visible = selected !== hover && !!selectedFixture && this.fixtureVisible(app, selectedFixture);
+    this.fixtureOutline.material.color.setHex(active ? active.flush ? 0x46e2bc : 0xfacc15 : tool === Tool.Delete ? COLOR.delete : COLOR.select);
+    if (changed || this.outlineFixture !== hover) {
+      this.outlineFixture = hover;
+      if (hoverFixture) this.writeFixtureOutline(plan, hoverFixture, this.fixtureRibbon);
+    }
+    if (changed || this.outlineSelected !== selected) {
+      this.outlineSelected = selected;
+      if (selectedFixture) this.writeFixtureOutline(plan, selectedFixture, this.selectionRibbon);
+    }
+    this.outlinePlan = plan;
+  }
+
+  private writeFixtureOutline(plan: Plan, fixture: Fixture, ribbon: RibbonStroke): void {
+    const { transform } = appContext();
+    const poly = fixtureFootprint(plan, fixture);
+    if (poly.length < 3) { ribbon.reset(); ribbon.finish(); return; }
+    // Scans can have irregular outlines. Draw the bounds of those
+    // outlines using the same four reusable corner vectors as regular boxes.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    if (poly.length !== 4) {
+      for (const p of poly) {
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
+    }
+    const bottom = this.outlineBottom, top = this.outlineTop;
+    const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
+    const height = fixtureTop(plan, fixture) * INCH_M;
+    for (let i = 0; i < 4; i++) {
+      const px = poly.length === 4 ? poly[i]!.x : i < 2 ? minX : maxX;
+      const py = poly.length === 4 ? poly[i]!.y : i === 0 || i === 3 ? minY : maxY;
+      const x = (c * px - s * py) * INCH_M + transform.tx;
+      const z = (s * px + c * py) * INCH_M + transform.tz;
+      bottom[i]!.set(x, fixture.z * INCH_M, z);
+      top[i]!.set(x, height, z);
+    }
+    ribbon.reset();
+    ribbon.append(bottom, 0.006, true);
+    ribbon.append(top, 0.006, true);
+    for (let i = 0; i < 4; i++) {
+      this.outlineEdge[0]!.copy(bottom[i]!);
+      this.outlineEdge[1]!.copy(top[i]!);
+      ribbon.append(this.outlineEdge, 0.006);
+    }
+    ribbon.finish();
   }
 
   private setHighlight(key: string, prisms: WallPrism[] | null, color = COLOR.select): void {
