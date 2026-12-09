@@ -1,5 +1,5 @@
 <style>
-  .root { width: 510px; }
+  .root { width: 780px; }
   .body {
     flex-direction: column; gap: 8px; padding: 14px;
     background-color: #152326; border-radius: 20px;
@@ -10,7 +10,7 @@
   .muted { font-size: 14px; color: #b6ceca; line-height: 1.2; }
   .context { height: 19px; overflow: hidden; }
   .thread {
-    height: 222px; flex-shrink: 0; overflow: scroll;
+    height: 448px; flex-shrink: 0; overflow: scroll;
     background-color: #0f1b1d; border-radius: 12px;
     border-width: 1px; border-color: #355052;
   }
@@ -25,14 +25,21 @@
     color: #b9ded2; font-size: 14px; height: 36px; line-height: 1.15;
     flex-shrink: 1; overflow: hidden;
   }
-  .prompt { flex-grow: 1; min-width: 0px; height: 44px; }
-  .prompt-label { max-width: 325px; height: 32px; overflow: hidden; text-align: left; }
+  .prompt { flex-grow: 1; min-width: 0px; min-height: 74px; justify-content: flex-start; }
+  .prompt-label { max-width: 630px; max-height: 115px; overflow: hidden; text-align: left; font-size: 19px; line-height: 1.2; }
+  .keyboard { height: 448px; flex-direction: column; justify-content: center; gap: 8px; }
+  .keys { flex-direction: row; justify-content: center; gap: 5px; }
+  .key { width: 57px; min-height: 48px; flex-shrink: 0; padding-left: 3px; padding-right: 3px; }
+  .space { width: 252px; }
   .action { width: 88px; flex-shrink: 0; }
 </style>
 <Panel class="root">
   <div class="body">
     <div class="row header">
-      <div class="title">Ask AI</div>
+      <div class="row">
+        <div class="title">Ask AI</div>
+        <div class="muted">Hold grip to move</div>
+      </div>
       <div class="row">
         <Button id="ai-new-chat" size="sm" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
         <Button id="ai-close" size="sm" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
@@ -48,7 +55,63 @@
         </div>
       </div>
     </div>
-    <div class="row navigation">
+    <div id="ai-keyboard" class="keyboard" style="display: none">
+      <div class="keys">
+        <Button class="key" id="ai-key-1" variant="secondary"><ButtonLabel>1</ButtonLabel></Button>
+        <Button class="key" id="ai-key-2" variant="secondary"><ButtonLabel>2</ButtonLabel></Button>
+        <Button class="key" id="ai-key-3" variant="secondary"><ButtonLabel>3</ButtonLabel></Button>
+        <Button class="key" id="ai-key-4" variant="secondary"><ButtonLabel>4</ButtonLabel></Button>
+        <Button class="key" id="ai-key-5" variant="secondary"><ButtonLabel>5</ButtonLabel></Button>
+        <Button class="key" id="ai-key-6" variant="secondary"><ButtonLabel>6</ButtonLabel></Button>
+        <Button class="key" id="ai-key-7" variant="secondary"><ButtonLabel>7</ButtonLabel></Button>
+        <Button class="key" id="ai-key-8" variant="secondary"><ButtonLabel>8</ButtonLabel></Button>
+        <Button class="key" id="ai-key-9" variant="secondary"><ButtonLabel>9</ButtonLabel></Button>
+        <Button class="key" id="ai-key-0" variant="secondary"><ButtonLabel>0</ButtonLabel></Button>
+      </div>
+      <div class="keys">
+        <Button class="key" id="ai-key-q" variant="secondary"><ButtonLabel>Q</ButtonLabel></Button>
+        <Button class="key" id="ai-key-w" variant="secondary"><ButtonLabel>W</ButtonLabel></Button>
+        <Button class="key" id="ai-key-e" variant="secondary"><ButtonLabel>E</ButtonLabel></Button>
+        <Button class="key" id="ai-key-r" variant="secondary"><ButtonLabel>R</ButtonLabel></Button>
+        <Button class="key" id="ai-key-t" variant="secondary"><ButtonLabel>T</ButtonLabel></Button>
+        <Button class="key" id="ai-key-y" variant="secondary"><ButtonLabel>Y</ButtonLabel></Button>
+        <Button class="key" id="ai-key-u" variant="secondary"><ButtonLabel>U</ButtonLabel></Button>
+        <Button class="key" id="ai-key-i" variant="secondary"><ButtonLabel>I</ButtonLabel></Button>
+        <Button class="key" id="ai-key-o" variant="secondary"><ButtonLabel>O</ButtonLabel></Button>
+        <Button class="key" id="ai-key-p" variant="secondary"><ButtonLabel>P</ButtonLabel></Button>
+      </div>
+      <div class="keys">
+        <Button class="key" id="ai-key-a" variant="secondary"><ButtonLabel>A</ButtonLabel></Button>
+        <Button class="key" id="ai-key-s" variant="secondary"><ButtonLabel>S</ButtonLabel></Button>
+        <Button class="key" id="ai-key-d" variant="secondary"><ButtonLabel>D</ButtonLabel></Button>
+        <Button class="key" id="ai-key-f" variant="secondary"><ButtonLabel>F</ButtonLabel></Button>
+        <Button class="key" id="ai-key-g" variant="secondary"><ButtonLabel>G</ButtonLabel></Button>
+        <Button class="key" id="ai-key-h" variant="secondary"><ButtonLabel>H</ButtonLabel></Button>
+        <Button class="key" id="ai-key-j" variant="secondary"><ButtonLabel>J</ButtonLabel></Button>
+        <Button class="key" id="ai-key-k" variant="secondary"><ButtonLabel>K</ButtonLabel></Button>
+        <Button class="key" id="ai-key-l" variant="secondary"><ButtonLabel>L</ButtonLabel></Button>
+      </div>
+      <div class="keys">
+        <Button class="key" id="ai-key-z" variant="secondary"><ButtonLabel>Z</ButtonLabel></Button>
+        <Button class="key" id="ai-key-x" variant="secondary"><ButtonLabel>X</ButtonLabel></Button>
+        <Button class="key" id="ai-key-c" variant="secondary"><ButtonLabel>C</ButtonLabel></Button>
+        <Button class="key" id="ai-key-v" variant="secondary"><ButtonLabel>V</ButtonLabel></Button>
+        <Button class="key" id="ai-key-b" variant="secondary"><ButtonLabel>B</ButtonLabel></Button>
+        <Button class="key" id="ai-key-n" variant="secondary"><ButtonLabel>N</ButtonLabel></Button>
+        <Button class="key" id="ai-key-m" variant="secondary"><ButtonLabel>M</ButtonLabel></Button>
+      </div>
+      <div class="keys">
+        <Button class="" id="ai-key-shift" variant="secondary"><ButtonLabel>Shift</ButtonLabel></Button>
+        <Button class="key" id="ai-key-apostrophe" variant="secondary"><ButtonLabel>'</ButtonLabel></Button>
+        <Button class="key" id="ai-key-minus" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="space" id="ai-key-space" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
+        <Button class="key" id="ai-key-period" variant="secondary"><ButtonLabel>.</ButtonLabel></Button>
+        <Button class="key" id="ai-key-comma" variant="secondary"><ButtonLabel>,</ButtonLabel></Button>
+        <Button class="key" id="ai-key-question" variant="secondary"><ButtonLabel>?</ButtonLabel></Button>
+        <Button class="" id="ai-key-backspace" variant="secondary"><ButtonLabel>Delete</ButtonLabel></Button>
+      </div>
+    </div>
+    <div id="ai-navigation" class="row navigation">
       <div id="ai-status" class="status">Ready</div>
       <div class="row">
         <Button id="ai-earlier" size="sm" variant="tertiary"><ButtonLabel>Earlier</ButtonLabel></Button>
@@ -63,6 +126,7 @@
       <Button id="ai-stop" class="action" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
     </div>
     <div class="row">
+      <Button id="ai-keyboard-toggle" size="sm" variant="tertiary"><ButtonLabel id="ai-keyboard-label">In-app keyboard</ButtonLabel></Button>
       <Button id="ai-look" size="sm" variant="tertiary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
       <Button id="ai-clear" size="sm" variant="tertiary" style="display: none"><ButtonLabel>Clear mark</ButtonLabel></Button>
       <Button id="ai-demo" size="sm" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>

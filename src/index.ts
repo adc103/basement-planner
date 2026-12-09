@@ -53,6 +53,7 @@ import { CaptureSystem } from './capture/capture-system.js';
 import { ScanSystem } from './capture/scan-system.js';
 import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
+import { PanelGripSystem } from './ui/panel-grip.js';
 import { UiFocusSystem } from './ui/ui-focus.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
@@ -64,6 +65,7 @@ import { FloorSpaceSystem } from './app/floor-space.js';
 const SYSTEM_NAMES = new Map<unknown, string>(
   Object.entries({
     FloorSpace: FloorSpaceSystem,
+    PanelGrip: PanelGripSystem,
     UiFocus: UiFocusSystem,
     WelcomePanel: WelcomePanelSystem,
     Alignment: AlignmentSystem,
@@ -185,6 +187,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
   world.registerSystem(FloorSpaceSystem);
+  world.registerSystem(PanelGripSystem);
   world.registerSystem(UiFocusSystem);
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(AlignmentSystem);

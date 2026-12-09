@@ -59,6 +59,7 @@
 <Panel class="root">
   <div id="insp-edit" class="content">
     <div id="insp-title" class="title">Wall</div>
+    <div class="info">Hold grip to move</div>
     <div id="insp-info" class="info">-</div>
     <div id="wall-row-1" class="row">
       <Button id="wall-length" variant="secondary">

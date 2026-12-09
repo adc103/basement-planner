@@ -67,6 +67,7 @@ export class InspectorSystem extends createSystem({
   private anchor = new Vector3();
   private leader!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private readonly leaderPositions = new Float32Array(CURVE_SEGMENTS * 6);
+  private readonly leaderPanelPosition = new Vector3(Infinity, Infinity, Infinity);
   private readonly leaderStart = new Vector3();
   private readonly leaderDirection = new Vector3();
 
@@ -359,6 +360,7 @@ export class InspectorSystem extends createSystem({
       this.planVersion = '';
     }
     if (!key || key === 'undo-delete' || this.typing) return;
+    this.refreshLeader();
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
     if (plan.updatedAt !== this.planVersion || status !== this.statusShown) {
@@ -512,10 +514,20 @@ export class InspectorSystem extends createSystem({
       obj.lookAt(this.head);
       obj.translateZ(nudge);
     }
-    const p = this.panel?.object3D?.position;
-    if (!p) return;
-    this.leaderStart.set(p.x - rx * 0.2, p.y, p.z - rz * 0.2);
-    this.leaderDirection.set(-rx, -0.2, -rz).normalize();
+    this.leaderPanelPosition.set(Infinity, Infinity, Infinity);
+  }
+
+  private refreshLeader(): void {
+    const panel = this.panel?.object3D;
+    if (!panel || !this.leader.visible) return;
+    panel.getWorldPosition(this.leaderStart);
+    if (this.leaderStart.equals(this.leaderPanelPosition)) return;
+    this.leaderPanelPosition.copy(this.leaderStart);
+    panel.getWorldDirection(this.leaderDirection);
+    const { x, z } = this.leaderDirection;
+    this.leaderDirection.set(-z, -0.2, x).normalize();
+    this.leaderStart.x -= z * 0.2;
+    this.leaderStart.z += x * 0.2;
     writePointerCurve(this.leaderPositions, this.leaderStart, this.anchor, this.leaderDirection);
     this.leader.geometry.getAttribute('position').needsUpdate = true;
   }
@@ -626,6 +638,12 @@ export class InspectorSystem extends createSystem({
     this.kpDoc?.getElementById('kflip')?.setProperties({ display: mode === 'move' ? 'flex' : 'none' });
     this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: 'Away from me' });
     this.showBuffer();
+    const source = this.panel?.object3D, target = this.keypad?.object3D;
+    if (source && target) {
+      target.position.copy(source.position);
+      target.quaternion.copy(source.quaternion);
+      target.translateZ(0.02);
+    }
     setPanelActive(this.panel, false);
     setPanelActive(this.keypad, true);
   }

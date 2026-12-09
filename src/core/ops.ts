@@ -580,13 +580,13 @@ export function moveNode(d: Draft<Plan>, nodeId: string, p: Vec2): void {
 }
 
 /** Slide an opening along its wall. Returns false if it doesn't fit there. */
-export function moveOpening(d: Draft<Plan>, openingId: string, offset: number): boolean {
+export function moveOpening(d: Draft<Plan>, openingId: string, offset: number, clamp = true): boolean {
   const o = d.openings.find((x) => x.id === openingId);
   if (!o) return false;
   const w = d.walls.find((x) => x.id === o.wallId);
   if (!w) return false;
   const c = clampOpeningOffset(wallLength(d, w as Wall), o.width, offset);
-  if (c === null || openingOverlaps(d, o.wallId, c, o.width, o.id)) return false;
+  if (c === null || (!clamp && c !== offset) || openingOverlaps(d, o.wallId, c, o.width, o.id)) return false;
   o.offset = c;
   return true;
 }
@@ -651,7 +651,7 @@ export function placeFixture(d: Draft<Plan>, input: Omit<Fixture, 'id'> | Record
   return id;
 }
 
-export type FixturePatch = Partial<Pick<Fixture, 'x' | 'y' | 'z' | 'width' | 'depth' | 'height' | 'category' | 'label' | 'attachment' | 'kind'>>;
+export type FixturePatch = Partial<Pick<Fixture, 'x' | 'y' | 'z' | 'width' | 'depth' | 'height' | 'category' | 'label' | 'attachment' | 'kind' | 'assetId' | 'materialId'>>;
 
 export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): void {
   const index = d.fixtures.findIndex((f) => f.id === id);

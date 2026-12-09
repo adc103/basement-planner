@@ -23,14 +23,12 @@ export class WorkspaceChat {
     return this.entries.length > 0;
   }
 
-  append(role: Role, text: string): void {
+  append(role: Role, text: string): Message | undefined {
     if (!this.messages) return;
-    const last = this.entries.at(-1);
-    if (role === 'user' && last?.role === role && last.text === text) return;
     const user = role === 'user';
     const bubble = new UIKit.Container({
       flexDirection: 'column', flexShrink: 0, alignSelf: user ? 'flex-end' : 'stretch',
-      maxWidth: user ? 380 : '100%', gap: 5, borderRadius: 10,
+      maxWidth: user ? 600 : '100%', gap: 5, borderRadius: 10,
       paddingTop: 9, paddingBottom: 9, paddingLeft: 11, paddingRight: 11,
       backgroundColor: user ? '#1d463e' : '#213236',
     });
@@ -40,7 +38,7 @@ export class WorkspaceChat {
     const blocks = user ? [{ kind: 'text', text: headsetText(text) }] : chatBlocks(text);
     for (const block of blocks) {
       const copy = new UIKit.Text({
-        text: block.text, color: '#edf6f3', fontSize: block.kind === 'heading' ? 19 : 17,
+        text: block.text, color: '#edf6f3', fontSize: block.kind === 'heading' ? 23 : 20,
         fontWeight: block.kind === 'heading' ? 700 : 400, lineHeight: 1.3,
         whiteSpace: block.kind === 'code' ? 'pre-line' : 'normal',
         paddingLeft: block.kind === 'list' ? 5 : 0,
@@ -55,6 +53,19 @@ export class WorkspaceChat {
     if (this.entries.length > MESSAGE_LIMIT) this.remove(this.entries.shift()!);
     this.scrollTo = entry;
     this.scrollFrames = 2;
+    return entry;
+  }
+
+  popLastUser(pending: Message | undefined): void {
+    const last = this.entries.at(-1);
+    if (!last || last !== pending || last.role !== 'user') return;
+    this.remove(this.entries.pop()!);
+    this.scrollTo = this.entries.at(-1);
+    this.scrollFrames = 2;
+    if (!this.scrollTo) {
+      if (this.thread) this.thread.scrollPosition.value = [0, 0];
+      this.doc.getElementById('ai-empty')?.setProperties({ display: 'flex' });
+    }
   }
 
   clear(): void {
@@ -77,7 +88,7 @@ export class WorkspaceChat {
     if (!this.thread) return;
     this.scrollTo = undefined;
     const y = this.thread.scrollPosition.peek()[1];
-    const height = this.thread.size.peek()?.[1] ?? 222;
+    const height = this.thread.size.peek()?.[1] ?? 448;
     const max = this.thread.maxScrollPosition.peek()[1] ?? 0;
     this.thread.scrollPosition.value = [0, Math.max(0, Math.min(max, y + direction * height * 0.8))];
   }

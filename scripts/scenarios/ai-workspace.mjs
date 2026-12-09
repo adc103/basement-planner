@@ -1,14 +1,20 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
+  const readOnly = action === 'phase-two' || action === 'status';
+  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '22000'];
   try {
-    return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '12000'], undefined, { timeout: 20000 }).result;
+    return cli(args, undefined, { timeout: 30000 }).result;
   } catch (error) {
+    // The managed browser can briefly miss a command during a software-rendered frame.
+    if (readOnly && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
+      return cli(args, undefined, { timeout: 30000 }).result;
+    }
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
 };
@@ -45,17 +51,18 @@ try {
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
   const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0].entityIndex;
   const replies = () => layout(workspace, '.chat-assistant-copy').elements;
+  const users = () => layout(workspace, '.chat-user-copy').elements;
   const status = () => inspect(workspace, '#ai-status')?.text;
   const cardHeight = () => layout(workspace, '#ai-thread').panel.computedSize?.height;
   const emptyHeight = cardHeight();
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
-  await pinch({ x: -0.2, y: 1.25, z: -1.02 });
-  await aim({ x: -0.6, y: 1.0, z: -1.02 });
+  await pinch({ x: -0.52, y: 1.25, z: -1.02 });
+  await aim({ x: -0.92, y: 1.0, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(300);
-  await aim({ x: -0.25, y: 1.0, z: -1.02 });
-  await aim({ x: -0.35, y: 1.25, z: -1.02 });
+  await aim({ x: -0.55, y: 1.0, z: -1.02 });
+  await aim({ x: -0.65, y: 1.25, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
   await sleep(300);
   await send('Make this wall 106 inches');
@@ -92,28 +99,61 @@ try {
     calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
       && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
-  check('rich and long replies keep the composer within a fixed card',
-    Number.isFinite(emptyHeight) && cardHeight() === emptyHeight && shown('ai-send')
+  check('the wider and taller card keeps the composer visible for an unusually long reply',
+    emptyHeight >= 690 && layout(workspace, '#ai-thread').panel.computedSize?.width >= 760 &&
+      cardHeight() === emptyHeight && shown('ai-send')
       && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
   for (let i = 0; i < 8 && tail()?.state.clipped && !inspect(workspace, '#ai-later').state.disabled; i++) await clickUi('ai-later');
   check('Later reveals the end of a long answer', tail()?.state.visible === true);
   await clickUi('ai-earlier');
   check('Earlier scrolls back through the answer', inspect(workspace, '#ai-later').state.disabled === false);
 
+  await send('Summarize that in a few points.');
+  const summaryTitle = replies().find((reply) => reply.text === 'Wall summary');
+  const summaryEnd = replies().find((reply) => reply.text === 'End of the summary.');
+  check('the whole nine-point reply is visible when it arrives', summaryTitle?.state.visible === true &&
+    !summaryTitle?.state.clipped && summaryEnd?.state.visible === true && !summaryEnd?.state.clipped);
   await send('Hold this request until Stop');
   check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
   await clickUi('ai-stop');
-  check('Stop aborts the fetch and leaves the draft available', browser('status').calls[3]?.canceled === true
+  check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
+  const stopped = 'Hold this request until Stop';
+  check('Stop removes the aborted bubble', !users().some((entry) => entry.text === stopped));
+  await send(stopped);
+  check('resending the restored draft adds exactly one user bubble and receives a reply',
+    users().filter((entry) => entry.text === stopped).length === 1 && replies().some((entry) => entry.text === 'Ready to continue.'));
+
+  const phaseTwo = 'Add a chair and finish the studio';
+  await send(phaseTwo);
+  const after = browser('phase-two');
+  check('Phase 2 previews the custom mesh and ceiling without committing the fixture or model',
+    after.modelParts === 1 && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('proposal-save-variant'), JSON.stringify(after));
+  await clickUi('ai-close');
+  await clickUi('proposal-compare');
+  const before = browser('phase-two');
+  check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
+  await clickUi('proposal-compare');
+  check('Show after restores the same preview', browser('phase-two').modelParts === 1);
+  cli(['browser', 'screenshot']);
+  await clickUi('proposal-compare');
+  await clickUi('proposal-save-variant');
+  const savedVariant = browser('phase-two');
+  check('Save variant stores After even while showing Before, and refreshes the Companion picker',
+    savedVariant.active === 'original' && !savedVariant.activeHasFixture && !savedVariant.activeHasModel &&
+      savedVariant.savedFixture?.assetId === 'phase-two-oak-chair' && savedVariant.savedRoom?.ceilingType === 'drop' &&
+      savedVariant.pickerRefreshed && /^Saved as variant/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
+
+  await clickUi('ask-ai');
   await send('Hold this request until Close');
   await clickUi('ai-close');
-  check('Close still aborts the fetch', browser('status').calls[4]?.canceled === true);
+  check('Close still aborts the fetch', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
   await clickUi('ask-ai');
   await send('Hold this request until XR ends');
   cli(['xr', 'exit'], {});
   await sleep(300);
-  check('leaving XR aborts the actual fetch signal', browser('status').calls[5]?.canceled === true);
+  check('leaving XR aborts the actual fetch signal', browser('status').calls.find((call) => call.prompt === 'Hold this request until XR ends')?.canceled === true);
 
   await enterXR();
   await wrist();
@@ -121,6 +161,11 @@ try {
   await sleep(450);
   await clickUi('ask-ai');
   check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+  if (!hands) {
+    const pose = await gripPanel(workspace, 'ai-close');
+    check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025,
+      JSON.stringify(pose));
+  }
   await clickUi('ai-close');
 
   const errors = errorsSinceReload();

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { createPlanSession } from '../src/app/planSession';
+import { VARIANTS_KEY } from '../src/core/persistence';
+import { WorkspaceChat } from '../src/ui/workspace-chat';
 import { SpatialMarkSchema, pointMarkFromHit, smoothMarkPath, type MarkPoint } from '../src/core/marks';
 import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
 import { createEmptyPlan } from '../src/core/plan';
@@ -150,5 +154,70 @@ describe('layout variants', () => {
     expect(state.list[0]!.plan).toBeNull();
     expect(state.list[1]!.plan).toEqual(inactive);
     expect(parkActiveVariant(state, imported)[0]!.plan).toBe(imported);
+  });
+});
+
+describe('saving a proposal as a layout variant', () => {
+  it('parks the After snapshot, retains the active plan and undo stack, and observes storage limits', () => {
+    const values = new Map<string, string>();
+    const session = createPlanSession({ storage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); },
+    } });
+    const base = session.store.plan;
+    session.review.propose(base, { summary: 'Add a short wall', changes: [{ kind: 'addWall', a: { x: 0, y: 0 }, b: { x: 60, y: 0 } }] });
+    session.review.previewCompareMode = 'before';
+    const next = session.review.previewPlan!;
+    let count = 0;
+    session.onVariantsChange((state) => { count = state.list.length; });
+    const name = 'Long workshop design '.repeat(3) + '🙂';
+    const saved = session.savePlanAsVariant(next, name);
+    expect(saved.name.length).toBeLessThanOrEqual(40);
+    expect(saved.name).toBe(saved.name.trim());
+    expect(count).toBe(2);
+    expect(session.readLayoutVariants().active).toBe('original');
+    expect(session.readLayoutVariants().list[1]).toEqual(saved);
+    expect(session.store.plan).toBe(base);
+    expect(session.store.canUndo).toBe(false);
+    const duplicate = session.savePlanAsVariant(next, name);
+    expect(duplicate.name).not.toBe(saved.name);
+    for (let i = 3; i < 20; i++) session.savePlanAsVariant(next, `Layout ${i}`);
+    const original = values.get(VARIANTS_KEY);
+    expect(() => session.savePlanAsVariant(next, 'Overflow')).toThrow(/20 saved variants/);
+    expect(values.get(VARIANTS_KEY)).toBe(original);
+    expect(count).toBe(20);
+    session.dispose();
+  });
+
+  it('reports a storage failure without replacing the plan or its review', () => {
+    const session = createPlanSession({ storage: { getItem: () => null, setItem: () => { throw new Error('quota'); } } });
+    const base = session.store.plan;
+    expect(() => session.savePlanAsVariant(base, 'Layout')).toThrow(/could not save/);
+    expect(session.store.plan).toBe(base);
+    expect(session.readLayoutVariants().list).toHaveLength(1);
+    session.dispose();
+  });
+});
+
+describe('canceling a chat turn', () => {
+  it('rolls back only the pending user message and can resend the same text', () => {
+    const messages = new UIKit.Container();
+    const empty = new UIKit.Container();
+    const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : id === 'ai-empty' ? empty : undefined };
+    const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset);
+    const first = chat.append('user', 'First question');
+    chat.append('assistant', 'First answer');
+    chat.popLastUser(first);
+    expect(messages.children).toHaveLength(2);
+    const diagnostic = chat.append('user', 'Move the fixture');
+    expect(messages.children).toHaveLength(3);
+    chat.popLastUser(diagnostic);
+    expect(messages.children).toHaveLength(2);
+    chat.append('user', 'Move the fixture');
+    expect(messages.children).toHaveLength(3);
+    chat.clear();
+    expect(chat.hasMessages).toBe(false);
+    messages.dispose();
+    empty.dispose();
   });
 });

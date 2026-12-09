@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ModelIdSchema, ProceduralModelSchema } from './proceduralModel.js';
 
 /**
  * The plan document. Everything is in inches, in "plan space" (a 2D floor
@@ -387,6 +388,7 @@ export const PlanSchema = z.object({
   openings: z.array(OpeningSchema).default([]),
   cutouts: z.array(CutoutSchema).default([]),
   fixtures: z.array(FixtureSchema).default([]),
+  models: z.record(ModelIdSchema, ProceduralModelSchema).default({}),
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
   constraints: z.array(ConstraintSchema).default([]),

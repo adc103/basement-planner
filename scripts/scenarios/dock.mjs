@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting (no tool: a pinch selects). Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -99,19 +99,45 @@ const [qx, qy, qz, qw] = transform.orientation;
 const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
 const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
 check('the card opens centered on the head heading and faces the viewer while looking down',
-  lateral < 0.04 && Math.abs(y - (head.y + 0.17)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+  lateral < 0.04 && Math.abs(y - (head.y + 0.05)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
 const workspaceText = (selector) => cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector }).result.elements[0]?.text;
-const typed = 'Try a taller wall with storage';
-check('ray click focuses the native keyboard and the panel shows the field value', workspaceText('#ai-transcript-label') === typed);
+const typed = 'Try a taller wall with storage and add two outlets beside the workbench.';
+check('ray click focuses the native keyboard and the composer shows the entire draft', workspaceText('#ai-transcript-label') === typed);
 await clickUi('ai-send');
 const posted = workspaceText('.chat-user-copy');
 const response = workspaceText('.chat-assistant-copy');
 check('Send shows the latest keyboard value and a separate demo reply',
   posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
+await clickUi('ai-keyboard-toggle');
+for (const key of ['shift', 'h', 'i', 'space', 'a', 'backspace', 'question']) await clickUi(`ai-key-${key}`);
+check('the in-app keyboard edits the same draft with shift and backspace', workspaceText('#ai-transcript-label') === 'Hi ?');
+await clickUi('ai-keyboard-toggle');
+await clickUi('ai-send');
+const bubbles = cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector: '.chat-user-copy' }).result.elements;
+check('the in-app keyboard draft sends through the same composer', bubbles.some(({ text }) => text === 'Hi ?'));
 await clickUi('ai-close');
+setState(app, 'demoRequested', true);
+await sleep(450);
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+check('selecting a demo wall makes a review available', state(app).selectedKind === 'wall');
+await clickUi('ask-ai');
+await clickUi('ai-demo');
+await clickUi('ai-close');
+const reviewRows = [
+  ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],
+  ['review-secondary', ['proposal-save-variant', 'proposal-discard']],
+];
+for (const [row, ids] of reviewRows) {
+  const layout = dockLayout(`#${row}`);
+  const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
+  check(`all ${row === 'review-primary' ? 'first' : 'second'}-row review buttons fit inside the 420px dock`,
+    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => shown().has(id)),
+    buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
+}
+await clickUi('proposal-discard');
 await clickUi('group-room');
 t = shown();
 check('Room leads with the Space Setup room, and names both alignments', t.has('import-room') && t.has('tool-align') && t.has('start-over') && !t.has('tool-walls'), [...t].join(' '));

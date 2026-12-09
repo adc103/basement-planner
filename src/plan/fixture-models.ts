@@ -1,0 +1,316 @@
+import {
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Path,
+  Quaternion, RepeatWrapping, type Object3D, Shape, SphereGeometry, TubeGeometry, Vector3,
+} from '@iwsdk/core';
+import { resolveFixtureModel } from '../core/builtinModels.js';
+import { fixtureTop } from '../core/fixtures.js';
+import type { Fixture, Plan } from '../core/plan.js';
+import { MODEL_FINISHES, type ModelFinish, type ProceduralModel } from '../core/proceduralModel.js';
+import { INCH_M } from '../core/units.js';
+
+type Part = ProceduralModel['parts'][number];
+type ModelMaterial = ProceduralModel['materials'][string];
+
+const DEFAULT_STYLE: Record<ModelFinish, readonly [number, number, number]> = {
+  wood: [0.7, 0, 1], fabric: [0.95, 0, 1], metal: [0.42, 0.55, 1],
+  matte: [0.85, 0, 1], glass: [0.23, 0.12, 0.55],
+};
+
+function rectangularSweep(curve: CatmullRomCurve3, steps: number, width: number, height: number): BufferGeometry {
+  const { tangents, normals, binormals } = curve.computeFrenetFrames(steps, false);
+  const rings: Vector3[][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const center = curve.getPointAt(i / steps);
+    const n = normals[i], b = binormals[i];
+    rings.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) =>
+      center.clone().addScaledVector(n, x * width / 2).addScaledVector(b, y * height / 2)));
+  }
+  const positions: number[] = [], uv: number[] = [];
+  const triangle = (a: Vector3, b: Vector3, c: Vector3, along: number, next: number, cap = false) => {
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    uv.push(along, 0, next, cap ? 1 : 0, next, 1);
+  };
+  const cap = (ring: Vector3[], end: Vector3) => {
+    const [a, b, c, d] = ring;
+    const outward = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a)).dot(end) > 0;
+    triangle(a, outward ? b : c, outward ? c : b, 0, 1, true);
+    triangle(a, outward ? c : d, outward ? d : c, 0, 1, true);
+  };
+  cap(rings[0], tangents[0].clone().negate());
+  cap(rings[steps], tangents[steps]);
+  for (let i = 0; i < steps; i++) for (let j = 0; j < 4; j++) {
+    const k = (j + 1) % 4;
+    triangle(rings[i][j], rings[i][k], rings[i + 1][k], i / steps, (i + 1) / steps);
+    triangle(rings[i][j], rings[i + 1][k], rings[i + 1][j], i / steps, (i + 1) / steps);
+  }
+  const geometry = new BufferGeometry()
+    .setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
+    .setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function makePart(part: Part): BufferGeometry {
+  switch (part.type) {
+    case 'box': return new BoxGeometry(...part.size);
+    case 'cylinder':
+      return new CylinderGeometry(part.radiusTop, part.radiusBottom, part.height, part.radialSegments ?? 12).rotateX(Math.PI / 2);
+    case 'sphere': return new SphereGeometry(part.radius, 12, 8).scale(...part.scale ?? [1, 1, 1]);
+    case 'extrude': {
+      const trace = (path: Path, points: ReadonlyArray<readonly [number, number]>) => {
+        path.moveTo(...points[0]);
+        for (const p of points.slice(1)) path.lineTo(...p);
+        path.closePath();
+      };
+      const shape = new Shape();
+      trace(shape, part.shape);
+      for (const points of part.holes ?? []) {
+        const hole = new Path();
+        trace(hole, points);
+        shape.holes.push(hole);
+      }
+      return new ExtrudeGeometry(shape, { depth: part.depth, bevelEnabled: !!part.bevel,
+        bevelSize: part.bevel, bevelThickness: part.bevel, bevelSegments: 1, curveSegments: 1 }).translate(0, 0, -part.depth / 2);
+    }
+    case 'sweep': {
+      const curve = new CatmullRomCurve3(part.path.map((p) => new Vector3(...p)));
+      const steps = part.segments ?? 12;
+      if (Array.isArray(part.profile)) return rectangularSweep(curve, steps, ...part.profile);
+      return new TubeGeometry(curve, steps, part.profile.radius, 8, false);
+    }
+  }
+}
+
+interface MeshBuffer {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+  uv: number[];
+  styles: number[];
+  translucent: boolean;
+}
+interface CompiledFinish { geometry: BufferGeometry; translucent: boolean }
+
+/** Bake transforms, winding, and declarative materials into one mesh per finish. */
+export function compileFixtureModel(model: ProceduralModel): Map<ModelFinish, CompiledFinish> {
+  const buffers = new Map<ModelFinish, MeshBuffer>();
+  const rotation = new Euler(), quaternion = new Quaternion();
+  const position = new Vector3(), normal = new Vector3(), unit = new Vector3(1, 1, 1);
+  const transform = new Matrix4(), normalMatrix = new Matrix3(), color = new Color();
+  const root = new Matrix4().makeRotationX(-Math.PI / 2);
+  for (const part of model.parts) {
+    const style: ModelMaterial = model.materials[part.material];
+    const defaults = DEFAULT_STYLE[style.finish];
+    const opacity = style.opacity ?? defaults[2];
+    let out = buffers.get(style.finish);
+    if (!out) {
+      out = { positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
+      buffers.set(style.finish, out);
+    }
+    out.translucent ||= opacity < 1;
+    const source = makePart(part);
+    const points = source.getAttribute('position'), normals = source.getAttribute('normal'), uv = source.getAttribute('uv');
+    const indices = source.index;
+    color.set(style.color);
+    if ('pos' in part) position.set(...part.pos);
+    else position.set(0, 0, 0);
+    const [rx, ry, rz] = 'rot' in part && part.rot ? part.rot : [0, 0, 0];
+    rotation.set(rx, ry, rz);
+    transform.compose(position, quaternion.setFromEuler(rotation), unit);
+    const copies = part.mirrorX ? 2 : 1;
+    for (let copy = 0; copy < copies; copy++) {
+      const mirrored = copy === 1;
+      const matrix = mirrored ? new Matrix4().makeScale(-1, 1, 1).multiply(transform).premultiply(root)
+        : transform.clone().premultiply(root);
+      normalMatrix.getNormalMatrix(matrix);
+      for (let i = 0, count = indices?.count ?? points.count; i < count; i++) {
+        // Reflections reverse triangle winding. Keep the reflected normals outward.
+        const corner = mirrored && i % 3 !== 0 ? i + (i % 3 === 1 ? 1 : -1) : i;
+        const vertex = indices ? indices.getX(corner) : corner;
+        position.fromBufferAttribute(points, vertex).applyMatrix4(matrix);
+        normal.fromBufferAttribute(normals, vertex).applyNormalMatrix(normalMatrix);
+        out.positions.push(position.x, position.y, position.z);
+        out.normals.push(normal.x, normal.y, normal.z);
+        out.uv.push(uv.getX(vertex), uv.getY(vertex));
+        out.colors.push(color.r, color.g, color.b);
+        out.styles.push(style.roughness ?? defaults[0], style.metalness ?? defaults[1], opacity);
+      }
+    }
+    source.dispose();
+  }
+
+  const compiled = new Map<ModelFinish, CompiledFinish>();
+  for (const [finish, mesh] of buffers) {
+    const attribute = (values: number[], size: number) => new BufferAttribute(new Float32Array(values), size);
+    const geometry = new BufferGeometry()
+      .setAttribute('position', attribute(mesh.positions, 3)).setAttribute('normal', attribute(mesh.normals, 3))
+      .setAttribute('uv', attribute(mesh.uv, 2)).setAttribute('color', attribute(mesh.colors, 3))
+      .setAttribute('partStyle', attribute(mesh.styles, 3));
+    geometry.computeBoundingSphere();
+    compiled.set(finish, { geometry, translucent: mesh.translucent });
+  }
+  return compiled;
+}
+
+export function disposeFixtureModel(compiled: ReadonlyMap<ModelFinish, CompiledFinish>): void {
+  for (const { geometry } of compiled.values()) geometry.dispose();
+}
+
+function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const image = ctx.createImageData(32, 32);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+    const noise = ((x * 97 + y * 57 + x * y * 23) % 29) / 29;
+    const shade = finish === 'wood' ? 227 + 20 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
+      : finish === 'fabric' ? 224 + ((x + y) % 2) * 14 : finish === 'metal' ? 240 + 12 * Math.sin(y * 2) : 240;
+    const i = (y * 32 + x) * 4;
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = shade + 12 * noise;
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  return texture;
+}
+
+function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opacity = 1): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ vertexColors: true, map: texture, transparent, opacity, depthWrite: !transparent });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute vec3 partStyle; varying vec3 vPartStyle;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPartStyle = partStyle;');
+    shader.fragmentShader = 'varying vec3 vPartStyle;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vPartStyle.z;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPartStyle.x;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPartStyle.y;');
+  };
+  return material;
+}
+
+interface CachedModel { source: ProceduralModel; signature: string; finishes: Map<ModelFinish, CompiledFinish>; used: boolean }
+type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; translucent: MeshStandardMaterial; ghost: MeshStandardMaterial };
+
+export class FixtureModels {
+  readonly boxes = new Group();
+  readonly rects = new Group();
+  private readonly materials = new Map<ModelFinish, Materials>();
+  private readonly cache = new Map<string, CachedModel[]>();
+  private ghost = false;
+
+  constructor() {
+    this.boxes.name = 'ProceduralFixtureBoxes';
+    this.rects.name = 'ProceduralWallFixtures';
+    for (const finish of MODEL_FINISHES) {
+      const map = finish === 'glass' || typeof document === 'undefined' ? null : finishTexture(finish);
+      this.materials.set(finish, { map, solid: sharedMaterial(map, false),
+        translucent: sharedMaterial(map, true), ghost: sharedMaterial(map, true, 0.38) });
+    }
+  }
+
+  rebuild(plan: Plan, retain: Plan | null): void {
+    this.boxes.clear();
+    this.rects.clear();
+    for (const versions of this.cache.values()) for (const entry of versions) entry.used = false;
+    for (const fixture of plan.fixtures) {
+      const id = fixture.assetId;
+      if (!id || fixture.shape === 'point' || fixture.category === 'soffit') continue;
+      const model = resolveFixtureModel(plan.models, id);
+      if (!model) continue;
+      const group = this.instance(plan, fixture, model, this.get(id, model));
+      if (group) (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
+    }
+    // Keep already-compiled assets from both sides of a proposal comparison.
+    for (const [id, versions] of this.cache) {
+      const model = retain && retain.fixtures.some((fixture) => fixture.assetId === id) ? resolveFixtureModel(retain.models, id) : null;
+      const remaining = versions.filter((entry) => {
+        if (entry.used || model === entry.source) return true;
+        disposeFixtureModel(entry.finishes);
+        return false;
+      });
+      if (remaining.length) this.cache.set(id, remaining);
+      else this.cache.delete(id);
+    }
+  }
+
+  setGhost(ghost: boolean): void {
+    if (ghost === this.ghost) return;
+    this.ghost = ghost;
+    const change = (child: Object3D) => {
+      if (!(child instanceof Mesh)) return;
+      child.material = this.look(child.userData.finish, child.userData.translucent);
+    };
+    this.boxes.traverse(change);
+    this.rects.traverse(change);
+  }
+
+  dispose(): void {
+    this.boxes.clear();
+    this.rects.clear();
+    this.boxes.removeFromParent();
+    this.rects.removeFromParent();
+    for (const versions of this.cache.values()) for (const entry of versions) disposeFixtureModel(entry.finishes);
+    this.cache.clear();
+    for (const { map, solid, translucent, ghost } of this.materials.values()) {
+      solid.dispose();
+      translucent.dispose();
+      ghost.dispose();
+      map?.dispose();
+    }
+    this.materials.clear();
+  }
+
+  private look(finish: ModelFinish, translucent: boolean): MeshStandardMaterial {
+    const look = this.materials.get(finish)!;
+    return this.ghost ? look.ghost : translucent ? look.translucent : look.solid;
+  }
+
+  private get(id: string, model: ProceduralModel): CachedModel {
+    const versions = this.cache.get(id) ?? [];
+    let cached = versions.find((entry) => entry.source === model);
+    if (!cached) {
+      const signature = JSON.stringify(model);
+      cached = versions.find((entry) => entry.signature === signature);
+      if (!cached) {
+        cached = { source: model, signature, finishes: compileFixtureModel(model), used: true };
+        versions.push(cached);
+        this.cache.set(id, versions);
+      }
+    }
+    cached.used = true;
+    return cached;
+  }
+
+  private instance(plan: Plan, fixture: Exclude<Fixture, { shape: 'point' }>, model: ProceduralModel, cached: CachedModel): Group | null {
+    let { x, y } = fixture;
+    let yaw = 0;
+    if (fixture.shape === 'rect') {
+      const { wallId, offset, side } = fixture.attachment;
+      const wall = plan.walls.find((w) => w.id === wallId);
+      const a = plan.nodes.find((n) => n.id === wall?.a), b = plan.nodes.find((n) => n.id === wall?.b);
+      if (!wall || wall.demolish || !a || !b) return null;
+      const angle = Math.atan2(b.y - a.y, b.x - a.x), c = Math.cos(angle), s = Math.sin(angle);
+      const face = (wall.thickness + fixture.depth) * side / 2;
+      x = a.x + c * offset - s * face;
+      y = a.y + s * offset + c * face;
+      yaw = angle + (side === -1 ? Math.PI : 0);
+    } else {
+      yaw = fixture.yaw;
+    }
+    const group = new Group();
+    group.name = `FixtureModel:${fixture.id}`;
+    group.position.set(x * INCH_M, fixture.z * INCH_M, y * INCH_M);
+    group.rotation.y = -yaw;
+    group.scale.set(fixture.width * INCH_M / model.bounds[0], (fixtureTop(plan, fixture) - fixture.z) * INCH_M / model.bounds[2],
+      fixture.depth * INCH_M / model.bounds[1]);
+    for (const [finish, { geometry, translucent }] of cached.finishes) {
+      const mesh = new Mesh(geometry, this.look(finish, translucent));
+      mesh.userData.finish = finish;
+      mesh.userData.translucent = translucent;
+      group.add(mesh);
+    }
+    return group;
+  }
+}

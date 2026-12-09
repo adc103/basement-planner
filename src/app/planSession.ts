@@ -2,6 +2,7 @@ import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
+import { nextVariantName, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
@@ -22,6 +23,10 @@ export interface PlanSession {
   /** Empty the plan (undoable, previous plan kept in storage). */
   startOver(): { saved: boolean; backedUp: boolean; variantsReset: boolean };
   onStartOver(fn: () => void): () => void;
+  readLayoutVariants(): Variants;
+  saveLayoutVariants(state: Variants): boolean;
+  savePlanAsVariant(plan: Plan, name: string): Variant;
+  onVariantsChange(fn: (state: Variants) => void): () => void;
   /** Plans kept from before an import, a Start over or a restore, newest first. */
   backups(): Backup[];
   /**
@@ -61,6 +66,26 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
 
   let saveFailed = false;
   const startOverListeners = new Set<() => void>();
+  const variantsListeners = new Set<(state: Variants) => void>();
+  const layoutStorage = () => storage === undefined ? globalThis.localStorage : storage;
+  const readVariants = () => {
+    try {
+      return readLayoutVariants(layoutStorage()?.getItem(VARIANTS_KEY) ?? null);
+    } catch {
+      return readLayoutVariants(null);
+    }
+  };
+  const saveVariants = (state: Variants) => {
+    try {
+      const target = layoutStorage();
+      if (!target) return false;
+      target.setItem(VARIANTS_KEY, JSON.stringify(state));
+    } catch {
+      return false;
+    }
+    for (const fn of variantsListeners) fn(state);
+    return true;
+  };
   const saveListeners = new Set<(failed: boolean) => void>();
   const write = () => {
     pending = null;
@@ -118,12 +143,27 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       } catch {
         // A blocked storage operation must not prevent resetting the live plan.
       }
+      const variants = readLayoutVariants(null);
+      for (const fn of variantsListeners) fn(variants);
       for (const fn of startOverListeners) fn();
       return { saved: !saveFailed, backedUp, variantsReset };
     },
     onStartOver(fn) {
       startOverListeners.add(fn);
       return () => startOverListeners.delete(fn);
+    },
+    readLayoutVariants: readVariants,
+    saveLayoutVariants: saveVariants,
+    savePlanAsVariant(plan, name) {
+      const state = readVariants();
+      if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved variants.');
+      const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, name), plan };
+      if (!saveVariants({ ...state, list: [...state.list, entry] })) throw new Error('This browser could not save the layout variant.');
+      return entry;
+    },
+    onVariantsChange(fn) {
+      variantsListeners.add(fn);
+      return () => variantsListeners.delete(fn);
     },
     backups: listBackups,
     restoreBackup(source) {
@@ -146,6 +186,8 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       flush();
       unsubscribe();
       startOverListeners.clear();
+      saveListeners.clear();
+      variantsListeners.clear();
     },
   };
 }

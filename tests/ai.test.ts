@@ -209,6 +209,24 @@ describe('design assistant service', () => {
     expect(retry.messages.at(-1).content).toContain('Choose a wall that is staying and unlocked.');
   });
 
+  it('repairs a Phase 2 proposal with a malformed model reference once', async () => {
+    const fixture = { id: 'workbench', kind: 'new', shape: 'box', category: 'table', x: 50, y: 40, z: 0,
+      width: 60, depth: 30, height: 30, attachment: { kind: 'floor' } };
+    const proposal = (assetId: string) => ({
+      reply: 'I placed a workbench in the preview.',
+      proposal: { summary: 'Add a workbench', changes: [{ kind: 'placeFixture', fixture: { ...fixture, assetId } }] },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(model(proposal('unknown-bench'))).mockResolvedValueOnce(model(proposal('table')));
+    const plan = createEmptyPlan();
+    const answer = await aiService.ask({ config, plan, selection: null, marks: [], prompt: 'Add a workbench.' }, { fetch });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[1][1]?.body)).toContain('unknown-bench');
+    expect(String(fetch.mock.calls[1][1]?.body)).toContain('Define it before using it.');
+    expect(answer.proposal?.changes[0]).toMatchObject({ fixture: { assetId: 'table' } });
+    expect(plan.fixtures).toEqual([]);
+  });
+
   it('keeps parsed replies when the only repair fails, including a transport failure', async () => {
     const input = { config, plan: createEmptyPlan(), selection: null, marks: [], prompt: 'Move the wall.' };
     for (const retry of [model({ reply: 'Here is a safer idea.', proposal: [] }), new TypeError('offline')]) {

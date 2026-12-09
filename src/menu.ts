@@ -157,6 +157,7 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
+  private reviewFeedback: string | null = null;
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
@@ -275,6 +276,7 @@ export class MenuSystem extends createSystem({
     on('proposal-revise', openWorkspace);
     on('proposal-compare', () => {
       const { review } = appContext().session;
+      this.reviewFeedback = null;
       if (review.activeProposal) review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
     });
     on('proposal-apply', () => this.withApp((app) => {
@@ -287,6 +289,19 @@ export class MenuSystem extends createSystem({
       }
       this.setTool(app, Tool.None);
       app.setValue(AppState, 'message', applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.');
+    }));
+    on('proposal-save-variant', () => this.withApp((app) => {
+      const session = appContext().session;
+      const { review } = session;
+      if (!review.isCurrent(session.store.plan) || !review.previewPlan || !review.activeProposal) return;
+      try {
+        const saved = session.savePlanAsVariant(review.previewPlan, review.activeProposal.summary);
+        review.discard();
+        this.setTool(app, Tool.None);
+        app.setValue(AppState, 'message', `Saved as variant "${saved.name}". Switch layouts in Companion > Plans & Variants.`);
+      } catch (error) {
+        this.reviewFeedback = error instanceof Error ? error.message : 'Could not save the variant.';
+      }
     }));
     on('proposal-discard', () => this.withApp((app) => {
       appContext().session.review.discard();
@@ -436,6 +451,7 @@ export class MenuSystem extends createSystem({
     const key = review.activeProposal ? review.previewCompareMode : 'normal';
     if (key !== this.reviewKey) {
       this.reviewKey = key;
+      this.reviewFeedback = null;
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
       this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' ? 'none' : 'flex' });
       this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
@@ -508,7 +524,7 @@ export class MenuSystem extends createSystem({
         }
       }
     }
-    const statusText = review.activeProposal?.summary ?? message;
+    const statusText = this.reviewFeedback ?? review.activeProposal?.summary ?? message;
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
