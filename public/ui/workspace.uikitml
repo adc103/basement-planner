@@ -11,7 +11,7 @@
     width: 100%; height: 310px; flex-shrink: 0; overflow: scroll;
     background-color: #242528; border-radius: 12px;
   }
-  .messages { width: 100%; min-width: 0px; flex-direction: column; gap: 9px; padding: 12px; padding-bottom: 40px; flex-shrink: 0; }
+  .messages { width: 100%; min-width: 0px; flex-direction: column; gap: 9px; padding-top: 12px; padding-left: 12px; padding-right: 12px; padding-bottom: 40px; flex-shrink: 0; }
   .empty { flex-direction: column; padding: 13px; gap: 10px; }
   .empty-title { font-size: 22px; font-weight: 700; color: #f4f4f5; }
   .navigation { justify-content: space-between; }

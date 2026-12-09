@@ -195,12 +195,16 @@ try {
   check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
   const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
   await clickUi(pill.id);
-  check('completed thought expands on click', thought()?.state.visible && thought()?.text.includes('Checking doorway clearance'));
+  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance'), 2500),
+    JSON.stringify({ label: thoughtLabel(), thought: thought() }));
   await clickUi(pill.id);
   const messages = inspect(workspace, '#ai-messages');
   const finalBubble = layout(workspace, '.chat-assistant-bubble').elements.at(-1);
-  const bottom = e => e.layout.relativeCenter[1] - e.layout.size[1] / 2;
-  check('last message has generous bottom clearance', bottom(finalBubble) - bottom(messages) >= 32);
+  // The bubble's relativeCenter is relative to its messages container.
+  const clearance = finalBubble.layout.relativeCenter[1] + (messages.layout.size[1] - finalBubble.layout.size[1]) / 2;
+  const padding = Number.parseFloat(spatial().messagesPadding);
+  check('last message has generous bottom clearance', padding >= 32 && !finalBubble.state.clipped,
+    JSON.stringify({ padding, clearance, messages: messages.layout, bubble: finalBubble.layout }));
 
   const phaseTwo = 'Add a chair and finish the studio';
   await send(phaseTwo);

@@ -1,3 +1,5 @@
+import { Vector3 } from '@iwsdk/core';
+import { FixtureModels } from '../src/plan/fixture-models';
 import { describe, expect, it } from 'vitest';
 import { buildAIContext, buildViewerContext } from '../src/core/aiContext';
 import { addOpening, addWallBetween, placeFixture, rectCutout, wallEnds, wallLength } from '../src/core/ops';
@@ -152,10 +154,24 @@ describe('Architecture B contextual flooring and orientation', () => {
     expect(viewer.inFrontPoint[0]).toBeCloseTo(39.37);
     expect(viewer.inFrontPoint[1]).toBeGreaterThanOrEqual(18);
     expect(viewer.inFrontPoint[1]).toBeLessThan(39.37);
+    const nearWall = buildViewerContext(plan, IDENTITY, {origin:{x:1,y:1.6,z:0.15},dir:{x:0,y:0,z:-1}});
+    expect(nearWall.inFrontPoint[1]).toBeGreaterThan(nearWall.position[1]);
+    expect(nearWall.inFrontPoint[1]).toBeGreaterThanOrEqual(18);
     const east = buildViewerContext(createEmptyPlan(), IDENTITY, {origin:{x:0,y:1.6,z:0},dir:{x:1,y:0,z:0}});
     expect(east.inFrontPoint).toEqual([60,0]);
     expect(east.facingViewerYaw).toBeCloseTo(Math.PI / 2, 3);
     expect(east.awayFromViewerYaw).toBeCloseTo(-Math.PI / 2);
+    const models = new FixtureModels();
+    try {
+      const furniture = applyProposal(createEmptyPlan(), proposal(
+        {kind:'placeFixture', fixture:{...fixture, id:'toward', assetId:'table', yaw:east.facingViewerYaw}},
+        {kind:'placeFixture', fixture:{...fixture, id:'away', assetId:'table', yaw:east.awayFromViewerYaw}}
+      ));
+      models.rebuild(furniture, null);
+      const heading = new Vector3(1,0,0);
+      expect(models.boxes.getObjectByName('FixtureModel:toward')!.getWorldDirection(new Vector3()).dot(heading)).toBeCloseTo(-1);
+      expect(models.boxes.getObjectByName('FixtureModel:away')!.getWorldDirection(new Vector3()).dot(heading)).toBeCloseTo(1);
+    } finally { models.dispose(); }
     expect(viewer.unnamedRoomSeed).not.toBeNull();
     expect(viewer.lookingAt?.kind).toBe('wall');
     expect(buildAIContext(plan,[],null,viewer).viewer).toEqual(viewer);

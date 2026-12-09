@@ -12,7 +12,7 @@ import { layerShown } from './app/show-layers.js';
 import { appContext } from './app/context.js';
 import { planSpace, roomState } from './app/plan-space.js';
 import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-preferences.js';
-import type { Plan } from './core/plan.js';
+import type { Fixture, Plan } from './core/plan.js';
 import { buildViewerContext } from './core/aiContext.js';
 import { VoiceRecorder, VoicePlayback, recordingToWav, transcribe } from './ai/voice.js';
 import { worldToPlan } from './core/alignment.js';
@@ -34,7 +34,8 @@ import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing your plan and context',
   waiting: 'Thinking...',
-  checking: 'Checking proposed changes',
+  checking: 'Checking plan and clearances',
+  compiling: 'Compiling 3D furniture model',
   repairing: 'Rechecking the proposed changes',
 };
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
@@ -47,6 +48,14 @@ export class WorkspaceSystem extends createSystem({
   private doc?: UIKitMLAsset;
   private readonly rayOrigin = new Vector3();
   private readonly rayDirection = new Vector3();
+  private readonly markRay = { origin: this.rayOrigin, dir: this.rayDirection };
+  private markPlan?: Plan;
+  private markBoxes = false;
+  private markRects = false;
+  private markSoffits = false;
+  private readonly acceptsMarkFixture = (f: Fixture) => f.shape === 'rect'
+    ? this.markRects && (this.markBoxes || !f.assetId || !resolveFixtureModel(this.markPlan!.models, f.assetId))
+    : f.shape === 'box' && (f.category === 'soffit' ? this.markSoffits : this.markBoxes);
   private readonly hit = { p: new Vector3(), n: new Vector3() };
   private readonly tracker = new RightSelectTracker();
   private readonly marks: SpatialMark[] = [];
@@ -327,17 +336,16 @@ export class WorkspaceSystem extends createSystem({
     this.rayDirection.copy(interaction.ray.direction);
     const { session, transform } = appContext();
     const plan = session.review.effectivePlan(session.store.plan);
-    const boxes = layerShown(app, 'fixtures');
-    const rects = layerShown(app, 'pictures');
-    const soffits = layerShown(app, 'ceilings');
-    const picked = pickDesignSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection }, layerShown(app, 'planWalls'),
-      (f) => f.shape === 'rect' ? rects && (boxes || !f.assetId || !resolveFixtureModel(plan.models, f.assetId))
-        : f.shape === 'box' && (f.category === 'soffit' ? soffits : boxes));
+    this.markPlan = plan;
+    this.markBoxes = layerShown(app, 'fixtures');
+    this.markRects = layerShown(app, 'pictures');
+    this.markSoffits = layerShown(app, 'ceilings');
+    const picked = pickDesignSurface(plan, transform, this.markRay, layerShown(app, 'planWalls'), this.acceptsMarkFixture);
     // Real-room hit testing is preferred to approximate scan geometry. Fall
     // back to recorded real walls or the aligned floor when Quest provides no
     // hit-test result (e.g. a wall imported through Space Setup).
     if (!picked && surfaceProbe.hit) return surfaceProbe;
-    const surface = picked ?? pickRecordedMarkSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection });
+    const surface = picked ?? pickRecordedMarkSurface(plan, transform, this.markRay);
     if (!surface) return null;
     this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, surface.distance);
     this.hit.n.copy(surface.normal);

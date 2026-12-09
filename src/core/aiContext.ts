@@ -33,7 +33,10 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
   const face = faceAt(faces, at);
   let advance = 60;
   if (face) {
-    // Intersect the forward ray with the finished boundary and interior holes.
+    // Intersect the line of sight with the nearest boundary in each direction.
+    // A viewer already within 18 inches of the forward wall may need to place
+    // the object slightly behind them, rather than returning an unsafe point.
+    let ahead = Infinity, behind = -Infinity;
     for (const loop of [face.inner, ...face.holes]) {
       for (let i = 0; i < loop.length; i++) {
         const a = loop[i]!, b = loop[(i + 1) % loop.length]!;
@@ -43,9 +46,14 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
         const ax = a.x - at.x, ay = a.y - at.y;
         const t = (ax * ey - ay * ex) / cross;
         const u = (ax * forward[1] - ay * forward[0]) / cross;
-        if (t >= 0 && u >= 0 && u <= 1) advance = Math.min(advance, Math.max(0, t - 18));
+        if (u < 0 || u > 1) continue;
+        if (t >= 0) ahead = Math.min(ahead, t);
+        else behind = Math.max(behind, t);
       }
     }
+    const near = behind + 18, far = ahead - 18;
+    advance = near <= far ? Math.max(near, Math.min(60, far)) : (behind + ahead) / 2;
+    if (!Number.isFinite(advance)) advance = 60;
   }
   const room = face ? resolveRooms(plan, faces).find((entry) => entry.face === face)?.room : undefined;
   const floorDistance = gaze.dir.y < -0.0001 && gaze.origin.y >= 0 ? -gaze.origin.y / gaze.dir.y : Infinity;

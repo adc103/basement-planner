@@ -2,7 +2,7 @@ import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { chatBlocks, headsetText } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
-type Thought = { pill: UIKit.Container; label: UIKit.Text; body: UIKit.Text; expanded: boolean; excerpt: string; stage: string; seconds: number; done: boolean };
+type Thought = { section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; body: UIKit.Text; expanded: boolean; excerpt: string; stage: string; seconds: number; done: boolean };
 type Message = { role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
 const MESSAGE_LIMIT = 40;
 
@@ -28,16 +28,27 @@ export class WorkspaceChat {
     if (!entry) return;
     this.pending = entry;
     const id = `ai-thought-toggle-${++this.thoughtSerial}`;
-    const pill = new UIKit.Container({ id, flexDirection: 'column', padding: 7, gap: 4,
-      width: '100%', minWidth: 0, borderRadius: 7, backgroundColor: '#41454b' }, ['chat-thought-pill']);
+    const section = new UIKit.Container({ flexDirection: 'column', gap: 3, width: '100%', minWidth: 0 });
+    const pill = new UIKit.Container({ id, flexDirection: 'row', padding: 7, flexShrink: 0,
+      width: '100%', minWidth: 0, borderRadius: 7, backgroundColor: '#41454b', cursor: 'pointer' }, ['chat-thought-pill']);
     pill.name = id;
-    const label = new UIKit.Text({ text: 'Thinking... 0s v', fontSize: 15, color: '#d0d2d5' }, ['chat-thought-label']);
+    const label = new UIKit.Text({ text: 'Thinking... 0s v', fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
     const body = new UIKit.Text({ text: '', width: '100%', minWidth: 0, flexShrink: 1,
       color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, maxHeight: 58, overflow: 'hidden' }, ['chat-thought-copy']);
-    pill.add(label, body);
-    entry.bubble.add(pill);
-    const thought: Thought = entry.thought = { pill, label, body, expanded: true, excerpt: '', stage: '', seconds: 0, done: false };
-    pill.addEventListener('click', () => { thought.expanded = !thought.expanded; this.paintThought(thought); });
+    pill.add(label);
+    section.add(pill, body);
+    entry.bubble.add(section);
+    const thought: Thought = entry.thought = { section, pill, label, body, expanded: true, excerpt: '', stage: '', seconds: 0, done: false };
+    pill.addEventListener('click', () => {
+      thought.expanded = !thought.expanded;
+      this.paintThought(thought);
+      // The header keeps its hit area when expanded. Reveal the entire section
+      // of the last response instead of leaving the new copy below the viewport.
+      if (entry === this.entries.at(-1)) {
+        this.scrollTo = entry;
+        this.scrollFrames = 2;
+      }
+    });
     this.paintThought(thought);
   }
 
@@ -59,7 +70,7 @@ export class WorkspaceChat {
     thought.seconds = elapsedSec;
     thought.expanded = false;
     this.paintThought(thought);
-    if (!thought.excerpt && elapsedSec < 1) thought.pill.setProperties({ display: 'none' });
+    if (!thought.excerpt && elapsedSec < 1) thought.section.setProperties({ display: 'none' });
     entry.text = text;
     this.addCopy(entry.bubble, false, text);
     this.scrollTo = entry;

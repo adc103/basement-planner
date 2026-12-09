@@ -277,9 +277,10 @@ describe('shared XR ribbons and inline assistant turn', () => {
     chat.beginAssistantTurn();
     chat.updateThought('Thinking...', 3, 'Checking fit');
     const bubble = messages.children[1] as UIKit.Container;
-    const pill = bubble.children[1] as UIKit.Container;
+    const section = bubble.children[1] as UIKit.Container;
+    const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
-    const body = pill.children[1] as UIKit.Text;
+    const body = section.children[1] as UIKit.Text;
     expect(label.properties.peek().text).toContain('Thinking... 3s');
     expect(body.properties.peek().text).toBe('Checking fit');
     chat.finishAssistantTurn('Table preview', 4);

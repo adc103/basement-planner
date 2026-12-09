@@ -132,6 +132,8 @@ export class EditToolsSystem extends createSystem({
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
   private q = new Quaternion();
   private hoverKey = '';
+  private hoverApp?: Entity;
+  private readonly acceptsHoverFixture = (f: Fixture) => !!this.hoverApp && this.fixtureVisible(this.hoverApp, f);
   private fixtureHit: FixturePick | null = null;
   private readonly fixtureRibbon = new RibbonStroke(32);
   private readonly fixtureOutline = new Mesh(this.fixtureRibbon.geometry, new MeshBasicMaterial({ color: COLOR.select, side: DoubleSide, depthTest: false, depthWrite: false }));
@@ -239,19 +241,13 @@ export class EditToolsSystem extends createSystem({
       // Pointing at a panel: nothing in the room is aimed at.
       this.wallHit = !interaction.roomPointerActive ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
       this.setHover(tool === Tool.Select && interaction.roomPointerActive ? this.handleUnderRay() : null);
-      this.pinHit = tool === Tool.Select && interaction.roomPointerActive ? this.pinUnderRay() : null;
-      this.fixtureHit = interaction.roomPointerActive && (tool === Tool.Select || tool === Tool.Delete)
-        ? pickFixture(plan, transform, this.ray, (this.wallHit?.distance ?? 15) + 0.04, (f) => this.fixtureVisible(app, f)) : null;
-      const handleReach = this.hoverHandle ? this.reachTo(this.hoverHandle) : Infinity;
-      const pinReach = this.pinHit?.reach ?? Infinity;
-      if (this.fixtureHit && this.fixtureHit.distance < Math.min(handleReach, pinReach)) {
-        this.setHover(null);
-        this.pinHit = null;
-      } else if (this.hoverHandle || this.pinHit) {
-        this.fixtureHit = null;
-        if (pinReach < handleReach) this.setHover(null);
-        else this.pinHit = null;
-      }
+      // Handles and point pins are explicit visible grab targets (drawn on
+      // top of surfaces). Keep them accessible even when a scanned box spans
+      // the ray in front; otherwise pick the nearest fixture/wall surface.
+      this.pinHit = tool === Tool.Select && interaction.roomPointerActive && !this.hoverHandle ? this.pinUnderRay() : null;
+      this.hoverApp = app;
+      this.fixtureHit = interaction.roomPointerActive && !this.hoverHandle && !this.pinHit && (tool === Tool.Select || tool === Tool.Delete)
+        ? pickFixture(plan, transform, this.ray, (this.wallHit?.distance ?? 15) + 0.04, this.acceptsHoverFixture) : null;
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
@@ -285,7 +281,9 @@ export class EditToolsSystem extends createSystem({
       } else if (this.armed?.fixture && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         if (this.beginFixtureDrag(this.armed.fixture)) {
           const f = this.armed.fixture.fixture;
-          this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
+          // While chat is open, update the scene context immediately. Outside
+          // chat defer a new Inspector until release so it cannot steal the drag.
+          if (app.getValue(AppState, 'workspaceOpen')) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
           this.armed = null;
         }
       }
@@ -1220,14 +1218,24 @@ export class EditToolsSystem extends createSystem({
   private writeFixtureOutline(plan: Plan, fixture: Fixture, ribbon: RibbonStroke): void {
     const { transform } = appContext();
     const poly = fixtureFootprint(plan, fixture);
-    if (poly.length !== 4) return;
+    if (poly.length < 3) { ribbon.reset(); ribbon.finish(); return; }
+    // Scans can have irregular outlines. Draw the bounds of those
+    // outlines using the same four reusable corner vectors as regular boxes.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    if (poly.length !== 4) {
+      for (const p of poly) {
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      }
+    }
     const bottom = this.outlineBottom, top = this.outlineTop;
     const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
     const height = fixtureTop(plan, fixture) * INCH_M;
     for (let i = 0; i < 4; i++) {
-      const p = poly[i]!;
-      const x = (c * p.x - s * p.y) * INCH_M + transform.tx;
-      const z = (s * p.x + c * p.y) * INCH_M + transform.tz;
+      const px = poly.length === 4 ? poly[i]!.x : i < 2 ? minX : maxX;
+      const py = poly.length === 4 ? poly[i]!.y : i === 0 || i === 3 ? minY : maxY;
+      const x = (c * px - s * py) * INCH_M + transform.tx;
+      const z = (s * px + c * py) * INCH_M + transform.tz;
       bottom[i]!.set(x, fixture.z * INCH_M, z);
       top[i]!.set(x, height, z);
     }

@@ -11,7 +11,12 @@ export default async function checkSpatialPolish({ page, frame }) {
       for (let parent = node.parent; parent; parent = parent.parent) visible &&= parent.visible;
       return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray() };
     };
-    return { leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+    let messagesPadding;
+    root.traverse(node => {
+      const props = node.properties?.peek?.();
+      if (props?.id === 'ai-messages') messagesPadding = props.paddingBottom;
+    });
+    return { messagesPadding, leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
       hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot') };
   });
 }
