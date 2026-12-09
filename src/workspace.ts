@@ -250,7 +250,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
-      if (this.baseId) this.resetConversation(false);
+      if (this.baseId) this.resetConversation();
       this.baseId = current.createdAt;
       this.marks.length = 0;
       this.draw();
@@ -555,14 +555,12 @@ export class WorkspaceSystem extends createSystem({
     this.updateTranscript('');
   }
 
-  private resetConversation(clearPhotos = true): void {
+  private resetConversation(): void {
     this.cancelAIRequest();
     this.cancelVoice();
     this.history.length = 0;
-    if (clearPhotos) {
-      this.cancelCamera();
-      this.clearPhotos();
-    }
+    this.cancelCamera();
+    this.clearPhotos();
     this.clearTranscript();
     this.chat?.clear();
     this.refreshChatControls(isLiveAI(loadAIConfig()));

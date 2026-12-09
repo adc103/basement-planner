@@ -2,6 +2,7 @@ import { Matrix4, Vector3, XRPlane, type Entity } from '@iwsdk/core';
 import { worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
 import type { AIPhotoSurfaceHit } from '../core/aiContext.js';
+import { roomState } from '../app/plan-space.js';
 import { spaceSetupView } from '../plan/space-setup.js';
 
 /** Intersect the camera center ray with the bounded polygons from Space Setup.
@@ -14,7 +15,9 @@ export class HeadGazeSurfaces {
   private readonly bestPoint = new Vector3();
 
   hit(planes: Iterable<Entity>, origin: Vector3, direction: Vector3, transform: PlanTransform): AIPhotoSurfaceHit | null {
-    if (spaceSetupView.hidden) return null;
+    // Grounding needs a trustworthy room-to-plan transform, not visible
+    // wall outlines. The hidden flag is an emulator hook for missing scan data.
+    if (!roomState.ready || spaceSetupView.hidden) return null;
     let best = 15;
     for (const entity of planes) {
       const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as { polygon?: DOMPointReadOnly[] } | undefined;

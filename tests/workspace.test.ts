@@ -4,6 +4,8 @@ import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
 import { CameraViewfinder } from '../src/ui/camera-viewfinder';
 import { HeadGazeSurfaces } from '../src/capture/head-gaze';
+import { roomState } from '../src/app/plan-space';
+import { spaceSetupView } from '../src/plan/space-setup';
 import { WorkspaceChat } from '../src/ui/workspace-chat';
 import { SpatialMarkSchema, pointMarkFromHit, smoothMarkPath, type MarkPoint } from '../src/core/marks';
 import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
@@ -350,5 +352,18 @@ describe('camera viewfinder and environment grounding', () => {
     expect(hit).toMatchObject({kind:'surface',point:[expect.closeTo(0),expect.closeTo(-1/INCH_M),expect.closeTo(.8/INCH_M)],
       distanceIn:expect.closeTo(Math.hypot(.8,1)/INCH_M)});
     expect(probe.hit([plane],origin,new Vector3(1,-.8,-1).normalize(),IDENTITY)).toBeNull();
+    const ready = roomState.ready, hidden = spaceSetupView.hidden;
+    try {
+      roomState.ready = false;
+      expect(probe.hit([plane], origin, dir, IDENTITY)).toBeNull();
+      roomState.ready = true;
+      spaceSetupView.hidden = true; // simulates no room scan, not a hidden drawing layer
+      expect(probe.hit([plane], origin, dir, IDENTITY)).toBeNull();
+      spaceSetupView.hidden = false;
+      expect(probe.hit([plane], origin, dir, IDENTITY)).toEqual(hit);
+    } finally {
+      roomState.ready = ready;
+      spaceSetupView.hidden = hidden;
+    }
   });
 });
