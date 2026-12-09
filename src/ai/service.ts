@@ -9,6 +9,7 @@ import { AI_SYSTEM_PROMPT } from './prompt.js';
 
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
+export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'repairing';
 export type AIResult = { reply: string; proposal?: Proposal; issue?: string };
 export interface AIRequest {
   config: AIConfig;
@@ -20,6 +21,7 @@ export interface AIRequest {
   activeProposal?: Proposal | null;
   photo?: Blob | null;
   signal?: AbortSignal;
+  onProgress?: (stage: AIProgress) => void;
 }
 
 const replySchema = z.object({ reply: z.string().trim().min(1) });
@@ -52,7 +54,8 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
 
 export const aiService = {
   async ask(input: AIRequest, options?: ClientOptions): Promise<AIResult> {
-    const { plan, marks, selection, activeProposal, photo, signal, history = [] } = input;
+    const { plan, marks, selection, activeProposal, photo, signal, history = [], onProgress } = input;
+    onProgress?.('prepare');
     registerAISecret(input.config.apiKey);
     const client = createAIClient(input.config, options);
     const context = {
@@ -66,7 +69,9 @@ export const aiService = {
       messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });
     }
     messages.push(user);
+    onProgress?.('waiting');
     const first = await client.complete(messages, signal);
+    onProgress?.('checking');
     const parsed = parseAIResponse(first, plan);
     if (parsed.result) return parsed.result;
     const repair: AIMessage = {
@@ -74,6 +79,7 @@ export const aiService = {
       content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Exact error:\n${redactAISecrets(parsed.error)}`,
     };
     let retry: Parsed;
+    onProgress?.('repairing');
     try {
       retry = parseAIResponse(await client.complete([
         ...messages, { role: 'assistant', content: redactAISecrets(first) || '[Empty response]' }, repair,

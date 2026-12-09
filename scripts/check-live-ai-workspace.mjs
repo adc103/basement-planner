@@ -64,7 +64,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const height = prompt === 'Make this wall 106 inches' ? 106 : prompt === 'Make it 110 inches instead' ? 110 : undefined;
       const result = height
         ? { reply: `I suggest ${height} inches.`, proposal: { summary: `Set wall to ${height} inches`, changes: [{ kind: 'wallHeight', id: wall.id, height }] } }
-        : { reply: `The wall is ${wall.height} inches tall.` };
+        : { reply: [
+          `# The wall is ${wall.height} inches tall.`, '',
+          ...Array.from({ length: 16 }, (_, i) => `- **Detail ${i + 1}** about the wall and its surrounding space.`),
+          '', 'End of the layout notes.',
+        ].join('\n') };
       return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
     };
     return { installed: true };

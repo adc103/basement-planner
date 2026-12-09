@@ -107,8 +107,10 @@ const workspaceText = (selector) => cli(['ui', 'inspect'], { entityIndex: worksp
 const typed = 'Try a taller wall with storage';
 check('ray click focuses the native keyboard and the panel shows the field value', workspaceText('#ai-transcript-label') === typed);
 await clickUi('ai-send');
-const response = workspaceText('#ai-response');
-check('Send acknowledges the latest keyboard value', response?.includes(`Demo mode received: "${typed}"`) && !shown().has('proposal-apply'), response);
+const posted = workspaceText('.chat-user-copy');
+const response = workspaceText('.chat-assistant-copy');
+check('Send shows the latest keyboard value and a separate demo reply',
+  posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
 await clickUi('ai-close');
 await clickUi('group-room');
 t = shown();

@@ -1,5 +1,5 @@
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
-import { aiService, HISTORY_LIMIT, type AITurn } from './ai/service.js';
+import { aiService, HISTORY_LIMIT, type AIProgress, type AITurn } from './ai/service.js';
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
@@ -20,10 +20,16 @@ import { RightSelectTracker } from './input/right-select.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { markStrokePositions } from './ui/mark-stroke.js';
 import { setPanelActive } from './ui/panel-active.js';
+import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceInput } from './ui/workspace-input.js';
 import { uiFocus } from './ui/ui-focus.js';
 
-const READY = 'Describe a change or point at a surface.';
+const PROGRESS: Record<AIProgress, string> = {
+  prepare: 'Preparing your plan and context',
+  waiting: 'Thinking…',
+  checking: 'Checking proposed changes',
+  repairing: 'Rechecking the proposed changes',
+};
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
@@ -54,6 +60,10 @@ export class WorkspaceSystem extends createSystem({
   private readonly yaw = new Euler(0, 0, 0, 'YXZ');
   private cameraRequest: AbortController | null = null;
   private aiRequest: AbortController | null = null;
+  private chat?: WorkspaceChat;
+  private progress?: AIProgress;
+  private startedAt = 0;
+  private elapsed = -1;
   private readonly history: AITurn[] = [];
   private cameraFrame: Blob | null = null;
   private transcript = '';
@@ -67,6 +77,7 @@ export class WorkspaceSystem extends createSystem({
   init(): void {
     this.panel = this.world.getSceneEntity('workspace');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('workspace');
+    if (this.doc) this.chat = new WorkspaceChat(this.doc);
     setPanelActive(this.panel, false);
     this.overlay.name = 'AI spatial context';
     this.savedStrokes.name = 'AI saved marks';
@@ -98,6 +109,12 @@ export class WorkspaceSystem extends createSystem({
       if (!isLiveAI(loadAIConfig())) this.propose(app);
     });
     on('ai-new-chat', () => this.resetConversation());
+    on('ai-earlier', () => this.chat?.scroll(-1));
+    on('ai-later', () => this.chat?.scroll(1));
+    on('ai-stop', () => {
+      this.cancelAIRequest();
+      this.say('Stopped. Edit your message or send it again.');
+    });
     on('ai-look', () => {
       if (this.cameraFrame) {
         this.cameraFrame = null;
@@ -118,6 +135,7 @@ export class WorkspaceSystem extends createSystem({
     );
     this.cleanupFuncs.push(() => {
       this.stopInput();
+      this.chat?.clear();
       this.overlay.removeFromParent();
       this.savedStrokes.geometry.dispose();
       this.activeStroke.geometry.dispose();
@@ -160,7 +178,7 @@ export class WorkspaceSystem extends createSystem({
           this.updateTranscript(draft);
         }
         this.promptInput?.open(this.transcript, this.world.renderer.xr.getSession());
-        this.say(session.review.activeProposal?.summary ?? this.history.at(-1)?.reply ?? READY);
+        this.say(session.review.activeProposal ? 'Preview ready on your wrist dock' : '');
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
@@ -172,6 +190,8 @@ export class WorkspaceSystem extends createSystem({
     if (!show) return;
     // The Quest keyboard can change the native value while XR is blurred.
     this.promptInput?.read();
+    this.chat?.update();
+    this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
     if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedCamera !== !!this.cameraFrame) {
@@ -183,7 +203,7 @@ export class WorkspaceSystem extends createSystem({
       if (id && kind !== 'none') context.push('Selected ' + kind);
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.cameraFrame) context.push('Camera frame');
-      this.setText('ai-context', context.join(' / ') || 'Pinch to mark a point. Hold and trace to mark an area.');
+      this.setText('ai-context', context.join(' · ') || 'No scene context attached');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
       this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
@@ -287,7 +307,9 @@ export class WorkspaceSystem extends createSystem({
         review.propose(plan, { summary: `Demo: set planned wall height to ${height} in.`, changes: [{ kind: 'wallHeight', id: wall.id, height }] });
       } else return this.say('For this demo, select a planned wall or a named room. You can also mark a point in a named room.');
       this.draw();
-      this.say(review.activeProposal!.summary);
+      this.chat?.append('assistant', review.activeProposal!.summary);
+      this.refreshChatControls(false);
+      this.say('Preview ready on your wrist dock');
       this.setText('ai-demo-label', 'Try alternative');
     } catch (error) {
       this.say(error instanceof Error ? error.message : 'The preview could not be prepared.');
@@ -310,7 +332,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private say(text: string): void {
-    this.setText('ai-response', text);
+    this.setText('ai-status', text);
   }
 
   private setText(id: string, text: string): void {
@@ -318,15 +340,32 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private refreshChatControls(live: boolean): void {
+    const busy = this.aiRequest !== null;
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
-    this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.history.length ? 'flex' : 'none' });
-    this.doc?.getElementById('ai-send')?.setProperties({ disabled: this.aiRequest !== null });
+    this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-send')?.setProperties({ display: busy ? 'none' : 'flex' });
+    this.doc?.getElementById('ai-stop')?.setProperties({ display: busy ? 'flex' : 'none' });
+  }
+
+  private setProgress(stage: AIProgress): void {
+    this.progress = stage;
+    this.elapsed = -1;
+    this.renderProgress();
+  }
+
+  private renderProgress(): void {
+    if (!this.progress) return;
+    const seconds = Math.floor((performance.now() - this.startedAt) / 1000);
+    if (seconds === this.elapsed) return;
+    this.elapsed = seconds;
+    this.say(PROGRESS[this.progress] + (seconds > 0 ? ` · ${seconds}s` : ''));
   }
 
   private cancelAIRequest(): void {
     this.aiRequest?.abort();
     this.aiRequest = null;
-    this.doc?.getElementById('ai-send')?.setProperties({ disabled: false });
+    this.progress = undefined;
+    this.refreshChatControls(isLiveAI(loadAIConfig()));
   }
 
   private updateTranscript(value: string): void {
@@ -346,8 +385,9 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.history.length = 0;
     this.clearTranscript();
-    this.doc?.getElementById('ai-new-chat')?.setProperties({ display: 'none' });
-    this.say(READY);
+    this.chat?.clear();
+    this.refreshChatControls(isLiveAI(loadAIConfig()));
+    this.say('');
   }
 
   private async send(app: Entity): Promise<void> {
@@ -356,11 +396,16 @@ export class WorkspaceSystem extends createSystem({
     const live = isLiveAI(config);
     this.refreshChatControls(live);
     this.promptInput?.read();
-    const prompt = redactAISecrets(this.transcript.trim());
+    const draft = this.transcript;
+    const prompt = redactAISecrets(draft.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.promptInput?.blur();
+    this.chat?.append('user', prompt);
     if (!live) {
-      return this.say(`Demo mode received: "${prompt}". Custom prompts require an AI provider. See AI Setup in the companion.`);
+      this.chat?.append('assistant', 'You are in Local demo. Try Preview demo, or connect a provider in AI Setup on the companion page.');
+      this.refreshChatControls(false);
+      this.clearTranscript();
+      return this.say('');
     }
     const { session } = appContext();
     const base = session.store.plan;
@@ -371,11 +416,13 @@ export class WorkspaceSystem extends createSystem({
     const request = new AbortController();
     this.aiRequest = request;
     this.refreshChatControls(true);
-    this.say('Thinking…');
+    this.startedAt = performance.now();
+    this.setProgress('prepare');
     try {
       const result = await aiService.ask({
         config, plan: base, marks: this.marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
         prompt, history: this.history, activeProposal: proposal, photo: this.cameraFrame, signal: request.signal,
+        onProgress: (stage) => { if (this.aiRequest === request) this.setProgress(stage); },
       });
       if (this.aiRequest !== request || request.signal.aborted) return;
       if (session.store.plan !== base || review.activeProposal !== proposal) {
@@ -386,15 +433,18 @@ export class WorkspaceSystem extends createSystem({
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
-      this.say(reply);
-      this.clearTranscript();
+      this.chat?.append('assistant', result.issue ? `${result.reply}\n\n${result.issue}` : result.reply);
+      this.say(result.proposal ? 'Preview ready on your wrist dock' : '');
+      if (this.transcript === draft) this.clearTranscript();
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
-        this.say(error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.');
+        this.chat?.append('assistant', error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.');
+        this.say('Could not send. Try again or edit your message.');
       }
     } finally {
       if (this.aiRequest === request) {
         this.aiRequest = null;
+        this.progress = undefined;
         this.refreshChatControls(true);
       }
     }

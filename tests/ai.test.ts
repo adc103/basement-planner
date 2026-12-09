@@ -190,12 +190,14 @@ describe('design assistant service', () => {
     const first = { reply: 'I drafted an edit.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: 'missing', height: 90 }] } };
     const corrected = { reply: 'Drafted a 90-inch wall.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: wall, height: 90 }] } };
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model(first)).mockResolvedValueOnce(model(corrected));
+    const onProgress = vi.fn();
     const result = await aiService.ask({
-      config, plan, selection: { kind: 'wall', id: wall }, marks: [], prompt: 'Make it shorter.',
+      config, plan, onProgress, selection: { kind: 'wall', id: wall }, marks: [], prompt: 'Make it shorter.',
       activeProposal: { summary: 'Raise the wall', changes: [{ kind: 'wallHeight', id: wall, height: 100 }] },
       history: Array.from({ length: 8 }, (_, i) => ({ prompt: `Question ${i}`, reply: `Answer ${i}` })),
     }, { fetch });
     expect(result).toEqual(corrected);
+    expect(onProgress.mock.calls.flat()).toEqual(['prepare', 'waiting', 'checking', 'repairing']);
     expect(store.plan).toBe(plan);
     expect(store.plan.walls[0]?.height).toBe(96);
     expect(fetch).toHaveBeenCalledTimes(2);
