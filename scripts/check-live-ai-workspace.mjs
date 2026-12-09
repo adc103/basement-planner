@@ -46,7 +46,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         prompt,
         selected: context.plan.selection?.kind,
         height: wall?.height,
-        marks: context.plan.marks.length,
+        marks: context.plan.marks.map((mark) => mark.kind),
         priorSummary: context.activeProposal?.summary,
         history: request.messages.slice(1, -1),
         jsonMode: request.response_format?.type === 'json_object',

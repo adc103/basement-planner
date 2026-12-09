@@ -441,7 +441,10 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const visible = inXR && this.wristInView();
+    // Keep the regular dock from intercepting rays to the centered Ask AI card.
+    // A proposal still exposes its review controls on the wrist.
+    const composing = key === 'normal' && app.getValue(AppState, 'workspaceOpen');
+    const visible = inXR && !composing && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);
@@ -479,7 +482,7 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible ? '' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
+    const chip = visible || composing ? '' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();

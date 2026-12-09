@@ -80,19 +80,35 @@ check('a box preset closes the picker and names itself in Done', state(app).tool
 await clickUi('group-add');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
 await clickUi('tool-done');
+const head = { x: 0, y: 1.6, z: 0 };
+const look = { x: -0.22, y: 1.08, z: -1 };
+cli(['xr', 'set-transform'], { device: 'headset', position: head });
+cli(['xr', 'look-at'], { device: 'headset', target: look });
+await sleep(300);
 await clickUi('ask-ai');
 t = shown();
-check('Ask AI opens with Send, Camera and Close', state(app).tool === 'workspace' && ['ai-send', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));
+check('Ask AI opens with an editable prompt, Send, Camera and Close', state(app).tool === 'workspace'
+  && ['ai-transcript', 'ai-send', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));
+check('the regular wrist dock stays clear of the card while composing', !t.has('group-add'));
 const workspaceEntity = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
-check('AI workspace has an editable input', Boolean(workspaceEntity && cli(['ui', 'inspect'], {
-  entityIndex: workspaceEntity.entityIndex, selector: '#ai-transcript',
-}).result.elements.some((el) => el.id === 'ai-transcript' && el.state.displayed && /input/i.test(el.tagName ?? el.tag ?? 'Input'))));
+const transform = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values;
+const [x, y, z] = transform.position;
+const lateral = Math.abs(look.z * x - look.x * z) / Math.hypot(look.x, look.z);
+const toHead = [head.x - x, head.y - y, head.z - z];
+const [qx, qy, qz, qw] = transform.orientation;
+const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
+const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
+check('the card opens centered on the head heading and faces the viewer while looking down',
+  lateral < 0.04 && Math.abs(y - (head.y + 0.17)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
-check('ray click focuses the native input and typed text reaches it', true);
+const workspaceText = (selector) => cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector }).result.elements[0]?.text;
+const typed = 'Try a taller wall with storage';
+check('ray click focuses the native keyboard and the panel shows the field value', workspaceText('#ai-transcript-label') === typed);
 await clickUi('ai-send');
-const response = cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector: '#ai-response' }).result.elements[0]?.text;
-check('Send acknowledges the typed prompt without creating a canned proposal', /Demo mode received: "Try a taller wall"/.test(response ?? '') && !shown().has('proposal-apply'), response);
+const response = workspaceText('#ai-response');
+check('Send acknowledges the latest keyboard value', response?.includes(`Demo mode received: "${typed}"`) && !shown().has('proposal-apply'), response);
 await clickUi('ai-close');
 await clickUi('group-room');
 t = shown();

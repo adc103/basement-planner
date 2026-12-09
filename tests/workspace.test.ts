@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SpatialMarkSchema, pointMarkFromHit } from '../src/core/marks';
+import { SpatialMarkSchema, pointMarkFromHit, smoothMarkPath, type MarkPoint } from '../src/core/marks';
 import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
 import { createEmptyPlan } from '../src/core/plan';
 import { ProposalReview } from '../src/core/proposal';
 import { PlanStore } from '../src/core/store';
 import { worldToPlan } from '../src/core/alignment';
 import { INCH_M } from '../src/core/units';
+import { markStrokePositions } from '../src/ui/mark-stroke';
 import { floorLayerVisible } from '../src/plan/plan-view';
 import { readLayoutVariants, parkActiveVariant } from '../src/page/companion';
 import { materialTakeoff } from '../src/core/takeoff';
@@ -85,6 +86,23 @@ describe('AI proposal review', () => {
 });
 
 describe('spatial marks and takeoff', () => {
+  it('rounds open trace corners without moving its ends or changing the saved points', () => {
+    const path: MarkPoint[] = [[0, 0, 0], [12, 0, 0], [12, 4, 0]];
+    expect(smoothMarkPath(path, false)).toEqual([[0, 0, 0], [2, 0, 0], [10, 0, 0], [12, 1, 0], [12, 3, 0], [12, 4, 0]]);
+    expect(smoothMarkPath(path, true)).toHaveLength(6);
+    expect(path).toEqual([[0, 0, 0], [12, 0, 0], [12, 4, 0]]);
+  });
+
+  it('draws a surface-aligned stroke with world-space thickness and round endpoints', () => {
+    const positions = markStrokePositions([], [[0, 0, 0], [12, 0, 0]], [0, 0, 1]);
+    const points = Array.from({ length: positions.length / 3 }, (_, i) => positions.slice(i * 3, i * 3 + 3));
+    expect(points.length).toBeGreaterThan(6);
+    expect(points.every((point) => Math.abs(point[1]! - 0.014) < 1e-6)).toBe(true);
+    expect(Math.max(...points.map((p) => p[2]!)) - Math.min(...points.map((p) => p[2]!))).toBeCloseTo(0.024);
+    expect(Math.min(...points.map((p) => p[0]!))).toBeCloseTo(-0.012);
+    expect(Math.max(...points.map((p) => p[0]!))).toBeCloseTo(12 * INCH_M + 0.012);
+  });
+
   it('validates world-independent wall marks with a normal and three coordinates per point', () => {
     const area = { id: 'a', surface: 'wall', kind: 'area', normal: [1, 0, 0], points: [[0, 0, 0], [0, 10, 0], [0, 10, 10]] };
     expect(SpatialMarkSchema.parse(area)).toEqual(area);
