@@ -37,6 +37,8 @@ export const AppState = createComponent('AppState', {
   interactionPriority: { type: Types.String, default: 'room-tool' },
   workspaceSummon: { type: Types.Int32, default: 0 },
   workspaceOpen: { type: Types.Boolean, default: false },
+  workspaceMarking: { type: Types.Boolean, default: false },
+  workspaceMarkCount: { type: Types.Int32, default: 0 },
   display: { type: Types.Enum, default: Display.Ghost, enum: Display },
   /** Walls in the plan (kept in sync by the plan view). */
   walls: { type: Types.Int32, default: 0 },

@@ -226,6 +226,15 @@ export function pickDesignSurface(plan: Plan, transform: PlanTransform, ray: Ray
   return pickFixture(plan, transform, ray, wall?.distance ?? 15, acceptsFixture) ?? wall;
 }
 
+/** Fallback when the headset provides no physical-surface hit. An aligned
+ * recorded wall (excluding openings/cutouts) or floor can still anchor a mark. */
+export function pickRecordedMarkSurface(plan: Plan, transform: PlanTransform, ray: Ray3): SurfacePick | null {
+  const floorDistance = ray.dir.y < -0.0001 ? -ray.origin.y / ray.dir.y : Infinity;
+  const wall = pickWall(plan, transform, ray, Math.min(15, floorDistance > 0 ? floorDistance : 15), false, w => w.kind === 'existing');
+  if (wall) return wall;
+  return floorDistance > 0 && floorDistance <= 15 ? { distance: floorDistance, normal: { x: 0, y: 1, z: 0 } } : null;
+}
+
 export function pickMeasure(plan: Plan, transform: PlanTransform, ray: Ray3, maxDistance = 15) {
   let best: { measure: Measure; miss: number; distance: number } | null = null;
   for (const measure of plan.measures) {

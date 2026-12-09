@@ -274,10 +274,12 @@ export class MenuSystem extends createSystem({
     const openWorkspace = () => this.withApp((app) => {
       app.setValue(AppState, 'tool', Tool.Workspace);
       app.setValue(AppState, 'workspaceOpen', true);
+      app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'workspaceSummon', (app.getValue(AppState, 'workspaceSummon') ?? 0) + 1);
       this.setGroup(null);
     });
     on('ask-ai', openWorkspace);
+    on('ai-mark-done', openWorkspace);
     on('proposal-revise', openWorkspace);
     for (const action of PROPOSAL_ACTIONS) on(`proposal-${action}`, () => this.withApp((app) => {
       this.reviewFeedback = runProposalAction(app, action);
@@ -346,6 +348,7 @@ export class MenuSystem extends createSystem({
     }
     app.setValue(AppState, 'tool', tool);
     app.setValue(AppState, 'workspaceOpen', false);
+    app.setValue(AppState, 'workspaceMarking', false);
     app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (toolHint(app, tool) ?? ''));
   }
 
@@ -422,19 +425,21 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'message', blocked.message);
     }
     const { review } = appContext().session;
-    const key = review.activeProposal ? review.previewCompareMode : 'normal';
+    const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;
+    const key = marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
     if (key !== this.reviewKey) {
       this.reviewKey = key;
       this.reviewFeedback = null;
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
-      this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' ? 'none' : 'flex' });
+      this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' || key === 'marking' ? 'none' : 'flex' });
+      this.doc?.getElementById('dock-marking')?.setProperties({ display: marking ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     // Keep the regular dock from intercepting rays to the centered Ask AI card.
     // A proposal still exposes its review controls on the wrist.
     const workspace = this.workspace?.object3D;
-    const composing = !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
+    const composing = !marking && !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
     const visible = inXR && !composing && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
@@ -473,7 +478,7 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible || composing ? '' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
+    const chip = visible || composing ? '' : marking ? 'Marking - raise wrist for Done' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
@@ -499,7 +504,7 @@ export class MenuSystem extends createSystem({
         }
       }
     }
-    const statusText = this.reviewFeedback ?? review.activeProposal?.summary ?? message;
+    const statusText = marking ? (!roomState.ready ? 'Realign to the room before marking.' : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`) : this.reviewFeedback ?? review.activeProposal?.summary ?? message;
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });

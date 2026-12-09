@@ -6,7 +6,7 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor'].includes(action);
+  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks'].includes(action);
   const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '35000'];
   try {
     return cli(args, undefined, { timeout: 45000 }).result;
@@ -80,6 +80,11 @@ try {
   await clickUi('ai-voice');
   check('voice reply toggle persists to this browser', browser('status').voiceReplies === !initialVoice);
   if (browser('status').voiceReplies) await clickUi('ai-voice');
+  await clickUi('ai-mark');
+  await wrist();
+  check('Mark surface hides the central chat and shows the return control', state(app).workspaceMarking && shown('ai-mark-done') && !shown('ai-transcript'));
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.1 } });
+  await sleep(300);
   await pinch({ x: -0.52, y: 1.25, z: -1.02 });
   await aim({ x: -0.92, y: 1.0, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
@@ -88,6 +93,11 @@ try {
   await aim({ x: -0.65, y: 1.25, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
   await sleep(300);
+  const markStatus = browser('marks');
+  check('point and drag create two visible spatial marks while the chat is hidden', state(app).workspaceMarkCount === 2 && markStatus.visible && markStatus.vertices > 0, JSON.stringify(markStatus));
+  await wrist();
+  await clickUi('ai-mark-done');
+  check('Done marking restores chat and retains the marks', !state(app).workspaceMarking && shown('ai-transcript') && state(app).workspaceMarkCount === 2);
   await send('Make this wall 106 inches');
 
   let { calls, transcript } = browser('status');
@@ -106,9 +116,19 @@ try {
     Math.abs(clear.layout.size[1] - camera.layout.size[1]) < 2 && Math.abs(clear.layout.relativeCenter[1] - camera.layout.relativeCenter[1]) < 2);
   check('the request appears above the first response', inspect(workspace, '.chat-user-copy')?.text === 'Make this wall 106 inches');
 
+  await clickUi('ai-edit-message');
+  const recalled = browser('status');
+  check('tapping the sent user message reopens the keyboard with the original prompt', recalled.focused && recalled.transcript === 'Make this wall 106 inches');
+  browser('type', '');
   await clickUi('ai-close');
   check('the dock keeps the proposal summary after Close', summary() === 'Set wall to 106 inches', summary());
   await clickUi('proposal-revise');
+  await clickUi('ai-mark');
+  await wrist();
+  await pinch({ x: 0.55, y: 1.4, z: -1.02 });
+  check('marking remains available with an active proposal', state(app).workspaceMarkCount === 3);
+  await wrist();
+  await clickUi('ai-mark-done');
   await send('Make it 110 inches instead');
   ({ calls } = browser('status'));
   check('Revise sends conversation history and the active preview against the unchanged base wall',

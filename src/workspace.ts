@@ -15,7 +15,7 @@ import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-
 import { buildViewerContext } from './core/aiContext.js';
 import { VoiceRecorder, VoicePlayback, recordingToWav, transcribe } from './ai/voice.js';
 import { worldToPlan } from './core/alignment.js';
-import { pickDesignSurface, type Ray3 } from './core/pick.js';
+import { pickDesignSurface, pickRecordedMarkSurface, type Ray3 } from './core/pick.js';
 import { pointMarkFromHit, type MarkPoint, type SpatialMark } from './core/marks.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
@@ -58,6 +58,7 @@ export class WorkspaceSystem extends createSystem({
   private baseId = '';
   private serial = 0;
   private open = false;
+  private marking = false;
   private cameraRequest: AbortController | null = null;
   private voiceRequest: AbortController | null = null;
   private recorder = new VoiceRecorder();
@@ -86,7 +87,7 @@ export class WorkspaceSystem extends createSystem({
   init(): void {
     this.panel = this.world.getSceneEntity('workspace');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('workspace');
-    if (this.doc) this.chat = new WorkspaceChat(this.doc);
+    if (this.doc) this.chat = new WorkspaceChat(this.doc, (text) => this.editMessage(text));
     setPanelActive(this.panel, false);
     this.overlay.name = 'AI spatial context';
     this.savedStrokes.name = 'AI saved marks';
@@ -119,7 +120,15 @@ export class WorkspaceSystem extends createSystem({
       this.cancelAIRequest();
       this.cancelVoice();
       app.setValue(AppState, 'workspaceOpen', false);
+      app.setValue(AppState, 'workspaceMarking', false);
       if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.None);
+    });
+    on('ai-mark', (app) => {
+      if (this.aiRequest || this.voiceRequest) return;
+      this.promptInput?.blur();
+      this.clearTrace();
+      app.setValue(AppState, 'workspaceMarking', true);
+      app.setValue(AppState, 'message', 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
     });
     on('ai-clear', () => {
       this.marks.pop();
@@ -148,7 +157,7 @@ export class WorkspaceSystem extends createSystem({
         if (this.aiRequest || this.voiceRequest) return;
         const object = this.panel?.object3D;
         if (object && isPanelOutOfRange(object, this.player.head)) this.place();
-        this.promptInput?.focus();
+        this.promptInput?.focus(this.transcript);
       });
     }
     const starters = [['furnish', 'Furnish this room'], ['clearances', 'Check clearances'], ['takeoff', 'Material takeoff']] as const;
@@ -193,6 +202,7 @@ export class WorkspaceSystem extends createSystem({
       session.review.discard();
       this.marks.length = 0;
       app.setValue(AppState, 'workspaceOpen', false);
+      app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
@@ -202,9 +212,11 @@ export class WorkspaceSystem extends createSystem({
       this.draw();
     }
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
+    const marking = show && !!app.getValue(AppState, 'workspaceMarking');
+    if (!show && app.getValue(AppState, 'workspaceMarking')) app.setValue(AppState, 'workspaceMarking', false);
     if (show !== this.open) {
       this.open = show;
-      setPanelActive(this.panel, show);
+      setPanelActive(this.panel, show && !marking);
       if (show) {
         this.place();
         this.seenSummon = app.getValue(AppState, 'workspaceSummon') ?? 0;
@@ -224,6 +236,13 @@ export class WorkspaceSystem extends createSystem({
         this.stopInput();
       }
     }
+    if (marking !== this.marking) {
+      this.marking = marking;
+      this.clearTrace();
+      setPanelActive(this.panel, show && !marking);
+      if (!marking && show) this.place();
+    }
+    if (app.getValue(AppState, 'workspaceMarkCount') !== this.marks.length) app.setValue(AppState, 'workspaceMarkCount', this.marks.length);
     this.overlay.visible = inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     if (!show) return;
     const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
@@ -254,7 +273,7 @@ export class WorkspaceSystem extends createSystem({
       this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
     this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
-    if (roomState.ready && !session.review.activeProposal) {
+    if (roomState.ready && (marking || !session.review.activeProposal) && !this.aiRequest && !this.voiceRequest) {
       const input = this.input.xr;
       const select = input.getSelectState('right');
       const hit = interaction.roomPointerActive && (select.start || select.active || select.end) ? this.markSurface(app) : null;
@@ -283,16 +302,21 @@ export class WorkspaceSystem extends createSystem({
     this.rayOrigin.copy(interaction.ray.origin);
     this.rayDirection.copy(interaction.ray.direction);
     const { session, transform } = appContext();
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
     const boxes = layerShown(app, 'fixtures');
     const rects = layerShown(app, 'pictures');
     const soffits = layerShown(app, 'ceilings');
     const picked = pickDesignSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection }, layerShown(app, 'planWalls'),
       (f) => f.shape === 'rect' ? rects && (boxes || !f.assetId || !resolveFixtureModel(plan.models, f.assetId))
         : f.shape === 'box' && (f.category === 'soffit' ? soffits : boxes));
-    if (!picked) return surfaceProbe.hit ? surfaceProbe : null;
-    this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, picked.distance);
-    this.hit.n.copy(picked.normal);
+    // Real-room hit testing is preferred to approximate scan geometry. Fall
+    // back to recorded real walls or the aligned floor when Quest provides no
+    // hit-test result (e.g. a wall imported through Space Setup).
+    if (!picked && surfaceProbe.hit) return surfaceProbe;
+    const surface = picked ?? pickRecordedMarkSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection });
+    if (!surface) return null;
+    this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, surface.distance);
+    this.hit.n.copy(surface.normal);
     return this.hit;
   }
 
@@ -389,6 +413,7 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-send')?.setProperties({ display: busy || recording || this.playback.active ? 'none' : 'flex' });
     this.doc?.getElementById('ai-stop')?.setProperties({ display: busy || this.playback.active ? 'flex' : 'none' });
     this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy || recording });
+    this.doc?.getElementById('ai-mark')?.setProperties({ disabled: busy || recording });
     this.promptInput?.setEnabled(!busy && !recording);
     this.doc?.getElementById<UIKit.Text>('ai-transcript-label')?.setProperties({
       text: recording ? (this.transcribing ? 'Transcribing...' : 'Listening...') : busy ? 'Waiting for reply...' : headsetText(this.transcript) || 'Type or dictate a request',
@@ -436,6 +461,13 @@ export class WorkspaceSystem extends createSystem({
     const characters = Array.from(value);
     const preview = characters.length > 340 ? '...' + characters.slice(-340).join('') : value;
     this.setText('ai-transcript-label', headsetText(preview) || 'Type or dictate a request');
+  }
+
+  private editMessage(text: string): void {
+    if (!this.open || this.marking || this.aiRequest || this.voiceRequest) return;
+    this.updateTranscript(text);
+    this.promptInput?.focus(text);
+    this.say('Edit this request and send it again.');
   }
 
   private clearTranscript(): void {

@@ -5,6 +5,11 @@ function setup(supported?: boolean) {
   class Input extends EventTarget {
     style = {};
     value = '';
+    defaultValue = '';
+    selectionStart = 0;
+    selectionEnd = 0;
+    disabled = false;
+    setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
     isConnected = false;
     ownerDocument = document;
     setAttribute() {}
@@ -44,6 +49,25 @@ describe('Ask AI keyboard input', () => {
     composer.close();
     expect(native.isConnected).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reopens the native editor with the complete current draft and caret, even if the keyboard left it focused', () => {
+    const { composer, native, changed } = setup(true);
+    composer.focus('Original');
+    native.value = 'Original with more text';
+    native.dispatchEvent(new Event('input'));
+    // Quest may clear its native target when dismissing/re-opening the OS editor.
+    native.value = '';
+    composer.focus('Original with more text');
+    expect(native.defaultValue).toBe('Original with more text');
+    expect(native.value).toBe('Original with more text');
+    expect(native.selectionStart).toBe(native.value.length);
+    expect(native.selectionEnd).toBe(native.value.length);
+    expect(native.ownerDocument.activeElement).toBe(native);
+    native.value += '!';
+    native.dispatchEvent(new Event('input'));
+    expect(changed).toHaveBeenLastCalledWith('Original with more text!');
+    composer.close();
   });
 
   it('keeps native focus for physical keyboards when the OS keyboard feature is absent', () => {

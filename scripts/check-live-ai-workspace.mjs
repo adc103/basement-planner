@@ -13,8 +13,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if (action === 'status') {
       const input = document.querySelector('input[aria-label="Design request"]');
-      return { calls: window.plannerAIScenario.calls, transcript: input?.value, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
+      return { calls: window.plannerAIScenario.calls, transcript: input?.value, focused: input === document.activeElement, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
     }
+    if (action === 'marks') return window.plannerAIScenario.markStatus();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
     if (action === 'seed-floor') return window.plannerAIScenario.seedFloor();
@@ -47,6 +48,10 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
       calls,
+      markStatus() {
+        const mesh = planSpace.getObjectByName('AI saved marks');
+        return { vertices: mesh?.geometry.getAttribute('position')?.count ?? 0, visible: mesh?.visible && mesh?.parent?.visible };
+      },
       seedFloor() {
         const { session } = appContext();
         session.store.edit('Seed unnamed gapped floor',draft=>{

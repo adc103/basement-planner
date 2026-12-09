@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
@@ -8,7 +8,8 @@ import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
 import { createEmptyPlan } from '../src/core/plan';
 import { ProposalReview } from '../src/core/proposal';
 import { PlanStore } from '../src/core/store';
-import { worldToPlan } from '../src/core/alignment';
+import { pickRecordedMarkSurface } from '../src/core/pick';
+import { IDENTITY, worldToPlan } from '../src/core/alignment';
 import { INCH_M } from '../src/core/units';
 import { markStrokePositions } from '../src/ui/mark-stroke';
 import { floorLayerVisible } from '../src/plan/plan-view';
@@ -196,6 +197,36 @@ describe('saving a proposal as a layout variant', () => {
     expect(session.store.plan).toBe(base);
     expect(session.readLayoutVariants().list).toHaveLength(1);
     session.dispose();
+  });
+});
+
+describe('marking without a physical hit-test', () => {
+  it('uses recorded real walls or the aligned floor, not air or a wall opening', () => {
+    const store = new PlanStore(createEmptyPlan());
+    let wall = '';
+    store.edit('Real wall', plan => { wall = addWallBetween(plan,{x:-50,y:-80},{x:50,y:-80},{kind:'existing',height:96,thickness:4})!; });
+    const ray = {origin:{x:0,y:1,z:0},dir:{x:0,y:0,z:-1}};
+    expect(pickRecordedMarkSurface(store.plan,IDENTITY,ray)).toMatchObject({distance:expect.closeTo(78*INCH_M),normal:{x:expect.closeTo(0),y:0,z:1}});
+    store.edit('Door',plan=>{addOpening(plan,{wallId:wall,type:'door',offset:50,width:30,height:80});});
+    expect(pickRecordedMarkSurface(store.plan,IDENTITY,ray)).toBeNull();
+    expect(pickRecordedMarkSurface(store.plan,IDENTITY,{origin:{x:0,y:1,z:0},dir:{x:0,y:-1,z:0}})).toEqual({distance:1,normal:{x:0,y:1,z:0}});
+    expect(pickRecordedMarkSurface(store.plan,IDENTITY,{origin:{x:0,y:1,z:0},dir:{x:0,y:1,z:0}})).toBeNull();
+  });
+});
+
+describe('editing a previously sent request', () => {
+  it('taps a user bubble to copy its original text without deleting the conversation', () => {
+    const messages = new UIKit.Container();
+    const empty = new UIKit.Container();
+    const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : id === 'ai-empty' ? empty : undefined };
+    const edit = vi.fn();
+    const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset, edit);
+    const user = chat.append('user', 'Original “request”')!;
+    chat.append('assistant', 'Answer');
+    user.bubble.dispatchEvent({type:'click'} as never);
+    expect(edit).toHaveBeenCalledWith('Original “request”');
+    expect(messages.children).toHaveLength(2);
+    chat.clear();messages.dispose();empty.dispose();
   });
 });
 

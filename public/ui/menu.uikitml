@@ -226,6 +226,9 @@
         <Button class="dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
     </div>
+    <div id="dock-marking" class="groups" style="display: none">
+      <Button class="dock-button" id="ai-mark-done" variant="primary"><ButtonLabel>Done marking</ButtonLabel></Button>
+    </div>
     <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>
 </Panel>
