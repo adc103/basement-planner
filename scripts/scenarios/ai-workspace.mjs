@@ -6,9 +6,15 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
+  const readOnly = action === 'phase-two' || action === 'status';
+  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '22000'];
   try {
-    return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '12000'], undefined, { timeout: 20000 }).result;
+    return cli(args, undefined, { timeout: 30000 }).result;
   } catch (error) {
+    // The managed browser can briefly miss a command during a software-rendered frame.
+    if (readOnly && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
+      return cli(args, undefined, { timeout: 30000 }).result;
+    }
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
 };

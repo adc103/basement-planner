@@ -15,31 +15,16 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const input = document.querySelector('input[aria-label="Design request"]');
       return { calls: window.plannerAIScenario.calls, transcript: input?.value };
     }
-    if (action === 'phase-two') {
-      const { planSpace } = await import('/src/app/plan-space.ts');
-      const { appContext } = await import('/src/app/context.ts');
-      const { session } = appContext();
-      const model = planSpace.getObjectByName('FixtureModel:phase-two-chair');
-      const ceiling = planSpace.getObjectByName('Ceilings');
-      const variants = session.readLayoutVariants();
-      const saved = variants.list.find((entry) => entry.name === 'Add a chair and finish the studio');
-      return {
-        modelParts: model?.children.length ?? 0,
-        ceilingVertices: ceiling?.geometry.getAttribute('position')?.count ?? 0,
-        active: variants.active,
-        activeHasFixture: session.store.plan.fixtures.some((fixture) => fixture.id === 'phase-two-chair'),
-        activeHasModel: !!session.store.plan.models['phase-two-oak-chair'],
-        savedFixture: saved?.plan?.fixtures.find((fixture) => fixture.id === 'phase-two-chair'),
-        savedRoom: saved?.plan?.rooms.find((room) => room.name === 'Studio'),
-        pickerRefreshed: [...document.querySelectorAll('#variant-picker option')].some((option) => option.value === saved?.id),
-      };
-    }
+    if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'restore') {
       window.plannerAIScenario?.restore();
       return { restored: true };
     }
     if (action !== 'install') throw new Error('Unknown AI scenario action');
 
+    // Load Vite modules while the browser is idle, before the immersive session.
+    const { planSpace } = await import('/src/app/plan-space.ts');
+    const { appContext } = await import('/src/app/context.ts');
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
     const key = 'bp:ai-config:v1';
     const saved = localStorage.getItem(key);
@@ -48,6 +33,23 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
       calls,
+      phaseTwo() {
+        const { session } = appContext();
+        const model = planSpace.getObjectByName('FixtureModel:phase-two-chair');
+        const ceiling = planSpace.getObjectByName('Ceilings');
+        const variants = session.readLayoutVariants();
+        const saved = variants.list.find((entry) => entry.name === 'Add a chair and finish the studio');
+        return {
+          modelParts: model?.children.length ?? 0,
+          ceilingVertices: ceiling?.geometry.getAttribute('position')?.count ?? 0,
+          active: variants.active,
+          activeHasFixture: session.store.plan.fixtures.some((fixture) => fixture.id === 'phase-two-chair'),
+          activeHasModel: !!session.store.plan.models['phase-two-oak-chair'],
+          savedFixture: saved?.plan?.fixtures.find((fixture) => fixture.id === 'phase-two-chair'),
+          savedRoom: saved?.plan?.rooms.find((room) => room.name === 'Studio'),
+          pickerRefreshed: [...document.querySelectorAll('#variant-picker option')].some((option) => option.value === saved?.id),
+        };
+      },
       restore() {
         window.fetch = originalFetch;
         if (saved === null) localStorage.removeItem(key);

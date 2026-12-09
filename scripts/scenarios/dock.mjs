@@ -119,11 +119,17 @@ check('selecting a demo wall makes a review available', state(app).selectedKind 
 await clickUi('ask-ai');
 await clickUi('ai-demo');
 await clickUi('ai-close');
-const reviewIds = ['proposal-apply', 'proposal-revise', 'proposal-compare', 'proposal-save-variant', 'proposal-discard'];
-const reviewLayout = dockLayout('#dock-review .dock-button');
-check('five review buttons fit across two compact dock rows',
-  fits(reviewLayout, reviewIds) && reviewIds.every((id) => shown().has(id)) &&
-  new Set(reviewLayout.elements.map((el) => Math.round(el.layout.relativeCenter?.[1]))).size === 2);
+const reviewRows = [
+  ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],
+  ['review-secondary', ['proposal-save-variant', 'proposal-discard']],
+];
+for (const [row, ids] of reviewRows) {
+  const layout = dockLayout(`#${row}`);
+  const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
+  check(`all ${row === 'review-primary' ? 'first' : 'second'}-row review buttons fit inside the 420px dock`,
+    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => shown().has(id)),
+    buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
+}
 await clickUi('proposal-discard');
 await clickUi('group-room');
 t = shown();
