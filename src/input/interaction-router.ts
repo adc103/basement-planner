@@ -1,4 +1,4 @@
-import { createSystem, InputComponent, Raycaster, RayInteractable, Vector3, type Entity, type Intersection, type Object3D } from '@iwsdk/core';
+import { createSystem, InputComponent, Pressed, Raycaster, RayInteractable, Vector3, type Entity, type Intersection, type Object3D } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
 import { OneEuroFilter } from '../ui/one-euro.js';
 
@@ -81,6 +81,18 @@ export class InteractionRouterSystem extends createSystem({
       }
     }
     const selecting = this.input.xr.getSelectState('right');
+    // Native UI may already have accepted a poke/press even if a geometric
+    // ray has left the surface. Left-hand-only presses must not block the right.
+    if (this.tracked && !interaction.hoveredPanel && (selecting.start || selecting.active || selecting.end)) {
+      const left = this.input.xr.getSelectState('left');
+      if (!left.start && !left.active && !left.end) for (const entity of this.queries.panels.entities) {
+        const id = this.ids.get(entity);
+        if (id && entity.object3D?.visible && entity.hasComponent(Pressed)) {
+          interaction.hoveredPanel = id;
+          break;
+        }
+      }
+    }
     if (selecting.start || !this.tracked || (!selecting.active && !selecting.end)) {
       this.pressBlocked = false;
       this.pressedPanel = null;

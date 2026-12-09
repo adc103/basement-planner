@@ -91,6 +91,8 @@ type FixtureDrag = DragBase & {
   offset: Vec2; bottom: number; plane: { point: Vector3; normal: Vector3 } | null;
   pointerZ: number;
   yaw: number;
+  rotated: boolean;
+  floorBox: boolean;
   flush: BoxWallSnap | null;
 };
 
@@ -344,8 +346,14 @@ export class EditToolsSystem extends createSystem({
     if (!pad) return;
     const axes = pad.getAxesValues('xr-standard-thumbstick') as { x: number; y: number } | undefined;
     if (axes) {
-      drag.extra = stickReach(drag.extra, drag.kind === 'fixture' ? stickAxis(axes.y) : axes.y, this.dt, -drag.reach, REACH_MAX_M);
-      if (drag.kind === 'fixture' && drag.shape === 'box') drag.yaw += stickAxis(axes.x) * this.dt * 1.8;
+      drag.extra = stickReach(drag.extra, axes.y, this.dt, -drag.reach, REACH_MAX_M);
+      if (drag.kind === 'fixture' && drag.floorBox) {
+        const rotation = stickAxis(axes.x) * this.dt * 1.8;
+        if (rotation !== 0) {
+          drag.rotated = true;
+          drag.yaw += rotation;
+        }
+      }
     }
     const left = pad.getAxesEnteringLeft('xr-standard-thumbstick');
     const right = pad.getAxesEnteringRight('xr-standard-thumbstick');
@@ -970,7 +978,7 @@ export class EditToolsSystem extends createSystem({
     this.drag = {
       kind: 'fixture', shape: f.shape, id: f.id, plane,
       moved: false, reach: hit.distance, extra: 0, grab: center, grabZ: baseZ,
-      offset: { x: center.x - held.x, y: center.y - held.y }, bottom: f.z, pointerZ: f.z + f.height / 2, yaw: f.shape === 'box' ? f.yaw : 0, flush: null,
+      offset: { x: center.x - held.x, y: center.y - held.y }, bottom: f.z, pointerZ: f.z + f.height / 2, yaw: f.shape === 'box' ? f.yaw : 0, rotated: false, floorBox: f.shape === 'box' && f.category !== 'soffit', flush: null,
     };
     store.begin('Move fixture');
     return true;
@@ -989,10 +997,10 @@ export class EditToolsSystem extends createSystem({
       y: point.y + drag.offset.y,
       z: wallPoint ? drag.bottom + wallPoint.z - drag.grabZ : drag.bottom,
     };
-    const rotation = f.shape === 'box' ? detentYaw(drag.yaw) : 0;
+    const rotation = f.shape === 'box' ? drag.rotated ? detentYaw(drag.yaw) : f.yaw : 0;
     if (!drag.moved && Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.bottom) < DRAG_START_IN
         && (f.shape !== 'box' || Math.abs(rotation - f.yaw) < 0.001)) return;
-    const flush = f.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
+    const flush = drag.floorBox && f.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
     if (flush) drag.yaw = flush.yaw;
     drag.flush = flush;
     const snapped = f.shape === 'box' && !flush ? snap(plan, raw, {

@@ -155,6 +155,7 @@ export class RealToolsSystem extends createSystem({
     this.setTargeting(active || probing);
     surfaceProbe.hit = false;
     if (probing) {
+      this.clearPicks();
       this.reticleMat.visible = false;
       this.wallDot.visible = false;
       if (!interaction.roomPointerActive) return;
@@ -184,6 +185,7 @@ export class RealToolsSystem extends createSystem({
     // Pointing at a panel: hide the dots and previews (the hit-test still runs).
     const onPanel = !interaction.roomPointerActive;
     this.reticleMat.visible = !onPanel;
+    this.dots.visible = !onPanel;
     this.wallDot.visible = this.wallPoint !== null && !onPanel;
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
     const hitting = (envHit || this.wallPoint !== null) && !onPanel;
