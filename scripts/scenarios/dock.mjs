@@ -4,7 +4,7 @@
 // selecting (no tool: a pinch selects). Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
 import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
-import { LEFT } from '../lib.mjs';
+import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -99,7 +99,7 @@ const [qx, qy, qz, qw] = transform.orientation;
 const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
 const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
 check('the card opens centered on the head heading and faces the viewer while looking down',
-  lateral < 0.04 && Math.abs(y - (head.y + 0.05)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+  lateral < 0.04 && Math.abs(y - (head.y + 0.04)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
@@ -111,14 +111,22 @@ const posted = workspaceText('.chat-user-copy');
 const response = workspaceText('.chat-assistant-copy');
 check('Send shows the latest keyboard value and a separate demo reply',
   posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
-await clickUi('ai-keyboard-toggle');
-for (const key of ['shift', 'h', 'i', 'space', 'a', 'backspace', 'question']) await clickUi(`ai-key-${key}`);
-check('the in-app keyboard edits the same draft with shift and backspace', workspaceText('#ai-transcript-label') === 'Hi ?');
-await clickUi('ai-keyboard-toggle');
-await clickUi('ai-send');
-const bubbles = cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector: '.chat-user-copy' }).result.elements;
-check('the in-app keyboard draft sends through the same composer', bubbles.some(({ text }) => text === 'Hi ?'));
+check('native composer has no in-app keyboard', !shown().has('ai-keyboard-toggle') && !shown().has('ai-key-q'));
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 3, y: 1.6, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 3, y: 1.6, z: -2 } });
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: 2.9, y: 1.3, z: -0.45 } });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 3.2, y: 1.2, z: -0.1 } });
+await sleep(600);
+check('walking three meters away restores the wrist dock', shown().has('ask-ai'));
+await clickUi('ask-ai');
+const summoned = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values.position;
+check('Ask AI summons the already-open card at the new head position', Math.abs(summoned[0] - 3) < 0.15 && Math.abs(summoned[2] + 0.92) < 0.1, summoned.join(','));
 await clickUi('ai-close');
+cli(['xr', 'set-transform'], { device: 'headset', position: head });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
+cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
+await sleep(350);
 setState(app, 'demoRequested', true);
 await sleep(450);
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });

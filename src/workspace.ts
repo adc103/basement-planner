@@ -4,7 +4,7 @@ import { aiService, HISTORY_LIMIT, type AIProgress, type AITurn } from './ai/ser
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
-  BufferAttribute, BufferGeometry, createSystem, DoubleSide, Euler, Group, Mesh, MeshBasicMaterial, Pressed, Quaternion,
+  BufferAttribute, BufferGeometry, createSystem, DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion,
   Vector3, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
@@ -24,7 +24,9 @@ import { markStrokePositions } from './ui/mark-stroke.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceInput } from './ui/workspace-input.js';
-import { uiFocus } from './ui/ui-focus.js';
+import { interaction } from './input/interaction-router.js';
+import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
+import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing your plan and context',
@@ -32,24 +34,16 @@ const PROGRESS: Record<AIProgress, string> = {
   checking: 'Checking proposed changes',
   repairing: 'Rechecking the proposed changes',
 };
-const KEY_LABELS = { apostrophe: "'", minus: '-', space: ' ', period: '.', comma: ',', question: '?', backspace: 'Backspace' } as const;
-const KEY_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
-
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
 }) {
   private panel?: Entity;
   private doc?: UIKitMLAsset;
-  private readonly head = new Vector3();
-  private readonly aim = new Vector3();
-  private readonly orientation = new Quaternion();
   private readonly rayOrigin = new Vector3();
   private readonly rayDirection = new Vector3();
-  private readonly rayRotation = new Quaternion();
   private readonly hit = { p: new Vector3(), n: new Vector3() };
   private readonly tracker = new RightSelectTracker();
   private readonly marks: SpatialMark[] = [];
@@ -62,7 +56,6 @@ export class WorkspaceSystem extends createSystem({
   private baseId = '';
   private serial = 0;
   private open = false;
-  private readonly yaw = new Euler(0, 0, 0, 'YXZ');
   private cameraRequest: AbortController | null = null;
   private aiRequest: AbortController | null = null;
   private pendingMessage?: ReturnType<WorkspaceChat['append']>;
@@ -74,8 +67,9 @@ export class WorkspaceSystem extends createSystem({
   private cameraFrame: Blob | null = null;
   private transcript = '';
   private promptInput?: WorkspaceInput;
-  private keyboardOpen = false;
-  private keyboardShift = false;
+  private pendingDraft: string | null = null;
+  private seenSummon = -1;
+  private reviewKey = '';
   private selectedKind = '';
   private selectedId = '';
   private paintedMarks = -1;
@@ -131,15 +125,19 @@ export class WorkspaceSystem extends createSystem({
     });
     if (this.doc?.getElementById('ai-transcript')) {
       this.promptInput = new WorkspaceInput(document, (value) => this.updateTranscript(value));
-      on('ai-transcript', () => this.setKeyboard(!this.promptInput?.focus()));
+      on('ai-transcript', () => {
+        if (this.aiRequest) return;
+        const object = this.panel?.object3D;
+        if (object && isPanelOutOfRange(object, this.player.head)) this.place();
+        this.promptInput?.focus();
+      });
     }
-    on('ai-keyboard-toggle', () => {
-      if (!this.keyboardOpen) this.promptInput?.blur();
-      this.setKeyboard(!this.keyboardOpen);
+    const starters = [['furnish', 'Furnish this room'], ['clearances', 'Check clearances'], ['takeoff', 'Material takeoff']] as const;
+    for (const [key, prompt] of starters) on(`ai-start-${key}`, (app) => { void this.send(app, prompt); });
+    for (const action of PROPOSAL_ACTIONS) on(`ai-proposal-${action}`, (app) => {
+      const status = runProposalAction(app, action);
+      if (status) this.say(status);
     });
-    on('ai-key-shift', () => this.setShift(!this.keyboardShift));
-    for (const char of KEY_CHARACTERS) on(`ai-key-${char}`, () => this.typeKey(char));
-    for (const [key, char] of Object.entries(KEY_LABELS)) on(`ai-key-${key}`, () => this.typeKey(char));
     on('ai-send', (app) => { void this.send(app); });
     const xr = this.world.renderer.xr;
     const end = () => this.stopInput();
@@ -190,13 +188,14 @@ export class WorkspaceSystem extends createSystem({
       setPanelActive(this.panel, show);
       if (show) {
         this.place();
+        this.seenSummon = app.getValue(AppState, 'workspaceSummon') ?? 0;
         const draft = workspacePreferences().draft;
         if (draft !== this.loadedDraft) {
           this.loadedDraft = draft;
           this.updateTranscript(draft);
         }
         this.promptInput?.open(this.transcript, xrSession);
-        this.say(session.review.activeProposal ? 'Preview ready on your wrist dock' : '');
+        this.say(session.review.activeProposal ? 'Review the proposed changes below' : '');
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
@@ -206,9 +205,17 @@ export class WorkspaceSystem extends createSystem({
     }
     this.overlay.visible = inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     if (!show) return;
+    const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
+    if (summon !== this.seenSummon) { this.seenSummon = summon; this.place(); }
+    const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
+    if (reviewKey !== this.reviewKey) {
+      this.reviewKey = reviewKey;
+      this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
+      this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
+    }
     // The Quest keyboard can change the native value while XR is blurred.
     this.promptInput?.read();
-    if (!this.keyboardOpen) this.chat?.update();
+    this.chat?.update();
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
@@ -225,11 +232,12 @@ export class WorkspaceSystem extends createSystem({
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
       this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
-    if (roomState.ready && !session.review.activeProposal && !this.keyboardOpen) {
+    this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
+    if (roomState.ready && !session.review.activeProposal) {
       const input = this.input.xr;
       const select = input.getSelectState('right');
-      const hit = !uiFocus.onPanel && (select.start || select.active || select.end) ? this.markSurface(app) : null;
-      const event = this.tracker.update(input, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+      const hit = interaction.roomPointerActive && (select.start || select.active || select.end) ? this.markSurface(app) : null;
+      const event = this.tracker.update(input, this.world.renderer.xr.getSession(), () => {
         this.path.length = 0;
         this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
         if (this.start) {
@@ -239,7 +247,7 @@ export class WorkspaceSystem extends createSystem({
       });
       if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
       if (event) {
-        if (this.start && !event.pressedUi && !uiFocus.onPanel) {
+        if (this.start && !event.pressedUi && interaction.roomPointerActive) {
           if (hit && this.path.length < 96) this.samplePath(hit);
           const s = this.start;
           this.marks.push(this.path.length < 3 ? s : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! });
@@ -251,10 +259,8 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private markSurface(app: Entity): SurfaceHit | null {
-    const space = this.player.raySpaces.right;
-    space.getWorldPosition(this.rayOrigin);
-    space.getWorldQuaternion(this.rayRotation);
-    this.rayDirection.set(0, 0, -1).applyQuaternion(this.rayRotation);
+    this.rayOrigin.copy(interaction.ray.origin);
+    this.rayDirection.copy(interaction.ray.direction);
     const { session, transform } = appContext();
     const plan = session.store.plan;
     const boxes = layerShown(app, 'fixtures');
@@ -328,7 +334,7 @@ export class WorkspaceSystem extends createSystem({
       this.draw();
       this.chat?.append('assistant', review.activeProposal!.summary);
       this.refreshChatControls(false);
-      this.say('Preview ready on your wrist dock');
+      this.say('Review the proposed changes below');
       this.setText('ai-demo-label', 'Try alternative');
     } catch (error) {
       this.say(error instanceof Error ? error.message : 'The preview could not be prepared.');
@@ -337,17 +343,7 @@ export class WorkspaceSystem extends createSystem({
 
   private place(): void {
     const object = this.panel?.object3D;
-    if (!object) return;
-    this.player.head.getWorldPosition(this.head);
-    this.player.head.getWorldQuaternion(this.orientation);
-    this.yaw.setFromQuaternion(this.orientation, 'YXZ');
-    this.yaw.set(0, this.yaw.y, 0, 'YXZ');
-    this.orientation.setFromEuler(this.yaw);
-    // Center the card above the main pointing area and face the viewer.
-    this.aim.set(0, 0.05, -0.92).applyQuaternion(this.orientation);
-    object.position.copy(this.head).add(this.aim);
-    object.parent?.worldToLocal(object.position);
-    object.lookAt(this.head);
+    if (object) placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
   }
 
   private say(text: string): void {
@@ -364,6 +360,12 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
     this.doc?.getElementById('ai-send')?.setProperties({ display: busy ? 'none' : 'flex' });
     this.doc?.getElementById('ai-stop')?.setProperties({ display: busy ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy });
+    this.promptInput?.setEnabled(!busy);
+    this.doc?.getElementById<UIKit.Text>('ai-transcript-label')?.setProperties({
+      text: busy ? 'Waiting for reply...' : headsetText(this.transcript) || 'Type or dictate a request',
+      color: busy ? '#a5a7ad' : '#f4f4f5',
+    });
   }
 
   private setProgress(stage: AIProgress): void {
@@ -385,30 +387,16 @@ export class WorkspaceSystem extends createSystem({
     this.chat?.popLastUser(this.pendingMessage);
     this.pendingMessage = undefined;
     this.aiRequest = null;
+    this.restorePendingDraft();
     this.progress = undefined;
     this.refreshChatControls(isLiveAI(loadAIConfig()));
   }
 
-  private setKeyboard(open: boolean): void {
-    if (open === this.keyboardOpen) return;
-    this.keyboardOpen = open;
-    this.doc?.getElementById('ai-keyboard')?.setProperties({ display: open ? 'flex' : 'none' });
-    this.doc?.getElementById('ai-thread')?.setProperties({ display: open ? 'none' : 'flex' });
-    this.doc?.getElementById('ai-navigation')?.setProperties({ display: open ? 'none' : 'flex' });
-    this.setText('ai-keyboard-label', open ? 'Done typing' : 'In-app keyboard');
-    if (!open) this.setShift(false);
-  }
-
-  private setShift(shift: boolean): void {
-    this.keyboardShift = shift;
-    this.doc?.getElementById('ai-key-shift')?.setProperties({ variant: shift ? 'primary' : 'secondary' } as never);
-  }
-
-  private typeKey(key: string): void {
-    if (!this.keyboardOpen) return;
-    const upper = this.keyboardShift && /^[a-z]$/.test(key);
-    this.promptInput?.edit(upper ? key.toUpperCase() : key);
-    if (upper) this.setShift(false);
+  private restorePendingDraft(): void {
+    if (this.pendingDraft === null) return;
+    this.promptInput?.write(this.pendingDraft);
+    this.updateTranscript(this.pendingDraft);
+    this.pendingDraft = null;
   }
 
   private updateTranscript(value: string): void {
@@ -429,23 +417,21 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.history.length = 0;
     this.clearTranscript();
-    this.setKeyboard(false);
     this.chat?.clear();
     this.refreshChatControls(isLiveAI(loadAIConfig()));
     this.say('');
   }
 
-  private async send(app: Entity): Promise<void> {
+  private async send(app: Entity, starter?: string): Promise<void> {
     if (this.aiRequest) return;
     const config = loadAIConfig();
     const live = isLiveAI(config);
     this.refreshChatControls(live);
     this.promptInput?.read();
-    const draft = this.transcript;
+    const draft = starter ?? this.transcript;
     const prompt = redactAISecrets(draft.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.promptInput?.blur();
-    this.setKeyboard(false);
     const userMessage = this.chat?.append('user', prompt);
     if (!live) {
       this.chat?.append('assistant', 'You are in Local demo. Try Preview demo, or connect a provider in AI Setup on the companion page.');
@@ -462,6 +448,8 @@ export class WorkspaceSystem extends createSystem({
     const request = new AbortController();
     const marks = structuredClone(this.marks);
     this.pendingMessage = userMessage;
+    this.pendingDraft = draft;
+    this.clearTranscript();
     this.aiRequest = request;
     this.refreshChatControls(true);
     this.startedAt = performance.now();
@@ -475,6 +463,7 @@ export class WorkspaceSystem extends createSystem({
       if (this.aiRequest !== request || request.signal.aborted) return;
       if (session.store.plan !== base || review.activeProposal !== proposal) {
         this.chat?.popLastUser(this.pendingMessage);
+        this.restorePendingDraft();
         this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');
         return;
       }
@@ -483,10 +472,11 @@ export class WorkspaceSystem extends createSystem({
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
       this.chat?.append('assistant', result.issue ? `${result.reply}\n\n${result.issue}` : result.reply);
-      this.say(result.proposal ? 'Preview ready on your wrist dock' : '');
-      if (this.transcript === draft) this.clearTranscript();
+      this.say(result.proposal ? 'Review the proposed changes below' : '');
+      this.pendingDraft = null;
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
+        this.restorePendingDraft();
         this.chat?.append('assistant', error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.');
         this.say('Could not send. Try again or edit your message.');
       }
@@ -506,7 +496,6 @@ export class WorkspaceSystem extends createSystem({
     this.cameraRequest = null;
     this.cameraFrame = null;
     this.promptInput?.close();
-    this.setKeyboard(false);
   }
 
   private async look(): Promise<void> {

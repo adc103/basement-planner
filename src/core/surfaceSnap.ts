@@ -120,3 +120,49 @@ function nearestFace(h: { x: number; y: number; z: number }, faces: Face[], with
   }
   return best ? { f: best.f, along: best.along } : null;
 }
+
+export const BOX_CAPTURE_IN = 8;
+export const BOX_PULL_AWAY_IN = 10;
+export type BoxWallSnap = { wallId: string; side: 1 | -1 };
+export interface BoxSnapResult extends BoxWallSnap { x: number; y: number; yaw: number }
+
+/** Face-to-back-face distance, in plan inches. A retained face wins until
+ * the unsnapped center is pulled past the wider release threshold. */
+export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box: { width: number; depth: number },
+  current: BoxWallSnap | null = null): BoxSnapResult | null {
+  let best: BoxSnapResult | null = null;
+  let bestGap = Infinity;
+  for (const wall of plan.walls) {
+    if (wall.demolish) continue;
+    const a = plan.nodes.find((node) => node.id === wall.a);
+    const b = plan.nodes.find((node) => node.id === wall.b);
+    if (!a || !b) continue;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < box.width || length < 0.5) continue;
+    const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length;
+    const rx = center.x - a.x, ry = center.y - a.y;
+    const across = -dy * rx + dx * ry;
+    const along = dx * rx + dy * ry;
+    const offset = wall.thickness / 2 + box.depth / 2;
+    const side = across < 0 ? -1 : 1;
+    const gap = Math.abs(Math.abs(across) - offset);
+    const retained = current?.wallId === wall.id && current.side === side;
+    const limit = retained ? BOX_PULL_AWAY_IN : BOX_CAPTURE_IN;
+    if (gap > limit || along < box.width / 2 - limit || along > length - box.width / 2 + limit) continue;
+    if (!retained && gap >= bestGap) continue;
+    const u = Math.max(box.width / 2, Math.min(length - box.width / 2, along));
+    best = { wallId: wall.id, side, x: a.x + dx * u - dy * side * offset, y: a.y + dy * u + dx * side * offset,
+      yaw: Math.atan2(dy, dx) + (side === -1 ? Math.PI : 0) };
+    if (retained) return best;
+    bestGap = gap;
+  }
+  return best;
+}
+
+/** Soft attraction to 15-degree headings, retaining continuous rotation. */
+export function detentYaw(yaw: number): number {
+  const step = Math.PI / 12;
+  const nearest = Math.round(yaw / step) * step;
+  const offset = yaw - nearest;
+  return yaw - offset * 0.85 * (1 - Math.abs(offset) / (step / 2)) ** 2;
+}

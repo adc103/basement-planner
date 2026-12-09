@@ -1,3 +1,4 @@
+import { interaction } from '../input/interaction-router.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -8,7 +9,6 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
-  Pressed,
   Quaternion,
   UIKitMLAsset,
   Vector3,
@@ -56,7 +56,6 @@ const SAMPLE_CELL = 0.04;
  */
 export class ScanSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
   planes: { required: [XRPlane] },
 }) {
   private root!: Group;
@@ -328,15 +327,13 @@ export class ScanSystem extends createSystem({
       this.held = 0;
       return;
     }
-    if (this.queries.pressed.entities.size > 0) {
+    if (interaction.selectBlocked) {
       this.held = -1000; // this press is on a panel
       return;
     }
     this.held++;
-    const ray = this.player.raySpaces.right;
-    ray.getWorldPosition(this.tmp);
-    ray.getWorldQuaternion(this.quat);
-    this.dir.set(0, 0, -1).applyQuaternion(this.quat);
+    this.tmp.copy(interaction.ray.origin);
+    this.dir.copy(interaction.ray.direction);
     // The scan lies on the floor, so it follows the spot on the floor you point at
     // (like dragging a rug), 1:1 wherever you aim.
     const spot = this.floorSpot();

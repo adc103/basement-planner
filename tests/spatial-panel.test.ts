@@ -1,0 +1,32 @@
+import { Group, Vector3 } from '@iwsdk/core';
+import { describe, expect, it } from 'vitest';
+import { isPanelOutOfRange, placePanelInFront } from '../src/ui/spatial-panel';
+
+describe('shared spatial panel placement', () => {
+  it('centers an upright panel on head yaw even when the user looks down', () => {
+    const head = new Group(), panel = new Group();
+    const parent = new Group();
+    parent.position.set(2, 0, -4);
+    parent.rotation.y = 0.3;
+    parent.add(panel);
+    head.position.set(3, 1.6, 2);
+    head.rotation.set(-0.7, Math.PI / 2, 0, 'YXZ');
+    placePanelInFront(panel, head, { distance: 0.92, elevation: 0.04 });
+    const p = panel.getWorldPosition(new Vector3());
+    expect(p.x).toBeCloseTo(2.08);
+    expect(p.y).toBeCloseTo(1.64);
+    expect(p.z).toBeCloseTo(2);
+    expect(panel.getWorldDirection(new Vector3()).x).toBeCloseTo(1);
+    expect(isPanelOutOfRange(panel, head)).toBe(false);
+    head.position.x += 3;
+    expect(isPanelOutOfRange(panel, head)).toBe(true);
+  });
+
+  it('recognizes a panel outside the horizontal viewing cone', () => {
+    const head = new Group(), panel = new Group();
+    panel.position.set(1, 0, -0.2);
+    expect(isPanelOutOfRange(panel, head)).toBe(true);
+    panel.position.set(0, 0, -1.4);
+    expect(isPanelOutOfRange(panel, head)).toBe(false);
+  });
+});

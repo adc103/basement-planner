@@ -8,8 +8,6 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
-  Pressed,
-  Quaternion,
   RingGeometry,
   Vector3,
   VisibilityState,
@@ -27,7 +25,7 @@ import { snapFacePoint, type FacePoint, type FaceSnap } from '../core/wallFace.j
 import { RightSelectTracker } from '../input/right-select.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
-import { uiFocus } from '../ui/ui-focus.js';
+import { interaction } from '../input/interaction-router.js';
 import { previewStatus } from '../capture/preview-status.js';
 
 /** Pinching this close to the first corner closes a free shape, inches. */
@@ -56,7 +54,6 @@ interface Face {
  */
 export class CutoutToolSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
 }) {
   private select = new RightSelectTracker();
   private face: Face | null = null;
@@ -75,7 +72,6 @@ export class CutoutToolSystem extends createSystem({
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
   private o = new Vector3();
   private d = new Vector3();
-  private q = new Quaternion();
   private tmp = new Vector3();
   /** Ray on a planned (not real) wall: where, and its facing, to show a "not here" ring. */
   private planned: { at: Vector3; n: Vector3 } | null = null;
@@ -126,23 +122,22 @@ export class CutoutToolSystem extends createSystem({
       if (free && this.points.length >= 3) this.commit(app, this.points);
       else if (this.points.length) this.reset(app, 'Cut-out cancelled.');
     }
-    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
       this.pending = this.current;
     });
     if (ev && !ev.pressedUi) this.place(app, free);
     this.draw(free);
+    this.root.visible = interaction.roomPointerActive;
   }
 
   /** Where the ray meets a real wall's face (or, once started, the same wall's plane). */
   private aim(): void {
-    const space = this.player.raySpaces.right;
-    space.getWorldPosition(this.o);
-    space.getWorldQuaternion(this.q);
-    this.d.set(0, 0, -1).applyQuaternion(this.q);
-    this.ray.origin = { x: this.o.x, y: this.o.y, z: this.o.z };
-    this.ray.dir = { x: this.d.x, y: this.d.y, z: this.d.z };
-    if (uiFocus.onPanel) {
+    this.o.copy(interaction.ray.origin);
+    this.d.copy(interaction.ray.direction);
+    this.ray = interaction.ray;
+    if (!interaction.roomPointerActive) {
       this.current = null;
+      this.planned = null;
       return;
     }
     const plan = appContext().session.store.plan;

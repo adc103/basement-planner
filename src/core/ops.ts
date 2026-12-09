@@ -651,24 +651,24 @@ export function placeFixture(d: Draft<Plan>, input: Omit<Fixture, 'id'> | Record
   return id;
 }
 
-export type FixturePatch = Partial<Pick<Fixture, 'x' | 'y' | 'z' | 'width' | 'depth' | 'height' | 'category' | 'label' | 'attachment' | 'kind' | 'assetId' | 'materialId'>>;
+export type FixturePatch = Partial<Pick<Fixture, 'x' | 'y' | 'z' | 'width' | 'depth' | 'height' | 'category' | 'label' | 'attachment' | 'kind' | 'assetId' | 'materialId'>> & { yaw?: number };
 
 export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): void {
   const index = d.fixtures.findIndex((f) => f.id === id);
   const f = d.fixtures[index];
   if (!f || f.locked) throw new EditBlocked('That fixture is missing or locked.');
-  if (Object.entries(patch).every(([key, value]) => f[key as keyof Fixture] === value)) return;
+  if (Object.entries(patch).every(([key, value]) => (key === 'yaw' ? f.shape === 'box' && f.yaw : f[key as keyof Fixture]) === value)) return;
   const next = validateFixture(d, { ...f, ...patch, source: 'manual', ...(patch.height === undefined ? {} : { toJoists: false }) });
   d.fixtures[index] = next;
 }
 
 /** Move a volume fixture along its attachment, preserving shape and dimensions. */
-export function moveFixtureOnSurface(d: Draft<Plan>, id: string, at: { x: number; y: number; z: number }): boolean {
+export function moveFixtureOnSurface(d: Draft<Plan>, id: string, at: { x: number; y: number; z: number; yaw?: number }): boolean {
   const f = d.fixtures.find((item) => item.id === id);
   if (!f || f.shape === 'point' || f.locked) return false;
   if (f.shape === 'box') {
-    if (f.x === at.x && f.y === at.y) return false;
-    updateFixture(d, id, { x: at.x, y: at.y });
+    if (f.x === at.x && f.y === at.y && (at.yaw === undefined || f.yaw === at.yaw)) return false;
+    updateFixture(d, id, { x: at.x, y: at.y, ...(at.yaw === undefined ? {} : { yaw: at.yaw }) });
     return true;
   }
   const attachment = f.attachment;

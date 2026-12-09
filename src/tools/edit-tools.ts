@@ -11,7 +11,6 @@ import {
   Mesh,
   SphereGeometry,
   MeshBasicMaterial,
-  Pressed,
   Quaternion,
   Vector3,
   VisibilityState,
@@ -27,7 +26,7 @@ import type { Cutout, Fixture, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
-import { surfaceSnap, wallFaces, type Surface } from '../core/surfaceSnap.js';
+import { detentYaw, snapBoxToWall, surfaceSnap, wallFaces, type Surface, type BoxWallSnap } from '../core/surfaceSnap.js';
 import { roomState } from '../app/plan-space.js';
 import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
 
@@ -56,7 +55,8 @@ import { slideWallTo } from '../core/slide.js';
 import { defaultSnapOptions, primaryAxis, slideSnap, snap } from '../core/snapping.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { insideOutline } from '../core/wallFace.js';
-import { uiFocus } from '../ui/ui-focus.js';
+import { interaction } from '../input/interaction-router.js';
+import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { setPositions } from '../ui/dynamic-geometry.js';
@@ -90,6 +90,10 @@ type FixtureDrag = DragBase & {
   kind: 'fixture'; id: string; shape: 'rect' | 'box';
   offset: Vec2; bottom: number; plane: { point: Vector3; normal: Vector3 } | null;
   pointerZ: number;
+  yaw: number;
+  rotated: boolean;
+  floorBox: boolean;
+  flush: BoxWallSnap | null;
 };
 
 type Drag =
@@ -120,14 +124,11 @@ interface ArmedPick {
  */
 export class EditToolsSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
 }) {
   private highlight!: Mesh;
   private highlightMat!: MeshBasicMaterial;
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
-  private o = new Vector3();
   private q = new Quaternion();
-  private d = new Vector3();
   private hoverKey = '';
   private wallHit: WallPick | null = null;
   private snapVis!: SnapVisuals;
@@ -204,16 +205,16 @@ export class EditToolsSystem extends createSystem({
     else this.setHandles([]);
     if (!this.drag) {
       // Pointing at a panel: nothing in the room is aimed at.
-      this.wallHit = uiFocus.onPanel ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
-      this.setHover(tool === Tool.Select && !uiFocus.onPanel ? this.handleUnderRay() : null);
-      this.pinHit = tool === Tool.Select && !uiFocus.onPanel && !this.hoverHandle ? this.pinUnderRay() : null;
-      if (tool === Tool.Select) this.nudge(app);
+      this.wallHit = !interaction.roomPointerActive ? null : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
+      this.setHover(tool === Tool.Select && interaction.roomPointerActive ? this.handleUnderRay() : null);
+      this.pinHit = tool === Tool.Select && interaction.roomPointerActive && !this.hoverHandle ? this.pinUnderRay() : null;
+      if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
     const sel = this.input.xr.getSelectState('right');
-    const pressed = this.queries.pressed.entities.size > 0;
+    const pressed = interaction.selectBlocked;
     if (sel.start) {
-      this.pressUi = pressed || uiFocus.onPanel;
+      this.pressUi = pressed || !interaction.roomPointerActive;
       this.held = 0;
       const picking = !this.pressUi && (tool === Tool.Select || tool === Tool.Delete);
       const maxDistance = this.wallHit ? this.wallHit.distance + 0.04 : 15;
@@ -241,7 +242,8 @@ export class EditToolsSystem extends createSystem({
         if (this.beginFixtureDrag(this.armed.fixture)) this.armed = null;
       }
     }
-    if (this.drag && sel.active) {
+    interaction.objectDrag = this.drag !== null;
+    if (this.drag && sel.active && interaction.roomPointerActive) {
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -256,8 +258,15 @@ export class EditToolsSystem extends createSystem({
       this.armed = null;
     }
 
-    this.drawHover(tool);
-    if (!this.drag) this.aimPointer();
+    this.handleGroup.visible = interaction.roomPointerActive;
+    if (!interaction.roomPointerActive) {
+      this.setHighlight('', null);
+      this.snapVis.hide();
+      this.setLabels('', []);
+    } else {
+      this.drawHover(tool);
+      if (!this.drag) this.aimPointer();
+    }
   }
 
   /**
@@ -266,7 +275,7 @@ export class EditToolsSystem extends createSystem({
    * the panel ray shows instead, and when the ray is on nothing.
    */
   private aimPointer(): void {
-    if (uiFocus.onPanel) return this.snapVis.hideHeld();
+    if (!interaction.roomPointerActive) return this.snapVis.hideHeld();
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
     else if (this.wallHit) reach = this.wallHit.distance;
@@ -336,7 +345,16 @@ export class EditToolsSystem extends createSystem({
     const pad = this.input.gamepads?.right;
     if (!pad) return;
     const axes = pad.getAxesValues('xr-standard-thumbstick') as { x: number; y: number } | undefined;
-    if (axes) drag.extra = stickReach(drag.extra, axes.y, this.dt, -drag.reach, REACH_MAX_M);
+    if (axes) {
+      drag.extra = stickReach(drag.extra, axes.y, this.dt, -drag.reach, REACH_MAX_M);
+      if (drag.kind === 'fixture' && drag.floorBox) {
+        const rotation = stickAxis(axes.x) * this.dt * 1.8;
+        if (rotation !== 0) {
+          drag.rotated = true;
+          drag.yaw += rotation;
+        }
+      }
+    }
     const left = pad.getAxesEnteringLeft('xr-standard-thumbstick');
     const right = pad.getAxesEnteringRight('xr-standard-thumbstick');
     if (!left && !right) return;
@@ -373,18 +391,7 @@ export class EditToolsSystem extends createSystem({
     return { x: r1.x - o0.x, y: r1.y - o0.y };
   }
 
-  private updateRay(): void {
-    const raySpace = this.player.raySpaces.right;
-    raySpace.getWorldPosition(this.o);
-    raySpace.getWorldQuaternion(this.q);
-    this.d.set(0, 0, -1).applyQuaternion(this.q);
-    this.ray.origin.x = this.o.x;
-    this.ray.origin.y = this.o.y;
-    this.ray.origin.z = this.o.z;
-    this.ray.dir.x = this.d.x;
-    this.ray.dir.y = this.d.y;
-    this.ray.dir.z = this.d.z;
-  }
+  private updateRay(): void { this.ray = interaction.ray; }
 
   /**
    * The point held at the grab distance along the ray, in plan inches: the
@@ -581,6 +588,7 @@ export class EditToolsSystem extends createSystem({
     this.handlesKey = key;
     this.setHandles(handlesFor(plan, kind, id));
     let info = '';
+    let yaw = 0;
     const w = kind === Selection.Wall ? plan.walls.find((x) => x.id === id) : undefined;
     if (w) {
       const { a, b } = wallEnds(plan, w);
@@ -591,9 +599,10 @@ export class EditToolsSystem extends createSystem({
     if (kind === Selection.Fixture || kind === Selection.Soffit) {
       const f = plan.fixtures.find((item) => item.id === id);
       if (f?.shape === 'rect') info = [f.attachment.offset, f.z].map((v) => v.toFixed(2)).join(',');
-      if (f?.shape === 'box') info = [f.x, f.y, f.z].map((v) => v.toFixed(2)).join(',');
+      if (f?.shape === 'box') { info = [f.x, f.y, f.z].map((v) => v.toFixed(2)).join(','); yaw = f.yaw; }
     }
     app.setValue(AppState, 'selectionInfo', info);
+    app.setValue(AppState, 'selectedYaw', yaw);
   }
 
   private setHandles(handles: Handle[]): void {
@@ -969,7 +978,7 @@ export class EditToolsSystem extends createSystem({
     this.drag = {
       kind: 'fixture', shape: f.shape, id: f.id, plane,
       moved: false, reach: hit.distance, extra: 0, grab: center, grabZ: baseZ,
-      offset: { x: center.x - held.x, y: center.y - held.y }, bottom: f.z, pointerZ: f.z + f.height / 2,
+      offset: { x: center.x - held.x, y: center.y - held.y }, bottom: f.z, pointerZ: f.z + f.height / 2, yaw: f.shape === 'box' ? f.yaw : 0, rotated: false, floorBox: f.shape === 'box' && f.category !== 'soffit', flush: null,
     };
     store.begin('Move fixture');
     return true;
@@ -988,17 +997,23 @@ export class EditToolsSystem extends createSystem({
       y: point.y + drag.offset.y,
       z: wallPoint ? drag.bottom + wallPoint.z - drag.grabZ : drag.bottom,
     };
-    if (!drag.moved && Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.bottom) < DRAG_START_IN) return;
-    const snapped = f.shape === 'box' ? snap(plan, raw, {
+    const rotation = f.shape === 'box' ? drag.rotated ? detentYaw(drag.yaw) : f.yaw : 0;
+    if (!drag.moved && Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.bottom) < DRAG_START_IN
+        && (f.shape !== 'box' || Math.abs(rotation - f.yaw) < 0.001)) return;
+    const flush = drag.floorBox && f.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
+    if (flush) drag.yaw = flush.yaw;
+    drag.flush = flush;
+    const snapped = f.shape === 'box' && !flush ? snap(plan, raw, {
       ...defaultSnapOptions, axisAngle: primaryAxis(plan), tolerance: snapTolerance(drag.reach), ignoreFixtures: true,
     }) : null;
     const round = (n: number) => Math.round(n * 4) / 4;
-    const next = snapped ? { ...snapped.point, z: raw.z } : { x: round(raw.x), y: round(raw.y), z: round(raw.z) };
+    const next = flush ? { x: flush.x, y: flush.y, z: raw.z, yaw: flush.yaw }
+      : snapped ? { ...snapped.point, z: raw.z, yaw: rotation } : { x: round(raw.x), y: round(raw.y), z: round(raw.z) };
     if (!store.edit('Move fixture', (d) => moveFixtureOnSurface(d, drag.id, next))) return;
     drag.moved = true;
     const moved = store.plan.fixtures.find((item) => item.id === drag.id)!;
     drag.pointerZ = moved.z + moved.height / 2;
-    app.setValue(AppState, 'message', 'Moving fixture.');
+    app.setValue(AppState, 'message', flush ? 'Flush against wall.' : 'Moving fixture.');
   }
 
   private endDrag(app: Entity): void {
@@ -1012,6 +1027,7 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    interaction.objectDrag = false;
     this.snapVis.hide();
     this.setLabels('', []);
     if (drag.kind === 'fixture') {
@@ -1031,9 +1047,11 @@ export class EditToolsSystem extends createSystem({
   }
 
   private cancelDrag(): void {
+    interaction.objectDrag = false;
     if (!this.drag) return;
     appContext().session.store.end();
     this.drag = null;
+    interaction.objectDrag = false;
     this.snapVis.hide();
   }
 

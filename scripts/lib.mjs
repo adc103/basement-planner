@@ -92,7 +92,7 @@ export async function pinch(target, { hold = 0.12, after = 250 } = {}) {
 }
 
 /** Aim, squeeze, move the controller ray, and release a floating panel. */
-export async function gripPanel(entityIndex, targetName) {
+export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
   const target = targets().find(({ name }) => name === targetName);
   if (!target) throw new Error(`No panel target ${targetName} for grip`);
   const pose = () => state(entityIndex, 'Transform').position;
@@ -101,13 +101,23 @@ export async function gripPanel(entityIndex, targetName) {
   await aim(target.position);
   const { position, orientation } = cli(['xr', 'get-transform'], { device: RIGHT }).result;
   squeeze(1);
-  let moved;
+  let moved, finalHeld, depthMovement = 0;
   try {
     await sleep(180);
     cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05 }, orientation });
     await sleep(220);
     moved = pose();
+    finalHeld = moved;
+    if (adjustDepth) {
+      cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: -0.8 }] });
+      await sleep(500);
+      cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
+      await sleep(250);
+      finalHeld = pose();
+      depthMovement = Math.hypot(finalHeld[0] - moved[0], finalHeld[1] - moved[1], finalHeld[2] - moved[2]);
+    }
   } finally {
+    cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
     squeeze(0);
     await sleep(160);
     cli(['xr', 'set-transform'], { device: RIGHT, position, orientation });
@@ -115,7 +125,7 @@ export async function gripPanel(entityIndex, targetName) {
   await sleep(160);
   const released = pose();
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  return { movement: distance(before, moved), releasedMovement: distance(moved, released) };
+  return { movement: distance(before, moved), releasedMovement: distance(finalHeld, released), depthMovement };
 }
 
 export function targets() {

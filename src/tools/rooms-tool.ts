@@ -1,6 +1,6 @@
 import { SnapVisuals } from '../ui/snap-visuals.js';
-import { uiFocus } from '../ui/ui-focus.js';
-import { createSystem, Group, Pressed, Quaternion, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
+import { interaction } from '../input/interaction-router.js';
+import { createSystem, Group, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
@@ -21,7 +21,6 @@ const LABEL_Y_M = 0.08;
  */
 export class RoomsToolSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
 }) {
   private select = new RightSelectTracker();
   private pending: { x: number; z: number } | null = null;
@@ -29,7 +28,6 @@ export class RoomsToolSystem extends createSystem({
   private labelKey = '';
   private o = new Vector3();
   private d = new Vector3();
-  private q = new Quaternion();
   private ring: SnapVisuals | null = null;
 
   init(): void {
@@ -51,20 +49,18 @@ export class RoomsToolSystem extends createSystem({
     }
     // A ring where you'd name a room; none while pointing at a panel.
     this.ring ??= new SnapVisuals(this.world, 'RoomsCursor');
-    const spot = uiFocus.onPanel ? null : this.floorPoint();
+    const spot = !interaction.roomPointerActive ? null : this.floorPoint();
     if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);
     else this.ring.hide();
-    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
       this.pending = this.floorPoint();
     });
     if (ev && !ev.pressedUi) this.pick(app);
   }
 
   private floorPoint(): { x: number; z: number } | null {
-    const raySpace = this.player.raySpaces.right;
-    raySpace.getWorldPosition(this.o);
-    raySpace.getWorldQuaternion(this.q);
-    this.d.set(0, 0, -1).applyQuaternion(this.q);
+    this.o.copy(interaction.ray.origin);
+    this.d.copy(interaction.ray.direction);
     if (this.d.y > -0.02) return null;
     const t = -this.o.y / this.d.y;
     if (t <= 0 || t > 15) return null;

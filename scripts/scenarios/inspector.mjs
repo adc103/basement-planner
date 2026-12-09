@@ -21,8 +21,8 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.6, y: 1.1, z: -1.02 }
 await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
 if (!hands) {
-  const pose = await gripPanel(panel, 'wall-lower');
-  check('grip moves the inspector and release keeps its position', pose.movement > 0.12 && pose.releasedMovement < 0.025,
+  const pose = await gripPanel(panel, 'wall-lower', true);
+  check('grip moves the inspector and release keeps its position', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
     JSON.stringify(pose));
   check('grip by itself leaves the selected wall and edit history alone', state(app).selectedKind === 'wall' && !state(app).canUndo);
 }

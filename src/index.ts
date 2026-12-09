@@ -53,8 +53,8 @@ import { CaptureSystem } from './capture/capture-system.js';
 import { ScanSystem } from './capture/scan-system.js';
 import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
-import { PanelGripSystem } from './ui/panel-grip.js';
-import { UiFocusSystem } from './ui/ui-focus.js';
+import { InteractionRouterSystem } from './input/interaction-router.js';
+import { ManipulationSystem } from './input/manipulation-system.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
@@ -65,8 +65,8 @@ import { FloorSpaceSystem } from './app/floor-space.js';
 const SYSTEM_NAMES = new Map<unknown, string>(
   Object.entries({
     FloorSpace: FloorSpaceSystem,
-    PanelGrip: PanelGripSystem,
-    UiFocus: UiFocusSystem,
+    InteractionRouter: InteractionRouterSystem,
+    Manipulation: ManipulationSystem,
     WelcomePanel: WelcomePanelSystem,
     Alignment: AlignmentSystem,
     PlanSpace: PlanSpaceSystem,
@@ -186,9 +186,9 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
   world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
+  world.registerSystem(InteractionRouterSystem);
+  world.registerSystem(ManipulationSystem);
   world.registerSystem(FloorSpaceSystem);
-  world.registerSystem(PanelGripSystem);
-  world.registerSystem(UiFocusSystem);
   world.registerSystem(WelcomePanelSystem);
   world.registerSystem(AlignmentSystem);
   // Right after the room pose is updated, so everything this frame sees the same plan placement.

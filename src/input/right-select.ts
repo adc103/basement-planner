@@ -1,3 +1,4 @@
+import { interaction } from './interaction-router.js';
 import type { XRInputManager } from '@iwsdk/core';
 
 export interface RightSelectEvent {
@@ -9,8 +10,7 @@ export interface RightSelectEvent {
 
 /**
  * Turns IWSDK's right select state (trigger or pinch) into one event per
- * press, delivered on release. A press that lands on a UIKit panel (any entity
- * gets `Pressed` while it is held) is flagged so tools can ignore it.
+ * press, delivered on release. The interaction router flags presses that touch a panel so tools can ignore them.
  */
 export class RightSelectTracker {
   private active = false;
@@ -22,7 +22,6 @@ export class RightSelectTracker {
    */
   update(
     input: XRInputManager,
-    pressedCount: number,
     session: XRSession | null,
     onStart?: () => void,
   ): RightSelectEvent | null {
@@ -32,7 +31,7 @@ export class RightSelectTracker {
       this.hitUi = false;
       onStart?.();
     }
-    if (this.active && pressedCount > 0) this.hitUi = true;
+    if (this.active && interaction.selectBlocked) this.hitUi = true;
     if (!sel.end || !this.active) return null;
     this.active = false;
     let isHand = false;

@@ -1,3 +1,5 @@
+import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
+import { isPanelOutOfRange } from './ui/spatial-panel.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
@@ -158,6 +160,7 @@ export class MenuSystem extends createSystem({
   private shownKey = '';
   private reviewKey = '';
   private reviewFeedback: string | null = null;
+  private workspace?: Entity;
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
@@ -167,6 +170,7 @@ export class MenuSystem extends createSystem({
     this.toastHolder.name = 'Hints';
     this.world.createTransformEntity(this.toastHolder);
     this.panel = this.world.getSceneEntity('menu');
+    this.workspace = this.world.getSceneEntity('workspace');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
@@ -270,43 +274,13 @@ export class MenuSystem extends createSystem({
     const openWorkspace = () => this.withApp((app) => {
       app.setValue(AppState, 'tool', Tool.Workspace);
       app.setValue(AppState, 'workspaceOpen', true);
+      app.setValue(AppState, 'workspaceSummon', (app.getValue(AppState, 'workspaceSummon') ?? 0) + 1);
       this.setGroup(null);
     });
     on('ask-ai', openWorkspace);
     on('proposal-revise', openWorkspace);
-    on('proposal-compare', () => {
-      const { review } = appContext().session;
-      this.reviewFeedback = null;
-      if (review.activeProposal) review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
-    });
-    on('proposal-apply', () => this.withApp((app) => {
-      const { review, store } = appContext().session;
-      const floorChanged = review.changedRooms.size > 0;
-      const applied = review.apply(store);
-      if (applied && floorChanged) {
-        app.setValue(AppState, 'showFloorFinishes', true);
-        saveShowPrefs(app);
-      }
-      this.setTool(app, Tool.None);
-      app.setValue(AppState, 'message', applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.');
-    }));
-    on('proposal-save-variant', () => this.withApp((app) => {
-      const session = appContext().session;
-      const { review } = session;
-      if (!review.isCurrent(session.store.plan) || !review.previewPlan || !review.activeProposal) return;
-      try {
-        const saved = session.savePlanAsVariant(review.previewPlan, review.activeProposal.summary);
-        review.discard();
-        this.setTool(app, Tool.None);
-        app.setValue(AppState, 'message', `Saved as variant "${saved.name}". Switch layouts in Companion > Plans & Variants.`);
-      } catch (error) {
-        this.reviewFeedback = error instanceof Error ? error.message : 'Could not save the variant.';
-      }
-    }));
-    on('proposal-discard', () => this.withApp((app) => {
-      appContext().session.review.discard();
-      this.setTool(app, Tool.None);
-      app.setValue(AppState, 'message', 'Proposal discarded.');
+    for (const action of PROPOSAL_ACTIONS) on(`proposal-${action}`, () => this.withApp((app) => {
+      this.reviewFeedback = runProposalAction(app, action);
     }));
     // Start over: a second press within a few seconds confirms.
     on('start-over', () =>
@@ -459,7 +433,8 @@ export class MenuSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     // Keep the regular dock from intercepting rays to the centered Ask AI card.
     // A proposal still exposes its review controls on the wrist.
-    const composing = key === 'normal' && app.getValue(AppState, 'workspaceOpen');
+    const workspace = this.workspace?.object3D;
+    const composing = !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
     const visible = inXR && !composing && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;

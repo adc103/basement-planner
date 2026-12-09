@@ -1,5 +1,5 @@
 import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
-import { uiFocus } from '../ui/ui-focus.js';
+import { interaction } from '../input/interaction-router.js';
 import {
   XRPlane,
   BufferAttribute,
@@ -11,8 +11,6 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
-  Pressed,
-  Quaternion,
   RaycastSpace,
   SphereGeometry,
   Vector3,
@@ -72,7 +70,6 @@ const PIN_HIT_M = 0.1;
  */
 export class RealToolsSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
   planes: { required: [XRPlane] },
 }) {
   private reticle!: Entity;
@@ -95,7 +92,6 @@ export class RealToolsSystem extends createSystem({
   private measuresKey = '';
   private tmp = new Vector3();
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
-  private q = new Quaternion();
   /** Where the ray meets a wall in the plan, when that is nearer than any real surface. */
   private wallPoint: SurfaceHit | null = null;
   private wallDot!: Mesh;
@@ -159,6 +155,10 @@ export class RealToolsSystem extends createSystem({
     this.setTargeting(active || probing);
     surfaceProbe.hit = false;
     if (probing) {
+      this.clearPicks();
+      this.reticleMat.visible = false;
+      this.wallDot.visible = false;
+      if (!interaction.roomPointerActive) return;
       if (this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null) {
         const h = this.currentHit();
         surfaceProbe.hit = true;
@@ -183,12 +183,13 @@ export class RealToolsSystem extends createSystem({
     // which traces the real room).
     this.wallPoint = tool === Tool.RealWall || tool === Tool.Ceiling || tool === Tool.Soffit ? null : this.planWallHit(envHit);
     // Pointing at a panel: hide the dots and previews (the hit-test still runs).
-    const onPanel = uiFocus.onPanel;
+    const onPanel = !interaction.roomPointerActive;
     this.reticleMat.visible = !onPanel;
+    this.dots.visible = !onPanel;
     this.wallDot.visible = this.wallPoint !== null && !onPanel;
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
     const hitting = (envHit || this.wallPoint !== null) && !onPanel;
-    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
       this.pending = this.wallPoint ?? (envHit ? this.currentHit() : null);
       this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;
     });
@@ -208,16 +209,7 @@ export class RealToolsSystem extends createSystem({
   }
 
   private updateRay(): void {
-    const space = this.player.raySpaces.right;
-    space.getWorldPosition(this.tmp);
-    space.getWorldQuaternion(this.q);
-    this.ray.origin.x = this.tmp.x;
-    this.ray.origin.y = this.tmp.y;
-    this.ray.origin.z = this.tmp.z;
-    this.tmp.set(0, 0, -1).applyQuaternion(this.q);
-    this.ray.dir.x = this.tmp.x;
-    this.ray.dir.y = this.tmp.y;
-    this.ray.dir.z = this.tmp.z;
+    this.ray = interaction.ray;
   }
 
   /** The plan wall the ray hits, if nearer than the real surface (or there is none). */
