@@ -89,6 +89,7 @@ await clickUi('ask-ai');
 t = shown();
 check('Ask AI opens with an editable prompt, Send, Camera and Close', state(app).tool === 'workspace'
   && ['ai-transcript', 'ai-send', 'ai-look', 'ai-close'].every((id) => t.has(id)) && !t.has('ai-mark') && !t.has('ai-clear'));
+check('the regular wrist dock stays clear of the card while composing', !t.has('group-add'));
 const workspaceEntity = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
 const transform = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values;
 const [x, y, z] = transform.position;
