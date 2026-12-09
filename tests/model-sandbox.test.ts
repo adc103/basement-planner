@@ -47,6 +47,20 @@ describe('isolated geometry proxy',()=>{
     expect(commands[0].style).toMatchObject({finish:'metal',color:0xaabbcc});
     expect(()=>validateGeometryBudget(commands)).not.toThrow();
   });
+  it('normalizes Color objects, short and full hex colors, and scalar group transforms',async()=>{
+    const commands=validateCommands(await run(`const c=new THREE.Color('#aB3');
+      if(c.getHex()!==0xaabb33||c.getStyle()!=='#aabb33')throw Error('Color methods');
+      const group=new THREE.Group();group.scale.setScalar(2);
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:new THREE.Color(0x123456)}));
+      mesh.position.setScalar(3);group.add(mesh);scene.add(group);
+      add(new THREE.BoxGeometry(1,1,1),{color:c});
+      add(new THREE.BoxGeometry(1,1,1),{color:new THREE.Color('#112233').getStyle()});`));
+    expect(commands.map(c=>c.style.color)).toEqual([0xaabb33,'#112233',0x123456]);
+    expect(commands[2].matrix.slice(12,15)).toEqual([6,6,6]);
+    expect(commands[2].matrix[0]).toBe(2);
+    expect(()=>validateGeometryBudget(commands)).not.toThrow();
+    await expect(run('new THREE.Color("not a color")')).rejects.toThrow(/valid hex color/);
+  });
   it('rejects syntax failures, runtime errors and infinite loops in a killable worker',async()=>{
     await expect(run('const x = ;')).rejects.toThrow();
     await expect(run('throw Error("broken")')).rejects.toThrow('broken');

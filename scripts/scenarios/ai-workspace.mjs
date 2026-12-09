@@ -6,19 +6,27 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  const readOnly = action === 'phase-two' || action === 'status';
-  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '22000'];
+  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor'].includes(action);
+  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '35000'];
   try {
-    return cli(args, undefined, { timeout: 30000 }).result;
+    return cli(args, undefined, { timeout: 45000 }).result;
   } catch (error) {
     // The managed browser can briefly miss a command during a software-rendered frame.
-    if (readOnly && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
-      return cli(args, undefined, { timeout: 30000 }).result;
+    if (retryable && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
+      return cli(args, undefined, { timeout: 45000 }).result;
     }
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
 };
 const shown = (id) => targets().some(({ name }) => name === id);
+const waitUntil = async (predicate, timeout = 12000) => {
+  const deadline = Date.now() + timeout;
+  do {
+    if (predicate()) return true;
+    await sleep(300);
+  } while (Date.now() < deadline);
+  return false;
+};
 const wrist = async () => {
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
   await sleep(400);
@@ -34,12 +42,13 @@ const send = async (prompt) => {
 await ensureSession();
 if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
 const app = await freshApp();
-setState(app, 'demoRequested', true);
-await sleep(450);
 
 try {
-  const isolated = browser('install');
+  browser('install');
+  const isolated = browser('check-sandbox');
   check('opaque-origin worker isolates scripts and enforces timeout and triangle budget', isolated.isolated && isolated.timedOut && isolated.rejectedOverflow);
+  setState(app, 'demoRequested', true);
+  await sleep(450);
   await enterXR();
   setState(app, 'roomSetup', 'done');
   cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
@@ -143,7 +152,7 @@ try {
     !summaryTitle?.state.clipped && summaryEnd?.state.visible === true && !summaryEnd?.state.clipped);
   await send('Hold this request until Stop');
   check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
-  check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
+  check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
   await clickUi('ai-stop');
   check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
@@ -157,8 +166,7 @@ try {
   await send('Stream a thought');
   const thought = inspect(workspace, '#ai-thought');
   check('provider reasoning streams into the live thought preview', thought?.text?.includes('Checking doorway clearance') && thought.state.visible);
-  await sleep(7000);
-  check('thought preview collapses when the streamed reply arrives', !inspect(workspace, '#ai-thought')?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.'));
+  check('thought preview collapses when the streamed reply arrives', await waitUntil(() => !inspect(workspace, '#ai-thought')?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
 
   const phaseTwo = 'Add a chair and finish the studio';
   await send(phaseTwo);
@@ -200,6 +208,7 @@ try {
   check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
   await clickUi('ai-start-takeoff');
   check('quick starter immediately sends its own prompt', browser('status').calls.some((call) => call.prompt === 'Material takeoff'));
+  if (!await waitUntil(() => shown('ai-send'))) throw Error('Quick starter did not complete before the floor edit.');
   browser('seed-floor');
   await send('Finish whole floor');
   const floor=browser('unnamed-floor');

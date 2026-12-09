@@ -13,6 +13,7 @@ const configSchema = z.object({
   baseUrl: z.string().trim().max(2048),
   sttModel: z.string().trim().max(256).optional(),
   ttsModel: z.string().trim().max(256).optional(),
+  ttsVoice: z.string().trim().max(256).optional(),
 });
 export type AIConfig = z.infer<typeof configSchema>;
 type ConfigStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -53,8 +54,8 @@ function localHost(hostname: string): boolean {
 export function normalizeAIConfig(input: unknown): AIConfig {
   const parsed = configSchema.safeParse(input);
   if (!parsed.success) throw new Error('Enter a valid provider, model, and endpoint.');
-  const { provider, model, apiKey, baseUrl, sttModel, ttsModel } = parsed.data;
-  const voice = { ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}) };
+  const { provider, model, apiKey, baseUrl, sttModel, ttsModel, ttsVoice } = parsed.data;
+  const voice = { ...(sttModel ? { sttModel } : {}), ...(ttsModel && !(provider === 'openrouter' && ttsModel === 'openai/gpt-4o-mini-tts') ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
   if (provider === 'demo') return defaultAIConfig();
   if (!model) throw new Error('Enter the provider’s Model ID.');
   if (apiKey && /[^!-~]/.test(apiKey)) throw new Error('Enter the API key without spaces or line breaks.');
@@ -146,7 +147,11 @@ export function saveAIConfig(input: AIConfig, storage = browserStorage()): AICon
   return config;
 }
 
-export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: string } {
-  const prefix = config.provider === 'openrouter' ? 'openai/' : '';
-  return { sttModel: config.sttModel || prefix + 'gpt-4o-mini-transcribe', ttsModel: config.ttsModel || prefix + 'gpt-4o-mini-tts' };
+export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: string; ttsVoice: string } {
+  const router = config.provider === 'openrouter';
+  // Older AI Setup versions persisted an unavailable default even without user customization.
+  const ttsModel = (router && config.ttsModel === 'openai/gpt-4o-mini-tts' ? undefined : config.ttsModel)
+    || (router ? 'google/gemini-2.5-flash-tts' : 'gpt-4o-mini-tts');
+  return { sttModel: config.sttModel || (router ? 'openai/' : '') + 'gpt-4o-mini-transcribe',
+    ttsModel, ttsVoice: config.ttsVoice || (ttsModel.startsWith('google/') ? 'Zephyr' : 'alloy') };
 }

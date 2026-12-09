@@ -88,8 +88,10 @@ export function commandGeometry(c: ModelCommand): BufferGeometry {
 
 // The iframe is opaque-origin; the model itself runs in a killable worker.
 // Neither CSP nor sandbox grants same-origin, navigation, network or storage.
-export function executeModelScript(code: string, signal?: AbortSignal): Promise<ModelCommand[]> {
+export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs = 2500): Promise<ModelCommand[]> {
   signal?.throwIfAborted();
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2500) throw new Error('Invalid model compilation timeout.');
+  const timeoutError = `Model compilation timed out (${timeoutMs / 1000} seconds).`;
   return new Promise((resolve,reject)=>{
     const frame=document.createElement('iframe');
     frame.sandbox.add('allow-scripts');
@@ -104,12 +106,12 @@ export function executeModelScript(code: string, signal?: AbortSignal): Promise<
       if(e.data.error)return fail(new Error(String(e.data.error).slice(0,400)));
       try{const commands=validateCommands(e.data.commands);cleanup();resolve(commands);}catch(error){fail(error);}
     };
-    const timer=setTimeout(()=>fail(new Error('Model compilation timed out (1.5 seconds).')),1500);
+    const timer=setTimeout(()=>fail(new Error(timeoutError)),timeoutMs);
     window.addEventListener('message',receive);signal?.addEventListener('abort',abort,{once:true});
-    frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; worker-src blob:"><script>'+ 
-      'const id='+JSON.stringify(id)+';let worker,url,timer;const send=(data)=>parent.postMessage({id,...data},"*");'+
+    frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; worker-src blob:"><script>'+
+      'const id='+JSON.stringify(id)+';const timeoutError='+JSON.stringify(timeoutError)+';const timeoutMs='+JSON.stringify(Math.max(1,timeoutMs-50))+';let worker,url,timer;const send=(data)=>parent.postMessage({id,...data},"*");'+
       'function done(data){clearTimeout(timer);worker?.terminate();if(url)URL.revokeObjectURL(url);send(data)}'+
-      'addEventListener("message",e=>{if(e.source!==parent||e.data?.id!==id||worker)return;try{url=URL.createObjectURL(new Blob([e.data.program],{type:"text/javascript"}));worker=new Worker(url);worker.onmessage=e=>{try{if(JSON.stringify(e.data).length>400000)throw Error("Model result exceeds the message budget");done(e.data)}catch(error){done({error:String(error.message)})}};worker.onerror=e=>{e.preventDefault();done({error:e.message||"Model script failed"})};timer=setTimeout(()=>done({error:"Model compilation timed out (1.5 seconds)."}),1450)}catch(e){done({error:String(e.message)})}});send({ready:true});</script>';
+      'addEventListener("message",e=>{if(e.source!==parent||e.data?.id!==id||worker)return;try{url=URL.createObjectURL(new Blob([e.data.program],{type:"text/javascript"}));worker=new Worker(url);worker.onmessage=e=>{try{if(JSON.stringify(e.data).length>400000)throw Error("Model result exceeds the message budget");done(e.data)}catch(error){done({error:String(error.message)})}};worker.onerror=e=>{e.preventDefault();done({error:e.message||"Model script failed"})};timer=setTimeout(()=>done({error:timeoutError}),timeoutMs)}catch(e){done({error:String(e.message)})}});send({ready:true});</script>';
     document.body.append(frame);
   });
 }

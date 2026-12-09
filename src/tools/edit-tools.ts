@@ -1008,7 +1008,7 @@ export class EditToolsSystem extends createSystem({
     }) : null;
     const round = (n: number) => Math.round(n * 4) / 4;
     const next = flush ? { x: flush.x, y: flush.y, z: raw.z, yaw: flush.yaw }
-      : snapped ? { ...snapped.point, z: raw.z, yaw: rotation } : { x: round(raw.x), y: round(raw.y), z: round(raw.z) };
+      : snapped ? { ...snapped.point, z: raw.z, yaw: rotation } : { x: round(raw.x), y: round(raw.y), z: round(raw.z), ...(f.shape === 'box' ? { yaw: rotation } : {}) };
     if (!store.edit('Move fixture', (d) => moveFixtureOnSurface(d, drag.id, next))) return;
     drag.moved = true;
     const moved = store.plan.fixtures.find((item) => item.id === drag.id)!;

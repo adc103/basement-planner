@@ -106,12 +106,13 @@ export class WorkspaceSystem extends createSystem({
       this.cleanupFuncs.push(() => target.removeEventListener('click', click));
     };
     on('ai-voice', () => {
+      this.playback.unlock();
       this.voiceReplies = !this.voiceReplies;
       saveWorkspacePreferences({voiceReplies:this.voiceReplies});
       if(!this.voiceReplies)this.playback.stop();
       this.refreshChatControls(isLiveAI(loadAIConfig()));
     });
-    on('ai-speak', (app) => { void this.speak(app); });
+    on('ai-speak', (app) => { this.playback.unlock(); void this.speak(app); });
     on('ai-voice-send', () => this.recorder.finish());
     on('ai-voice-cancel', () => {this.cancelVoice();this.say('Recording cancelled.');});
     on('ai-close', (app) => {
@@ -156,7 +157,7 @@ export class WorkspaceSystem extends createSystem({
       const status = runProposalAction(app, action);
       if (status) this.say(status);
     });
-    on('ai-send', (app) => { void this.send(app); });
+    on('ai-send', (app) => { this.playback.unlock(); void this.send(app); });
     const xr = this.world.renderer.xr;
     const end = () => this.stopInput();
     xr.addEventListener('sessionend', end);
@@ -380,12 +381,12 @@ export class WorkspaceSystem extends createSystem({
     this.setText('ai-voice-label', this.voiceReplies ? 'Voice on' : 'Voice off');
     this.doc?.getElementById('ai-voice-mute')?.setProperties({display:this.voiceReplies?'none':'flex'});
     this.doc?.getElementById('ai-voice-unmute')?.setProperties({display:this.voiceReplies?'flex':'none'});
-    this.doc?.getElementById('ai-speak')?.setProperties({display:live&&!recording?'flex':'none'});
+    this.doc?.getElementById('ai-speak')?.setProperties({display:live&&!recording&&!busy?'flex':'none'});
     this.doc?.getElementById('ai-voice-send')?.setProperties({display:recording&&!this.transcribing?'flex':'none'});
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({display:recording?'flex':'none'});
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
-    this.doc?.getElementById('ai-send')?.setProperties({ display: busy || recording ? 'none' : 'flex' });
+    this.doc?.getElementById('ai-send')?.setProperties({ display: busy || recording || this.playback.active ? 'none' : 'flex' });
     this.doc?.getElementById('ai-stop')?.setProperties({ display: busy || this.playback.active ? 'flex' : 'none' });
     this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy || recording });
     this.promptInput?.setEnabled(!busy && !recording);

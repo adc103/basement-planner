@@ -121,14 +121,16 @@ function setupAIConnection(doc: Document, activate: () => void): void {
   const url = doc.querySelector<HTMLInputElement>('#ai-base-url');
   const stt = doc.querySelector<HTMLInputElement>('#ai-stt-model');
   const tts = doc.querySelector<HTMLInputElement>('#ai-tts-model');
+  const voiceId = doc.querySelector<HTMLInputElement>('#ai-tts-voice');
   const preset = doc.querySelector<HTMLSelectElement>('#ai-model-preset');
   const reveal = doc.querySelector<HTMLButtonElement>('#ai-reveal-key');
   const test = doc.querySelector<HTMLButtonElement>('#ai-test-connection');
   const signIn = doc.querySelector<HTMLButtonElement>('#ai-openrouter-sign-in');
   const status = doc.getElementById('ai-connection-status');
   const win = doc.defaultView;
-  if (!form || !provider || !key || !model || !stt || !tts || !url || !preset || !reveal || !test || !signIn || !status || !win) return;
+  if (!form || !provider || !key || !model || !stt || !tts || !voiceId || !url || !preset || !reveal || !test || !signIn || !status || !win) return;
   let current = loadAIConfig();
+  let lastDefaultVoice = '';
   let request: AbortController | null = null;
   const show = (id: string, on: boolean) => {
     const element = doc.getElementById(id);
@@ -149,6 +151,8 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     const voice = voiceModels(config);
     stt.value = voice.sttModel;
     tts.value = voice.ttsModel;
+    voiceId.value = voice.ttsVoice;
+    lastDefaultVoice = voiceModels({ ...config, ttsVoice: undefined }).ttsVoice;
     url.value = config.baseUrl;
     maskKey();
     const options = [{ id: '', label: 'Custom model ID' }, ...MODEL_PRESETS[config.provider]];
@@ -170,7 +174,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     test.disabled = false;
   };
   const draft = (): AIConfig => {
-    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, baseUrl: url.value, sttModel: stt.value, ttsModel: tts.value });
+    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, baseUrl: url.value, sttModel: stt.value, ttsModel: tts.value, ttsVoice: voiceId.value });
     if (next.provider === 'custom' && current.provider === 'custom' && next.baseUrl !== current.baseUrl && next.apiKey === current.apiKey) {
       return { ...next, apiKey: undefined };
     }
@@ -187,9 +191,14 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     render(choice === current.provider ? current : defaultAIConfig(choice));
     say('Save AI settings to use this configuration in the headset.');
   });
-  for (const field of [url, model, key, stt, tts]) field.addEventListener('input', () => {
+  for (const field of [url, model, key, stt, tts, voiceId]) field.addEventListener('input', () => {
     cancelTest();
     if (field === model && preset.value !== model.value) preset.value = '';
+    if (field === tts) {
+      const nextDefault = voiceModels({ ...defaultAIConfig(AIProviders.parse(provider.value)), ttsModel: tts.value }).ttsVoice;
+      if (!voiceId.value || voiceId.value === lastDefaultVoice) voiceId.value = nextDefault;
+      lastDefaultVoice = nextDefault;
+    }
   });
   url.addEventListener('change', () => {
     if (current.provider === 'custom' && key.value && key.value === current.apiKey
@@ -253,7 +262,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     say('Opening OpenRouter…');
     void Promise.resolve().then(async () => {
       const config = draft();
-      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model, sttModel: config.sttModel, ttsModel: config.ttsModel });
+      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model, sttModel: config.sttModel, ttsModel: config.ttsModel, ttsVoice: config.ttsVoice });
       win.location.assign(link);
     }).catch(() => {
       say('Could not start OpenRouter sign-in. Check that this browser can save site data, or enter an API key.');
@@ -263,7 +272,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
   if (new URL(win.location.href).searchParams.has('code')) {
     activate();
     say('Finishing OpenRouter sign-in…');
-    for (const control of [provider, key, model, url, stt, tts, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
+    for (const control of [provider, key, model, url, stt, tts, voiceId, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
       if (control) control.disabled = true;
     }
     let session: Storage | null = null;
@@ -277,7 +286,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
       render(current);
       say('OpenRouter is connected. Ask AI is ready.');
     }).catch((error: unknown) => say(errorText(error))).finally(() => {
-      for (const control of [provider, key, model, url, stt, tts, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
+      for (const control of [provider, key, model, url, stt, tts, voiceId, preset, test, signIn, doc.querySelector<HTMLButtonElement>('#ai-save-config')]) {
         if (control) control.disabled = false;
       }
     });
