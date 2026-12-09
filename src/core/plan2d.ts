@@ -1,3 +1,4 @@
+import { floorRegions } from './flooring.js';
 import { fixtureBoxes, fixtureMarkers, fixtureSoffits } from './fixtures.js';
 import { lockMarks } from './lockGeom.js';
 import { add, distToSegment, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
@@ -67,7 +68,7 @@ export interface RoomSummary {
 export function roomSummaries(plan: Plan, rooms = resolveRooms(plan)): RoomSummary[] {
   return rooms
     .filter((r) => r.face)
-    .map((r) => ({ name: r.room.name, areaSqFt: r.face!.areaSqFt, finish: r.room.finish }));
+    .map((r) => ({ name: r.room.name, areaSqFt: r.face!.areaSqFt, finish: r.room.finish === 'none' ? plan.settings.defaultFloorFinish : r.room.finish }));
 }
 
 export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}, roomLayout?: {
@@ -112,12 +113,16 @@ export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}, roomLayout?
   // Rooms (floor fill + label).
   const named = new Map<string, (typeof rooms)[number]>();
   for (const r of rooms) if (r.face) named.set(r.face.key, r);
+  if (showFinish && !faces.length && plan.settings.defaultFloorFinish !== 'none') {
+    for (const region of floorRegions(plan, faces, rooms)) out.push(`<polygon points="${pts(region.outline)}" fill="${FINISH_COLORS[region.finish]}" stroke="none"/>`);
+  }
   for (const face of faces) {
     const r = named.get(face.key);
     // Keep the label clear of soffits drawn in the room.
     const overhead = fixtureSoffits(plan).filter((sf) => pointInPolygon(centroid(sf.poly), face.inner)).map((sf) => sf.poly);
     const at = overhead.length ? labelSpot(face.inner, [...face.holes, ...overhead], face.center) : face.center;
-    const fill = showFinish && r ? FINISH_COLORS[r.room.finish] : FINISH_COLORS.none;
+    const finish = r && r.room.finish !== 'none' ? r.room.finish : plan.settings.defaultFloorFinish;
+    const fill = showFinish ? FINISH_COLORS[finish] : FINISH_COLORS.none;
     out.push(`<polygon points="${pts(face.inner)}" fill="${fill}" stroke="none"/>`);
   }
   // Built-ins: benches, counters, cabinets.

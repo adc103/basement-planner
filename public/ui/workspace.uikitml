@@ -55,7 +55,7 @@
       <Button class="action" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
       <Button class="action" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
     </div>
-    <div id="ai-thought" class="thought" style="display: none"></div>
+    <div id="ai-thought" class="thought" style="display: none">Thinking...</div>
     <div id="ai-navigation" class="row navigation">
       <div id="ai-status" class="muted status">Ready</div>
       <div style="flex-direction: row; gap: 6px; flex-shrink: 0">

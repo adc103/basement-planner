@@ -235,6 +235,8 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           if (draft.fixtures.some((fixture) => fixture.locked && fixture.assetId === change.id)) {
             throw new Error('That model is used by a locked fixture. Define a new model ID instead.');
           }
+          // Preserve insertion recency so recent model definitions can be edited in later AI turns.
+          if (Object.hasOwn(draft.models, change.id)) delete draft.models[change.id];
           draft.models[change.id] = change.model;
           break;
         case 'placeFixture': {

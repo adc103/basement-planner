@@ -84,7 +84,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     const seed = xy(openSpot(face.inner, face.holes));
     return faceAt(faces, { x: seed[0], y: seed[1] }) === face ? [{ seed, areaSqFt: inches(face.areaSqFt) }] : [];
   });
-  const takeoff = materialTakeoff(plan, resolved);
+  const takeoff = materialTakeoff(plan, resolved, faces);
   const selectedAsset = selection?.kind === 'fixture' || selection?.kind === 'pin' || selection?.kind === 'soffit'
     ? plan.fixtures.find(({ id }) => id === selection.id)?.assetId : undefined;
   const recent = new Set(Object.keys(plan.models).slice(-6));

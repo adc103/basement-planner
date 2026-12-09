@@ -1,12 +1,12 @@
 import { generateFraming } from './framing.js';
 import { WASTE, finishTotals, floorRegions } from './flooring.js';
-import { resolveRooms } from './rooms.js';
+import { resolveRooms, type RoomFace } from './rooms.js';
 import { polygonArea, wallLength } from './ops.js';
 import type { Vec2 } from './geom2d.js';
 import type { Plan } from './plan.js';
 
 /** Planning quantities for new wall construction. Existing framing is excluded. */
-export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan)) {
+export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan), faces?: RoomFace[]) {
   const planned = plan.walls.filter((wall) => wall.kind === 'new' && !wall.demolish);
   const framing = generateFraming(plan);
   let drywallIn2 = 0;
@@ -22,7 +22,7 @@ export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan)) {
     plateFeet: framing.filter((member) => member.kind === 'plate').reduce((sum, member) => sum + member.len / 12, 0),
     drywallSqFt: drywallIn2 / 144,
     drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
-    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : []) : floorRegions(plan)),
+    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : []) : floorRegions(plan, faces, rooms)),
     narrowHallways: rooms.flatMap(({ room, face }) => {
       if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || !face) return [];
       const corners = mergeCollinearEdges(face.inner);

@@ -33,8 +33,7 @@ export interface FloorRegion extends RoomSummary {
 
 /** Assign a finish exactly once per enclosed face. For a wholly open layout,
  * the hull of non-demolished wall endpoints is a conservative preview. */
-export function floorRegions(plan: Plan, faces: RoomFace[] = findRoomFaces(plan)): FloorRegion[] {
-  const assigned = resolveRooms(plan, faces);
+export function floorRegions(plan: Plan, faces: RoomFace[] = findRoomFaces(plan), assigned = resolveRooms(plan, faces)): FloorRegion[] {
   const regions = faces.map((face) => {
     const room = assigned.find((entry) => entry.face === face)?.room;
     return { name: room?.name ?? 'Unnamed room', finish: room?.finish && room.finish !== 'none' ? room.finish : plan.settings.defaultFloorFinish,

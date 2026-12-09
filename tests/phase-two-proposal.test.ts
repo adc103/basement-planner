@@ -4,6 +4,8 @@ import { addOpening, addWallBetween, placeFixture, rectCutout, wallEnds, wallLen
 import { createEmptyPlan } from '../src/core/plan';
 import { applyProposal, ProposalReview } from '../src/core/proposal';
 import { IDENTITY } from '../src/core/alignment';
+import { materialTakeoff } from '../src/core/takeoff';
+import { renderPlanSvg, FINISH_COLORS } from '../src/core/plan2d';
 import { floorRegions } from '../src/core/flooring';
 import { findRoomFaces } from '../src/core/rooms';
 import { PlanStore } from '../src/core/store';
@@ -157,6 +159,8 @@ describe('Architecture B contextual flooring and orientation', () => {
       expect(review.previewPlan?.settings.defaultFloorFinish).toBe('lvp');
       expect(floorRegions(review.previewPlan!)).toMatchObject([{finish:'lvp',areaSqFt:expect.any(Number)}]);
       expect(floorRegions(review.previewPlan!)[0].areaSqFt).toBeGreaterThan(90);
+      expect(materialTakeoff(review.previewPlan!).flooring[0].finish).toBe('lvp');
+      expect(renderPlanSvg(review.previewPlan!)).toContain(FINISH_COLORS.lvp);
       expect(plan.settings.defaultFloorFinish).toBe('none');
     }
   });
