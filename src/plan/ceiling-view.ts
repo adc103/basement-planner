@@ -169,7 +169,8 @@ export class CeilingViewSystem extends createSystem({
   private clearPaint(): void {
     for (const entity of this.paintEntities) {
       const mesh = entity.object3D;
-      entity.dispose();
+      // The paint variants share a material. Release just this sheet's geometry.
+      entity.dispose({ disposeResources: false });
       if (mesh instanceof Mesh) mesh.geometry.dispose();
     }
     this.paintEntities.length = 0;
