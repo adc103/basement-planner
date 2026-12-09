@@ -1,3 +1,4 @@
+import type { Plan } from '../core/plan.js';
 import { fixtureSoffits, fixtureTop } from '../core/fixtures.js';
 import {
   BufferAttribute,
@@ -41,10 +42,10 @@ export class CeilingViewSystem extends createSystem({
 }) {
   private ceilings!: Mesh;
   private soffits!: Mesh;
-  private lines!: LineSegments;
+  private lines!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private ceilingMat!: MeshStandardMaterial;
   private soffitMat!: MeshStandardMaterial;
-  private dirty = true;
+  private plan?: Plan;
   private display = '';
   /** One entity per painted room: a sheet just under the joist line, depth-occluded. */
   private paintEntities: Entity[] = [];
@@ -60,7 +61,18 @@ export class CeilingViewSystem extends createSystem({
     this.lines.frustumCulled = false;
     this.lines.renderOrder = -9;
     planSpace.add(this.lines); // built in plan space
-    this.cleanupFuncs.push(appContext().session.store.subscribe(() => (this.dirty = true)));
+    this.cleanupFuncs.push(() => {
+      this.clearPaint();
+      for (const object of [this.ceilings, this.soffits, this.lines]) {
+        object.removeFromParent();
+        object.geometry.dispose();
+      }
+      this.ceilingMat.dispose();
+      this.soffitMat.dispose();
+      this.lines.material.dispose();
+      for (const mat of this.paintMats.values()) mat.dispose();
+      this.paintMats.clear();
+    });
   }
 
   private mesh(name: string, mat: MeshStandardMaterial): Mesh {
@@ -96,10 +108,9 @@ export class CeilingViewSystem extends createSystem({
     reportDrawn('ceilings', shown ? 1 : 0);
     const { session } = appContext();
     const transform = PLAN_SPACE; // built in plan space; planSpace adds the room pose
-    if (!this.dirty) return;
-    this.dirty = false;
-
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
+    if (this.plan === plan) return;
+    this.plan = plan;
     const slabs: WallPrism[] = [];
     const grid: number[] = [];
     const axis = primaryAxis(plan);
@@ -137,8 +148,7 @@ export class CeilingViewSystem extends createSystem({
    * ducts up there. It is see-through, so their real shading still shows.
    */
   private drawPaint(plan: Parameters<typeof ceilingFor>[0], transform: ReturnType<typeof appContext>['transform']): void {
-    for (const e of this.paintEntities) e.dispose();
-    this.paintEntities = [];
+    this.clearPaint();
     for (const { room, face } of resolveRooms(plan)) {
       if (!face || !room.ceilingPaint) continue;
       const c = ceilingFor(plan, room, face.outline);
@@ -154,6 +164,15 @@ export class CeilingViewSystem extends createSystem({
       e.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
       this.paintEntities.push(e);
     }
+  }
+
+  private clearPaint(): void {
+    for (const entity of this.paintEntities) {
+      const mesh = entity.object3D;
+      entity.dispose();
+      if (mesh instanceof Mesh) mesh.geometry.dispose();
+    }
+    this.paintEntities.length = 0;
   }
 
   private paintMat(paint: string): MeshBasicMaterial {

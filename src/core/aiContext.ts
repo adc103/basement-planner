@@ -1,8 +1,10 @@
-import { fixtureFootprint, fixtureTop } from './fixtures.js';
+import { BUILTIN_MODELS } from './builtinModels.js';
+import { ceilingFor } from './ceiling.js';
+import { fixtureFootprint, fixtureSoffits, fixtureTop } from './fixtures.js';
 import type { SpatialMark } from './marks.js';
 import { wallEnds, wallLength } from './ops.js';
 import type { Plan } from './plan.js';
-import { resolveRooms } from './rooms.js';
+import { faceAt, findRoomFaces, openSpot, resolveRooms } from './rooms.js';
 import { materialTakeoff } from './takeoff.js';
 
 export interface AISelection { kind: string; id: string }
@@ -33,7 +35,34 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
       bounds: [[Math.min(...xs), Math.min(...ys), f.z], [Math.max(...xs), Math.max(...ys), top]].map((p) => p.map(inches)),
       assetId: f.assetId, materialId: f.materialId };
   });
-  const resolved = resolveRooms(plan);
+  const faces = findRoomFaces(plan);
+  const resolved = resolveRooms(plan, faces);
+  const named = new Set(resolved.map(({ face }) => face));
+  const unnamedRooms = faces.filter((face) => !named.has(face)).sort((a, b) => a.key < b.key ? -1 : 1).flatMap((face) => {
+    const seed = xy(openSpot(face.inner, face.holes));
+    return faceAt(faces, { x: seed[0], y: seed[1] }) === face ? [{ seed, areaSqFt: inches(face.areaSqFt) }] : [];
+  });
+  const takeoff = materialTakeoff(plan, resolved);
+  const selectedAsset = selection?.kind === 'fixture' || selection?.kind === 'pin' || selection?.kind === 'soffit'
+    ? plan.fixtures.find(({ id }) => id === selection.id)?.assetId : undefined;
+  const models = sorted(Object.entries({ ...BUILTIN_MODELS, ...plan.models }).map(([id, model]) => ({
+    id, bounds: model.bounds, partCount: model.parts.length,
+    ...(id === selectedAsset && Object.hasOwn(plan.models, id) ? { materials: model.materials, parts: model.parts } : {}),
+  })));
+  const ceiling = {
+    joistHeight: plan.settings.joistHeight,
+    rooms: sorted(resolved.map(({ room, face }) => {
+      const info = ceilingFor(plan, room, face?.outline ?? null);
+      return { id: room.id, ceilingType: info.type, ceilingHeight: info.height, ceilingPaint: room.ceilingPaint };
+    })),
+    soffits: sorted(fixtureSoffits(plan)).map(({ id, bottom }) => ({ id, bottom: inches(bottom) })),
+  };
+  const cutouts = sorted(plan.cutouts).map(({ id, wallId, points }) => {
+    const u = points.map((p) => p.u), v = points.map((p) => p.v);
+    const bottom = Math.min(...v), left = Math.min(...u);
+    return { id, wallId, offset: inches(left), width: inches(Math.max(...u) - left),
+      height: inches(Math.max(...v) - bottom), bottom: inches(bottom) };
+  });
   const rooms = resolved.map(({ room, face }) => ({
     id: room.id, label: room.name, finish: room.finish, seed: xy(room.seed), inner: face?.inner.map(xy) ?? null,
     holes: face?.holes.map((hole) => hole.map(xy)) ?? [],
@@ -54,11 +83,13 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     side: f.attachment.kind === 'wall' ? f.attachment.side : null,
     planningEnvelope: [Math.max(30, inches(f.width)), 36, Math.max(78, inches(fixtureTop(plan, f)))],
   }));
-  return { revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), walls, openings, fixtures,
+  return { revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models,
+    takeoff: { studs: takeoff.studs, plateFeet: inches(takeoff.plateFeet), drywallSheets: takeoff.drywallSheets,
+      flooring: takeoff.flooring.map((entry) => ({ ...entry, areaSqFt: inches(entry.areaSqFt) })) },
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, clearances: { doors, panels, narrowHallways: materialTakeoff(plan, resolved).narrowHallways
+    selection, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

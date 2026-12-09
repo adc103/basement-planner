@@ -1,5 +1,6 @@
 import { layerShown } from '../app/show-layers.js';
 import { deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
+import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
@@ -448,7 +449,10 @@ export class EditToolsSystem extends createSystem({
   // --- Clicks ----------------------------------------------------------------
 
   private fixtureVisible(app: Entity, fixture: Fixture): boolean {
-    if (fixture.shape === 'rect') return layerShown(app, 'pictures');
+    if (fixture.shape === 'rect') {
+      const modeled = fixture.assetId && resolveFixtureModel(appContext().session.store.plan.models, fixture.assetId);
+      return layerShown(app, 'pictures') && (!modeled || layerShown(app, 'fixtures'));
+    }
     if (fixture.shape !== 'box') return false;
     return layerShown(app, fixture.category === 'soffit' ? 'ceilings' : 'fixtures');
   }
@@ -463,7 +467,7 @@ export class EditToolsSystem extends createSystem({
       const preset = selected?.shape === shape ? selected : objectPreset(shape === 'rect' ? 'wall-frame' : 'custom-box');
       if (preset?.shape !== 'rect' && preset?.shape !== 'box') return;
       const dims = objectPresetDimensions(plan.settings, preset);
-      const common = { ...dims, kind: 'new' as const, category: preset.category, label: preset.label };
+      const common = { ...dims, kind: 'new' as const, category: preset.category, label: preset.label, assetId: preset.assetId };
       let id: string | undefined;
       if (preset.shape === 'rect') {
         if (!hit) return this.say(app, 'Point at a wall.');

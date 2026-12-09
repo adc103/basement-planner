@@ -1,3 +1,4 @@
+import { resolveFixtureModel } from './core/builtinModels.js';
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
 import { aiService, HISTORY_LIMIT, type AIProgress, type AITurn } from './ai/service.js';
 import { captureService } from './capture/capture-service.js';
@@ -61,6 +62,7 @@ export class WorkspaceSystem extends createSystem({
   private readonly yaw = new Euler(0, 0, 0, 'YXZ');
   private cameraRequest: AbortController | null = null;
   private aiRequest: AbortController | null = null;
+  private pendingMessage?: ReturnType<WorkspaceChat['append']>;
   private chat?: WorkspaceChat;
   private progress?: AIProgress;
   private startedAt = 0;
@@ -244,7 +246,8 @@ export class WorkspaceSystem extends createSystem({
     const rects = layerShown(app, 'pictures');
     const soffits = layerShown(app, 'ceilings');
     const picked = pickDesignSurface(plan, transform, { origin: this.rayOrigin, dir: this.rayDirection }, layerShown(app, 'planWalls'),
-      (f) => f.shape === 'rect' ? rects : f.shape === 'box' && (f.category === 'soffit' ? soffits : boxes));
+      (f) => f.shape === 'rect' ? rects && (boxes || !f.assetId || !resolveFixtureModel(plan.models, f.assetId))
+        : f.shape === 'box' && (f.category === 'soffit' ? soffits : boxes));
     if (!picked) return surfaceProbe.hit ? surfaceProbe : null;
     this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, picked.distance);
     this.hit.n.copy(picked.normal);
@@ -326,7 +329,7 @@ export class WorkspaceSystem extends createSystem({
     this.yaw.set(0, this.yaw.y, 0, 'YXZ');
     this.orientation.setFromEuler(this.yaw);
     // Center the card above the main pointing area and face the viewer.
-    this.aim.set(0, 0.17, -0.92).applyQuaternion(this.orientation);
+    this.aim.set(0, 0.05, -0.92).applyQuaternion(this.orientation);
     object.position.copy(this.head).add(this.aim);
     object.parent?.worldToLocal(object.position);
     object.lookAt(this.head);
@@ -364,6 +367,8 @@ export class WorkspaceSystem extends createSystem({
 
   private cancelAIRequest(): void {
     this.aiRequest?.abort();
+    this.chat?.popLastUser(this.pendingMessage);
+    this.pendingMessage = undefined;
     this.aiRequest = null;
     this.progress = undefined;
     this.refreshChatControls(isLiveAI(loadAIConfig()));
@@ -401,7 +406,7 @@ export class WorkspaceSystem extends createSystem({
     const prompt = redactAISecrets(draft.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.promptInput?.blur();
-    this.chat?.append('user', prompt);
+    const userMessage = this.chat?.append('user', prompt);
     if (!live) {
       this.chat?.append('assistant', 'You are in Local demo. Try Preview demo, or connect a provider in AI Setup on the companion page.');
       this.refreshChatControls(false);
@@ -415,18 +420,21 @@ export class WorkspaceSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind');
     const id = app.getValue(AppState, 'selectedId');
     const request = new AbortController();
+    const marks = structuredClone(this.marks);
+    this.pendingMessage = userMessage;
     this.aiRequest = request;
     this.refreshChatControls(true);
     this.startedAt = performance.now();
     this.setProgress('prepare');
     try {
       const result = await aiService.ask({
-        config, plan: base, marks: this.marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
+        config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
         prompt, history: this.history, activeProposal: proposal, photo: this.cameraFrame, signal: request.signal,
         onProgress: (stage) => { if (this.aiRequest === request) this.setProgress(stage); },
       });
       if (this.aiRequest !== request || request.signal.aborted) return;
       if (session.store.plan !== base || review.activeProposal !== proposal) {
+        this.chat?.popLastUser(this.pendingMessage);
         this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');
         return;
       }
@@ -445,6 +453,7 @@ export class WorkspaceSystem extends createSystem({
     } finally {
       if (this.aiRequest === request) {
         this.aiRequest = null;
+        this.pendingMessage = undefined;
         this.progress = undefined;
         this.refreshChatControls(true);
       }

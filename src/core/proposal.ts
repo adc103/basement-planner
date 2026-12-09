@@ -1,10 +1,23 @@
 import { produce } from 'immer';
 import { z } from 'zod';
-import { FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
-import { addOpening, addWallBetween, placeFixture, setWallHeight, setWallRemoved, updateFixture } from './ops.js';
+import { CEILING_TYPES, FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
+import { resolveFixtureModel } from './builtinModels.js';
+import { validateFixture } from './fixtures.js';
+import { addCutout, addOpening, addWallBetween, deleteCutout, deleteFixture, deleteOpening, deleteWall, flipOpening,
+  moveOpening, moveWall, placeFixture, setOpeningWidth, setWallHeight, setWallLength, setWallRemoved,
+  setWallThickness, updateFixture, upsertRoom, wallLength } from './ops.js';
+import { isSimplePolygon, ModelIdSchema, ProceduralModelSchema } from './proceduralModel.js';
+import { pointInPolygon } from './poly.js';
+import { faceAt, findRoomFaces, type RoomFace } from './rooms.js';
 import type { PlanStore } from './store.js';
 
-const point = z.object({ x: z.number(), y: z.number() });
+const coordinate = z.number().min(-24000).max(24000);
+const point = z.object({ x: coordinate, y: coordinate });
+
+function enclosedFace(faces: RoomFace[], seed: { x: number; y: number }): RoomFace | undefined {
+  const face = faceAt(faces, seed);
+  return face && pointInPolygon(seed, face.inner) && !face.holes.some((hole) => pointInPolygon(seed, hole)) ? face : undefined;
+}
 const fixtureMove = z.object({
   x: z.number().optional(), y: z.number().optional(), z: z.number().optional(),
   attachment: z.union([z.object({ kind: z.literal('floor') }), z.object({
@@ -26,6 +39,25 @@ export const ProposalSchema = z.object({
     z.object({ kind: z.literal('addOpening'), opening: OpeningSchema.pick({ type: true, wallId: true, offset: true, width: true, height: true, sill: true, hinge: true, swing: true }) }),
     z.object({ kind: z.literal('markWallForRemoval'), id: z.string() }),
     z.object({ kind: z.literal('setWallPaint'), id: z.string(), paint: z.enum(PAINTS).nullable() }),
+    z.object({ kind: z.literal('moveWall'), id: z.string(), dx: coordinate, dy: coordinate }),
+    z.object({ kind: z.literal('setWallLength'), id: z.string(), length: z.number().min(0.5).max(24000) }),
+    z.object({ kind: z.literal('setWallThickness'), id: z.string(), thickness: z.number().min(0.5).max(36) }),
+    z.object({ kind: z.literal('deleteWall'), id: z.string() }),
+    z.object({ kind: z.literal('moveOpening'), id: z.string(), offset: z.number() }),
+    z.object({ kind: z.literal('setOpeningWidth'), id: z.string(), width: z.number().positive() }),
+    z.object({ kind: z.literal('flipOpening'), id: z.string() }),
+    z.object({ kind: z.literal('deleteOpening'), id: z.string() }),
+    z.object({ kind: z.literal('upsertRoom'), id: z.string().optional(), ref: z.string().min(1).optional(), seed: point,
+      name: z.string().trim().min(1).max(80), finish: z.enum(FINISHES).optional() }),
+    z.object({ kind: z.literal('setCeiling'), roomId: z.string(), ceilingType: z.enum(CEILING_TYPES),
+      ceilingHeight: z.number().positive().max(240).optional(), ceilingPaint: z.enum(PAINTS).nullable().optional() }),
+    z.object({ kind: z.literal('addCutout'), wallId: z.string(), points: z.array(z.object({ u: z.number(), v: z.number() })).min(3).max(24) }),
+    z.object({ kind: z.literal('deleteCutout'), id: z.string() }),
+    z.object({ kind: z.literal('deleteFixture'), id: z.string() }),
+    z.object({ kind: z.literal('updateFixture'), id: z.string(), category: z.string().trim().min(1).max(80).optional(),
+      label: z.string().trim().max(120).optional(), kindPhase: z.enum(['real', 'new']).optional(),
+      assetId: ModelIdSchema.nullable().optional(), materialId: ModelIdSchema.nullable().optional() }),
+    z.object({ kind: z.literal('defineModel'), id: ModelIdSchema, model: ProceduralModelSchema }),
     z.object({ kind: z.literal('placeFixture'), fixture: FixtureSchema }),
     z.object({ kind: z.literal('moveFixture'), id: z.string(), move: fixtureMove.refine((value) => Object.keys(value).length > 0) }),
     z.object({ kind: z.literal('resizeFixture'), id: z.string(), size: fixtureSize.refine((value) => Object.keys(value).length > 0) }),
@@ -35,7 +67,9 @@ export type Proposal = z.infer<typeof ProposalSchema>;
 
 export function applyProposal(plan: Plan, input: unknown): Plan {
   const proposal = ProposalSchema.parse(input);
-  return produce(plan, (draft) => {
+  const touchedRooms = new Set<string>();
+  const result = produce(plan, (draft) => {
+    const roomRefs = new Map<string, string>();
     const walls = new Map<string, string>();
     const wallId = (id: string) => walls.get(id) ?? id;
     const wallForEdit = (id: string) => {
@@ -43,6 +77,21 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
       if (!wall || wall.locked || wall.demolish) throw new Error('Choose a wall that is staying and unlocked.');
       return wall;
     };
+    const openingForEdit = (id: string) => {
+      const opening = draft.openings.find((item) => item.id === id);
+      if (!opening || opening.locked) throw new Error('Choose an opening that exists and is unlocked.');
+      wallForEdit(opening.wallId);
+      return opening;
+    };
+    const roomForEdit = (id: string) => {
+      const room = draft.rooms.find((item) => item.id === (roomRefs.get(id) ?? id));
+      if (!room || room.locked) throw new Error('This room is no longer in the plan or is locked.');
+      return room;
+    };
+    const checkAsset = (id?: string | null) => {
+      if (id != null && !resolveFixtureModel(draft.models, id)) throw new Error(`Model "${id}" is undefined. Define it before using it.`);
+    };
+    const roomFaces = () => findRoomFaces({ ...draft, walls: draft.walls.filter((wall) => !wall.demolish) });
     for (const change of proposal.changes) {
       switch (change.kind) {
         case 'wallHeight': {
@@ -55,9 +104,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'floorFinish': {
-          const room = draft.rooms.find((item) => item.id === change.id);
-          if (!room || room.locked) throw new Error('This room is no longer in the plan or is locked.');
-          room.finish = change.finish;
+          roomForEdit(change.id).finish = change.finish;
           break;
         }
         case 'addWall': {
@@ -83,8 +130,108 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
         case 'setWallPaint':
           wallForEdit(change.id).paint = change.paint;
           break;
+        case 'moveWall':
+          moveWall(draft, wallForEdit(change.id).id, { x: change.dx, y: change.dy });
+          break;
+        case 'setWallLength':
+          if (!setWallLength(draft, wallForEdit(change.id).id, change.length)) throw new Error('That wall length does not fit.');
+          break;
+        case 'setWallThickness':
+          setWallThickness(draft, wallForEdit(change.id).id, change.thickness);
+          break;
+        case 'deleteWall': {
+          const wall = draft.walls.find((item) => item.id === wallId(change.id));
+          if (!wall || wall.locked) throw new Error('Choose a wall that exists and is unlocked.');
+          deleteWall(draft, wall.id);
+          break;
+        }
+        case 'moveOpening':
+          openingForEdit(change.id);
+          if (!moveOpening(draft, change.id, change.offset, false)) throw new Error('That opening offset is outside the wall or overlaps another opening.');
+          break;
+        case 'setOpeningWidth':
+          openingForEdit(change.id);
+          if (!setOpeningWidth(draft, change.id, change.width)) throw new Error('That opening width does not fit.');
+          break;
+        case 'flipOpening':
+          openingForEdit(change.id);
+          flipOpening(draft, change.id);
+          break;
+        case 'deleteOpening':
+          openingForEdit(change.id);
+          deleteOpening(draft, change.id);
+          break;
+        case 'upsertRoom': {
+          const faces = roomFaces();
+          const face = enclosedFace(faces, change.seed);
+          if (!face) throw new Error('Choose a room seed inside an enclosed room.');
+          const occupant = draft.rooms.find((item) => faceAt(faces, item.seed) === face);
+          const requested = change.id ? roomForEdit(change.id) : undefined;
+          if (requested && occupant && occupant.id !== requested.id) throw new Error('That enclosed face already has a named room.');
+          const existingId = requested?.id ?? occupant?.id;
+          if (existingId) roomForEdit(existingId).seed = change.seed;
+          const id = upsertRoom(draft, change.seed, {
+            name: change.name, ...(change.finish === undefined ? {} : { finish: change.finish }),
+          }, existingId);
+          touchedRooms.add(id);
+          if (change.ref) {
+            if (roomRefs.has(change.ref) || draft.rooms.some((room) => room.id === change.ref)) throw new Error('Room references must be unique.');
+            roomRefs.set(change.ref, id);
+          }
+          break;
+        }
+        case 'setCeiling': {
+          const room = roomForEdit(change.roomId);
+          room.ceilingType = change.ceilingType;
+          if (change.ceilingHeight !== undefined) room.ceilingHeight = Math.min(change.ceilingHeight, draft.settings.joistHeight ?? Infinity);
+          if (change.ceilingPaint !== undefined) room.ceilingPaint = change.ceilingPaint;
+          break;
+        }
+        case 'addCutout': {
+          const wall = wallForEdit(change.wallId);
+          const length = wallLength(draft, wall);
+          const points = change.points;
+          const rounded = points.map(({ u, v }) => [Math.min(length, Math.round(u * 4) / 4), Math.min(wall.height, Math.round(v * 4) / 4)] as const);
+          if (points.some(({ u, v }) => u < 0 || u > length || v < 0 || v > wall.height) ||
+              !isSimplePolygon(rounded) || !addCutout(draft, wall.id, points)) {
+            throw new Error('Choose a simple cutout at least 3 inches wide and high, inside a real wall.');
+          }
+          break;
+        }
+        case 'deleteCutout': {
+          const cutout = draft.cutouts.find((item) => item.id === change.id);
+          if (!cutout || cutout.locked) throw new Error('Choose a cutout that exists and is unlocked.');
+          wallForEdit(cutout.wallId);
+          deleteCutout(draft, change.id);
+          break;
+        }
+        case 'deleteFixture': {
+          const fixture = draft.fixtures.find((item) => item.id === change.id);
+          if (!fixture || fixture.locked) throw new Error('Choose a fixture that exists and is unlocked.');
+          deleteFixture(draft, change.id);
+          break;
+        }
+        case 'updateFixture': {
+          const { id, category, label, kindPhase, assetId, materialId } = change;
+          checkAsset(assetId);
+          updateFixture(draft, id, {
+            ...(category === undefined ? {} : { category }),
+            ...(label === undefined ? {} : { label }),
+            ...(kindPhase === undefined ? {} : { kind: kindPhase }),
+            ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
+            ...(materialId === undefined ? {} : { materialId: materialId ?? undefined }),
+          });
+          break;
+        }
+        case 'defineModel':
+          if (draft.fixtures.some((fixture) => fixture.locked && fixture.assetId === change.id)) {
+            throw new Error('That model is used by a locked fixture. Define a new model ID instead.');
+          }
+          draft.models[change.id] = change.model;
+          break;
         case 'placeFixture': {
           const f = change.fixture;
+          checkAsset(f.assetId);
           const attachment = f.attachment.kind === 'wall' ? { ...f.attachment, wallId: wallForEdit(f.attachment.wallId).id } : f.attachment;
           placeFixture(draft, { ...f, attachment, kind: 'new', source: 'manual', scanKey: undefined, locked: false }, f.id);
           break;
@@ -100,7 +247,39 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
       }
     }
+    if (touchedRooms.size) {
+      const faces = roomFaces();
+      if (draft.rooms.some((room) => touchedRooms.has(room.id) && !enclosedFace(faces, room.seed))) {
+        throw new Error('Keep each new or renamed room enclosed at the end of the proposal.');
+      }
+    }
   });
+  const movedNodes = changedIds(plan.nodes, result.nodes);
+  const changedWalls = changedIds(plan.walls, result.walls);
+  const movedWalls = new Set(plan.walls.filter((wall) => movedNodes.has(wall.a) || movedNodes.has(wall.b)).map((wall) => wall.id));
+  // A wall edit may stretch adjacent walls or automatically settle their openings.
+  const changedLocked = <T extends { id: string; locked: boolean }>(before: T[], after: T[], host?: (item: T) => string | undefined) => {
+    const changed = changedIds(before, after);
+    return before.some((item) => item.locked && (changed.has(item.id) || movedWalls.has(host?.(item) ?? '')));
+  };
+  if (plan.walls.some((wall) => wall.locked && (changedWalls.has(wall.id) || movedWalls.has(wall.id))) ||
+      changedLocked(plan.openings, result.openings, (o) => o.wallId) ||
+      changedLocked(plan.cutouts, result.cutouts, (c) => c.wallId) ||
+      changedLocked(plan.fixtures, result.fixtures, (f) => f.attachment.kind === 'wall' ? f.attachment.wallId : undefined)) {
+    throw new Error('That would change locked geometry. Unlock it or revise the edit.');
+  }
+  for (const wall of result.walls) {
+    if (!movedWalls.has(wall.id) && !changedWalls.has(wall.id)) continue;
+    const length = wallLength(result, wall);
+    if (length < 0.5) throw new Error('That edit would collapse a connected wall. Keep every wall at least 0.5 inches long.');
+    if (result.cutouts.some((cutout) => cutout.wallId === wall.id && cutout.points.some(({ u, v }) => u > length || v > wall.height))) {
+      throw new Error('That edit would leave a cutout outside its wall.');
+    }
+    if (!wall.demolish) for (const fixture of result.fixtures) {
+      if (fixture.shape === 'rect' && fixture.attachment.wallId === wall.id) validateFixture(result, fixture);
+    }
+  }
+  return result;
 }
 
 export function changedIds<T extends { id: string }>(before: readonly T[], after: readonly T[]): Set<string> {
@@ -118,6 +297,10 @@ export class ProposalReview {
   changedRooms = new Set<string>();
   changedOpenings = new Set<string>();
   changedFixtures = new Set<string>();
+  changedCutouts = new Set<string>();
+  changedCeilings = new Set<string>();
+
+  get previewPlan(): Plan | null { return this.after; }
 
   propose(plan: Plan, input: unknown): void {
     const next = ProposalSchema.parse(input);
@@ -131,6 +314,20 @@ export class ProposalReview {
     this.changedRooms = changedIds(plan.rooms, after.rooms);
     this.changedOpenings = changedIds(plan.openings, after.openings);
     this.changedFixtures = changedIds(plan.fixtures, after.fixtures);
+    this.changedCutouts = changedIds(plan.cutouts, after.cutouts);
+    const ceilings = new Map(plan.rooms.map((room) => [room.id, room]));
+    this.changedCeilings = new Set([...this.changedRooms].filter((id) => {
+      const old = ceilings.get(id);
+      const next = after.rooms.find((room) => room.id === id);
+      return !old || !next || old.ceilingType !== next.ceilingType ||
+        old.ceilingHeight !== next.ceilingHeight || old.ceilingPaint !== next.ceilingPaint;
+    }));
+    const changedModels = new Set([...Object.keys(plan.models), ...Object.keys(after.models)]
+      .filter((id) => plan.models[id] !== after.models[id]));
+    for (const fixture of after.fixtures) if (fixture.assetId && changedModels.has(fixture.assetId)) this.changedFixtures.add(fixture.id);
+    for (const fixture of [...plan.fixtures, ...after.fixtures]) {
+      if (fixture.category === 'soffit' && this.changedFixtures.has(fixture.id)) this.changedCeilings.add(fixture.id);
+    }
     const nodes = changedIds(plan.nodes, after.nodes);
     for (const w of [...plan.walls, ...after.walls]) if (nodes.has(w.a) || nodes.has(w.b)) this.changedWalls.add(w.id);
   }
@@ -160,6 +357,8 @@ export class ProposalReview {
     this.changedRooms.clear();
     this.changedOpenings.clear();
     this.changedFixtures.clear();
+    this.changedCutouts.clear();
+    this.changedCeilings.clear();
     this.previewCompareMode = 'after';
   }
 }

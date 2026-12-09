@@ -210,11 +210,16 @@
       </div>
     </div>
     </div>
-    <div id="dock-review" class="strip" style="display: none">
-      <Button id="proposal-apply" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
-      <Button id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
-      <Button id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
-      <Button id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+    <div id="dock-review" class="strip" style="display: none; flex-direction: column">
+      <div class="groups">
+      <Button class="dock-button" id="proposal-apply" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
+      <Button class="dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
+      <Button class="dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+      </div>
+      <div class="groups">
+      <Button class="dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
+      <Button class="dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+      </div>
     </div>
     <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>

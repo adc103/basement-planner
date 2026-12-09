@@ -23,10 +23,8 @@ export class WorkspaceChat {
     return this.entries.length > 0;
   }
 
-  append(role: Role, text: string): void {
+  append(role: Role, text: string): Message | undefined {
     if (!this.messages) return;
-    const last = this.entries.at(-1);
-    if (role === 'user' && last?.role === role && last.text === text) return;
     const user = role === 'user';
     const bubble = new UIKit.Container({
       flexDirection: 'column', flexShrink: 0, alignSelf: user ? 'flex-end' : 'stretch',
@@ -55,6 +53,19 @@ export class WorkspaceChat {
     if (this.entries.length > MESSAGE_LIMIT) this.remove(this.entries.shift()!);
     this.scrollTo = entry;
     this.scrollFrames = 2;
+    return entry;
+  }
+
+  popLastUser(pending: Message | undefined): void {
+    const last = this.entries.at(-1);
+    if (!last || last !== pending || last.role !== 'user') return;
+    this.remove(this.entries.pop()!);
+    this.scrollTo = this.entries.at(-1);
+    this.scrollFrames = 2;
+    if (!this.scrollTo) {
+      if (this.thread) this.thread.scrollPosition.value = [0, 0];
+      this.doc.getElementById('ai-empty')?.setProperties({ display: 'flex' });
+    }
   }
 
   clear(): void {

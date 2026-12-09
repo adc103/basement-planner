@@ -3,32 +3,9 @@ import { AIProviders, defaultAIConfig, isLiveAI, loadAIConfig, MODEL_PRESETS, no
 import { completeOpenRouterSignIn, openRouterSignInUrl } from '../ai/openrouter-auth.js';
 import type { PlanSession } from '../app/planSession.js';
 import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
-import { parsePlan, type Plan } from '../core/plan.js';
+import { parkActiveVariant, VARIANT_LIMIT, variantName, type Variants } from '../app/plan-variants.js';
 
-import { VARIANTS_KEY } from '../core/persistence.js';
-type Variant = { id: string; name: string; plan: Plan | null };
-type Variants = { active: string; list: Variant[] };
-
-export function readLayoutVariants(raw: string | null): Variants {
-  const initial = { active: 'original', list: [{ id: 'original', name: 'Original', plan: null }] };
-  try {
-    const saved = JSON.parse(raw ?? 'null') as Variants | null;
-    if (!saved || !Array.isArray(saved.list) || saved.list.length > 20) return initial;
-    const list = saved.list
-      .filter((entry) => typeof entry?.id === 'string' && typeof entry.name === 'string')
-      // The active plan lives in bp:plan:v2. Older variant records may carry a stale copy.
-      .map((entry) => ({ id: entry.id, name: entry.name.slice(0, 40), plan: entry.id === saved.active ? null : parsePlan(entry.plan) }));
-    if (new Set(list.map((item) => item.id)).size !== list.length) return initial;
-    return list.some((item) => item.id === saved.active) ? { active: saved.active, list } : initial;
-  } catch {
-    return initial;
-  }
-}
-
-/** Snapshot the latest saved plan only when parking the active layout. */
-export function parkActiveVariant(state: Variants, plan: Plan): Variant[] {
-  return state.list.map((item) => item.id === state.active ? { ...item, plan } : item);
-}
+export { parkActiveVariant, readLayoutVariants } from '../app/plan-variants.js';
 
 export function setupCompanion(session: PlanSession, doc: Document = document): void {
   const tabs = [...doc.querySelectorAll<HTMLButtonElement>('[data-companion-tab]')];
@@ -75,13 +52,7 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     say(saveWorkspacePreferences({ draft: draft?.value.trim() ?? '' }) ? 'Draft is ready in Ask AI on this browser.' : 'This browser could not save the draft.');
   });
 
-  let savedVariants: string | null = null;
-  try {
-    savedVariants = localStorage.getItem(VARIANTS_KEY);
-  } catch {
-    // Planning can continue if browser storage is unavailable.
-  }
-  let variants = readLayoutVariants(savedVariants);
+  let variants = session.readLayoutVariants();
   const picker = doc.getElementById('variant-picker') as HTMLSelectElement | null;
   const name = doc.getElementById('variant-name') as HTMLInputElement | null;
   const refresh = () => {
@@ -95,20 +66,14 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     }));
   };
   const save = (state: Variants): boolean => {
-    try {
-      localStorage.setItem(VARIANTS_KEY, JSON.stringify(state));
-    } catch {
-      say('This browser could not save variants. Export a plan backup before switching.');
-      refresh();
-      return false;
-    }
-    variants = state;
+    if (session.saveLayoutVariants(state)) return true;
+    say('This browser could not save variants. Export a plan backup before switching.');
     refresh();
-    return true;
+    return false;
   };
   refresh();
-  session.onStartOver(() => {
-    variants = readLayoutVariants(null);
+  session.onVariantsChange((state) => {
+    variants = state;
     refresh();
   });
   picker?.addEventListener('change', () => {
@@ -135,9 +100,9 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     say(`Opened ${next.name}.`);
   });
   doc.getElementById('variant-copy')?.addEventListener('click', () => {
-    const title = name?.value.trim();
+    const title = variantName(name?.value ?? '');
     if (!title) return say('Enter a name for the new variant.');
-    if (variants.list.length >= 20) return say('This browser already has 20 saved variants.');
+    if (variants.list.length >= VARIANT_LIMIT) return say('This browser already has 20 saved variants.');
     if (variants.list.some((item) => item.name.toLowerCase() === title.toLowerCase())) return say('Choose a different variant name.');
     const entry = { id: globalThis.crypto.randomUUID(), name: title, plan: null };
     session.flush();

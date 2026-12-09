@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { buildAIContext } from '../src/core/aiContext';
+import { addOpening, addWallBetween, placeFixture, rectCutout, wallEnds, wallLength } from '../src/core/ops';
+import { createEmptyPlan } from '../src/core/plan';
+import { applyProposal, ProposalReview } from '../src/core/proposal';
+import { findRoomFaces } from '../src/core/rooms';
+import { PlanStore } from '../src/core/store';
+import { proposalHighlightPositions } from '../src/plan/plan-view';
+
+const model = { bounds: [24, 20, 30], materials: { oak: { color: '#af8966', finish: 'wood' } },
+  parts: [{ type: 'box', size: [24, 20, 30], pos: [0, 0, 15], material: 'oak' }] };
+const fixture = { id: 'desk', kind: 'new', shape: 'box', category: 'table', label: 'Desk', x: 50, y: 55, z: 0, width: 24, depth: 20, height: 30,
+  attachment: { kind: 'floor' } };
+const proposal = (...changes: unknown[]) => ({ summary: 'Design the utility room', changes });
+const dims = { height: 96, thickness: 4.5 };
+const frame = [{ x: 0, y: 0 }, { x: 144, y: 0 }, { x: 144, y: 120 }, { x: 0, y: 120 }];
+const enclosingWalls = frame.map((a, i) => ({ kind: 'addWall', a, b: frame[(i + 1) % frame.length] }));
+const cutout = (wallId: string) => ({ kind: 'addCutout', wallId, points: rectCutout({ u: 24, v: 30 }, { u: 60, v: 68 }) });
+
+function setupWall() {
+  const store = new PlanStore(createEmptyPlan());
+  const wall = store.edit('Real wall', (draft) =>
+    addWallBetween(draft, { x: 0, y: 0 }, { x: 144, y: 0 }, { ...dims, kind: 'existing' }))!;
+  return { store, wall };
+}
+
+describe('Phase 2 proposal edits', () => {
+  it('moves, lengthens, changes thickness and deletes a wall with its attached pieces', () => {
+    const { store, wall } = setupWall();
+    const first = applyProposal(store.plan, proposal(
+      { kind: 'moveWall', id: wall, dx: 6, dy: -12 }, { kind: 'setWallLength', id: wall, length: 156 },
+      { kind: 'setWallThickness', id: wall, thickness: 6 }, cutout(wall),
+    ));
+    expect(wallEnds(first, first.walls[0])).toMatchObject({ a: { x: 6, y: -12 }, b: { x: 162, y: -12 } });
+    expect(first.walls[0].thickness).toBe(6);
+    expect(wallLength(first, first.walls[0])).toBe(156);
+    const afterDeletion = applyProposal(first, proposal({ kind: 'deleteWall', id: wall }));
+    expect(afterDeletion.walls).toHaveLength(0);
+    expect(afterDeletion.cutouts).toHaveLength(0);
+    expect(store.plan.walls[0].thickness).toBe(dims.thickness);
+  });
+
+  it('validates opening ranges and collisions, then moves, resizes, flips and deletes', () => {
+    const { store, wall } = setupWall();
+    const door = store.edit('Doors', (draft) => {
+      addOpening(draft, { wallId: wall, type: 'door', width: 30, height: 80, offset: 110 });
+      return addOpening(draft, { wallId: wall, type: 'door', width: 30, height: 80, offset: 24 });
+    })!;
+    for (const offset of [-10, 110]) {
+      expect(() => applyProposal(store.plan, proposal({ kind: 'moveOpening', id: door, offset }))).toThrow(/outside the wall or overlaps/);
+    }
+    const after = applyProposal(store.plan, proposal(
+      { kind: 'moveOpening', id: door, offset: 48 }, { kind: 'setOpeningWidth', id: door, width: 36 }, { kind: 'flipOpening', id: door },
+    ));
+    expect(after.openings.find((opening) => opening.id === door)).toMatchObject({ offset: 48, width: 36, hinge: 'b', swing: 'right' });
+    expect(applyProposal(after, proposal({ kind: 'deleteOpening', id: door })).openings.some(({ id }) => id === door)).toBe(false);
+  });
+
+  it('names a newly enclosed room and configures its ceiling by proposal-local reference', () => {
+    const base = createEmptyPlan();
+    base.settings.joistHeight = 94;
+    const after = applyProposal(base, proposal(...enclosingWalls,
+      { kind: 'upsertRoom', ref: 'gym', name: 'Gym', seed: { x: 48, y: 50 }, finish: 'lvp' },
+      { kind: 'setCeiling', roomId: 'gym', ceilingType: 'drop', ceilingHeight: 102, ceilingPaint: 'white' },
+    ));
+    const room = after.rooms[0];
+    expect(room).toMatchObject({ name: 'Gym', finish: 'lvp', ceilingType: 'drop', ceilingHeight: 94, ceilingPaint: 'white' });
+    expect(applyProposal(after, proposal({ kind: 'upsertRoom', id: room.id, seed: room.seed, name: 'Workshop' })).rooms[0].name).toBe('Workshop');
+    expect(() => applyProposal(base, proposal({ kind: 'upsertRoom', name: 'Outside', seed: { x: 48, y: 50 } }))).toThrow(/enclosed/);
+  });
+
+  it('defines and assigns a model, restyles a fixture, and validates cutouts before adding or deleting them', () => {
+    const { store, wall } = setupWall();
+    const review = new ProposalReview();
+    review.propose(store.plan, proposal({ kind: 'defineModel', id: 'new-desk', model },
+      { kind: 'placeFixture', fixture: { ...fixture, assetId: 'new-desk' } }, cutout(wall)));
+    const preview = review.previewPlan!;
+    const cut = preview.cutouts[0];
+    expect(review.changedCutouts).toEqual(new Set([cut.id]));
+    expect(proposalHighlightPositions(preview, review).length).toBeGreaterThan(0);
+    review.previewCompareMode = 'before';
+    expect(review.effectivePlan(store.plan)).toBe(store.plan);
+    expect(review.previewPlan).toBe(preview);
+    const edited = applyProposal(preview, proposal({ kind: 'updateFixture', id: 'desk', label: 'Storage',
+      category: 'storage', kindPhase: 'real', assetId: 'storage', materialId: 'matte-white' }, { kind: 'deleteCutout', id: cut.id }));
+    expect(edited.fixtures[0]).toMatchObject({ label: 'Storage', kind: 'real', category: 'storage', assetId: 'storage', materialId: 'matte-white' });
+    expect(edited.cutouts).toHaveLength(0);
+    expect(applyProposal(edited, proposal({ kind: 'deleteFixture', id: 'desk' })).fixtures).toHaveLength(0);
+    expect(() => applyProposal(store.plan, proposal({ kind: 'placeFixture', fixture: { ...fixture, assetId: 'missing-desk' } }))).toThrow(/undefined/);
+    expect(() => applyProposal(store.plan, proposal({ ...cutout(wall), points: rectCutout({ u: -3, v: 30 }, { u: 60, v: 68 }) }))).toThrow(/inside a real wall/);
+  });
+
+  it('protects locked targets and connected locked geometry atomically', () => {
+    const { store, wall } = setupWall();
+    const adjacent = store.edit('Lock corner', (draft) => {
+      const id = addWallBetween(draft, frame[1], frame[2], dims)!;
+      draft.walls.find((item) => item.id === id)!.locked = true;
+      return id;
+    })!;
+    const base = store.plan;
+    expect(() => applyProposal(base, proposal({ kind: 'deleteWall', id: adjacent }))).toThrow(/unlocked/);
+    expect(() => applyProposal(base, proposal({ kind: 'setWallLength', id: wall, length: 156 }))).toThrow(/locked geometry/);
+    expect(() => applyProposal(base, proposal({ kind: 'moveWall', id: wall, dx: 6, dy: 0 }))).toThrow(/locked geometry/);
+    expect(base.walls).toHaveLength(2);
+    expect(wallLength(base, base.walls[0])).toBe(144);
+  });
+});
+
+describe('Phase 2 AI context', () => {
+  it('represents takeoff, anonymous floor faces, ceiling and cutout clearance with selected custom details only', () => {
+    const { store, wall } = setupWall();
+    const framed = applyProposal(store.plan, proposal(...enclosingWalls.slice(1), cutout(wall),
+      { kind: 'defineModel', id: 'custom-desk', model }, { kind: 'placeFixture', fixture: { ...fixture, assetId: 'custom-desk' } },
+    ));
+    const unnamed = buildAIContext(framed, [], null);
+    expect(unnamed.unnamedRooms).toHaveLength(1);
+    expect(unnamed.unnamedRooms[0].areaSqFt).toBeCloseTo(findRoomFaces(framed)[0].areaSqFt, 1);
+    const snapshot = new PlanStore(framed);
+    snapshot.edit('Joists and soffit', (draft) => {
+      draft.settings.joistHeight = 96;
+      placeFixture(draft, { shape: 'box', kind: 'new', category: 'soffit', x: 70, y: 40, z: 83, width: 20, depth: 10, height: 13, attachment: { kind: 'floor' } });
+    });
+    const named = applyProposal(snapshot.plan, proposal(
+      { kind: 'upsertRoom', name: 'Workshop', seed: { x: 45, y: 45 }, finish: 'lvp', ref: 'workshop' },
+      { kind: 'setCeiling', roomId: 'workshop', ceilingType: 'drywall', ceilingHeight: 94, ceilingPaint: 'gray' },
+    ));
+    const context = buildAIContext(named, [], { kind: 'fixture', id: 'desk' });
+    expect(context.unnamedRooms).toEqual([]);
+    expect(context.ceiling).toMatchObject({ joistHeight: 96, rooms: [{ ceilingType: 'drywall', ceilingHeight: 94, ceilingPaint: 'gray' }], soffits: [{ bottom: 83 }] });
+    expect(context.cutouts[0]).toMatchObject({ wallId: wall, offset: 24, width: 36, height: 38, bottom: 30 });
+    expect(context.takeoff).toMatchObject({ studs: expect.any(Number), plateFeet: expect.any(Number), drywallSheets: expect.any(Number), flooring: [{ finish: 'lvp' }] });
+    expect(context.models.find(({ id }) => id === 'custom-desk')).toMatchObject({ bounds: [24, 20, 30], partCount: 1, parts: model.parts });
+    expect(context.models.find(({ id }) => id === 'couch')).not.toHaveProperty('parts');
+    expect(unnamed.models.find(({ id }) => id === 'custom-desk')).not.toHaveProperty('parts');
+  });
+});

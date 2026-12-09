@@ -1,4 +1,5 @@
 import type { Plan } from '../core/plan.js';
+import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureWallItems } from '../core/fixtures.js';
 import { BufferAttribute, BufferGeometry, createSystem, Group, LineBasicMaterial, LineSegments, VisibilityState } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
@@ -24,12 +25,18 @@ export class WallItemsViewSystem extends createSystem({
   private fixtures?: Plan['fixtures'];
   private walls?: Plan['walls'];
   private nodes?: Plan['nodes'];
+  private models?: Plan['models'];
   private count = 0;
   private mat = new LineBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.85 });
 
   init(): void {
     this.root.name = 'WallItems';
     planSpace.add(this.root);
+    this.cleanupFuncs.push(() => {
+      this.clearOutlines();
+      this.root.removeFromParent();
+      this.mat.dispose();
+    });
   }
 
   update(): void {
@@ -37,26 +44,26 @@ export class WallItemsViewSystem extends createSystem({
     if (!app) return;
     const { session } = appContext();
     const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
     this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive && layerShown(app, 'pictures');
-    if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes) {
+    if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes && this.models === plan.models) {
       reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
       return;
     }
     this.fixtures = plan.fixtures;
     this.walls = plan.walls;
     this.nodes = plan.nodes;
+    this.models = plan.models;
     const items = fixtureWallItems(plan);
     this.count = items.length;
     reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
     app.setValue(AppState, 'wallItems', this.count);
     app.setValue(AppState, 'wallItemsInfo', items.map((i) => `${i.wallId}:${Math.round(i.u0)}-${Math.round(i.u1)}`).sort().join('|'));
-    for (const c of [...this.root.children]) {
-      c.removeFromParent();
-      (c as LineSegments).geometry.dispose();
-    }
+    this.clearOutlines();
+    const modeledIds = new Set(plan.fixtures.filter((f) => f.shape === 'rect' && f.assetId && resolveFixtureModel(plan.models, f.assetId)).map((f) => f.id));
     const pts: number[] = [];
     for (const item of items) {
+      if (modeledIds.has(item.id)) continue;
       const w = plan.walls.find((x) => x.id === item.wallId);
       if (!w || w.demolish) continue;
       let ends;
@@ -86,5 +93,10 @@ export class WallItemsViewSystem extends createSystem({
     lines.name = 'WallItemOutlines';
     lines.frustumCulled = false;
     this.root.add(lines);
+  }
+
+  private clearOutlines(): void {
+    for (const child of this.root.children) (child as LineSegments).geometry.dispose();
+    this.root.clear();
   }
 }

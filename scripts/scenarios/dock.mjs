@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting (no tool: a pinch selects). Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -80,6 +80,9 @@ check('a box preset closes the picker and names itself in Done', state(app).tool
 await clickUi('group-add');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
 await clickUi('tool-done');
+setState(app, 'demoRequested', true);
+await sleep(450);
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 const head = { x: 0, y: 1.6, z: 0 };
 const look = { x: -0.22, y: 1.08, z: -1 };
 cli(['xr', 'set-transform'], { device: 'headset', position: head });
@@ -99,7 +102,7 @@ const [qx, qy, qz, qw] = transform.orientation;
 const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
 const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
 check('the card opens centered on the head heading and faces the viewer while looking down',
-  lateral < 0.04 && Math.abs(y - (head.y + 0.17)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+  lateral < 0.04 && Math.abs(y - (head.y + 0.05)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
@@ -111,7 +114,14 @@ const posted = workspaceText('.chat-user-copy');
 const response = workspaceText('.chat-assistant-copy');
 check('Send shows the latest keyboard value and a separate demo reply',
   posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
+await clickUi('ai-demo');
 await clickUi('ai-close');
+const reviewIds = ['proposal-apply', 'proposal-revise', 'proposal-compare', 'proposal-save-variant', 'proposal-discard'];
+const reviewLayout = dockLayout('#dock-review .dock-button');
+check('five review buttons fit across two compact dock rows',
+  fits(reviewLayout, reviewIds) && reviewIds.every((id) => shown().has(id)) &&
+  new Set(reviewLayout.elements.map((el) => Math.round(el.layout.relativeCenter?.[1]))).size === 2);
+await clickUi('proposal-discard');
 await clickUi('group-room');
 t = shown();
 check('Room leads with the Space Setup room, and names both alignments', t.has('import-room') && t.has('tool-align') && t.has('start-over') && !t.has('tool-walls'), [...t].join(' '));

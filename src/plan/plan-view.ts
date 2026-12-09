@@ -1,3 +1,6 @@
+import { resolveFixtureModel } from '../core/builtinModels.js';
+import { FixtureModels } from './fixture-models.js';
+import { ceilingFor } from '../core/ceiling.js';
 import { fixtureBoxes, fixtureFootprint, fixtureTop } from '../core/fixtures.js';
 import {
   BufferAttribute,
@@ -34,7 +37,7 @@ import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan | null];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -88,13 +91,16 @@ export class PlanViewSystem extends createSystem({
   private wallCache: WallGeometryState[] = [];
   private activeWalls?: WallGeometryState;
   private floorInputs: readonly unknown[] = [];
-  private fixtureInputs?: Plan['fixtures'];
+  private fixturePlan?: Plan;
+  private comparisonPlan?: Plan | null;
+  private fixtureModels!: FixtureModels;
   private revealWalls?: Plan['walls'];
   private revealOpenings?: Plan['openings'];
   private wallsCanReveal = false;
   private highlightInputs: readonly unknown[] = [];
   private fixtureFill!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private fixtureEdges!: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private removedHighlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private highlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private display: string | null = null;
 
@@ -157,12 +163,19 @@ export class PlanViewSystem extends createSystem({
     this.highlights = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
       color: 0x45f5bb, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95,
     }));
+    this.removedHighlights = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
+      color: 0xff8d82, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95,
+    }));
+    this.removedHighlights.name = 'ProposalRemovalHighlights';
+    this.removedHighlights.renderOrder = -6;
     this.highlights.name = 'ProposalHighlights';
     this.highlights.renderOrder = -6;
     this.highlights.frustumCulled = false;
-    planSpace.add(this.fixtureFill, this.fixtureEdges, this.highlights);
+    this.fixtureModels = new FixtureModels();
+    planSpace.add(this.fixtureFill, this.fixtureEdges, this.fixtureModels.boxes, this.fixtureModels.rects, this.highlights, this.removedHighlights);
     this.cleanupFuncs.push(() => {
-      for (const object of [this.fixtureFill, this.fixtureEdges, this.highlights]) {
+      this.fixtureModels.dispose();
+      for (const object of [this.fixtureFill, this.fixtureEdges, this.highlights, this.removedHighlights]) {
         object.removeFromParent();
         object.geometry.dispose();
         object.material.dispose();
@@ -259,23 +272,36 @@ export class PlanViewSystem extends createSystem({
       this.floorInputs = [plan.nodes, plan.walls, plan.rooms];
       this.drawFloor(plan);
     }
-    if (this.fixtureInputs !== plan.fixtures) {
-      this.fixtureInputs = plan.fixtures;
-      const boxes = fixtureBoxes(plan).map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
+    const compare = review.isCurrent(base) ? plan === base ? review.previewPlan : base : null;
+    const fixturePlan = this.fixturePlan;
+    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models ||
+        fixturePlan.nodes !== plan.nodes || fixturePlan.walls !== plan.walls ||
+        fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare) {
+      this.fixturePlan = plan;
+      this.comparisonPlan = compare;
+      this.fixtureModels.rebuild(plan, compare);
+      const boxes = fixtureBoxes(plan).filter((f) => !f.assetId || !resolveFixtureModel(plan.models, f.assetId))
+        .map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
       this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
       this.fixtureFill.geometry.dispose();
       this.fixtureFill.geometry = new BufferGeometry()
         .setAttribute('position', new BufferAttribute(prismPositions(boxes, PLAN_SPACE), 3));
       this.fixtureFill.geometry.computeVertexNormals();
     }
-    const fixturesShown = layerShown(app, 'fixtures') && !!this.fixtureFill.geometry.getAttribute('position')?.count;
-    this.fixtureFill.visible = this.fixtureEdges.visible = fixturesShown;
-    reportDrawn('fixtures', fixturesShown ? 1 : 0);
+    const fixtureLayer = layerShown(app, 'fixtures');
+    const boxesShown = fixtureLayer && !!this.fixtureFill.geometry.getAttribute('position')?.count;
+    this.fixtureFill.visible = this.fixtureEdges.visible = boxesShown;
+    this.fixtureModels.setGhost(display === Display.Ghost);
+    this.fixtureModels.boxes.visible = fixtureLayer;
+    this.fixtureModels.rects.visible = fixtureLayer && layerShown(app, 'pictures');
+    reportDrawn('fixtures', boxesShown || (fixtureLayer && this.fixtureModels.boxes.children.length > 0) ||
+      (this.fixtureModels.rects.visible && this.fixtureModels.rects.children.length > 0) ? 1 : 0);
     const activeProposal = review.isCurrent(base) ? review.activeProposal : null;
     const highlightedPlan = activeProposal ? plan : null;
     if (this.highlightInputs[0] !== activeProposal || this.highlightInputs[1] !== highlightedPlan) {
       this.highlightInputs = [activeProposal, highlightedPlan];
       this.drawEdges(this.highlights, activeProposal && plan !== base ? proposalHighlightPositions(plan, review) : new Float32Array());
+      this.drawEdges(this.removedHighlights, activeProposal && plan !== base ? proposalHighlightPositions(base, review, plan) : new Float32Array());
     }
     this.floor.visible = floorLayerVisible(layerShown(app, 'floors'), review, base) && !!this.floor.geometry.getAttribute('position')?.count;
     reportDrawn('floors', this.floor.visible ? 1 : 0);
@@ -290,7 +316,13 @@ export class PlanViewSystem extends createSystem({
     }
     const reveals = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose
       && (this.wallsCanReveal || base.cutouts.length > 0);
-    this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines], app, tool, reveals);
+    const committedReveal = reveals && plan !== base ? base : null;
+    const key = this.activeWalls?.key;
+    if (!key || key[0] !== plan.nodes || key[1] !== plan.walls || key[2] !== plan.openings || key[3] !== plan.cutouts ||
+        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8] !== committedReveal) {
+      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines, committedReveal],
+        app, tool, reveals, committedReveal);
+    }
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
     app.setValue(AppState, 'canRedo', session.store.canRedo);
@@ -300,7 +332,7 @@ export class PlanViewSystem extends createSystem({
     return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.ghostOutlineDepth, this.cutouts];
   }
 
-  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean): void {
+  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean, committedReveal: Plan | null): void {
     if (this.activeWalls && same(key, this.activeWalls.key)) return;
     const objects = this.wallObjects();
     let state = this.wallCache.find((entry) => same(key, entry.key));
@@ -314,7 +346,7 @@ export class PlanViewSystem extends createSystem({
       if (!this.activeWalls) for (const object of objects) {
         if (object.geometry !== this.emptyCutoutDepth) object.geometry.dispose();
       }
-      const counts = this.drawWalls(plan, app, tool, reveals);
+      const counts = this.drawWalls(plan, app, tool, reveals, committedReveal);
       state = { key, counts, geometry: objects.map((object) => object.geometry), visible: objects.map((object) => object.visible) };
     }
     this.wallCache.push(state);
@@ -327,7 +359,7 @@ export class PlanViewSystem extends createSystem({
     reportDrawn('planWalls', state.counts[1]);
   }
 
-  private drawWalls(plan: Plan, app: Entity, tool: string, reveals: boolean): [number, number] {
+  private drawWalls(plan: Plan, app: Entity, tool: string, reveals: boolean, committedReveal: Plan | null): [number, number] {
     const footprints = computeFootprints(plan);
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
@@ -362,7 +394,7 @@ export class PlanViewSystem extends createSystem({
       const visible = wall.id === selWall || (existing ? showReal : showPlanned);
       // XR real-wall visibility controls the overlay. The physical wall can
       // still stand between the viewer and a reveal while its overlay is hidden.
-      const blocksCutout = needsCutoutDepth && (existing ? this.inXR || visible : visible && !ghost);
+      const blocksCutout = needsCutoutDepth && (existing ? !committedReveal && (this.inXR || visible) : visible && !ghost);
       if (!visible && !blocksCutout) continue;
       // Real walls keep their physical height in XR even during a planned cutaway.
       const height = this.display === Display.Cutaway && !(existing && this.inXR) ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
@@ -372,11 +404,7 @@ export class PlanViewSystem extends createSystem({
       const holedDepth = blocksCutout && existing && (cuts.length > 0 || openings.some((o) => o.kind === 'new'));
       if (existing && (cuts.length || holedDepth)) {
         const holes: FacePoint[][] = cuts.map((c) => c.points);
-        for (const o of openings) {
-          const u0 = o.offset - o.width / 2;
-          const u1 = o.offset + o.width / 2;
-          holes.push([{ u: u0, v: o.sill }, { u: u1, v: o.sill }, { u: u1, v: o.sill + o.height }, { u: u0, v: o.sill + o.height }]);
-        }
+        holes.push(...openings.map(openingPolygon));
         const triangles = holedWallTriangles(fp, height, holes);
         if (holedDepth) depthHoled.push(...triangles);
         if (cuts.length) {
@@ -393,6 +421,20 @@ export class PlanViewSystem extends createSystem({
       if (visible) (existing ? real : planned).push(...prisms);
       if (blocksCutout && !holedDepth) depthPrisms.push(...prisms);
       if (visible && !existing && ghost && cut.length) ghostDepth.push(...prisms);
+    }
+    if (committedReveal) {
+      const committedFootprints = computeFootprints(committedReveal);
+      for (const wall of committedReveal.walls) {
+        if (wall.kind !== 'existing' || wall.demolish) continue;
+        const fp = committedFootprints.get(wall.id);
+        if (!fp) continue;
+        const cuts = committedReveal.cutouts.filter((cut) => cut.wallId === wall.id);
+        const openings = committedReveal.openings.filter((opening) => opening.wallId === wall.id);
+        if (cuts.length) depthHoled.push(...holedWallTriangles(fp, wall.height, [
+          ...cuts.map((cut) => cut.points), ...openings.map(openingPolygon),
+        ]));
+        else depthPrisms.push(...wallPrisms(fp, wall, openings));
+      }
     }
     this.fill(this.planned, planned, paint, 0xe9e4da);
     let realN = 0;
@@ -537,31 +579,45 @@ function coloredGeometry(prisms: WallPrism[], vertices: typeof prismPositions, p
     .setAttribute('color', new BufferAttribute(colors, 3));
 }
 
-export function proposalHighlightPositions(plan: Plan, review: ProposalReview): Float32Array {
+function openingPolygon(opening: Plan['openings'][number]): FacePoint[] {
+  const a = opening.offset - opening.width / 2, b = opening.offset + opening.width / 2;
+  const low = opening.sill, high = low + opening.height;
+  return [{ u: a, v: low }, { u: b, v: low }, { u: b, v: high }, { u: a, v: high }];
+}
+
+export function proposalHighlightPositions(plan: Plan, review: ProposalReview, remaining?: Plan): Float32Array {
+  const includes = (id: string, changed: ReadonlySet<string>, items?: readonly { id: string }[]) =>
+    changed.has(id) && !items?.some((item) => item.id === id);
   const footprints = computeFootprints(plan);
   const prisms: WallPrism[] = [];
   for (const wall of plan.walls) {
     const fp = footprints.get(wall.id);
-    if (fp && review.changedWalls.has(wall.id)) prisms.push(...wallPrisms(fp, wall, []));
+    if (fp && includes(wall.id, review.changedWalls, remaining?.walls)) prisms.push(...wallPrisms(fp, wall, []));
   }
   for (const opening of plan.openings) {
     const fp = footprints.get(opening.wallId);
-    if (fp && review.changedOpenings.has(opening.id)) prisms.push({
+    if (fp && includes(opening.id, review.changedOpenings, remaining?.openings)) prisms.push({
       wallId: opening.wallId, poly: footprintPoly(fp, opening.offset - opening.width / 2, opening.offset + opening.width / 2),
       z0: opening.sill, z1: opening.sill + opening.height,
     });
   }
   for (const fixture of plan.fixtures) {
-    if (review.changedFixtures.has(fixture.id)) prisms.push({
+    if (includes(fixture.id, review.changedFixtures, remaining?.fixtures)) prisms.push({
       wallId: fixture.id, poly: fixtureFootprint(plan, fixture), z0: fixture.z, z1: fixtureTop(plan, fixture),
     });
   }
   const edges = Array.from(prismEdges(prisms, PLAN_SPACE));
+  if (review.changedCutouts.size) {
+    const ids = new Set(plan.cutouts.filter((cut) => includes(cut.id, review.changedCutouts, remaining?.cutouts)).map((cut) => cut.id));
+    for (const value of cutoutEdges(plan, PLAN_SPACE, ids)) edges.push(value);
+  }
   if (review.changedRooms.size) for (const { room, face } of resolveRooms(plan)) {
-    if (!face || !review.changedRooms.has(room.id)) continue;
+    if (!face || !includes(room.id, review.changedRooms, remaining?.rooms)) continue;
+    const height = review.changedCeilings.has(room.id) ? ceilingFor(plan, room, face.outline).height : null;
     for (const poly of [face.inner, ...face.holes]) poly.forEach((a, i) => {
       const b = poly[(i + 1) % poly.length]!;
       edges.push(a.x * INCH_M, 0.012, a.y * INCH_M, b.x * INCH_M, 0.012, b.y * INCH_M);
+      if (height !== null) edges.push(a.x * INCH_M, height * INCH_M, a.y * INCH_M, b.x * INCH_M, height * INCH_M, b.y * INCH_M);
     });
   }
   return new Float32Array(edges);
@@ -569,10 +625,10 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview): 
 
 /** Outline of every cut-out, on both faces of its wall, in room meters. */
 /** Outlines of the cut-outs: all of them (only = null), the one with id `only`, or none (''). */
-function cutoutEdges(plan: Plan, t: PlanTransform, only: string | null): Float32Array {
+function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null): Float32Array {
   const out: number[] = [];
   for (const c of plan.cutouts) {
-    if (only !== null && c.id !== only) continue;
+    if (only !== null && (typeof only === 'string' ? c.id !== only : !only.has(c.id))) continue;
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
     const { a, b } = wallEnds(plan, w);
