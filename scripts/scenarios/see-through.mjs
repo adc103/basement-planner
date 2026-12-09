@@ -8,6 +8,10 @@
 import sharp from 'sharp';
 import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
+// CI can exercise the two independent halves in parallel. Direct invocation
+// (without a part) still runs the entire original sequence in one session.
+const part = process.argv.find(arg => arg.startsWith('--part='))?.slice(7) ?? 'all';
+if (!['all', 'geometry', 'history'].includes(part)) throw Error('Invalid see-through part: '+part);
 const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
@@ -61,52 +65,56 @@ async function colours(label) {
 }
 const magenta = async (label) => (await colours(label)).magenta;
 
-check('nothing shown while every real wall stands', (await magenta('walls standing')) < 0.002 && state(app).revealCount === 0);
+let removed = Infinity;
+if (part !== 'history') {
+  check('nothing shown while every real wall stands', (await magenta('walls standing')) < 0.002 && state(app).revealCount === 0);
 
-// Select the long real wall (8 m ahead) and remove it from its panel.
-setState(app, 'tool', 'select');
-await pinch({ x: 0, y: 1.2, z: -8.1 });
-check('real wall selected', state(app).selectedKind === 'wall', state(app).selectedKind);
-await clickUi('wall-remove');
-check('wall marked to remove, and says what it shows', /Marked to remove\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message), state(app).message);
-check('one see-through window', state(app).revealCount === 1, `${state(app).revealCount}`);
-for (let i = 0; i < 40 && state(app).splatState !== 'ready'; i++) await sleep(250);
-check('photo scan loaded', state(app).splatState === 'ready', state(app).splatState);
-check("Hyperscape's SPZ is drawn with its own kernel", state(app).splatKernel === 'rayquad', state(app).splatKernel);
-setState(app, 'selectedKind', 'none');
-await sleep(300);
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-const removedAll = await colours('wall removed');
-const removed = removedAll.magenta;
-check('the room behind shows through the removed wall', removed > 0.05, `${(removed * 100).toFixed(1)}%`);
-check("the wall's own back face and the frame on it do not show", removedAll.cyan < 0.002 && removedAll.yellow < 0.002, JSON.stringify(removedAll));
-// Looking away from the window: nothing.
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 8 } });
-check('only through the window', (await magenta('looking away')) < 0.002);
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-
-// Walk through the removed wall: the set for the far side is drawn there (built as a neighbour, not left behind pruning).
-{
-  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.2 } });
-  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 0 } });
-  const perfSet = () => cli(['browser', 'logs'], { count: 40 }).result.map((l) => l.message).filter((m) => /^\[perf\]/.test(m)).at(-1) ?? '';
-  for (let i = 0; i < 16 && !/own [\d,]+ \[-\]/.test(perfSet()); i++) {
-    cli(['browser', 'screenshot']);
-    await sleep(300);
-  }
-  check('through the cut, the far side\'s set is drawn', /own [\d,]+ \[-\]/.test(perfSet()), perfSet().slice(0, 160));
-  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  // Select the long real wall (8 m ahead) and remove it from its panel.
+  setState(app, 'tool', 'select');
+  await pinch({ x: 0, y: 1.2, z: -8.1 });
+  check('real wall selected', state(app).selectedKind === 'wall', state(app).selectedKind);
+  await clickUi('wall-remove');
+  check('wall marked to remove, and says what it shows', /Marked to remove\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message), state(app).message);
+  check('one see-through window', state(app).revealCount === 1, `${state(app).revealCount}`);
+  for (let i = 0; i < 40 && state(app).splatState !== 'ready'; i++) await sleep(250);
+  check('photo scan loaded', state(app).splatState === 'ready', state(app).splatState);
+  check("Hyperscape's SPZ is drawn with its own kernel", state(app).splatKernel === 'rayquad', state(app).splatKernel);
+  setState(app, 'selectedKind', 'none');
+  await sleep(300);
   cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-  await sleep(400);
-}
+  const removedAll = await colours('wall removed');
+  removed = removedAll.magenta;
+  check('the room behind shows through the removed wall', removed > 0.05, `${(removed * 100).toFixed(1)}%`);
+  check("the wall's own back face and the frame on it do not show", removedAll.cyan < 0.002 && removedAll.yellow < 0.002, JSON.stringify(removedAll));
+  // Looking away from the window: nothing.
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 8 } });
+  check('only through the window', (await magenta('looking away')) < 0.002);
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
 
-// Keep it: closed again.
-setState(app, 'tool', 'select');
-await pinch({ x: 0, y: 1.2, z: -8.1 });
-await clickUi('wall-remove');
-await sleep(300);
-setState(app, 'selectedKind', 'none');
-check('kept wall closes the window', state(app).revealCount === 0 && (await magenta('wall kept')) < 0.002);
+  // Walk through the removed wall: the set for the far side is drawn there (built as a neighbour, not left behind pruning).
+  {
+    cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.2 } });
+    cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: 0 } });
+    const perfSet = () => cli(['browser', 'logs'], { count: 40 }).result.map((l) => l.message).filter((m) => /^\[perf\]/.test(m)).at(-1) ?? '';
+    for (let i = 0; i < 16 && !/own [\d,]+ \[-\]/.test(perfSet()); i++) {
+      cli(['browser', 'screenshot']);
+      await sleep(300);
+    }
+    check('through the cut, the far side\'s set is drawn', /own [\d,]+ \[-\]/.test(perfSet()), perfSet().slice(0, 160));
+    cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+    cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+    await sleep(400);
+  }
+
+  // Keep it: closed again.
+  setState(app, 'tool', 'select');
+  await pinch({ x: 0, y: 1.2, z: -8.1 });
+  await clickUi('wall-remove');
+  await sleep(300);
+  setState(app, 'selectedKind', 'none');
+  check('kept wall closes the window', state(app).revealCount === 0 && (await magenta('wall kept')) < 0.002);
+
+}
 
 // Cut-out tool, rectangle: two opposite corners on the real wall.
 setState(app, 'tool', 'cutout');
@@ -118,69 +126,78 @@ check('rectangle cut-out added', /Cut-out added/.test(state(app).message) && sta
 setState(app, 'tool', 'none');
 const rectAll = await colours('rectangle cut-out');
 const rect = rectAll.magenta;
-check('the room behind shows through the rectangle', rect > 0.01 && rect < removed, `${(rect * 100).toFixed(1)}%`);
+check('the room behind shows through the rectangle', rect > 0.01 && (part === 'history' || rect < removed), `${(rect * 100).toFixed(1)}%`);
 check('straight on: no wall back face or frame in the cut', rectAll.cyan < 0.002 && rectAll.yellow < 0.002, JSON.stringify(rectAll));
-// The emulator's back wall at -3.4 m is in front of the captured wall at -8 m.
-// Add the real wall from Space Setup so the full aperture is behind it.
-{
-  setState(app, 'tool', 'cutout');
-  const outlined = await colours('unobstructed rectangle outline');
-  // The outline's antialiased amber pixels land in both warm colour bins.
-  const warm = (pixels) => pixels.orange + pixels.yellow;
-  check('the edit outline shows around the unobstructed window', warm(outlined) > warm(rectAll) + 0.0002, JSON.stringify(outlined));
-  const count = state(app).walls;
-  setState(app, 'tool', 'realwall');
-  await pinch({ x: 0, y: 1.2, z: -3.4 });
-  if (state(app).walls === count) await pinch({ x: -2, y: 1.2, z: -3.4 });
-  check('a real wall was added in front of the cut', state(app).walls === count + 1, state(app).message);
-  setState(app, 'tool', 'none');
-  setState(app, 'selectedKind', 'none');
-  const blocked = await colours('rectangle behind added real wall, no active tool');
-  check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
-  setState(app, 'showRealWalls', false);
-  const hidden = await magenta('rectangle behind added real wall, real wall overlays hidden');
-  const hiddenState = state(app);
-  check('hiding real wall overlays leaves physical wall occlusion active',
-    hiddenState.showRealWalls === false && /\brealWalls:0\b/.test(hiddenState.layersDrawn)
-      && hiddenState.revealCount === 1 && hidden < 0.002, `${hiddenState.layersDrawn}; ${hidden} magenta`);
-  setState(app, 'tool', 'cutout');
-  const blockedOutline = await colours('cutout editing behind added real wall');
-  check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && warm(blockedOutline) < 0.0002, JSON.stringify(blockedOutline));
-  // Remove just the foreground wall. The original opening remains unselected.
-  setState(app, 'tool', 'delete');
-  await pinch({ x: 0, y: 1.2, z: -3.4 });
-  setState(app, 'tool', 'none');
-  check('removing the added wall restores the same reveal with real wall overlays hidden', state(app).walls === count
-    && Math.abs((await magenta('rectangle unobstructed again')) - rect) < 0.003, state(app).message);
-  setState(app, 'showRealWalls', true);
+if (part !== 'history') {
+  // The emulator's back wall at -3.4 m is in front of the captured wall at -8 m.
+  // Add the real wall from Space Setup so the full aperture is behind it.
+  {
+    setState(app, 'tool', 'cutout');
+    const outlined = await colours('unobstructed rectangle outline');
+    // The outline's antialiased amber pixels land in both warm colour bins.
+    const warm = (pixels) => pixels.orange + pixels.yellow;
+    check('the edit outline shows around the unobstructed window', warm(outlined) > warm(rectAll) + 0.0002, JSON.stringify(outlined));
+    const count = state(app).walls;
+    setState(app, 'tool', 'realwall');
+    await pinch({ x: 0, y: 1.2, z: -3.4 });
+    if (state(app).walls === count) await pinch({ x: -2, y: 1.2, z: -3.4 });
+    check('a real wall was added in front of the cut', state(app).walls === count + 1, state(app).message);
+    setState(app, 'tool', 'none');
+    setState(app, 'selectedKind', 'none');
+    const blocked = await colours('rectangle behind added real wall, no active tool');
+    check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
+    setState(app, 'showRealWalls', false);
+    const hidden = await magenta('rectangle behind added real wall, real wall overlays hidden');
+    const hiddenState = state(app);
+    check('hiding real wall overlays leaves physical wall occlusion active',
+      hiddenState.showRealWalls === false && /\brealWalls:0\b/.test(hiddenState.layersDrawn)
+        && hiddenState.revealCount === 1 && hidden < 0.002, `${hiddenState.layersDrawn}; ${hidden} magenta`);
+    setState(app, 'tool', 'cutout');
+    const blockedOutline = await colours('cutout editing behind added real wall');
+    check('the added wall also hides the outline with the cutout tool on', blockedOutline.magenta < 0.002 && warm(blockedOutline) < 0.0002, JSON.stringify(blockedOutline));
+    // Remove just the foreground wall. The original opening remains unselected.
+    setState(app, 'tool', 'delete');
+    await pinch({ x: 0, y: 1.2, z: -3.4 });
+    setState(app, 'tool', 'none');
+    check('removing the added wall restores the same reveal with real wall overlays hidden', state(app).walls === count
+      && Math.abs((await magenta('rectangle unobstructed again')) - rect) < 0.003, state(app).message);
+    setState(app, 'showRealWalls', true);
+  }
+
+  // At an angle, from both sides of the room: still the room beyond, through both faces of the wall, never the wall's inside.
+  for (const x of [2.2, -2.2]) {
+    cli(['xr', 'set-transform'], { device: 'headset', position: { x, y: 1.6, z: 0.5 } });
+    cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -8 } });
+    await sleep(300);
+    const oblique = await colours(`rectangle cut-out, at an angle from x ${x}`);
+    check(`at an angle (x ${x}) the room behind still shows, a little less of it`, oblique.magenta > rect * 0.4 && oblique.magenta < rect, JSON.stringify(oblique));
+    check(`at an angle (x ${x}) no wall back face or frame shows`, oblique.cyan < 0.002 && oblique.yellow < 0.002, JSON.stringify(oblique));
+  }
+  // From the room next door looking back: the room beyond (this side), not the frame or the back face.
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.3 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -4 } });
+  await sleep(300);
+  const back = await colours('rectangle cut-out, from the other side');
+  check('from the other side the frame and the wall face do not show', back.cyan < 0.002 && back.yellow < 0.002 && back.magenta < 0.002, JSON.stringify(back));
+  check('from the other side the room beyond shows (the cabinet in it)', back.orange > 0.002, JSON.stringify(back));
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
+  await sleep(300);
+  // Solid fills planned walls only in AR: it never covers a cut in a real wall.
+  setState(app, 'display', 'solid');
+  await sleep(300);
+  const solid = await magenta('rectangle cut-out, Solid');
+  check('Solid still shows the room behind the cut', solid > rect * 0.8, `${(solid * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
+  setState(app, 'display', 'ghost');
+  await sleep(300);
+
 }
 
-// At an angle, from both sides of the room: still the room beyond, through both faces of the wall, never the wall's inside.
-for (const x of [2.2, -2.2]) {
-  cli(['xr', 'set-transform'], { device: 'headset', position: { x, y: 1.6, z: 0.5 } });
-  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -8 } });
-  await sleep(300);
-  const oblique = await colours(`rectangle cut-out, at an angle from x ${x}`);
-  check(`at an angle (x ${x}) the room behind still shows, a little less of it`, oblique.magenta > rect * 0.4 && oblique.magenta < rect, JSON.stringify(oblique));
-  check(`at an angle (x ${x}) no wall back face or frame shows`, oblique.cyan < 0.002 && oblique.yellow < 0.002, JSON.stringify(oblique));
+if (part === 'geometry') {
+  const errors = errorsSinceReload();
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  process.exit(failed() ? 1 : 0);
 }
-// From the room next door looking back: the room beyond (this side), not the frame or the back face.
-cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -9.3 } });
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.45, z: -4 } });
-await sleep(300);
-const back = await colours('rectangle cut-out, from the other side');
-check('from the other side the frame and the wall face do not show', back.cyan < 0.002 && back.yellow < 0.002 && back.magenta < 0.002, JSON.stringify(back));
-check('from the other side the room beyond shows (the cabinet in it)', back.orange > 0.002, JSON.stringify(back));
-cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
-cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.3, z: -8 } });
-await sleep(300);
-// Solid fills planned walls only in AR: it never covers a cut in a real wall.
-setState(app, 'display', 'solid');
-await sleep(300);
-const solid = await magenta('rectangle cut-out, Solid');
-check('Solid still shows the room behind the cut', solid > rect * 0.8, `${(solid * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
-setState(app, 'display', 'ghost');
-await sleep(300);
 
 // Any shape: a triangle, closed by pinching the first corner again.
 setState(app, 'cutoutShape', 'free');

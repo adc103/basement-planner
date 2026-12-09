@@ -5,8 +5,8 @@ name: Test
 #
 # The emulator tests run on several machines at once: the smoke test, and the
 # scenarios split into balanced shards (scripts/scenarios.mjs --shard).
-# Everything starts together, so the run takes about as long as the slowest
-# shard plus setup.
+# PRs run the full suite. On main, an exact tree from an already-green PR
+# can reuse its emulator evidence. Quick checks still run on every push.
 on:
   push:
     branches: [main]
@@ -17,6 +17,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  reuse:
+    # Only a normal main merge can reuse a proven PR tree. No API access on PRs.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-reuse.mjs
+
   checks:
     runs-on: ubuntu-latest
     steps:
@@ -29,15 +47,32 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - if: github.event_name == 'pull_request'
+        id: tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "sha=$tree" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$tree" > tested-tree.txt
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-tested-tree-${{ steps.tree.outputs.sha }}
+          path: tested-tree.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
 
   emulator:
     name: emulator (${{ matrix.part }})
+    needs: reuse
+    # A skipped lookup on PRs or a failed lookup must never suppress testing.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.reuse.result != 'success' || needs.reuse.outputs.reuse != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: [smoke, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        part: [smoke, '1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,9 +87,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install chromium
+        timeout-minutes: 3
+      - name: Verify Chromium and install OS dependencies only if needed
+        timeout-minutes: 3
+        run: |
+          if ! timeout 25s node scripts/check-ci-browser.mjs; then
+            npx playwright install-deps chromium
+            timeout 25s node scripts/check-ci-browser.mjs
+          fi
       - if: matrix.part == 'smoke'
         run: npm run smoke
       # Scripted user tests in the emulator: pinches, drags, menus, measurements.

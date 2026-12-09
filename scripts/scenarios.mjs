@@ -11,30 +11,20 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
+// Conservative durations (seconds): recent PR #14 and main runs. In CI
+// see-through is split into two independent scenarios, each with cold setup.
 const SECONDS = {
-  'space-setup.mjs': 45,
-  'far-drag.mjs': 40,
-  'wall-controls.mjs': 40,
-  'pin-drag.mjs': 40,
-  'show-layers.mjs': 45,
-  'reentry.mjs': 50,
-  'auto-align.mjs': 85,
-  'auto-walls.mjs': 85,
-  'busy-delete.mjs': 111,
-  'capture-align.mjs': 132,
-  'capture-import.mjs': 43,
-  'ceiling.mjs': 114,
-  'dock.mjs': 71,
-  'edit-snapping.mjs': 51,
-  'handles.mjs': 75,
-  'inspector.mjs': 44,
-  'measure-and-door.mjs': 50,
-  'menu-over-walls.mjs': 31,
-  'menu-up-tools.mjs': 200,
-  'new-user-flow.mjs': 90,
-  'room-flow.mjs': 102,
-  'see-through.mjs': 232,
-  'start-over.mjs': 90,
+  'ai-setup.mjs': 53, 'ai-workspace.mjs': 241,
+  'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
+  'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
+  'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
+  'far-drag.mjs': 65, 'fixtures-and-review.mjs': 104, 'handles.mjs': 44,
+  'inspector.mjs': 38, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
+  'menu-up-tools.mjs': 157, 'new-user-flow.mjs': 50, 'pin-drag.mjs': 44,
+  'reentry.mjs': 86, 'room-flow.mjs': 58, 'see-through.mjs': 373,
+  'see-through.mjs:geometry': 185, 'see-through.mjs:history': 215,
+  'show-layers.mjs': 61, 'space-setup.mjs': 83, 'start-over.mjs': 65,
+  'wall-controls.mjs': 53,
 };
 const DEFAULT_S = 90;
 
@@ -42,37 +32,41 @@ const args = process.argv.slice(2);
 const shardArg = args.find((a) => a.startsWith('--shard='));
 const listOnly = args.includes('--list');
 const names = args.filter((a) => !a.startsWith('--'));
-let files = readdirSync(new URL('./scenarios/', import.meta.url))
+const files = readdirSync(new URL('./scenarios/', import.meta.url))
   .filter((f) => f.endsWith('.mjs'))
   .filter((f) => !names.length || names.some((n) => f.includes(n)))
   .sort();
+
+let scenarios = files.flatMap(file => shardArg && file === 'see-through.mjs'
+  ? ['geometry', 'history'].map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
+  : [{ file, label: file, args: [] }]);
 
 if (shardArg) {
   const [k, n] = shardArg.slice('--shard='.length).split('/').map(Number);
   if (!(n >= 1 && k >= 1 && k <= n)) throw new Error(`bad --shard ${shardArg}`);
   // Longest first, each onto the group with the least time so far.
   const groups = Array.from({ length: n }, () => ({ s: 0, files: [] }));
-  const cost = (f) => SECONDS[f] ?? DEFAULT_S;
-  for (const f of [...files].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b))) {
+  const cost = (f) => SECONDS[f.label] ?? DEFAULT_S;
+  for (const f of [...scenarios].sort((a, b) => cost(b) - cost(a) || a.label.localeCompare(b.label))) {
     const g = groups.reduce((best, x) => (x.s < best.s ? x : best));
     g.files.push(f);
     g.s += cost(f);
   }
-  files = groups[k - 1].files.sort();
-  console.log(`shard ${k}/${n}: ${files.join(', ')} (about ${Math.round(groups[k - 1].s / 60)} min)`);
+  scenarios = groups[k - 1].files.sort((a,b)=>a.label.localeCompare(b.label));
+  console.log(`shard ${k}/${n}: ${scenarios.map(s=>s.label).join(', ')} (about ${Math.round(groups[k - 1].s / 60)} min)`);
 }
 if (listOnly) process.exit(0);
 
 let failed = 0;
-for (const f of files) {
+for (const {file, label, args} of scenarios) {
   const t0 = Date.now();
-  console.log(`\n# ${f}`);
+  console.log(`\n# ${label}`);
   try {
-    execFileSync('node', [new URL(`./scenarios/${f}`, import.meta.url).pathname], { stdio: 'inherit', timeout: 600000 });
+    execFileSync('node', [new URL(`./scenarios/${file}`, import.meta.url).pathname,...args], { stdio: 'inherit', timeout: 600000 });
   } catch {
     failed++;
-    console.log(`FAILED ${f}`);
+    console.log(`FAILED ${label}`);
   }
-  console.log(`# ${f} took ${Math.round((Date.now() - t0) / 1000)} s`);
+  console.log(`# ${label} took ${Math.round((Date.now() - t0) / 1000)} s`);
 }
 process.exit(failed ? 1 : 0);
