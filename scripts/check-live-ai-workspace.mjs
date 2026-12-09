@@ -15,6 +15,12 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const input = document.querySelector('input[aria-label="Design request"]');
       return { calls: window.plannerAIScenario.calls, transcript: input?.value, focused: input === document.activeElement, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
     }
+    if (action === 'camera-enable') {
+      const prefs = JSON.parse(localStorage.getItem('bp:ai-workspace') ?? '{}');
+      localStorage.setItem('bp:ai-workspace', JSON.stringify({...prefs,camera:true}));
+      return { enabled:true };
+    }
+    if (action === 'camera-fail-next') { window.plannerAIScenario.failPhoto = true; return { ok:true }; }
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
@@ -38,12 +44,36 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     // Load Vite modules while the browser is idle, before the immersive session.
     const { planSpace } = await import('/src/app/plan-space.ts');
     const { appContext } = await import('/src/app/context.ts');
+    const { captureService } = await import('/src/capture/capture-service.ts');
     const { addWallBetween } = await import('/src/core/ops.ts');
     if (window.plannerAIScenario) return { installed: true };
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
     const key = 'bp:ai-config:v1';
     const saved = localStorage.getItem(key);
     const originalFetch = window.fetch;
+    const originalPhoto = captureService.takePhoto;
+    const prefsKey = 'bp:ai-workspace';
+    const savedPrefs = localStorage.getItem(prefsKey);
+    localStorage.setItem(prefsKey, JSON.stringify({...JSON.parse(savedPrefs??'{}'), camera:false}));
+    let photoSerial = 0;
+    // Deterministic camera source. Exercise the real JPEG decoding, texture,
+    // viewfinder and attachment paths without requiring an emulator camera.
+    captureService.takePhoto = async (signal, annotate) => {
+      signal.throwIfAborted();
+      if (window.plannerAIScenario.failPhoto) {
+        window.plannerAIScenario.failPhoto = false;
+        throw new Error('Mock camera unavailable');
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 168; canvas.height = 104;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = ['#996633','#226699','#448855','#775599'][photoSerial++ % 4];
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      annotate(ctx);
+      const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.8));
+      signal.throwIfAborted();
+      return blob;
+    };
     const calls = [];
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
@@ -86,6 +116,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       },
       restore() {
         window.fetch = originalFetch;
+        captureService.takePhoto = originalPhoto;
+        if (savedPrefs === null) localStorage.removeItem(prefsKey);
+        else localStorage.setItem(prefsKey,savedPrefs);
         if (saved === null) localStorage.removeItem(key);
         else localStorage.setItem(key, saved);
         delete window.plannerAIScenario;
@@ -94,11 +127,15 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     window.fetch = async (url, options) => {
       if (url !== baseUrl + '/chat/completions') return originalFetch(url, options);
       const request = JSON.parse(options.body);
-      const [rawContext, prompt] = request.messages.at(-1).content.split('\n\nUser request:\n');
+      const content = request.messages.at(-1).content;
+      const text = typeof content === 'string' ? content : content.find(p=>p.type==='text').text;
+      const images = typeof content === 'string' ? [] : content.filter(p=>p.type==='image_url').map(p=>p.image_url.url);
+      const [rawContext, prompt] = text.split('\n\nUser request:\n');
       const context = JSON.parse(rawContext.slice(rawContext.indexOf('{')));
       const wall = context.plan.walls.find(({ id }) => id === context.plan.selection?.id);
       const call = {
         prompt,
+        images, photos: context.photos,
         selected: context.plan.selection?.kind,
         viewer: context.plan.viewer,
         stream: request.stream,
@@ -138,6 +175,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
             yaw:context.plan.viewer.facingViewerYaw,attachment:{kind:'floor'}}
         }]}})}}]});
       }
+      if(prompt==='Describe attached photo')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I received your photo.'})}}]});
       if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });
       if (prompt === 'Add a chair and finish the studio') {

@@ -39,7 +39,7 @@ if (t) {
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const initialLeader = spatial();
-check('Inspector renders a thick ribbon and anchor endpoint', initialLeader.leader?.mesh && initialLeader.leader.visible && initialLeader.anchor?.visible);
+check('Inspector renders a thick ribbon and anchor endpoint over walls', initialLeader.leader?.mesh && initialLeader.leader.visible && initialLeader.anchor?.visible && initialLeader.anchor.renderOrder === 19 && !initialLeader.anchor.frustumCulled);
 const [ax,ay,az]=initialLeader.anchor.position;
 await aim({x:ax,y:ay,z:az});
 cli(['xr','set-select-value'],{device:RIGHT,value:1});

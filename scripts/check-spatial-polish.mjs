@@ -9,14 +9,16 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (!node) return null;
       let visible = node.visible;
       for (let parent = node.parent; parent; parent = parent.parent) visible &&= parent.visible;
-      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray() };
+      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray(), renderOrder: node.renderOrder, frustumCulled: node.frustumCulled };
     };
     let messagesPadding;
+    const photoThumbnails = [];
     root.traverse(node => {
       const props = node.properties?.peek?.();
       if (props?.id === 'ai-messages') messagesPadding = props.paddingBottom;
+      if (node.name === 'AI photo thumbnail') photoThumbnails.push({ size:node.size?.peek(), texture:!!props?.src?.isTexture });
     });
-    return { messagesPadding, leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+    return { messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
       hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot') };
   });
 }

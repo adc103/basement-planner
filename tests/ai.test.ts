@@ -61,6 +61,26 @@ describe('OpenAI-compatible client', () => {
     });
   });
 
+  it('encodes one through four separate ordered image blocks and forwards matching metric context', async () => {
+    const photos = Array.from({length:4}, (_, i) => new Blob([new Uint8Array([255,216,i,217])], {type:'image/jpeg'}));
+    for (let count = 1; count <= 4; count++) {
+      const message = await jpegMessage('Describe these angles', photos.slice(0,count));
+      expect(message.content).toEqual([{type:'text',text:'Describe these angles'}, ...photos.slice(0,count).map((_, i) => ({
+        type:'image_url', image_url:{url:'data:image/jpeg;base64,'+btoa(String.fromCharCode(255,216,i,217))}
+      }))]);
+    }
+    await expect(jpegMessage('Too many', [...photos, photos[0]!])).rejects.toThrow('four');
+    const contexts = photos.map((blob,i) => ({blob, context:{cameraPosition:[i,12,60] as [number,number,number],
+      lookDirection:[0,-1] as [number,number], roomId:null, centerHit:null}}));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model({reply:'Looks good'}));
+    await aiService.ask({config, plan:createEmptyPlan(), marks:[], selection:null, prompt:'Describe angles', photos:contexts}, {fetch});
+    const message = JSON.parse(String(fetch.mock.calls[0]![1]?.body)).messages.at(-1).content;
+    expect(message.filter((part: {type:string})=>part.type==='image_url')).toHaveLength(4);
+    const payload = JSON.parse(message[0].text.split('\n\nUser request:')[0].split('JSON):\n')[1]);
+    expect(payload.photoAttached).toBe(true);
+    expect(payload.photos).toEqual(contexts.map(({context}, index)=>({index,...context})));
+  });
+
   it('uses OpenAI and custom endpoints with only their applicable headers', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(completion('pong')).mockResolvedValueOnce(completion('pong'));
     await testConnection({ ...defaultAIConfig('openai'), apiKey: KEY, baseUrl: 'https://wrong.invalid/v1' }, undefined, { fetch });

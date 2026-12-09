@@ -1,7 +1,7 @@
 import { Vector3 } from '@iwsdk/core';
 import { FixtureModels } from '../src/plan/fixture-models';
 import { describe, expect, it } from 'vitest';
-import { buildAIContext, buildViewerContext } from '../src/core/aiContext';
+import { buildAIContext, buildPhotoContext, buildViewerContext } from '../src/core/aiContext';
 import { addOpening, addWallBetween, placeFixture, rectCutout, wallEnds, wallLength } from '../src/core/ops';
 import { createEmptyPlan } from '../src/core/plan';
 import { applyProposal, ProposalReview } from '../src/core/proposal';
@@ -175,6 +175,17 @@ describe('Architecture B contextual flooring and orientation', () => {
     expect(viewer.unnamedRoomSeed).not.toBeNull();
     expect(viewer.lookingAt?.kind).toBe('wall');
     expect(buildAIContext(plan,[],null,viewer).viewer).toEqual(viewer);
+  });
+  it('grounds each photo in head-gaze position, fixture dimensions and nearer environment elevation', () => {
+    const plan = applyProposal(createEmptyPlan(), proposal({kind:'placeFixture', fixture:{...fixture, id:'photo-table', x:0,y:-48,z:0,width:40,depth:24,height:30}}));
+    const gaze = {origin:{x:0,y:1.6,z:0},dir:{x:0,y:-Math.SQRT1_2,z:-Math.SQRT1_2}};
+    const photo = buildPhotoContext(plan, IDENTITY, gaze, {x:0,y:0,z:-1});
+    expect(photo.cameraPosition).toEqual([0,0,62.99]);
+    expect(photo.lookDirection).toEqual([0,-1]);
+    expect(photo.centerHit).toMatchObject({kind:'fixture',id:'photo-table',fixtureSizeIn:[40,24,30]});
+    const env = {kind:'surface' as const,point:[0,-20,42] as [number,number,number],distanceIn:29};
+    expect(buildPhotoContext(plan,IDENTITY,gaze,{x:0,y:0,z:-1},env).centerHit).toEqual(env);
+    expect(buildPhotoContext(plan,IDENTITY,gaze,{x:0,y:0,z:-1},{...env,distanceIn:200}).centerHit).toEqual(photo.centerHit);
   });
   it('finishes unnamed faces and falls back to hull for a gapped room', () => {
     for(const walls of [enclosingWalls,enclosingWalls.slice(0,3)]){

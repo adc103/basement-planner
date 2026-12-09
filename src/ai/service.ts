@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { buildAIContext, type AISelection, type AIViewer } from '../core/aiContext.js';
+import { buildAIContext, type AISelection, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
 import { applyProposal, ProposalSchema, type Proposal } from '../core/proposal.js';
@@ -22,6 +22,7 @@ export interface AIRequest {
   history?: readonly AITurn[];
   activeProposal?: Proposal | null;
   photo?: Blob | null;
+  photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
   signal?: AbortSignal;
   viewer?: AIViewer | null;
   onThought?: (excerpt: string) => void;
@@ -62,12 +63,15 @@ export const aiService = {
     onProgress?.('prepare');
     registerAISecret(input.config.apiKey);
     const client = createAIClient(input.config, options);
+    const photos = input.photos ?? (photo ? [{ blob: photo }] : []);
+    if (photos.length > 4) throw new Error('Attach up to four camera photos.');
     const context = {
       plan: buildAIContext(plan, marks, selection, input.viewer),
       activeProposal: activeProposal ?? undefined,
-      photoAttached: !!photo,
+      photoAttached: photos.length > 0,
+      photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
-    const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photo, signal);
+    const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal);
     const messages: AIMessage[] = [{ role: 'system', content: AI_SYSTEM_PROMPT }];
     for (const turn of history.slice(-HISTORY_LIMIT)) {
       messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });

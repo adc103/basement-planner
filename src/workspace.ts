@@ -5,7 +5,7 @@ import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
   BufferAttribute, BufferGeometry, createSystem, DoubleSide, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, RingGeometry,
-  Vector3, type Entity, type UIKit, type UIKitMLAsset,
+  Vector3, XRPlane, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
 import { layerShown } from './app/show-layers.js';
@@ -13,7 +13,7 @@ import { appContext } from './app/context.js';
 import { planSpace, roomState } from './app/plan-space.js';
 import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-preferences.js';
 import type { Fixture, Plan } from './core/plan.js';
-import { buildViewerContext } from './core/aiContext.js';
+import { buildPhotoContext, buildViewerContext, type AIPhotoContext } from './core/aiContext.js';
 import { VoiceRecorder, VoicePlayback, recordingToWav, transcribe } from './ai/voice.js';
 import { worldToPlan } from './core/alignment.js';
 import { pickDesignSurface, pickRecordedMarkSurface, type Ray3 } from './core/pick.js';
@@ -29,6 +29,9 @@ import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceInput } from './ui/workspace-input.js';
 import { interaction } from './input/interaction-router.js';
 import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
+import { CameraViewfinder } from './ui/camera-viewfinder.js';
+import { HeadGazeSurfaces } from './capture/head-gaze.js';
+import { disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
@@ -43,6 +46,7 @@ type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
+  planes: { required: [XRPlane] },
 }) {
   private panel?: Entity;
   private doc?: UIKitMLAsset;
@@ -73,6 +77,17 @@ export class WorkspaceSystem extends createSystem({
   private serial = 0;
   private open = false;
   private marking = false;
+  private readonly cameraTracker = new RightSelectTracker();
+  private readonly viewfinder = new CameraViewfinder();
+  private readonly headSurfaces = new HeadGazeSurfaces();
+  private readonly headPosition = new Vector3();
+  private readonly headDirection = new Vector3();
+  private readonly headRotation = new Quaternion();
+  private readonly headEuler = new Euler();
+  private readonly headHeading = new Vector3();
+  private readonly headGaze = { origin: this.headPosition, dir: this.headDirection };
+  private cameraMode = false;
+  private flashUntil = 0;
   private cameraRequest: AbortController | null = null;
   private voiceRequest: AbortController | null = null;
   private recorder = new VoiceRecorder();
@@ -87,7 +102,7 @@ export class WorkspaceSystem extends createSystem({
   private startedAt = 0;
   private elapsed = -1;
   private readonly history: AITurn[] = [];
-  private cameraFrame: Blob | null = null;
+  private readonly photos: WorkspacePhoto[] = [];
   private transcript = '';
   private promptInput?: WorkspaceInput;
   private pendingDraft: string | null = null;
@@ -97,7 +112,7 @@ export class WorkspaceSystem extends createSystem({
   private selectedId = '';
   private paintedMarks = -1;
   private loadedDraft = '';
-  private paintedCamera = false;
+  private paintedPhotoCount = -1;
 
   init(): void {
     this.panel = this.world.getSceneEntity('workspace');
@@ -113,6 +128,7 @@ export class WorkspaceSystem extends createSystem({
     this.reticle.frustumCulled = false;
     this.overlay.add(this.savedStrokes, this.activeStroke, this.reticle);
     planSpace.add(this.overlay);
+    this.world.createTransformEntity(this.viewfinder.mesh);
     const on = (id: string, handler: (app: Entity) => void) => {
       const target = this.doc?.getElementById(id);
       if (!target) return;
@@ -139,6 +155,7 @@ export class WorkspaceSystem extends createSystem({
       this.cancelVoice();
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'workspaceMarking', false);
+      app.setValue(AppState, 'workspaceCamera', false);
       if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.None);
     });
     on('ai-mark', (app) => {
@@ -163,11 +180,12 @@ export class WorkspaceSystem extends createSystem({
       this.cancelVoice();
       this.say('Stopped. You can send another request.');
     });
-    on('ai-look', () => {
-      if (this.cameraFrame) {
-        this.cameraFrame = null;
-        this.say('Camera frame removed. Tap Camera to take another.');
-      } else void this.look();
+    on('ai-look', app => this.look(app));
+    on('ai-photo-add', app => this.look(app));
+    for (let i = 0; i < MAX_PHOTOS; i++) on('ai-photo-remove-' + i, () => {
+      if (this.aiRequest || this.voiceRequest) return;
+      const photo = this.photos.splice(i, 1)[0];
+      if (photo) { disposeWorkspacePhoto(photo); this.paintPhotos(); }
     });
     if (this.doc?.getElementById('ai-transcript')) {
       this.promptInput = new WorkspaceInput(document, (value) => this.updateTranscript(value));
@@ -196,6 +214,7 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.chat?.clear();
+      this.viewfinder.dispose();
       this.overlay.removeFromParent();
       this.savedStrokes.geometry.dispose();
       this.activeStroke.geometry.dispose();
@@ -227,20 +246,23 @@ export class WorkspaceSystem extends createSystem({
       this.marks.length = 0;
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'workspaceMarking', false);
+      app.setValue(AppState, 'workspaceCamera', false);
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
-      if (this.baseId) this.resetConversation();
+      if (this.baseId) this.resetConversation(false);
       this.baseId = current.createdAt;
       this.marks.length = 0;
       this.draw();
     }
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
-    const marking = show && !!app.getValue(AppState, 'workspaceMarking');
+    const camera = show && !!app.getValue(AppState, 'workspaceCamera');
+    const marking = show && !camera && !!app.getValue(AppState, 'workspaceMarking');
+    if (!show && app.getValue(AppState, 'workspaceCamera')) app.setValue(AppState, 'workspaceCamera', false);
     if (!show && app.getValue(AppState, 'workspaceMarking')) app.setValue(AppState, 'workspaceMarking', false);
     if (show !== this.open) {
       this.open = show;
-      setPanelActive(this.panel, show && !marking);
+      setPanelActive(this.panel, show && !marking && !camera);
       if (show) {
         this.place();
         this.seenSummon = app.getValue(AppState, 'workspaceSummon') ?? 0;
@@ -263,13 +285,32 @@ export class WorkspaceSystem extends createSystem({
     if (marking !== this.marking) {
       this.marking = marking;
       this.clearTrace();
-      setPanelActive(this.panel, show && !marking);
-      if (!marking && show) this.place();
+      setPanelActive(this.panel, show && !marking && !camera);
+      if (!marking && !camera && show) this.place();
     }
+    if (camera !== this.cameraMode) {
+      this.cameraMode = camera;
+      this.cameraTracker.reset();
+      setPanelActive(this.panel, show && !marking && !camera);
+      if (!camera && show) {
+        this.cameraRequest?.abort();
+        this.cameraRequest = null;
+        this.paintPhotos();
+        this.place();
+        this.say('Camera cancelled.');
+      }
+    }
+    this.viewfinder.update(this.player.head, camera, performance.now() < this.flashUntil);
+    if (app.getValue(AppState, 'workspacePhotoCount') !== this.photos.length) app.setValue(AppState, 'workspacePhotoCount', this.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.marks.length) app.setValue(AppState, 'workspaceMarkCount', this.marks.length);
-    this.overlay.visible = inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
+    this.overlay.visible = !camera && inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     this.reticle.visible = false;
     if (!show) return;
+    if (camera) {
+      const event = this.cameraTracker.update(this.input.xr, xrSession);
+      if (event && !event.pressedUi && !this.cameraRequest) void this.capturePhoto(app);
+      return;
+    }
     const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
     if (summon !== this.seenSummon) { this.seenSummon = summon; this.place(); }
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
@@ -284,18 +325,17 @@ export class WorkspaceSystem extends createSystem({
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
-    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedCamera !== !!this.cameraFrame) {
+    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length) {
       this.selectedId = id;
       this.selectedKind = kind;
       this.paintedMarks = this.marks.length;
-      this.paintedCamera = !!this.cameraFrame;
+      this.paintedPhotoCount = this.photos.length;
       const context: string[] = [];
       if (id && kind !== 'none') context.push('Selected ' + (current.fixtures.find(f => f.id === id)?.category ?? kind));
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
-      if (this.cameraFrame) context.push('Camera frame');
+      if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
       this.setText('ai-context', context.join(' / ') || 'No scene context attached');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
-      this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
     this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
     if (roomState.ready && marking && !this.aiRequest && !this.voiceRequest) {
@@ -448,6 +488,7 @@ export class WorkspaceSystem extends createSystem({
     this.updateDraftClear();
     this.doc?.getElementById('ai-mark')?.setProperties({ disabled: busy || recording });
     this.promptInput?.setEnabled(!busy && !recording);
+    this.paintPhotos();
     this.doc?.getElementById<UIKit.Text>('ai-transcript-label')?.setProperties({
       text: recording ? (this.transcribing ? 'Transcribing...' : 'Listening...') : busy ? 'Waiting for reply...' : headsetText(this.transcript) || 'Type or dictate a request',
       color: busy ? '#a5a7ad' : '#f4f4f5',
@@ -514,10 +555,14 @@ export class WorkspaceSystem extends createSystem({
     this.updateTranscript('');
   }
 
-  private resetConversation(): void {
+  private resetConversation(clearPhotos = true): void {
     this.cancelAIRequest();
     this.cancelVoice();
     this.history.length = 0;
+    if (clearPhotos) {
+      this.cancelCamera();
+      this.clearPhotos();
+    }
     this.clearTranscript();
     this.chat?.clear();
     this.refreshChatControls(isLiveAI(loadAIConfig()));
@@ -567,7 +612,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, history: this.history, activeProposal: proposal, photo: this.cameraFrame, signal: request.signal,
+        prompt, viewer, history: this.history, activeProposal: proposal, photos: this.photos, signal: request.signal,
         onThought: (excerpt) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, excerpt); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -585,6 +630,7 @@ export class WorkspaceSystem extends createSystem({
       this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000);
       this.say(result.proposal ? 'Review the proposed changes below' : '');
       this.pendingDraft = null;
+      if (!result.issue) this.clearPhotos();
       if (this.voiceReplies) void this.playback.play(config, reply).catch(() => {if(this.open&&this.voiceReplies)this.say('Voice reply unavailable. Check the speech model in AI Setup.');});
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
@@ -607,9 +653,8 @@ export class WorkspaceSystem extends createSystem({
   private stopInput(): void {
     this.cancelAIRequest();
     this.cancelVoice();
-    this.cameraRequest?.abort();
-    this.cameraRequest = null;
-    this.cameraFrame = null;
+    this.cancelCamera();
+    this.clearPhotos();
     this.promptInput?.close();
   }
 
@@ -655,20 +700,85 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private async look(): Promise<void> {
+  private paintPhotos(): void {
+    paintWorkspacePhotos(this.doc, this.photos, !!this.aiRequest || !!this.voiceRequest || !!this.cameraRequest);
+  }
+
+  private clearPhotos(): void {
+    for (const photo of this.photos) disposeWorkspacePhoto(photo);
+    this.photos.length = 0;
+    this.paintPhotos();
+  }
+
+  private cancelCamera(): void {
+    this.cameraRequest?.abort();
+    this.cameraRequest = null;
+    this.cameraTracker.reset();
+    this.viewfinder.mesh.visible = false;
+    this.queries.app.entities.values().next().value?.setValue(AppState, 'workspaceCamera', false);
+  }
+
+  private look(app: Entity): void {
     if (!workspacePreferences().camera) return this.say('Enable camera input in AI Setup on the companion page first.');
-    if (this.cameraRequest) return;
+    if (this.photos.length >= MAX_PHOTOS) return this.say('Four photos attached. Remove one before taking another.');
+    if (this.cameraRequest || this.aiRequest || this.voiceRequest) return;
+    this.promptInput?.blur();
+    this.cameraTracker.reset();
+    this.flashUntil = 0;
+    setPanelActive(this.panel, false);
+    app.setValue(AppState, 'workspaceCamera', true);
+  }
+
+  private photoContext(): AIPhotoContext {
+    const { session, transform } = appContext();
+    const head = this.player.head;
+    head.getWorldPosition(this.headPosition);
+    head.getWorldQuaternion(this.headRotation);
+    this.headDirection.set(0,0,-1).applyQuaternion(this.headRotation);
+    const yaw = this.headEuler.setFromQuaternion(this.headRotation, 'YXZ').y;
+    this.headHeading.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const env = this.headSurfaces.hit(this.queries.planes.entities, this.headPosition, this.headDirection, transform);
+    return buildPhotoContext(session.store.plan, transform, this.headGaze, this.headHeading, env);
+  }
+
+  private async capturePhoto(app: Entity): Promise<void> {
     const request = new AbortController();
     this.cameraRequest = request;
-    if (!this.aiRequest) this.say('Requesting a camera frame…');
+    this.flashUntil = performance.now() + 140;
+    let status = 'Photo attached.';
+    let photo: WorkspacePhoto | undefined;
     try {
-      this.cameraFrame = await captureService.takePhoto(request.signal, (ctx) =>
-        drawFrameMarks(ctx, this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera, appContext().transform, this.marks));
-      if (!this.aiRequest) this.say('Camera frame attached. Remove it before sending if you want a text-only request.');
+      let context = this.photoContext();
+      const blob = await captureService.takePhoto(request.signal, ctx => {
+        // Read the head pose at the actual camera frame, not the hand ray.
+        context = this.photoContext();
+        drawFrameMarks(ctx, this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera, appContext().transform, this.marks);
+      });
+      request.signal.throwIfAborted();
+      photo = await makeWorkspacePhoto(blob, context, request.signal);
+      const remaining = this.flashUntil - performance.now();
+      if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+      request.signal.throwIfAborted();
+      this.photos.push(photo);
+      photo = undefined;
+      status = `${this.photos.length}/4 photos attached. Add another angle or send your request.`;
     } catch {
-      if (!request.signal.aborted && !this.aiRequest) this.say('The browser could not provide a camera frame.');
+      if (!request.signal.aborted) status = 'The browser could not provide a camera frame. Check camera permission and try again.';
     } finally {
-      if (this.cameraRequest === request) this.cameraRequest = null;
+      if (photo) disposeWorkspacePhoto(photo);
+      if (this.cameraRequest === request) {
+        this.cameraRequest = null;
+        this.cameraMode = false;
+        this.cameraTracker.reset();
+        app.setValue(AppState, 'workspaceCamera', false);
+        this.viewfinder.mesh.visible = false;
+        this.paintPhotos();
+        if (this.open) {
+          setPanelActive(this.panel, true);
+          this.place();
+          this.say(status);
+        }
+      }
     }
   }
 }
