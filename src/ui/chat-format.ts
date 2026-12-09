@@ -1,5 +1,11 @@
 export type ChatBlock = { kind: 'text' | 'heading' | 'list' | 'code'; text: string };
 
+// The shipped headset font does not include common typographic punctuation.
+export function headsetText(text: string): string {
+  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-').replaceAll('…', '...').replaceAll('•', '-');
+}
+
 function inline(text: string): string {
   return text
     .replace(/!?\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
@@ -17,7 +23,7 @@ export function chatBlocks(reply: string): ChatBlock[] {
     if (paragraph.length) blocks.push({ kind: 'text', text: inline(paragraph.join(' ')) });
     paragraph = [];
   };
-  for (const raw of reply.replaceAll('\r\n', '\n').split('\n')) {
+  for (const raw of headsetText(reply).replaceAll('\r\n', '\n').split('\n')) {
     const line = raw.trim();
     if (/^```/.test(line)) {
       flush();
@@ -38,7 +44,7 @@ export function chatBlocks(reply: string): ChatBlock[] {
       blocks.push({ kind: 'heading', text: inline(heading[1]!) });
     } else if (item) {
       flush();
-      blocks.push({ kind: 'list', text: (item[2] ? item[2] + '. ' : '• ') + inline(item[3]!) });
+      blocks.push({ kind: 'list', text: (item[2] ? item[2] + '. ' : '- ') + inline(item[3]!) });
     } else if (line) paragraph.push(line);
     else flush();
   }

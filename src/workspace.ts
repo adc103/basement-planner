@@ -18,6 +18,7 @@ import { faceAt, findRoomFaces } from './core/rooms.js';
 import { INCH_M } from './core/units.js';
 import { RightSelectTracker } from './input/right-select.js';
 import { surfaceProbe } from './tools/surface-probe.js';
+import { headsetText } from './ui/chat-format.js';
 import { markStrokePositions } from './ui/mark-stroke.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
@@ -26,7 +27,7 @@ import { uiFocus } from './ui/ui-focus.js';
 
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing your plan and context',
-  waiting: 'Thinking…',
+  waiting: 'Thinking...',
   checking: 'Checking proposed changes',
   repairing: 'Rechecking the proposed changes',
 };
@@ -203,7 +204,7 @@ export class WorkspaceSystem extends createSystem({
       if (id && kind !== 'none') context.push('Selected ' + kind);
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.cameraFrame) context.push('Camera frame');
-      this.setText('ai-context', context.join(' · ') || 'No scene context attached');
+      this.setText('ai-context', context.join(' / ') || 'No scene context attached');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
       this.setText('ai-look-label', this.cameraFrame ? 'Remove frame' : 'Camera');
     }
@@ -358,7 +359,7 @@ export class WorkspaceSystem extends createSystem({
     const seconds = Math.floor((performance.now() - this.startedAt) / 1000);
     if (seconds === this.elapsed) return;
     this.elapsed = seconds;
-    this.say(PROGRESS[this.progress] + (seconds > 0 ? ` · ${seconds}s` : ''));
+    this.say(PROGRESS[this.progress] + (seconds > 0 ? ` | ${seconds}s` : ''));
   }
 
   private cancelAIRequest(): void {
@@ -372,8 +373,8 @@ export class WorkspaceSystem extends createSystem({
     if (this.transcript === value) return;
     this.transcript = value;
     const characters = Array.from(value);
-    const preview = characters.length > 72 ? '…' + characters.slice(-72).join('') : value;
-    this.setText('ai-transcript-label', preview || 'Type or dictate a request');
+    const preview = characters.length > 72 ? '...' + characters.slice(-72).join('') : value;
+    this.setText('ai-transcript-label', headsetText(preview) || 'Type or dictate a request');
   }
 
   private clearTranscript(): void {

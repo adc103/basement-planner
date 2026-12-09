@@ -94,22 +94,26 @@ try {
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
   check('rich and long replies keep the composer within a fixed card',
     Number.isFinite(emptyHeight) && cardHeight() === emptyHeight && shown('ai-send')
-      && replies()[1]?.text.startsWith('• Detail 1') && tail()?.state.clipped);
+      && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
   for (let i = 0; i < 8 && tail()?.state.clipped && !inspect(workspace, '#ai-later').state.disabled; i++) await clickUi('ai-later');
   check('Later reveals the end of a long answer', tail()?.state.visible === true);
   await clickUi('ai-earlier');
   check('Earlier scrolls back through the answer', inspect(workspace, '#ai-later').state.disabled === false);
 
   await send('Hold this request until Stop');
-  check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking…') && shown('ai-stop'), status());
+  check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
   await clickUi('ai-stop');
   check('Stop aborts the fetch and leaves the draft available', browser('status').calls[3]?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
+  await send('Hold this request until Close');
+  await clickUi('ai-close');
+  check('Close still aborts the fetch', browser('status').calls[4]?.canceled === true);
+  await clickUi('ask-ai');
   await send('Hold this request until XR ends');
   cli(['xr', 'exit'], {});
   await sleep(300);
-  check('leaving XR aborts the actual fetch signal', browser('status').calls[4]?.canceled === true);
+  check('leaving XR aborts the actual fetch signal', browser('status').calls[5]?.canceled === true);
 
   await enterXR();
   await wrist();

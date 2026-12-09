@@ -1,5 +1,5 @@
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
-import { chatBlocks } from './chat-format.js';
+import { chatBlocks, headsetText } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
 type Message = { role: Role; text: string; bubble: UIKit.Container };
@@ -37,7 +37,7 @@ export class WorkspaceChat {
     bubble.add(new UIKit.Text({
       text: user ? 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#a6e9d2',
     }));
-    const blocks = user ? [{ kind: 'text', text }] : chatBlocks(text);
+    const blocks = user ? [{ kind: 'text', text: headsetText(text) }] : chatBlocks(text);
     for (const block of blocks) {
       const copy = new UIKit.Text({
         text: block.text, color: '#edf6f3', fontSize: block.kind === 'heading' ? 19 : 17,
