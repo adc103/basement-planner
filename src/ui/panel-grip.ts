@@ -72,12 +72,15 @@ export class PanelGripSystem extends createSystem({}) {
         if (!shown) continue;
         nearest = hit.distance;
         this.held = panel;
-        panel.getWorldPosition(this.offset).sub(hit.point);
+        // Some UIKit targets have hit surfaces in front of the visible card.
+        // Use the card center depth to keep angular motion consistent.
+        panel.getWorldPosition(this.offset).sub(this.ray.ray.origin);
+        this.distance = this.offset.dot(this.ray.ray.direction);
+        this.offset.addScaledVector(this.ray.ray.direction, -this.distance);
         break;
       }
     }
     if (!this.held) return false;
-    this.distance = nearest;
     panelGrip.hand = hand;
     return true;
   }

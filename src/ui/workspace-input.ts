@@ -44,14 +44,14 @@ export class WorkspaceInput {
     this.onText(this.lastRead);
   };
 
-  /** Desktop keyboards can still use this field when support is unspecified. */
+  /** Keep a native text target for hardware keyboards as well as Quest typing. */
   focus(): boolean {
+    if (!this.input.isConnected) return false;
     const session = this.session as (XRSession & { isSystemKeyboardSupported?: boolean }) | null;
-    if (session?.isSystemKeyboardSupported === false || !this.input.isConnected) return false;
     this.input.focus({ preventScroll: true });
     if (this.input.ownerDocument.activeElement !== this.input) return false;
     this.poll ??= setInterval(this.read, 80);
-    return true;
+    return session?.isSystemKeyboardSupported !== false;
   }
 
   edit(key: string): void {

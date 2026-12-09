@@ -99,16 +99,20 @@ export async function gripPanel(entityIndex, targetName) {
   const squeeze = (value) => cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value }] });
   const before = pose();
   await aim(target.position);
+  const { position, orientation } = cli(['xr', 'get-transform'], { device: RIGHT }).result;
   squeeze(1);
   let moved;
   try {
     await sleep(180);
-    await aim({ ...target.position, x: target.position.x + 0.2, y: target.position.y + 0.05 });
+    cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05 }, orientation });
+    await sleep(220);
     moved = pose();
   } finally {
     squeeze(0);
+    await sleep(160);
+    cli(['xr', 'set-transform'], { device: RIGHT, position, orientation });
   }
-  await aim(target.position);
+  await sleep(160);
   const released = pose();
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   return { movement: distance(before, moved), releasedMovement: distance(moved, released) };

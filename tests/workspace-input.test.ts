@@ -49,6 +49,7 @@ describe('Ask AI keyboard input', () => {
   it('keeps the previous draft when focus changes and supports in-app typing', () => {
     const { composer, native, changed } = setup(false);
     expect(composer.focus()).toBe(false);
+    expect(native.ownerDocument.activeElement).toBe(native);
     composer.edit(' 🎨');
     composer.edit('Backspace');
     composer.edit('!');
