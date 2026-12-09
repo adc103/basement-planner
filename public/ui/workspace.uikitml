@@ -40,7 +40,7 @@
       <div id="ai-messages" class="messages">
         <div id="ai-empty" class="empty">
           <div class="empty-title">How can I help with your space?</div>
-          <div class="muted">Point or trace a surface to mark it, or select something before opening Ask AI.</div>
+          <div class="muted">Choose Mark surface to point or trace a real or planned surface, or select something before opening Ask AI.</div>
           <div class="row">
             <Button class="action" id="ai-start-furnish" size="sm" variant="secondary"><ButtonLabel>Furnish this room</ButtonLabel></Button>
             <Button class="action" id="ai-start-clearances" size="sm" variant="secondary"><ButtonLabel>Check clearances</ButtonLabel></Button>
@@ -74,6 +74,7 @@
       <Button id="ai-stop" class="action" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
     </div>
     <div id="ai-toolbar" class="row">
+      <Button class="action" id="ai-mark" size="sm" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel>Mark surface</ButtonLabel></Button>
       <Button class="action" id="ai-look" size="sm" variant="tertiary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
       <Button class="action" id="ai-clear" size="sm" variant="tertiary" style="display: none"><ButtonLabel>Clear mark</ButtonLabel></Button>
       <Button class="action" id="ai-demo" size="sm" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>

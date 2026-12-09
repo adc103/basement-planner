@@ -10,6 +10,17 @@ export default async function checkWorkspaceInput({ page, frame }) {
     return bounds.left >= 0 && bounds.top >= 0 && bounds.left < element.ownerDocument.documentElement.clientWidth &&
       Number(element.ownerDocument.defaultView.getComputedStyle(element).opacity) > 0;
   }), true, 'the native field should stay within the viewport');
+  if (process.env.BP_WORKSPACE_INPUT_ACTION === 'reopen') {
+    const expected = 'Try a taller wall with storage and add two outlets beside the workbench.';
+    assert.equal(await input.inputValue(), expected, 'the reopened keyboard has the original text');
+    assert.equal(await input.evaluate(element => element.selectionStart), expected.length, 'caret is at end of draft');
+    // Confirm real editing works after opening a second time, then restore.
+    await page.keyboard.press('Backspace');
+    assert.equal(await input.inputValue(), expected.slice(0,-1));
+    await page.keyboard.type('.');
+    assert.equal(await input.inputValue(), expected);
+    return { editable: true, reopened: true };
+  }
   await page.keyboard.type('Try a taller wall');
   assert.equal(await input.inputValue(), 'Try a taller wall');
   // Simulate a native keyboard value arriving without a desktop key event.

@@ -44,9 +44,17 @@ export class WorkspaceInput {
   };
 
   /** Keep a native text target for hardware keyboards as well as Quest typing. */
-  focus(): boolean {
-    if (!this.input.isConnected) return false;
+  focus(text = this.lastRead): boolean {
+    if (!this.input.isConnected || this.input.disabled) return false;
     const session = this.session as (XRSession & { isSystemKeyboardSupported?: boolean }) | null;
+    // The native keyboard can dismiss without blurring its DOM target. Re-focus
+    // synchronously from the click and seed both the initial and current value
+    // before Quest opens its editor, rather than opening a stale/empty field.
+    this.write(text);
+    if (this.input.ownerDocument.activeElement === this.input) this.input.blur();
+    this.input.defaultValue = text;
+    this.write(text);
+    this.input.setSelectionRange(text.length, text.length);
     this.input.focus({ preventScroll: true });
     if (this.input.ownerDocument.activeElement !== this.input) return false;
     this.poll ??= setInterval(this.read, 80);

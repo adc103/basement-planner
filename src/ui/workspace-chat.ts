@@ -11,10 +11,11 @@ export class WorkspaceChat {
   private readonly entries: Message[] = [];
   private scrollTo?: Message;
   private scrollFrames = 0;
+  private messageSerial = 0;
   private earlier?: boolean;
   private later?: boolean;
 
-  constructor(private readonly doc: UIKitMLAsset) {
+  constructor(private readonly doc: UIKitMLAsset, private readonly onEdit?: (text: string) => void) {
     this.thread = doc.getElementById<UIKit.Container>('ai-thread') ?? undefined;
     this.messages = doc.getElementById<UIKit.Container>('ai-messages') ?? undefined;
   }
@@ -32,14 +33,20 @@ export class WorkspaceChat {
   append(role: Role, text: string): Message | undefined {
     if (!this.messages) return;
     const user = role === 'user';
+    const editId = user && this.onEdit ? `ai-edit-message-${++this.messageSerial}` : undefined;
     const bubble = new UIKit.Container({
+      ...(editId ? { id: editId } : {}),
       flexDirection: 'column', flexShrink: 0, alignSelf: user ? 'flex-end' : 'stretch',
       width: user ? '78%' : '100%', maxWidth: '100%', minWidth: 0, gap: 5, borderRadius: 10,
       paddingTop: 9, paddingBottom: 9, paddingLeft: 11, paddingRight: 11,
       backgroundColor: user ? '#41454b' : '#303236',
     }, [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
+    if (editId) {
+      bubble.name = editId;
+      bubble.addEventListener('click', () => this.onEdit?.(text));
+    }
     bubble.add(new UIKit.Text({
-      text: user ? 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
+      text: user ? this.onEdit ? 'You | Tap to edit' : 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
     }));
     const blocks = user ? [{ kind: 'text', text: headsetText(text) }] : chatBlocks(text);
     for (const block of blocks) {
