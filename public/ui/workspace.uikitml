@@ -1,30 +1,71 @@
 <style>
-  .root { width: 420px; }
-  .body { flex-direction: column; gap: 12px; padding: 18px; }
-  .row { flex-direction: row; flex-wrap: wrap; gap: 8px; }
-  .title { font-size: 24px; color: #15372b; }
-  .title:dark { color: #f3fff8; }
-  .copy { font-size: 16px; line-height: 1.35; color: #314d41; }
-  .copy:dark { color: #dcebe3; }
-  .prompt-label { max-width: 340px; flex-shrink: 1; text-align: left; }
+  .root { width: 510px; }
+  .body {
+    flex-direction: column; gap: 8px; padding: 14px;
+    background-color: #152326; border-radius: 20px;
+  }
+  .row { flex-direction: row; gap: 6px; align-items: center; }
+  .header { justify-content: space-between; }
+  .title { font-size: 24px; font-weight: 700; color: #f0faf6; }
+  .muted { font-size: 14px; color: #b6ceca; line-height: 1.2; }
+  .context { height: 19px; overflow: hidden; }
+  .thread {
+    height: 222px; flex-shrink: 0; overflow: scroll;
+    background-color: #0f1b1d; border-radius: 12px;
+    border-width: 1px; border-color: #355052;
+  }
+  .messages {
+    flex-direction: column; gap: 9px; padding: 11px;
+    padding-right: 19px; flex-shrink: 0;
+  }
+  .empty { flex-direction: column; padding: 13px; gap: 8px; }
+  .empty-title { font-size: 20px; font-weight: 700; color: #eef8f4; }
+  .navigation { justify-content: space-between; }
+  .status {
+    color: #b9ded2; font-size: 14px; height: 36px; line-height: 1.15;
+    flex-shrink: 1; overflow: hidden;
+  }
+  .prompt { flex-grow: 1; min-width: 0px; height: 44px; }
+  .prompt-label { max-width: 325px; height: 32px; overflow: hidden; text-align: left; }
+  .action { width: 88px; flex-shrink: 0; }
 </style>
 <Panel class="root">
   <div class="body">
-    <div class="title">Design assistant</div>
-    <div id="ai-context" class="copy">Pinch to mark a point. Hold and trace to mark an area.</div>
-    <Button id="ai-transcript" variant="secondary">
-      <ButtonLabel id="ai-transcript-label" class="prompt-label">Type or dictate a request</ButtonLabel>
-    </Button>
-    <div id="ai-response" class="copy">Describe a change or point at a surface.</div>
-    <div class="row">
-      <Button id="ai-send" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
-      <Button id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
-      <Button id="ai-close" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
+    <div class="row header">
+      <div class="title">Ask AI</div>
+      <div class="row">
+        <Button id="ai-new-chat" size="sm" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
+        <Button id="ai-close" size="sm" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
+      </div>
+    </div>
+    <div id="ai-context" class="muted context">No scene context attached</div>
+    <div id="ai-thread" class="thread">
+      <div id="ai-messages" class="messages">
+        <div id="ai-empty" class="empty">
+          <div class="empty-title">How can I help with your space?</div>
+          <div class="muted">Ask about a measurement or describe a change you'd like to preview.</div>
+          <div class="muted">Pinch a surface to mark it, or hold and trace an area. You can also select an item before opening Ask AI.</div>
+        </div>
+      </div>
+    </div>
+    <div class="row navigation">
+      <div id="ai-status" class="status">Ready</div>
+      <div class="row">
+        <Button id="ai-earlier" size="sm" variant="tertiary"><ButtonLabel>Earlier</ButtonLabel></Button>
+        <Button id="ai-later" size="sm" variant="tertiary"><ButtonLabel>Later</ButtonLabel></Button>
+      </div>
     </div>
     <div class="row">
-      <Button id="ai-clear" variant="secondary" style="display: none"><ButtonLabel>Clear latest mark</ButtonLabel></Button>
-      <Button id="ai-new-chat" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
-      <Button id="ai-demo" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
+      <Button id="ai-transcript" class="prompt" variant="secondary">
+        <ButtonLabel id="ai-transcript-label" class="prompt-label">Type or dictate a request</ButtonLabel>
+      </Button>
+      <Button id="ai-send" class="action" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
+      <Button id="ai-stop" class="action" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="ai-look" size="sm" variant="tertiary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
+      <Button id="ai-clear" size="sm" variant="tertiary" style="display: none"><ButtonLabel>Clear mark</ButtonLabel></Button>
+      <Button id="ai-demo" size="sm" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>
   </div>
 </Panel>

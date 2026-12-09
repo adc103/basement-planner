@@ -17,7 +17,8 @@ const wrist = async () => {
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
   await sleep(400);
 };
-const inspect = (entityIndex, selector) => cli(['ui', 'inspect'], { entityIndex, selector }).result.elements[0];
+const layout = (entityIndex, selector) => cli(['ui', 'inspect'], { entityIndex, selector }).result;
+const inspect = (entityIndex, selector) => layout(entityIndex, selector).elements[0];
 const send = async (prompt) => {
   const typed = browser('type', prompt).typed;
   if (typed !== prompt) throw new Error('The workspace input did not receive the test prompt');
@@ -43,7 +44,10 @@ try {
   await clickUi('ask-ai');
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
   const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0].entityIndex;
-  const reply = () => inspect(workspace, '#ai-response')?.text;
+  const replies = () => layout(workspace, '.chat-assistant-copy').elements;
+  const status = () => inspect(workspace, '#ai-status')?.text;
+  const cardHeight = () => layout(workspace, '#ai-thread').panel.computedSize?.height;
+  const emptyHeight = cardHeight();
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
   await pinch({ x: -0.2, y: 1.25, z: -1.02 });
@@ -62,7 +66,8 @@ try {
       && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
       && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
   check('Send shows the reply, clears the input and opens proposal review',
-    reply() === 'I suggest 106 inches.' && transcript === '' && shown('proposal-apply') && shown('ai-new-chat'), reply());
+    replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('proposal-apply') && shown('ai-new-chat'));
+  check('the request appears above the first response', inspect(workspace, '.chat-user-copy')?.text === 'Make this wall 106 inches');
 
   await clickUi('ai-close');
   check('the dock keeps the proposal summary after Close', summary() === 'Set wall to 106 inches', summary());
@@ -80,23 +85,35 @@ try {
 
   await clickUi('ask-ai');
   await clickUi('ai-new-chat');
-  check('New chat clears the history control', !shown('ai-new-chat'));
+  check('New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
   await send('How tall is the wall now?');
   ({ calls, transcript } = browser('status'));
   check('a fresh question reads the committed height and produces only a reply',
     calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
-      && transcript === '' && reply() === 'The wall is 110 inches tall.' && !shown('proposal-apply'), reply());
+      && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
+  const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
+  check('rich and long replies keep the composer within a fixed card',
+    Number.isFinite(emptyHeight) && cardHeight() === emptyHeight && shown('ai-send')
+      && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
+  for (let i = 0; i < 8 && tail()?.state.clipped && !inspect(workspace, '#ai-later').state.disabled; i++) await clickUi('ai-later');
+  check('Later reveals the end of a long answer', tail()?.state.visible === true);
+  await clickUi('ai-earlier');
+  check('Earlier scrolls back through the answer', inspect(workspace, '#ai-later').state.disabled === false);
+
+  await send('Hold this request until Stop');
+  check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
+  await clickUi('ai-stop');
+  check('Stop aborts the fetch and leaves the draft available', browser('status').calls[3]?.canceled === true
+    && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
   await send('Hold this request until Close');
-  check('a pending request shows Thinking', reply() === 'Thinking…', reply());
   await clickUi('ai-close');
-  check('Close aborts the actual fetch signal', browser('status').calls[3]?.canceled === true);
-
+  check('Close still aborts the fetch', browser('status').calls[4]?.canceled === true);
   await clickUi('ask-ai');
   await send('Hold this request until XR ends');
   cli(['xr', 'exit'], {});
   await sleep(300);
-  check('leaving XR aborts the actual fetch signal', browser('status').calls[4]?.canceled === true);
+  check('leaving XR aborts the actual fetch signal', browser('status').calls[5]?.canceled === true);
 
   await enterXR();
   await wrist();
