@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAIClient, jpegMessage, testConnection } from '../src/ai/client';
 import { AI_CONFIG_KEY, defaultAIConfig, isLiveAI, loadAIConfig, normalizeAIConfig, saveAIConfig } from '../src/ai/config';
 import { completeOpenRouterSignIn, OPENROUTER_PKCE_KEY, openRouterSignInUrl, pkceChallenge } from '../src/ai/openrouter-auth';
+import * as sandbox from '../src/plan/model-sandbox';
 import { aiService, parseAIResponse } from '../src/ai/service';
 import { buildReport, debugLog } from '../src/app/debug-report';
 import { createPlanSession } from '../src/app/planSession';
@@ -161,7 +162,7 @@ describe('OpenRouter PKCE', () => {
 
   it('cleans the URL synchronously, consumes state, and stores only the exchanged key with the chosen model', async () => {
     const transient = storage(), persistent = storage();
-    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model' }));
+    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' }));
     const callback = new URL(redirect.searchParams.get('callback_url')!);
     callback.searchParams.set('code', 'one-use-oauth-code');
     const { verifier } = JSON.parse(transient.getItem(OPENROUTER_PKCE_KEY)!);
@@ -175,7 +176,7 @@ describe('OpenRouter PKCE', () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe('https://openrouter.ai/api/v1/auth/keys');
     expect(JSON.parse(String(init?.body))).toEqual({ code: 'one-use-oauth-code', code_verifier: verifier, code_challenge_method: 'S256' });
-    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model' });
+    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' });
     expect(persistent.values.size).toBe(1);
   });
 
@@ -237,6 +238,18 @@ describe('design assistant service', () => {
     expect(result).toEqual(good);
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(JSON.parse(String(fetch.mock.calls[2][1]?.body)).messages.at(-1).content).toContain('Choose a wall');
+  });
+
+  it('feeds exact sandbox compiler errors into hidden repair before approving a model', async () => {
+    const proposed=(code:string)=>({reply:'Furniture preview',proposal:{summary:'Custom table',changes:[{kind:'defineModel',id:'custom-table',model:{kind:'script',bounds:[24,24,30],code}}]}});
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model(proposed('const x = ;'))).mockResolvedValueOnce(model(proposed('add(new THREE.BoxGeometry(24,24,30));')));
+    const prepare=vi.spyOn(sandbox,'prepareModelScript').mockRejectedValueOnce(new Error('Unexpected token ;')).mockResolvedValueOnce([]);
+    try {
+      const result=await aiService.ask({config,plan:createEmptyPlan(),selection:null,marks:[],prompt:'Make a custom table.'},{fetch});
+      expect(result.proposal?.changes[0]).toMatchObject({model:{code:'add(new THREE.BoxGeometry(24,24,30));'}});
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).messages.at(-1).content).toContain('Model custom-table: Unexpected token ;');
+    } finally {prepare.mockRestore();}
   });
 
   it('repairs a Phase 2 proposal with a malformed model reference once', async () => {

@@ -13,7 +13,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if (action === 'status') {
       const input = document.querySelector('input[aria-label="Design request"]');
-      return { calls: window.plannerAIScenario.calls, transcript: input?.value };
+      return { calls: window.plannerAIScenario.calls, transcript: input?.value, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
     }
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();

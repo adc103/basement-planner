@@ -253,7 +253,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     say('Opening OpenRouter…');
     void Promise.resolve().then(async () => {
       const config = draft();
-      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model });
+      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model, sttModel: config.sttModel, ttsModel: config.ttsModel });
       win.location.assign(link);
     }).catch(() => {
       say('Could not start OpenRouter sign-in. Check that this browser can save site data, or enter an API key.');

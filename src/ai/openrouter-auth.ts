@@ -7,6 +7,8 @@ const pendingSchema = z.object({
   verifier: z.string().regex(/^[\w~-]{43,128}$/),
   state: z.string().min(32),
   model: z.string().min(1).max(256).optional(),
+  sttModel: z.string().min(1).max(256).optional(),
+  ttsModel: z.string().min(1).max(256).optional(),
 });
 const keySchema = z.object({ key: z.string().trim().min(1) });
 
@@ -21,7 +23,7 @@ export async function pkceChallenge(verifier: string, cryptoProvider = globalThi
   return base64url(new Uint8Array(await cryptoProvider.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 }
 
-export async function openRouterSignInUrl(url: string, session: SignInStorage, options: { model?: string; crypto?: Crypto } = {}): Promise<string> {
+export async function openRouterSignInUrl(url: string, session: SignInStorage, options: { model?: string; sttModel?: string; ttsModel?: string; crypto?: Crypto } = {}): Promise<string> {
   const cryptoProvider = options.crypto ?? globalThis.crypto;
   const callback = new URL(url);
   callback.searchParams.delete('code');
@@ -30,7 +32,7 @@ export async function openRouterSignInUrl(url: string, session: SignInStorage, o
   const state = base64url(cryptoProvider.getRandomValues(new Uint8Array(32)));
   callback.searchParams.set('state', state);
   const challenge = await pkceChallenge(verifier, cryptoProvider);
-  session.setItem(OPENROUTER_PKCE_KEY, JSON.stringify({ verifier, state, model: options.model }));
+  session.setItem(OPENROUTER_PKCE_KEY, JSON.stringify({ verifier, state, model: options.model, sttModel: options.sttModel, ttsModel: options.ttsModel }));
   const auth = new URL(AUTH_URL);
   auth.searchParams.set('callback_url', callback.href);
   auth.searchParams.set('code_challenge', challenge);
@@ -76,6 +78,6 @@ export async function completeOpenRouterSignIn(nav: SignInNavigation, request: t
   const result = keySchema.safeParse(body);
   if (!result.success) throw new Error('OpenRouter did not return an API key. Try signing in again.');
   const prior = loadAIConfig(nav.storage);
-  saveAIConfig({ ...(prior.provider === 'openrouter' ? prior : defaultAIConfig('openrouter')), ...(pending.model ? { model: pending.model } : {}), apiKey: result.data.key }, nav.storage);
+  saveAIConfig({ ...(prior.provider === 'openrouter' ? prior : defaultAIConfig('openrouter')), ...(pending.model ? { model: pending.model } : {}), ...(pending.sttModel ? { sttModel: pending.sttModel } : {}), ...(pending.ttsModel ? { ttsModel: pending.ttsModel } : {}), apiKey: result.data.key }, nav.storage);
   return true;
 }

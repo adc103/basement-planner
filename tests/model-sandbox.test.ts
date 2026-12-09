@@ -38,6 +38,15 @@ describe('isolated geometry proxy',()=>{
     }
     disposeFixtureModel(compiled);
   });
+  it('flattens nested meshes with position, rotation, quaternion and geometry transforms', async()=>{
+    const commands=validateCommands(await run(`const g=new THREE.Group();g.position.set(1,2,3);g.rotation.z=Math.PI/2;
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(2,3,4).translate(0,0,2),new THREE.MeshStandardMaterial({color:0xaabbcc,finish:'metal'}));
+    mesh.position.set(2,0,0);mesh.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2);g.add(mesh);scene.add(g);`));
+    expect(commands).toHaveLength(1);
+    expect(commands[0].matrix.slice(12,15)).toEqual([expect.closeTo(1),expect.closeTo(4),expect.closeTo(5)]);
+    expect(commands[0].style).toMatchObject({finish:'metal',color:0xaabbcc});
+    expect(()=>validateGeometryBudget(commands)).not.toThrow();
+  });
   it('rejects syntax failures, runtime errors and infinite loops in a killable worker',async()=>{
     await expect(run('const x = ;')).rejects.toThrow();
     await expect(run('throw Error("broken")')).rejects.toThrow('broken');

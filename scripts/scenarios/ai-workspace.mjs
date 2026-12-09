@@ -66,6 +66,11 @@ try {
 
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
+  check('live chat exposes Speak and voice reply controls', shown('ai-speak') && shown('ai-voice'));
+  const initialVoice=browser('status').voiceReplies;
+  await clickUi('ai-voice');
+  check('voice reply toggle persists to this browser', browser('status').voiceReplies === !initialVoice);
+  if (browser('status').voiceReplies) await clickUi('ai-voice');
   await pinch({ x: -0.52, y: 1.25, z: -1.02 });
   await aim({ x: -0.92, y: 1.0, z: -1.02 });
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });

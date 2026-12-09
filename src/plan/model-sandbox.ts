@@ -116,15 +116,22 @@ export function executeModelScript(code: string, signal?: AbortSignal): Promise<
 
 export let preparedModelRevision = 0;
 const prepared = new Map<string, ModelCommand[]>();
+const preparedByModel = new WeakMap<ScriptModel, ModelCommand[]>();
 const key=(model: ScriptModel)=>JSON.stringify([model.bounds,model.code]);
-export function preparedCommands(model: ScriptModel): ModelCommand[] | undefined {return prepared.get(key(model));}
+export function preparedCommands(model: ScriptModel): ModelCommand[] | undefined {
+  const existing=preparedByModel.get(model);
+  if(existing)return existing;
+  const commands=prepared.get(key(model));
+  if(commands)preparedByModel.set(model,commands);
+  return commands;
+}
 export async function prepareModelScript(model: ScriptModel, signal?: AbortSignal): Promise<ModelCommand[]> {
   let commands=preparedCommands(model);
   if(!commands) commands=await executeModelScript(model.code,signal);
   signal?.throwIfAborted();
   validateGeometryBudget(commands);
   if(prepared.size>=32)prepared.delete(prepared.keys().next().value!);
-  prepared.set(key(model),commands);preparedModelRevision++;return commands;
+  prepared.set(key(model),commands);preparedByModel.set(model,commands);preparedModelRevision++;return commands;
 }
 export function validateGeometryBudget(commands: readonly ModelCommand[]): void {
   let triangles=0;

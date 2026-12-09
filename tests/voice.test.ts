@@ -45,4 +45,19 @@ describe('native voice',()=>{
     await vi.waitFor(()=>expect(fetch).toHaveBeenCalledOnce());playback.stop();
     await expect(pending).resolves.toBeUndefined();expect(canceled).toBe(true);
   });
+  it('stops a playing audio element and revokes its object URL on barge-in', async()=>{
+    const pause=vi.fn(),load=vi.fn(),removeAttribute=vi.fn(),play=vi.fn().mockResolvedValue(undefined);
+    const audio={pause,load,removeAttribute,play,onended:null,onerror:null};
+    vi.stubGlobal('Audio',function(){return audio;});
+    const revoke=vi.spyOn(URL,'revokeObjectURL');
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));
+    const playback=new VoicePlayback();
+    try{
+      await playback.play({...defaultAIConfig('openrouter'),apiKey:'voice-test-key'},'A chair is 7 feet wide.',{fetch});
+      expect(play).toHaveBeenCalledOnce();expect(playback.active).toBe(true);
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'openai/gpt-4o-mini-tts',voice:'alloy',response_format:'mp3'});
+      playback.stop();expect(pause).toHaveBeenCalledOnce();expect(revoke).toHaveBeenCalledOnce();expect(playback.active).toBe(false);
+    }finally{playback.stop();revoke.mockRestore();vi.unstubAllGlobals();}
+  });
+
 });

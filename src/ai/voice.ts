@@ -50,6 +50,12 @@ export class VoiceRecorder {
     signal.throwIfAborted();
     const stream = await navigator.mediaDevices.getUserMedia({audio:true});
     let context: AudioContext | undefined, timer: ReturnType<typeof setInterval> | undefined, abort: (()=>void) | undefined;
+    const stopTracks = () => { for (const track of stream.getTracks()) track.stop(); };
+    const stopEarly = () => {
+      stopTracks();
+      if (context && context.state !== 'closed') void context.close().catch(()=>{});
+    };
+    signal.addEventListener('abort', stopEarly, {once:true});
     try {
       signal.throwIfAborted();
       context = new AudioContext();
@@ -76,11 +82,12 @@ export class VoiceRecorder {
       });
     } finally {
       if(timer!==undefined)clearInterval(timer);
+      signal.removeEventListener('abort',stopEarly);
       if(abort)signal.removeEventListener('abort',abort);
       if(this.recorder?.state==='recording')this.recorder.stop();
       this.recorder=null;
-      for(const track of stream.getTracks())track.stop();
-      await context?.close().catch(()=>{});
+      stopTracks();
+      if(context && context.state !== 'closed') await context.close().catch(()=>{});
     }
   }
 }
