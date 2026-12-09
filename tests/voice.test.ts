@@ -1,8 +1,44 @@
 import { describe, it, expect, vi } from 'vitest';
-import { defaultAIConfig, voiceModels } from '../src/ai/config';
+import { defaultAIConfig, normalizeAIConfig, voiceModels } from '../src/ai/config';
 import { encodeWav, SilenceDetector, spokenText, transcribe, VoicePlayback } from '../src/ai/voice';
 
 describe('native voice',()=>{
+  it('uses provider-specific defaults, migrates the old OpenRouter default, and preserves custom voices', () => {
+    const router = defaultAIConfig('openrouter');
+    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-4o-mini-transcribe',ttsModel:'google/gemini-2.5-flash-tts',ttsVoice:'Zephyr'});
+    expect(voiceModels(normalizeAIConfig({...router,ttsModel:'openai/gpt-4o-mini-tts'}))).toEqual(voiceModels(router));
+    expect(voiceModels(defaultAIConfig('openai'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
+    expect(voiceModels(defaultAIConfig('custom'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
+    expect(voiceModels(normalizeAIConfig({...router,ttsModel:'google/custom-tts',ttsVoice:'  Kore  '}))).toMatchObject({ttsModel:'google/custom-tts',ttsVoice:'Kore'});
+  });
+
+  it('unlocks synchronously without reporting playback and reuses the same audio across delayed replies', async () => {
+    const audio = {src:'',play:vi.fn().mockResolvedValue(undefined),pause:vi.fn(),load:vi.fn(),removeAttribute:vi.fn(),onended:null,onerror:null};
+    const Audio = vi.fn(function(){return audio;});
+    vi.stubGlobal('Audio',Audio);
+    const changed = vi.fn(), playback = new VoicePlayback(changed);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));
+    const config = {...defaultAIConfig('openrouter'),apiKey:'voice-test-key',ttsVoice:'Kore'};
+    try {
+      playback.unlock();
+      expect(audio.play).toHaveBeenCalledOnce();
+      expect(audio.src).toMatch(/^data:audio\/wav/);
+      expect(playback.active).toBe(false);
+      expect(changed).not.toHaveBeenCalled();
+      playback.stop(); // The Send handler cancels pending work immediately after unlocking.
+      expect(audio.pause).not.toHaveBeenCalled();
+      await playback.play(config,'First response',{fetch});
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'google/gemini-2.5-flash-tts',voice:'Kore'});
+      expect(audio.src).toMatch(/^blob:/);
+      playback.stop();
+      expect(playback.active).toBe(false);
+      playback.unlock();
+      await playback.play(config,'Second response',{fetch});
+      expect(Audio).toHaveBeenCalledOnce();
+      expect(audio.play).toHaveBeenCalledTimes(3);
+    } finally {playback.stop();vi.unstubAllGlobals();}
+  });
+
   it('downmixes stereo and resamples to 16k PCM WAV',()=>{
     const wave=encodeWav([new Float32Array(480).fill(1),new Float32Array(480).fill(0)],48000);
     const v=new DataView(wave);
@@ -55,7 +91,7 @@ describe('native voice',()=>{
     try{
       await playback.play({...defaultAIConfig('openrouter'),apiKey:'voice-test-key'},'A chair is 7 feet wide.',{fetch});
       expect(play).toHaveBeenCalledOnce();expect(playback.active).toBe(true);
-      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'openai/gpt-4o-mini-tts',voice:'alloy',response_format:'mp3'});
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'google/gemini-2.5-flash-tts',voice:'Zephyr',response_format:'mp3'});
       playback.stop();expect(pause).toHaveBeenCalledOnce();expect(revoke).toHaveBeenCalledOnce();expect(playback.active).toBe(false);
     }finally{playback.stop();revoke.mockRestore();vi.unstubAllGlobals();}
   });

@@ -22,18 +22,23 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       window.plannerAIScenario?.restore();
       return { restored: true };
     }
+    if (action === 'check-sandbox') {
+      const { prepareModelScript, executeModelScript } = await import('/src/plan/model-sandbox.ts');
+      const isolated = await executeModelScript('if(typeof localStorage!=="undefined" || typeof parent!=="undefined") throw Error("parent storage exposed"); add(new THREE.BoxGeometry(1,1,1));');
+      let timedOut=false, rejectedOverflow=false;
+      try {await executeModelScript('while(true){}', undefined, 300);} catch(e){timedOut=/timed out/i.test(e.message);}
+      try {await prepareModelScript({kind:'script',bounds:[20,20,20],code:'for(let i=0;i<20;i++) add(new THREE.SphereGeometry(10,48,32))'});} catch(e){rejectedOverflow=/25,000 triangles/.test(e.message);}
+      if(isolated.length!==1||!timedOut||!rejectedOverflow) throw Error('Sandbox budget or opaque-origin isolation failed');
+      return { isolated: true, timedOut, rejectedOverflow };
+    }
+    if (action === 'install' && window.plannerAIScenario) return { installed: true };
     if (action !== 'install') throw new Error('Unknown AI scenario action');
 
     // Load Vite modules while the browser is idle, before the immersive session.
     const { planSpace } = await import('/src/app/plan-space.ts');
     const { appContext } = await import('/src/app/context.ts');
-    const { prepareModelScript, executeModelScript } = await import('/src/plan/model-sandbox.ts');
     const { addWallBetween } = await import('/src/core/ops.ts');
-    const isolated = await executeModelScript('if(typeof localStorage!=="undefined" || typeof parent!=="undefined") throw Error("parent storage exposed"); add(new THREE.BoxGeometry(1,1,1));');
-    let timedOut=false, rejectedOverflow=false;
-    try {await executeModelScript('while(true){}');} catch(e){timedOut=/timed out/i.test(e.message);}
-    try {await prepareModelScript({kind:'script',bounds:[20,20,20],code:'for(let i=0;i<20;i++) add(new THREE.SphereGeometry(10,48,32))'});} catch(e){rejectedOverflow=/25,000 triangles/.test(e.message);}
-    if(isolated.length!==1||!timedOut||!rejectedOverflow) throw Error('Sandbox budget or opaque-origin isolation failed');
+    if (window.plannerAIScenario) return { installed: true };
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
     const key = 'bp:ai-config:v1';
     const saved = localStorage.getItem(key);
@@ -155,6 +160,6 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         ].join('\n') };
       return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
     };
-    return { installed: true, isolated: true, timedOut, rejectedOverflow };
+    return { installed: true };
   }, { action, prompt });
 }

@@ -162,7 +162,7 @@ describe('OpenRouter PKCE', () => {
 
   it('cleans the URL synchronously, consumes state, and stores only the exchanged key with the chosen model', async () => {
     const transient = storage(), persistent = storage();
-    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' }));
+    const redirect = new URL(await openRouterSignInUrl('https://planner.test/app/?dev#ai', transient, { model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out', ttsVoice:'Kore' }));
     const callback = new URL(redirect.searchParams.get('callback_url')!);
     callback.searchParams.set('code', 'one-use-oauth-code');
     const { verifier } = JSON.parse(transient.getItem(OPENROUTER_PKCE_KEY)!);
@@ -176,7 +176,7 @@ describe('OpenRouter PKCE', () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe('https://openrouter.ai/api/v1/auth/keys');
     expect(JSON.parse(String(init?.body))).toEqual({ code: 'one-use-oauth-code', code_verifier: verifier, code_challenge_method: 'S256' });
-    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out' });
+    expect(loadAIConfig(persistent)).toMatchObject({ provider: 'openrouter', apiKey: KEY, model: 'my-vision-model', sttModel:'voice-in', ttsModel:'voice-out', ttsVoice:'Kore' });
     expect(persistent.values.size).toBe(1);
   });
 

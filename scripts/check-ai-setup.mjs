@@ -7,6 +7,7 @@ export default async function checkAISetup({ page, frame }) {
   const model = runtime.getByLabel('Model ID');
   const stt = runtime.getByLabel('Speech to text model');
   const tts = runtime.getByLabel('Voice reply model');
+  const voice = runtime.getByLabel('Voice ID', { exact: true });
   const key = runtime.getByLabel('API key', { exact: true });
   const status = runtime.locator('#ai-connection-status');
   const save = runtime.getByRole('button', { name: 'Save AI settings' });
@@ -18,7 +19,12 @@ export default async function checkAISetup({ page, frame }) {
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), true);
   assert.equal(await model.inputValue(), 'openai/gpt-4.1-mini');
   assert.equal(await stt.inputValue(), 'openai/gpt-4o-mini-transcribe');
-  assert.equal(await tts.inputValue(), 'openai/gpt-4o-mini-tts');
+  assert.equal(await tts.inputValue(), 'google/gemini-2.5-flash-tts');
+  assert.equal(await voice.inputValue(), 'Zephyr');
+  await tts.fill('example-speech');
+  assert.equal(await voice.inputValue(), 'alloy');
+  await tts.fill('google/gemini-2.5-flash-tts');
+  assert.equal(await voice.inputValue(), 'Zephyr');
   await key.fill('mock-openrouter-key');
   await runtime.getByRole('button', { name: 'Show key' }).click();
   assert.equal(await key.getAttribute('type'), 'text');
@@ -33,6 +39,7 @@ export default async function checkAISetup({ page, frame }) {
   await model.fill('example-vision');
   await stt.fill('example-transcribe');
   await tts.fill('example-speech');
+  await voice.fill('custom-voice');
   await key.fill('mock-custom-key');
 
   const endpoint = 'https://planner-ai-test.invalid/v1/chat/completions';
@@ -53,7 +60,7 @@ export default async function checkAISetup({ page, frame }) {
     await save.click();
     await status.filter({ hasText: 'Ask AI will use this provider.' }).waitFor();
     const stored = await provider.evaluate((el) => el.ownerDocument.defaultView.localStorage.getItem('bp:ai-config:v1'));
-    assert.deepEqual(JSON.parse(stored), { provider: 'custom', model: 'example-vision', baseUrl: 'https://planner-ai-test.invalid/v1', apiKey: 'mock-custom-key', sttModel:'example-transcribe', ttsModel:'example-speech' });
+    assert.deepEqual(JSON.parse(stored), { provider: 'custom', model: 'example-vision', baseUrl: 'https://planner-ai-test.invalid/v1', apiKey: 'mock-custom-key', sttModel:'example-transcribe', ttsModel:'example-speech', ttsVoice:'custom-voice' });
     await runtime.getByRole('button', { name: 'Clear key' }).click();
     assert.equal(await key.inputValue(), '');
     assert.equal(await provider.evaluate((el) => JSON.parse(el.ownerDocument.defaultView.localStorage.getItem('bp:ai-config:v1')).apiKey), undefined);

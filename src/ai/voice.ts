@@ -124,13 +124,26 @@ export class VoicePlayback {
   constructor(private readonly onActive?: (active: boolean)=>void) {}
   private request?: AbortController;
   private audio?: HTMLAudioElement;
+  private unlocked = false;
+  private unlocking = false;
   private url?: string;
   private speech?: SpeechSynthesisUtterance;
-  get active(): boolean {return !!(this.request||this.audio||this.speech);}
+  get active(): boolean {return !!(this.request||this.speech);}
+  // Start an audible-capable (but silent) media element in the click's activation
+  // window. Keep this same element for every later asynchronous voice reply.
+  unlock(): void {
+    if (this.unlocked || this.unlocking || this.url || typeof Audio === 'undefined') return;
+    const audio = this.audio ??= new Audio();
+    this.unlocking = true;
+    audio.src = 'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    void audio.play().then(() => {this.unlocked = true;}).catch(() => {
+      // A gesture may not carry browser activation on every XR input mode; retry next click.
+    }).finally(() => {this.unlocking = false;});
+  }
   stop(): void {
     const wasActive=this.active;
     this.request?.abort();this.request=undefined;
-    if(this.audio){this.audio.onended=this.audio.onerror=null;this.audio.pause();this.audio.removeAttribute('src');this.audio.load();this.audio=undefined;}
+    if(this.audio && this.url){this.audio.onended=this.audio.onerror=null;this.audio.pause();this.audio.removeAttribute('src');this.audio.load();}
     if(this.url){URL.revokeObjectURL(this.url);this.url=undefined;}
     if(this.speech){const speech=this.speech;this.speech=undefined;speech.onend=speech.onerror=null;globalThis.speechSynthesis?.cancel();}
     if(wasActive)this.onActive?.(false);
@@ -142,14 +155,17 @@ export class VoicePlayback {
     const controller=new AbortController();this.request=controller;this.onActive?.(true);
     try {
       const sdk=createProviderSDK(config,options);
-      const response=await sdk.audio.speech.create({model:voiceModels(config).ttsModel,voice:'alloy',input,response_format:'mp3'},{signal:controller.signal});
+      const { ttsModel, ttsVoice } = voiceModels(config);
+      const response=await sdk.audio.speech.create({model:ttsModel,voice:ttsVoice,input,response_format:'mp3'},{signal:controller.signal});
       const blob=await response.blob();
       if(controller.signal.aborted)return;
       this.url=URL.createObjectURL(blob);
-      const audio=new Audio(this.url);this.audio=audio;
-      audio.onended=()=>{if(this.audio===audio)this.stop();};
-      audio.onerror=()=>{if(this.audio===audio)this.stop();};
+      const audio=this.audio ??= new Audio();
+      audio.src=this.url;
+      audio.onended=()=>{if(this.request===controller)this.stop();};
+      audio.onerror=()=>{if(this.request===controller)this.stop();};
       await audio.play();
+      this.unlocked = true;
     }catch(error){
       if(controller.signal.aborted)return;
       this.stop();

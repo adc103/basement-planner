@@ -11,6 +11,7 @@ class Vector2 {
 class Vector3 extends Vector2 {
   constructor(x=0,y=0,z=0){super(x,y);this.z=z}
   set(x,y,z=0){super.set(x,y);this.z=z;return this} clone(){return new Vector3(this.x,this.y,this.z)}
+  setScalar(s){return this.set(s,s,s)}
   toArray(){return [this.x,this.y,this.z]} copy(v){return this.set(v.x,v.y,v.z)}
   add(v){return this.set(this.x+v.x,this.y+v.y,this.z+v.z)}
   sub(v){return this.set(this.x-v.x,this.y-v.y,this.z-v.z)}
@@ -61,14 +62,27 @@ const primitive = type => class extends Geometry {constructor(...args){super(typ
 class LatheGeometry extends Geometry {constructor(points,...args){super('lathe',[points.map(p=>p.toArray()),...args])}}
 class ExtrudeGeometry extends Geometry {constructor(shape,options={}){super('extrude',[shape,options])}}
 class TubeGeometry extends Geometry {constructor(curve,...args){super('tube',[curve,...args])}}
-class MeshStandardMaterial {constructor(options={}){Object.assign(this,options)}}
+class Color {
+  constructor(value=0xffffff){
+    if(value instanceof Color)value=value.getHex();
+    if(typeof value==='string' && /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(value)){
+      const hex=value.slice(1);value=parseInt(hex.length===3?[...hex].map(c=>c+c).join(''):hex,16);
+    }
+    if(!Number.isInteger(value)||value<0||value>0xffffff)throw Error('Use a valid hex color');
+    this.hex=value;
+  }
+  getHex(){return this.hex}
+  getStyle(){return '#'+this.hex.toString(16).padStart(6,'0')}
+}
+const normalizeColor=color=>color instanceof Color?color.getHex():color;
+class MeshStandardMaterial {constructor(options={}){Object.assign(this,options);this.color=new Color(options.color??'#aaaaaa')}}
 class Group {
   constructor(){this.children=[];this.position=new Vector3();this.rotation=new Euler();this.quaternion=new Quaternion();this.scale=new Vector3(1,1,1)}
   add(...objects){cap(this.children.length+objects.length,120,'Group');this.children.push(...objects);return this}
   rotateX(a){this.rotation.x+=a;return this} rotateY(a){this.rotation.y+=a;return this} rotateZ(a){this.rotation.z+=a;return this}
 }
 class Mesh extends Group {constructor(geometry,material){super();this.geometry=geometry;this.material=material}}
-const THREE=Object.freeze({Vector2,Vector3,Euler,Quaternion,Matrix4,Shape,Path,CatmullRomCurve3,Group,Mesh,MeshStandardMaterial,BoxGeometry:primitive('box'),CylinderGeometry:primitive('cylinder'),ConeGeometry:primitive('cone'),SphereGeometry:primitive('sphere'),TorusGeometry:primitive('torus'),LatheGeometry,ExtrudeGeometry,TubeGeometry,MathUtils:{degToRad:a=>a*Math.PI/180}});
+const THREE=Object.freeze({Vector2,Vector3,Color,Euler,Quaternion,Matrix4,Shape,Path,CatmullRomCurve3,Group,Mesh,MeshStandardMaterial,BoxGeometry:primitive('box'),CylinderGeometry:primitive('cylinder'),ConeGeometry:primitive('cone'),SphereGeometry:primitive('sphere'),TorusGeometry:primitive('torus'),LatheGeometry,ExtrudeGeometry,TubeGeometry,MathUtils:{degToRad:a=>a*Math.PI/180}});
 const scene=new Group();
 const roundedBox=(w,d,h,r)=>new Geometry('roundedBox',[w,d,h,r]);
 const add=(g,o={})=>{
@@ -76,12 +90,12 @@ const add=(g,o={})=>{
   cap(commands.length+1,120,'Model command count');
   const {color='#aaaaaa',finish='matte',roughness,metalness,opacity,pos=[0,0,0],rot=[0,0,0],scale=[1,1,1],mirrorX=false}=o;
   const matrix=new Matrix4().compose(new Vector3(...pos),new Quaternion().setFromEuler(new Euler(...rot)),new Vector3(...scale)).multiply(g.matrix);
-  commands.push({type:g.type,args:g.args,matrix:matrix.elements,style:{color,finish,roughness,metalness,opacity},mirrorX});
+  commands.push({type:g.type,args:g.args,matrix:matrix.elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity},mirrorX});
 };
 const walk=(obj,parent,depth=0)=>{
   cap(depth,12,'Group depth');const q=obj.quaternion;
   const m=parent.clone().multiply(new Matrix4().compose(obj.position,q.x||q.y||q.z||q.w!==1?q:new Quaternion().setFromEuler(obj.rotation),obj.scale));
-  if(obj.geometry){cap(commands.length+1,120,'Model command count');const {color='#aaaaaa',finish='matte',roughness,metalness,opacity}=obj.material||{};commands.push({type:obj.geometry.type,args:obj.geometry.args,matrix:m.clone().multiply(obj.geometry.matrix).elements,style:{color,finish,roughness,metalness,opacity},mirrorX:false})}
+  if(obj.geometry){cap(commands.length+1,120,'Model command count');const {color='#aaaaaa',finish='matte',roughness,metalness,opacity}=obj.material||{};commands.push({type:obj.geometry.type,args:obj.geometry.args,matrix:m.clone().multiply(obj.geometry.matrix).elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity},mirrorX:false})}
   for(const child of obj.children)walk(child,m,depth+1)
 };
 `;
