@@ -269,6 +269,24 @@ describe('shared XR ribbons and inline assistant turn', () => {
     ribbon.dispose();
   });
 
+  it('keeps completed sub-second reasoning readable as one second', () => {
+    const messages = new UIKit.Container();
+    const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : undefined };
+    const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset);
+    chat.beginAssistantTurn();
+    chat.updateThought('Thinking...', 0, 'Checking fit');
+    const bubble = messages.children[0] as UIKit.Container;
+    const section = bubble.children[1] as UIKit.Container;
+    const pill = section.children[0] as UIKit.Container;
+    const label = pill.children[0] as UIKit.Text;
+    chat.finishAssistantTurn('Ready', 0.2);
+    expect(label.properties.peek().text).toBe('Thought for 1s >');
+    expect(pill.properties.peek().minHeight).toBe(36);
+    expect(pill.properties.peek().pointerEvents).toBe('auto');
+    chat.clear();
+    messages.dispose();
+  });
+
   it('collapses the live assistant thought inside the reply, toggles it and rolls back pending turns', () => {
     const messages = new UIKit.Container();
     const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : undefined };

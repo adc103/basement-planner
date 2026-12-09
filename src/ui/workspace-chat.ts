@@ -30,7 +30,7 @@ export class WorkspaceChat {
     const id = `ai-thought-toggle-${++this.thoughtSerial}`;
     const section = new UIKit.Container({ flexDirection: 'column', gap: 3, width: '100%', minWidth: 0 });
     const pill = new UIKit.Container({ id, flexDirection: 'row', padding: 7, flexShrink: 0,
-      width: '100%', minWidth: 0, borderRadius: 7, backgroundColor: '#41454b', cursor: 'pointer' }, ['chat-thought-pill']);
+      width: '100%', minWidth: 0, minHeight: 36, alignItems: 'center', pointerEvents: 'auto', borderRadius: 7, backgroundColor: '#41454b', cursor: 'pointer' }, ['chat-thought-pill']);
     pill.name = id;
     const label = new UIKit.Text({ text: 'Thinking... 0s v', fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
     const body = new UIKit.Text({ text: '', width: '100%', minWidth: 0, flexShrink: 1,
@@ -84,7 +84,7 @@ export class WorkspaceChat {
   }
 
   private paintThought(thought: Thought): void {
-    thought.label.setProperties({ text: (thought.done ? `Thought for ${Math.floor(thought.seconds)}s` : `Thinking... ${Math.floor(thought.seconds)}s`) + (thought.expanded ? ' v' : ' >') });
+    thought.label.setProperties({ text: (thought.done ? `Thought for ${Math.max(1, Math.round(thought.seconds))}s` : `Thinking... ${Math.floor(thought.seconds)}s`) + (thought.expanded ? ' v' : ' >') });
     thought.body.setProperties({ display: thought.expanded ? 'flex' : 'none', text: thought.excerpt || thought.stage || 'Preparing your request' });
   }
 
@@ -187,7 +187,11 @@ export class WorkspaceChat {
         this.scrollTo = undefined;
       }
     }
-    const y = this.thread.scrollPosition.peek()[1];
+    // Collapsing a thought (or removing a pending message) can shrink the
+    // scroll range. Clamp the old offset once the new Yoga layout is available.
+    const current = this.thread.scrollPosition.peek();
+    const y = Math.max(0, Math.min(max, current[1]));
+    if (current[0] !== 0 || current[1] !== y) this.thread.scrollPosition.value = [0, y];
     const earlier = y > 1;
     const later = y < max - 1;
     if (earlier !== this.earlier) this.doc.getElementById('ai-earlier')?.setProperties({ disabled: !(this.earlier = earlier) });

@@ -92,6 +92,8 @@ export class InspectorSystem extends createSystem({
     this.leaderDot = new Mesh(dots, material);
     this.leaderDot.name = 'InspectorLeaderAnchor';
     this.panelDot = new Mesh(dots, material);
+    this.leaderDot.renderOrder = this.panelDot.renderOrder = 19;
+    this.leaderDot.frustumCulled = this.panelDot.frustumCulled = false;
     this.leader.add(this.leaderDot, this.panelDot);
     this.world.createTransformEntity(this.leader);
     this.cleanupFuncs.push(() => {

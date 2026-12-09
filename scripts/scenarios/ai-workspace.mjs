@@ -193,17 +193,24 @@ try {
   const thoughtLabel = () => layout(workspace, '.chat-thought-label').elements.at(-1);
   check('provider reasoning streams inside the assistant turn', thought()?.text?.includes('Checking doorway clearance') && thought()?.state.visible);
   check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
+  // Finalizing a streamed thought collapses its box and schedules a scroll
+  // after Yoga layout. Wait for that position before sampling XR targets.
+  await sleep(450);
   const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
+  const targetBefore = targets().find(t=>t.name===pill.id);
   await clickUi(pill.id);
   check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance'), 2500),
-    JSON.stringify({ label: thoughtLabel(), thought: thought() }));
+    JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
+  await sleep(450);
   await clickUi(pill.id);
+  check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' >') && !thought()?.state.visible, 2500));
+  await sleep(450);
   const messages = inspect(workspace, '#ai-messages');
   const finalBubble = layout(workspace, '.chat-assistant-bubble').elements.at(-1);
   // The bubble's relativeCenter is relative to its messages container.
   const clearance = finalBubble.layout.relativeCenter[1] + (messages.layout.size[1] - finalBubble.layout.size[1]) / 2;
   const padding = Number.parseFloat(spatial().messagesPadding);
-  check('last message has generous bottom clearance', padding >= 32 && !finalBubble.state.clipped,
+  check('last message has generous bottom clearance', padding >= 32 && clearance >= 32 && !finalBubble.state.clipped,
     JSON.stringify({ padding, clearance, messages: messages.layout, bubble: finalBubble.layout }));
 
   const phaseTwo = 'Add a chair and finish the studio';
