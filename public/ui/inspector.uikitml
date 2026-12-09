@@ -207,6 +207,7 @@
         <Button id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
         <Button id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
       </div>
+      <Button id="fixture-rotate" variant="secondary"><ButtonLabel>Rotate 45°</ButtonLabel></Button>
       <div id="fixture-width-row" class="row">
         <div class="info">Width</div>
         <Button id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>

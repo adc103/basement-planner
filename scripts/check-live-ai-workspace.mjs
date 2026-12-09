@@ -104,8 +104,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const content = JSON.stringify({ reply: 'The preview adds an oak chair and a drop ceiling.', proposal: { summary: prompt, changes } });
         return Response.json({ choices: [{ message: { content } }] });
       }
+      if (prompt === 'Material takeoff') return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'The plan has no material quantities yet.' }) } }] });
       if (prompt === 'Summarize that in a few points.') {
-        const content = JSON.stringify({ reply: ['# Wall summary', '', ...Array.from({ length: 9 }, (_, i) =>
+        const content = JSON.stringify({ reply: ['# Wall summary', '', ...Array.from({ length: 5 }, (_, i) =>
           `- Point ${i + 1}: The wall stays in this layout.`), '', 'End of the summary.'].join('\n') });
         return Response.json({ choices: [{ message: { content } }] });
       }

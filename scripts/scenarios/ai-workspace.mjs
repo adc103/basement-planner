@@ -54,7 +54,15 @@ try {
   const users = () => layout(workspace, '.chat-user-copy').elements;
   const status = () => inspect(workspace, '#ai-status')?.text;
   const cardHeight = () => layout(workspace, '#ai-thread').panel.computedSize?.height;
+  const panel = layout(workspace, '#ai-body').panel.computedSize;
+  const body = inspect(workspace, '#ai-body');
+  const thread = inspect(workspace, '#ai-thread');
+  check('the native body and thread occupy the panel width', panel.width === 700 &&
+    Math.abs(body.layout.size[0] - panel.width) < 3 && thread.layout.size[0] >= panel.width - 34, JSON.stringify({ panel, body: body.layout.size, thread: thread.layout.size }));
   const emptyHeight = cardHeight();
+  await aim(targets().find(({ name }) => name === 'ai-transcript').position);
+  check('aiming at Ask AI takes priority over the room pointer', state(app).hoveredPanel === 'workspace' && !state(app).roomPointerActive);
+
   const summary = () => inspect(menu, '#menu-status')?.text;
   check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
   await pinch({ x: -0.52, y: 1.25, z: -1.02 });
@@ -73,7 +81,14 @@ try {
       && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
       && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
   check('Send shows the reply, clears the input and opens proposal review',
-    replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('proposal-apply') && shown('ai-new-chat'));
+    replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
+  const userBubble = inspect(workspace, '.chat-user-bubble');
+  check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&
+    replies()[0]?.state.clipped === false, JSON.stringify(userBubble.layout));
+  const clear = inspect(workspace, '#ai-clear');
+  const camera = inspect(workspace, '#ai-look');
+  check('Clear mark and Camera remain on a single unclipped toolbar row', !clear.state.clipped && !camera.state.clipped &&
+    Math.abs(clear.layout.size[1] - camera.layout.size[1]) < 2 && Math.abs(clear.layout.relativeCenter[1] - camera.layout.relativeCenter[1]) < 2);
   check('the request appears above the first response', inspect(workspace, '.chat-user-copy')?.text === 'Make this wall 106 inches');
 
   await clickUi('ai-close');
@@ -85,12 +100,11 @@ try {
     calls.length === 2 && calls[1].priorSummary === 'Set wall to 106 inches' && calls[1].height === 96
       && calls[1].history[0]?.content === 'Make this wall 106 inches'
       && calls[1].history[1]?.content === 'I suggest 106 inches.');
-  check('the revised preview replaces the first one', summary() === 'Set wall to 110 inches', summary());
-  await clickUi('ai-close');
-  await clickUi('proposal-apply');
+  check('the revised preview replaces the first one', replies().some((reply) => reply.text === 'I suggest 110 inches.'));
+  await clickUi('ai-proposal-apply');
   check('Apply commits the revision as an undoable change', /^Proposal applied/.test(state(app).message) && state(app).canUndo);
 
-  await clickUi('ask-ai');
+  check('inline Apply keeps the chat available', shown('ai-new-chat') && !shown('ai-proposal-apply'));
   await clickUi('ai-new-chat');
   check('New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
   await send('How tall is the wall now?');
@@ -99,10 +113,18 @@ try {
     calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
       && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
-  check('the wider and taller card keeps the composer visible for an unusually long reply',
-    emptyHeight >= 690 && layout(workspace, '#ai-thread').panel.computedSize?.width >= 760 &&
+  check('the fixed conversation area keeps the composer visible for an unusually long reply',
+    layout(workspace, '#ai-thread').panel.computedSize?.width === 700 &&
       cardHeight() === emptyHeight && shown('ai-send')
       && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
+  if (!hands) {
+    const heading = () => replies().find((reply) => reply.text === 'The wall is 110 inches tall.');
+    await aim(targets().find(({ name }) => name === 'ai-later').position);
+    cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 1 }] });
+    await sleep(650);
+    cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
+    check('thumbstick Y scrolls the hovered chat', heading()?.state.clipped === true);
+  }
   for (let i = 0; i < 8 && tail()?.state.clipped && !inspect(workspace, '#ai-later').state.disabled; i++) await clickUi('ai-later');
   check('Later reveals the end of a long answer', tail()?.state.visible === true);
   await clickUi('ai-earlier');
@@ -111,9 +133,10 @@ try {
   await send('Summarize that in a few points.');
   const summaryTitle = replies().find((reply) => reply.text === 'Wall summary');
   const summaryEnd = replies().find((reply) => reply.text === 'End of the summary.');
-  check('the whole nine-point reply is visible when it arrives', summaryTitle?.state.visible === true &&
+  check('the short structured reply is visible when it arrives', summaryTitle?.state.visible === true &&
     !summaryTitle?.state.clipped && summaryEnd?.state.visible === true && !summaryEnd?.state.clipped);
   await send('Hold this request until Stop');
+  check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
   check('a pending request shows Thinking and a Stop control', status()?.startsWith('Thinking...') && shown('ai-stop'), status());
   await clickUi('ai-stop');
   check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
@@ -129,23 +152,24 @@ try {
   await send(phaseTwo);
   const after = browser('phase-two');
   check('Phase 2 previews the custom mesh and ceiling without committing the fixture or model',
-    after.modelParts === 1 && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('proposal-save-variant'), JSON.stringify(after));
-  await clickUi('ai-close');
-  await clickUi('proposal-compare');
+    after.modelParts === 1 && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('ai-proposal-save-variant'), JSON.stringify(after));
+  await clickUi('ai-proposal-compare');
   const before = browser('phase-two');
   check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
-  await clickUi('proposal-compare');
+  await clickUi('ai-proposal-compare');
   check('Show after restores the same preview', browser('phase-two').modelParts === 1);
   cli(['browser', 'screenshot']);
-  await clickUi('proposal-compare');
-  await clickUi('proposal-save-variant');
+  await clickUi('ai-proposal-compare');
+  await clickUi('ai-proposal-save-variant');
   const savedVariant = browser('phase-two');
   check('Save variant stores After even while showing Before, and refreshes the Companion picker',
     savedVariant.active === 'original' && !savedVariant.activeHasFixture && !savedVariant.activeHasModel &&
       savedVariant.savedFixture?.assetId === 'phase-two-oak-chair' && savedVariant.savedRoom?.ceilingType === 'drop' &&
       savedVariant.pickerRefreshed && /^Saved as variant/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
 
-  await clickUi('ask-ai');
+  await send('Make this wall 106 inches');
+  await clickUi('ai-proposal-discard');
+  check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));
   await send('Hold this request until Close');
   await clickUi('ai-close');
   check('Close still aborts the fetch', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
@@ -161,9 +185,11 @@ try {
   await sleep(450);
   await clickUi('ask-ai');
   check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+  await clickUi('ai-start-takeoff');
+  check('quick starter immediately sends its own prompt', browser('status').calls.some((call) => call.prompt === 'Material takeoff'));
   if (!hands) {
-    const pose = await gripPanel(workspace, 'ai-close');
-    check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025,
+    const pose = await gripPanel(workspace, 'ai-close', true);
+    check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
       JSON.stringify(pose));
   }
   await clickUi('ai-close');

@@ -1,0 +1,42 @@
+import type { Entity } from '@iwsdk/core';
+import { AppState, Tool } from '../app-state-component.js';
+import { appContext } from '../app/context.js';
+import { saveShowPrefs } from '../app/show-layers.js';
+
+export const PROPOSAL_ACTIONS = ['apply', 'compare', 'save-variant', 'discard'] as const;
+export type ProposalAction = typeof PROPOSAL_ACTIONS[number];
+
+/** The same review actions serve the wrist dock and the inline workspace. */
+export function runProposalAction(app: Entity, action: ProposalAction): string | null {
+  const session = appContext().session;
+  const { review, store } = session;
+  if (!review.activeProposal || !review.isCurrent(store.plan)) return 'The plan changed. Create a new proposal.';
+  if (action === 'compare') {
+    review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
+    return null;
+  }
+  let status: string;
+  if (action === 'apply') {
+    const floors = review.changedRooms.size > 0;
+    const applied = review.apply(store);
+    if (applied && floors) {
+      app.setValue(AppState, 'showFloorFinishes', true);
+      saveShowPrefs(app);
+    }
+    status = applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.';
+  } else if (action === 'save-variant') {
+    try {
+      const saved = session.savePlanAsVariant(review.previewPlan!, review.activeProposal.summary);
+      review.discard();
+      status = `Saved as variant "${saved.name}". Switch layouts in Companion > Plans & Variants.`;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not save the variant.';
+    }
+  } else {
+    review.discard();
+    status = 'Proposal discarded.';
+  }
+  if (!app.getValue(AppState, 'workspaceOpen')) app.setValue(AppState, 'tool', Tool.None);
+  app.setValue(AppState, 'message', status);
+  return status;
+}

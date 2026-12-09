@@ -1,11 +1,10 @@
-import { uiFocus } from '../ui/ui-focus.js';
+import { interaction } from '../input/interaction-router.js';
 import {
   XRPlane,
   createSystem,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  Pressed,
   Quaternion,
   RingGeometry,
   Vector3,
@@ -111,7 +110,6 @@ const MIN_SPAN_M = 0.9;
 
 export class AlignmentSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
   planes: { required: [XRPlane] },
 }) {
   private session: PersistSession | null = null;
@@ -151,7 +149,6 @@ export class AlignmentSystem extends createSystem({
   private cursor!: Mesh;
   private o = new Vector3();
   private d = new Vector3();
-  private q = new Quaternion();
 
   init(): void {
     this.cursor = new Mesh(
@@ -229,20 +226,18 @@ export class AlignmentSystem extends createSystem({
       this.picks.length = 0;
       return;
     }
-    const floor = this.floorPoint();
-    this.cursor.visible = floor !== null && !uiFocus.onPanel;
+    const floor = interaction.roomPointerActive ? this.floorPoint() : null;
+    this.cursor.visible = floor !== null && interaction.roomPointerActive;
     if (floor) this.cursor.position.set(floor.x, 0.003, floor.z);
-    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.session, () => {
+    const ev = this.select.update(this.input.xr, this.session, () => {
       this.pending = floor ? { ...floor } : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, frame, refSpace);
   }
 
   private floorPoint(): { x: number; z: number } | null {
-    const raySpace = this.player.raySpaces.right;
-    raySpace.getWorldPosition(this.o);
-    raySpace.getWorldQuaternion(this.q);
-    this.d.set(0, 0, -1).applyQuaternion(this.q);
+    this.o.copy(interaction.ray.origin);
+    this.d.copy(interaction.ray.direction);
     if (this.d.y > -0.02) return null;
     const t = -this.o.y / this.d.y;
     if (t <= 0 || t > 15) return null;

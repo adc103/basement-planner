@@ -46,13 +46,13 @@ describe('Ask AI keyboard input', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps the previous draft when focus changes and supports in-app typing', () => {
+  it('keeps native focus for physical keyboards when the OS keyboard feature is absent', () => {
     const { composer, native, changed } = setup(false);
     expect(composer.focus()).toBe(false);
     expect(native.ownerDocument.activeElement).toBe(native);
-    composer.edit(' 🎨');
-    composer.edit('Backspace');
-    composer.edit('!');
+    expect(native.value).toBe('Existing text');
+    native.value += ' !';
+    native.dispatchEvent(new Event('input'));
     expect(native.value).toBe('Existing text !');
     expect(changed).toHaveBeenLastCalledWith('Existing text !');
     composer.close();

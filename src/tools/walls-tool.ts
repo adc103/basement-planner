@@ -1,4 +1,4 @@
-import { uiFocus } from '../ui/ui-focus.js';
+import { interaction } from '../input/interaction-router.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -9,8 +9,6 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
-  Pressed,
-  Quaternion,
   RingGeometry,
   UIKit,
   UIKitMLAsset,
@@ -56,7 +54,6 @@ const LABEL_HEIGHT_M = 0.9;
  */
 export class WallsToolSystem extends createSystem({
   app: { required: [AppState] },
-  pressed: { required: [Pressed] },
 }) {
   private cursor!: Mesh;
   private cursorMat!: MeshBasicMaterial;
@@ -79,7 +76,6 @@ export class WallsToolSystem extends createSystem({
 
   private origin = new Vector3();
   private dir = new Vector3();
-  private quat = new Quaternion();
   private head = new Vector3();
 
   init(): void {
@@ -144,9 +140,10 @@ export class WallsToolSystem extends createSystem({
       this.endChain(app, 'Finished. Pick a new start corner.');
     }
 
-    this.aim();
+    if (interaction.roomPointerActive) this.aim();
+    else this.current = null;
 
-    const ev = this.select.update(this.input.xr, this.queries.pressed.entities.size, this.world.renderer.xr.getSession(), () => {
+    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
       this.pending = this.current ? { ...this.current.point } : null;
     });
     if (ev && !ev.pressedUi) this.place(app);
@@ -156,10 +153,8 @@ export class WallsToolSystem extends createSystem({
 
   /** Floor point under the right ray, snapped. Recomputed only when the ray moves. */
   private aim(): void {
-    const raySpace = this.player.raySpaces.right;
-    raySpace.getWorldPosition(this.origin);
-    raySpace.getWorldQuaternion(this.quat);
-    this.dir.set(0, 0, -1).applyQuaternion(this.quat);
+    this.origin.copy(interaction.ray.origin);
+    this.dir.copy(interaction.ray.direction);
     if (this.dir.y > -0.02) {
       this.current = null;
       return;
@@ -245,7 +240,7 @@ export class WallsToolSystem extends createSystem({
   private drawPreview(app: Entity): void {
     const cur = this.current;
     // Pointing at a panel: no dot or preview on the floor behind it.
-    if (!cur || uiFocus.onPanel) {
+    if (!cur || !interaction.roomPointerActive) {
       this.hideAll();
       return;
     }

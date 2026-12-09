@@ -1,3 +1,4 @@
+import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
 import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
 import { BufferAttribute, BufferGeometry, createSystem, LineBasicMaterial, LineSegments, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
@@ -267,6 +268,11 @@ export class InspectorSystem extends createSystem({
         if (pin) updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
       });
     });
+    on(this.doc, 'fixture-rotate', edit('Rotate fixture', (id) => {
+      const fixture = store().plan.fixtures.find((f) => f.id === id);
+      if (fixture?.shape !== 'box' || fixture.locked) return;
+      store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw: fixture.yaw + Math.PI / 4 }));
+    }));
     on(this.doc, 'fixture-kind', edit('Fixture phase', (id) => {
       store().edit('Fixture phase', (d) => {
         const f = d.fixtures.find((item) => item.id === id);
@@ -380,6 +386,7 @@ export class InspectorSystem extends createSystem({
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
     if (fixture) {
+      show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
       const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
       text('fixture-category-label', `Category: ${category}`);
@@ -644,6 +651,7 @@ export class InspectorSystem extends createSystem({
       target.quaternion.copy(source.quaternion);
       target.translateZ(0.02);
     }
+    if (target && isPanelOutOfRange(target, this.player.head)) placePanelInFront(target, this.player.head, { distance: 0.8, elevation: -0.12 });
     setPanelActive(this.panel, false);
     setPanelActive(this.keypad, true);
   }

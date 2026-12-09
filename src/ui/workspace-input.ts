@@ -1,5 +1,4 @@
 const DRAFT_LIMIT = 500;
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** The composer is the source of truth for both the system keyboard and the
  * in-app keyboard. Native edits can reach the DOM while XR frames are paused. */
@@ -54,15 +53,8 @@ export class WorkspaceInput {
     return session?.isSystemKeyboardSupported !== false;
   }
 
-  edit(key: string): void {
-    if (!this.input.isConnected) return;
-    const previous = this.input.value;
-    const next = key === 'Backspace'
-      ? previous.slice(0, Array.from(graphemes.segment(previous)).at(-1)?.index ?? 0)
-      : previous + key;
-    if (next.length > DRAFT_LIMIT) return;
-    this.input.value = next;
-    this.read();
+  setEnabled(enabled: boolean): void {
+    this.input.disabled = !enabled;
   }
 
   blur(): void {

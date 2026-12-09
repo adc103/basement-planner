@@ -28,17 +28,17 @@ export class WorkspaceChat {
     const user = role === 'user';
     const bubble = new UIKit.Container({
       flexDirection: 'column', flexShrink: 0, alignSelf: user ? 'flex-end' : 'stretch',
-      maxWidth: user ? 600 : '100%', gap: 5, borderRadius: 10,
+      width: user ? '78%' : '100%', maxWidth: '100%', minWidth: 0, gap: 5, borderRadius: 10,
       paddingTop: 9, paddingBottom: 9, paddingLeft: 11, paddingRight: 11,
-      backgroundColor: user ? '#1d463e' : '#213236',
-    });
+      backgroundColor: user ? '#41454b' : '#303236',
+    }, [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
     bubble.add(new UIKit.Text({
-      text: user ? 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#a6e9d2',
+      text: user ? 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
     }));
     const blocks = user ? [{ kind: 'text', text: headsetText(text) }] : chatBlocks(text);
     for (const block of blocks) {
       const copy = new UIKit.Text({
-        text: block.text, color: '#edf6f3', fontSize: block.kind === 'heading' ? 23 : 20,
+        text: block.text, width: '100%', minWidth: 0, flexShrink: 1, color: '#f4f4f5', fontSize: block.kind === 'heading' ? 21 : 18,
         fontWeight: block.kind === 'heading' ? 700 : 400, lineHeight: 1.3,
         whiteSpace: block.kind === 'code' ? 'pre-line' : 'normal',
         paddingLeft: block.kind === 'list' ? 5 : 0,
@@ -88,7 +88,7 @@ export class WorkspaceChat {
     if (!this.thread) return;
     this.scrollTo = undefined;
     const y = this.thread.scrollPosition.peek()[1];
-    const height = this.thread.size.peek()?.[1] ?? 448;
+    const height = this.thread.size.peek()?.[1] ?? 310;
     const max = this.thread.maxScrollPosition.peek()[1] ?? 0;
     this.thread.scrollPosition.value = [0, Math.max(0, Math.min(max, y + direction * height * 0.8))];
   }

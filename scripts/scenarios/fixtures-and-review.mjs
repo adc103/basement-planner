@@ -1,5 +1,5 @@
 // Manual fixture parity and proposal review through the actual Quest UI.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
@@ -70,7 +70,39 @@ await clickUi('insp-close');
 await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 });
 const movedBox = state(app).selectionInfo.split(',').map(Number);
 check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
+check('a box dragged near the front wall snaps flush to its face', Math.abs(Math.abs(movedBox[1] + 40) - 14.25) < 0.35, movedBox.join(','));
+const yawBefore = state(app).selectedYaw;
+await clickUi('fixture-rotate');
+check('Inspector Rotate turns a floor fixture 45 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) < 0.02);
 await clickUi('insp-close');
+if (!hands) {
+  // Start a new grip on the box, move it into the open floor, and spin it.
+  await aim({ x: movedBox[0] * 0.0254, y: 0.3, z: movedBox[1] * 0.0254 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(400);
+  await aim({ x: movedBox[0] * 0.0254, y: 0.3, z: -0.12 });
+  await sleep(450);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 1 }] });
+  await sleep(500);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 0 }] });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(350);
+  check('thumbstick X rotates the held fixture', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) > 0.2, String(state(app).selectedYaw));
+  const beforePush = state(app).selectionInfo.split(',').map(Number);
+  await clickUi('insp-close');
+  await aim({ x: beforePush[0] * 0.0254, y: 0.3, z: beforePush[1] * 0.0254 });
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(400);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: -0.8 }] });
+  await sleep(500);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
+  await sleep(250);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(350);
+  const afterPush = state(app).selectionInfo.split(',').map(Number);
+  check('thumbstick Y pushes a held box along the pointing ray', Math.hypot(afterPush[0] - beforePush[0], afterPush[1] - beforePush[1]) > 4, `${beforePush} -> ${afterPush}`);
+  await clickUi('insp-close');
+}
 
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
@@ -89,11 +121,13 @@ check('a neutral pinch selects the planned wall', state(app).selectedKind === 'w
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
 await clickUi('ask-ai');
-await pinch({ x: -0.2, y: 1.25, z: -1.02 });
+await pinch({ x: -0.52, y: 1.25, z: -1.02 });
 const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
 const context = cli(['ui', 'inspect'], { entityIndex: workspace.entityIndex, selector: '#ai-context' }).result.elements[0]?.text;
 check('a planned wall accepts an AI mark', /1 mark/.test(context ?? ''), context);
 await clickUi('ai-demo');
+const inline = cli(['xr', 'list-targets']).result.targets.some(({ name }) => name === 'ai-proposal-apply');
+check('the demo proposal also exposes inline review controls', inline);
 await clickUi('ai-close');
 const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 const status = () => cli(['ui', 'inspect'], { entityIndex: menu.entityIndex, selector: '#menu-status' }).result.elements[0]?.text;

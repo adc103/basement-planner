@@ -32,6 +32,10 @@ export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room
  */
 export const AppState = createComponent('AppState', {
   tool: { type: Types.Enum, default: Tool.None, enum: Tool },
+  roomPointerActive: { type: Types.Boolean, default: false },
+  hoveredPanel: { type: Types.String, default: '' },
+  interactionPriority: { type: Types.String, default: 'room-tool' },
+  workspaceSummon: { type: Types.Int32, default: 0 },
   workspaceOpen: { type: Types.Boolean, default: false },
   display: { type: Types.Enum, default: Display.Ghost, enum: Display },
   /** Walls in the plan (kept in sync by the plan view). */
@@ -54,6 +58,7 @@ export const AppState = createComponent('AppState', {
   /** Set by the menu's Import room button; the room import consumes it. */
   importRequested: { type: Types.Boolean, default: false },
   /** Where the selection is, for tests: wall "ax,ay,bx,by" or door "wallId@offset" (inches). */
+  selectedYaw: { type: Types.Float32, default: 0 },
   selectionInfo: { type: Types.String, default: '' },
   /** Test hook: load the busy demo basement. Consumed by the plan view. */
   demoRequested: { type: Types.Boolean, default: false },
