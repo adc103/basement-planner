@@ -87,9 +87,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install chromium
+        timeout-minutes: 3
+      - name: Verify Chromium and install OS dependencies only if needed
+        timeout-minutes: 3
+        run: |
+          if ! timeout 25s node scripts/check-ci-browser.mjs; then
+            npx playwright install-deps chromium
+            timeout 25s node scripts/check-ci-browser.mjs
+          fi
       - if: matrix.part == 'smoke'
         run: npm run smoke
       # Scripted user tests in the emulator: pinches, drags, menus, measurements.
