@@ -116,7 +116,7 @@ try {
     Math.abs(clear.layout.size[1] - camera.layout.size[1]) < 2 && Math.abs(clear.layout.relativeCenter[1] - camera.layout.relativeCenter[1]) < 2);
   check('the request appears above the first response', inspect(workspace, '.chat-user-copy')?.text === 'Make this wall 106 inches');
 
-  await clickUi('ai-edit-message');
+  await clickUi('ai-edit-message-1');
   const recalled = browser('status');
   check('tapping the sent user message reopens the keyboard with the original prompt', recalled.focused && recalled.transcript === 'Make this wall 106 inches');
   browser('type', '');
