@@ -61,6 +61,25 @@
         <Button id="ai-later" size="sm" variant="tertiary"><ButtonLabel>Later</ButtonLabel></Button>
       </div>
     </div>
+    <div id="ai-photos" class="row" style="display: none">
+      <div id="ai-photo-slot-0" style="flex-direction: row; align-items: center; gap: 3px; flex-shrink: 0; display: none">
+        <div id="ai-photo-thumb-0" style="width: 84px; height: 52px; flex-shrink: 0; border-radius: 6px"></div>
+        <Button id="ai-photo-remove-0" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
+      </div>
+      <div id="ai-photo-slot-1" style="flex-direction: row; align-items: center; gap: 3px; flex-shrink: 0; display: none">
+        <div id="ai-photo-thumb-1" style="width: 84px; height: 52px; flex-shrink: 0; border-radius: 6px"></div>
+        <Button id="ai-photo-remove-1" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
+      </div>
+      <div id="ai-photo-slot-2" style="flex-direction: row; align-items: center; gap: 3px; flex-shrink: 0; display: none">
+        <div id="ai-photo-thumb-2" style="width: 84px; height: 52px; flex-shrink: 0; border-radius: 6px"></div>
+        <Button id="ai-photo-remove-2" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
+      </div>
+      <div id="ai-photo-slot-3" style="flex-direction: row; align-items: center; gap: 3px; flex-shrink: 0; display: none">
+        <div id="ai-photo-thumb-3" style="width: 84px; height: 52px; flex-shrink: 0; border-radius: 6px"></div>
+        <Button id="ai-photo-remove-3" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
+      </div>
+      <Button id="ai-photo-add" class="action" size="sm" variant="secondary"><ButtonLabel>+ Photo</ButtonLabel></Button>
+    </div>
     <div class="row">
       <Button id="ai-transcript" class="prompt" variant="secondary">
         <ButtonLabel id="ai-transcript-label" class="prompt-label">Type or dictate a request</ButtonLabel>

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Vector3, UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
+import { CameraViewfinder } from '../src/ui/camera-viewfinder';
+import { HeadGazeSurfaces } from '../src/capture/head-gaze';
 import { WorkspaceChat } from '../src/ui/workspace-chat';
 import { SpatialMarkSchema, pointMarkFromHit, smoothMarkPath, type MarkPoint } from '../src/core/marks';
 import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
@@ -315,5 +317,38 @@ describe('shared XR ribbons and inline assistant turn', () => {
     expect(messages.children).toHaveLength(2);
     chat.clear();
     messages.dispose();
+  });
+});
+
+describe('camera viewfinder and environment grounding', () => {
+  it('locks the frame to the head, with preallocated geometry and no depth occlusion', () => {
+    const frame = new CameraViewfinder();
+    const head = new Group();
+    head.position.set(1, 1.6, 2);
+    head.rotation.y = Math.PI / 2;
+    const geo = frame.mesh.geometry;
+    frame.update(head, true, false);
+    expect(frame.mesh.position.toArray()).toEqual([expect.closeTo(.15),expect.closeTo(1.6),expect.closeTo(2)]);
+    expect(frame.mesh.material.depthTest).toBe(false);
+    expect(frame.mesh.frustumCulled).toBe(false);
+    frame.update(head,true,true);
+    expect(frame.mesh.geometry).toBe(geo);
+    expect(frame.mesh.material.color.getHex()).toBe(0xffffff);
+    frame.update(head,false,false);
+    expect(frame.mesh.visible).toBe(false);
+    frame.dispose();
+  });
+  it('intersects bounded XR plane polygons along head gaze rather than the hand ray', () => {
+    const object3D = new Group();
+    object3D.position.set(0,.8,-1);
+    const polygon = [{x:-.5,y:0,z:-.5},{x:.5,y:0,z:-.5},{x:.5,y:0,z:.5},{x:-.5,y:0,z:.5}];
+    const plane = { object3D, getValue:()=>({polygon}) } as unknown as Entity;
+    const probe = new HeadGazeSurfaces();
+    const origin = new Vector3(0,1.6,0);
+    const dir = new Vector3(0,-.8,-1).normalize();
+    const hit = probe.hit([plane],origin,dir,IDENTITY);
+    expect(hit).toMatchObject({kind:'surface',point:[expect.closeTo(0),expect.closeTo(-1/INCH_M),expect.closeTo(.8/INCH_M)],
+      distanceIn:expect.closeTo(Math.hypot(.8,1)/INCH_M)});
+    expect(probe.hit([plane],origin,new Vector3(1,-.8,-1).normalize(),IDENTITY)).toBeNull();
   });
 });

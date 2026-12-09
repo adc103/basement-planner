@@ -35,18 +35,21 @@ function requestError(status: number, body: unknown): Error {
 }
 
 /** An in-memory JPEG attachment. The provider request is the only destination. */
-export async function jpegMessage(text: string, photo?: Blob | null, signal?: AbortSignal): Promise<AIMessage> {
+export async function jpegMessage(text: string, photos?: Blob | readonly Blob[] | null, signal?: AbortSignal): Promise<AIMessage> {
   signal?.throwIfAborted();
-  if (!photo) return { role: 'user', content: text };
-  if (photo.type !== 'image/jpeg') throw new Error('Take a new camera frame to attach a JPEG.');
-  const bytes = new Uint8Array(await photo.arrayBuffer());
-  signal?.throwIfAborted();
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return { role: 'user', content: [
-    { type: 'text', text },
-    { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${btoa(binary)}` } },
-  ] };
+  const frames = photos instanceof Blob ? [photos] : photos ?? [];
+  if (!frames.length) return { role: 'user', content: text };
+  if (frames.length > 4) throw new Error('Attach up to four camera photos.');
+  const content: Exclude<Content, string> = [{ type: 'text', text }];
+  for (const photo of frames) {
+    if (photo.type !== 'image/jpeg') throw new Error('Take a new camera frame to attach a JPEG.');
+    const bytes = new Uint8Array(await photo.arrayBuffer());
+    signal?.throwIfAborted();
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${btoa(binary)}` } });
+  }
+  return { role: 'user', content };
 }
 
 /** Providers share the official SDK, with keys confined to the configured

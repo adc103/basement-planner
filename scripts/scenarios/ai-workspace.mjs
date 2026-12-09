@@ -280,6 +280,62 @@ try {
   check('table can be selected and moved while chat remains open without Inspector', shown('ai-send') && !shown('fixture-rotate') &&
     state(app).selectedId === 'nearby-table' && Math.hypot(moved[0]*0.0254-tableX,moved[1]*0.0254-tableY)>0.12 &&
     state(app).workspaceMarkCount === 0);
+  await clickUi('ai-look');
+  check('camera opt-in is required before opening the viewfinder', !state(app).workspaceCamera && status()?.includes('Enable camera input'));
+  browser('camera-enable');
+  await clickUi('ai-look');
+  await wrist();
+  check('Camera opens a head-locked viewfinder, hides chat, and exposes Cancel on wrist',
+    state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
+  await clickUi('ai-camera-cancel');
+  check('Cancel returns to chat without taking a photo', await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send')) && state(app).workspacePhotoCount===0);
+
+  const selectedBefore = state(app).selectedId;
+  const selectionBefore = state(app).selectionInfo;
+  const takePhoto = async (button, gazeTarget) => {
+    await clickUi(button);
+    cli(['xr','look-at'],{device:'headset',target:gazeTarget});
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-.3,y:.9,z:-.1}});
+    await sleep(300);
+    // Head looks at a different subject from the hand. The shutter does not
+    // require aiming and should never select the wall under this hand ray.
+    await aim({x:1.25,y:1.1,z:-1.5});
+    check('camera mode suppresses edit reticles', !spatial().pointer?.visible && !spatial().hover?.visible);
+    await pinch({x:1.25,y:1.1,z:-1.5});
+    if (!await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send'))) throw Error('Viewfinder did not return after shutter');
+  };
+  const tableGaze={x:moved[0]*0.0254,y:.70,z:moved[1]*0.0254};
+  await takePhoto('ai-look',tableGaze);
+  check('first shutter attaches a thumbnail and preserves room selection and geometry',
+    state(app).workspacePhotoCount===1 && state(app).selectedId===selectedBefore && state(app).selectionInfo===selectionBefore &&
+    shown('ai-photo-remove-0') && shown('ai-photo-add') && inspect(workspace,'#ai-photos')?.state.visible && !spatial().viewfinder?.visible &&
+    spatial().photoThumbnails.some(t=>t.texture && Math.abs(t.size?.[0]-84)<1 && Math.abs(t.size?.[1]-52)<1));
+  await takePhoto('ai-photo-add',{x:.7,y:1.1,z:-2});
+  check('second camera angle adds another thumbnail',state(app).workspacePhotoCount===2 && shown('ai-photo-remove-1'));
+  browser('camera-fail-next');
+  await takePhoto('ai-photo-add',{x:0,y:1.2,z:-2});
+  check('failed capture returns to chat without losing existing photos',state(app).workspacePhotoCount===2 && /could not provide a camera frame/.test(status()));
+  await send('Hold this request with photos');
+  if (!await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Hold this request with photos')) throw Error('Photo request never reached provider');
+  const photoCall=browser('status').calls.at(-1);
+  check('live request includes two distinct JPEGs and matching head-gaze metric contexts',
+    photoCall.images.length===2 && photoCall.images[0]!==photoCall.images[1] && photoCall.images.every(i=>i.startsWith('data:image/jpeg;base64,')) &&
+    photoCall.photos.length===2 && photoCall.photos.every((p,i)=>p.index===i && p.cameraPosition.length===3 && p.lookDirection.length===2) &&
+    Math.hypot(photoCall.photos[0].lookDirection[0]-photoCall.photos[1].lookDirection[0],photoCall.photos[0].lookDirection[1]-photoCall.photos[1].lookDirection[1])>.1,
+    JSON.stringify(photoCall.photos));
+  await clickUi('ai-stop');
+  check('Stop preserves both attached photos', state(app).workspacePhotoCount===2 && shown('ai-photo-remove-1'));
+  await clickUi('ai-photo-remove-0');
+  check('removing the first thumbnail preserves the second', state(app).workspacePhotoCount===1 && !shown('ai-photo-remove-1') && shown('ai-photo-remove-0'));
+  await send('Describe attached photo');
+  check('successful send transmits just the remaining JPEG with its original grounding and clears thumbnails',
+    await waitUntil(()=>state(app).workspacePhotoCount===0 && !shown('ai-photo-add')) &&
+    browser('status').calls.at(-1).images[0]===photoCall.images[1] &&
+    JSON.stringify(browser('status').calls.at(-1).photos[0])===JSON.stringify({...photoCall.photos[1],index:0}) &&
+    !inspect(workspace,'#ai-photos')?.state.visible && spatial().photoThumbnails.length===0);
+  cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
+  await wrist();
+  await sleep(300);
   if (!hands) {
     const pose = await gripPanel(workspace, 'ai-close', true);
     check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,

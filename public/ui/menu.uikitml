@@ -229,6 +229,9 @@
     <div id="dock-marking" class="groups" style="display: none">
       <Button class="dock-button" id="ai-mark-done" variant="primary"><ButtonLabel>Done marking</ButtonLabel></Button>
     </div>
+    <div id="dock-camera" class="groups" style="display: none">
+      <Button class="dock-button" id="ai-camera-cancel" variant="secondary"><ButtonLabel>Cancel camera</ButtonLabel></Button>
+    </div>
     <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>
 </Panel>

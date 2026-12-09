@@ -219,7 +219,7 @@ export class EditToolsSystem extends createSystem({
     }
     // With no tool on, a pinch selects (selecting is the default, not a tool you pick).
     const picked = app.getValue(AppState, 'tool');
-    const tool = picked === Tool.None || (picked === Tool.Workspace && !app.getValue(AppState, 'workspaceMarking')) ? Tool.Select : picked;
+    const tool = picked === Tool.None || (picked === Tool.Workspace && !app.getValue(AppState, 'workspaceMarking') && !app.getValue(AppState, 'workspaceCamera')) ? Tool.Select : picked;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete && tool !== Tool.FixtureRect && tool !== Tool.FixtureBox)) {
       this.cancelDrag();

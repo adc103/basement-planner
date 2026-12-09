@@ -79,6 +79,32 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
     unnamedRoomSeed: face && !room ? xy(openSpot(face.inner, face.holes)) : null, lookingAt };
 }
 
+export type AIPhotoSurfaceHit = { kind: 'surface'; point: [number, number, number]; distanceIn: number };
+export interface AIPhotoContext {
+  cameraPosition: [number, number, number];
+  lookDirection: [number, number];
+  roomId: string | null;
+  centerHit: { kind: 'fixture' | 'wall' | 'surface' | 'floor'; id?: string;
+    point: [number, number, number]; distanceIn: number; fixtureSizeIn?: [number, number, number] } | null;
+}
+
+/** Metric grounding of the camera center ray. Environment hits are in plan inches. */
+export function buildPhotoContext(plan: Plan, transform: PlanTransform, gaze: Ray3, heading = gaze.dir, envHit?: AIPhotoSurfaceHit | null): AIPhotoContext {
+  const viewer = buildViewerContext(plan, transform, gaze, heading);
+  const hit = viewer.lookingAt;
+  const fixture = hit?.kind === 'fixture' ? plan.fixtures.find(f => f.id === hit.id) : undefined;
+  let centerHit: AIPhotoContext['centerHit'] = hit ? {
+    ...hit, point: hit.point as [number, number, number],
+    ...(fixture ? { fixtureSizeIn: [inches(fixture.width), inches(fixture.depth), inches(fixtureTop(plan, fixture) - fixture.z)] as [number, number, number] } : {}),
+  } : null;
+  if (envHit && Number.isFinite(envHit.distanceIn) && envHit.distanceIn >= 0 && envHit.point.every(Number.isFinite)
+    && (!centerHit || envHit.distanceIn < centerHit.distanceIn)) {
+    centerHit = { kind: 'surface', point: envHit.point.map(inches) as [number, number, number], distanceIn: inches(envHit.distanceIn) };
+  }
+  return { cameraPosition: viewer.position as [number, number, number], lookDirection: viewer.forward as [number, number],
+    roomId: viewer.roomId, centerHit };
+}
+
 export interface AISelection { kind: string; id: string }
 
 const sorted = <T extends { id: string }>(items: readonly T[]) =>

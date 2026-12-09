@@ -16,6 +16,8 @@ export class RightSelectTracker {
   private active = false;
   private hitUi = false;
 
+  reset(): void { this.active = false; this.hitUi = false; }
+
   /**
    * Call once per frame. `onStart` runs on the press (capture the cursor
    * there); the returned event comes on release.
