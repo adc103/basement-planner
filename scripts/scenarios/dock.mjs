@@ -80,9 +80,6 @@ check('a box preset closes the picker and names itself in Done', state(app).tool
 await clickUi('group-add');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
 await clickUi('tool-done');
-setState(app, 'demoRequested', true);
-await sleep(450);
-await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 const head = { x: 0, y: 1.6, z: 0 };
 const look = { x: -0.22, y: 1.08, z: -1 };
 cli(['xr', 'set-transform'], { device: 'headset', position: head });
@@ -114,6 +111,12 @@ const posted = workspaceText('.chat-user-copy');
 const response = workspaceText('.chat-assistant-copy');
 check('Send shows the latest keyboard value and a separate demo reply',
   posted === typed && response?.includes('Local demo') && !shown().has('proposal-apply'), response);
+await clickUi('ai-close');
+setState(app, 'demoRequested', true);
+await sleep(450);
+await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+check('selecting a demo wall makes a review available', state(app).selectedKind === 'wall');
+await clickUi('ask-ai');
 await clickUi('ai-demo');
 await clickUi('ai-close');
 const reviewIds = ['proposal-apply', 'proposal-revise', 'proposal-compare', 'proposal-save-variant', 'proposal-discard'];
