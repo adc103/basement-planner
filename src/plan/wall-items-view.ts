@@ -1,3 +1,5 @@
+import { isScriptModel } from '../core/proceduralModel.js';
+import { preparedCommands, preparedModelRevision } from './model-sandbox.js';
 import type { Plan } from '../core/plan.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureWallItems } from '../core/fixtures.js';
@@ -26,6 +28,7 @@ export class WallItemsViewSystem extends createSystem({
   private walls?: Plan['walls'];
   private nodes?: Plan['nodes'];
   private models?: Plan['models'];
+  private revision = -1;
   private count = 0;
   private mat = new LineBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.85 });
 
@@ -46,7 +49,7 @@ export class WallItemsViewSystem extends createSystem({
     const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     const plan = session.review.effectivePlan(session.store.plan);
     this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive && layerShown(app, 'pictures');
-    if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes && this.models === plan.models) {
+    if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes && this.models === plan.models && this.revision === preparedModelRevision) {
       reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
       return;
     }
@@ -54,13 +57,14 @@ export class WallItemsViewSystem extends createSystem({
     this.walls = plan.walls;
     this.nodes = plan.nodes;
     this.models = plan.models;
+    this.revision = preparedModelRevision;
     const items = fixtureWallItems(plan);
     this.count = items.length;
     reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);
     app.setValue(AppState, 'wallItems', this.count);
     app.setValue(AppState, 'wallItemsInfo', items.map((i) => `${i.wallId}:${Math.round(i.u0)}-${Math.round(i.u1)}`).sort().join('|'));
     this.clearOutlines();
-    const modeledIds = new Set(plan.fixtures.filter((f) => f.shape === 'rect' && f.assetId && resolveFixtureModel(plan.models, f.assetId)).map((f) => f.id));
+    const modeledIds = new Set(plan.fixtures.filter((f) => f.shape === 'rect' && f.assetId && (() => { const m = resolveFixtureModel(plan.models, f.assetId); return m && (!isScriptModel(m) || preparedCommands(m)); })()).map((f) => f.id));
     const pts: number[] = [];
     for (const item of items) {
       if (modeledIds.has(item.id)) continue;

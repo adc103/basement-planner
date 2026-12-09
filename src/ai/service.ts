@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import { buildAIContext, type AISelection } from '../core/aiContext.js';
+import { buildAIContext, type AISelection, type AIViewer } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
 import { applyProposal, ProposalSchema, type Proposal } from '../core/proposal.js';
 import { createAIClient, jpegMessage, type AIMessage, type ClientOptions } from './client.js';
 import { redactAISecrets, registerAISecret, type AIConfig } from './config.js';
+import { isScriptModel } from '../core/proceduralModel.js';
+import { prepareModelScript } from '../plan/model-sandbox.js';
 import { AI_SYSTEM_PROMPT } from './prompt.js';
 
 export const HISTORY_LIMIT = 6;
@@ -21,6 +23,8 @@ export interface AIRequest {
   activeProposal?: Proposal | null;
   photo?: Blob | null;
   signal?: AbortSignal;
+  viewer?: AIViewer | null;
+  onThought?: (excerpt: string) => void;
   onProgress?: (stage: AIProgress) => void;
 }
 
@@ -59,7 +63,7 @@ export const aiService = {
     registerAISecret(input.config.apiKey);
     const client = createAIClient(input.config, options);
     const context = {
-      plan: buildAIContext(plan, marks, selection),
+      plan: buildAIContext(plan, marks, selection, input.viewer),
       activeProposal: activeProposal ?? undefined,
       photoAttached: !!photo,
     };
@@ -69,29 +73,43 @@ export const aiService = {
       messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });
     }
     messages.push(user);
-    onProgress?.('waiting');
-    const first = await client.complete(messages, signal);
-    onProgress?.('checking');
-    const parsed = parseAIResponse(first, plan);
-    if (parsed.result) return parsed.result;
-    const repair: AIMessage = {
-      role: 'user',
-      content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Exact error:\n${redactAISecrets(parsed.error)}`,
-    };
-    let retry: Parsed;
-    onProgress?.('repairing');
-    try {
-      retry = parseAIResponse(await client.complete([
-        ...messages, { role: 'assistant', content: redactAISecrets(first) || '[Empty response]' }, repair,
-      ], signal), plan);
-    } catch (error) {
-      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError') || !parsed.reply) throw error;
-      return { reply: parsed.reply, issue: 'The proposal could not be repaired because the provider did not complete the retry.' };
+    let lastReply: string | undefined, reason = 'The model did not return valid JSON.';
+    for (let attempt = 0; attempt <= 2; attempt++) {
+      onProgress?.(attempt ? 'repairing' : 'waiting');
+      let raw: string;
+      try {
+        raw = await client.complete(messages, signal, 8192, input.onThought);
+      } catch (error) {
+        if (signal?.aborted || !lastReply) throw error;
+        return { reply: lastReply, issue: 'The proposal could not be repaired because the provider did not complete the retry.' };
+      }
+      onProgress?.('checking');
+      let parsed = parseAIResponse(raw, plan);
+      if (parsed.result) {
+        const { result } = parsed;
+        try {
+          for (const change of result.proposal?.changes ?? []) {
+            if (change.kind === 'defineModel' && isScriptModel(change.model)) {
+              try { await prepareModelScript(change.model, signal); }
+              catch (error) { throw new Error(`Model ${change.id}: ${error instanceof Error ? error.message : 'Invalid script.'}`); }
+            }
+          }
+          signal?.throwIfAborted();
+          return result;
+        } catch (error) {
+          signal?.throwIfAborted();
+          const message = redactAISecrets(error instanceof Error ? error.message : 'Invalid model.');
+          parsed = { reply: result.reply, error: message.slice(0, 1500), reason: message.split('\n')[0].slice(0,180) };
+        }
+      }
+      lastReply = parsed.reply ?? lastReply;
+      reason = parsed.reason ?? reason;
+      if (attempt < 2) messages.push(
+        { role: 'assistant', content: redactAISecrets(raw) || '[Empty response]' },
+        { role: 'user', content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Exact error:\n${redactAISecrets(parsed.error)}` },
+      );
     }
-    if (retry.result) return retry.result;
-    return {
-      reply: retry.reply ?? parsed.reply ?? 'The model did not return a usable reply. Try rephrasing your request.',
-      issue: retry.reply || parsed.reply ?  `The proposal could not be applied. ${retry.reason ?? parsed.reason ?? 'The retry returned invalid JSON.'}` : undefined,
-    };
+    return { reply: lastReply ?? 'The model did not return a usable reply. Try rephrasing your request.',
+      issue: `The proposal could not be applied after two repair attempts. ${reason}` };
   },
 };

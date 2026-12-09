@@ -6,7 +6,7 @@ await ensureSession();
 if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
 const app = await freshApp();
 cli(['browser', 'run', 'scripts/check-ai-setup.mjs']);
-check('AI Setup switches providers, tests a mocked endpoint, and clears its key', true);
+check('AI Setup switches providers, persists editable voice models, tests a mocked endpoint, and clears its key', true);
 
 await enterXR();
 setState(app, 'roomSetup', 'done');

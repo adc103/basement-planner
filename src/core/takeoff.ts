@@ -1,5 +1,5 @@
 import { generateFraming } from './framing.js';
-import { WASTE, finishTotals } from './flooring.js';
+import { WASTE, finishTotals, floorRegions } from './flooring.js';
 import { resolveRooms } from './rooms.js';
 import { polygonArea, wallLength } from './ops.js';
 import type { Vec2 } from './geom2d.js';
@@ -22,7 +22,7 @@ export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan)) {
     plateFeet: framing.filter((member) => member.kind === 'plate').reduce((sum, member) => sum + member.len / 12, 0),
     drywallSqFt: drywallIn2 / 144,
     drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
-    flooring: finishTotals(rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : [])),
+    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : []) : floorRegions(plan)),
     narrowHallways: rooms.flatMap(({ room, face }) => {
       if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || !face) return [];
       const corners = mergeCollinearEdges(face.inner);

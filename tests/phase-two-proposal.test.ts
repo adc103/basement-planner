@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildAIContext } from '../src/core/aiContext';
+import { buildAIContext, buildViewerContext } from '../src/core/aiContext';
 import { addOpening, addWallBetween, placeFixture, rectCutout, wallEnds, wallLength } from '../src/core/ops';
 import { createEmptyPlan } from '../src/core/plan';
 import { applyProposal, ProposalReview } from '../src/core/proposal';
+import { IDENTITY } from '../src/core/alignment';
+import { floorRegions } from '../src/core/flooring';
 import { findRoomFaces } from '../src/core/rooms';
 import { PlanStore } from '../src/core/store';
 import { proposalHighlightPositions } from '../src/plan/plan-view';
@@ -107,7 +109,7 @@ describe('Phase 2 proposal edits', () => {
 });
 
 describe('Phase 2 AI context', () => {
-  it('represents takeoff, anonymous floor faces, ceiling and cutout clearance with selected custom details only', () => {
+  it('represents takeoff, anonymous floor faces, ceiling and cutout clearance with recent custom details', () => {
     const { store, wall } = setupWall();
     const framed = applyProposal(store.plan, proposal(...enclosingWalls.slice(1), cutout(wall),
       { kind: 'defineModel', id: 'custom-desk', model }, { kind: 'placeFixture', fixture: { ...fixture, assetId: 'custom-desk' } },
@@ -131,6 +133,37 @@ describe('Phase 2 AI context', () => {
     expect(context.takeoff).toMatchObject({ studs: expect.any(Number), plateFeet: expect.any(Number), drywallSheets: expect.any(Number), flooring: [{ finish: 'lvp' }] });
     expect(context.models.find(({ id }) => id === 'custom-desk')).toMatchObject({ bounds: [24, 20, 30], partCount: 1, parts: model.parts });
     expect(context.models.find(({ id }) => id === 'couch')).not.toHaveProperty('parts');
-    expect(unnamed.models.find(({ id }) => id === 'custom-desk')).not.toHaveProperty('parts');
+    expect(unnamed.models.find(({ id }) => id === 'custom-desk')).toHaveProperty('parts');
+  });
+});
+
+
+describe('Architecture B contextual flooring and orientation', () => {
+  it('uses viewer heading and gaze in plan inches, including unnamed seeds', () => {
+    const plan = applyProposal(createEmptyPlan(), proposal(...enclosingWalls));
+    const viewer=buildViewerContext(plan,IDENTITY,{origin:{x:1,y:1.6,z:1},dir:{x:0,y:0,z:-1}});
+    expect(viewer.position).toEqual([39.37,39.37,62.99]);
+    expect(viewer.forward).toEqual([0,-1]);
+    expect(viewer.right).toEqual([1,0]);
+    expect(viewer.unnamedRoomSeed).not.toBeNull();
+    expect(viewer.lookingAt?.kind).toBe('wall');
+    expect(buildAIContext(plan,[],null,viewer).viewer).toEqual(viewer);
+  });
+  it('finishes unnamed faces and falls back to hull for a gapped room', () => {
+    for(const walls of [enclosingWalls,enclosingWalls.slice(0,3)]){
+      const plan=applyProposal(createEmptyPlan(),proposal(...walls));
+      const review=new ProposalReview();
+      review.propose(plan,proposal({kind:'setDefaultFloorFinish',finish:'lvp'}));
+      expect(review.previewPlan?.settings.defaultFloorFinish).toBe('lvp');
+      expect(floorRegions(review.previewPlan!)).toMatchObject([{finish:'lvp',areaSqFt:expect.any(Number)}]);
+      expect(floorRegions(review.previewPlan!)[0].areaSqFt).toBeGreaterThan(90);
+      expect(plan.settings.defaultFloorFinish).toBe('none');
+    }
+  });
+  it('changes box yaw via move and metadata edits', () => {
+    const plan=applyProposal(createEmptyPlan(),proposal({kind:'placeFixture',fixture}));
+    const moved=applyProposal(plan,proposal({kind:'moveFixture',id:'desk',move:{yaw:Math.PI/2}}));
+    expect(moved.fixtures[0]).toMatchObject({yaw:Math.PI/2});
+    expect(applyProposal(moved,proposal({kind:'updateFixture',id:'desk',yaw:Math.PI})).fixtures[0]).toMatchObject({yaw:Math.PI});
   });
 });

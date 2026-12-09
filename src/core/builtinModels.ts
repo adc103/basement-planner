@@ -1,6 +1,6 @@
-import { ProceduralModelSchema, type ProceduralModel } from './proceduralModel.js';
+import { DeclarativeModelSchema, type DeclarativeModel, type ProceduralModel } from './proceduralModel.js';
 
-type Part = ProceduralModel['parts'][number];
+type Part = DeclarativeModel['parts'][number];
 type Vec = [number, number, number];
 const box = (size: Vec, pos: Vec, material: string, mirrorX = false): Part => ({ type: 'box', size, pos, material, mirrorX });
 const cylinder = (radius: number, height: number, pos: Vec, material: string): Part =>
@@ -13,11 +13,11 @@ const steel = { color: '#939da3', finish: 'metal' } as const;
 const darkMetal = { color: '#32383b', finish: 'metal' } as const;
 const white = { color: '#dbded8', finish: 'matte' } as const;
 
-function model(bounds: Vec, materials: ProceduralModel['materials'], parts: Part[]): ProceduralModel {
-  return ProceduralModelSchema.parse({ bounds, materials, parts });
+function model(bounds: Vec, materials: DeclarativeModel['materials'], parts: Part[]): DeclarativeModel {
+  return DeclarativeModelSchema.parse({ bounds, materials, parts });
 }
 
-export const BUILTIN_MODELS: Readonly<Record<string, ProceduralModel>> = Object.freeze({
+export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object.freeze({
   couch: model([84, 36, 34], { fabric, cushion, wood: darkWood }, [
     box([82, 35, 9], [0, 0, 8], 'fabric'),
     box([9, 36, 25], [37.5, 0, 16], 'fabric', true),

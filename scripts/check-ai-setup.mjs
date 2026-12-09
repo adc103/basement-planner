@@ -5,6 +5,8 @@ export default async function checkAISetup({ page, frame }) {
   await runtime.getByRole('tab', { name: 'AI Setup' }).click();
   const provider = runtime.getByLabel('Provider', { exact: true });
   const model = runtime.getByLabel('Model ID');
+  const stt = runtime.getByLabel('Speech to text model');
+  const tts = runtime.getByLabel('Voice reply model');
   const key = runtime.getByLabel('API key', { exact: true });
   const status = runtime.locator('#ai-connection-status');
   const save = runtime.getByRole('button', { name: 'Save AI settings' });
@@ -15,6 +17,8 @@ export default async function checkAISetup({ page, frame }) {
   await provider.selectOption('openrouter');
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), true);
   assert.equal(await model.inputValue(), 'openai/gpt-4.1-mini');
+  assert.equal(await stt.inputValue(), 'openai/gpt-4o-mini-transcribe');
+  assert.equal(await tts.inputValue(), 'openai/gpt-4o-mini-tts');
   await key.fill('mock-openrouter-key');
   await runtime.getByRole('button', { name: 'Show key' }).click();
   assert.equal(await key.getAttribute('type'), 'text');
@@ -27,12 +31,14 @@ export default async function checkAISetup({ page, frame }) {
   await provider.selectOption('custom');
   await runtime.getByLabel('Base URL').fill('https://planner-ai-test.invalid/v1');
   await model.fill('example-vision');
+  await stt.fill('example-transcribe');
+  await tts.fill('example-speech');
   await key.fill('mock-custom-key');
 
   const endpoint = 'https://planner-ai-test.invalid/v1/chat/completions';
   let calls = 0;
   const intercept = async (route) => {
-    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type, authorization' };
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? 'content-type, authorization' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     calls++;
     assert.equal(route.request().headers().authorization, 'Bearer mock-custom-key');
@@ -47,7 +53,7 @@ export default async function checkAISetup({ page, frame }) {
     await save.click();
     await status.filter({ hasText: 'Ask AI will use this provider.' }).waitFor();
     const stored = await provider.evaluate((el) => el.ownerDocument.defaultView.localStorage.getItem('bp:ai-config:v1'));
-    assert.deepEqual(JSON.parse(stored), { provider: 'custom', model: 'example-vision', baseUrl: 'https://planner-ai-test.invalid/v1', apiKey: 'mock-custom-key' });
+    assert.deepEqual(JSON.parse(stored), { provider: 'custom', model: 'example-vision', baseUrl: 'https://planner-ai-test.invalid/v1', apiKey: 'mock-custom-key', sttModel:'example-transcribe', ttsModel:'example-speech' });
     await runtime.getByRole('button', { name: 'Clear key' }).click();
     assert.equal(await key.inputValue(), '');
     assert.equal(await provider.evaluate((el) => JSON.parse(el.ownerDocument.defaultView.localStorage.getItem('bp:ai-config:v1')).apiKey), undefined);

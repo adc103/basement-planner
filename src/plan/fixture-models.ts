@@ -1,16 +1,18 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Path,
-  Quaternion, RepeatWrapping, type Object3D, Shape, SphereGeometry, TubeGeometry, Vector3,
+  Quaternion, RepeatWrapping, Shape, SphereGeometry, TubeGeometry, Vector3,
 } from '@iwsdk/core';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureTop } from '../core/fixtures.js';
 import type { Fixture, Plan } from '../core/plan.js';
-import { MODEL_FINISHES, type ModelFinish, type ProceduralModel } from '../core/proceduralModel.js';
+import { MODEL_FINISHES, isScriptModel, type DeclarativeModel, type ModelFinish, type ProceduralModel, type ScriptModel } from '../core/proceduralModel.js';
 import { INCH_M } from '../core/units.js';
 
-type Part = ProceduralModel['parts'][number];
-type ModelMaterial = ProceduralModel['materials'][string];
+import { commandGeometry, prepareModelScript, preparedCommands, type ModelCommand } from './model-sandbox.js';
+
+type Part = DeclarativeModel['parts'][number];
+type ModelMaterial = ModelCommand['style'];
 
 const DEFAULT_STYLE: Record<ModelFinish, readonly [number, number, number]> = {
   wood: [0.7, 0, 1], fabric: [0.95, 0, 1], metal: [0.42, 0.55, 1],
@@ -92,41 +94,48 @@ interface MeshBuffer {
 }
 interface CompiledFinish { geometry: BufferGeometry; translucent: boolean }
 
-/** Bake transforms, winding, and declarative materials into one mesh per finish. */
-export function compileFixtureModel(model: ProceduralModel): Map<ModelFinish, CompiledFinish> {
-  const buffers = new Map<ModelFinish, MeshBuffer>();
-  const rotation = new Euler(), quaternion = new Quaternion();
-  const position = new Vector3(), normal = new Vector3(), unit = new Vector3(1, 1, 1);
-  const transform = new Matrix4(), normalMatrix = new Matrix3(), color = new Color();
-  const root = new Matrix4().makeRotationX(-Math.PI / 2);
+interface GeometryPart { source: BufferGeometry; transform: Matrix4; style: ModelMaterial; mirrorX?: boolean }
+function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand[]): Generator<GeometryPart> {
+  if (isScriptModel(model)) {
+    const prepared = commands ?? preparedCommands(model);
+    if (!prepared) throw new Error('Model script has not been compiled.');
+    for (const command of prepared) yield {source: commandGeometry(command), transform: new Matrix4().fromArray(command.matrix), style: command.style, mirrorX: command.mirrorX};
+    return;
+  }
   for (const part of model.parts) {
-    const style: ModelMaterial = model.materials[part.material];
+    const pos = new Vector3(...('pos' in part ? part.pos : [0,0,0]));
+    const rot = new Euler(...('rot' in part && part.rot ? part.rot : [0,0,0]));
+    yield {source: makePart(part), transform: new Matrix4().compose(pos,new Quaternion().setFromEuler(rot),new Vector3(1,1,1)), style: model.materials[part.material], mirrorX: part.mirrorX};
+  }
+}
+/** Bake transforms, winding, and both model variants into one mesh per finish. */
+export function compileFixtureModel(model: ProceduralModel, commands?: readonly ModelCommand[]): Map<ModelFinish, CompiledFinish> {
+  const buffers = new Map<ModelFinish, MeshBuffer>();
+  const position = new Vector3(), normal = new Vector3();
+  const normalMatrix = new Matrix3(), color = new Color();
+  const root = new Matrix4().makeRotationX(-Math.PI / 2);
+  for (const {source, transform, style, mirrorX} of geometryParts(model, commands)) {
     const defaults = DEFAULT_STYLE[style.finish];
-    const opacity = style.opacity ?? defaults[2];
+    const opacity = style.finish === 'glass' ? style.opacity ?? defaults[2] : 1;
     let out = buffers.get(style.finish);
     if (!out) {
       out = { positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
       buffers.set(style.finish, out);
     }
     out.translucent ||= opacity < 1;
-    const source = makePart(part);
     const points = source.getAttribute('position'), normals = source.getAttribute('normal'), uv = source.getAttribute('uv');
     const indices = source.index;
     color.set(style.color);
-    if ('pos' in part) position.set(...part.pos);
-    else position.set(0, 0, 0);
-    const [rx, ry, rz] = 'rot' in part && part.rot ? part.rot : [0, 0, 0];
-    rotation.set(rx, ry, rz);
-    transform.compose(position, quaternion.setFromEuler(rotation), unit);
-    const copies = part.mirrorX ? 2 : 1;
+    const copies = mirrorX ? 2 : 1;
     for (let copy = 0; copy < copies; copy++) {
       const mirrored = copy === 1;
       const matrix = mirrored ? new Matrix4().makeScale(-1, 1, 1).multiply(transform).premultiply(root)
         : transform.clone().premultiply(root);
+      const reflected = matrix.determinant() < 0;
       normalMatrix.getNormalMatrix(matrix);
       for (let i = 0, count = indices?.count ?? points.count; i < count; i++) {
         // Reflections reverse triangle winding. Keep the reflected normals outward.
-        const corner = mirrored && i % 3 !== 0 ? i + (i % 3 === 1 ? 1 : -1) : i;
+        const corner = reflected && i % 3 !== 0 ? i + (i % 3 === 1 ? 1 : -1) : i;
         const vertex = indices ? indices.getX(corner) : corner;
         position.fromBufferAttribute(points, vertex).applyMatrix4(matrix);
         normal.fromBufferAttribute(normals, vertex).applyNormalMatrix(normalMatrix);
@@ -165,8 +174,8 @@ function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | n
   const image = ctx.createImageData(32, 32);
   for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
     const noise = ((x * 97 + y * 57 + x * y * 23) % 29) / 29;
-    const shade = finish === 'wood' ? 227 + 20 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
-      : finish === 'fabric' ? 224 + ((x + y) % 2) * 14 : finish === 'metal' ? 240 + 12 * Math.sin(y * 2) : 240;
+    const shade = finish === 'wood' ? 205 + 32 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
+      : finish === 'fabric' ? 198 + ((x + y) % 2) * 32 : finish === 'metal' ? 218 + 23 * Math.sin(y * 2) : 240;
     const i = (y * 32 + x) * 4;
     image.data[i] = image.data[i + 1] = image.data[i + 2] = shade + 12 * noise;
     image.data[i + 3] = 255;
@@ -191,14 +200,16 @@ function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opa
 }
 
 interface CachedModel { source: ProceduralModel; signature: string; finishes: Map<ModelFinish, CompiledFinish>; used: boolean }
-type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; translucent: MeshStandardMaterial; ghost: MeshStandardMaterial };
+type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; translucent: MeshStandardMaterial };
 
 export class FixtureModels {
   readonly boxes = new Group();
   readonly rects = new Group();
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
-  private ghost = false;
+  private readonly pending = new Map<ScriptModel, AbortController>();
+  private readonly failed = new WeakSet<ScriptModel>();
+  revision = 0;
 
   constructor() {
     this.boxes.name = 'ProceduralFixtureBoxes';
@@ -206,19 +217,34 @@ export class FixtureModels {
     for (const finish of MODEL_FINISHES) {
       const map = finish === 'glass' || typeof document === 'undefined' ? null : finishTexture(finish);
       this.materials.set(finish, { map, solid: sharedMaterial(map, false),
-        translucent: sharedMaterial(map, true), ghost: sharedMaterial(map, true, 0.38) });
+        translucent: sharedMaterial(map, true) });
     }
   }
 
   rebuild(plan: Plan, retain: Plan | null): void {
     this.boxes.clear();
     this.rects.clear();
+    for (const [model, request] of this.pending) {
+      if (![plan, retain].some(p=>p?.fixtures.some(f=>f.assetId && p.models[f.assetId]===model))) {
+        request.abort();
+        this.pending.delete(model);
+      }
+    }
     for (const versions of this.cache.values()) for (const entry of versions) entry.used = false;
     for (const fixture of plan.fixtures) {
       const id = fixture.assetId;
       if (!id || fixture.shape === 'point' || fixture.category === 'soffit') continue;
       const model = resolveFixtureModel(plan.models, id);
       if (!model) continue;
+      if (isScriptModel(model) && !preparedCommands(model) && !this.cache.get(id)?.some(entry => entry.source === model)) {
+        if (!this.pending.has(model) && !this.failed.has(model)) {
+          const controller = new AbortController();
+          this.pending.set(model,controller);
+          void prepareModelScript(model,controller.signal).catch(() => {if (!controller.signal.aborted) this.failed.add(model);})
+            .finally(() => {if (this.pending.get(model)===controller) this.pending.delete(model);if (!controller.signal.aborted) this.revision++;});
+        }
+        continue;
+      }
       const group = this.instance(plan, fixture, model, this.get(id, model));
       if (group) (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
     }
@@ -235,28 +261,18 @@ export class FixtureModels {
     }
   }
 
-  setGhost(ghost: boolean): void {
-    if (ghost === this.ghost) return;
-    this.ghost = ghost;
-    const change = (child: Object3D) => {
-      if (!(child instanceof Mesh)) return;
-      child.material = this.look(child.userData.finish, child.userData.translucent);
-    };
-    this.boxes.traverse(change);
-    this.rects.traverse(change);
-  }
-
   dispose(): void {
+    for (const request of this.pending.values()) request.abort();
+    this.pending.clear();
     this.boxes.clear();
     this.rects.clear();
     this.boxes.removeFromParent();
     this.rects.removeFromParent();
     for (const versions of this.cache.values()) for (const entry of versions) disposeFixtureModel(entry.finishes);
     this.cache.clear();
-    for (const { map, solid, translucent, ghost } of this.materials.values()) {
+    for (const { map, solid, translucent } of this.materials.values()) {
       solid.dispose();
       translucent.dispose();
-      ghost.dispose();
       map?.dispose();
     }
     this.materials.clear();
@@ -264,7 +280,7 @@ export class FixtureModels {
 
   private look(finish: ModelFinish, translucent: boolean): MeshStandardMaterial {
     const look = this.materials.get(finish)!;
-    return this.ghost ? look.ghost : translucent ? look.translucent : look.solid;
+    return translucent ? look.translucent : look.solid;
   }
 
   private get(id: string, model: ProceduralModel): CachedModel {

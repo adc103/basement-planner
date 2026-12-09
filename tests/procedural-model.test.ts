@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_MODELS } from '../src/core/builtinModels';
 import { OBJECT_PRESETS } from '../src/core/fixtures';
 import { createEmptyPlan, FixtureSchema, parsePlan, WallSchema } from '../src/core/plan';
-import { ProceduralModelSchema } from '../src/core/proceduralModel';
+import { DeclarativeModelSchema, ProceduralModelSchema } from '../src/core/proceduralModel';
 import { compileFixtureModel, disposeFixtureModel, FixtureModels } from '../src/plan/fixture-models';
 
 const sample = {
@@ -63,8 +63,8 @@ describe('declarative fixture models', () => {
     const box = sample.parts[0], cylinder = sample.parts[1], extrude = sample.parts[3], sweep = sample.parts[4];
     for (const model of [
       { ...sample, parts: Array.from({ length: 49 }, () => box) },
-      { ...sample, parts: [{ ...cylinder, radialSegments: 17 }] },
-      { ...sample, parts: [{ ...sweep, segments: 17 }] },
+      { ...sample, parts: [{ ...cylinder, radialSegments: 50 }] },
+      { ...sample, parts: [{ ...sweep, segments: 50 }] },
       { ...sample, parts: [{ ...sweep, path: Array.from({ length: 25 }, (_, i) => [0, 0, i]) }] },
       { ...sample, parts: [{ ...sweep, path: [[0, 0, 0], [0, 0, 0]] }] },
       { ...sample, parts: [{ ...extrude, holes: [[[8, 8], [8, 9], [9, 9]]] }] },
@@ -75,8 +75,15 @@ describe('declarative fixture models', () => {
     ]) expect(ProceduralModelSchema.safeParse(model).success).toBe(false);
   });
 
+  it('strips metadata, normalizes shorthand hex and clamps small segment deviations', () => {
+    const parsed = DeclarativeModelSchema.parse({...sample,name:'Furniture',materials:{oak:{color:'#abc',finish:'wood',label:'Oak'}},parts:[{type:'cylinder',radiusTop:2,radiusBottom:3,height:10,radialSegments:17,pos:[0,0,5],material:'oak',name:'leg'}]});
+    expect(parsed).not.toHaveProperty('name');
+    expect(parsed.materials.oak).toEqual({color:'#aabbcc',finish:'wood'});
+    expect(parsed.parts[0]).toMatchObject({radialSegments:16});
+    expect(parsed.parts[0]).not.toHaveProperty('name');
+  });
   it('bakes all primitives into finite buffers per finish and disposes each merged geometry once', () => {
-    const model = ProceduralModelSchema.parse(sample);
+    const model = DeclarativeModelSchema.parse(sample);
     for (const part of model.parts) {
       const compiled = compileFixtureModel({ ...model, parts: [part] });
       const geometry = compiled.get(model.materials[part.material].finish)!.geometry;
@@ -96,7 +103,7 @@ describe('declarative fixture models', () => {
     }
     const compiled = compileFixtureModel(model);
     expect([...compiled.keys()]).toEqual(['wood', 'metal']);
-    expect(compiled.get('metal')!.translucent).toBe(true);
+    expect(compiled.get('metal')!.translucent).toBe(false);
     const spies = [...compiled.values()].map(({ geometry }) => vi.spyOn(geometry, 'dispose'));
     disposeFixtureModel(compiled);
     for (const spy of spies) expect(spy).toHaveBeenCalledOnce();

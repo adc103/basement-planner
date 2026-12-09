@@ -17,7 +17,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
   }
   let status: string;
   if (action === 'apply') {
-    const floors = review.changedRooms.size > 0;
+    const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
     const applied = review.apply(store);
     if (applied && floors) {
       app.setValue(AppState, 'showFloorFinishes', true);
