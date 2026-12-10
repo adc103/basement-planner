@@ -1,4 +1,4 @@
-import { createSystem, InputComponent, Pressed, Raycaster, RayInteractable, Vector3, type Entity, type Intersection, type Object3D } from '@iwsdk/core';
+import { createSystem, InputComponent, DistanceGrabbable, Grabbed, GrabSystem, MovementMode, Pressed, Raycaster, RayInteractable, Vector3, type Entity, type Intersection, type Object3D } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
 import { OneEuroFilter } from '../ui/one-euro.js';
 
@@ -6,6 +6,7 @@ type Hand = 'right' | 'left';
 type Priority = 'panel-grip' | 'ui' | 'object-drag' | 'room-tool';
 const PANEL_IDS = ['menu', 'workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel', 'welcome-panel'];
 const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel']);
+export function nativePanelGripPriority(held: boolean, routed: boolean): boolean { return held || routed; }
 const HANDS: readonly Hand[] = ['right', 'left'];
 const origin = new Vector3(), direction = new Vector3(0, 0, -1);
 export const interaction = {
@@ -17,8 +18,7 @@ export const interaction = {
   objectDrag: false,
   gripHand: null as Hand | null,
   gripPanel: null as Object3D | null,
-  gripOrigin: new Vector3(),
-  gripDirection: new Vector3(),
+
 };
 
 /** Native RayInteractable owns button events. Geometric panel intersections
@@ -33,6 +33,11 @@ export class InteractionRouterSystem extends createSystem({
   private readonly filters = Array.from({ length: 6 }, () => new OneEuroFilter(2.5, 12));
   private source: XRInputSource | null = null;
   private hitPanel: Object3D | null = null;
+  private hitEntity: Entity | null = null;
+  private gripEntity: Entity | null = null;
+  private readonly gripOrigin = new Vector3();
+  private readonly gripDirection = new Vector3();
+  private readonly gripEvent = { timeStamp: 0 };
   private hitId: string | null = null;
   private tracked = false;
   private lastPosition = new Vector3();
@@ -42,7 +47,12 @@ export class InteractionRouterSystem extends createSystem({
   init(): void {
     for (const id of PANEL_IDS) {
       const entity = this.world.getSceneEntity(id);
-      if (entity) this.ids.set(entity, id);
+      if (entity) {
+        this.ids.set(entity, id);
+        // DistanceGrabbable normally consumes trigger presses. Arm its native
+        // ray handle only for our squeeze gesture so ordinary UI clicks stay clicks.
+        if (FLOATING_PANELS.has(id) && entity.hasComponent(DistanceGrabbable)) entity.removeComponent(DistanceGrabbable);
+      }
     }
     this.cast.far = 20;
     this.cleanupFuncs.push(() => this.reset());
@@ -101,10 +111,11 @@ export class InteractionRouterSystem extends createSystem({
       if (interaction.hoveredPanel) this.pressedPanel = interaction.hoveredPanel;
       interaction.hoveredPanel ??= this.pressedPanel;
     }
-    const blocked = interaction.gripHand !== null || interaction.hoveredPanel !== null;
+    const panelGrip = nativePanelGripPriority(!!this.gripEntity?.hasComponent(Grabbed), interaction.gripHand !== null);
+    const blocked = panelGrip || interaction.hoveredPanel !== null;
     if ((selecting.start || selecting.active || selecting.end) && blocked) this.pressBlocked = true;
     interaction.selectBlocked = this.pressBlocked || blocked || !this.tracked;
-    interaction.priority = interaction.gripHand ? 'panel-grip' : interaction.hoveredPanel ? 'ui' : interaction.objectDrag ? 'object-drag' : 'room-tool';
+    interaction.priority = panelGrip ? 'panel-grip' : interaction.hoveredPanel ? 'ui' : interaction.objectDrag ? 'object-drag' : 'room-tool';
     interaction.roomPointerActive = this.tracked && !blocked;
 
     const app = this.queries.app.entities.values().next().value;
@@ -122,7 +133,7 @@ export class InteractionRouterSystem extends createSystem({
   private pick(origin: Vector3, direction: Vector3): void {
     this.cast.set(origin, direction);
     let nearest = this.cast.far;
-    this.hitPanel = this.hitId = null;
+    this.hitPanel = this.hitId = this.hitEntity = null;
     for (const entity of this.queries.panels.entities) {
       const id = this.ids.get(entity), panel = entity.object3D;
       if (!id || !panel?.visible) continue;
@@ -138,38 +149,50 @@ export class InteractionRouterSystem extends createSystem({
         nearest = hit.distance;
         this.hitPanel = panel;
         this.hitId = id;
+        this.hitEntity = entity;
         break;
       }
     }
   }
 
-  private routeGrip(visible: boolean): void {
-    const current = interaction.gripHand;
-    if (current && (!visible || !interaction.gripPanel?.visible || !this.input.xr.gamepads[current]?.getButtonPressed(InputComponent.Squeeze))) {
-      interaction.gripHand = null;
-      interaction.gripPanel = null;
+  private releaseGrip(): void {
+    const hand = interaction.gripHand, entity = this.gripEntity;
+    if (hand) {
+      this.gripEvent.timeStamp = performance.now();
+      this.input.xr.multiPointers[hand].routeUp('squeeze', 'ray', this.gripEvent);
     }
-    if (!visible) return;
-    for (const hand of HANDS) {
-      if (!interaction.objectDrag && !interaction.gripHand && this.input.xr.gamepads[hand]?.getButtonDown(InputComponent.Squeeze)) {
-        this.sampleGrip(hand);
-        this.pick(interaction.gripOrigin, interaction.gripDirection);
-        if (this.hitId && FLOATING_PANELS.has(this.hitId)) {
-          interaction.gripHand = hand;
-          interaction.gripPanel = this.hitPanel;
-        }
-      }
+    if (entity) {
+      this.world.getSystem(GrabSystem)?.forceRelease(entity);
+      if (entity.hasComponent(DistanceGrabbable)) entity.removeComponent(DistanceGrabbable);
     }
-    if (interaction.gripHand) this.sampleGrip(interaction.gripHand);
+    this.gripEntity = null;
+    interaction.gripHand = interaction.gripPanel = null;
   }
 
-  private sampleGrip(hand: Hand): void {
-    const ray = this.player.raySpaces[hand];
-    ray.getWorldPosition(interaction.gripOrigin);
-    ray.getWorldDirection(interaction.gripDirection).negate();
+  private routeGrip(visible: boolean): void {
+    const current = interaction.gripHand;
+    if (current && (!visible || !interaction.gripPanel?.visible || !this.input.xr.gamepads[current]?.getButtonPressed(InputComponent.Squeeze))) this.releaseGrip();
+    if (!visible || interaction.objectDrag || interaction.gripHand) return;
+    for (const hand of HANDS) {
+      if (!this.input.xr.gamepads[hand]?.getButtonDown(InputComponent.Squeeze)) continue;
+      const ray = this.player.raySpaces[hand];
+      ray.getWorldPosition(this.gripOrigin);
+      ray.getWorldDirection(this.gripDirection).negate();
+      this.pick(this.gripOrigin, this.gripDirection);
+      if (!this.hitId || !FLOATING_PANELS.has(this.hitId) || !this.hitEntity) continue;
+      this.gripEntity = this.hitEntity;
+      interaction.gripHand = hand;
+      interaction.gripPanel = this.hitPanel;
+      this.gripEntity.addComponent(DistanceGrabbable, { movementMode: MovementMode.MoveFromTarget,
+        returnToOrigin: false, detachOnGrab: false, translate: true, rotate: true, scale: false });
+      this.gripEvent.timeStamp = performance.now();
+      this.input.xr.multiPointers[hand].routeDown('squeeze', 'ray', this.gripEvent);
+      break;
+    }
   }
 
   private reset(): void {
+    this.releaseGrip();
     this.source = null;
     this.tracked = false;
     this.pressBlocked = false;

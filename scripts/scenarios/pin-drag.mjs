@@ -33,7 +33,7 @@ const pins = () => state(app).pinsInfo.split('|').filter(Boolean).map((s) => {
 let p = pins()[0];
 check('an outlet on the back wall at 12 in', !!p && p.on !== 'floor' && p.z === 12, state(app).pinsInfo);
 const back = p.on;
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(300);
 
 // Hold it: aim at it from a fixed spot, then move the hand so the held point lands on each target.

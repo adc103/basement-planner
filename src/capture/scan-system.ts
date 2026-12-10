@@ -115,7 +115,7 @@ export class ScanSystem extends createSystem({
     });
     on('scan-done', () =>
       this.withApp((app) => {
-        app.setValue(AppState, 'tool', Tool.None);
+        app.setValue(AppState, 'tool', Tool.Select);
         // Done closes a preview you didn't keep: say where that leaves the scan.
         const pending = !!captureService.candidate;
         const placed = !!captureService.current?.meta.pose;
@@ -150,7 +150,7 @@ export class ScanSystem extends createSystem({
     const aligning = tool === Tool.Scan && inXR && !!capture;
 
     if (tool === Tool.Scan && !capture) {
-      app.setValue(AppState, 'tool', Tool.None);
+      app.setValue(AppState, 'tool', Tool.Select);
       this.say('Import a capture on the page first (Import capture).');
     }
     if (capture !== this.shown) this.attach(capture);

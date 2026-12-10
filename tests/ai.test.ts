@@ -387,3 +387,23 @@ describe('resilient AI requests and voice', () => {
     } finally { playback.stop(); vi.unstubAllGlobals(); }
   });
 });
+
+it('spatial voice connects a reusable media source and releases the graph',async()=>{
+  const connect=vi.fn(),disconnect=vi.fn(),close=vi.fn().mockResolvedValue(undefined);
+  const param=()=>({value:0});
+  const panner={connect,disconnect,positionX:param(),positionY:param(),positionZ:param()};
+  const listener={positionX:param(),positionY:param(),positionZ:param(),forwardX:param(),forwardY:param(),forwardZ:param(),upX:param(),upY:param(),upZ:param()};
+  class Context {
+    destination={};listener=listener;state='running';createPanner=()=>panner;
+    createMediaElementSource=()=>({connect,disconnect});resume=()=>Promise.resolve();close=close;
+  }
+  class AudioElement {src='';play=()=>Promise.resolve();pause=vi.fn();removeAttribute=vi.fn();load=vi.fn();}
+  vi.stubGlobal('AudioContext',Context);vi.stubGlobal('Audio',AudioElement);
+  const voice=new VoicePlayback();
+  try{
+    voice.enableSpatial();voice.unlock();
+    voice.spatialPose({x:2,y:1,z:-1},{x:0,y:1.6,z:0},{x:0,y:0,z:-1},{x:0,y:1,z:0});
+    expect(connect).toHaveBeenCalledTimes(2);expect(panner.positionX.value).toBe(2);expect(listener.positionY.value).toBe(1.6);
+    voice.dispose();expect(disconnect).toHaveBeenCalledTimes(2);expect(close).toHaveBeenCalledOnce();
+  }finally{vi.unstubAllGlobals();}
+});

@@ -38,7 +38,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
     review.discard();
     status = 'Proposal discarded.';
   }
-  if (!app.getValue(AppState, 'workspaceOpen')) app.setValue(AppState, 'tool', Tool.None);
+  if (!app.getValue(AppState, 'workspaceOpen')) app.setValue(AppState, 'tool', Tool.Select);
   app.setValue(AppState, 'message', status);
   return status;
 }

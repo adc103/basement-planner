@@ -10,7 +10,7 @@ import { createSystem, Pressed, Quaternion, UIKit, UIKitMLAsset, Vector3, Visibi
 import { DimensionHUD } from './ui/dimension-hud.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
-import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
+import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
 import { OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
@@ -161,6 +161,8 @@ export class MenuSystem extends createSystem({
   private redoAvailable?: boolean;
   private soundShown?: boolean;
   private workspace?: Entity;
+  private walkKey=false;
+  private walkVoice='';
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
@@ -207,7 +209,7 @@ export class MenuSystem extends createSystem({
         this.setObjectPicker(false);
         this.setGroup(g);
         const now = app.getValue(AppState, 'tool') ?? Tool.None;
-        if (groupOf(now) !== g) app.setValue(AppState, 'message', now === Tool.None ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
+        if (groupOf(now) !== g) app.setValue(AppState, 'message', (now === Tool.None||now===Tool.Select) ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
       }));
     }
     for (const [id, tool] of TOOL_BUTTONS) {
@@ -217,7 +219,7 @@ export class MenuSystem extends createSystem({
       // picker: you are placing it.
       on(id, () =>
         this.withApp((app) => {
-          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.None);
+          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.Select);
           if (tool === Tool.Doors) {
             app.setValue(AppState, 'doorWidth', 32);
             app.setValue(AppState, 'doorIsDoor', true);
@@ -230,10 +232,11 @@ export class MenuSystem extends createSystem({
     on('tool-select', () => this.withApp(app => {
       this.setGroup(null);
       this.setObjectPicker(false);
-      this.setTool(app, Tool.Select);
-      app.setValue(AppState, 'message', 'Point at any wall, door, cutout, or object to select or hold to move.');
+      const next=app.getValue(AppState,'tool')===Tool.Select?Tool.None:Tool.Select;
+      this.setTool(app,next);
+      if(next===Tool.Select)app.setValue(AppState,'message','Point at any wall, door, cutout, or object to select or hold to move.');
     }));
-    on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.None)));
+    on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
     // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
     on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
     on('view-scan', () =>
@@ -284,6 +287,7 @@ export class MenuSystem extends createSystem({
     const openWorkspace = () => this.withApp((app) => {
       app.setValue(AppState,'settingsOpen',false);
       app.setValue(AppState, 'tool', Tool.Workspace);
+      app.setValue(AppState, 'workspaceWalkTalk', false);
       app.setValue(AppState, 'workspaceOpen', true);
       app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'workspaceCamera', false);
@@ -291,6 +295,9 @@ export class MenuSystem extends createSystem({
       this.setGroup(null);
     });
     on('ask-ai', openWorkspace);
+    on('walk-open-chat',openWorkspace);
+    on('walk-mic',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand',app.getValue(AppState,'workspaceVoiceState')==='recording'?'finish':'speak')));
+    on('walk-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
     on('ai-mark-done', openWorkspace);
     on('ai-camera-cancel', openWorkspace);
     on('proposal-revise', openWorkspace);
@@ -371,10 +378,12 @@ export class MenuSystem extends createSystem({
     }
     app.setValue(AppState, 'settingsOpen', false);
     app.setValue(AppState, 'tool', tool);
+    app.setValue(AppState, 'workspaceWalkTalk', false);
+    if(tool===Tool.None){app.setValue(AppState,'selectedKind',Selection.None);app.setValue(AppState,'selectedId','');}
     app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'workspaceMarking', false);
     app.setValue(AppState, 'workspaceCamera', false);
-    app.setValue(AppState, 'message', tool === Tool.None ? 'Pinch something to select it.' : (toolHint(app, tool) ?? ''));
+    app.setValue(AppState, 'message', tool === Tool.None ? 'Walk around. Tap Select to edit.' : tool===Tool.Select?'Point at anything to select it.': (toolHint(app, tool) ?? ''));
   }
 
   private setObjectPicker(open: boolean): void {
@@ -430,7 +439,11 @@ export class MenuSystem extends createSystem({
       this.shownKey = shownKey;
       const lit = (id: string, on: boolean) => this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
       lit('view-scan', !!app.getValue(AppState, 'scanShown'));
-      for (const l of Object.values(LAYERS)) lit(l.button, !!app.getValue(AppState, l.field));
+      for (const l of Object.values(LAYERS)) {
+        const on = !!app.getValue(AppState,l.field);
+        lit(l.button,on);
+        this.doc?.getElementById(l.button+'-track')?.setProperties({backgroundColor:on?'#288c70':'#62656a',justifyContent:on?'flex-end':'flex-start'});
+      }
     }
     // An edit the plan refused (a door would no longer fit, say): say why.
     // The confirm window ran out: put the label back.
@@ -485,7 +498,17 @@ export class MenuSystem extends createSystem({
     // Keep the regular dock from intercepting rays to the centered Ask AI card.
     // A proposal still exposes its review controls on the wrist.
     const workspace = this.workspace?.object3D;
-    const composing = !camera && !marking && !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
+    const walk=!!app.getValue(AppState,'workspaceWalkTalk')&&!!app.getValue(AppState,'workspaceOpen');
+    const voiceState=app.getValue(AppState,'workspaceVoiceState')??'';
+    if(this.walkKey!==walk||this.walkVoice!==voiceState||reviewChanged){
+      this.walkKey=walk;this.walkVoice=voiceState;
+      this.doc?.getElementById('walk-talk-controls')?.setProperties({display:walk?'flex':'none'});
+      this.doc?.getElementById('dock-normal')?.setProperties({display:key==='normal'&&!walk?'flex':'none'});
+      this.doc?.getElementById('walk-mic')?.setProperties({disabled:voiceState==='waiting'});
+      this.doc?.getElementById<UIKit.Text>('walk-mic-label')?.setProperties({text:voiceState==='recording'?'Send now':'Speak'});
+      this.doc?.getElementById('walk-stop')?.setProperties({display:voiceState?'flex':'none'});
+    }
+    const composing = !walk && !camera && !marking && !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
     const visible = inXR && !composing && !app.getValue(AppState,'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
@@ -512,7 +535,7 @@ export class MenuSystem extends createSystem({
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
     if (toolNow !== this.lastSelectTool) {
       this.lastSelectTool = toolNow;
-      this.doc?.getElementById('tool-select')?.setProperties({ variant: toolNow === Tool.Select || toolNow === Tool.None ? 'primary' : 'secondary' });
+      this.doc?.getElementById('tool-select')?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
     }
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;

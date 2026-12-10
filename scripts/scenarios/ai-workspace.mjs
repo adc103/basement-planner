@@ -65,6 +65,7 @@ try {
     near(loading.after.position[0],42*.0254) && near(loading.after.position[2],-80*.0254) &&
     near(loading.after.yaw,-.75) && near(loading.after.scale[0],32*.0254/24), JSON.stringify(loading));
 
+  setState(app,'tool','select');
   await pinch({ x: 0.6, y: 1.2, z: -1.02 });
   check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
 
@@ -129,6 +130,7 @@ try {
     calls.length === 1 && calls[0].prompt === 'Make this wall 106 inches'
       && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
       && calls[0].stream && calls[0].viewer?.position.length===3 && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
+  check('after preview shows spatial delta badges',browser('presence').diff);
   check('Send shows the reply, clears the input and opens proposal review',
     replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
   const userBubble = inspect(workspace, '.chat-user-bubble');
@@ -163,6 +165,7 @@ try {
   await clickUi('ai-proposal-apply');
   check('Apply commits the revision as an undoable change', /^Proposal applied/.test(state(app).message) && state(app).canUndo);
 
+  check('applying proposal hides spatial delta badges',!browser('presence').diff);
   check('inline Apply keeps the chat available', shown('ai-new-chat') && !shown('ai-proposal-apply'));
   await clickUi('ai-new-chat');
   check('New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
@@ -197,7 +200,9 @@ try {
   await send('Hold this request until Stop');
   check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
   check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
+  check('pending request shows an in-world anchor',browser('presence').thinking);
   await clickUi('ai-stop');
+  check('thinking anchor hides on Stop',!browser('presence').thinking);
   check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
@@ -212,6 +217,7 @@ try {
   const thoughtLabel = () => layout(workspace, '.chat-thought-label').elements.at(-1);
   check('provider reasoning streams inside the assistant turn', thought()?.text?.includes('Checking doorway clearance') && thought()?.state.visible);
   check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
+  check('spatial reply highlights the relevant wall',browser('presence').focus);
   // Finalizing a streamed thought collapses its box and schedules a scroll
   // after Yoga layout. Wait for that position before sampling XR targets.
   await sleep(450);
@@ -404,10 +410,15 @@ try {
   if (!hands) {
     await clickUi('ai-follow');
     const pose = await gripPanel(workspace, 'ai-close', true);
-    check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
+    check('grip moves the workspace and it stays put on release', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
       JSON.stringify(pose));
     check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
   }
+  await clickUi('ai-walk-talk');
+  await wrist();
+  check('Walk & Talk hides the chat and keeps voice controls on wrist',state(app).workspaceWalkTalk&&!shown('ai-send')&&shown('walk-mic')&&shown('walk-open-chat'));
+  await clickUi('walk-open-chat');
+  check('Open chat restores composer',!state(app).workspaceWalkTalk&&shown('ai-send'));
   await clickUi('ai-follow');
   await clickUi('ai-close');
   check('closing Ask AI removes Follow', !hasFollower());

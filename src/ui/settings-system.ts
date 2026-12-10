@@ -55,7 +55,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
       app.setValue(AppState,'showFloorFinishes',finish!=='none');saveShowPrefs(app);
       feedback.emit('commit');this.say('Floor finish saved. Undo restores the previous finish.');
     });
-    this.cleanupFuncs.push(()=>{this.stopVoice();setPanelActive(this.panel,false);});
+    this.cleanupFuncs.push(()=>{this.playback.dispose();setPanelActive(this.panel,false);});
   }
   update():void{
     const app=this.queries.app.entities.values().next().value;if(!app)return;
@@ -71,7 +71,8 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     const config=loadAIConfig(),prefs=workspacePreferences();
     this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({text:'Model: '+(config.provider==='demo'?'Local demo':MODEL_PRESETS[config.provider].find(p=>p.id===config.model)?.label??config.model)});
     const toggle=(id:string,label:string,value:boolean)=>{
-      this.doc?.getElementById('settings-'+id)?.setProperties({variant:value?'primary':'secondary'});
+      this.doc?.getElementById('settings-'+id)?.setProperties({variant:'secondary'});
+      this.doc?.getElementById('settings-'+id+'-track')?.setProperties({backgroundColor:value?'#288c70':'#62656a',justifyContent:value?'flex-end':'flex-start'});
       this.doc?.getElementById<UIKit.Text>('settings-'+id+'-label')?.setProperties({text:label+(value?' on':' off')});
     };
     toggle('voice','Voice replies',prefs.voiceReplies);toggle('camera','Camera',prefs.camera);

@@ -113,7 +113,7 @@ await clickUi('scan-show');
 await sleep(200);
 check('Show scan brings it back', state(app).scanDrawn === true);
 await clickUi('scan-done');
-check('done closes the tool', state(app).tool === 'none');
+check('done closes the tool', state(app).tool === 'select');
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 // The placement is kept with the capture.
 const placed = state(app).scanPose;

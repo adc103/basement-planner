@@ -21,7 +21,7 @@ async function removeWallSays() {
   await clickUi('wall-remove');
   await sleep(200);
   setState(app, 'selectedKind', 'none');
-  setState(app, 'tool', 'none');
+  setState(app, 'tool', 'select');
   return said;
 }
 
@@ -62,7 +62,7 @@ await sleep(300);
 await pinch({ x: -1, y: 0.9, z: -8.1 });
 await pinch({ x: 1, y: 2.0, z: -8.1 });
 check('a new cut-out is saved and says what it shows', /Cut-out added\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message) && state(app).revealCount === 1, state(app).message);
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

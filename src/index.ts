@@ -32,6 +32,7 @@ import { PerfProbeSystem } from './app/perf-probe.js';
 import { PlanSpaceSystem } from './app/plan-space.js';
 import { SettingsSystem } from './ui/settings-system.js';
 import { InspectorSystem } from './inspector.js';
+import { NativePanelLayersSystem } from './ui/native-panel-layers.js';
 import { WorkspaceSystem } from './workspace.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
@@ -226,6 +227,9 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(WorkspaceSystem);
+  if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem);
+  if (!world.getSystem(AudioSystem)) world.registerSystem(AudioSystem);
+  world.registerSystem(NativePanelLayersSystem);
   // Active pointer handling runs once, after the passive views and workspace UI sync.
   world.registerSystem(ToolHostSystem);
   world.registerSystem(DevStatsSystem);

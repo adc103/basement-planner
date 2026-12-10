@@ -109,7 +109,15 @@
       },
       "components": {
         "PokeInteractable": {},
-        "RayInteractable": {}
+        "RayInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     },
     {
@@ -129,7 +137,15 @@
       },
       "components": {
         "PokeInteractable": {},
-        "RayInteractable": {}
+        "RayInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     },
     {
@@ -149,7 +165,15 @@
       },
       "components": {
         "PokeInteractable": {},
-        "RayInteractable": {}
+        "RayInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     },
     {
@@ -217,7 +241,15 @@
       },
       "components": {
         "PokeInteractable": {},
-        "RayInteractable": {}
+        "RayInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     },
     {
@@ -237,7 +269,15 @@
       },
       "components": {
         "RayInteractable": {},
-        "PokeInteractable": {}
+        "PokeInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     },
     {
@@ -257,7 +297,15 @@
       },
       "components": {
         "RayInteractable": {},
-        "PokeInteractable": {}
+        "PokeInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": true,
+          "scale": false
+        }
       }
     }
   ]

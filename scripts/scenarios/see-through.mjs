@@ -123,7 +123,7 @@ await pinch({ x: -1, y: 0.9, z: -8.1 });
 check('first corner asks for the opposite one', /opposite corner/.test(state(app).message), state(app).message);
 await pinch({ x: 1, y: 2.0, z: -8.1 });
 check('rectangle cut-out added', /Cut-out added/.test(state(app).message) && state(app).revealCount === 1, `${state(app).message}; ${state(app).revealCount}`);
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 const rectAll = await colours('rectangle cut-out');
 const rect = rectAll.magenta;
 check('the room behind shows through the rectangle', rect > 0.01 && (part === 'history' || rect < removed), `${(rect * 100).toFixed(1)}%`);
@@ -142,7 +142,7 @@ if (part !== 'history') {
     await pinch({ x: 0, y: 1.2, z: -3.4 });
     if (state(app).walls === count) await pinch({ x: -2, y: 1.2, z: -3.4 });
     check('a real wall was added in front of the cut', state(app).walls === count + 1, state(app).message);
-    setState(app, 'tool', 'none');
+    setState(app, 'tool', 'select');
     setState(app, 'selectedKind', 'none');
     const blocked = await colours('rectangle behind added real wall, no active tool');
     check('the added real wall hides the live reveal in neutral view', state(app).revealCount === 1 && blocked.magenta < 0.002, JSON.stringify(blocked));
@@ -158,7 +158,7 @@ if (part !== 'history') {
     // Remove just the foreground wall. The original opening remains unselected.
     setState(app, 'tool', 'delete');
     await pinch({ x: 0, y: 1.2, z: -3.4 });
-    setState(app, 'tool', 'none');
+    setState(app, 'tool', 'select');
     check('removing the added wall restores the same reveal with real wall overlays hidden', state(app).walls === count
       && Math.abs((await magenta('rectangle unobstructed again')) - rect) < 0.003, state(app).message);
     setState(app, 'showRealWalls', true);
@@ -207,7 +207,7 @@ for (const p of [{ x: -2.5, y: 0.3 }, { x: -1.5, y: 0.3 }, { x: -2, y: 1.6 }, { 
 check('triangle cut-out added', state(app).revealCount === 2, `${state(app).message}; ${state(app).revealCount}`);
 const builtLogs = () => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => /^\[reveal\] built/.test(l.message)).map((l) => l.message);
 check('adding a cut builds only that window (the other is reused)', /^\[reveal\] built 1 of 2 windows/.test(builtLogs().at(-1) ?? ''), builtLogs().at(-1));
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 const both = await magenta('rectangle and triangle');
 check('the triangle shows the room behind too', both > rect, `${(both * 100).toFixed(1)}% vs ${(rect * 100).toFixed(1)}%`);
 // Two cuts in one wall: walking through it puts you behind both at once, and that set is ready (cold cache: built, not saved).
@@ -280,7 +280,7 @@ check('a candidate leaves the cuts and the placement as they were', state(app).s
 setState(app, 'tool', 'scan');
 await sleep(500);
 await clickUi('scan-confirm');
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(500);
 const appliedAll = await colours('candidate accepted');
 check('Use this fit applies it, and the cuts follow', state(app).scanPose !== accepted && state(app).scanCandidate === '' && appliedAll.magenta < both / 2, `${accepted} -> ${state(app).scanPose}; ${JSON.stringify(appliedAll)}`);
@@ -294,7 +294,7 @@ await pinch({ x: 0, y: 1.4, z: -8.1 });
 check('Delete removes the cut-out under the ray', state(app).revealCount === 1 && /Cut-out deleted/.test(state(app).message), `${state(app).message}; ${state(app).revealCount}`);
 setState(app, 'tool', 'delete');
 await pinch({ x: -2, y: 0.6, z: -8.1 });
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(200);
 const half = rect;
 
@@ -304,7 +304,7 @@ await sleep(200);
 await pinch({ x: 0, y: 1.0, z: -8.1 });
 await sleep(300);
 check('a door added to a real wall is a new cut', state(app).revealCount === 1, `${state(app).revealCount}; ${state(app).message}`);
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 const door = await magenta('door cut');
 check('the room behind shows through the doorway', door > 0.003 && door < half, `${(door * 100).toFixed(1)}%`);
 setState(app, 'tool', 'delete');
@@ -318,7 +318,7 @@ check('deleting the door closes it', state(app).revealCount === 0, `${state(app)
     setState(app, 'tool', 'select');
     await pinch({ x: 0, y: 1.2, z: -8.1 });
     await clickUi('wall-remove');
-    setState(app, 'tool', 'none');
+    setState(app, 'tool', 'select');
     setState(app, 'selectedKind', 'none');
     for (let i = 0; i < 4; i++) {
       cli(['browser', 'screenshot']);

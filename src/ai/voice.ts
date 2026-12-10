@@ -127,17 +127,57 @@ export class VoicePlayback {
     private readonly onStatus?: (status: VoicePlaybackStatus) => void) {}
   private request?: AbortController;
   private audio?: HTMLAudioElement;
+  private spatial = false;
+  private context?: AudioContext;
+  private mediaSource?: MediaElementAudioSourceNode;
+  private panner?: PannerNode;
   private unlocked = false;
   private unlocking = false;
   private url?: string;
   private speech?: SpeechSynthesisUtterance;
   private speechStartTimer?: ReturnType<typeof setTimeout>;
   get active(): boolean {return !!(this.request||this.speech);}
+  enableSpatial():void {this.spatial=true;}
+  /** Position parameters are updated in-place using the headset's world pose. */
+  spatialPose(source:{x:number;y:number;z:number},listener:{x:number;y:number;z:number},forward:{x:number;y:number;z:number},up:{x:number;y:number;z:number}):void{
+    const p=this.panner,l=this.context?.listener;
+    if(!p||!l)return;
+    try{
+      if(p.positionX){p.positionX.value=source.x;p.positionY.value=source.y;p.positionZ.value=source.z;}else p.setPosition(source.x,source.y,source.z);
+      if(l.positionX){l.positionX.value=listener.x;l.positionY.value=listener.y;l.positionZ.value=listener.z;l.forwardX.value=forward.x;l.forwardY.value=forward.y;l.forwardZ.value=forward.z;l.upX.value=up.x;l.upY.value=up.y;l.upZ.value=up.z;}
+      else{l.setPosition(listener.x,listener.y,listener.z);l.setOrientation(forward.x,forward.y,forward.z,up.x,up.y,up.z);}
+    }catch{/* old or unavailable Web Audio remains stereo */}
+  }
+  private connectSpatial(audio:HTMLAudioElement):void{
+    if(!this.spatial||this.context||typeof AudioContext==='undefined')return;
+    let context:AudioContext|undefined,panner:PannerNode|undefined,source:MediaElementAudioSourceNode|undefined;
+    try{
+      context=new AudioContext();panner=context.createPanner();panner.panningModel='HRTF';panner.distanceModel='inverse';panner.refDistance=.7;panner.rolloffFactor=.7;
+      panner.connect(context.destination);source=context.createMediaElementSource(audio);source.connect(panner);
+      this.context=context;this.panner=panner;this.mediaSource=source;
+      void context.resume().catch(()=>{});
+    }catch{
+      panner?.disconnect();source?.disconnect();
+      if(context)void context.close().catch(()=>{});
+      // If a media element was bound to a dead context it cannot be rebound.
+      if(source){this.audio=undefined;this.unlocked=false;}
+    }
+  }
+  dispose():void{
+    this.stop();
+    this.mediaSource?.disconnect();this.panner?.disconnect();
+    if(this.context)void this.context.close().catch(()=>{});
+    this.context=this.mediaSource=this.panner=undefined;
+    this.audio?.pause();this.audio?.removeAttribute('src');this.audio?.load();this.audio=undefined;
+    this.unlocked=false;
+  }
   // Start an audible-capable (but silent) media element in the click's activation
   // window. Keep this same element for every later asynchronous voice reply.
   unlock(): void {
     if (this.unlocked || this.unlocking || this.url || typeof Audio === 'undefined') return;
     const audio = this.audio ??= new Audio();
+    this.connectSpatial(audio);
+    if(this.context?.state==='suspended')void this.context.resume().catch(()=>{});
     this.unlocking = true;
     audio.src = 'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
     void audio.play().then(() => {this.unlocked = true;}).catch(() => {

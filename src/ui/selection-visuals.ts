@@ -1,3 +1,4 @@
+import { faceAt, findRoomFaces } from '../core/rooms.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
 import { RibbonStroke } from './ribbon-stroke.js';
@@ -49,6 +50,7 @@ export class SelectionVisuals {
     }
   }
   private draw(plan:Plan,t:PlanTransform,kind:string,id:string):void {
+    if(kind==='room'){const room=plan.rooms.find(r=>r.id===id),face=room&&faceAt(findRoomFaces(plan),room.seed);if(face)this.prism(t,face.inner,.2,.5);return;}
     if(kind==='measure'){
       const m=plan.measures.find(x=>x.id===id);if(m)this.line(t,m.a.x,m.a.y,m.a.z,m.b.x,m.b.y,m.b.z);return;
     }

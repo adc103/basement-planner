@@ -23,7 +23,7 @@ check('pinching a measurement removes it', /removed/.test(msg), msg);
 // The same saved line is selectable from the neutral tool and deletable in the inspector.
 await pinch({ x: -0.5, y: 1.0, z: -1.02 });
 await pinch({ x: 0.5, y: 1.0, z: -1.02 });
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await pinch({ x: 0, y: 1.0, z: -1.02 });
 check('saved tape is selectable with no placement tool', state(app).selectedKind === 'measure', state(app).selectedKind);
 await clickUi('insp-delete');
