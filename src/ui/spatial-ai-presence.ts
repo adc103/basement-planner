@@ -27,6 +27,7 @@ export class SpatialAIPresence {
     this.root.name='AI spatial presence';this.ring.name='AI thinking anchor';this.ring.rotation.x=-Math.PI/2;this.ring.visible=false;
     this.root.add(this.hud.root,this.ring);for(const v of this.visuals)this.root.add(v.mesh);
   }
+  get hasTarget():boolean{return !!this.target;}
   think(anchor:Anchor):void{this.target=anchor;}
   clearFocus():void{if(!this.focus.length)return;this.focus=[];this.focusBadges=[];this.focusPlan=undefined;for(let i=0;i<4;i++){this.visuals[i]!.hide();this.hud.hide(i+1);}}
   setFocus(focus:readonly AIFocus[]):void{this.clearFocus();this.focus=focus;}

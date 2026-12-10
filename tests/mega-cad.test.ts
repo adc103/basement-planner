@@ -41,8 +41,61 @@ it('duplicates and centers items and slides to exact clear gap',()=>{
 });
 it('requires real WebXR layer capability and prioritizes routed or native grabs',()=>{
   expect(supportsPanelLayers(null,null)).toBe(false);
+  expect(supportsPanelLayers({enabledFeatures:['layers'],renderState:{baseLayer:null,layers:[{}]}} as unknown as XRSession,{createQuadLayer(){}})).toBe(true);
   expect(supportsPanelLayers({enabledFeatures:['layers'],renderState:{baseLayer:null,layers:[]}} as unknown as XRSession,{createQuadLayer(){}})).toBe(false);
   expect(nativePanelGripPriority(true,false)).toBe(true);
   expect(nativePanelGripPriority(false,true)).toBe(true);
   expect(nativePanelGripPriority(false,false)).toBe(false);
+});
+
+import { handlesFor } from '../src/core/handles';
+import { dragClearanceWarning } from '../src/core/takeoff';
+import { placeFixture } from '../src/core/ops';
+
+it('exposes each freehand vertex and rejects a collapsing outline',()=>{
+  const {store}=createPlanSession({storage:null});
+  let wall='',cut='';
+  store.edit('setup',d=>{
+    wall=addWallBetween(d,{x:0,y:0},{x:100,y:0},{kind:'existing',height:96,thickness:4})!;
+    cut=addCutout(d,wall,[{u:2,v:2},{u:10,v:2},{u:11,v:2.5},{u:10,v:3},{u:2,v:6}])!;
+  });
+  const handles=handlesFor(store.plan,'cutout',cut);
+  expect(handles.filter(h=>h.kind==='cutout-vertex')).toHaveLength(5);
+  expect(handles.filter(h=>h.kind==='aperture')).toHaveLength(1);
+  expect(store.edit('collapse',d=>moveCutoutVertex(d,cut,4,2,2.1,0))).toBe(false);
+  expect(store.edit('lock',d=>{d.cutouts[0]!.locked=true;})).toBeUndefined();
+  expect(store.edit('locked vertex',d=>moveCutoutVertex(d,cut,0,5,2))).toBe(false);
+});
+it('reports a narrow clear gap and a fixture blocking a door swing',()=>{
+  const {store}=createPlanSession({storage:null});
+  let wall='',door='',fixture='';
+  store.edit('setup',d=>{
+    wall=addWallBetween(d,{x:0,y:0},{x:200,y:0},{height:96,thickness:4})!;
+    addWallBetween(d,{x:0,y:-32},{x:200,y:-32},{height:96,thickness:4});
+    door=addOpening(d,{wallId:wall,type:'door',offset:60,width:32,height:80,swing:'left',hinge:'a'})!;
+    fixture=placeFixture(d,{kind:'new',shape:'box',category:'table',x:55,y:12,z:0,width:24,depth:16,height:30,attachment:{kind:'floor'}});
+  });
+  expect(dragClearanceWarning(store.plan,'wall',wall)).toContain('28" hallway');
+  expect(dragClearanceWarning(store.plan,'fixture',fixture)).toBe('Door swing blocked');
+  expect(dragClearanceWarning(store.plan,'door',door)).toBe('Door swing blocked');
+});
+it('duplicates a fixture and a cutout without losing their editable properties and respects locks',()=>{
+  const {store}=createPlanSession({storage:null});
+  let wall='',fixture='',cut='';
+  store.edit('setup',d=>{
+    wall=addWallBetween(d,{x:0,y:0},{x:200,y:0},{kind:'existing',height:96,thickness:4})!;
+    fixture=placeFixture(d,{kind:'new',shape:'box',category:'table',label:'Side table',x:30,y:40,z:0,width:24,depth:18,height:30,yaw:.4,attachment:{kind:'floor'}});
+    cut=addCutout(d,wall,[{u:10,v:10},{u:30,v:10},{u:30,v:30},{u:10,v:30}])!;
+    d.cutouts[0].color='#4d9fff';
+  });
+  const f=store.edit('duplicate fixture',d=>duplicateItem(d,'fixture',fixture));
+  expect(store.plan.fixtures.find(x=>x.id===f)).toMatchObject({label:'Side table',x:60,y:40,width:24,depth:18,height:30,yaw:.4});
+  const c=store.edit('duplicate cutout',d=>duplicateItem(d,'cutout',cut));
+  const copy=store.plan.cutouts.find(x=>x.id===c)!;
+  expect(copy.color).toBe(store.plan.cutouts[0].color);
+  expect(cutoutBounds(copy)).toMatchObject({width:20,height:20});
+  expect(store.edit('center',d=>centerItemOnWall(d,'cutout',c!))).toBe(true);
+  expect(cutoutBounds(store.plan.cutouts.find(x=>x.id===c)!)).toMatchObject({u:90,width:20});
+  store.edit('lock',d=>{d.fixtures[0].locked=true;});
+  expect(store.edit('locked duplicate',d=>duplicateItem(d,'fixture',fixture))).toBeNull();
 });

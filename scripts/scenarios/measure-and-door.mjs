@@ -51,6 +51,8 @@ for(const key of ['k3','kft','k6','kok']) await clickUi(key);
 const inspector=cli(['ecs','find'],{namePattern:'^inspector$'}).result.entities[0].entityIndex;
 const label=cli(['ui','inspect'],{entityIndex:inspector,selector:'#door-width-label'}).result.elements[0]?.text;
 check('door keypad accepts 3 feet 6 inches',label?.includes("3' 6"),label);
+await clickUi('insp-center-wall');
+check('Center on wall confirms the opening placement',/Centered on wall/.test(state(app).message));
 await clickUi('insp-close');
 
 // Real room: start empty so the ray reaches the emulated room's walls, and
@@ -83,6 +85,21 @@ check('cutout body selects the aperture',state(app).selectedKind==='cutout');
 await clickUi('cutout-color');
 const inspectorEntity=cli(['ecs','find'],{namePattern:'^inspector$'}).result.entities[0].entityIndex;
 check('cutout outline can be recolored in the inspector',cli(['ui','inspect'],{entityIndex:inspectorEntity,selector:'#cutout-color-label'}).result.elements[0]?.text==='Outline: Blue');
+await clickUi('insp-close');
+setState(app,'cutoutShape','free');setState(app,'tool','cutout');
+for(const p of [{x:-.9,y:.45},{x:-.35,y:.45},{x:-.28,y:.95},{x:-.58,y:1.5},{x:-.92,y:1.08},{x:-.9,y:.45}])await pinch({...p,z:-3.4});
+setState(app,'tool','select');
+await pinch({x:-.57,y:.85,z:-3.4});
+const free=spatial(),polygon=free.cutouts.find(c=>c.id===state(app).selectedId);
+check('freehand cutout exposes individually draggable vertices and center',polygon?.points.length===5&&free.handles.length===6);
+if(polygon?.points.length===5&&free.handles.length===6){
+  const [x,y,z]=free.handles[3];
+  await aim({x,y,z});cli(['xr','set-select-value'],{device:RIGHT,value:1});await sleep(450);
+  await aim({x:x-.12,y:y+.15,z});await sleep(500);
+  cli(['xr','set-select-value'],{device:RIGHT,value:0});await sleep(350);
+  const changed=spatial().cutouts.find(c=>c.id===polygon.id);
+  check('dragging one vertex changes only that vertex',changed?.points.length===5&&changed.points.filter((p,i)=>Math.hypot(p.u-polygon.points[i].u,p.v-polygon.points[i].v)>.15).length===1);
+}
 setState(app, 'spaceSetupIgnored', false);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

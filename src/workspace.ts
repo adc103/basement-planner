@@ -337,7 +337,7 @@ export class WorkspaceSystem extends createSystem({
     this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest&&show?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now());
     if(this.panel?.object3D){
       this.panel.object3D.getWorldPosition(this.audioSource);
-      if(walk&&this.presence.ring.visible)this.audioSource.copy(this.presence.ring.position).y+=.6;
+      if(walk&&this.presence.hasTarget)this.audioSource.copy(this.presence.ring.position).y+=.6;
       this.player.head.getWorldPosition(this.audioListener);this.player.head.getWorldQuaternion(this.audioOrientation);
       this.audioForward.set(0,0,-1).applyQuaternion(this.audioOrientation);this.audioUp.set(0,1,0).applyQuaternion(this.audioOrientation);
       this.playback.spatialPose(this.audioSource,this.audioListener,this.audioForward,this.audioUp);
@@ -741,6 +741,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private resetConversation(): void {
+    this.presence.clearFocus();
     this.cancelAIRequest();
     this.cancelVoice();
     this.history.length = 0;

@@ -161,7 +161,8 @@ export class EditToolsSystem extends createSystem({
   private handleGroup!: Group;
   private handleGeo!: SphereGeometry;
   private handleMeshes: Mesh[] = [];
-  private handleMats: MeshBasicMaterial[] = [];
+  private handleMat!:MeshBasicMaterial;
+  private handleHoverMat!:MeshBasicMaterial;
   private hoverHandle: Handle | null = null;
   private hud!: DimensionHUD;
   private labelPos = new Vector3();
@@ -195,10 +196,10 @@ export class EditToolsSystem extends createSystem({
     this.world.createTransformEntity(this.handleGroup);
     this.handleGeo = new SphereGeometry(HANDLE_R_M, 20, 14);
     // Freehand cutouts support up to 256 vertices plus the move handle.
+    this.handleMat=new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,transparent:true,opacity:.9});
+    this.handleHoverMat=new MeshBasicMaterial({color:HANDLE_HOVER,depthTest:false,transparent:true,opacity:.9});
     for (let i = 0; i < 257; i++) {
-      const mat = new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,transparent:true,opacity:0.9});
-      this.handleMats.push(mat);
-      const mesh = new Mesh(this.handleGeo,mat);
+      const mesh = new Mesh(this.handleGeo,this.handleMat);
       mesh.renderOrder=RENDER_ORDER.selection;this.handleMeshes.push(mesh);
     }
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox], {
@@ -206,7 +207,7 @@ export class EditToolsSystem extends createSystem({
     }));
     this.cleanupFuncs.push(() => {
       this.handleGeo.dispose();
-      for (const material of this.handleMats) material.dispose();
+      this.handleMat.dispose();this.handleHoverMat.dispose();
     });
     // A changed plan can change what the highlight should show.
     const unsubscribe = appContext().session.store.subscribe(() => {
@@ -752,7 +753,7 @@ export class EditToolsSystem extends createSystem({
     this.handles.forEach((x, i) => {
       const m = this.handleGroup.children[i] as Mesh | undefined;
       if (!m) return;
-      (m.material as MeshBasicMaterial).color.setHex(x === h ? HANDLE_HOVER : HANDLE_COLOR);
+      m.material=x===h?this.handleHoverMat:this.handleMat;
       const s = x === h ? 1.35 : 1;
       m.scale.set(s, (x.kind === 'wall' ? 0.6 : 1) * s, s);
     });

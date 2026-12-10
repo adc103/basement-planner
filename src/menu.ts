@@ -438,7 +438,9 @@ export class MenuSystem extends createSystem({
     if (shownKey !== this.shownKey) {
       this.shownKey = shownKey;
       const lit = (id: string, on: boolean) => this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-      lit('view-scan', !!app.getValue(AppState, 'scanShown'));
+      const scanOn=!!app.getValue(AppState,'scanShown');
+      lit('view-scan',scanOn);
+      this.doc?.getElementById('view-scan-track')?.setProperties({backgroundColor:scanOn?'#288c70':'#62656a',justifyContent:scanOn?'flex-end':'flex-start'});
       for (const l of Object.values(LAYERS)) {
         const on = !!app.getValue(AppState,l.field);
         lit(l.button,on);

@@ -216,7 +216,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         return new Response(new ReadableStream({
           start(controller){
             controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
-            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:wall?[{kind:'wall',id:wall.id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
           },
           cancel(){clearTimeout(timer);}
         }),{headers:{'content-type':'text/event-stream'}});

@@ -15,6 +15,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
   private readonly orientation=new Quaternion();
   private readonly scale=new Vector3();
   private readonly offset=new Vector3();
+  private failedSession:XRSession|null=null;
   init():void{
     for(const id of ['workspace','keyboard']){
       const panel=this.world.getSceneEntity(id);
@@ -30,11 +31,13 @@ export class NativePanelLayersSystem extends createSystem({}) {
     this.cleanupFuncs.push(()=>{for(const entry of this.entries){if(entry.layer.hasComponent(XRQuadLayer))entry.layer.removeComponent(XRQuadLayer);entry.layer.dispose();}this.entries.length=0;});
   }
   update():void{
-    const xr=this.world.renderer.xr, session=xr.getSession(), supported=!!session&&supportsPanelLayers(session,xr.getBinding());
+    const xr=this.world.renderer.xr, session=xr.getSession();
+    if(!session)this.failedSession=null;
+    const supported=!!session&&session!==this.failedSession&&supportsPanelLayers(session,xr.getBinding());
     for(const e of this.entries){
       const panel=e.panel.object3D, object=e.layer.object3D;
       if(!panel||!object)continue;
-      if(!supported){
+      if(!supported||session===this.failedSession){
         if(e.layer.hasComponent(XRQuadLayer))e.layer.removeComponent(XRQuadLayer);
         object.visible=false;continue;
       }
@@ -43,7 +46,16 @@ export class NativePanelLayersSystem extends createSystem({}) {
       if(!panel.visible)continue;
       e.root.getWorldPosition(this.position);e.root.getWorldQuaternion(this.orientation);panel.getWorldScale(this.scale);
       const width=size[0]*.01*this.scale.x,height=size[1]*.01*this.scale.y;
-      if(!e.layer.hasComponent(XRQuadLayer))e.layer.addComponent(XRQuadLayer,{width,height,pixelWidth:1536,pixelHeight:Math.min(1536,Math.round(1536*height/width)),stencil:true,renderCallback:e.render});
+      if(!e.layer.hasComponent(XRQuadLayer)){
+        try{e.layer.addComponent(XRQuadLayer,{width,height,pixelWidth:1536,pixelHeight:Math.min(1536,Math.round(1536*height/width)),stencil:true,renderCallback:e.render});}
+        catch{
+          // Some runtimes advertise Layers but reject quad creation. Revert
+          // to the existing eye-buffer panel for the rest of this session.
+          this.failedSession=session;object.visible=false;
+          if(e.layer.hasComponent(XRQuadLayer))e.layer.removeComponent(XRQuadLayer);
+          continue;
+        }
+      }
       if(e.width!==width||e.height!==height){
         e.width=width;e.height=height;
         e.layer.setValue(XRQuadLayer,'width',width);e.layer.setValue(XRQuadLayer,'height',height);

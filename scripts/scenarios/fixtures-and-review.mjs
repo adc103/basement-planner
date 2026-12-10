@@ -82,6 +82,13 @@ check('resizing reuses the shadow entity and updates its width', shadowEntity().
   Math.abs(shadow().values.size[0]-25.5*.0254*1.15)<.001);
 
 await clickUi('fixture-height-more');
+const originalBox=state(app).selectedId;
+const originalSize=inspect('#fixture-width-value').text;
+await clickUi('insp-duplicate');
+check('Duplicate selects a new fixture with the same dimensions',state(app).selectedKind==='fixture'&&state(app).selectedId!==originalBox&&inspect('#fixture-width-value').text===originalSize);
+await clickUi('insp-delete');
+setState(app,'selectedId',originalBox);setState(app,'selectedKind','fixture');
+await sleep(350);
 const box = state(app).selectionInfo.split(',').map(Number);
 await clickUi('insp-close');
 await aim({ x: -0.55, y: 0.3, z: -0.50 });
