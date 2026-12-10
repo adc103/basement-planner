@@ -1,11 +1,12 @@
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
 import { CEILING_TYPES, FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
+import { ceilingFor } from './ceiling.js';
 import { resolveFixtureModel } from './builtinModels.js';
-import { validateFixture } from './fixtures.js';
+import { fixtureTop, validateFixture } from './fixtures.js';
 import { addCutout, addOpening, addWallBetween, deleteCutout, deleteFixture, deleteOpening, deleteWall, flipOpening,
   moveOpening, moveWall, placeFixture, setOpeningWidth, setWallHeight, setWallLength, setWallRemoved,
-  setWallThickness, updateFixture, upsertRoom, wallLength } from './ops.js';
+  setWallThickness, setWallKind, setCutoutBounds, locateOnWall, updateFixture, upsertRoom, wallEnds, wallLength } from './ops.js';
 import { isSimplePolygon, ModelIdSchema, ProceduralModelSchema } from './proceduralModel.js';
 import { pointInPolygon } from './poly.js';
 import { faceAt, findRoomFaces, type RoomFace } from './rooms.js';
@@ -29,9 +30,41 @@ const fixtureSize = z.object({
   height: z.number().positive().optional(), z: z.number().optional(),
 });
 
+// The nested patch object allows wall/fixture "kind" to remain a real
+// property rather than collide with the operation discriminator.
+const wallPatch = z.strictObject({
+  height: z.number().min(24).max(240).optional(), thickness: z.number().min(0.5).max(36).optional(),
+  kind: z.enum(['new', 'existing']).optional(), demolish: z.boolean().optional(),
+  paint: z.enum(PAINTS).nullable().optional(), studSize: z.enum(['2x4', '2x6']).optional(),
+}).refine(patch => Object.keys(patch).length > 0);
+const cutoutPatch = z.strictObject({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), width: z.number().positive().optional(),
+  height: z.number().positive().optional(), sill: z.number().min(0).optional(),
+}).refine(patch => Object.keys(patch).length > 0);
+const fixturePatch = z.strictObject({
+  label: z.string().trim().max(120).optional(), category: z.string().trim().min(1).max(80).optional(),
+  x: coordinate.optional(), y: coordinate.optional(), z: z.number().min(0).max(24000).optional(),
+  width: z.number().positive().max(24000).optional(), depth: z.number().positive().max(24000).optional(),
+  height: z.number().positive().max(24000).optional(), yaw: z.number().optional(), kind: z.enum(['real', 'new']).optional(),
+}).refine(patch => Object.keys(patch).length > 0);
+const roomPatch = z.strictObject({
+  name: z.string().trim().min(1).max(80).optional(), finish: z.enum(FINISHES).optional(),
+  ceilingType: z.enum(CEILING_TYPES).nullable().optional(), ceilingHeight: z.number().positive().max(240).nullable().optional(),
+  ceilingPaint: z.enum(PAINTS).nullable().optional(),
+}).refine(patch => Object.keys(patch).length > 0);
+const settingsPatch = z.strictObject({
+  defaultFloorFinish: z.enum(FINISHES).optional(), wallHeight: z.number().min(24).max(240).optional(),
+  joistHeight: z.number().positive().max(240).nullable().optional(),
+}).refine(patch => Object.keys(patch).length > 0);
+
 export const ProposalSchema = z.object({
   summary: z.string().trim().min(1).max(240),
   changes: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('patchWall'), id: z.string(), patch: wallPatch }),
+    z.strictObject({ kind: z.literal('patchCutout'), id: z.string(), patch: cutoutPatch }),
+    z.strictObject({ kind: z.literal('patchFixture'), id: z.string(), patch: fixturePatch }),
+    z.strictObject({ kind: z.literal('patchRoom'), id: z.string(), patch: roomPatch }),
+    z.strictObject({ kind: z.literal('patchSettings'), patch: settingsPatch }),
     z.object({ kind: z.literal('wallHeight'), id: z.string(), height: z.number().min(24).max(240) }),
     z.object({ kind: z.literal('setDefaultFloorFinish'), finish: z.enum(FINISHES), applyToRooms: z.boolean().default(true) }),
     z.object({ kind: z.literal('floorFinish'), id: z.string(), finish: z.enum(FINISHES) }),
@@ -95,6 +128,61 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
     const roomFaces = () => findRoomFaces({ ...draft, walls: draft.walls.filter((wall) => !wall.demolish) });
     for (const change of proposal.changes) {
       switch (change.kind) {
+        case 'patchWall': {
+          const wall = draft.walls.find(item => item.id === wallId(change.id));
+          if (!wall || wall.locked) throw new Error('Choose a wall that exists and is unlocked.');
+          const p = change.patch;
+          if (wall.demolish && p.demolish !== false && p.kind !== 'new') throw new Error('Keep the wall before editing it.');
+          const kind = p.kind ?? wall.kind;
+          if (kind === 'new' && (p.demolish === true || draft.cutouts.some(c => c.wallId === wall.id))) {
+            throw new Error('Only real walls can have cutouts or be marked for removal.');
+          }
+          if (p.kind !== undefined) setWallKind(draft, wall.id, p.kind);
+          if (kind === 'new') wall.demolish = false;
+          if (p.height !== undefined) setWallHeight(draft, wall.id, p.height);
+          if (p.thickness !== undefined) setWallThickness(draft, wall.id, p.thickness);
+          if (p.studSize !== undefined) wall.framing.studSize = p.studSize;
+          if (p.paint !== undefined) wall.paint = p.paint;
+          if (p.demolish !== undefined) setWallRemoved(draft, wall.id, p.demolish);
+          break;
+        }
+        case 'patchCutout': {
+          const cut = draft.cutouts.find(c => c.id === change.id);
+          if (!cut || cut.locked) throw new Error('Choose a cutout that exists and is unlocked.');
+          wallForEdit(cut.wallId);
+          const { color, ...bounds } = change.patch;
+          if (Object.keys(bounds).length && !setCutoutBounds(draft, cut.id, bounds)) {
+            throw new Error('The resized cutout must fit within its wall.');
+          }
+          if (color !== undefined) cut.color = color;
+          break;
+        }
+        case 'patchFixture': {
+          const fixture = draft.fixtures.find(f => f.id === change.id);
+          if (!fixture || fixture.locked) throw new Error('Choose a fixture that exists and is unlocked.');
+          const p = change.patch;
+          if (p.yaw !== undefined && fixture.shape !== 'box') throw new Error('Yaw applies only to floor boxes.');
+          if (fixture.shape === 'rect' && (p.x !== undefined || p.y !== undefined)) {
+            const wall = wallForEdit(fixture.attachment.wallId);
+            const { a, b } = wallEnds(draft, wall);
+            const length = wallLength(draft, wall);
+            const current = { x: a.x + (b.x-a.x)*fixture.attachment.offset/length, y: a.y + (b.y-a.y)*fixture.attachment.offset/length };
+            const offset = locateOnWall(draft, wall, { x: p.x ?? current.x, y: p.y ?? current.y }).along;
+            updateFixture(draft, fixture.id, { ...p, attachment: { ...fixture.attachment, offset } });
+          } else updateFixture(draft, fixture.id, p);
+          break;
+        }
+        case 'patchRoom': {
+          const room = roomForEdit(change.id);
+          const { ceilingHeight, ...patch } = change.patch;
+          Object.assign(room, patch);
+          if (ceilingHeight !== undefined) room.ceilingHeight = ceilingHeight === null ? null : Math.min(ceilingHeight, draft.settings.joistHeight ?? Infinity);
+          if (patch.name !== undefined) touchedRooms.add(room.id);
+          break;
+        }
+        case 'patchSettings':
+          Object.assign(draft.settings, change.patch);
+          break;
         case 'wallHeight': {
           const wall = wallForEdit(change.id);
           if (wall.kind !== 'new') throw new Error('Choose a planned wall for this preview.');
@@ -269,6 +357,26 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
 }
 
 function validatePreviewGeometry(plan: Plan, result: Plan): void {
+  if (plan.settings.joistHeight !== result.settings.joistHeight) {
+    if (result.settings.joistHeight !== null && result.rooms.some(room =>
+        room.ceilingHeight !== null && room.ceilingHeight > result.settings.joistHeight!))
+      throw new Error('Joist height must be at least as high as every explicit room ceiling.');
+    const faces = findRoomFaces(plan);
+    for (const room of plan.rooms) {
+      if (!room.locked) continue;
+      const outline = faceAt(faces, room.seed)?.outline ?? null;
+      if (ceilingFor(plan, room, outline).height !== ceilingFor(result, room, outline).height)
+        throw new Error('That would change a locked room ceiling.');
+    }
+    for (const fixture of result.fixtures) {
+      if (fixture.shape !== 'box' || !fixture.toJoists) continue;
+      if (result.settings.joistHeight !== null && result.settings.joistHeight <= fixture.z)
+        throw new Error('Joist height must leave room above attached soffits.');
+      const before = plan.fixtures.find(f => f.id === fixture.id);
+      if (before?.locked && fixtureTop(plan, before) !== fixtureTop(result, fixture))
+        throw new Error('That would change locked geometry. Unlock it or revise the edit.');
+    }
+  }
   const movedNodes = changedIds(plan.nodes, result.nodes);
   const changedWalls = changedIds(plan.walls, result.walls);
   const movedWalls = new Set(plan.walls.filter((wall) => movedNodes.has(wall.a) || movedNodes.has(wall.b)).map((wall) => wall.id));

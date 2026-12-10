@@ -1,5 +1,5 @@
 import { createProviderSDK, type ClientOptions } from './client.js';
-import { voiceModels, type AIConfig } from './config.js';
+import { isLiveAI, voiceModels, type AIConfig } from './config.js';
 import { chatBlocks } from '../ui/chat-format.js';
 
 /** Resample/downmix recorded audio into a portable 16 kHz mono PCM WAV. */
@@ -120,14 +120,18 @@ export function spokenText(text: string): string {
     .replace(/(\d+(?:\.\d+)?)\s*'/g,(_m,f)=>`${f} ${Number(f)===1?'foot':'feet'}`)
     .replace(/(\d+(?:\.\d+)?)\s*"/g,(_m,i)=>`${i} ${Number(i)===1?'inch':'inches'}`);
 }
+export type VoicePlaybackStatus = { route: 'provider' | 'device' | 'error'; message: string };
+
 export class VoicePlayback {
-  constructor(private readonly onActive?: (active: boolean)=>void) {}
+  constructor(private readonly onActive?: (active: boolean)=>void,
+    private readonly onStatus?: (status: VoicePlaybackStatus) => void) {}
   private request?: AbortController;
   private audio?: HTMLAudioElement;
   private unlocked = false;
   private unlocking = false;
   private url?: string;
   private speech?: SpeechSynthesisUtterance;
+  private speechStartTimer?: ReturnType<typeof setTimeout>;
   get active(): boolean {return !!(this.request||this.speech);}
   // Start an audible-capable (but silent) media element in the click's activation
   // window. Keep this same element for every later asynchronous voice reply.
@@ -140,40 +144,92 @@ export class VoicePlayback {
       // A gesture may not carry browser activation on every XR input mode; retry next click.
     }).finally(() => {this.unlocking = false;});
   }
+  private clearAudio(): void {
+    if (this.audio && this.url) {
+      this.audio.onended = this.audio.onerror = null;
+      this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+    }
+    if (this.url) { URL.revokeObjectURL(this.url); this.url = undefined; }
+  }
   stop(): void {
-    const wasActive=this.active;
-    this.request?.abort();this.request=undefined;
-    if(this.audio && this.url){this.audio.onended=this.audio.onerror=null;this.audio.pause();this.audio.removeAttribute('src');this.audio.load();}
-    if(this.url){URL.revokeObjectURL(this.url);this.url=undefined;}
-    if(this.speech){const speech=this.speech;this.speech=undefined;speech.onend=speech.onerror=null;globalThis.speechSynthesis?.cancel();}
-    if(wasActive)this.onActive?.(false);
+    const wasActive = this.active;
+    this.request?.abort(); this.request = undefined;
+    this.clearAudio();
+    if (this.speechStartTimer !== undefined) clearTimeout(this.speechStartTimer);
+    this.speechStartTimer = undefined;
+    if (this.speech) {
+      const speech = this.speech; this.speech = undefined;
+      speech.onstart = speech.onend = speech.onerror = null;
+      globalThis.speechSynthesis?.cancel();
+    }
+    if (wasActive) this.onActive?.(false);
+  }
+  private failure(controller: AbortController, providerReason: string, deviceReason: string): void {
+    if (this.request !== controller || controller.signal.aborted) return;
+    this.stop();
+    this.onStatus?.({ route: 'error', message: providerReason + '; ' + deviceReason + '. Check the speech model or device voice settings.' });
+  }
+  private device(controller: AbortController, input: string, providerReason: string): void {
+    if (this.request !== controller || controller.signal.aborted || this.speech) return;
+    this.clearAudio();
+    if (typeof SpeechSynthesisUtterance === 'undefined' || !globalThis.speechSynthesis) {
+      this.failure(controller, providerReason, 'device voice is unavailable');
+      return;
+    }
+    try {
+      const speech = new SpeechSynthesisUtterance(input);
+      this.speech = speech;
+      const current = () => this.request === controller && this.speech === speech;
+      const announce = () => this.onStatus?.({ route: 'device', message: providerReason + '; using device voice.' });
+      speech.onstart = () => {
+        if (!current()) return;
+        clearTimeout(this.speechStartTimer); this.speechStartTimer = undefined;
+        announce();
+      };
+      speech.onend = () => { if (current()) this.stop(); };
+      speech.onerror = event => {
+        if (current()) this.failure(controller, providerReason, 'device voice failed (' + event.error + ')');
+      };
+      this.speechStartTimer = setTimeout(() => {
+        if (current()) this.failure(controller, providerReason, 'device voice did not start');
+      }, 8000);
+      globalThis.speechSynthesis.speak(speech);
+      // Report the selected fallback immediately; onstart also confirms playback.
+      if (current()) announce();
+    } catch {
+      this.failure(controller, providerReason, 'device voice could not start');
+    }
   }
   async play(config: AIConfig, reply: string, options?: ClientOptions): Promise<void> {
     this.stop();
-    const input=spokenText(reply).slice(0,4000);
-    if(!input)return;
-    const controller=new AbortController();this.request=controller;this.onActive?.(true);
+    const input = spokenText(reply).slice(0, 4000);
+    if (!input) return;
+    const controller = new AbortController(); this.request = controller; this.onActive?.(true);
+    if (!isLiveAI(config)) {
+      this.device(controller, input, 'No live speech provider configured');
+      return;
+    }
     try {
-      const sdk=createProviderSDK(config,options);
+      const sdk = createProviderSDK(config, options);
       const { ttsModel, ttsVoice } = voiceModels(config);
-      const response=await sdk.audio.speech.create({model:ttsModel,voice:ttsVoice,input,response_format:'mp3'},{signal:controller.signal});
-      const blob=await response.blob();
-      if(controller.signal.aborted)return;
-      this.url=URL.createObjectURL(blob);
-      const audio=this.audio ??= new Audio();
-      audio.src=this.url;
-      audio.onended=()=>{if(this.request===controller)this.stop();};
-      audio.onerror=()=>{if(this.request===controller)this.stop();};
+      const response = await sdk.audio.speech.create({ model: ttsModel, voice: ttsVoice, input, response_format: 'mp3' }, { signal: controller.signal });
+      const blob = await response.blob();
+      if (controller.signal.aborted || this.request !== controller) return;
+      if (!blob.size || /json|text\//i.test(blob.type)) throw new Error('Invalid audio response');
+      this.url = URL.createObjectURL(blob);
+      const audio = this.audio ??= new Audio();
+      audio.src = this.url;
+      audio.onended = () => { if (this.request === controller) this.stop(); };
+      audio.onerror = () => this.device(controller, input, 'Provider audio could not play');
       await audio.play();
+      if (this.request !== controller || this.speech || controller.signal.aborted) return;
       this.unlocked = true;
-    }catch(error){
-      if(controller.signal.aborted)return;
-      this.stop();
-      if(config.provider==='custom'&&typeof SpeechSynthesisUtterance!=='undefined'&&globalThis.speechSynthesis){
-        const speech=new SpeechSynthesisUtterance(input);this.speech=speech;this.onActive?.(true);
-        speech.onend=speech.onerror=()=>{if(this.speech===speech){this.speech=undefined;this.onActive?.(false);}};
-        speechSynthesis.speak(speech);
-      }else throw error;
+      this.onStatus?.({ route: 'provider', message: 'Playing via provider voice.' });
+    } catch (error) {
+      if (controller.signal.aborted || this.request !== controller) return;
+      const status = (error as { status?: number })?.status;
+      const reason = status ? `Provider voice failed (HTTP ${status})` : 'Provider voice could not play';
+      this.device(controller, input, reason);
     }
   }
 }

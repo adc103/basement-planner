@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAIClient, jpegMessage, testConnection } from '../src/ai/client';
+import { createAIClient, jpegMessage, testConnection, AI_TOKEN_BUDGET } from '../src/ai/client';
 import { AI_CONFIG_KEY, defaultAIConfig, isLiveAI, loadAIConfig, normalizeAIConfig, saveAIConfig } from '../src/ai/config';
 import { completeOpenRouterSignIn, OPENROUTER_PKCE_KEY, openRouterSignInUrl, pkceChallenge } from '../src/ai/openrouter-auth';
 import * as sandbox from '../src/plan/model-sandbox';
+import { VoicePlayback } from '../src/ai/voice';
 import { aiService, parseAIResponse } from '../src/ai/service';
 import { buildReport, debugLog } from '../src/app/debug-report';
 import { createPlanSession } from '../src/app/planSession';
@@ -148,7 +149,7 @@ describe('OpenAI-compatible client', () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response);
     const onThought = vi.fn();
     expect(await createAIClient(config,{fetch}).complete(ping,undefined,8192,onThought)).toBe('{"reply":"Clear."}');
-    expect(onThought).toHaveBeenCalledWith('Checking doorway clearance');
+    expect(onThought).toHaveBeenLastCalledWith('Checking doorway clearance', 'Checking doorway clearance');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).stream).toBe(true);
     fetch.mockResolvedValueOnce(Response.json({error:{message:'Streaming not supported'}},{status:400})).mockResolvedValueOnce(model({reply:'OK'}));
     expect(await createAIClient(local,{fetch}).complete(ping)).toBe('{"reply":"OK"}');
@@ -242,6 +243,8 @@ describe('design assistant service', () => {
     expect(store.plan.walls[0]?.height).toBe(96);
     expect(fetch).toHaveBeenCalledTimes(2);
     const [initial, retry] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(initial.max_tokens).toBe(16384);
+    expect(retry.max_tokens).toBe(AI_TOKEN_BUDGET);
     expect(initial.messages).toHaveLength(14);
     expect(initial.messages[1]).toMatchObject({ content: 'Question 2' });
     expect(initial.messages.at(-1).content).toContain('Raise the wall');
@@ -332,5 +335,55 @@ describe('credential storage', () => {
       debugLog.errors.pop();
       session.dispose();
     }
+  });
+});
+
+describe('resilient AI requests and voice', () => {
+  it('uses 16384 tokens by default and rejects truncated responses', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    fetch.mockResolvedValueOnce(model({reply:'OK'}));
+    await createAIClient(config,{fetch}).complete(ping);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).max_tokens).toBe(16384);
+    fetch.mockResolvedValueOnce(model({reply:'OK'}));
+    await createAIClient({...defaultAIConfig('openai'),apiKey:KEY},{fetch}).complete(ping);
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).max_completion_tokens).toBe(16384);
+    fetch.mockResolvedValueOnce(Response.json({choices:[{finish_reason:'length',message:{content:'{"reply":"Truncated'}}]}));
+    await expect(createAIClient(config,{fetch}).complete(ping)).rejects.toThrow(/truncated/i);
+    fetch.mockResolvedValueOnce(new Response('data: {"choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":"length"}]}\n\n', {headers:{'content-type':'text/event-stream'}}));
+    await expect(createAIClient(config,{fetch}).complete(ping)).rejects.toThrow(/truncated/i);
+  });
+
+  it('extracts balanced objects with surrounding prose, fences, braces in escaped strings, and refuses unfinished JSON', () => {
+    const plan = createEmptyPlan();
+    const reply = 'A {box} with "quoted" text and a \\ backslash.';
+    expect(parseAIResponse('Here you go {not JSON}.\n' + '\x60\x60\x60json\n' + JSON.stringify({reply}) + '\n\x60\x60\x60\nEnjoy!',plan)).toEqual({result:{reply}});
+    expect(parseAIResponse('Before {"reply":"OK","proposal":{"summary":"truncated"',plan)).toHaveProperty('error');
+    expect(parseAIResponse('Before {"proposal":{"reply":"nested"}',plan)).toHaveProperty('error');
+  });
+
+  it('throws a retryable failure if all malformed replies fail repair', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>completion('not parseable'));
+    await expect(aiService.ask({config,plan:createEmptyPlan(),selection:null,marks:[],prompt:'Build it'},{fetch})).rejects.toThrow(/usable JSON/);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['openrouter','openai','custom'] as const)('falls back to browser speech when %s speech fails, and surfaces a second failure',async provider=>{
+    const speak = vi.fn(), cancel = vi.fn(), status = vi.fn();
+    class Utterance { onstart: (()=>void)|null=null; onend: (()=>void)|null=null; onerror: ((event:{error:string})=>void)|null=null; constructor(readonly text:string) {} }
+    vi.stubGlobal('SpeechSynthesisUtterance',Utterance);
+    vi.stubGlobal('speechSynthesis',{speak,cancel});
+    const playback=new VoicePlayback(undefined,status);
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({error:{message:'Unsupported speech model'}},{status:404}));
+    try {
+      await playback.play({...defaultAIConfig(provider),apiKey:KEY},'A table.',{fetch});
+      expect(speak).toHaveBeenCalledOnce();
+      const speech=speak.mock.calls[0][0] as Utterance;
+      expect(speech.text).toBe('A table.');
+      expect(status).toHaveBeenLastCalledWith({route:'device',message:expect.stringMatching(/HTTP 404.*device voice/)});
+      speech.onerror?.({error:'voice-unavailable'});
+      expect(playback.active).toBe(false);
+      expect(status).toHaveBeenLastCalledWith({route:'error',message:expect.stringMatching(/HTTP 404.*voice-unavailable/)});
+      expect(cancel).toHaveBeenCalled();
+    } finally { playback.stop(); vi.unstubAllGlobals(); }
   });
 });

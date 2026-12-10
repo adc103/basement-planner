@@ -7,13 +7,14 @@ const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
   const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks'].includes(action);
-  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '35000'];
+  const budget = action === 'loading-fixture' ? 75000 : 35000;
+  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', String(budget)];
   try {
-    return cli(args, undefined, { timeout: 45000 }).result;
+    return cli(args, undefined, { timeout: budget + 10000 }).result;
   } catch (error) {
     // The managed browser can briefly miss a command during a software-rendered frame.
     if (retryable && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
-      return cli(args, undefined, { timeout: 45000 }).result;
+      return cli(args, undefined, { timeout: budget + 10000 }).result;
     }
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
@@ -54,6 +55,16 @@ try {
   setState(app, 'roomSetup', 'done');
   cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
   cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  const loading = browser('loading-fixture');
+  const near = (a,b)=>Math.abs(a-b)<.005;
+  check('unprepared script proposal shows exact translucent bounds while compiling', loading.placeholder && loading.before.outline &&
+    near(loading.before.opacity,.17) && near(loading.before.size[0],24*.0254) && near(loading.before.size[1],30*.0254) &&
+    near(loading.before.size[2],18*.0254) && near(loading.before.yaw,-.25), JSON.stringify(loading));
+  check('moving and rotating a pending fixture keeps its edited pose after the solid model swaps in',
+    loading.compiled && loading.placeholderRemoved && !loading.committed && loading.moved.x===42 && loading.moved.width===32 &&
+    near(loading.after.position[0],42*.0254) && near(loading.after.position[2],-80*.0254) &&
+    near(loading.after.yaw,-.75) && near(loading.after.scale[0],32*.0254/24), JSON.stringify(loading));
+
   await pinch({ x: 0.6, y: 1.2, z: -1.02 });
   check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
 
@@ -207,7 +218,7 @@ try {
   const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
   const targetBefore = targets().find(t=>t.name===pill.id);
   await clickUi(pill.id);
-  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance'), 2500),
+  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance') && thought()?.text.includes('available width and depth'), 2500),
     JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
   await sleep(450);
   await clickUi(pill.id);
@@ -374,11 +385,19 @@ try {
   await clickUi('ai-photo-remove-0');
   check('removing the first thumbnail preserves the second', state(app).workspacePhotoCount===1 && !shown('ai-photo-remove-1') && shown('ai-photo-remove-0'));
   await send('Describe attached photo');
+  check('provider failure exposes Retry and keeps the original draft and photo', await waitUntil(()=>shown('ai-retry')) &&
+    state(app).workspacePhotoCount===1 && browser('status').transcript==='Describe attached photo' &&
+    !shown('ai-send') && status()?.includes('temporarily unavailable'));
+  await clickUi('ai-retry');
   check('successful send transmits just the remaining JPEG with its original grounding and clears thumbnails',
     await waitUntil(()=>state(app).workspacePhotoCount===0 && !shown('ai-photo-add')) &&
     browser('status').calls.at(-1).images[0]===photoCall.images[1] &&
     JSON.stringify(browser('status').calls.at(-1).photos[0])===JSON.stringify({...photoCall.photos[1],index:0}) &&
     !inspect(workspace,'#ai-photos')?.state.visible && spatial().photoThumbnails.length===0);
+  const retried = browser('status').calls.filter(call=>call.prompt==='Describe attached photo');
+  check('Retry sends the same JPEG and prompt without a duplicate message or lost attachment', retried.length===2 &&
+    retried[0].images[0]===retried[1].images[0] && users().filter(u=>u.text==='Describe attached photo').length===1 &&
+    layout(workspace,'.chat-photo-badge').elements.some(el=>el.text==='1 photo') && !shown('ai-retry'));
   cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
   await wrist();
   await sleep(300);

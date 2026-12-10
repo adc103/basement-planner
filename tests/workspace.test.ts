@@ -1,3 +1,4 @@
+import { ThoughtBuffer } from '../src/ai/client';
 import { describe, expect, it, vi } from 'vitest';
 import { Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
@@ -377,4 +378,48 @@ it.each(['existing','new'] as const)('clamps repeated floor stroke samples at th
   expect(clipped.x).toBeCloseTo(-2.15);expect(clipped.y).toBe(0);
   expect(clampFloorMark(store.plan,clipped,to).x).toBeCloseTo(clipped.x);
   expect(pickRecordedMarkSurface(store.plan,IDENTITY,{origin:{x:-.5,y:1,z:0},dir:{x:.6,y:-.8,z:0}})?.normal.y).toBe(0);
+});
+
+it('buffers whole-word reasoning previews and shows full wrapped text when expanded',()=>{
+  const messages=new UIKit.Container();
+  const chat=new WorkspaceChat({getElementById:(id:string)=>id==='ai-messages'?messages:undefined} as unknown as UIKitMLAsset);
+  chat.beginAssistantTurn();
+  const buffer=new ThoughtBuffer((full,preview)=>chat.updateThought('Thinking...',3,full,preview));
+  const section=(messages.children[0] as UIKit.Container).children[1] as UIKit.Container;
+  const pill=section.children[0] as UIKit.Container, body=section.children[1] as UIKit.Text;
+  buffer.push('Checking clear',0);
+  expect(body.properties.peek().text).toBe('Checking');
+  buffer.push('ance and ',100);
+  expect(body.properties.peek().text).toBe('Checking');
+  buffer.push('dimensions.',200);
+  expect(body.properties.peek().text).toBe('Checking clearance and dimensions.');
+  buffer.push(' Next incom',300);
+  expect(body.properties.peek().text).toBe('Checking clearance and dimensions.');
+  buffer.push('plete step.\n# Finish\n',500);
+  expect(body.properties.peek().text).toBe('Finish');
+  const tail='Long reasoning '+ 'with readable detail '.repeat(40);
+  buffer.push(tail,1200);buffer.finish();
+  chat.finishAssistantTurn('Ready',5);
+  expect(body.properties.peek().display).toBe('none');
+  pill.dispatchEvent({type:'click'} as never);
+  expect(body.properties.peek().display).toBe('flex');
+  expect(body.properties.peek().text).toContain('Checking clearance and dimensions.');
+  expect(body.properties.peek().text).toContain(tail.trim());
+  expect(body.properties.peek().maxHeight).toBeUndefined();
+  chat.clear();messages.dispose();
+});
+
+it('keeps photo count badges on their own sent messages only and rolls back a failed turn',()=>{
+  const messages=new UIKit.Container();
+  const chat=new WorkspaceChat({getElementById:(id:string)=>id==='ai-messages'?messages:undefined} as unknown as UIKitMLAsset);
+  const one=chat.append('user','One',1)!;
+  chat.append('assistant','Reply');
+  const two=chat.append('user','Two',2)!;
+  chat.beginAssistantTurn();
+  expect((one.bubble.children.at(-1) as UIKit.Text).properties.peek().text).toBe('1 photo');
+  expect((two.bubble.children.at(-1) as UIKit.Text).properties.peek().text).toBe('2 photos');
+  chat.popPendingTurn(two);
+  expect(messages.children).toHaveLength(2);
+  expect((one.bubble.children.at(-1) as UIKit.Text).properties.peek().text).toBe('1 photo');
+  chat.clear();messages.dispose();
 });

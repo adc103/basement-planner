@@ -1,7 +1,7 @@
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
   ContactShadow, DepthOccludable, OcclusionShadersMode, type Entity, type World, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
-  Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Path,
+  Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, MeshBasicMaterial, EdgesGeometry, LineSegments, LineBasicMaterial, Path,
   Quaternion, RepeatWrapping, Shape, SphereGeometry, TubeGeometry, Vector3,
 } from '@iwsdk/core';
 import { resolveFixtureModel } from '../core/builtinModels.js';
@@ -209,9 +209,15 @@ export class FixtureModels {
   readonly rects = new Group();
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
-  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; shape: string; used: boolean }>();
+  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; loading: boolean; shape: string; used: boolean }>();
   private boxParent?: Entity;
   private rectParent?: Entity;
+  // Unit-size resources shared across all pending fixture instances. The
+  // origin is at floor contact, just like compiled model geometry.
+  private readonly loadingGeometry = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  private readonly loadingEdges = new EdgesGeometry(this.loadingGeometry);
+  private readonly loadingFill = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: .17, depthWrite: false });
+  private readonly loadingWire = new LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: .9, depthWrite: false });
   private readonly pending = new Map<ScriptModel, AbortController>();
   private readonly failed = new WeakSet<ScriptModel>();
   revision = 0;
@@ -255,7 +261,8 @@ export class FixtureModels {
           void prepareModelScript(model,controller.signal).catch(() => {if (!controller.signal.aborted) this.failed.add(model);})
             .finally(() => {if (this.pending.get(model)===controller) this.pending.delete(model);if (!controller.signal.aborted) this.revision++;});
         }
-        if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
+        if (this.pending.has(model)) this.updateInstance(plan, fixture, model, null, true);
+        else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
       this.updateInstance(plan, fixture, model, this.get(id, model));
@@ -278,6 +285,11 @@ export class FixtureModels {
     }
   }
 
+  hasVisual(id: string): boolean {
+    const item = this.instances.get(id);
+    return !!item && (!!item.cache || item.loading);
+  }
+
   dispose(): void {
     for (const request of this.pending.values()) request.abort();
     this.pending.clear();
@@ -295,6 +307,8 @@ export class FixtureModels {
       map?.dispose();
     }
     this.materials.clear();
+    this.loadingGeometry.dispose(); this.loadingEdges.dispose();
+    this.loadingFill.dispose(); this.loadingWire.dispose();
   }
 
   private look(finish: ModelFinish, translucent: boolean): MeshStandardMaterial {
@@ -331,7 +345,7 @@ export class FixtureModels {
   }
 
   private updateInstance(plan: Plan, fixture: Exclude<Fixture, { shape: 'point' }>,
-      model: ProceduralModel | null, cached: CachedModel | null): void {
+      model: ProceduralModel | null, cached: CachedModel | null, loading = false): void {
     let { x, y } = fixture;
     let yaw = 0;
     if (fixture.shape === 'rect') {
@@ -348,14 +362,23 @@ export class FixtureModels {
       yaw = fixture.yaw;
     }
     let item = this.instances.get(fixture.id);
-    if (item && (item.cache !== cached || item.shape !== fixture.shape)) {
+    if (item && (item.cache !== cached || item.loading !== loading || item.shape !== fixture.shape)) {
       this.releaseInstance(item);
       this.instances.delete(fixture.id);
       item = undefined;
     }
     if (!item) {
       const group = new Group();
-      group.name = (model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
+      group.name = (loading ? 'FixtureLoading:' : model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
+      if (loading) {
+        const fill = new Mesh(this.loadingGeometry, this.loadingFill);
+        fill.name = 'Loading fixture fill';
+        fill.renderOrder = RENDER_ORDER.fixtureFill;
+        const wire = new LineSegments(this.loadingEdges, this.loadingWire);
+        wire.name = 'Loading fixture outline';
+        wire.renderOrder = RENDER_ORDER.fixture;
+        group.add(fill, wire);
+      }
       if (cached) for (const [finish, { geometry, translucent }] of cached.finishes) {
         const mesh = new Mesh(geometry, this.look(finish, translucent));
         mesh.renderOrder = RENDER_ORDER.fixture;
@@ -369,7 +392,7 @@ export class FixtureModels {
         entity = this.world.createTransformEntity(group, { parent });
         if (cached) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
       } else (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
-      item = { group, entity, cache: cached, shape: fixture.shape, used: true };
+      item = { group, entity, cache: cached, loading, shape: fixture.shape, used: true };
       this.instances.set(fixture.id, item);
     }
     item.used = true;
@@ -378,7 +401,12 @@ export class FixtureModels {
     group.position.set(x * INCH_M, shadow ? 0 : fixture.z * INCH_M, y * INCH_M);
     group.rotation.y = -yaw;
     // Keep the transform unscaled so ContactShadow's size is in real meters.
-    if (model) for (const child of group.children) {
+    if (loading) {
+      for (const child of group.children) if (child.name === 'Loading fixture fill' || child.name === 'Loading fixture outline') {
+        child.position.y = shadow ? fixture.z * INCH_M : 0;
+        child.scale.set(fixture.width * INCH_M, (fixtureTop(plan, fixture) - fixture.z) * INCH_M, fixture.depth * INCH_M);
+      }
+    } else if (model) for (const child of group.children) {
       if (child.userData.finish !== undefined) {
         child.position.y = shadow ? fixture.z * INCH_M : 0;
         child.scale.set(fixture.width * INCH_M / model.bounds[0],

@@ -92,6 +92,7 @@
       <Button id="ai-voice-send" class="action" variant="primary" style="display: none"><ButtonLabel>Send now</ButtonLabel></Button>
       <Button id="ai-voice-cancel" class="action" variant="secondary" style="display: none"><ButtonLabel>Cancel</ButtonLabel></Button>
       <Button id="ai-send" class="action" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
+      <Button id="ai-retry" class="action" variant="primary" style="display: none"><ButtonLabel>Retry</ButtonLabel></Button>
       <Button id="ai-stop" class="action" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
     </div>
     <div id="ai-toolbar" class="row">
