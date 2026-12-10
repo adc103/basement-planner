@@ -1,3 +1,5 @@
+import { registerSpatialTool, type ToolContext } from './tool-host.js';
+import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
 import { editTarget } from '../app/edit-target.js';
 import { layerShown } from '../app/show-layers.js';
@@ -16,19 +18,15 @@ import {
   MeshBasicMaterial,
   Quaternion,
   Vector3,
-  VisibilityState,
   type Entity,
-  type Sprite,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
 import type { Fixture, Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
-import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import { detentYaw, snapBoxToWall, surfaceSnap, wallFaces, type Surface, type BoxWallSnap } from '../core/surfaceSnap.js';
-import { roomState } from '../app/plan-space.js';
 import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
 
 /** Up to this far (or 1.5 times the grab distance) the held point is exactly where the ray meets the handle's level, meters. */
@@ -60,7 +58,7 @@ import { interaction } from '../input/interaction-router.js';
 import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
-import { setPositions } from '../ui/dynamic-geometry.js';
+import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
 const DOOR_HEIGHT = 80;
@@ -155,10 +153,12 @@ export class EditToolsSystem extends createSystem({
   private handlesPlan?: Plan;
   private handleGroup!: Group;
   private handleGeo!: SphereGeometry;
+  private handleMeshes: Mesh[] = [];
   private handleMats: MeshBasicMaterial[] = [];
   private hoverHandle: Handle | null = null;
-  private labels!: Group;
-  private labelsKey = '';
+  private hud!: DimensionHUD;
+  private labelPos = new Vector3();
+  private labelCount = 0;
   private right = new Vector3();
   private drag: Drag | null = null;
   private pressUi = false;
@@ -167,6 +167,7 @@ export class EditToolsSystem extends createSystem({
   init(): void {
     this.highlightMat = new MeshBasicMaterial({ color: COLOR.select, transparent: true, opacity: 0.32, depthWrite: false });
     this.highlight = new Mesh(new BufferGeometry(), this.highlightMat);
+    reservePositions(this.highlight, 144);
     this.highlight.name = 'EditHighlight';
     this.highlight.frustumCulled = false;
     this.highlight.renderOrder = 5;
@@ -186,9 +187,20 @@ export class EditToolsSystem extends createSystem({
     this.handleGroup.name = 'SelectionHandles';
     this.world.createTransformEntity(this.handleGroup);
     this.handleGeo = new SphereGeometry(HANDLE_R_M, 20, 14);
-    this.labels = new Group();
-    this.labels.name = 'DragDimensions';
-    this.world.createTransformEntity(this.labels);
+    // A rectangular cutout has at most nine handles. Keep all allocated.
+    for (let i = 0; i < 9; i++) {
+      const mat = new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,transparent:true,opacity:0.9});
+      this.handleMats.push(mat);
+      const mesh = new Mesh(this.handleGeo,mat);
+      mesh.renderOrder=20;this.handleMeshes.push(mesh);
+    }
+    this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox], {
+      id: 'edit', onUpdate: (ctx, dt) => this.onUpdate(ctx, dt), onExit: () => this.onExit(),
+    }));
+    this.cleanupFuncs.push(() => {
+      this.handleGeo.dispose();
+      for (const material of this.handleMats) material.dispose();
+    });
     // A changed plan can change what the highlight should show.
     const unsubscribe = appContext().session.store.subscribe(() => {
       this.hoverKey = '';
@@ -196,32 +208,23 @@ export class EditToolsSystem extends createSystem({
     this.cleanupFuncs.push(unsubscribe);
   }
 
-  update(delta: number): void {
-    this.dt = delta;
-    const app = this.queries.app.entities.values().next().value;
-    if (!app) return;
-    // Nothing to point at while the plan's place in the room is being restored (or is lost).
-    if (!roomState.ready) {
-      this.setHandles([]);
-      this.snapVis.hide();
-      this.highlight.visible = false; this.hoverVisual.hide();this.selectedVisual.hide();
-      if (this.drag) this.cancelDrag();
-      return;
-    }
-    // With no tool on, a pinch selects (selecting is the default, not a tool you pick).
-    const picked = app.getValue(AppState, 'tool');
-    const tool = picked === Tool.None || (picked === Tool.Workspace && !app.getValue(AppState, 'workspaceMarking') && !app.getValue(AppState, 'workspaceCamera')) ? Tool.Select : picked;
-    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (!inXR || (tool !== Tool.Doors && tool !== Tool.Select && tool !== Tool.Delete && tool !== Tool.FixtureRect && tool !== Tool.FixtureBox)) {
-      this.cancelDrag();
-      this.snapVis.hideHeld();
-      this.setHighlight('', null);
-      this.hoverVisual.hide();this.selectedVisual.hide();
-      this.setHandles([]);
-      this.setLabels('', []);
-      return;
-    }
+  private onExit(): void {
+    this.cancelDrag();
+    this.armed = null; this.held = 0; this.pressUi = false;
+    this.wallHit = null; this.pinHit = null; this.fixtureHit = null; this.measureHit = null;
+    this.setHover(null);
+    this.snapVis.hide();
+    this.setHighlight('', null);
+    this.hoverVisual.hide(); this.selectedVisual.hide();
+    this.setHandles([]);
+    this.hud?.clearFrom(0);
+  }
 
+  private onUpdate(ctx: ToolContext, delta: number): void {
+    this.dt = delta;
+    const app = ctx.app;
+    const tool = ctx.mode === 'select' ? Tool.Select : ctx.tool;
+    this.hud = ctx.dimensionHud;
     if (tool !== Tool.Select) this.cancelDrag();
     this.updateRay();
     const { session, transform } = appContext();
@@ -313,7 +316,7 @@ export class EditToolsSystem extends createSystem({
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
       this.snapVis.hide();
-      this.setLabels('', []);
+      this.hud?.clearFrom(0);
     } else {
       if(tool===Tool.Doors) this.drawHover(tool); else this.setHighlight('',null);
       if (!this.drag) this.aimPointer();
@@ -681,12 +684,7 @@ export class EditToolsSystem extends createSystem({
     this.handles = handles;
     const { transform } = appContext();
     while (this.handleGroup.children.length > handles.length) this.handleGroup.children.at(-1)!.removeFromParent();
-    while (this.handleGroup.children.length < handles.length) {
-      const mat = this.handleMats[this.handleGroup.children.length] ??= new MeshBasicMaterial({ color: HANDLE_COLOR, depthTest: false, transparent: true, opacity: 0.9 });
-      const m = new Mesh(this.handleGeo, mat);
-      m.renderOrder = 20;
-      this.handleGroup.add(m);
-    }
+    while (this.handleGroup.children.length < handles.length) this.handleGroup.add(this.handleMeshes[this.handleGroup.children.length]!);
     handles.forEach((h, i) => {
       const w = planToWorld(transform, h);
       const m = this.handleGroup.children[i] as Mesh;
@@ -823,47 +821,48 @@ export class EditToolsSystem extends createSystem({
   /** Live dimensions while dragging: wall lengths at a moving corner, distance slid, door clearances. */
   private dragLabels(): void {
     const drag = this.drag;
-    if (!drag || !drag.moved) return this.setLabels('', []);
+    if (!drag || !drag.moved) return this.hud?.clearFrom(0);
     const { session, transform } = appContext();
     const plan = editTarget().plan;
-    const items: { text: string; at: Vec2; z: number }[] = [];
-    const wallLabel = (wallId: string) => {
-      const w = plan.walls.find((x) => x.id === wallId);
-      if (!w) return;
-      const { a, b } = wallEnds(plan, w);
-      items.push({ text: formatLength(wallClearLength(plan, w)), at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: 50 });
-    };
-    if (drag.kind === 'node') for (const w of plan.walls) if (w.a === drag.nodeId || w.b === drag.nodeId) wallLabel(w.id);
-    if (drag.kind === 'wall') {
-      wallLabel(drag.wallId);
-      for (const w of plan.walls) {
-        const own = plan.walls.find((x) => x.id === drag.wallId);
-        if (own && w.id !== own.id && (w.a === own.a || w.b === own.a || w.a === own.b || w.b === own.b)) wallLabel(w.id);
-      }
-    }
-    if(drag.kind==='aperture'){
+    this.labelCount = 0;
+    if (drag.kind === 'node') {
+      for (const w of plan.walls) if (w.a === drag.nodeId || w.b === drag.nodeId) this.wallLabel(plan,w.id);
+    } else if (drag.kind === 'wall') {
+      this.wallLabel(plan,drag.wallId);
+      const own = plan.walls.find(w => w.id === drag.wallId);
+      if (own) for (const w of plan.walls) if (w.id !== own.id && (w.a === own.a || w.b === own.a || w.a === own.b || w.b === own.b)) this.wallLabel(plan,w.id);
+    } else if (drag.kind==='aperture') {
       const c=plan.cutouts.find(x=>x.id===drag.id),o=plan.openings.find(x=>x.id===drag.id),p=this.heldHandle(drag);
       const b=c?cutoutBounds(c):o?{width:o.width,height:o.height,v:o.sill}:null;
-      if(b&&p)items.push({text:`${formatLength(b.width)} x ${formatLength(b.height)} | sill ${formatLength(b.v)}`,at:p,z:drag.pointerZ+8});
-    }
-    if (drag.kind === 'door') {
+      if(b&&p) {
+        this.showDimension(`${formatLength(b.width)} x ${formatLength(b.height)} | sill ${formatLength(b.v)}`,p,drag.pointerZ+8);
+        if(o) {
+          const clearance=doorClearances(plan,o.id);
+          if(clearance) this.showDimension(`${formatLength(clearance.fromA)} | ${formatLength(clearance.fromB)}`,p,drag.pointerZ+14);
+        }
+      }
+    } else if (drag.kind === 'door') {
       const c = doorClearances(plan, drag.openingId);
       const h = handlesFor(plan, 'door', drag.openingId)[0];
-      if (c && h) items.push({ text: `${formatLength(c.fromA)} | ${formatLength(c.fromB)}`, at: h, z: 90 });
+      if (c && h) this.showDimension(`${formatLength(c.fromA)} | ${formatLength(c.fromB)}`,h,90);
+    } else if (drag.kind === 'fixture' || drag.kind === 'pin') {
+      const f = plan.fixtures.find(x => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
+      if (f) this.showDimension(f.attachment.kind === 'wall' ? `${formatLength(f.attachment.offset)} along | ${formatLength(f.z)} up` : `${formatLength(f.x)} / ${formatLength(f.y)}${drag.kind==='fixture' && drag.flush ? ' | Flush against wall' : ''}`,f,f.z + Math.max(f.height,4)+6);
     }
-    const key = items.map((i) => `${i.text}@${Math.round(i.at.x)},${Math.round(i.at.y)}`).join(';');
-    this.setLabels(key, items.map((i) => ({ ...i, world: planToWorld(transform, i.at) })));
+    this.hud.clearFrom(this.labelCount);
   }
 
-  private setLabels(key: string, items: { text: string; z: number; world: { x: number; z: number } }[]): void {
-    if (key === this.labelsKey) return;
-    this.labelsKey = key;
-    for (const c of [...this.labels.children]) disposeTextSprite(c as Sprite);
-    for (const i of items) {
-      const s = makeTextSprite(i.text, 0.06);
-      s.position.set(i.world.x, i.z * INCH_M, i.world.z);
-      this.labels.add(s);
-    }
+  private wallLabel(plan: Plan, wallId: string): void {
+    const w = plan.walls.find(x => x.id === wallId);
+    if (!w) return;
+    const {a,b}=wallEnds(plan,w);
+    this.showDimension(formatLength(wallClearLength(plan,w)),{x:(a.x+b.x)/2,y:(a.y+b.y)/2},50);
+  }
+
+  private showDimension(text: string, at: Vec2, z: number): void {
+    if (this.labelCount >= this.hud.capacity) return;
+    const w = planToWorld(appContext().transform,at);
+    this.hud.show(this.labelCount++,text,this.labelPos.set(w.x,z*INCH_M,w.z));
   }
 
   private continueDrag(app: Entity): void {
@@ -1177,7 +1176,7 @@ export class EditToolsSystem extends createSystem({
     this.drag = null;
     interaction.objectDrag = false;
     this.snapVis.hide();
-    this.setLabels('', []);
+    this.hud?.clearFrom(0);
     if (drag.kind === 'fixture') {
       const f = store.plan.fixtures.find((item) => item.id === drag.id);
       if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
@@ -1280,7 +1279,7 @@ export class EditToolsSystem extends createSystem({
       this.highlight.visible = false;
       return;
     }
-    setPositions(this.highlight, prismPositions(prisms, appContext().transform), true);
+    setPositions(this.highlight, prismPositions(prisms, appContext().transform));
     this.highlightMat.color.setHex(color);
     this.highlight.visible = true;
   }

@@ -17,7 +17,7 @@ import { add, norm, scale, sub, type Vec2 } from '../core/geom2d.js';
 import type { SnapKind, SnapResult } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
-import { setPositions } from './dynamic-geometry.js';
+import { setPositions, reservePositions, updateDashDistances } from './dynamic-geometry.js';
 
 /** Snap colours: orange for points (corners, ends), blue for lines (angles, extensions). */
 export const SNAP_COLOR: Record<SnapKind, number> = {
@@ -72,6 +72,7 @@ export class SnapVisuals {
   private readonly ribbon = new RibbonStroke(CURVE_SEGMENTS + 1);
   private readonly points = Array.from({ length: CURVE_SEGMENTS + 1 }, () => new Vector3());
   private heldDot: Mesh;
+  private guidePts: number[] = [];
   private buf = new Float32Array(CURVE_SEGMENTS * 6);
 
   constructor(world: World, name: string) {
@@ -80,6 +81,7 @@ export class SnapVisuals {
       new BufferGeometry(),
       new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
     );
+    reservePositions(this.guides,128,true);
     this.guides.renderOrder = 21;
     this.guides.frustumCulled = false;
     this.cursorMat = new MeshBasicMaterial({ color: 0xe5e7eb, depthTest: false, transparent: true });
@@ -119,7 +121,7 @@ export class SnapVisuals {
   showGuides(point: Vec2, guides: { origin: Vec2; d: Vec2 }[]): void {
     const { transform } = appContext();
     const reach = GUIDE_REACH_M / INCH_M;
-    const pts: number[] = [];
+    const pts = this.guidePts; pts.length = 0;
     for (const g of guides) {
       const d = norm(g.d);
       if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
@@ -134,8 +136,8 @@ export class SnapVisuals {
       this.guides.visible = false;
       return;
     }
-    setPositions(this.guides, new Float32Array(pts));
-    this.guides.computeLineDistances();
+    setPositions(this.guides, pts);
+    updateDashDistances(this.guides);
     this.guides.visible = true;
   }
 

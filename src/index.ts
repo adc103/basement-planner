@@ -55,6 +55,7 @@ import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
 import { InteractionRouterSystem } from './input/interaction-router.js';
 import { ManipulationSystem } from './input/manipulation-system.js';
+import { ToolHostSystem } from './tools/tool-host.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
@@ -76,6 +77,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     RealTools: RealToolsSystem,
     RoomsTool: RoomsToolSystem,
     CutoutTool: CutoutToolSystem,
+    ToolHost: ToolHostSystem,
     PerfProbe: PerfProbeSystem,
     SpaceSetup: SpaceSetupSystem,
     WallItemsView: WallItemsViewSystem,
@@ -206,6 +208,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(WorkspaceSystem);
+  // Active pointer handling runs once, after the passive views and workspace UI sync.
+  world.registerSystem(ToolHostSystem);
   world.registerSystem(DevStatsSystem);
   // Depth: real things in front of a see-through cut hide it (DepthOccludable), and the painted-joists preview.
   world.registerSystem(DepthSensingSystem, {

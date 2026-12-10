@@ -11,6 +11,7 @@ export class WorkspaceInput {
   private seedText = '';
   private imeStartedBlank = false;
   private editedSeed = false;
+  private sawInputSinceFocus = false;
 
   constructor(private readonly doc: Document, private readonly onText: (value: string) => void) {}
 
@@ -52,6 +53,7 @@ export class WorkspaceInput {
     this.seedText = text;
     this.imeStartedBlank = false;
     this.editedSeed = false;
+    this.sawInputSinceFocus = false;
     this.session = session;
     this.session?.addEventListener('visibilitychange', this.read);
     this.doc.addEventListener('visibilitychange', this.read);
@@ -63,6 +65,7 @@ export class WorkspaceInput {
     this.seedText = text;
     this.imeStartedBlank = false;
     this.editedSeed = false;
+    this.sawInputSinceFocus = false;
   }
 
   private sync(allowEmpty: boolean, type = ''): void {
@@ -76,8 +79,8 @@ export class WorkspaceInput {
       return;
     }
     if (!raw && !allowEmpty && !this.imeStartedBlank) return;
-    if (this.seedText && !this.editedSeed && attaching && raw.length <= 2 &&
-        /^insert/.test(type) && !raw.startsWith(this.seedText)) this.imeStartedBlank = true;
+    if (this.seedText && !this.editedSeed && !this.sawInputSinceFocus && raw.length > 0 && raw.length <= 2 &&
+        /^insert/.test(type) && !raw.startsWith(this.seedText.slice(0, raw.length))) this.imeStartedBlank = true;
     if (this.imeStartedBlank && raw.startsWith(this.seedText)) this.imeStartedBlank = false;
     let value = raw;
     if (this.imeStartedBlank) {
@@ -92,6 +95,8 @@ export class WorkspaceInput {
   private onInput = (event: Event): void => {
     const type = (event as InputEvent).inputType ?? '';
     this.sync(/^(delete|insertReplacementText|insertFromPaste|insertFromDrop)/.test(type), type);
+    // Empty attach notifications are not an actual keystroke.
+    if (this.input?.value || performance.now() - this.focusedAt >= 650) this.sawInputSinceFocus = true;
   };
 
   read = (): void => { this.sync(false); };
@@ -104,6 +109,7 @@ export class WorkspaceInput {
     this.seedText = text;
     this.imeStartedBlank = false;
     this.editedSeed = false;
+    this.sawInputSinceFocus = false;
     input.focus({ preventScroll: true });
     input.setSelectionRange(text.length, text.length);
     if (this.doc.activeElement !== input) return false;

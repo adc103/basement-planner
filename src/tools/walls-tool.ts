@@ -1,3 +1,5 @@
+import { registerSpatialTool, type ToolContext } from './tool-host.js';
+import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { interaction } from '../input/interaction-router.js';
 import {
   BufferAttribute,
@@ -10,15 +12,13 @@ import {
   Mesh,
   MeshBasicMaterial,
   RingGeometry,
-  UIKit,
   UIKitMLAsset,
   Vector3,
-  VisibilityState,
   type Entity,
   type Object3D,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
-import { AppState, Tool } from '../app-state-component.js';
+import { AppState } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
 import { addWallBetween, clearSpan } from '../core/ops.js';
@@ -26,7 +26,7 @@ import { prismPositions } from '../core/prismMesh.js';
 import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
-import { setPositions } from '../ui/dynamic-geometry.js';
+import { setPositions, reservePositions, updateDashDistances } from '../ui/dynamic-geometry.js';
 
 /** Cursor colours by snap kind: corners orange, guides blue, plain grey. */
 const SNAP_COLOR: Record<SnapKind, number> = {
@@ -60,10 +60,11 @@ export class WallsToolSystem extends createSystem({
   private band!: Mesh;
   /** Outline of the wall being drawn: shows where it stands without tinting the room. */
   private outline!: LineSegments;
+  private guidePts: number[] = [];
   private outlinePos = new Float32Array(24);
   private guides!: LineSegments;
-  private label: Object3D | undefined;
-  private labelText: UIKit.Text | null | undefined;
+  private hud!: DimensionHUD;
+  private labelPos = new Vector3();
   private select = new RightSelectTracker();
 
   private first: Vec2 | null = null;
@@ -72,11 +73,11 @@ export class WallsToolSystem extends createSystem({
   private current: SnapResult | null = null;
   private pending: Vec2 | null = null;
   private lastRaw = new Vector3(Infinity, 0, 0);
-  private lastLabel = '';
+
 
   private origin = new Vector3();
   private dir = new Vector3();
-  private head = new Vector3();
+
 
   init(): void {
     this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, transparent: true });
@@ -92,10 +93,12 @@ export class WallsToolSystem extends createSystem({
     );
     this.band.name = 'WallsPreview';
     this.band.frustumCulled = false;
+    reservePositions(this.band,36);
     this.addObject(this.band);
     this.outline = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.95 }));
     this.outline.name = 'WallsPreviewOutline';
     this.outline.frustumCulled = false;
+    reservePositions(this.outline,8);
     this.addObject(this.outline);
 
     this.guides = new LineSegments(
@@ -105,10 +108,21 @@ export class WallsToolSystem extends createSystem({
     this.guides.name = 'WallsGuides';
     this.guides.frustumCulled = false;
     this.guides.renderOrder = 19;
+    reservePositions(this.guides,128,true);
     this.addObject(this.guides);
 
-    this.label = this.world.getSceneObject<UIKitMLAsset>('length-label');
-    this.labelText = this.world.getSceneObject<UIKitMLAsset>('length-label')?.getElementById<UIKit.Text>('length-text');
+    this.cleanupFuncs.push(registerSpatialTool(this.world, ['walls'], {
+      id: 'walls', onUpdate: (ctx) => this.onUpdate(ctx), onExit: (ctx) => this.onExit(ctx),
+    }));
+    // Retire the legacy scene-authored length label in favor of the shared HUD.
+    const legacy = this.world.getSceneObject<UIKitMLAsset>('length-label');
+    if (legacy) legacy.visible = false;
+    this.cleanupFuncs.push(() => {
+      for (const o of [this.cursor, this.band, this.outline, this.guides]) {
+        o.geometry.dispose();
+        (o.material as MeshBasicMaterial).dispose();
+      }
+    });
     this.hideAll();
 
     // Undo, redo or loading a plan can remove the wall the chain ends on.
@@ -122,16 +136,17 @@ export class WallsToolSystem extends createSystem({
     return this.world.createTransformEntity(obj);
   }
 
-  update(): void {
-    const app = this.queries.app.entities.values().next().value;
-    if (!app) return;
-    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (app.getValue(AppState, 'tool') !== Tool.Walls || !inXR) {
-      if (this.chain > 0) this.endChain(app);
-      this.hideAll();
-      return;
-    }
+  private onExit(ctx: ToolContext): void {
+    this.select.reset();
+    this.pending = null;
+    this.endChain(ctx.app);
+    ctx.app.setValue(AppState, 'finishRequested', false);
+    this.hideAll();
+  }
 
+  private onUpdate(ctx: ToolContext): void {
+    const {app, dimensionHud} = ctx;
+    this.hud = dimensionHud;
     if (app.getValue(AppState, 'finishRequested')) {
       app.setValue(AppState, 'finishRequested', false);
       this.endChain(app, 'Finished. Pick a new start corner.');
@@ -270,7 +285,7 @@ export class WallsToolSystem extends createSystem({
     const n = scale(perp(norm(sub(cur.point, this.last))), settings.wallThickness / 2);
     const poly = [add(this.last, n), add(cur.point, n), sub(cur.point, n), sub(this.last, n)];
     const positions = prismPositions([{ wallId: 'preview', poly, z0: 0, z1: settings.wallHeight }], transform);
-    setPositions(this.band, positions, true);
+    setPositions(this.band, positions);
     this.band.visible = true;
     // Its outline: floor line, top line and both ends.
     const a = planToWorld(transform, this.last);
@@ -293,7 +308,7 @@ export class WallsToolSystem extends createSystem({
     }
     const { transform } = appContext();
     const reach = GUIDE_REACH_M / INCH_M;
-    const pts: number[] = [];
+    const pts = this.guidePts; pts.length = 0;
     for (const g of cur.guides) {
       const d = norm(g.line.d);
       if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
@@ -304,27 +319,16 @@ export class WallsToolSystem extends createSystem({
       const b = planToWorld(transform, end);
       pts.push(a.x, 0.003, a.z, b.x, 0.003, b.z);
     }
-    setPositions(this.guides, new Float32Array(pts));
-    this.guides.computeLineDistances();
+    setPositions(this.guides, pts);
+    updateDashDistances(this.guides);
     this.guides.visible = true;
   }
 
   private showLabel(at: { x: number; z: number } | null, lengthIn: number): void {
-    const label = this.label;
-    if (!label) return;
-    if (!at) {
-      label.visible = false;
-      return;
-    }
-    label.position.set(at.x, LABEL_HEIGHT_M, at.z);
-    this.player.head.getWorldPosition(this.head);
-    label.lookAt(this.head.x, LABEL_HEIGHT_M, this.head.z);
-    label.visible = true;
-    const text = formatLength(lengthIn);
-    if (text !== this.lastLabel) {
-      this.lastLabel = text;
-      this.labelText?.setProperties({ text });
-    }
+    if (!at) { this.hud?.clearFrom(0); return; }
+    const angle = this.last && this.current ? Math.round(Math.atan2(this.current.point.y - this.last.y, this.current.point.x - this.last.x) * 180 / Math.PI) : 0;
+    this.hud.show(0, `${formatLength(lengthIn)} | ${(angle + 360) % 360}°`, this.labelPos.set(at.x, LABEL_HEIGHT_M, at.z));
+    this.hud.clearFrom(1);
   }
 
   private hideAll(): void {
@@ -332,7 +336,7 @@ export class WallsToolSystem extends createSystem({
     this.band.visible = false;
     this.outline.visible = false;
     this.guides.visible = false;
-    if (this.label) this.label.visible = false;
+    this.hud?.clearFrom(0);
   }
 
   private say(app: Entity, message: string): void {

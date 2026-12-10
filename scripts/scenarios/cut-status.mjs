@@ -1,7 +1,7 @@
 // What a cut in a real wall says it shows: before a capture, before the scan
 // is lined up, while it loads, and once it shows. Each step is the actual next
 // thing to do, never a promise the preview can't keep.
-import { clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, cli, LEFT, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -48,6 +48,17 @@ check('lined up: preparing, or already showing', /Marked to remove\. (Preparing 
 // The cut-out tool says the same thing about its new cut.
 setState(app, 'tool', 'cutout');
 await sleep(200);
+await pinch({ x: -1, y: 0.9, z: -8.1 });
+await aim({ x: 1, y: 2.0, z: -8.1 });
+check('unfinished cut-out displays a pooled dimension',state(app).activeToolMode==='cutout' && state(app).dimensionHudCount===1);
+cli(['xr','set-transform'],{device:LEFT,position:{x:-0.1,y:1.3,z:-0.45}});
+await sleep(350);
+await clickUi('tool-select');
+check('Select cancels pending cut-out and hides every dimension',state(app).activeToolMode==='select' &&
+  state(app).dimensionHudCount===0 && state(app).revealCount===0);
+cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+setState(app,'tool','cutout');
+await sleep(300);
 await pinch({ x: -1, y: 0.9, z: -8.1 });
 await pinch({ x: 1, y: 2.0, z: -8.1 });
 check('a new cut-out is saved and says what it shows', /Cut-out added\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message) && state(app).revealCount === 1, state(app).message);

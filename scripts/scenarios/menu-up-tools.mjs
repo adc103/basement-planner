@@ -4,7 +4,7 @@
 // not be selected). Checks what the tools draw and do, with the menu in view,
 // and that pointing the right ray at the menu still hides the floor dot.
 import sharp from 'sharp';
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, aim, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, aim, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -45,6 +45,15 @@ await pinch({ x: 0.6, y: 0, z: -1.4 });
 await pinch({ x: 0.6, y: 0, z: -1.4 });
 // (It crosses a demo wall, so it may be split in two there.)
 check('Wall tool adds a wall with the menu up', state(app).walls > w0 && state(app).chain === 0, `${w0} -> ${state(app).walls}`);
+
+// An unfinished wall chain belongs to its mode, not to the next tool.
+const beforeCancel = state(app).walls;
+await pinch({x:0.0,y:0,z:-1.65});
+await aim({x:0.8,y:0,z:-1.65});
+check('wall chain paints a live pooled dimension',state(app).chain===1 && state(app).dimensionHudCount>0);
+await clickUi('tool-select');
+check('Select cancels unfinished wall chain and clears live dimensions',state(app).activeToolMode==='select' &&
+  state(app).chain===0 && state(app).dimensionHudCount===0 && state(app).walls===beforeCancel);
 
 // Select picks a wall.
 setState(app, 'tool', 'select');

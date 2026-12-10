@@ -13,14 +13,16 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
-const drag = async (from, to) => {
+const drag = async (from, to, verifyHUD=false) => {
   await aim(from);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(400);
   await aim(to);
   await sleep(650);
+  if(verifyHUD) check('dragging fixture shows a pooled live dimension',state(app).dimensionHudCount>0);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
   await sleep(400);
+  if(verifyHUD) check('release clears fixture dimension HUD',state(app).dimensionHudCount===0);
 };
 
 const showDock = async (shown) => {
@@ -75,7 +77,7 @@ await clickUi('insp-close');
 await aim({ x: -0.55, y: 0.3, z: -0.50 });
 const hover = spatial();
 check('hovering a floor box shows a crisp surface dot and ribbon outline', hover.hover?.visible && hover.hover.mesh && hover.pointer?.visible);
-await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 });
+await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 }, true);
 const movedBox = state(app).selectionInfo.split(',').map(Number);
 check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
 check('a box dragged near the front wall snaps flush to its face', Math.abs(Math.abs(movedBox[1] + 40) - 14.25) < 0.35, movedBox.join(','));

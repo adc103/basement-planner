@@ -226,6 +226,10 @@
         <Button class="dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
         <Button class="dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
+      <div class="groups" id="review-history">
+        <Button class="dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
+        <Button class="dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
+      </div>
     </div>
     <div id="dock-marking" class="groups" style="display: none">
       <Button class="dock-button" id="ai-mark-done" variant="primary"><ButtonLabel>Done marking</ButtonLabel></Button>

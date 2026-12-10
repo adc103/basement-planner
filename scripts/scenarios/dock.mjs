@@ -149,11 +149,12 @@ await clickUi('ai-close');
 const reviewRows = [
   ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],
   ['review-secondary', ['proposal-save-variant', 'proposal-discard']],
+  ['review-history', ['preview-undo','preview-redo']],
 ];
 for (const [row, ids] of reviewRows) {
   const layout = dockLayout(`#${row}`);
   const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
-  check(`all ${row === 'review-primary' ? 'first' : 'second'}-row review buttons fit inside the 420px dock`,
+  check(`all ${row} review buttons fit inside the 420px dock`,
     buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => shown().has(id)),
     buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
 }

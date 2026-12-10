@@ -283,6 +283,19 @@ try {
   const adjustedPreview = browser('preview-fixture');
   check('dragging the table edits the unapplied preview only', originalPreview.committed===null && adjustedPreview.committed===null &&
     adjustedPreview.active && shown('ai-proposal-apply') && Math.hypot(adjustedPreview.preview.x-originalPreview.preview.x,adjustedPreview.preview.y-originalPreview.preview.y)>5);
+  // Close only the chat card; the wrist review remains active.
+  await clickUi('ai-close');
+  await wrist();
+  await clickUi('preview-undo');
+  const undone = browser('preview-fixture');
+  check('wrist Undo restores only the original proposed placement', undone.active && undone.committed===null &&
+    undone.preview.x===originalPreview.preview.x && undone.preview.y===originalPreview.preview.y && state(app).canRedo);
+  await clickUi('preview-redo');
+  const redone = browser('preview-fixture');
+  check('wrist Redo restores the manual preview placement', redone.active && redone.committed===null &&
+    redone.preview.x===adjustedPreview.preview.x && redone.preview.y===adjustedPreview.preview.y);
+  await clickUi('proposal-revise');
+  check('inline Apply remains available after preview history steps', shown('ai-proposal-apply'));
   await clickUi('ai-proposal-apply');
   const committedPreview=browser('preview-fixture');
   check('Apply commits the manually dragged preview location', committedPreview.committed?.x===adjustedPreview.preview?.x &&

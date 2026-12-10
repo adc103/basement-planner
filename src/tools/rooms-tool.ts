@@ -1,8 +1,9 @@
+import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { interaction } from '../input/interaction-router.js';
-import { createSystem, Group, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
+import { createSystem, Group, Vector3, type Entity, type Sprite } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
-import { AppState, Selection, Tool } from '../app-state-component.js';
+import { AppState, Selection } from '../app-state-component.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { upsertRoom } from '../core/ops.js';
@@ -36,6 +37,15 @@ export class RoomsToolSystem extends createSystem({
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
     planSpace.add(this.labels); // built in plan space
+    this.cleanupFuncs.push(registerSpatialTool(this.world, ['rooms'], {
+      id: 'rooms', onUpdate: ctx => this.onUpdate(ctx), onExit: () => {
+        this.select.reset(); this.pending = null; this.ring.hide();
+      },
+    }));
+    this.cleanupFuncs.push(() => {
+      for (const child of [...this.labels.children]) disposeTextSprite(child as Sprite);
+      this.labels.removeFromParent();
+    });
   }
 
   update(): void {
@@ -44,11 +54,9 @@ export class RoomsToolSystem extends createSystem({
     this.drawLabels();
     this.labels.visible = layerShown(app, 'roomNames') || selectedOf(app, Selection.Room) !== '';
     reportDrawn('roomNames', this.labels.visible && this.labels.children.length ? 1 : 0);
-    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (!inXR || app.getValue(AppState, 'tool') !== Tool.Rooms) {
-      this.ring?.hide();
-      return;
-    }
+  }
+
+  private onUpdate({app}: ToolContext): void {
     // A ring where you'd name a room; none while pointing at a panel.
     const spot = !interaction.roomPointerActive ? null : this.floorPoint();
     if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);

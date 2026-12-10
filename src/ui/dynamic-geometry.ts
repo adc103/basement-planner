@@ -7,7 +7,7 @@ import { Box3, BufferAttribute, BufferGeometry, Sphere, Vector3, type Mesh, type
  * new buffer per frame quietly fills video memory over a session. This reuses
  * one buffer, growing it (and disposing the old geometry) only when needed.
  */
-export function setPositions(obj: Mesh | LineSegments | Line, positions: Float32Array, normals = false): void {
+export function setPositions(obj: Mesh | LineSegments | Line, positions: ArrayLike<number>, normals = false): void {
   const count = positions.length / 3;
   let geo = obj.geometry as BufferGeometry;
   let attr = geo.getAttribute('position') as BufferAttribute | undefined;
@@ -44,3 +44,26 @@ export function setPositions(obj: Mesh | LineSegments | Line, positions: Float32
 
 const box = new Box3();
 const v = new Vector3();
+
+/** Reserve the full active-preview capacity at initialization. */
+export function reservePositions(obj: Mesh | LineSegments | Line, vertices: number, dashed = false): void {
+  const geo = obj.geometry;
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(vertices * 3), 3).setUsage(35048));
+  if (dashed) geo.setAttribute('lineDistance', new BufferAttribute(new Float32Array(vertices), 1).setUsage(35048));
+  geo.boundingSphere = new Sphere();
+  geo.setDrawRange(0, 0);
+}
+
+/** Dashed LineSegments distances, written to a persistent attribute. */
+export function updateDashDistances(obj: LineSegments): void {
+  const geo = obj.geometry;
+  const pos = geo.getAttribute('position');
+  const attr = geo.getAttribute('lineDistance');
+  let distance = 0;
+  for (let i = 0; i + 1 < geo.drawRange.count; i += 2) {
+    attr.setX(i, distance);
+    distance += Math.hypot(pos.getX(i+1)-pos.getX(i),pos.getY(i+1)-pos.getY(i),pos.getZ(i+1)-pos.getZ(i));
+    attr.setX(i+1,distance);
+  }
+  attr.needsUpdate = true;
+}

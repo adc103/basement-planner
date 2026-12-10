@@ -1,3 +1,4 @@
+import { editTarget } from '../app/edit-target.js';
 import { floorRegions } from '../core/flooring.js';
 
 import { FixtureModels } from './fixture-models.js';
@@ -326,8 +327,8 @@ export class PlanViewSystem extends createSystem({
         app, tool, reveals);
     }
     app.setValue(AppState, 'walls', plan.walls.length);
-    app.setValue(AppState, 'canUndo', session.store.canUndo);
-    app.setValue(AppState, 'canRedo', session.store.canRedo);
+    app.setValue(AppState, 'canUndo', editTarget().canUndo);
+    app.setValue(AppState, 'canRedo', editTarget().canRedo);
   }
 
   private wallObjects() {

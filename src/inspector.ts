@@ -321,6 +321,18 @@ export class InspectorSystem extends createSystem({
         }));
       }
     }
+    on(this.doc, 'soffit-elev-val', () => this.openDimension('soffit-elev'));
+    for (const [name, step] of [['less', -1], ['more', 1]] as const) {
+      on(this.doc, 'soffit-elev-' + name, edit('Soffit clearance', id => {
+        const plan = store().plan;
+        const f = plan.fixtures.find(item => item.id === id);
+        if (!f) return;
+        const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
+        const z = f.z + step;
+        if (z <= 0 || z > top - 1) return this.say('Clearance must be below the joists.');
+        store().edit('Soffit clearance', d => updateFixture(d,id,{z}));
+      }));
+    }
     on(this.doc, 'insp-close', () => {
       const app = this.app();
       if (app) this.select(app, Selection.None, '');
@@ -409,7 +421,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
@@ -494,7 +506,8 @@ export class InspectorSystem extends createSystem({
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
       text('insp-title', 'Soffit');
       text('insp-info', `${len ? `${formatLength(len)} long, ` : ''}${sf.width ? `${formatLength(sf.width)} wide, ` : ''}bottom ${formatLength(sf.bottom)} off the floor`);
-      only('fixture-row');
+      text('soffit-elev-value',formatLength(sf.bottom));
+      only('soffit-clearance-row');
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
@@ -686,6 +699,10 @@ export class InspectorSystem extends createSystem({
     if(c&&field.startsWith('cut-')){
       const b=cutoutBounds(c),key=field.slice(4) as 'width'|'height'|'sill';
       return spec('Cutout '+key,key==='sill'?b.v:b[key],key==='sill'?0:2,2400,v=>store.edit('Resize cutout',d=>setCutoutBounds(d,id,{[key]:v})));
+    }
+    if(f?.category==='soffit'&&field==='soffit-elev'){
+      const top=plan.settings.joistHeight??plan.settings.wallHeight;
+      return spec('Soffit clearance',f.z,0.25,top-1,v=>store.edit('Soffit clearance',d=>(updateFixture(d,id,{z:v}),true)));
     }
     if(f&&field.startsWith('fixture-')){
       const key=field.slice(8) as 'width'|'depth'|'height'|'z';
