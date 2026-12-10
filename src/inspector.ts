@@ -462,8 +462,10 @@ export class InspectorSystem extends createSystem({
     const host=opening?.wallId??cutout?.wallId??(fixture?.attachment.kind==='wall'?fixture.attachment.wallId:undefined);
     const hostWall=plan.walls.find(x=>x.id===host);
     const editable=!!item&&!item.locked&&(!hostWall||!hostWall.locked&&!hostWall.demolish);
-    show('insp-duplicate',editable);show('insp-center-wall',editable&&!!(opening||cutout||fixture?.shape==='rect'));
-    show('wall-space',!!wall&&!wall.locked&&!!nearestParallelWall(plan,id));
+    const center=editable&&!!(opening||cutout||fixture?.shape==='rect');
+    const spacing=!!wall&&!wall.locked&&!!nearestParallelWall(plan,id);
+    show('insp-duplicate',editable);show('insp-center-wall',center);show('wall-space',spacing);
+    show('insp-actions-row',editable||center||spacing);
     show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit'].includes(kind));
     if (fixture) {
       show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');

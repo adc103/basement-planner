@@ -415,10 +415,13 @@ try {
   await sleep(300);
   if (!hands) {
     await clickUi('ai-follow');
+    await clickUi('ai-transcript');
+    check('keyboard is visible before moving the AI panel',shown('key-q'));
     const pose = await gripPanel(workspace, 'ai-close', true);
     check('grip moves the workspace and it stays put on release', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
       JSON.stringify(pose));
     check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
+    check('moving the AI panel hides the keyboard rather than orphaning it',!shown('key-q')&&shown('ai-transcript'));
   }
   await clickUi('ai-follow');
   await clickUi('ai-close');

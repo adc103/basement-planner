@@ -1,3 +1,4 @@
+import { feedback } from './feedback.js';
 import { createSystem, InputComponent, DistanceGrabbable, Grabbed, GrabSystem, MovementMode, Pressed, Raycaster, RayInteractable, Vector3, type Entity, type Intersection, type Object3D } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
 import { OneEuroFilter } from '../ui/one-euro.js';
@@ -160,6 +161,7 @@ export class InteractionRouterSystem extends createSystem({
     if (hand) {
       this.gripEvent.timeStamp = performance.now();
       this.input.xr.multiPointers[hand].routeUp('squeeze', 'ray', this.gripEvent);
+      feedback.emit('hover',hand);
     }
     if (entity) {
       this.world.getSystem(GrabSystem)?.forceRelease(entity);
@@ -187,6 +189,7 @@ export class InteractionRouterSystem extends createSystem({
         returnToOrigin: false, detachOnGrab: false, translate: true, rotate: true, scale: false });
       this.gripEvent.timeStamp = performance.now();
       this.input.xr.multiPointers[hand].routeDown('squeeze', 'ray', this.gripEvent);
+      feedback.emit('detent',hand);
       break;
     }
   }

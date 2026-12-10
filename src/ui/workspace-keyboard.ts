@@ -62,15 +62,15 @@ export class WorkspaceKeyboard {
     activeKeyboard=this;
     this.editor=new DraftEditor(change);
     setPanelActive(panel,false);
-    const on=(id:string,fn:()=>void)=>{
+    const on=(id:string,fn:()=>void,kind:'hover'|'detent'='hover')=>{
       const el=doc?.getElementById(id);if(!el)return;el.name=id;
-      const handler=()=>{feedback.unlock();fn();this.paint();};
+      const handler=()=>{if(!this.visible||!this.editor.active||!this.editor.enabled)return;feedback.unlock();feedback.emit(kind);fn();this.paint();};
       el.addEventListener('click',handler);this.cleanup.push(()=>el.removeEventListener('click',handler));
     };
     for(const c of CHARACTERS)on('key-'+c,()=>this.editor.virtual(c));
     for(const [key,c] of Object.entries(PUNCT))on('key-'+key,()=>this.editor.virtual(c));
-    for(const [id,key] of [['shift','Shift'],['space',' '],['left','ArrowLeft'],['right','ArrowRight'],['backspace','Backspace'],['clear','Clear']])on('key-'+id,()=>this.editor.key(key));
-    on('key-done',()=>this.blur());on('key-send',()=>{this.blur();this.send();});
+    for(const [id,key] of [['shift','Shift'],['space',' '],['left','ArrowLeft'],['right','ArrowRight'],['backspace','Backspace'],['clear','Clear']])on('key-'+id,()=>this.editor.key(key),id==='shift'||id==='backspace'||id==='clear'?'detent':'hover');
+    on('key-done',()=>this.blur(),'detent');on('key-send',()=>{this.blur();this.send();},'detent');
     win.addEventListener('keydown',this.keydown);
     this.cleanup.push(()=>win.removeEventListener('keydown',this.keydown));
   }

@@ -2,7 +2,9 @@
   .root { flex-direction: column; width: 700px; }
   .body { width: 100%; flex-direction: column; gap: 8px; padding: 16px; }
   .row { width: 100%; flex-direction: row; gap: 6px; align-items: center; }
-  .header { justify-content: space-between; }
+  .header { justify-content: space-between; height: 48px; flex-shrink: 0; }
+  .header-actions { flex-direction: row; gap: 3px; flex-shrink: 0; align-items: center; }
+  .header-button { padding-left: 7px; padding-right: 7px; flex-shrink: 0; }
   .title { font-size: 24px; font-weight: 700; color: #202227; }
   .title:dark { color: #f4f4f5; }
   .muted { font-size: 14px; color: #b8bbc0; line-height: 1.2; }
@@ -24,16 +26,16 @@
 <Panel id="workspace-root" class="root">
   <div id="ai-body" class="body">
     <div class="row header">
-      <div style="flex-shrink: 0; min-width: 140px; gap: 2px">
+      <div style="flex-shrink: 0; width: 115px; gap: 2px">
         <div class="title">Ask AI</div>
         <div class="muted">Hold grip to move</div>
-        <Button id="ai-walk-talk" size="sm" variant="tertiary"><ButtonLabel>Walk &amp; Talk</ButtonLabel></Button>
       </div>
-      <div style="flex-direction: row; gap: 6px">
-        <Button id="ai-follow" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
-        <Button id="ai-voice" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Voice off</ButtonLabel></Button>
-        <Button id="ai-new-chat" size="sm" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
-        <Button id="ai-close" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
+      <div class="header-actions">
+        <Button id="ai-walk-talk" class="header-button" size="sm" variant="tertiary"><ButtonLabel>Walk &amp; Talk</ButtonLabel></Button>
+        <Button id="ai-follow" class="header-button" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
+        <Button id="ai-voice" class="header-button" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Voice off</ButtonLabel></Button>
+        <Button id="ai-new-chat" class="header-button" size="sm" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
+        <Button id="ai-close" class="header-button" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
       </div>
     </div>
     <div id="ai-context" class="muted context">No scene context attached</div>
