@@ -17,9 +17,9 @@ describe('handles', () => {
     expect(h.map((x) => x.kind)).toEqual(['node', 'node', 'wall']);
     expect(h[2].x).toBeCloseTo(60);
   });
-  it('gives a door one handle at its center', () => {
+  it('gives a door a center move handle and resize handles', () => {
     const h = handlesFor(s.plan, 'door', doorId);
-    expect(h).toHaveLength(1);
+    expect(h).toHaveLength(4);
     expect(h[0].x).toBeCloseTo(40);
   });
   it('nothing for missing or other selections', () => {

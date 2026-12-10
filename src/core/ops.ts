@@ -255,7 +255,9 @@ export function setWallLength(d: Draft<Plan>, wallId: string, length: number, ke
 
 export function setWallHeight(d: Draft<Plan>, wallId: string, height: number): void {
   const w = d.walls.find((x) => x.id === wallId);
-  if (w && height > 0) w.height = height;
+  if (!w||height<=0||!Number.isFinite(height))return;
+  if(d.openings.some(o=>o.wallId===wallId&&o.sill+o.height>height)||d.cutouts.some(c=>c.wallId===wallId&&c.points.some(p=>p.v>height))||d.fixtures.some(f=>f.shape==='rect'&&f.attachment.wallId===wallId&&f.z+f.height>height)) throw new EditBlocked('Wall height must fit its openings and cutouts.');
+  w.height=height;
 }
 
 /** Delete a wall, its openings and any nodes that become orphaned. */
@@ -1009,4 +1011,76 @@ export function polygonArea(pts: { u: number; v: number }[]): number {
     a += p.u * q.v - q.u * p.v;
   }
   return a / 2;
+}
+
+/** Clamp a dragged opening to its current free interval; it cannot jump across another opening. */
+export function slideOpening(d: Draft<Plan>, id: string, offset: number): boolean {
+  const o = d.openings.find(x => x.id === id);
+  const wall = o && d.walls.find(w => w.id === o.wallId);
+  if (!o || !wall || o.locked) return false;
+  const half = o.width / 2;
+  let lo = half + OPENING_END_CLEARANCE, hi = wallLength(d, wall as Wall) - half - OPENING_END_CLEARANCE;
+  for (const other of d.openings) {
+    if (other.id === id || other.wallId !== o.wallId) continue;
+    const gap = half + other.width / 2 + OPENING_GAP;
+    if (other.offset < o.offset) lo = Math.max(lo, other.offset + gap);
+    else hi = Math.min(hi, other.offset - gap);
+  }
+  if (lo > hi) return false;
+  return moveOpening(d,id,Math.max(lo,Math.min(hi,offset)));
+}
+
+export function setOpeningHeight(d: Draft<Plan>, id: string, height: number): boolean {
+  const o = d.openings.find(x => x.id === id);
+  const wall = o && d.walls.find(w => w.id === o.wallId);
+  if (!o || !wall || o.locked || !Number.isFinite(height) || height <= 0 || o.sill + height > wall.height) return false;
+  o.height = height; return true;
+}
+
+export function setOpeningSill(d: Draft<Plan>, id: string, sill: number): boolean {
+  const o = d.openings.find(x => x.id === id);
+  const wall = o && d.walls.find(w => w.id === o.wallId);
+  if (!o || !wall || o.locked || !Number.isFinite(sill) || sill < 0 || sill + o.height > wall.height || (o.type === 'door' && sill !== 0)) return false;
+  o.sill = sill; return true;
+}
+
+export function cutoutBounds(c: Pick<Cutout,'points'>) {
+  let u=Infinity,v=Infinity,right=-Infinity,top=-Infinity;
+  for(const p of c.points) {u=Math.min(u,p.u);v=Math.min(v,p.v);right=Math.max(right,p.u);top=Math.max(top,p.v);}
+  return {u,v,width:right-u,height:top-v};
+}
+
+export function moveCutout(d: Draft<Plan>, id: string, du: number, dv: number): boolean {
+  const c = d.cutouts.find(x=>x.id===id);
+  const w = c && d.walls.find(x=>x.id===c.wallId);
+  if (!c || !w || c.locked || !Number.isFinite(du) || !Number.isFinite(dv)) return false;
+  const b = cutoutBounds(c);
+  du=Math.max(-b.u,Math.min(wallLength(d,w as Wall)-b.u-b.width,du));
+  dv=Math.max(-b.v,Math.min(w.height-b.v-b.height,dv));
+  for(const p of c.points) {p.u+=du;p.v+=dv;}
+  return true;
+}
+
+export function setCutoutBounds(d: Draft<Plan>, id:string, size:{width?:number;height?:number;sill?:number}): boolean {
+  const c=d.cutouts.find(x=>x.id===id);
+  const w=c&&d.walls.find(x=>x.id===c.wallId);
+  if(!c||!w||c.locked) return false;
+  const b=cutoutBounds(c);
+  const width=size.width??b.width,height=size.height??b.height,sill=size.sill??b.v;
+  const length=wallLength(d,w as Wall);
+  if(![width,height,sill].every(Number.isFinite)||width<CUTOUT_MIN_IN||height<CUTOUT_MIN_IN||width>length||sill<0||sill+height>w.height||b.width<=0||b.height<=0) return false;
+  const u=Math.min(b.u,length-width);
+  if(Math.abs(polygonArea(c.points))*width/b.width*height/b.height<CUTOUT_MIN_IN*CUTOUT_MIN_IN) return false;
+  for(const p of c.points) {p.u=u+(p.u-b.u)*width/b.width;p.v=sill+(p.v-b.v)*height/b.height;}
+  return true;
+}
+
+/** Atomic resize of the opening rectangle, preserving the requested edges. */
+export function setOpeningBounds(d: Draft<Plan>, id: string, bounds: {offset:number;width:number;height:number;sill:number}): boolean {
+  const o=d.openings.find(x=>x.id===id), w=o&&d.walls.find(x=>x.id===o.wallId);
+  if(!o||!w||o.locked||!Object.values(bounds).every(Number.isFinite)||bounds.width<=0||bounds.height<=0||bounds.sill<0||
+    bounds.sill+bounds.height>w.height||(o.type==='door'&&bounds.sill!==0)) return false;
+  const offset=clampOpeningOffset(wallLength(d,w as Wall),bounds.width,bounds.offset);
+  if(offset===null||Math.abs(offset-bounds.offset)>1e-6||openingOverlaps(d,o.wallId,offset,bounds.width,id)) return false;
+  Object.assign(o,bounds);return true;
 }

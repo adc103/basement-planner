@@ -1,0 +1,80 @@
+import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
+import { RibbonStroke } from './ribbon-stroke.js';
+import { fixtureFootprint, fixtureTop } from '../core/fixtures.js';
+import { wallEnds, wallLength } from '../core/ops.js';
+import type { Plan } from '../core/plan.js';
+import type { PlanTransform } from '../core/alignment.js';
+import { INCH_M } from '../core/units.js';
+
+export const SELECTION_COLOR = { hover:0x38bdf8, selected:0xa2e9ff, grabbed:0xfacc15, snapped:0x46e2bc, delete:0xef4444 } as const;
+
+/** Reuses a single ribbon buffer and two scratch vertices for all selection shapes. */
+export class SelectionVisuals {
+  private readonly ribbon = new RibbonStroke(1024);
+  readonly mesh = new Mesh(this.ribbon.geometry,new MeshBasicMaterial({color:SELECTION_COLOR.hover,side:DoubleSide,depthTest:false,depthWrite:false}));
+  private readonly edge = [new Vector3(),new Vector3()];
+  private last?: Plan;
+  private kind = '';
+  private id = '';
+  private readonly pose = new Vector3(Infinity,Infinity,Infinity);
+  private segments = 0;
+  constructor(name:string) {
+    this.mesh.name=name;this.mesh.frustumCulled=false;this.mesh.renderOrder=20;this.mesh.visible=false;
+  }
+  hide():void { this.mesh.visible=false; }
+  dispose():void { this.ribbon.dispose();this.mesh.material.dispose();this.mesh.removeFromParent(); }
+  show(plan:Plan,t:PlanTransform,kind:string,id:string,color:number):void {
+    if(!id){this.hide();return;}
+    if(this.last!==plan||this.kind!==kind||this.id!==id||this.pose.x!==t.theta||this.pose.y!==t.tx||this.pose.z!==t.tz) {
+      this.last=plan;this.kind=kind;this.id=id;this.pose.set(t.theta,t.tx,t.tz);
+      this.ribbon.reset();this.segments=0;
+      this.draw(plan,t,kind,id);
+      this.ribbon.finish();
+    }
+    this.mesh.material.color.setHex(color);
+    this.mesh.visible=this.ribbon.geometry.drawRange.count>0;
+  }
+  private line(t:PlanTransform,ax:number,ay:number,az:number,bx:number,by:number,bz:number):void {
+    if(this.segments++>=500)return;
+    const c=Math.cos(t.theta),s=Math.sin(t.theta);
+    this.edge[0]!.set((ax*c-ay*s)*INCH_M+t.tx,az*INCH_M,(ax*s+ay*c)*INCH_M+t.tz);
+    this.edge[1]!.set((bx*c-by*s)*INCH_M+t.tx,bz*INCH_M,(bx*s+by*c)*INCH_M+t.tz);
+    this.ribbon.append(this.edge,.006);
+  }
+  private prism(t:PlanTransform,poly:readonly {x:number;y:number}[],lo:number,hi:number):void {
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i]!,b=poly[(i+1)%poly.length]!;
+      this.line(t,a.x,a.y,lo,b.x,b.y,lo);this.line(t,a.x,a.y,hi,b.x,b.y,hi);this.line(t,a.x,a.y,lo,a.x,a.y,hi);
+    }
+  }
+  private draw(plan:Plan,t:PlanTransform,kind:string,id:string):void {
+    if(kind==='measure'){
+      const m=plan.measures.find(x=>x.id===id);if(m)this.line(t,m.a.x,m.a.y,m.a.z,m.b.x,m.b.y,m.b.z);return;
+    }
+    if(kind==='fixture'||kind==='soffit'||kind==='pin'){
+      const f=plan.fixtures.find(x=>x.id===id);if(!f)return;
+      if(f.shape==='point'){
+        const r=2;this.prism(t,[{x:f.x-r,y:f.y-r},{x:f.x+r,y:f.y-r},{x:f.x+r,y:f.y+r},{x:f.x-r,y:f.y+r}],f.z-r,f.z+r);
+      }else this.prism(t,fixtureFootprint(plan,f),f.z,fixtureTop(plan,f));return;
+    }
+    const opening=kind==='door'?plan.openings.find(x=>x.id===id):undefined;
+    const cut=kind==='cutout'?plan.cutouts.find(x=>x.id===id):undefined;
+    const wall=plan.walls.find(x=>x.id===(opening?.wallId??cut?.wallId??id));
+    if(!wall)return;
+    const {a,b}=wallEnds(plan,wall),len=wallLength(plan,wall)||1,dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
+    const half=wall.thickness/2;
+    const coords=(u:number,side:number)=>({x:a.x+dx*u-dy*side,y:a.y+dy*u+dx*side});
+    if(cut){
+      for(let i=0;i<cut.points.length;i++){
+        const p=cut.points[i]!,q=cut.points[(i+1)%cut.points.length]!;
+        for(const side of [-half,half]){
+          const x=coords(p.u,side),y=coords(q.u,side);
+          this.line(t,x.x,x.y,p.v,y.x,y.y,q.v);
+        }
+        const x=coords(p.u,-half),y=coords(p.u,half);this.line(t,x.x,x.y,p.v,y.x,y.y,p.v);
+      }return;
+    }
+    const u=opening?opening.offset-opening.width/2:0,v=opening?opening.offset+opening.width/2:len;
+    this.prism(t,[coords(u,-half),coords(v,-half),coords(v,half),coords(u,half)],opening?.sill??0,opening?opening.sill+opening.height:wall.height);
+  }
+}

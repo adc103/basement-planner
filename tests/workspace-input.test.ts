@@ -79,13 +79,36 @@ describe('Ask AI keyboard input', () => {
     native.value += '!';
     native.dispatchEvent(new Event('input'));
     expect(changed).toHaveBeenLastCalledWith('Original with more text!');
+    // By this point the IME has attached; deliberate deletion is accepted.
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1000);
     native.value = '';
     native.dispatchEvent(Object.assign(new Event('input'), { inputType: 'deleteContentBackward' }));
     expect(changed).toHaveBeenLastCalledWith('');
+    vi.restoreAllMocks();
     composer.write('Another draft');
     composer.write('');
     expect(native.value).toBe('');
     composer.close();
+  });
+
+  it('recovers a blank-attached Quest IME without losing the draft', () => {
+    vi.useFakeTimers();
+    const fixture = setup(true);
+    fixture.composer.focus('Existing draft');
+    vi.advanceTimersByTime(50);
+    const native = fixture.native;
+    native.value = '';
+    native.dispatchEvent(Object.assign(new Event('input'),{inputType:'insertReplacementText'}));
+    expect(fixture.changed).not.toHaveBeenCalled();
+    for(const value of ['m','mo','mor','more']) {
+      native.value = value;
+      native.dispatchEvent(Object.assign(new Event('input'),{inputType:'insertText'}));
+      vi.advanceTimersByTime(100);
+    }
+    expect(fixture.changed).toHaveBeenLastCalledWith('Existing draft more');
+    fixture.composer.write('');
+    expect(native.value).toBe('');
+    fixture.composer.close();
   });
 
   it('keeps native focus for physical keyboards when the OS keyboard feature is absent', () => {

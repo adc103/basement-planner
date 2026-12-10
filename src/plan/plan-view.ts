@@ -38,7 +38,7 @@ import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan | null];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -311,20 +311,19 @@ export class PlanViewSystem extends createSystem({
     // RevealSystem runs later in the frame. Use the same committed sources so
     // the occluders are ready on the first frame a window can draw.
     const capture = captureService.current;
-    if (this.revealWalls !== base.walls || this.revealOpenings !== base.openings) {
-      this.revealWalls = base.walls;
-      this.revealOpenings = base.openings;
-      this.wallsCanReveal = base.walls.some((wall) => wall.kind === 'existing' && wall.demolish)
-        || base.openings.some((opening) => opening.kind === 'new' && base.walls.some((wall) => wall.id === opening.wallId && wall.kind === 'existing'));
+    if (this.revealWalls !== plan.walls || this.revealOpenings !== plan.openings) {
+      this.revealWalls = plan.walls;
+      this.revealOpenings = plan.openings;
+      this.wallsCanReveal = plan.walls.some((wall) => wall.kind === 'existing' && wall.demolish)
+        || plan.openings.some((opening) => opening.kind === 'new' && plan.walls.some((wall) => wall.id === opening.wallId && wall.kind === 'existing'));
     }
     const reveals = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose
-      && (this.wallsCanReveal || base.cutouts.length > 0);
-    const committedReveal = reveals && plan !== base ? base : null;
+      && (this.wallsCanReveal || plan.cutouts.length > 0);
     const key = this.activeWalls?.key;
     if (!key || key[0] !== plan.nodes || key[1] !== plan.walls || key[2] !== plan.openings || key[3] !== plan.cutouts ||
-        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8] !== committedReveal) {
-      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines, committedReveal],
-        app, tool, reveals, committedReveal);
+        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines) {
+      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines],
+        app, tool, reveals);
     }
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', session.store.canUndo);
@@ -335,7 +334,7 @@ export class PlanViewSystem extends createSystem({
     return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.ghostOutlineDepth, this.cutouts];
   }
 
-  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean, committedReveal: Plan | null): void {
+  private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean): void {
     if (this.activeWalls && same(key, this.activeWalls.key)) return;
     const objects = this.wallObjects();
     let state = this.wallCache.find((entry) => same(key, entry.key));
@@ -349,7 +348,7 @@ export class PlanViewSystem extends createSystem({
       if (!this.activeWalls) for (const object of objects) {
         if (object.geometry !== this.emptyCutoutDepth) object.geometry.dispose();
       }
-      const counts = this.drawWalls(plan, app, tool, reveals, committedReveal);
+      const counts = this.drawWalls(plan, app, tool, reveals);
       state = { key, counts, geometry: objects.map((object) => object.geometry), visible: objects.map((object) => object.visible) };
     }
     this.wallCache.push(state);
@@ -362,12 +361,12 @@ export class PlanViewSystem extends createSystem({
     reportDrawn('planWalls', state.counts[1]);
   }
 
-  private drawWalls(plan: Plan, app: Entity, tool: string, reveals: boolean, committedReveal: Plan | null): [number, number] {
+  private drawWalls(plan: Plan, app: Entity, tool: string, reveals: boolean): [number, number] {
     const footprints = computeFootprints(plan);
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
-    const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : selKind === Selection.Cutout ? selId : '');
+    const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : '');
     const needsCutoutDepth = reveals || cut.length > 0;
     const ghost = this.display === Display.Ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
@@ -397,7 +396,7 @@ export class PlanViewSystem extends createSystem({
       const visible = wall.id === selWall || (existing ? showReal : showPlanned);
       // XR real-wall visibility controls the overlay. The physical wall can
       // still stand between the viewer and a reveal while its overlay is hidden.
-      const blocksCutout = needsCutoutDepth && (existing ? !committedReveal && (this.inXR || visible) : visible && !ghost);
+      const blocksCutout = needsCutoutDepth && (existing ? (this.inXR || visible) : visible && !ghost);
       if (!visible && !blocksCutout) continue;
       // Real walls keep their physical height in XR even during a planned cutaway.
       const height = this.display === Display.Cutaway && !(existing && this.inXR) ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
@@ -424,20 +423,6 @@ export class PlanViewSystem extends createSystem({
       if (visible) (existing ? real : planned).push(...prisms);
       if (blocksCutout && !holedDepth) depthPrisms.push(...prisms);
       if (visible && !existing && ghost && cut.length) ghostDepth.push(...prisms);
-    }
-    if (committedReveal) {
-      const committedFootprints = computeFootprints(committedReveal);
-      for (const wall of committedReveal.walls) {
-        if (wall.kind !== 'existing' || wall.demolish) continue;
-        const fp = committedFootprints.get(wall.id);
-        if (!fp) continue;
-        const cuts = committedReveal.cutouts.filter((cut) => cut.wallId === wall.id);
-        const openings = committedReveal.openings.filter((opening) => opening.wallId === wall.id);
-        if (cuts.length) depthHoled.push(...holedWallTriangles(fp, wall.height, [
-          ...cuts.map((cut) => cut.points), ...openings.map(openingPolygon),
-        ]));
-        else depthPrisms.push(...wallPrisms(fp, wall, openings));
-      }
     }
     this.fill(this.planned, planned, paint, 0xe9e4da);
     let realN = 0;

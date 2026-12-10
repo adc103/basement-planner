@@ -331,7 +331,7 @@ export class WorkspaceSystem extends createSystem({
       this.paintedMarks = this.marks.length;
       this.paintedPhotoCount = this.photos.length;
       const context: string[] = [];
-      if (id && kind !== 'none') context.push('Selected ' + (current.fixtures.find(f => f.id === id)?.category ?? kind));
+      if (id && kind !== 'none') context.push('Selected ' + (session.review.effectivePlan(current).fixtures.find(f => f.id === id)?.category ?? kind));
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
       this.setText('ai-context', context.join(' / ') || 'No scene context attached');
@@ -589,6 +589,7 @@ export class WorkspaceSystem extends createSystem({
     const base = session.store.plan;
     const review = session.review;
     const proposal = review.isCurrent(base) ? review.activeProposal : null;
+    const adjustedPreviewPlan = proposal ? review.previewPlan : null;
     const kind = app.getValue(AppState, 'selectedKind');
     const id = app.getValue(AppState, 'selectedId');
     const request = new AbortController();
@@ -610,12 +611,12 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, history: this.history, activeProposal: proposal, photos: this.photos, signal: request.signal,
+        prompt, viewer, history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, signal: request.signal,
         onThought: (excerpt) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, excerpt); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
       if (this.aiRequest !== request || request.signal.aborted) return;
-      if (session.store.plan !== base || review.activeProposal !== proposal) {
+      if (session.store.plan !== base || review.activeProposal !== proposal || (proposal && review.previewPlan !== adjustedPreviewPlan)) {
         this.chat?.popPendingTurn(this.pendingMessage);
         this.restorePendingDraft();
         this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');

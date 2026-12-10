@@ -155,13 +155,13 @@ export class RevealSystem extends createSystem({
     // Why cut-outs are (not) working, for the debug report.
     debugLog.live.revealReady = !capture ? 'no capture' : !capture.meta.hasSplat ? 'capture has no photo scan' : !capture.meta.pose ? (captureService.candidate ? 'scan fit proposed but not accepted (press Done)' : 'scan not placed') : !roomState.ready ? 'waiting for room position' : 'ready';
     const { transform, session } = appContext();
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
 
     // Windows follow the cuts and the scan's placement only: an unrelated edit
     // (a pin, another wall) leaves them, and their wall-depth estimate, alone.
     const pose = capture?.meta.pose;
-    if (plan.updatedAt !== this.shapesAt) {
-      this.shapesAt = plan.updatedAt;
+    if (plan !== this.shapesAt) {
+      this.shapesAt = plan;
       this.shapes = revealShapes(plan);
       this.shapesKey = this.shapes.map(shapeKey).join('|');
     }
@@ -208,7 +208,7 @@ export class RevealSystem extends createSystem({
   }
 
   private shapes: RevealShape[] = [];
-  private shapesAt = '';
+  private shapesAt?: import('../core/plan.js').Plan;
   private shapesKey = '';
   private placedKey = '';
 

@@ -5,14 +5,14 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
   return (frame ?? page).evaluate(async ({ action, prompt }) => {
     if (action === 'type') {
-      const input = document.querySelector('input[aria-label="Design request"]');
+      const input = document.querySelector('textarea[aria-label="Design request"]');
       if (!input || input.disabled) throw new Error('The workspace input must be enabled before setting its text');
       input.value = prompt;
       input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: prompt ? 'insertText' : 'deleteContentBackward' }));
       return { typed: input.value };
     }
     if (action === 'status') {
-      const input = document.querySelector('input[aria-label="Design request"]');
+      const input = document.querySelector('textarea[aria-label="Design request"]');
       return { calls: window.plannerAIScenario.calls, transcript: input?.value, focused: input === document.activeElement, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
     }
     if (action === 'camera-enable') {
@@ -21,6 +21,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       return { enabled:true };
     }
     if (action === 'camera-fail-next') { window.plannerAIScenario.failPhoto = true; return { ok:true }; }
+    if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
@@ -78,6 +79,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
       calls,
+      previewFixture() {
+        const {session}=appContext();
+        return {committed:session.store.plan.fixtures.find(f=>f.id==='nearby-table')??null,
+          preview:session.review.previewPlan?.fixtures.find(f=>f.id==='nearby-table')??null,active:!!session.review.activeProposal};
+      },
       markStatus() {
         const mesh = planSpace.getObjectByName('AI saved marks');
         return { vertices: mesh?.geometry.getAttribute('position')?.count ?? 0, visible: mesh?.visible && mesh?.parent?.visible };

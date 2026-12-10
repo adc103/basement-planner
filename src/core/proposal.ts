@@ -1,4 +1,4 @@
-import { produce } from 'immer';
+import { produce, type Draft } from 'immer';
 import { z } from 'zod';
 import { CEILING_TYPES, FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
 import { resolveFixtureModel } from './builtinModels.js';
@@ -264,6 +264,11 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
       }
     }
   });
+  validatePreviewGeometry(plan, result);
+  return result;
+}
+
+function validatePreviewGeometry(plan: Plan, result: Plan): void {
   const movedNodes = changedIds(plan.nodes, result.nodes);
   const changedWalls = changedIds(plan.walls, result.walls);
   const movedWalls = new Set(plan.walls.filter((wall) => movedNodes.has(wall.a) || movedNodes.has(wall.b)).map((wall) => wall.id));
@@ -282,6 +287,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
     if (!movedWalls.has(wall.id) && !changedWalls.has(wall.id)) continue;
     const length = wallLength(result, wall);
     if (length < 0.5) throw new Error('That edit would collapse a connected wall. Keep every wall at least 0.5 inches long.');
+    if (result.openings.some(o=>o.wallId===wall.id&&o.sill+o.height>wall.height)) throw new Error('Opening must fit its wall height.');
     if (result.cutouts.some((cutout) => cutout.wallId === wall.id && cutout.points.some(({ u, v }) => u > length || v > wall.height))) {
       throw new Error('That edit would leave a cutout outside its wall.');
     }
@@ -289,7 +295,6 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
       if (fixture.shape === 'rect' && fixture.attachment.wallId === wall.id) validateFixture(result, fixture);
     }
   }
-  return result;
 }
 
 export function changedIds<T extends { id: string }>(before: readonly T[], after: readonly T[]): Set<string> {
@@ -321,6 +326,10 @@ export class ProposalReview {
     this.after = after;
     this.activeProposal = next;
     this.previewCompareMode = 'after';
+    this.refreshDiff(plan, after);
+  }
+
+  private refreshDiff(plan: Plan, after: Plan): void {
     this.changedWalls = changedIds(plan.walls, after.walls);
     this.changedRooms = changedIds(plan.rooms, after.rooms);
     this.changedDefaultFloor = plan.settings.defaultFloorFinish !== after.settings.defaultFloorFinish;
@@ -346,6 +355,22 @@ export class ProposalReview {
 
   isCurrent(plan: Plan): boolean {
     return this.activeProposal !== null && this.base === plan;
+  }
+
+  isEditingPreview(base: Plan): boolean {
+    return this.isCurrent(base) && this.previewCompareMode === 'after';
+  }
+
+  editPreview(base: Plan, recipe: (draft: Draft<Plan>) => void): boolean {
+    if (!this.isEditingPreview(base) || !this.after) return false;
+    try {
+      const next = produce(this.after, d => { recipe(d); });
+      if (next === this.after) return true;
+      validatePreviewGeometry(base, next);
+      this.after = produce(next, d => { d.updatedAt = new Date().toISOString(); });
+      this.refreshDiff(base, this.after);
+      return true;
+    } catch { return false; }
   }
 
   effectivePlan(plan: Plan): Plan {

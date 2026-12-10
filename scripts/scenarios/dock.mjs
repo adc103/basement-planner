@@ -18,8 +18,8 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
-const topRow = ['ask-ai', 'undo', 'redo'];
-check('Setup, Add, Measure, View, and a single AI entry', [...topRow, 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && !t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
+const topRow = ['tool-select', 'ask-ai', 'undo', 'redo'];
+check('Setup, Add, Measure, View, and a single AI entry', [...topRow, 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
 const menuEntity = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 if (!menuEntity) throw new Error('No wrist menu entity');
 const dockLayout = (selector) => cli(['ui', 'inspect'], { entityIndex: menuEntity.entityIndex, selector }).result;
@@ -30,7 +30,10 @@ const fits = (layout, ids) => ids.every((id) => {
   const size = element?.layout.size?.[0];
   return Number.isFinite(width) && Number.isFinite(x) && Number.isFinite(size) && Math.abs(x) + size / 2 <= width / 2 + 1 && !element.state.clipped;
 });
-check('Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
+check('Select, Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
+await clickUi('tool-select');
+check('Select enters explicit neutral mode',state(app).tool==='select' && /point at any wall/i.test(state(app).message));
+setState(app,'tool','none');
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();

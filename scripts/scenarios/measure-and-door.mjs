@@ -1,7 +1,7 @@
 // Measure along a planned wall, remove that measurement, then (where neither
 // Space Setup nor a scan knows the wall: the two-pinch fallback) trace a real
 // wall on one side of a doorway and add the door past its end.
-import { clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, cli, RIGHT, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -29,6 +29,30 @@ check('saved tape is selectable with no placement tool', state(app).selectedKind
 await clickUi('insp-delete');
 check('inspector deletes the saved measurement', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
+// The door body itself is selectable and draggable, not just its handles.
+const spatial=()=>cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
+const body={x:1.524,y:1.3,z:-1.02};
+await aim(body);
+check('door body has ribbon and surface dot',spatial().hover?.visible&&spatial().pointer?.visible);
+await pinch(body);
+check('door body selects the opening',state(app).selectedKind==='door');
+const initial=Number(state(app).selectionInfo.split('@')[1]);
+await aim(body);
+cli(['xr','set-select-value'],{device:RIGHT,value:1});
+await sleep(450);
+await aim({x:body.x+.25,y:body.y,z:body.z});
+await sleep(650);
+const mid=Number(state(app).selectionInfo.split('@')[1]);
+check('opening moves before release while select is held', Math.abs(mid-initial)>3,`${initial} -> ${mid}`);
+cli(['xr','set-select-value'],{device:RIGHT,value:0});
+await sleep(350);
+await clickUi('door-width');
+for(const key of ['k3','kft','k6','kok']) await clickUi(key);
+const inspector=cli(['ecs','find'],{namePattern:'^inspector$'}).result.entities[0].entityIndex;
+const label=cli(['ui','inspect'],{entityIndex:inspector,selector:'#door-width-label'}).result.elements[0]?.text;
+check('door keypad accepts 3 feet 6 inches',label?.includes("3' 6"),label);
+await clickUi('insp-close');
+
 // Real room: start empty so the ray reaches the emulated room's walls, and
 // leave Space Setup out so the tools fall back to two pinches.
 setState(app, 'resetRequested', true);
@@ -46,6 +70,16 @@ await pinch({ x: -0.15, y: 1.3, z: -3.4 });
 await pinch({ x: 0.66, y: 1.3, z: -3.4 });
 msg = state(app).message;
 check('real door added past the end of a traced wall', /Real door added/.test(msg), msg);
+// A real-wall cutout is now a unified ribbon target.
+setState(app,'tool','cutout');
+await pinch({x:-1.45,y:.65,z:-3.4});
+await pinch({x:-1.05,y:1.1,z:-3.4});
+setState(app,'tool','select');
+await aim({x:-1.25,y:.85,z:-3.4});
+const cutHover=spatial();
+check('cutout body uses the same ribbon and dot',cutHover.hover?.visible&&cutHover.pointer?.visible);
+await pinch({x:-1.25,y:.85,z:-3.4});
+check('cutout body selects the aperture',state(app).selectedKind==='cutout');
 setState(app, 'spaceSetupIgnored', false);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
