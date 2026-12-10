@@ -668,7 +668,7 @@ export class RealToolsSystem extends createSystem({
   /** Saved measurements: one line batch plus a label each, rebuilt when they change. */
   private drawMeasures(): void {
     const { session, transform } = appContext();
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
     const key = `${plan.measures.map((m) => m.id).join(',')}|${transform.theta},${transform.tx},${transform.tz}`;
     if (key === this.measuresKey) return;
     this.measuresKey = key;
@@ -695,7 +695,7 @@ export class RealToolsSystem extends createSystem({
   private drawPins(): void {
     const { session } = appContext();
     const transform = PLAN_SPACE;
-    const plan = session.store.plan;
+    const plan = session.review.effectivePlan(session.store.plan);
     if (plan.fixtures === this.drawnFixtures) return;
     this.drawnFixtures = plan.fixtures;
     const marks = fixtureMarkers(plan);

@@ -145,6 +145,9 @@ export class EditToolsSystem extends createSystem({
   private snapVis!: SnapVisuals;
   private pHand = new Vector3();
   private pHeld = new Vector3();
+  private readonly pointerA = new Vector3();
+  private readonly pointerB = new Vector3();
+  private readonly pinSurface = new Vector3();
   /** What was under the ray when the press began; acted on at release or as a drag. */
   private armed: ArmedPick | null = null;
   private handles: Handle[] = [];
@@ -283,10 +286,6 @@ export class EditToolsSystem extends createSystem({
         const cut = !hit.opening && plan.cutouts.find(c=>c.wallId===hit.wall.id&&insideOutline({u:hit.along,v:hit.height},c.points));
         if(hit.opening || cut) {
           if(this.beginAperture(hit.wall.id, hit.opening?.id ?? (cut ? cut.id : ''), !!cut, 'move', hit.along, hit.height, hit.distance)) this.armed = null;
-        } else if(!hit.wall.locked) {
-          const {a,b}=wallEnds(plan,hit.wall),t=hit.along/(hit.length||1);
-          this.beginDrag({kind:'wall',wallId:hit.wall.id,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:hit.height});
-          this.armed=null;
         }
       }
     }
@@ -341,6 +340,16 @@ export class EditToolsSystem extends createSystem({
       const w = planToWorld(appContext().transform, this.hoverHandle);
       this.pHeld.set(w.x, this.hoverHandle.z * INCH_M, w.z);
     } else this.pHeld.set(this.ray.origin.x + this.ray.dir.x * reach, this.ray.origin.y + this.ray.dir.y * reach, this.ray.origin.z + this.ray.dir.z * reach);
+    if(!this.hoverHandle && this.pinHit)this.pHeld.copy(this.pinSurface);
+    else if(!this.hoverHandle && this.measureHit){
+      const m=this.measureHit.measure,t=appContext().transform;
+      const a=planToWorld(t,m.a),b=planToWorld(t,m.b);
+      this.pointerA.set(a.x,m.a.z*INCH_M,a.z);
+      this.pointerB.set(b.x,m.b.z*INCH_M,b.z).sub(this.pointerA);
+      this.pHeld.sub(this.pointerA);
+      const along=Math.max(0,Math.min(1,this.pHeld.dot(this.pointerB)/(this.pointerB.lengthSq()||1)));
+      this.pHeld.copy(this.pointerA).addScaledVector(this.pointerB,along);
+    }
     this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
     this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
   }
@@ -956,7 +965,17 @@ export class EditToolsSystem extends createSystem({
       const miss = Math.hypot(vx - r.dir.x * t, vy - r.dir.y * t, vz - r.dir.z * t);
       if (miss > 0.05 + t * 0.015) continue;
       if (this.wallHit && this.wallHit.distance < t - 0.15) continue;
-      if (!best || miss < best.miss) best = { id: m.id, reach: t, miss };
+      if (!best || miss < best.miss) {
+        best = { id: m.id, reach: t, miss };
+        // Keep the drag reach at the marker center; the hover dot lands on
+        // the sphere itself, including aim-assist near misses.
+        if(miss<=.03){
+          const entry=t-Math.sqrt(.03*.03-miss*miss);
+          this.pinSurface.set(r.origin.x+r.dir.x*entry,r.origin.y+r.dir.y*entry,r.origin.z+r.dir.z*entry);
+        }else{
+          this.pinSurface.set(r.dir.x*t-vx,r.dir.y*t-vy,r.dir.z*t-vz).multiplyScalar(.03/miss).add(this.pointerA.set(w.x,m.z*INCH_M,w.z));
+        }
+      }
     }
     return best ? { id: best.id, reach: best.reach } : null;
   }
