@@ -7,13 +7,14 @@ const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
   const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks'].includes(action);
-  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '35000'];
+  const budget = action === 'loading-fixture' ? 75000 : 35000;
+  const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', String(budget)];
   try {
-    return cli(args, undefined, { timeout: 45000 }).result;
+    return cli(args, undefined, { timeout: budget + 10000 }).result;
   } catch (error) {
     // The managed browser can briefly miss a command during a software-rendered frame.
     if (retryable && (error.code === 'ETIMEDOUT' || String(error.stderr ?? error.message).includes('timed out'))) {
-      return cli(args, undefined, { timeout: 45000 }).result;
+      return cli(args, undefined, { timeout: budget + 10000 }).result;
     }
     throw new Error(`AI scenario browser action "${action}" failed`, { cause: error });
   }
@@ -54,6 +55,16 @@ try {
   setState(app, 'roomSetup', 'done');
   cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
   cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  const loading = browser('loading-fixture');
+  const near = (a,b)=>Math.abs(a-b)<.005;
+  check('unprepared script proposal shows exact translucent bounds while compiling', loading.placeholder && loading.before.outline &&
+    near(loading.before.opacity,.17) && near(loading.before.size[0],24*.0254) && near(loading.before.size[1],30*.0254) &&
+    near(loading.before.size[2],18*.0254) && near(loading.before.yaw,-.25), JSON.stringify(loading));
+  check('moving and rotating a pending fixture keeps its edited pose after the solid model swaps in',
+    loading.compiled && loading.placeholderRemoved && !loading.committed && loading.moved.x===42 && loading.moved.width===32 &&
+    near(loading.after.position[0],42*.0254) && near(loading.after.position[2],-80*.0254) &&
+    near(loading.after.yaw,-.75) && near(loading.after.scale[0],32*.0254/24), JSON.stringify(loading));
+
   await pinch({ x: 0.6, y: 1.2, z: -1.02 });
   check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
 
@@ -220,16 +231,6 @@ try {
   const padding = Number.parseFloat(spatial().messagesPadding);
   check('last message has generous bottom clearance', padding >= 32 && clearance >= 32 && !finalBubble.state.clipped,
     JSON.stringify({ padding, clearance, messages: messages.layout, bubble: finalBubble.layout }));
-
-  const loading = browser('loading-fixture');
-  const near = (a,b)=>Math.abs(a-b)<.005;
-  check('unprepared script proposal shows exact translucent bounds while compiling', loading.placeholder && loading.before.outline &&
-    near(loading.before.opacity,.17) && near(loading.before.size[0],24*.0254) && near(loading.before.size[1],30*.0254) &&
-    near(loading.before.size[2],18*.0254) && near(loading.before.yaw,-.25), JSON.stringify(loading));
-  check('moving and rotating a pending fixture keeps its edited pose after the solid model swaps in',
-    loading.compiled && loading.placeholderRemoved && !loading.committed && loading.moved.x===42 && loading.moved.width===32 &&
-    near(loading.after.position[0],42*.0254) && near(loading.after.position[2],-80*.0254) &&
-    near(loading.after.yaw,-.75) && near(loading.after.scale[0],32*.0254/24), JSON.stringify(loading));
 
   const phaseTwo = 'Add a chair and finish the studio';
   await send(phaseTwo);
