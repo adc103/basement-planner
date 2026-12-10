@@ -120,6 +120,9 @@
       <Button id="cut-height-val" variant="secondary"><ButtonLabel id="cut-height-value">Height</ButtonLabel></Button>
       <Button id="cut-sill-val" variant="secondary"><ButtonLabel id="cut-sill-value">Sill</ButtonLabel></Button>
     </div>
+    <div id="cutout-color-row" class="row" style="display: none">
+      <Button id="cutout-color" variant="secondary"><ButtonLabel id="cutout-color-label">Outline: Orange</ButtonLabel></Button>
+    </div>
     <div id="door-row" class="row">
       <Button id="door-flip" variant="secondary">
         <ButtonLabel>Flip</ButtonLabel>

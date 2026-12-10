@@ -97,7 +97,7 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     if (!app) { this.lifecycle?.stop(); return; }
     const tool = (app.getValue(AppState, 'tool') ?? Tool.None) as ToolId;
     const inXR = this.world.renderer.xr.getSession() !== null;
-    const mode = resolveToolMode(inXR, roomState.ready, tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
+    const mode = resolveToolMode(inXR, roomState.ready && !app.getValue(AppState,'settingsOpen'), tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
     const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
     this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);
     app.setValue(AppState,'activeToolMode',mode);

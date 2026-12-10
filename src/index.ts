@@ -30,6 +30,7 @@ import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
 import { PerfProbeSystem } from './app/perf-probe.js';
 import { PlanSpaceSystem } from './app/plan-space.js';
+import { SettingsSystem } from './ui/settings-system.js';
 import { InspectorSystem } from './inspector.js';
 import { WorkspaceSystem } from './workspace.js';
 import { MenuSystem } from './menu.js';
@@ -54,7 +55,7 @@ import { ScanSystem } from './capture/scan-system.js';
 import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
 import { InteractionRouterSystem } from './input/interaction-router.js';
-import { FeedbackSystem } from './input/feedback.js';
+import { feedback, FeedbackSystem } from './input/feedback.js';
 import { ManipulationSystem } from './input/manipulation-system.js';
 import { ToolHostSystem } from './tools/tool-host.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
@@ -85,6 +86,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     WallItemsView: WallItemsViewSystem,
     RoomImport: RoomImportSystem,
     Inspector: InspectorSystem,
+    Settings: SettingsSystem,
     Menu: MenuSystem,
     DevStats: DevStatsSystem,
     DepthSensing: DepthSensingSystem,
@@ -141,6 +143,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   if (enter) {
     enter.hidden = !world.xrEnabled;
     enter.addEventListener('click', async () => {
+      feedback.unlock();
       enter.disabled = true;
       try {
         await world.launchXR();
@@ -155,7 +158,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   const updateCompanion = (state: VisibilityState) => {
     const immersive = state !== VisibilityState.NonImmersive;
     document.body.toggleAttribute('data-immersive', immersive);
-    if (companion) companion.hidden = immersive;
+    // The browser companion is a separate surface from the immersive compositor.
+    if (companion) companion.hidden = false;
   };
   updateCompanion(world.visibilityState.peek());
   world.visibilityState.subscribe(updateCompanion);
@@ -218,6 +222,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(DepthSensingSystem, {
     configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
   });
+  world.registerSystem(SettingsSystem);
   world.registerSystem(CeilingViewSystem);
   world.registerSystem(LabelScaleSystem);
   world.registerSystem(CaptureSystem);

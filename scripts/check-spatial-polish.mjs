@@ -1,6 +1,7 @@
 // Inspect the actual rendered meshes, rather than relying on selection flags.
 export default async function checkSpatialPolish({ page, frame }) {
   return (frame ?? page).evaluate(async () => {
+    const {appContext}=await import('/src/app/context.ts');
     const { planSpace } = await import('/src/app/plan-space.ts');
     let root = planSpace;
     while (root.parent) root = root.parent;
@@ -18,7 +19,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (props?.id === 'ai-messages') messagesPadding = props.paddingBottom;
       if (node.name === 'AI photo thumbnail') photoThumbnails.push({ size:node.size?.peek(), texture:!!props?.src?.isTexture });
     });
-    return { messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+    return { floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
       hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot') };
   });
 }

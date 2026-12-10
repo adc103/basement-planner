@@ -14,6 +14,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   createSystem,
+  InputComponent,
   Group,
   DoubleSide,
   Mesh,
@@ -142,6 +143,7 @@ export class EditToolsSystem extends createSystem({
   private readonly selectedVisual = new SelectionVisuals('FixtureSelectionOutline');
   private measureHit: ReturnType<typeof pickMeasure> = null;
   private dragSnapped = false;
+  private gripDragging=false;
   private wallHit: WallPick | null = null;
   private snapVis!: SnapVisuals;
   private pHand = new Vector3();
@@ -254,7 +256,16 @@ export class EditToolsSystem extends createSystem({
 
     const sel = this.input.xr.getSelectState('right');
     const pressed = interaction.selectBlocked;
-    if (sel.start) {
+    const pad=this.input.xr.gamepads.right;
+    if(tool===Tool.Select&&!this.drag&&!interaction.gripHand&&interaction.roomPointerActive&&pad?.getButtonDown(InputComponent.Squeeze)){
+      this.beginGripDrag();
+      this.gripDragging=!!this.drag;
+      if(this.gripDragging){this.armed=null;this.dragSnapped=false;feedback.emit('hover');}
+    }
+    const gripHeld=this.gripDragging&&!!pad?.getButtonPressed(InputComponent.Squeeze);
+    if(this.gripDragging&&!gripHeld){if(this.drag)this.endDrag(app);this.gripDragging=false;}
+
+    if (!this.gripDragging && sel.start) {
       this.pressUi = pressed || !interaction.roomPointerActive;
       this.held = 0;
       this.dragSnapped=false;
@@ -270,7 +281,7 @@ export class EditToolsSystem extends createSystem({
         measure,
       };
     }
-    if (sel.active || sel.end) {
+    if (!this.gripDragging && (sel.active || sel.end)) {
       if (pressed) this.pressUi = true;
       this.held += 1;
       // Holding a handle (not a panel press) starts its drag after a few frames.
@@ -297,14 +308,14 @@ export class EditToolsSystem extends createSystem({
       }
     }
     interaction.objectDrag = this.drag !== null;
-    if (this.drag && sel.active && interaction.roomPointerActive) {
+    if (this.drag && (sel.active||gripHeld) && interaction.roomPointerActive) {
       if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':'Sliding door';
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
       this.showPointer();
     }
-    if (sel.end) {
+    if (!this.gripDragging && sel.end) {
       if (this.drag) this.endDrag(app);
       else if (this.armed && !this.pressUi && !this.armed.handle) {
         if (this.armed.pin) {
@@ -796,6 +807,22 @@ export class EditToolsSystem extends createSystem({
 
   // --- Drags -----------------------------------------------------------------
 
+  /** Squeeze uses the same transactional drag logic, immediately, and only
+   * after the interaction router has given floating panels first refusal. */
+  private beginGripDrag():void{
+    if(this.hoverHandle){this.beginDrag(this.hoverHandle);return;}
+    if(this.pinHit){this.beginPinDrag(this.pinHit.id,this.pinHit.reach);return;}
+    if(this.fixtureHit){this.beginFixtureDrag(this.fixtureHit);return;}
+    const hit=this.wallHit;
+    if(!hit||this.measureHit)return;
+    const plan=editTarget().plan;
+    const cut=hit.opening?undefined:plan.cutouts.find(c=>c.wallId===hit.wall.id&&insideOutline({u:hit.along,v:hit.height},c.points));
+    if(hit.opening||cut){this.beginAperture(hit.wall.id,hit.opening?.id??cut!.id,!!cut,'move',hit.along,hit.height,hit.distance);return;}
+    const {a,b}=wallEnds(plan,hit.wall);
+    const t=hit.along/(hit.length||1);
+    this.beginDrag({kind:'wall',wallId:hit.wall.id,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:hit.height});
+  }
+
   private beginDrag(h: Handle): void {
     if(h.kind==='aperture') {
       this.beginAperture(h.wallId,h.id,h.cutout,h.edge,this.alongWall(h.wallId,h),h.z,this.reachTo(h));return;
@@ -1217,6 +1244,7 @@ export class EditToolsSystem extends createSystem({
   }
 
   private cancelDrag(): void {
+    this.gripDragging=false;
     interaction.objectDrag = false;
     if (!this.drag) return;
     editTarget().end();

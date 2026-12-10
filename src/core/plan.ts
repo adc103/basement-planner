@@ -114,7 +114,10 @@ const PointSchema = z.object({ x: z.number(), y: z.number() });
  * A hole to cut in a real wall, any shape: its outline on the wall's face,
  * u inches along the wall from node a, v inches up from the floor.
  */
+export const CUTOUT_DEFAULT_COLOR = '#f59e0b';
+export const CUTOUT_COLORS = [CUTOUT_DEFAULT_COLOR,'#38bdf8','#45f5bb','#ee8bd2','#ffffff'] as const;
 export const CutoutSchema = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default(CUTOUT_DEFAULT_COLOR).optional(),
   id: z.string(),
   wallId: z.string(),
   points: z.array(z.object({ u: z.number(), v: z.number() })).min(3),

@@ -367,3 +367,14 @@ describe('camera viewfinder and environment grounding', () => {
     }
   });
 });
+
+import { clampFloorMark } from '../src/core/pick';
+it.each(['existing','new'] as const)('clamps repeated floor stroke samples at the nearest %s wall',kind=>{
+  const store=new PlanStore(createEmptyPlan());
+  store.edit('Wall',p=>addWallBetween(p,{x:0,y:-50},{x:0,y:50},{kind,height:96,thickness:4}));
+  const from={x:-20,y:0},to={x:20,y:0};
+  const clipped=clampFloorMark(store.plan,from,to);
+  expect(clipped.x).toBeCloseTo(-2.15);expect(clipped.y).toBe(0);
+  expect(clampFloorMark(store.plan,clipped,to).x).toBeCloseTo(clipped.x);
+  expect(pickRecordedMarkSurface(store.plan,IDENTITY,{origin:{x:-.5,y:1,z:0},dir:{x:.6,y:-.8,z:0}})?.normal.y).toBe(0);
+});

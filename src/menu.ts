@@ -187,8 +187,9 @@ export class MenuSystem extends createSystem({
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
-      el?.addEventListener('click', fn);
-      this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
+      const click=()=>{feedback.unlock();fn();};
+      el?.addEventListener('click', click);
+      this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
     for (const g of Object.keys(GROUPS) as GroupId[]) {
       this.groupBtns.push([g, doc?.getElementById(`group-${g}`)]);
@@ -281,6 +282,7 @@ export class MenuSystem extends createSystem({
       }));
     }
     const openWorkspace = () => this.withApp((app) => {
+      app.setValue(AppState,'settingsOpen',false);
       app.setValue(AppState, 'tool', Tool.Workspace);
       app.setValue(AppState, 'workspaceOpen', true);
       app.setValue(AppState, 'workspaceMarking', false);
@@ -346,6 +348,7 @@ export class MenuSystem extends createSystem({
       statusBus.confirm(message,performance.now());
       app.setValue(AppState, 'message', message);
     }));
+    on('open-settings',()=>this.withApp(app=>{this.setTool(app,Tool.None);app.setValue(AppState,'settingsOpen',true);this.setGroup(null);}));
     on('sound-effects', () => {
       feedback.setSoundEffects(!feedback.soundEffects);
       if(feedback.soundEffects)feedback.unlock();
@@ -366,6 +369,7 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'message', roomState.status === 'lost' ? 'First put the plan back in place: Realign to room, or Align with two corners.' : 'One moment: finding where your plan is in this room.');
       return;
     }
+    app.setValue(AppState, 'settingsOpen', false);
     app.setValue(AppState, 'tool', tool);
     app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'workspaceMarking', false);
@@ -482,7 +486,7 @@ export class MenuSystem extends createSystem({
     // A proposal still exposes its review controls on the wrist.
     const workspace = this.workspace?.object3D;
     const composing = !camera && !marking && !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
-    const visible = inXR && !composing && this.wristInView();
+    const visible = inXR && !composing && !app.getValue(AppState,'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);

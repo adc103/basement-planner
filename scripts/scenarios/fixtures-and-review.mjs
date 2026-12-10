@@ -13,16 +13,15 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
-const drag = async (from, to, verifyHUD=false) => {
-  await aim(from);
-  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
-  await sleep(400);
-  await aim(to);
-  await sleep(650);
-  if(verifyHUD) check('dragging fixture shows a pooled live dimension',state(app).dimensionHudCount>0);
-  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
-  await sleep(400);
-  if(verifyHUD) check('release clears fixture dimension HUD',state(app).dimensionHudCount===0);
+const drag = async (from,to,verifyHUD=false) => {
+  const hold=value=>hands?cli(['xr','set-select-value'],{device:RIGHT,value}):cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value}]});
+  await aim(from);hold(1);
+  await sleep(hands?400:120);
+  if(!hands&&verifyHUD)check('Grip starts fixture drag without trigger hold',state(app).interactionPriority==='object-drag');
+  await aim(to);await sleep(650);
+  if(verifyHUD)check('dragging fixture shows a pooled live dimension',state(app).dimensionHudCount>0);
+  hold(0);await sleep(400);
+  if(verifyHUD)check('release clears fixture dimension HUD',state(app).dimensionHudCount===0);
 };
 
 const showDock = async (shown) => {

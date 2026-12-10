@@ -9,9 +9,9 @@ type HapticPad = {
   vibrationActuator?: { playEffect(type:string, params: { duration:number; strongMagnitude:number; weakMagnitude:number }): Promise<unknown> | void };
 };
 const patterns: Record<FeedbackKind, readonly [number,number,number,number]> = {
-  hover:[.12,8,950,3], snap:[.28,13,1250,5], detent:[.2,9,1050,4],
-  flush:[.46,23,145,10], commit:[.37,18,210,9], delete:[.35,18,310,8],
-  shutter:[.33,14,1800,7], error:[.48,24,380,10],
+  hover:[.35,18,950,3], snap:[.55,25,1250,5], detent:[.45,22,1050,4],
+  flush:[.75,35,145,10], commit:[.65,30,210,9], delete:[.65,30,310,8],
+  shutter:[.55,22,1800,7], error:[.85,40,380,10],
 };
 const KEY = 'bp:sound-effects';
 const swallow = () => {};
@@ -21,8 +21,9 @@ export class SpatialFeedback {
   private last = { left: -Infinity, right: -Infinity };
   private readonly edges: Record<Hand, Partial<Record<FeedbackKind, Edge>>> = { left:{},right:{} };
   soundEffects = true;
+  haptics = true;
   constructor(private readonly clock: () => number = () => performance.now()) {
-    try { this.soundEffects = localStorage.getItem(KEY) !== 'false'; } catch {}
+    try { this.soundEffects = localStorage.getItem(KEY) !== 'false'; this.haptics=localStorage.getItem('bp:haptics')!=='false'; } catch {}
   }
   attach(session: XRSession | null): void {
     this.session = session;
@@ -36,6 +37,10 @@ export class SpatialFeedback {
     this.soundEffects=enabled;
     try { localStorage.setItem(KEY,String(enabled)); } catch {}
     if(!enabled) void this.audio?.suspend().catch(swallow);
+  }
+  setHaptics(enabled:boolean):void {
+    this.haptics=enabled;
+    try{localStorage.setItem('bp:haptics',String(enabled));}catch{}
   }
   /** Invoke from trusted input events; never create an audio context per frame. */
   unlock = ():void => {
@@ -57,7 +62,7 @@ export class SpatialFeedback {
     const [strength,duration,hz,ms]=patterns[kind];
     try {
       const sources=this.session?.inputSources;
-      if(sources) for(const source of sources){
+      if(this.haptics&&sources) for(const source of sources){
         if(source.handedness!==hand)continue;
         const pad=source.gamepad as HapticPad | undefined;
         const actuator=pad?.hapticActuators?.[0];
@@ -105,7 +110,9 @@ export class FeedbackSystem extends createSystem({}) {
       statusBus.reset();
     };
     const start=()=>{
-      end();
+      // Do not close the context unlocked by the Enter AR DOM gesture.
+      session?.removeEventListener('selectstart',feedback.unlock);
+      session?.removeEventListener('squeezestart',feedback.unlock);
       session=xr.getSession();
       feedback.attach(session);
       session?.addEventListener('selectstart',feedback.unlock);
@@ -113,9 +120,10 @@ export class FeedbackSystem extends createSystem({}) {
     };
     xr.addEventListener('sessionstart',start);xr.addEventListener('sessionend',end);
     document.addEventListener('pointerdown',feedback.unlock);
+    document.addEventListener('click',feedback.unlock);
     this.cleanupFuncs.push(()=>{
       xr.removeEventListener('sessionstart',start);xr.removeEventListener('sessionend',end);
-      document.removeEventListener('pointerdown',feedback.unlock);end();
+      document.removeEventListener('pointerdown',feedback.unlock);document.removeEventListener('click',feedback.unlock);end();
     });
     if(xr.getSession())start();
   }

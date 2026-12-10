@@ -18,7 +18,7 @@ it('uses standard rumble fallback and tolerates unavailable audio and haptics',(
   const playEffect=vi.fn();
   const f=new SpatialFeedback();
   f.attach({inputSources:[{handedness:'left',gamepad:{vibrationActuator:{playEffect}}}]} as unknown as XRSession);
-  f.emit('commit','left');expect(playEffect).toHaveBeenCalledWith('dual-rumble',expect.objectContaining({duration:18}));
+  f.emit('commit','left');expect(playEffect).toHaveBeenCalledWith('dual-rumble',expect.objectContaining({duration:30}));
   f.attach(null);expect(()=>{f.unlock();f.emit('error');f.setSoundEffects(false);f.dispose();}).not.toThrow();
 });
 
@@ -32,7 +32,7 @@ it('unlocks one audio context, synthesizes short tones and closes cleanly',()=>{
   let time=0;
   try{
     const f=new SpatialFeedback(()=>time);
-    f.unlock();f.unlock();expect(Audio).toHaveBeenCalledTimes(1);
+    f.unlock();f.attach({inputSources:[]} as unknown as XRSession);f.unlock();expect(Audio).toHaveBeenCalledTimes(1);
     f.emit('snap');expect(createOscillator).toHaveBeenCalledTimes(1);expect(stop).toHaveBeenCalledWith(1.005);
     osc.onended?.();expect(disconnect).toHaveBeenCalledTimes(3);
     time=50;f.emit('error');expect(createOscillator).toHaveBeenCalledTimes(3);
@@ -49,4 +49,19 @@ it('persists mute preference without storing any audio data',()=>{
   f.setSoundEffects(false);expect(new SpatialFeedback().soundEffects).toBe(false);
   f.setSoundEffects(true);expect(new SpatialFeedback().soundEffects).toBe(true);
  }finally{vi.unstubAllGlobals();}
+});
+
+it('uses Quest-strength pulses and respects independent haptics preference',()=>{
+ let now=0;const pulse=vi.fn();const f=new SpatialFeedback(()=>now);
+ f.attach({inputSources:[{handedness:'right',gamepad:{hapticActuators:[{pulse}]}}]} as unknown as XRSession);
+ f.emit('hover');expect(pulse).toHaveBeenCalledWith(.35,18);
+ now=50;f.emit('error');expect(pulse).toHaveBeenCalledWith(.85,40);
+ f.setHaptics(false);now=100;f.emit('commit');expect(pulse).toHaveBeenCalledTimes(2);
+ f.setHaptics(true);now=150;f.emit('flush');expect(pulse).toHaveBeenLastCalledWith(.75,35);
+});
+
+it('persists haptics independently of sounds',()=>{
+ const map=new Map<string,string>();
+ vi.stubGlobal('localStorage',{getItem:(key:string)=>map.get(key)??null,setItem:(key:string,value:string)=>map.set(key,value)});
+ try{const f=new SpatialFeedback();f.setHaptics(false);expect(new SpatialFeedback().haptics).toBe(false);expect(new SpatialFeedback().soundEffects).toBe(true);f.setHaptics(true);expect(new SpatialFeedback().haptics).toBe(true);}finally{vi.unstubAllGlobals();}
 });
