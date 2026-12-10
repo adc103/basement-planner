@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from './surface-style.js';
 import { isScriptModel } from '../core/proceduralModel.js';
 import { preparedCommands, preparedModelRevision } from './model-sandbox.js';
 import type { Plan } from '../core/plan.js';
@@ -34,6 +35,7 @@ export class WallItemsViewSystem extends createSystem({
 
   init(): void {
     this.root.name = 'WallItems';
+    this.root.renderOrder=RENDER_ORDER.wallItem;
     planSpace.add(this.root);
     this.cleanupFuncs.push(() => {
       this.clearOutlines();

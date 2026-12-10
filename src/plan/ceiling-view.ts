@@ -1,3 +1,4 @@
+import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import type { Plan } from '../core/plan.js';
 import { fixtureSoffits, fixtureTop } from '../core/fixtures.js';
 import {
@@ -8,6 +9,7 @@ import {
   type Entity,
   BufferGeometry,
   createSystem,
+  VisibilityState,
   DoubleSide,
   FrontSide,
   LineBasicMaterial,
@@ -59,7 +61,7 @@ export class CeilingViewSystem extends createSystem({
     this.lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x6b6f76, transparent: true, opacity: 0.8 }));
     this.lines.name = 'CeilingLines';
     this.lines.frustumCulled = false;
-    this.lines.renderOrder = -9;
+    this.lines.renderOrder = RENDER_ORDER.ceilingEdges;
     planSpace.add(this.lines); // built in plan space
     this.cleanupFuncs.push(() => {
       this.clearPaint();
@@ -79,7 +81,7 @@ export class CeilingViewSystem extends createSystem({
     const m = new Mesh(new BufferGeometry(), mat);
     m.name = name;
     m.frustumCulled = false;
-    m.renderOrder = -10;
+    m.renderOrder = RENDER_ORDER.ceilings;
     planSpace.add(m);
     return m;
   }
@@ -88,20 +90,21 @@ export class CeilingViewSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
+    const style=resolveDisplayStyle(display,this.world.visibilityState.peek()!==VisibilityState.NonImmersive);
     if (display !== this.display) {
       this.display = display;
-      const ghost = display === Display.Ghost;
+      const ghost=style.ghost;
       for (const mat of [this.ceilingMat, this.soffitMat]) {
         mat.transparent = ghost;
-        mat.opacity = ghost ? 0.22 : 1;
-        mat.depthWrite = !ghost;
+        mat.opacity = style.ceilingOpacity;
+        mat.depthWrite = style.plannedDepthWrite;
         mat.side = ghost ? DoubleSide : FrontSide;
         mat.needsUpdate = true;
       }
     }
     // Cutaway looks down into rooms: no ceilings in the way. View > Show can
     // hide them; they come back with a ceiling tool or a selected soffit.
-    const shown = display !== Display.Cutaway && (layerShown(app, 'ceilings') || selectedOf(app, Selection.Soffit) !== '');
+    const shown = style.ceilingsVisible && (layerShown(app, 'ceilings') || selectedOf(app, Selection.Soffit) !== '');
     this.ceilings.visible = shown;
     this.soffits.visible = shown;
     this.lines.visible = shown;
@@ -159,7 +162,7 @@ export class CeilingViewSystem extends createSystem({
       const mesh = new Mesh(geo, this.paintMat(room.ceilingPaint));
       mesh.name = `Paint:${room.name}`;
       mesh.frustumCulled = false;
-      mesh.renderOrder = -11;
+      mesh.renderOrder = RENDER_ORDER.ceilingPaint;
       const e = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world as never) });
       e.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
       this.paintEntities.push(e);
@@ -192,6 +195,6 @@ export class CeilingViewSystem extends createSystem({
     geo.computeVertexNormals();
     mesh.geometry.dispose();
     mesh.geometry = geo;
-    mesh.visible = positions.length > 0 && this.display !== Display.Cutaway; // update() applies View > Show next
+    mesh.visible = positions.length > 0 && resolveDisplayStyle(this.display,true).ceilingsVisible; // update() applies View > Show next
   }
 }

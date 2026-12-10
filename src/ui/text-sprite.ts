@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import { CanvasTexture, LinearFilter, Sprite, SpriteMaterial, Vector3 } from '@iwsdk/core';
 
 const PX_PER_M = 900;
@@ -6,12 +7,8 @@ const PX_PER_M = 900;
  * A small always-readable text label (dark pill, light text) for lengths in
  * the scene. Cheap enough for dozens; call `disposeTextSprite` when done.
  *
- * Labels keep their canvas, GPU texture and material for life: changing the
- * text redraws in place (setTextSpriteText), and a disposed label goes to a
- * pool for the next one. Building a fresh canvas, texture and material each
- * time (and freeing the old ones) made the Quest blank every virtual layer
- * for a frame: the wrist fps chip, rebuilt whenever the number changed,
- * blinked the whole app every few seconds.
+ * Static committed scene labels keep their canvas, GPU texture and material
+ * for reuse after a plan edit. Live dimensions and wrist hints use DimensionHUD.
  */
 const FONT = '600 48px system-ui, sans-serif';
 const H_PX = 72;
@@ -81,6 +78,7 @@ export function makeTextSprite(text: string, heightM = 0.045, readable = true): 
   let sprite = pool.pop();
   if (sprite) {
     textSpriteWork.reused++;
+    textSpriteWork.redrawn++;
     sprite.position.set(0, 0, 0);
     sprite.rotation.set(0, 0, 0);
     sprite.visible = true;
@@ -93,19 +91,12 @@ export function makeTextSprite(text: string, heightM = 0.045, readable = true): 
     // never hide a label. Hints near your hand (not `readable`) always show.
     sprite = new Sprite(new SpriteMaterial({ map: newTexture(textWidth(text)), depthTest: readable, depthWrite: false, transparent: true }));
   }
-  sprite.renderOrder = -5;
+  sprite.renderOrder = RENDER_ORDER.staticLabel;
   sprite.userData.pxPerM = PX_PER_M;
   sprite.userData.readable = readable;
   draw(sprite, text, heightM);
   if (readable) READABLE.add(sprite);
   return sprite;
-}
-
-/** Change a label's text in place (same canvas, texture and material). */
-export function setTextSpriteText(sprite: Sprite, text: string): void {
-  if (sprite.userData.text === text) return;
-  textSpriteWork.redrawn++;
-  draw(sprite, text, (sprite.userData.heightM as number | undefined) ?? 0.045);
 }
 
 /**

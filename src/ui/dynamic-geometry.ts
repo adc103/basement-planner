@@ -11,12 +11,19 @@ export function setPositions(obj: Mesh | LineSegments | Line, positions: ArrayLi
   const count = positions.length / 3;
   let geo = obj.geometry as BufferGeometry;
   let attr = geo.getAttribute('position') as BufferAttribute | undefined;
-  if (!attr || attr.array.length < positions.length) {
-    const capacity = Math.max(64, 1 << Math.ceil(Math.log2(Math.max(1, positions.length))));
+  const oldDistance=geo.getAttribute('lineDistance');
+  if (!attr || attr.array.length < positions.length || (oldDistance && oldDistance.array.length < count)) {
+    const vertices = Math.max(22, attr?.count??0, 1 << Math.ceil(Math.log2(Math.max(1, count))));
+    const capacity = vertices * 3;
     const next = new BufferGeometry();
     attr = new BufferAttribute(new Float32Array(capacity), 3);
     attr.setUsage(35048); // DYNAMIC_DRAW
     next.setAttribute('position', attr);
+    if (oldDistance) {
+      const distance=new Float32Array(vertices);
+      for(let i=0;i<Math.min(oldDistance.count,vertices);i++)distance[i]=oldDistance.getX(i);
+      next.setAttribute('lineDistance',new BufferAttribute(distance,1).setUsage(35048));
+    }
     geo.dispose();
     obj.geometry = next;
     geo = next;

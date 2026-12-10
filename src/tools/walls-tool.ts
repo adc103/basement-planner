@@ -1,3 +1,5 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
+import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { interaction } from '../input/interaction-router.js';
@@ -83,7 +85,7 @@ export class WallsToolSystem extends createSystem({
     this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, transparent: true });
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
-    this.cursor.renderOrder = 20;
+    this.cursor.renderOrder = RENDER_ORDER.wallCursor;
     this.cursor.name = 'WallsCursor';
     this.addObject(this.cursor);
 
@@ -107,7 +109,7 @@ export class WallsToolSystem extends createSystem({
     );
     this.guides.name = 'WallsGuides';
     this.guides.frustumCulled = false;
-    this.guides.renderOrder = 19;
+    this.guides.renderOrder = RENDER_ORDER.wallGuide;
     reservePositions(this.guides,128,true);
     this.addObject(this.guides);
 
@@ -137,6 +139,7 @@ export class WallsToolSystem extends createSystem({
   }
 
   private onExit(ctx: ToolContext): void {
+    feedback.edge('snap',null);
     this.select.reset();
     this.pending = null;
     this.endChain(ctx.app);
@@ -163,6 +166,7 @@ export class WallsToolSystem extends createSystem({
     });
     if (ev && !ev.pressedUi) this.place(app);
 
+    feedback.edge('snap',this.current && this.current.kind!=='free' && this.current.kind!=='grid'?(this.current.targetId??this.current.kind):null);
     this.drawPreview(app);
   }
 
@@ -210,6 +214,7 @@ export class WallsToolSystem extends createSystem({
       this.last = p;
       this.chain = 1;
       app.setValue(AppState, 'chain', 1);
+      feedback.emit('commit');
       this.say(app, 'Start placed. Pinch the next corner.');
       return;
     }
@@ -228,6 +233,7 @@ export class WallsToolSystem extends createSystem({
       this.say(app, store.blocked.count !== refused ? store.blocked.message : 'That wall already exists.');
       return;
     }
+    feedback.emit('commit');
     const closed = this.chain >= 2 && dist(p, this.first) < 0.5;
     if (closed) {
       this.endChain(app, 'Loop closed. Pick a new start corner.');

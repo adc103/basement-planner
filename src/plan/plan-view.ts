@@ -1,3 +1,5 @@
+import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
+import { floorTexture, FLOOR_TEXTURE_FINISHES } from './floor-texture.js';
 import { editTarget } from '../app/edit-target.js';
 import { floorRegions } from '../core/flooring.js';
 
@@ -59,8 +61,7 @@ interface Layer {
  * plus outlines: about four draw calls however big the plan gets. Geometry is
  * rebuilt only when the plan or the plan-to-room transform changes.
  */
-/** Wall height shown in the cutaway display, inches. */
-const CUTAWAY_IN = 36;
+
 
 /** An After preview may temporarily reveal its affected floor finishes. */
 export function floorLayerVisible(layerEnabled: boolean, review: ProposalReview, plan: Plan): boolean {
@@ -88,7 +89,7 @@ export class PlanViewSystem extends createSystem({
    * right there, and a fill would cover the opening you cut.
    */
   private realHoled!: Mesh;
-  private floor!: Mesh<BufferGeometry, MeshStandardMaterial>;
+  private floor!: Mesh<BufferGeometry, MeshStandardMaterial[]>;
   private inXR = false;
   private wallCache: WallGeometryState[] = [];
   private activeWalls?: WallGeometryState;
@@ -116,17 +117,17 @@ export class PlanViewSystem extends createSystem({
     this.realHoled = new Mesh(new BufferGeometry(), this.realMat.clone());
     (this.realHoled.material as MeshStandardMaterial).side = DoubleSide;
     this.realHoled.name = 'RealWallsWithCutouts';
-    this.realHoled.renderOrder = -10;
+    this.realHoled.renderOrder = RENDER_ORDER.walls;
     this.realHoled.frustumCulled = false;
     planSpace.add(this.realHoled);
     this.removed = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }));
     this.removed.name = 'RemovedWallsEdges';
-    this.removed.renderOrder = -9;
+    this.removed.renderOrder = RENDER_ORDER.removedWalls;
     this.removed.frustumCulled = false;
     planSpace.add(this.removed);
     this.cutouts = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthWrite: false }));
     this.cutouts.name = 'CutoutEdges';
-    this.cutouts.renderOrder = -7;
+    this.cutouts.renderOrder = RENDER_ORDER.cutoutEdges;
     this.cutouts.frustumCulled = false;
     this.cutoutDepth = new Mesh(this.emptyCutoutDepth, new MeshBasicMaterial({
       side: DoubleSide, colorWrite: false, depthWrite: true, transparent: false,
@@ -141,28 +142,32 @@ export class PlanViewSystem extends createSystem({
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     }));
     this.ghostOutlineDepth.name = 'GhostCutoutOutlineDepth';
-    this.ghostOutlineDepth.renderOrder = -8;
+    this.ghostOutlineDepth.renderOrder = RENDER_ORDER.ghostOutlineDepth;
     for (const mesh of [this.cutoutDepth, this.ghostOutlineDepth]) {
       mesh.frustumCulled = false;
       mesh.visible = false;
     }
     planSpace.add(this.cutoutDepth, this.ghostOutlineDepth, this.cutouts);
-    this.floor = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.95 }));
+    this.floor = new Mesh(new BufferGeometry(), FLOOR_TEXTURE_FINISHES.map(finish=>new MeshStandardMaterial({
+      vertexColors:true,side:DoubleSide,roughness:.95,map:typeof document==='undefined'?null:floorTexture(finish),
+    })));
+    this.floor.renderOrder=RENDER_ORDER.floor;
     this.floor.name = 'RoomFloorFinishes';
     this.floor.visible = false;
     planSpace.add(this.floor);
     this.cleanupFuncs.push(() => {
       this.floor.removeFromParent();
       this.floor.geometry.dispose();
-      this.floor.material.dispose();
+      for(const material of this.floor.material){material.map?.dispose();material.dispose();}
     });
     this.fixtureFill = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
       color: 0xc28c43, transparent: true, opacity: 0.18, roughness: 0.9, depthWrite: false, side: DoubleSide,
     }));
     this.fixtureFill.name = 'FixtureBoxFill';
-    this.fixtureFill.renderOrder = -10;
+    this.fixtureFill.renderOrder = RENDER_ORDER.fixtureFill;
     this.fixtureEdges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xc28c43, depthWrite: false }));
     this.fixtureEdges.name = 'FixtureBoxOutlines';
+    this.fixtureEdges.renderOrder=RENDER_ORDER.fixture;
     this.highlights = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
       color: 0x45f5bb, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95,
     }));
@@ -170,9 +175,9 @@ export class PlanViewSystem extends createSystem({
       color: 0xff8d82, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95,
     }));
     this.removedHighlights.name = 'ProposalRemovalHighlights';
-    this.removedHighlights.renderOrder = -6;
+    this.removedHighlights.renderOrder = RENDER_ORDER.proposalHighlight;
     this.highlights.name = 'ProposalHighlights';
-    this.highlights.renderOrder = -6;
+    this.highlights.renderOrder = RENDER_ORDER.proposalHighlight;
     this.highlights.frustumCulled = false;
     this.removedHighlights.frustumCulled = false;
     this.fixtureModels = new FixtureModels();
@@ -212,8 +217,8 @@ export class PlanViewSystem extends createSystem({
     edges.frustumCulled = false;
     // Ghost walls are transparent; draw them before UI panels so a wall behind
     // the menu never blends over its text.
-    mesh.renderOrder = -10;
-    edges.renderOrder = -9;
+    mesh.renderOrder = RENDER_ORDER.walls;
+    edges.renderOrder = RENDER_ORDER.wallEdges;
     return { mesh, edges };
   }
 
@@ -369,11 +374,12 @@ export class PlanViewSystem extends createSystem({
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
     const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : '');
     const needsCutoutDepth = reveals || cut.length > 0;
-    const ghost = this.display === Display.Ghost;
+    const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
+    const ghost=style.ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
     // View > Show: a hidden layer keeps only the selected wall (tools that
     // edit the layer turn it back on in layerShown).
-    const showReal = layerShown(app, 'realWalls');
+    const showReal = style.realOverlay && layerShown(app, 'realWalls');
     const showPlanned = layerShown(app, 'planWalls');
     const selWall = selectedOf(app, Selection.Wall);
     const planned: WallPrism[] = [];
@@ -400,7 +406,7 @@ export class PlanViewSystem extends createSystem({
       const blocksCutout = needsCutoutDepth && (existing ? (this.inXR || visible) : visible && !ghost);
       if (!visible && !blocksCutout) continue;
       // Real walls keep their physical height in XR even during a planned cutaway.
-      const height = this.display === Display.Cutaway && !(existing && this.inXR) ? Math.min(wall.height, CUTAWAY_IN) : wall.height;
+      const height=displayedWallHeight(style,wall.height,existing);
       const shown = height === wall.height ? wall : { ...wall, height };
       const cuts = plan.cutouts.filter((c) => c.wallId === wall.id);
       const openings = plan.openings.filter((o) => o.wallId === wall.id);
@@ -473,31 +479,37 @@ export class PlanViewSystem extends createSystem({
   }
 
   private drawFloor(plan: Plan): void {
-    const positions: number[] = [];
-    const colors: number[] = [];
+    const positions: number[] = [], colors: number[] = [], uv:number[]=[];
     const color = new Color();
-    {
-      for (const region of floorRegions(plan)) {
-        if (region.finish === 'none') continue;
-        const outline = region.outline.map((p) => new Vector2(p.x, p.y));
-        const holes = region.holes.map((ring) => ring.map((p) => new Vector2(p.x, p.y)));
-        const triangles = ShapeUtils.triangulateShape(outline, holes);
-        const points = outline.concat(...holes);
-        color.set(FINISH_COLORS[region.finish]);
-        for (const indices of triangles) for (const i of indices) {
-          const p = points[i]!;
-          positions.push(p.x * INCH_M, 0.006, p.y * INCH_M);
-          colors.push(color.r, color.g, color.b);
+    const regions=floorRegions(plan);
+    const geometry=new BufferGeometry();
+    for(let index=0;index<FLOOR_TEXTURE_FINISHES.length;index++){
+      const finish=FLOOR_TEXTURE_FINISHES[index]!;
+      const start=positions.length/3;
+      color.set(FINISH_COLORS[finish]);
+      for(const region of regions){
+        if(region.finish!==finish)continue;
+        const outline=region.outline.map(p=>new Vector2(p.x,p.y));
+        const holes=region.holes.map(ring=>ring.map(p=>new Vector2(p.x,p.y)));
+        const triangles=ShapeUtils.triangulateShape(outline,holes);
+        const points=outline.concat(...holes);
+        for(const indices of triangles)for(const i of indices){
+          const p=points[i]!;
+          positions.push(p.x*INCH_M,.006,p.y*INCH_M);
+          colors.push(color.r,color.g,color.b);
+          uv.push(p.x/24,p.y/24);
         }
       }
+      const count=positions.length/3-start;
+      if(count)geometry.addGroup(start,count,index);
     }
-    this.floor.geometry.dispose();
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+    geometry.setAttribute('position',new BufferAttribute(new Float32Array(positions),3));
+    geometry.setAttribute('color',new BufferAttribute(new Float32Array(colors),3));
+    geometry.setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));
     geometry.computeVertexNormals();
-    this.floor.geometry = geometry;
-    this.floor.visible = positions.length > 0;
+    this.floor.geometry.dispose();
+    this.floor.geometry=geometry;
+    this.floor.visible=positions.length>0;
   }
 
   private fill(layer: Layer, prisms: WallPrism[], paint: Map<string, number>, normal: number, outlineOnly: WallPrism[] = []): void {
@@ -529,18 +541,19 @@ export class PlanViewSystem extends createSystem({
   /** Which wall fills show: planned always; real ones only on the flat page. */
   private applyRealFill(): void {
     if (this.planned) this.planned.mesh.visible = !!this.planned.mesh.userData.has;
-    if (this.real) this.real.mesh.visible = !this.inXR && !!this.real.mesh.userData.has;
-    if (this.realHoled) this.realHoled.visible = !this.inXR && !!this.realHoled.userData.has;
+    if (this.real) this.real.mesh.visible = resolveDisplayStyle(this.display??Display.Ghost,this.inXR).realFill && !!this.real.mesh.userData.has;
+    if (this.realHoled) this.realHoled.visible = resolveDisplayStyle(this.display??Display.Ghost,this.inXR).realFill && !!this.realHoled.userData.has;
   }
 
   private applyDisplay(display: string): void {
     this.display = display;
-    const ghost = display === Display.Ghost;
+    const style=resolveDisplayStyle(display,this.inXR);
+    const ghost=style.ghost;
     for (const mat of [this.plannedMat, this.realMat, this.realHoled.material as MeshStandardMaterial]) {
-      mat.transparent = ghost;
+      mat.transparent = style.plannedTransparent;
       // Light enough that standing inside a room doesn't fog the whole view.
-      mat.opacity = ghost ? 0.16 : 1;
-      mat.depthWrite = !ghost;
+      mat.opacity = style.plannedOpacity;
+      mat.depthWrite = style.plannedDepthWrite;
       mat.side = ghost || mat === this.realHoled.material ? DoubleSide : FrontSide;
       mat.needsUpdate = true;
     }

@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import {
   BufferGeometry,
   DoubleSide,
@@ -82,18 +83,18 @@ export class SnapVisuals {
       new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
     );
     reservePositions(this.guides,128,true);
-    this.guides.renderOrder = 21;
+    this.guides.renderOrder = RENDER_ORDER.snapGuides;
     this.guides.frustumCulled = false;
     this.cursorMat = new MeshBasicMaterial({ color: 0xe5e7eb, depthTest: false, transparent: true });
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
-    this.cursor.renderOrder = 22;
+    this.cursor.renderOrder = RENDER_ORDER.snapCursor;
     this.held = new Mesh(this.ribbon.geometry, new MeshBasicMaterial({ color: 0xf8fafc, side: DoubleSide, depthTest: false, depthWrite: false }));
-    this.held.renderOrder = 23;
+    this.held.renderOrder = RENDER_ORDER.heldRibbon;
     this.held.frustumCulled = false;
     this.heldDot = new Mesh(new SphereGeometry(0.012, 12, 8), new MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, transparent: true }));
     this.heldDot.name = name + 'SurfaceDot';
-    this.heldDot.renderOrder = 24;
+    this.heldDot.renderOrder = RENDER_ORDER.heldDot;
     this.root.add(this.guides, this.cursor, this.held, this.heldDot);
     this.hide();
     world.createTransformEntity(this.root);

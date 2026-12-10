@@ -1,4 +1,5 @@
 import { createSystem, InputComponent, Vector3, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { feedback } from './feedback.js';
 import { interaction } from './interaction-router.js';
 import { smoothFactor } from '../core/dragReach.js';
 
@@ -27,6 +28,7 @@ export class ManipulationSystem extends createSystem({}) {
       const origin = interaction.gripOrigin, dir = interaction.gripDirection;
       if (this.held !== gripPanel) {
         this.held = gripPanel;
+        feedback.emit('hover',gripHand);
         gripPanel.getWorldPosition(this.position);
         this.offset.copy(this.position).sub(origin);
         this.distance = this.offset.dot(dir);

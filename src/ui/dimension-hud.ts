@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import { CanvasTexture, Group, LinearFilter, Sprite, SpriteMaterial, type Vector3 } from '@iwsdk/core';
 
 const WIDTH = 1536, HEIGHT = 96;
@@ -28,7 +29,7 @@ export class DimensionHUD {
       texture.generateMipmaps = false;
       const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
       sprite.name = 'DimensionHUD-' + i;
-      sprite.renderOrder = 26;
+      sprite.renderOrder = RENDER_ORDER.dimensionHud;
       sprite.frustumCulled = false;
       sprite.visible = false;
       this.root.add(sprite);
@@ -61,6 +62,7 @@ export class DimensionHUD {
     sprite.scale.set(height * slot.width / HEIGHT, height, 1);
     sprite.visible = true;
   }
+  hide(index:number):void { const slot=this.slots[index];if(slot)slot.sprite.visible=false; }
   clearFrom(count: number): void {
     for (let i = Math.max(0, count); i < this.slots.length; i++) this.slots[i].sprite.visible = false;
   }

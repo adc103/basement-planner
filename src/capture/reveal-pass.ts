@@ -3,7 +3,8 @@
 // the stencil test to tell a visible opening from a closer opaque wall.
 import { EqualStencilFunc, ReplaceStencilOp } from '@iwsdk/core';
 
-export const REVEAL_ORDER = { walls: -101, mask: -100, backdrop: -99.5, splats: -99, jambs: -98.5, plug: -98 } as const;
+import { RENDER_ORDER } from '../plan/surface-style.js';
+export const REVEAL_ORDER = { walls: RENDER_ORDER.revealWalls, mask: RENDER_ORDER.revealMask, backdrop: RENDER_ORDER.revealBackdrop, splats: RENDER_ORDER.revealSplats, jambs: RENDER_ORDER.revealJambs, plug: RENDER_ORDER.revealPlug } as const;
 const OPENING_BIT = 1;
 
 export const writeOpeningStencil = {

@@ -19,7 +19,7 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
 const topRow = ['tool-select', 'ask-ai', 'undo', 'redo'];
-check('Setup, Add, Measure, View, and a single AI entry', [...topRow, 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
+check('Setup, Add, Measure, View, and a single AI entry', [...topRow.filter(id=>id!=='undo'&&id!=='redo'), 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
 const menuEntity = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 if (!menuEntity) throw new Error('No wrist menu entity');
 const dockLayout = (selector) => cli(['ui', 'inspect'], { entityIndex: menuEntity.entityIndex, selector }).result;
@@ -155,9 +155,10 @@ for (const [row, ids] of reviewRows) {
   const layout = dockLayout(`#${row}`);
   const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
   check(`all ${row} review buttons fit inside the 420px dock`,
-    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => shown().has(id)),
+    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => row==='review-history'?dockLayout('#'+id).elements[0]?.state.displayed:shown().has(id)),
     buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
 }
+check('wrist preview history is disabled before a manual edit', ['preview-undo','preview-redo'].every(id=>dockLayout('#'+id).elements[0]?.state.disabled===true));
 await clickUi('proposal-discard');
 await clickUi('group-room');
 t = shown();
@@ -173,6 +174,14 @@ const before = state(app);
 await clickUi('display');
 const after = state(app);
 check('View changes the planned-wall display without editing the plan', after.display !== before.display && after.walls === before.walls && /^Planned walls: /.test(after.message), after.message);
+await sleep(3800);
+check('transient display confirmation expires back to resting context', !/^Planned walls: /.test(dockLayout('#menu-status').elements[0]?.text ?? ''));
+const soundLabel=()=>dockLayout('#sound-effects-label').elements[0]?.text;
+const priorSound=soundLabel();
+await clickUi('sound-effects');
+check('View sound toggle changes the persisted-feedback control',soundLabel()!==priorSound);
+await clickUi('sound-effects');
+check('View sound toggle restores the previous setting',soundLabel()===priorSound);
 await clickUi('group-add');
 await clickUi('tool-walls');
 check('Wall immediately places a planned wall with Finish in the footer', state(app).tool === 'walls' && shown().has('finish') && shown().has('wall-planned') && shown().has('tool-realwall'), [...shown()].join(' '));

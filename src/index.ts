@@ -54,6 +54,7 @@ import { ScanSystem } from './capture/scan-system.js';
 import { SplatSystem } from './capture/splat-system.js';
 import { RevealSystem } from './capture/reveal-system.js';
 import { InteractionRouterSystem } from './input/interaction-router.js';
+import { FeedbackSystem } from './input/feedback.js';
 import { ManipulationSystem } from './input/manipulation-system.js';
 import { ToolHostSystem } from './tools/tool-host.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
@@ -68,6 +69,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     FloorSpace: FloorSpaceSystem,
     InteractionRouter: InteractionRouterSystem,
     Manipulation: ManipulationSystem,
+    Feedback: FeedbackSystem,
     WelcomePanel: WelcomePanelSystem,
     Alignment: AlignmentSystem,
     PlanSpace: PlanSpaceSystem,
@@ -189,6 +191,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
   world.registerSystem(InteractionRouterSystem);
+  world.registerSystem(FeedbackSystem);
   world.registerSystem(ManipulationSystem);
   world.registerSystem(FloorSpaceSystem);
   world.registerSystem(WelcomePanelSystem);
