@@ -60,6 +60,14 @@ try {
   await wrist();
   await clickUi('ask-ai');
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
+  const hasFollower = () => cli(['ecs', 'query'], { entityIndex: workspace }).result.components.some(c => c.componentId === 'Follower');
+  const followLabel = () => inspect(workspace, '#ai-follow-label')?.text;
+  check('Follow is off by default', !hasFollower() && followLabel() === 'Follow off');
+  await clickUi('ai-follow');
+  check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Follow on' &&
+    cli(['ecs','query'],{entityIndex:workspace}).result.components.find(c=>c.componentId==='Follower')?.values.behavior === 'pivot-y');
+  await clickUi('ai-follow');
+  check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Follow off');
   const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0].entityIndex;
   const replies = () => layout(workspace, '.chat-assistant-copy').elements;
   const users = () => layout(workspace, '.chat-user-copy').elements;
@@ -219,6 +227,11 @@ try {
   const after = browser('phase-two');
   check('Script furniture renders solid and previews the ceiling without committing the fixture or model',
     after.modelParts === 1 && after.solid && after.ceilingVertices > 0 && !after.activeHasFixture && !after.activeHasModel && shown('ai-proposal-save-variant'), JSON.stringify(after));
+  const chair = cli(['ecs','find'],{namePattern:'^FixtureModel:phase-two-chair$'}).result.entities[0];
+  const chairComponents = chair && cli(['ecs','query'],{entityIndex:chair.entityIndex}).result.components;
+  check('modeled floor furniture carries soft depth and a native contact shadow',
+    chairComponents?.some(c=>c.componentId==='ContactShadow' && Math.abs(c.values.opacity-.55)<.001) &&
+    chairComponents?.some(c=>c.componentId==='DepthOccludable' && c.values.mode==='MinMaxSoftOcclusion') && after.contactShadow);
   await clickUi('ai-proposal-compare');
   const before = browser('phase-two');
   check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
@@ -370,11 +383,15 @@ try {
   await wrist();
   await sleep(300);
   if (!hands) {
+    await clickUi('ai-follow');
     const pose = await gripPanel(workspace, 'ai-close', true);
     check('grip moves the workspace and it stays put on release', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
       JSON.stringify(pose));
+    check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
   }
+  await clickUi('ai-follow');
   await clickUi('ai-close');
+  check('closing Ask AI removes Follow', !hasFollower());
 
   const errors = errorsSinceReload();
   check('no app console errors through the live flow', errors.length === 0, errors.join(' | '));

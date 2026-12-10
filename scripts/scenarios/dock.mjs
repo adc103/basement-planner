@@ -202,6 +202,7 @@ for(const id of ['haptics','sounds','depth','voice','camera']){
   await clickUi('settings-'+id);
   check('Settings '+id+' toggle updates its label',settingsText(id)!==before);
   await clickUi('settings-'+id);
+  if(id==='depth') check('Settings restores the actual depth system toggle',settingsText(id)===before);
 }
 await clickUi('settings-floor-lvp');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;

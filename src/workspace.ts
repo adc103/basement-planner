@@ -9,7 +9,7 @@ import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
   BufferAttribute, BufferGeometry, createSystem, DoubleSide, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, RingGeometry,
-  Vector3, XRPlane, type Entity, type UIKit, type UIKitMLAsset,
+  Vector3, XRPlane, XRMesh, DepthSensingSystem, Follower, FollowBehavior, type Entity, type UIKit, type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
 import { layerShown } from './app/show-layers.js';
@@ -52,10 +52,12 @@ type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
   planes: { required: [XRPlane] },
+  meshes: { required: [XRMesh] },
 }) {
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
   private panel?: Entity;
+  private following = false;
   private doc?: UIKitMLAsset;
   private readonly rayOrigin = new Vector3();
   private readonly rayDirection = new Vector3();
@@ -165,6 +167,7 @@ export class WorkspaceSystem extends createSystem({
       target.addEventListener('click', click);
       this.cleanupFuncs.push(() => target.removeEventListener('click', click));
     };
+    on('ai-follow', () => this.setFollowing(!this.following));
     on('ai-voice', () => {
       this.playback.unlock();
       this.voiceReplies = !this.voiceReplies;
@@ -295,6 +298,8 @@ export class WorkspaceSystem extends createSystem({
     const marking = show && !camera && !!app.getValue(AppState, 'workspaceMarking');
     if (!show && app.getValue(AppState, 'workspaceCamera')) app.setValue(AppState, 'workspaceCamera', false);
     if (!show && app.getValue(AppState, 'workspaceMarking')) app.setValue(AppState, 'workspaceMarking', false);
+    if (this.following && (!show || interaction.gripPanel === this.panel?.object3D)) this.setFollowing(false);
+    if (this.following) this.syncFollower(!marking && !camera);
     if (show !== this.open) {
       this.open = show;
       setPanelActive(this.panel, show && !marking && !camera);
@@ -550,6 +555,25 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
+  private setFollowing(enabled: boolean): void {
+    const panel = this.panel;
+    if (!panel || this.following === enabled) return;
+    this.following = enabled;
+    this.syncFollower(enabled);
+    this.doc?.getElementById('ai-follow')?.setProperties({ variant: enabled ? 'primary' : 'tertiary' });
+    this.setText('ai-follow-label', enabled ? 'Follow on' : 'Follow off');
+  }
+
+  private syncFollower(enabled: boolean): void {
+    const panel = this.panel;
+    if (!panel || panel.hasComponent(Follower) === enabled) return;
+    if (enabled) {
+      panel.addComponent(Follower, { target: this.player.head, behavior: FollowBehavior.PivotY,
+        offsetPosition: [0, WORKSPACE_PLACEMENT.elevation, -WORKSPACE_PLACEMENT.distance],
+        tolerance: 0.35, maxAngle: 32, speed: 2.5 });
+    } else panel.removeComponent(Follower);
+  }
+
   private place(): void {
     const object = this.panel?.object3D;
     if (object) placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
@@ -708,7 +732,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, signal: request.signal,
+        prompt, viewer, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, signal: request.signal,
         onThought: (excerpt) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, excerpt); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -747,6 +771,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private stopInput(): void {
+    this.setFollowing(false);
     this.cancelAIRequest();
     this.cancelVoice();
     this.cancelCamera();
@@ -833,7 +858,8 @@ export class WorkspaceSystem extends createSystem({
     this.headDirection.set(0,0,-1).applyQuaternion(this.headRotation);
     const yaw = this.headEuler.setFromQuaternion(this.headRotation, 'YXZ').y;
     this.headHeading.set(-Math.sin(yaw), 0, -Math.cos(yaw));
-    const env = this.headSurfaces.hit(this.queries.planes.entities, this.headPosition, this.headDirection, transform);
+    const env = this.headSurfaces.hit(this.queries.planes.entities, this.headPosition, this.headDirection, transform, this.queries.meshes.entities,
+      this.world.getSystem(DepthSensingSystem)?.cpuDepthData[0]);
     return buildPhotoContext(session.store.plan, transform, this.headGaze, this.headHeading, env);
   }
 

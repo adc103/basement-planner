@@ -109,8 +109,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const variants = session.readLayoutVariants();
         const saved = variants.list.find((entry) => entry.name === 'Add a chair and finish the studio');
         return {
-          modelParts: model?.children.length ?? 0,
-          solid: model?.children.every(m=>!m.material.transparent && m.material.depthWrite && m.material.opacity===1) ?? false,
+          modelParts: model?.children.filter(m=>m.userData.finish !== undefined).length ?? 0,
+          // SDK depth materials enable blending for the soft edges, while
+          // the opaque model parts must keep full opacity and depth writes.
+          solid: model?.children.filter(m=>m.userData.finish !== undefined).every(m=>m.material.depthWrite && m.material.opacity===1) ?? false,
+          contactShadow: model?.children.some(m=>m.userData.iwsdkContactShadow || m.name==='ContactShadow') ?? false,
           ceilingVertices: ceiling?.geometry.getAttribute('position')?.count ?? 0,
           active: variants.active,
           activeHasFixture: session.store.plan.fixtures.some((fixture) => fixture.id === 'phase-two-chair'),

@@ -58,12 +58,12 @@
     <Button id="key-question" class="wide" variant="secondary"><ButtonLabel id="key-question-label">?</ButtonLabel></Button>
     <Button id="key-apostrophe" class="wide" variant="secondary"><ButtonLabel id="key-apostrophe-label">'</ButtonLabel></Button>
     <Button id="key-hyphen" class="wide" variant="secondary"><ButtonLabel id="key-hyphen-label">-</ButtonLabel></Button>
-    <Button id="key-backspace" class="wide" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
+    <Button id="key-backspace" class="wide" style="flex-grow: 1.5" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
   </div>
   <div class="row">
     <Button id="key-left" class="wide" variant="secondary"><ButtonLabel>Left</ButtonLabel></Button>
     <Button id="key-right" class="wide" variant="secondary"><ButtonLabel>Right</ButtonLabel></Button>
-    <Button id="key-space" class="wide" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
+    <Button id="key-space" class="wide" style="flex-grow: 2.5" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
     <Button id="key-clear" class="wide" variant="secondary"><ButtonLabel>Clear</ButtonLabel></Button>
     <Button id="key-done" class="wide" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
     <Button id="key-send" class="wide" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>

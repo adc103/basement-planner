@@ -1,5 +1,5 @@
 import {
-  DepthSensingSystem,
+  DepthSensingSystem, IBLGradient, GroundShadowSystem,
   World,
   VisibilityState,
   InputSystem,
@@ -137,6 +137,17 @@ document.addEventListener('visibilitychange', () => {
 });
 
 World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions).then((world) => {
+  // The authored root already specifies the gradient. Keep it on the active
+  // level even if a freshly created level has no authored environment.
+  const ensureLighting = (level: typeof world.activeLevel.value) => {
+    if (level && !level.hasComponent(IBLGradient)) level.addComponent(IBLGradient, {
+      sky: [0.96, 0.94, 0.9, 1], equator: [0.8, 0.76, 0.7, 1],
+      ground: [0.46, 0.42, 0.38, 1], intensity: 0.45,
+    });
+  };
+  ensureLighting(world.activeLevel.value);
+  world.activeLevel.subscribe(ensureLighting);
+  if (!world.getSystem(GroundShadowSystem)) world.registerSystem(GroundShadowSystem);
   debugLog.live.xrFeatures = 'not in XR';
   const companion = document.getElementById('companion');
   const enter = document.getElementById('enter-mr') as HTMLButtonElement | null;

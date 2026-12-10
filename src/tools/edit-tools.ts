@@ -148,6 +148,7 @@ export class EditToolsSystem extends createSystem({
   private snapVis!: SnapVisuals;
   private pHand = new Vector3();
   private pHeld = new Vector3();
+  private readonly feedbackPosition = new Vector3();
   private readonly pointerA = new Vector3();
   private readonly pointerB = new Vector3();
   private readonly pinSurface = new Vector3();
@@ -319,7 +320,7 @@ export class EditToolsSystem extends createSystem({
       if (this.drag) this.endDrag(app);
       else if (this.armed && !this.pressUi && !this.armed.handle) {
         if (this.armed.pin) {
-          if(tool===Tool.Delete){const target=editTarget(),before=target.plan;target.edit('Delete pin',d=>deleteFixture(d,this.armed!.pin!.id));if(target.plan!==before){feedback.emit('delete');this.clearSelection(app,this.armed.pin.id);}}
+          if(tool===Tool.Delete){const target=editTarget(),before=target.plan;target.edit('Delete pin',d=>deleteFixture(d,this.armed!.pin!.id));if(target.plan!==before){feedback.emit('delete','right',this.soundAtDistance(this.armed.pin.reach));this.clearSelection(app,this.armed.pin.id);}}
           else this.selectItem(app, Selection.Pin, this.armed.pin.id);
         }
         else this.click(app, tool, this.armed);
@@ -442,7 +443,7 @@ export class EditToolsSystem extends createSystem({
           const before=Math.round(drag.yaw/(Math.PI/12));
           drag.yaw += rotation;
           const after=Math.round(drag.yaw/(Math.PI/12));
-          if(after!==before)feedback.emit('detent');
+          if(after!==before)feedback.emit('detent','right',this.held3);
         }
       }
     }
@@ -559,6 +560,8 @@ export class EditToolsSystem extends createSystem({
     const store = editTarget();
     const plan = store.plan;
     const hit = at.wall;
+    const distance = Math.min(at.fixture?.distance ?? Infinity, at.measure?.distance ?? Infinity, hit?.distance ?? Infinity);
+    const sound = Number.isFinite(distance) ? this.soundAtDistance(distance) : undefined;
     if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
       const shape = tool === Tool.FixtureRect ? 'rect' : 'box';
       const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
@@ -588,7 +591,7 @@ export class EditToolsSystem extends createSystem({
       if (id) {
         app.setValue(AppState, 'tool', Tool.None);
         this.selectItem(app, Selection.Fixture, id);
-        this.say(app, `${preset.label} added.`);
+        this.say(app, `${preset.label} added.`, sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
     }
@@ -599,7 +602,7 @@ export class EditToolsSystem extends createSystem({
         if (tool === Tool.Select) return this.selectItem(app, Selection.Measure, id);
         store.edit('Delete measurement', (d) => deleteMeasure(d, id));
         if(store.plan===plan)return;
-        feedback.emit('delete');
+        feedback.emit('delete','right',sound);
         return this.clearSelection(app, id);
       }
       if (fixture) {
@@ -608,7 +611,7 @@ export class EditToolsSystem extends createSystem({
         store.edit('Delete fixture', (d) => deleteFixture(d, id));
         if(store.plan===plan)return;
         this.clearSelection(app, id);
-        return this.say(app, 'Fixture deleted.');
+        return this.say(app, 'Fixture deleted.', sound);
       }
     }
     // A cut-out under the ray in a real wall comes before the wall itself.
@@ -619,7 +622,7 @@ export class EditToolsSystem extends createSystem({
         store.edit('Delete cut-out', (d) => deleteCutout(d, id));
         if(store.plan===plan)return;
         this.clearSelection(app, id);
-        return this.say(app, 'Cut-out deleted.');
+        return this.say(app, 'Cut-out deleted.', sound);
       }
       return this.selectItem(app, Selection.Cutout, id);
     }
@@ -629,13 +632,13 @@ export class EditToolsSystem extends createSystem({
         const id = hit.opening.id;
         store.edit('Delete door', (d) => deleteOpening(d, id));
         if(store.plan===plan)return;
-        return this.say(app, 'Door deleted.');
+        return this.say(app, 'Door deleted.', sound);
       }
       const id = hit.wall.id;
       store.edit('Delete wall', (d) => deleteWall(d, id));
         if(store.plan===plan)return;
       this.clearSelection(app, id);
-      return this.say(app, 'Wall deleted.');
+      return this.say(app, 'Wall deleted.', sound);
     }
     if (tool === Tool.Doors) {
       if (!hit) return this.say(app, 'Point at a wall to add a door.');
@@ -646,7 +649,7 @@ export class EditToolsSystem extends createSystem({
       const id = store.edit(isDoor ? 'Add door' : 'Add opening', (d) =>
         addOpening(d, { wallId, type: isDoor ? 'door' : 'opening', offset, width, height: DOOR_HEIGHT }),
       );
-      return this.say(app, id ? `${formatLength(width)} ${isDoor ? 'door' : 'opening'} added.` : 'No room for it there.');
+      return this.say(app, id ? `${formatLength(width)} ${isDoor ? 'door' : 'opening'} added.` : 'No room for it there.', sound);
     }
     if (tool === Tool.Select) {
       if (hit?.opening) return this.selectItem(app, Selection.Door, hit.opening.id);
@@ -941,7 +944,7 @@ export class EditToolsSystem extends createSystem({
       // Refused (a door would not fit): no snap shown for a spot the corner never reached.
       if (!ok) return this.snapVis.hideSnap();
       this.dragSnapped = result.kind !== 'free';
-      feedback.edge('snap',this.dragSnapped?(result.targetId??result.kind):null);
+      feedback.edge('snap',this.dragSnapped?(result.targetId??result.kind):null,'right',this.soundAtPlan(result.point, drag.grabZ));
       this.snapVis.showSnap(result);
       this.dragStatus(app,result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
@@ -970,7 +973,7 @@ export class EditToolsSystem extends createSystem({
       }
       drag.across = now;
       this.dragSnapped=!!s.guide;
-      feedback.edge('snap',this.dragSnapped);
+      feedback.edge('snap',this.dragSnapped,'right',this.held3);
       if (s.guide) {
         const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
         this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
@@ -1193,11 +1196,11 @@ export class EditToolsSystem extends createSystem({
     const flush = drag.floorBox && f.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
     if (flush) drag.yaw = flush.yaw;
     drag.flush = flush;
-    feedback.edge('flush',flush?.wallId??null);
+    feedback.edge('flush',flush?.wallId??null,'right',flush ? this.soundAtPlan(flush, raw.z + f.height / 2) : undefined);
     const snapped = f.shape === 'box' && !flush ? snap(plan, raw, {
       ...defaultSnapOptions, axisAngle: primaryAxis(plan), tolerance: snapTolerance(drag.reach), ignoreFixtures: true,
     }) : null;
-    feedback.edge('snap',snapped && snapped.kind!=='free'?(snapped.targetId??snapped.kind):null);
+    feedback.edge('snap',snapped && snapped.kind!=='free'?(snapped.targetId??snapped.kind):null,'right',snapped ? this.soundAtPlan(snapped.point, raw.z + f.height / 2) : undefined);
     const round = (n: number) => Math.round(n * 4) / 4;
     const next = flush ? { x: flush.x, y: flush.y, z: raw.z, yaw: flush.yaw }
       : snapped ? { ...snapped.point, z: raw.z, yaw: rotation } : { x: round(raw.x), y: round(raw.y), z: round(raw.z), ...(f.shape === 'box' ? { yaw: rotation } : {}) };
@@ -1238,7 +1241,7 @@ export class EditToolsSystem extends createSystem({
     } else {
       const summary =
         drag.kind === 'pin' ? (drag.on?.kind === 'wall' ? ' On the wall.' : drag.on ? ' On the floor.' : '') : drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
-      feedback.emit('commit');
+      feedback.emit('commit','right',this.held3);
       app.setValue(AppState, 'message', `Moved.${summary} Undo puts it back.`);
     }
   }
@@ -1340,9 +1343,19 @@ export class EditToolsSystem extends createSystem({
     statusBus.context.activeDragText=message;
     app.setValue(AppState,'message',message);
   }
-  private say(app: Entity, message: string): void {
-    if(/deleted\./i.test(message))feedback.emit('delete');
-    else if(/added\./i.test(message))feedback.emit('commit');
+  private soundAtDistance(distance: number): Vector3 {
+    const { origin, dir } = this.ray;
+    return this.feedbackPosition.set(origin.x + dir.x * distance, origin.y + dir.y * distance, origin.z + dir.z * distance);
+  }
+  private soundAtPlan(point: Vec2, height: number): Vector3 {
+    const t = appContext().transform;
+    const c = Math.cos(t.theta), s = Math.sin(t.theta);
+    return this.feedbackPosition.set(t.tx + (point.x * c - point.y * s) * INCH_M, height * INCH_M,
+      t.tz + (point.x * s + point.y * c) * INCH_M);
+  }
+  private say(app: Entity, message: string, position?: Vector3): void {
+    if(/deleted\./i.test(message))feedback.emit('delete','right',position);
+    else if(/added\./i.test(message))feedback.emit('commit','right',position);
     else if(/does not fit|No room/i.test(message)){feedback.emit('error');statusBus.error(message,performance.now());}
     app.setValue(AppState, 'message', message);
   }
