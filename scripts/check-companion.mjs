@@ -22,9 +22,11 @@ export default async function checkCompanion({ page, frame }) {
   await enter.click();
   await companion.waitFor({ state: 'visible' });
   await runtime.locator('body[data-immersive]').waitFor({ state: 'attached' });
-  await runtime.locator('#tab-ai').click();
+  // IWER draws its own immersive canvas over the browser while XR is active.
+  // Check the real companion DOM underneath it and exercise its tab handlers.
+  await runtime.locator('#tab-ai').evaluate(el=>el.click());
   await runtime.locator('#ai-setup-form').waitFor({state:'visible'});
-  await runtime.locator('#tab-plan').click();
+  await runtime.locator('#tab-plan').evaluate(el=>el.click());
   await runtime.locator('#plan-svg').waitFor({state:'visible'});
   assert.equal(await companion.isVisible(),true,'Companion stays available during AR');
   return { canvasReachable: true, enteredFromCompanion: true };

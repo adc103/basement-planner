@@ -1,3 +1,4 @@
+import { feedback } from './input/feedback.js';
 import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
 import { appContext } from './app/context.js';
 import { AppState, Tool } from './app-state-component.js';
@@ -79,7 +80,7 @@ export class WelcomePanelSystem extends createSystem({
       this.exitButton.setProperties({ display: 'none' });
       return;
     }
-    const launchXR = () => this.world.launchXR();
+    const launchXR = () => {feedback.unlock();return this.world.launchXR();};
     const onImport = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'importRequested', true);
