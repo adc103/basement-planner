@@ -1,3 +1,5 @@
+import { registerSpatialTool, registerSurfaceProbe, type ToolContext } from './tool-host.js';
+import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
 import { interaction } from '../input/interaction-router.js';
 import {
@@ -14,7 +16,7 @@ import {
   RaycastSpace,
   SphereGeometry,
   Vector3,
-  VisibilityState,
+  Quaternion,
   type Entity,
   type Sprite,
 } from '@iwsdk/core';
@@ -37,7 +39,7 @@ import { MARKER_INFO } from '../core/plan2d.js';
 import { formatLength, INCH_M, mToIn } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
-import { setPositions } from '../ui/dynamic-geometry.js';
+import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 import { layerShown, reportDrawn } from '../app/show-layers.js';
 
 class DoorError extends Error {}
@@ -81,8 +83,8 @@ export class RealToolsSystem extends createSystem({
   private dotGeo!: SphereGeometry;
   private dotMat!: MeshBasicMaterial;
   private live!: LineSegments;
-  private liveLabel: Sprite | null = null;
-  private liveText = '';
+  private hud!: DimensionHUD;
+  private labelPos = new Vector3();
   private measureLines!: LineSegments;
   private measureLabels: Sprite[] = [];
   private pins!: Group;
@@ -91,11 +93,14 @@ export class RealToolsSystem extends createSystem({
   private pinMats = new Map<string, MeshBasicMaterial>();
   private measuresKey = '';
   private tmp = new Vector3();
+  private readonly wallHitCache: SurfaceHit = {p:new Vector3(),n:new Vector3()};
+  private readonly realHitCache: SurfaceHit = {p:new Vector3(),n:new Vector3()};
+  private readonly hitRotation = new Quaternion();
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
   /** Where the ray meets a wall in the plan, when that is nearer than any real surface. */
   private wallPoint: SurfaceHit | null = null;
   private wallDot!: Mesh;
-  private pickTool: string | null = null;
+
   private reticleMat!: MeshBasicMaterial;
   private pendingMeasure: string | null = null;
 
@@ -124,6 +129,7 @@ export class RealToolsSystem extends createSystem({
 
     const lineMat = new LineBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true });
     this.live = new LineSegments(new BufferGeometry(), lineMat);
+    reservePositions(this.live, 8);
     this.live.frustumCulled = false;
     this.live.renderOrder = 24;
     this.live.visible = false;
@@ -138,6 +144,26 @@ export class RealToolsSystem extends createSystem({
     this.measureLines.name = 'Measures';
     this.measureLines.frustumCulled = false;
     this.world.createTransformEntity(this.measureLines);
+    this.cleanupFuncs.push(registerSpatialTool(this.world, ['measure','real-surface'], {
+      id: 'real-surface', onUpdate: ctx => this.onUpdate(ctx), onExit: () => this.onExit(),
+    }));
+    this.cleanupFuncs.push(registerSurfaceProbe(this.world, ctx => this.syncProbe(ctx)));
+    this.cleanupFuncs.push(() => {
+      this.setTargeting(false);
+      this.clearPicks();
+      this.reticle.dispose();
+      this.wallDot.geometry.dispose();
+      (this.wallDot.material as MeshBasicMaterial).dispose();
+      this.dotGeo.dispose(); this.dotMat.dispose();
+      this.live.geometry.dispose(); (this.live.material as LineBasicMaterial).dispose();
+      this.measureLines.geometry.dispose(); (this.measureLines.material as LineBasicMaterial).dispose();
+      for (const label of this.measureLabels) disposeTextSprite(label);
+      for (const c of [...this.pins.children]) if ((c as Sprite).isSprite) disposeTextSprite(c as Sprite);
+      this.pinGeo.dispose();
+      for (const mat of this.pinMats.values()) mat.dispose();
+      this.pins.removeFromParent();
+    });
+
   }
 
   update(): void {
@@ -147,36 +173,39 @@ export class RealToolsSystem extends createSystem({
     this.measureLines.visible = this.measureLabels.length > 0 && layerShown(app, 'measures');
     reportDrawn('measures', this.measureLines.visible ? 1 : 0);
     this.drawPins();
-    const tool = app.getValue(AppState, 'tool');
-    const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    const active = inXR && (tool === Tool.RealWall || tool === Tool.RealDoor || tool === Tool.Measure || tool === Tool.Pins || tool === Tool.Ceiling || tool === Tool.Soffit);
-    // Aligning a scan only needs the hit-test: it reads surfaceProbe.
-    const probing = inXR && (tool === Tool.Scan || tool === Tool.Workspace);
-    this.setTargeting(active || probing);
-    surfaceProbe.hit = false;
-    if (probing) {
-      this.clearPicks();
-      this.reticleMat.visible = false;
-      this.wallDot.visible = false;
-      if (!interaction.roomPointerActive) return;
-      if (this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null) {
-        const h = this.currentHit();
-        surfaceProbe.hit = true;
-        surfaceProbe.p.copy(h.p);
-        surfaceProbe.n.copy(h.n);
-      }
-      return;
-    }
-    if (!active) {
-      this.clearPicks();
-      return;
-    }
-    // A half-done pick belongs to the tool it was made with.
-    if (tool !== this.pickTool) {
-      this.clearPicks();
-      this.pickTool = tool;
-    }
+  }
 
+  private onExit(): void {
+    this.select.reset();
+    this.pending = this.wallPoint = null;
+    this.pendingMeasure = null;
+    this.clearPicks();
+    this.reticleMat.visible = false;
+    this.wallDot.visible = false;
+    this.setTargeting(false);
+  }
+
+  /** Passive physical-surface feed for scan alignment and AI markup, not a tool input handler. */
+  private syncProbe(ctx: ToolContext): void {
+    surfaceProbe.hit = false;
+    const probing = this.world.renderer.xr.getSession() !== null &&
+      (ctx.tool === Tool.Scan || ctx.mode === 'workspace-mark');
+    const active = ctx.mode === 'measure' || (ctx.mode === 'real-surface' && ctx.tool !== Tool.FixtureRect && ctx.tool !== Tool.FixtureBox);
+    this.setTargeting(active || probing);
+    if (!probing) return;
+    this.reticleMat.visible = false;
+    this.wallDot.visible = false;
+    if (interaction.roomPointerActive && this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null) {
+      const h = this.currentHit();
+      surfaceProbe.hit = true;
+      surfaceProbe.p.copy(h.p);
+      surfaceProbe.n.copy(h.n);
+    }
+  }
+
+  private onUpdate(ctx: ToolContext): void {
+    const {app, tool, dimensionHud} = ctx;
+    this.hud = dimensionHud;
     const envHit = this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null;
     this.updateRay();
     // Planned and traced walls count as surfaces too (not for Real wall,
@@ -190,7 +219,9 @@ export class RealToolsSystem extends createSystem({
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
     const hitting = (envHit || this.wallPoint !== null) && !onPanel;
     const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
-      this.pending = this.wallPoint ?? (envHit ? this.currentHit() : null);
+      const hit = this.wallPoint ?? (envHit ? this.currentHit() : null);
+      // A pick must own its snapshot; the live probe is reused every frame.
+      this.pending = hit ? {p:hit.p.clone(), n:hit.n.clone()} : null;
       this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, tool);
@@ -224,13 +255,13 @@ export class RealToolsSystem extends createSystem({
       const envDist = Math.hypot(e.x - r.origin.x, e.y - r.origin.y, e.z - r.origin.z);
       if (envDist < hit.distance - 0.02) return null;
     }
-    const p = new Vector3(r.origin.x + r.dir.x * hit.distance, r.origin.y + r.dir.y * hit.distance, r.origin.z + r.dir.z * hit.distance);
+    const p = this.wallHitCache.p.set(r.origin.x + r.dir.x * hit.distance, r.origin.y + r.dir.y * hit.distance, r.origin.z + r.dir.z * hit.distance);
     const { a, b } = wallEnds(plan, hit.wall);
     const wa = planToWorld(transform, a);
     const wb = planToWorld(transform, b);
-    const n = new Vector3(-(wb.z - wa.z), 0, wb.x - wa.x).normalize();
+    const n = this.wallHitCache.n.set(-(wb.z - wa.z), 0, wb.x - wa.x).normalize();
     if (n.x * r.dir.x + n.z * r.dir.z > 0) n.negate();
-    return { p, n };
+    return this.wallHitCache;
   }
 
   /** The saved measurement the ray passes closest to, within reach. */
@@ -242,10 +273,9 @@ export class RealToolsSystem extends createSystem({
   /** Reticle position and surface normal (the hit pose's +Y axis). */
   private currentHit(): SurfaceHit {
     const obj = this.reticle.object3D!;
-    const p = new Vector3();
-    obj.getWorldPosition(p);
-    const n = new Vector3(0, 1, 0).applyQuaternion(obj.getWorldQuaternion(obj.quaternion.clone()));
-    return { p, n };
+    obj.getWorldPosition(this.realHitCache.p);
+    this.realHitCache.n.set(0,1,0).applyQuaternion(obj.getWorldQuaternion(this.hitRotation));
+    return this.realHitCache;
   }
 
   private pick(app: Entity, tool: string): void {
@@ -609,24 +639,19 @@ export class RealToolsSystem extends createSystem({
       this.live.visible = false;
       this.reticle.object3D!.getWorldPosition(this.tmp);
       const text = `${formatLength(Math.round(mToIn(this.tmp.y)))} up`;
-      if (text !== this.liveText || !this.liveLabel) {
-        this.liveText = text;
-        if (this.liveLabel) disposeTextSprite(this.liveLabel);
-        this.liveLabel = makeTextSprite(text);
-        this.dots.add(this.liveLabel);
-      }
-      this.liveLabel.position.copy(this.tmp);
-      this.liveLabel.position.y -= 0.08;
-      this.liveLabel.visible = true;
+      this.labelPos.copy(this.tmp);
+      this.labelPos.y -= 0.08;
+      this.hud.show(0, text, this.labelPos);
       return;
     }
     if (!this.picks.length || !hitting) {
       this.live.visible = false;
-      if (this.liveLabel) this.liveLabel.visible = false;
+      this.hud.clearFrom(0);
       return;
     }
     const a = this.picks[0].p;
-    this.reticle.object3D!.getWorldPosition(this.tmp);
+    if (this.wallPoint) this.tmp.copy(this.wallPoint.p);
+    else this.reticle.object3D!.getWorldPosition(this.tmp);
     let pts = [a.x, a.y, a.z, this.tmp.x, this.tmp.y, this.tmp.z];
     if (tool === Tool.Soffit) {
       // Preview the box outline the soffit will get, at the first point's height.
@@ -650,19 +675,13 @@ export class RealToolsSystem extends createSystem({
         pts.push(p[0], y, p[1], q[0], y, q[1]);
       }
     }
-    setPositions(this.live, new Float32Array(pts));
+    setPositions(this.live, pts);
     this.live.visible = true;
     const text = formatLength(mToIn(a.distanceTo(this.tmp)));
-    if (text !== this.liveText || !this.liveLabel) {
-      this.liveText = text;
-      if (this.liveLabel) disposeTextSprite(this.liveLabel);
-      this.liveLabel = makeTextSprite(text);
-      this.dots.add(this.liveLabel);
-    }
-    this.liveLabel.position.copy(a).add(this.tmp).multiplyScalar(0.5);
-    this.liveLabel.position.y += 0.04;
-    // No "0"" on the spot just pinched: the size shows once you move.
-    this.liveLabel.visible = mToIn(a.distanceTo(this.tmp)) >= 1;
+    this.labelPos.copy(a).add(this.tmp).multiplyScalar(0.5);
+    this.labelPos.y += 0.04;
+    if (mToIn(a.distanceTo(this.tmp)) >= 1) this.hud.show(0,text,this.labelPos);
+    else this.hud.clearFrom(0);
   }
 
   /** Saved measurements: one line batch plus a label each, rebuilt when they change. */
@@ -725,9 +744,8 @@ export class RealToolsSystem extends createSystem({
   }
 
   private clearPicks(): void {
-    if (!this.picks.length && !this.dots.children.length) return;
     this.picks.length = 0;
-    this.liveLabel = null;
+    this.hud?.clearFrom(0);
     for (const c of [...this.dots.children]) {
       if ((c as Sprite).isSprite) disposeTextSprite(c as Sprite);
       else c.removeFromParent();

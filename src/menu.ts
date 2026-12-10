@@ -1,3 +1,4 @@
+import { editTarget } from './app/edit-target.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { isPanelOutOfRange } from './ui/spatial-panel.js';
 import { devPartsOff } from './dev-stats.js';
@@ -331,13 +332,17 @@ export class MenuSystem extends createSystem({
       }),
     );
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
-    on('undo', () => this.withApp((app) => {
-      const label = appContext().session.store.undo();
-      app.setValue(AppState, 'message', label ? `Undid: ${label}` : 'Nothing to undo.');
+    for (const id of ['undo', 'preview-undo']) on(id, () => this.withApp((app) => {
+      const label = editTarget().undo();
+      const message = label ? `Undid: ${label}` : 'Nothing to undo.';
+      if (id === 'preview-undo') this.reviewFeedback = message;
+      app.setValue(AppState, 'message', message);
     }));
-    on('redo', () => this.withApp((app) => {
-      const label = appContext().session.store.redo();
-      app.setValue(AppState, 'message', label ? `Redid: ${label}` : 'Nothing to redo.');
+    for (const id of ['redo', 'preview-redo']) on(id, () => this.withApp((app) => {
+      const label = editTarget().redo();
+      const message = label ? `Redid: ${label}` : 'Nothing to redo.';
+      if (id === 'preview-redo') this.reviewFeedback = message;
+      app.setValue(AppState, 'message', message);
     }));
     on('display', () => this.withApp((app) => {
       // See-through -> cutaway (waist high) -> solid -> see-through.

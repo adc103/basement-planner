@@ -125,3 +125,16 @@ describe('Ask AI keyboard input', () => {
     composer.close();
   });
 });
+
+it('recovers a blank Quest IME even after a three-second typing pause', () => {
+  vi.useFakeTimers();
+  const fixture=setup(true);
+  fixture.composer.focus('Existing draft');
+  vi.advanceTimersByTime(3000);
+  for (const value of ['m','mo','mor','more']) {
+    fixture.native.value=value;
+    fixture.native.dispatchEvent(Object.assign(new Event('input'),{inputType:'insertText'}));
+  }
+  expect(fixture.changed).toHaveBeenLastCalledWith('Existing draft more');
+  fixture.composer.close();
+});

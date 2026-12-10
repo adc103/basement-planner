@@ -44,12 +44,17 @@ check('pinching the soffit selects it', state(app).selectedKind === 'soffit', st
 // Back beside your head to use the panel.
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 await sleep(300);
-for (let i = 0; i < 3; i++) await clickUi('fixture-z-less');
+for (let i = 0; i < 3; i++) await clickUi('soffit-elev-less');
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const textOf = (sel) => {
   const r = cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result;
   return r.elements?.[0]?.text ?? '';
 };
+const underside = Math.floor(joists) - 4;
+await clickUi('soffit-elev-val');
+for(const key of String(underside)) await clickUi('k'+key);
+await clickUi('kok');
+check('soffit underside accepts precise keypad clearance', textOf('#soffit-elev-value') === (underside >= 12 ? Math.floor(underside/12)+"' "+(underside%12)+'"' : underside+'"'));
 console.log('soffit:', textOf('#insp-info'));
 await clickUi('insp-close');
 

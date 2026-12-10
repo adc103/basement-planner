@@ -79,3 +79,49 @@ describe('aperture bounds and dimensions',()=>{
   });
   it.each([['36',36],["3'6",42],["7' 11",95],['36.5',36.5]])('parses %s as %s inches',(value,inches)=>expect(parseLength(value)).toBe(inches));
 });
+
+import { PlanEditTarget } from '../src/app/edit-target';
+import { fixtureTop } from '../src/core/fixtures';
+import { addSoffit } from '../src/core/ops';
+
+it('undoes grouped preview gestures and successive tweaks, without changing the base or proposal', () => {
+  const session = createPlanSession({storage:null});
+  const {store,review}=session;
+  const target=new PlanEditTarget(session);
+  store.edit('wall',d=>addWallBetween(d,{x:0,y:0},{x:100,y:0},{height:96,thickness:4.5}));
+  const base=store.plan;
+  review.propose(base,{summary:'Table',changes:[{kind:'placeFixture',fixture:{id:'table',kind:'new',shape:'box',category:'table',label:'Table',x:10,y:20,z:0,width:30,depth:24,height:30,attachment:{kind:'floor'}}}]});
+  const proposal=review.activeProposal;
+  expect(target.canUndo).toBe(false);
+  target.begin('drag');
+  for(const x of [12,15,18,20]) target.edit('drag',d=>updateFixture(d,'table',{x}));
+  target.end();
+  target.edit('width',d=>updateFixture(d,'table',{width:36}));
+  expect(target.canUndo).toBe(true); expect(target.canRedo).toBe(false);
+  target.undo(); expect(target.plan.fixtures[0]).toMatchObject({x:20,width:30});
+  target.undo(); expect(target.plan.fixtures[0]).toMatchObject({x:10,width:30});
+  expect(target.canUndo).toBe(false);
+  expect(target.undo()).toBeNull();
+  expect(store.plan).toBe(base); expect(review.activeProposal).toBe(proposal);
+  target.redo(); target.redo(); expect(target.plan.fixtures[0]).toMatchObject({x:20,width:36});
+  target.undo(); target.edit('height',d=>updateFixture(d,'table',{height:32}));
+  expect(target.canRedo).toBe(false);
+  review.apply(store);
+  expect(target.canUndo).toBe(true);
+  target.undo(); expect(store.plan).toEqual(base);
+  target.redo(); expect(store.plan.fixtures[0]).toMatchObject({x:20,height:32});
+  session.dispose();
+});
+
+it('keeps a soffit attached to the joists when changing its underside', () => {
+  const {store,dispose}=createPlanSession({storage:null});
+  let id='';
+  store.edit('soffit',d=>{d.settings.joistHeight=96;id=addSoffit(d,[{x:0,y:0},{x:30,y:0},{x:30,y:10},{x:0,y:10}],80)!;});
+  store.edit('clearance',d=>updateFixture(d,id,{z:84}));
+  expect(store.plan.fixtures[0]).toMatchObject({z:84,toJoists:true,height:12});
+  expect(fixtureTop(store.plan,store.plan.fixtures[0]!)).toBe(96);
+  const previous=store.plan;
+  store.edit('invalid',d=>updateFixture(d,id,{z:96}));
+  expect(store.plan).toBe(previous);
+  dispose();
+});

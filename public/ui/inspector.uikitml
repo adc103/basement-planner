@@ -247,6 +247,12 @@
         <Button id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
     </div>
+    <div id="soffit-clearance-row" class="row" style="display: none">
+      <div class="info">Clearance</div>
+      <Button id="soffit-elev-less" variant="secondary"><ButtonLabel>-1 in</ButtonLabel></Button>
+      <Button id="soffit-elev-val" variant="secondary"><ButtonLabel id="soffit-elev-value"></ButtonLabel></Button>
+      <Button id="soffit-elev-more" variant="secondary"><ButtonLabel>+1 in</ButtonLabel></Button>
+    </div>
     <div id="pin-row" class="row" style="display: none">
       <Button id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>
     </div>

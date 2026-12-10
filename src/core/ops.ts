@@ -660,7 +660,12 @@ export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): 
   const f = d.fixtures[index];
   if (!f || f.locked) throw new EditBlocked('That fixture is missing or locked.');
   if (Object.entries(patch).every(([key, value]) => (key === 'yaw' ? f.shape === 'box' && f.yaw : f[key as keyof Fixture]) === value)) return;
-  const next = validateFixture(d, { ...f, ...patch, source: 'manual', ...(patch.height === undefined ? {} : { toJoists: false }) });
+  if (f.shape === 'box' && f.category === 'soffit' && patch.z !== undefined) {
+    const top = d.settings.joistHeight ?? d.settings.wallHeight;
+    if (!(patch.z > 0 && patch.z <= top - 1)) throw new EditBlocked('Clearance must be at least 1 inch below the joists.');
+    patch = { ...patch, height: top - patch.z };
+  }
+  const next = validateFixture(d, { ...f, ...patch, source: 'manual', ...(f.category === 'soffit' && patch.z !== undefined ? { toJoists: true } : patch.height === undefined ? {} : { toJoists: false }) });
   d.fixtures[index] = next;
 }
 

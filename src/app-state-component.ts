@@ -32,6 +32,8 @@ export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room
  */
 export const AppState = createComponent('AppState', {
   tool: { type: Types.Enum, default: Tool.None, enum: Tool },
+  activeToolMode: { type: Types.String, default: 'inactive' },
+  dimensionHudCount: { type: Types.Int32, default: 0 },
   roomPointerActive: { type: Types.Boolean, default: false },
   hoveredPanel: { type: Types.String, default: '' },
   interactionPriority: { type: Types.String, default: 'room-tool' },
