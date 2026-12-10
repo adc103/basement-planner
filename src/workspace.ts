@@ -104,7 +104,10 @@ export class WorkspaceSystem extends createSystem({
   private cameraRequest: AbortController | null = null;
   private voiceRequest: AbortController | null = null;
   private recorder = new VoiceRecorder();
-  private readonly playback = new VoicePlayback(() => {if (this.open) this.refreshChatControls(isLiveAI(loadAIConfig()));});
+  private readonly playback = new VoicePlayback(
+    () => { if (this.open) this.refreshChatControls(isLiveAI(loadAIConfig())); },
+    status => { if (this.open && this.voiceReplies) this.say(status.message); },
+  );
   private voiceReplies = false;
   private transcribing = false;
   private requestBase?: Plan;
@@ -119,6 +122,7 @@ export class WorkspaceSystem extends createSystem({
   private transcript = '';
   private keyboard?: WorkspaceKeyboard;
   private pendingDraft: string | null = null;
+  private retryDraft: string | null = null;
   private seenSummon = -1;
   private reviewKey = '';
   private selectedKind = '';
@@ -243,6 +247,9 @@ export class WorkspaceSystem extends createSystem({
     });
     on('ai-draft-clear', () => { if (!this.aiRequest && !this.voiceRequest) this.clearTranscript(); });
     on('ai-send', (app) => { this.playback.unlock(); void this.send(app); });
+    on('ai-retry', (app) => {
+      if (this.retryDraft !== null) { this.playback.unlock(); void this.send(app, this.retryDraft); }
+    });
     const xr = this.world.renderer.xr;
     const end = () => this.stopInput();
     xr.addEventListener('sessionend', end);
@@ -599,7 +606,7 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({display:recording?'flex':'none'});
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
-    this.doc?.getElementById('ai-send')?.setProperties({ display: busy || recording || this.playback.active ? 'none' : 'flex' });
+    this.paintRetry(live);
     this.doc?.getElementById('ai-stop')?.setProperties({ display: busy || this.playback.active ? 'flex' : 'none' });
     this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy || recording });
     this.updateDraftClear();
@@ -649,6 +656,10 @@ export class WorkspaceSystem extends createSystem({
 
   private updateTranscript(value: string): void {
     if (this.transcript === value) return;
+    if (this.retryDraft !== null && value !== this.retryDraft) {
+      this.retryDraft = null;
+      this.paintRetry(isLiveAI(loadAIConfig()));
+    }
     this.transcript = value;
     this.keyboard?.write(value);
     this.updateDraftClear();
@@ -656,6 +667,13 @@ export class WorkspaceSystem extends createSystem({
     const characters = Array.from(value);
     const preview = characters.length > 340 ? '...' + characters.slice(-340).join('') : value;
     this.setText('ai-transcript-label', headsetText(preview) || 'Type or dictate a request');
+  }
+
+  private paintRetry(live: boolean): void {
+    const available = !this.aiRequest && !this.voiceRequest && !this.playback.active;
+    const retry = available && live && this.retryDraft !== null;
+    this.doc?.getElementById('ai-send')?.setProperties({ display: available && !retry ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-retry')?.setProperties({ display: retry ? 'flex' : 'none' });
   }
 
   private updateDraftClear(): void {
@@ -680,6 +698,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.history.length = 0;
+    this.retryDraft = null;
     this.cancelCamera();
     this.clearPhotos();
     this.clearTranscript();
@@ -699,11 +718,13 @@ export class WorkspaceSystem extends createSystem({
     const prompt = redactAISecrets(draft.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.keyboard?.blur();
-    const userMessage = this.chat?.append('user', prompt);
+    this.retryDraft = null;
+    const userMessage = this.chat?.append('user', prompt, this.photos.length);
     if (!live) {
       this.chat?.append('assistant', 'You are in Local demo. Try Preview demo, or connect a provider in AI Setup on the companion page.');
       this.refreshChatControls(false);
       this.clearTranscript();
+      this.clearPhotos();
       return this.say('');
     }
     const { session } = appContext();
@@ -733,13 +754,14 @@ export class WorkspaceSystem extends createSystem({
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
         prompt, viewer, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, signal: request.signal,
-        onThought: (excerpt) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, excerpt); },
+        onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
       if (this.aiRequest !== request || request.signal.aborted) return;
       if (session.store.plan !== base || review.activeProposal !== proposal || (proposal && review.previewPlan !== adjustedPreviewPlan)) {
         this.chat?.popPendingTurn(this.pendingMessage);
         this.restorePendingDraft();
+        this.retryDraft = this.transcript;
         this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');
         return;
       }
@@ -750,14 +772,15 @@ export class WorkspaceSystem extends createSystem({
       this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000);
       this.say(result.proposal ? 'Review the proposed changes below' : '');
       this.pendingDraft = null;
-      if (!result.issue) this.clearPhotos();
-      if (this.voiceReplies) void this.playback.play(config, reply).catch(() => {if(this.open&&this.voiceReplies)this.say('Voice reply unavailable. Check the speech model in AI Setup.');});
+      this.clearPhotos();
+      if (this.voiceReplies) void this.playback.play(config, reply);
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
         this.chat?.popPendingTurn(this.pendingMessage);
         this.restorePendingDraft();
-        this.chat?.append('assistant', error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.');
-        this.say('Could not send. Try again or edit your message.');
+        this.retryDraft = this.transcript;
+        const reason = error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.';
+        this.say('Could not send: ' + reason + ' Retry or edit your message.');
       }
     } finally {
       if (this.aiRequest === request) {
@@ -775,6 +798,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.cancelCamera();
+    this.retryDraft = null;
     this.clearPhotos();
     this.keyboard?.close();
   }

@@ -3,7 +3,7 @@ import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer,
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
 import { applyProposal, ProposalSchema, type Proposal } from '../core/proposal.js';
-import { createAIClient, jpegMessage, type AIMessage, type ClientOptions } from './client.js';
+import { AI_TOKEN_BUDGET, createAIClient, jpegMessage, type AIMessage, type ClientOptions, type ThoughtUpdate } from './client.js';
 import { redactAISecrets, registerAISecret, type AIConfig } from './config.js';
 import { isScriptModel } from '../core/proceduralModel.js';
 import { prepareModelScript } from '../plan/model-sandbox.js';
@@ -27,7 +27,7 @@ export interface AIRequest {
   signal?: AbortSignal;
   viewer?: AIViewer | null;
   detectedObjects?: readonly AIDetectedObject[];
-  onThought?: (excerpt: string) => void;
+  onThought?: ThoughtUpdate;
   onProgress?: (stage: AIProgress) => void;
 }
 
@@ -35,11 +35,50 @@ const replySchema = z.object({ reply: z.string().trim().min(1) });
 const proposalField = z.object({ proposal: z.unknown().optional() });
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };
 
+/** Prefer the entire JSON, otherwise scan balanced top-level objects while
+ * respecting quoted strings and escaping (including embedded model scripts).
+ * Never promote nested objects from an unfinished outer response. */
+function extractResponse(text: string): unknown {
+  const parse = (source: string): unknown => JSON.parse(source, (_key, value: unknown) =>
+    typeof value === 'string' ? redactAISecrets(value) : value);
+  try { return parse(text.trim()); } catch { /* optional prose / code fences */ }
+  let start = -1, depth = 0, quoted = false, escaped = false;
+  let first: unknown;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (depth === 0) {
+      if (char === '{') {
+        // Ignore prose braces unless the next token could begin a JSON object.
+        let next = i + 1;
+        while (next < text.length && /\s/.test(text[next])) next++;
+        if (text[next] === '"' || text[next] === '}') { start = i; depth = 1; quoted = escaped = false; }
+      }
+      continue;
+    }
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') quoted = true;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) {
+      try {
+        const candidate = parse(text.slice(start, i + 1));
+        first ??= candidate;
+        if (candidate && typeof candidate === 'object' && 'reply' in candidate) return candidate;
+      } catch { /* not a JSON object; continue past this balanced segment */ }
+    }
+  }
+  if (first !== undefined) return first;
+  throw new Error('The model did not return a complete JSON object.');
+}
+
 export function parseAIResponse(text: string, plan: Plan): Parsed {
   let json: unknown;
   try {
-    const clean = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
-    json = JSON.parse(clean, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value);
+    json = extractResponse(text);
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Invalid JSON.' };
   }
@@ -85,7 +124,7 @@ export const aiService = {
       onProgress?.(attempt ? 'repairing' : 'waiting');
       let raw: string;
       try {
-        raw = await client.complete(messages, signal, 8192, input.onThought);
+        raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought);
       } catch (error) {
         if (signal?.aborted || !lastReply) throw error;
         return { reply: lastReply, issue: 'The proposal could not be repaired because the provider did not complete the retry.' };
@@ -117,7 +156,8 @@ export const aiService = {
         { role: 'user', content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Exact error:\n${redactAISecrets(parsed.error)}` },
       );
     }
-    return { reply: lastReply ?? 'The model did not return a usable reply. Try rephrasing your request.',
+    if (!lastReply) throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');
+    return { reply: lastReply,
       issue: `The proposal could not be applied after two repair attempts. ${reason}` };
   },
 };

@@ -88,10 +88,62 @@ function thoughtText(delta: ThoughtDelta): string {
   return '';
 }
 
+export const AI_TOKEN_BUDGET = 16384;
+
+export type ThoughtUpdate = (full: string, preview: string) => void;
+/** Keep the full provider reasoning, but publish only readable whole-word
+ * snapshots. During a sentence, leave the previous complete sentence alone
+ * until a periodic update is due. */
+export class ThoughtBuffer {
+  private full = '';
+  private boundary = 0;
+  private last = -Infinity;
+  private preview = '';
+  constructor(private readonly publish: ThoughtUpdate) {}
+
+  push(fragment: string, now: number): void {
+    this.full += fragment;
+    const remaining = this.full.slice(this.boundary);
+    const ends = [...remaining.matchAll(/[.!?](?=\s|$)|\n/g)];
+    if (ends.length) {
+      const end = ends.at(-1)!.index! + 1;
+      this.boundary += end;
+      for (let i = ends.length - 1; i >= 0; i--) {
+        const previous = i ? ends[i - 1].index! + 1 : 0;
+        const sentence = remaining.slice(previous, ends[i].index! + 1).trim();
+        if (sentence) { this.emit(sentence, now); break; }
+      }
+    } else if (now - this.last >= 600) {
+      // A partial word can straddle stream chunks. Never reveal it until its
+      // trailing whitespace or punctuation has arrived.
+      const words = remaining.match(/^.*\s/s)?.[0].trim();
+      if (words) this.emit(words, now);
+    }
+  }
+
+  private emit(value: string, now: number): void {
+    this.last = now;
+    const cleaned = value.replace(/^#{1,6}\s+/, '').replace(/\s+/g, ' ');
+    // Keep the beginning of a long sentence stable, rather than a sliding tail.
+    const end = cleaned.lastIndexOf(' ', 220);
+    this.preview = cleaned.length <= 220 ? cleaned : end > 0 ? cleaned.slice(0, end) + '...' : 'Reviewing details...';
+    this.publish(redactAISecrets(this.full), redactAISecrets(this.preview));
+  }
+
+  finish(): void {
+    if (!this.full) return;
+    // The final fragment may be a complete thought without punctuation.
+    const tail = this.full.slice(this.boundary).trim();
+    if (tail) this.emit(tail, this.last);
+    else this.publish(redactAISecrets(this.full), redactAISecrets(this.preview));
+  }
+}
+
 function completionText(body: unknown): string {
   const parsed = completionSchema.safeParse(body);
   if (!parsed.success) throw new Error('The endpoint did not return a Chat Completions response. Check OpenAI compatibility.');
   const response = parsed.data.choices[0]!;
+  if (response.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
   if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
   return response.message.content ?? '';
 }
@@ -104,7 +156,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
 
   return {
     sdk,
-    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = 8192, onThought?: (excerpt: string) => void): Promise<string> {
+    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate): Promise<string> {
       let partial = false;
       while (true) {
         signal?.throwIfAborted();
@@ -119,26 +171,21 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal }).withResponse();
           // Some compatible endpoints return JSON even when stream:true.
           if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json());
-          let reply = '', thoughts = '';
-          let lastThought = -Infinity;
+          let reply = '';
+          const thoughts = onThought ? new ThoughtBuffer(onThought) : null;
           for await (const chunk of data) {
             signal?.throwIfAborted();
             if ((chunk as unknown as {error?: unknown}).error) throw new Error('The provider interrupted the response. Try again.');
             const choice = chunk.choices?.[0];
+            if (choice?.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
             if (!choice?.delta) continue;
             partial = true;
             if (choice.delta.refusal || choice.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
             reply += choice.delta.content ?? '';
             const fragment = thoughtText(choice.delta as ThoughtDelta);
-            if (fragment && onThought) {
-              thoughts = (thoughts + fragment).slice(-360);
-              const now = performance.now();
-              if (now - lastThought >= 140) {
-                lastThought = now;
-                onThought(redactAISecrets(thoughts));
-              }
-            }
+            if (fragment) thoughts?.push(fragment, performance.now());
           }
+          thoughts?.finish();
           return reply;
         } catch (error) {
           if (signal?.aborted) signal.throwIfAborted();

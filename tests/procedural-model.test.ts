@@ -1,3 +1,4 @@
+import * as sandbox from '../src/plan/model-sandbox';
 import { Vector3 } from '@iwsdk/core';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_MODELS } from '../src/core/builtinModels';
@@ -108,4 +109,37 @@ describe('declarative fixture models', () => {
     disposeFixtureModel(compiled);
     for (const spy of spies) expect(spy).toHaveBeenCalledOnce();
   });
+});
+
+it('renders pending script bounds and reuses the placeholder through a move, then swaps at the edited pose', async()=>{
+  const plan=createEmptyPlan();
+  plan.models['pending-model']={kind:'script',bounds:[24,18,30],code:'add(new THREE.BoxGeometry(24,18,30));'};
+  plan.fixtures.push(FixtureSchema.parse({id:'pending',kind:'new',shape:'box',category:'table',x:10,y:20,z:3,width:24,depth:18,height:30,yaw:.25,attachment:{kind:'floor'},assetId:'pending-model'}));
+  const commands:sandbox.ModelCommand[]=[{type:'box',args:[24,18,30],matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,15,1],style:{color:'#aabbcc',finish:'wood'},mirrorX:false}];
+  let complete!: (commands:sandbox.ModelCommand[])=>void;
+  const job=new Promise<sandbox.ModelCommand[]>(r=>{complete=r;});
+  const prepare=vi.spyOn(sandbox,'prepareModelScript').mockReturnValue(job);
+  const prepared=vi.spyOn(sandbox,'preparedCommands').mockReturnValue(undefined);
+  const models=new FixtureModels();
+  try {
+    models.rebuild(plan,null);
+    const loading=models.boxes.getObjectByName('FixtureLoading:pending')!;
+    expect(loading.position.toArray()).toEqual([.254,.07619999999999999,.508]);
+    expect(loading.getObjectByName('Loading fixture fill')?.scale.toArray()).toEqual([24*.0254,30*.0254,18*.0254]);
+    expect(models.hasVisual('pending')).toBe(true);
+    const moved={...plan,fixtures:[{...plan.fixtures[0],x:40,y:50,yaw:1,width:32} as typeof plan.fixtures[0]]};
+    models.rebuild(moved,null);
+    expect(models.boxes.getObjectByName('FixtureLoading:pending')).toBe(loading);
+    expect(loading.rotation.y).toBe(-1);
+    expect(loading.position.x).toBeCloseTo(40*.0254);
+    expect(prepare).toHaveBeenCalledOnce();
+    prepared.mockReturnValue(commands);complete(commands);
+    await job;await Promise.resolve();await Promise.resolve();
+    models.rebuild(moved,null);
+    expect(models.boxes.getObjectByName('FixtureLoading:pending')).toBeUndefined();
+    const solid=models.boxes.getObjectByName('FixtureModel:pending')!;
+    expect(solid.position.x).toBeCloseTo(40*.0254);
+    expect(solid.rotation.y).toBe(-1);
+    expect(solid.children[0].scale.x).toBeCloseTo(32*.0254/24);
+  } finally {models.dispose();prepare.mockRestore();prepared.mockRestore();}
 });

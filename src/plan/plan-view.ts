@@ -300,7 +300,7 @@ export class PlanViewSystem extends createSystem({
       this.comparisonPlan = compare;
       this.modelRevision = this.fixtureModels.revision;
       this.fixtureModels.rebuild(plan, compare);
-      const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.boxes.children.some(child => child.name === `FixtureModel:${f.id}`))
+      const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.hasVisual(f.id))
         .map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
       this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
       this.fixtureFill.geometry.dispose();

@@ -20,6 +20,43 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       return { enabled:true };
     }
     if (action === 'camera-fail-next') { window.plannerAIScenario.failPhoto = true; return { ok:true }; }
+    if (action === 'loading-fixture') {
+      const { planSpace } = await import('/src/app/plan-space.ts');
+      const { appContext } = await import('/src/app/context.ts');
+      const { editTarget } = await import('/src/app/edit-target.ts');
+      const { updateFixture } = await import('/src/core/ops.ts');
+      const { session } = appContext();
+      const { review, store } = session;
+      const base = store.plan;
+      if(review.activeProposal) throw Error('Expected no active review before loading test');
+      const id='loading-preview-fixture', assetId='loading-preview-model';
+      const waitFor = async (predicate, timeout=5000)=>{
+        const end=performance.now()+timeout;
+        do { const value=predicate(); if(value)return value; await new Promise(r=>setTimeout(r,15)); } while(performance.now()<end);
+        return null;
+      };
+      try {
+        // Seed a valid but unprepared custom model exactly as a loaded review
+        // would. Keep the real isolated worker busy long enough for a frame
+        // to render the pending bounds; its normal sandbox timeout still applies.
+        review.propose(base,{summary:'Pending furniture preview',changes:[
+          {kind:'defineModel',id:assetId,model:{kind:'script',bounds:[24,18,30],code:'const until=Date.now()+650; while(Date.now()<until){}; add(new THREE.BoxGeometry(24,18,30).translate(0,0,15),{color:"#886644",finish:"wood"});'}},
+          {kind:'placeFixture',fixture:{id,assetId,kind:'new',shape:'box',category:'table',x:25,y:-75,z:0,width:24,depth:18,height:30,yaw:.25,attachment:{kind:'floor'}}}
+        ]});
+        const pending=await waitFor(()=>planSpace.getObjectByName('FixtureLoading:'+id));
+        if(!pending)return {placeholder:false};
+        const fill=pending.getObjectByName('Loading fixture fill');
+        const before={position:pending.position.toArray(),yaw:pending.rotation.y,size:fill?.scale.toArray(),opacity:fill?.material.opacity,outline:!!pending.getObjectByName('Loading fixture outline')};
+        // Edit using the exact transactional target that controller grip
+        // uses; move without touching the model definition or worker job.
+        editTarget().edit('Move pending fixture', d=>updateFixture(d,id,{x:42,y:-80,yaw:.75,width:32}));
+        const moved=review.previewPlan?.fixtures.find(f=>f.id===id);
+        const compiled=await waitFor(()=>planSpace.getObjectByName('FixtureModel:'+id),7000);
+        const mesh=compiled?.children.find(c=>c.userData.finish!==undefined);
+        return {placeholder:true,before,moved,compiled:!!mesh,after:compiled&&{position:compiled.position.toArray(),yaw:compiled.rotation.y,scale:mesh?.scale.toArray()},
+          placeholderRemoved:!planSpace.getObjectByName('FixtureLoading:'+id),committed:store.plan!==base};
+      } finally { review.discard(); }
+    }
     if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
@@ -172,7 +209,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         return new Response(new ReadableStream({
           start(controller){
             controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
-            timer=setTimeout(()=>{controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.'})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.'})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
           },
           cancel(){clearTimeout(timer);}
         }),{headers:{'content-type':'text/event-stream'}});
@@ -184,6 +221,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
             yaw:context.plan.viewer.facingViewerYaw,attachment:{kind:'floor'}}
         }]}})}}]});
       }
+      if(prompt==='Describe attached photo' && calls.filter(c=>c.prompt===prompt).length===1)
+        return Response.json({error:{message:'Temporary provider failure'}},{status:503});
       if(prompt==='Describe attached photo')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I received your photo.'})}}]});
       if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });

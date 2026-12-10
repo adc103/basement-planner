@@ -141,3 +141,65 @@ it('loads legacy cutouts without an explicit color',()=>{
   const legacy={id:'legacy',wallId:'wall',points:[{u:0,v:0},{u:8,v:0},{u:8,v:8}]};
   expect(CutoutSchema.parse(legacy).color).toBe('#f59e0b');
 });
+
+describe('generic proposal patches', () => {
+  function seeded() {
+    const session = createPlanSession({storage:null});
+    const {store}=session;
+    let wall='', cut='';
+    store.edit('Room and furnishings',d=>{
+      const points=[{x:0,y:0},{x:160,y:0},{x:160,y:120},{x:0,y:120}];
+      for(let i=0;i<4;i++){
+        const id=addWallBetween(d,points[i]!,points[(i+1)%4]!,{height:96,thickness:4.5,kind:i===0?'existing':'new'})!;
+        if(i===0)wall=id;
+      }
+      cut=addCutout(d,wall,[{u:10,v:10},{u:30,v:10},{u:30,v:30},{u:10,v:30}])!;
+      d.rooms.push({id:'room',seed:{x:80,y:60},name:'Room',finish:'none',ceilingType:null,ceilingHeight:null,ceilingPaint:null,locked:false});
+      d.fixtures.push({id:'box',kind:'new',shape:'box',category:'table',label:'Table',x:70,y:50,z:0,width:30,depth:24,height:30,attachment:{kind:'floor'},yaw:0,source:'manual',locked:false,toJoists:false});
+    });
+    return {session,wall,cut};
+  }
+  it('applies and undoes all five patch operations atomically',()=>{
+    const {session,wall,cut}=seeded(),{store,review}=session;
+    const before=store.plan;
+    review.propose(before,{summary:'Generic updates',changes:[
+      {kind:'patchWall',id:wall,patch:{height:108,thickness:6,paint:'white',studSize:'2x6'}},
+      {kind:'patchCutout',id:cut,patch:{color:'#38bdf8',width:40,height:30,sill:20}},
+      {kind:'patchFixture',id:'box',patch:{label:'Desk',category:'desk',kind:'real',x:90,y:60,z:2,width:42,depth:28,height:32,yaw:1}},
+      {kind:'patchRoom',id:'room',patch:{name:'Office',finish:'lvp',ceilingType:'drop',ceilingHeight:90,ceilingPaint:'gray'}},
+      {kind:'patchSettings',patch:{defaultFloorFinish:'tile',wallHeight:108,joistHeight:112}},
+    ]});
+    const after=review.previewPlan!;
+    expect(after.walls.find(w=>w.id===wall)).toMatchObject({height:108,thickness:6,paint:'white',framing:{studSize:'2x6'}});
+    expect(after.cutouts[0].color).toBe('#38bdf8');
+    expect(cutoutBounds(after.cutouts[0])).toMatchObject({width:40,height:30,v:20});
+    expect(after.fixtures[0]).toMatchObject({label:'Desk',kind:'real',x:90,y:60,z:2,width:42,depth:28,height:32,yaw:1});
+    expect(after.rooms[0]).toMatchObject({name:'Office',finish:'lvp',ceilingType:'drop',ceilingHeight:90,ceilingPaint:'gray'});
+    expect(after.settings).toMatchObject({defaultFloorFinish:'tile',wallHeight:108,joistHeight:112});
+    expect(review.apply(store)).toBe(true);
+    store.undo();expect(store.plan).toEqual(before);
+    store.redo();expect(store.plan.fixtures[0].label).toBe('Desk');
+    session.dispose();
+  });
+  it('rejects locked geometry, out-of-bounds patches, empty patches, and invalid kind transitions',()=>{
+    const {session,wall,cut}=seeded(),{store,review}=session;
+    const invalid=[
+      {kind:'patchCutout',id:cut,patch:{height:200,sill:20}},
+      {kind:'patchWall',id:wall,patch:{kind:'new'}},
+      {kind:'patchWall',id:wall,patch:{height:25}},
+      {kind:'patchFixture',id:'box',patch:{width:-1}},
+      {kind:'patchSettings',patch:{}},
+      {kind:'patchRoom',id:'room',patch:{name:''}},
+    ];
+    for(const op of invalid) expect(()=>review.propose(store.plan,{summary:'Invalid',changes:[op]})).toThrow();
+    store.edit('Lock',d=>{d.walls.find(w=>w.id===wall)!.locked=true;d.cutouts[0].locked=true;d.fixtures[0].locked=true;d.rooms[0].locked=true;});
+    for(const op of [
+      {kind:'patchWall',id:wall,patch:{paint:'black'}},
+      {kind:'patchCutout',id:cut,patch:{color:'#ffffff'}},
+      {kind:'patchFixture',id:'box',patch:{x:100}},
+      {kind:'patchRoom',id:'room',patch:{name:'Other'}},
+      {kind:'patchSettings',patch:{joistHeight:100}},
+    ]) expect(()=>review.propose(store.plan,{summary:'Locked',changes:[op]})).toThrow(/lock/i);
+    session.dispose();
+  });
+});

@@ -119,7 +119,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
-      removed: w.demolish, locked: w.locked, paint: w.paint };
+      removed: w.demolish, locked: w.locked, paint: w.paint, studSize: w.framing.studSize };
   });
   const openings = sorted(plan.openings).map((o) => ({
     id: o.id, wall: o.wallId, type: o.type, kind: o.kind, offset: inches(o.offset), width: inches(o.width),
@@ -159,10 +159,10 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     })),
     soffits: sorted(fixtureSoffits(plan)).map(({ id, bottom }) => ({ id, bottom: inches(bottom) })),
   };
-  const cutouts = sorted(plan.cutouts).map(({ id, wallId, points }) => {
+  const cutouts = sorted(plan.cutouts).map(({ id, wallId, points, color }) => {
     const u = points.map((p) => p.u), v = points.map((p) => p.v);
     const bottom = Math.min(...v), left = Math.min(...u);
-    return { id, wallId, offset: inches(left), width: inches(Math.max(...u) - left),
+    return { id, wallId, color, offset: inches(left), width: inches(Math.max(...u) - left),
       height: inches(Math.max(...v) - bottom), bottom: inches(bottom) };
   });
   const rooms = resolved.map(({ room, face }) => ({
@@ -191,7 +191,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
+    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, wallHeight: plan.settings.wallHeight, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

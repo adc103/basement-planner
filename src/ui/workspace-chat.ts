@@ -2,7 +2,7 @@ import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { chatBlocks, headsetText } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
-type Thought = { section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; body: UIKit.Text; expanded: boolean; excerpt: string; stage: string; seconds: number; done: boolean };
+type Thought = { section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; body: UIKit.Text; expanded: boolean; full: string; excerpt: string; paintedLabel?: string; paintedText?: string; paintedExpanded?: boolean; stage: string; seconds: number; done: boolean };
 type Message = { role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
 const MESSAGE_LIMIT = 40;
 
@@ -34,11 +34,11 @@ export class WorkspaceChat {
     pill.name = id;
     const label = new UIKit.Text({ text: 'Thinking... 0s v', fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
     const body = new UIKit.Text({ text: '', width: '100%', minWidth: 0, flexShrink: 1,
-      color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, maxHeight: 58, overflow: 'hidden' }, ['chat-thought-copy']);
+      color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, whiteSpace: 'pre-line' }, ['chat-thought-copy']);
     pill.add(label);
     section.add(pill, body);
     entry.bubble.add(section);
-    const thought: Thought = entry.thought = { section, pill, label, body, expanded: true, excerpt: '', stage: '', seconds: 0, done: false };
+    const thought: Thought = entry.thought = { section, pill, label, body, expanded: true, full: '', excerpt: '', stage: '', seconds: 0, done: false };
     pill.addEventListener('click', () => {
       thought.expanded = !thought.expanded;
       this.paintThought(thought);
@@ -52,12 +52,12 @@ export class WorkspaceChat {
     this.paintThought(thought);
   }
 
-  updateThought(stage: string, seconds: number, excerpt?: string): void {
+  updateThought(stage: string, seconds: number, full?: string, preview?: string): void {
     const thought = this.pending?.thought;
     if (!thought) return;
     thought.stage = stage;
     thought.seconds = seconds;
-    if (excerpt) thought.excerpt = headsetText(excerpt.slice(-220)).replace(/\s+/g, ' ');
+    if (full !== undefined) { thought.full = headsetText(full); thought.excerpt = headsetText(preview ?? full); }
     this.paintThought(thought);
   }
 
@@ -70,7 +70,7 @@ export class WorkspaceChat {
     thought.seconds = elapsedSec;
     thought.expanded = false;
     this.paintThought(thought);
-    if (!thought.excerpt && elapsedSec < 1) thought.section.setProperties({ display: 'none' });
+    if (!thought.full && elapsedSec < 1) thought.section.setProperties({ display: 'none' });
     entry.text = text;
     this.addCopy(entry.bubble, false, text);
     this.scrollTo = entry;
@@ -84,15 +84,24 @@ export class WorkspaceChat {
   }
 
   private paintThought(thought: Thought): void {
-    thought.label.setProperties({ text: (thought.done ? `Thought for ${Math.max(1, Math.round(thought.seconds))}s` : `Thinking... ${Math.floor(thought.seconds)}s`) + (thought.expanded ? ' v' : ' >') });
-    thought.body.setProperties({ display: thought.expanded ? 'flex' : 'none', text: thought.excerpt || thought.stage || 'Preparing your request' });
+    const label = (thought.done ? `Thought for ${Math.max(1, Math.round(thought.seconds))}s` : `Thinking... ${Math.floor(thought.seconds)}s`) + (thought.expanded ? ' v' : ' >');
+    const text = (thought.done ? thought.full : thought.excerpt) || thought.stage || 'Preparing your request';
+    if (label !== thought.paintedLabel) {
+      thought.label.setProperties({ text: label });
+      thought.paintedLabel = label;
+    }
+    if (text !== thought.paintedText || thought.expanded !== thought.paintedExpanded) {
+      thought.body.setProperties({ display: thought.expanded ? 'flex' : 'none', text });
+      thought.paintedText = text;
+      thought.paintedExpanded = thought.expanded;
+    }
   }
 
   get hasMessages(): boolean {
     return this.entries.length > 0;
   }
 
-  append(role: Role, text: string): Message | undefined {
+  append(role: Role, text: string, photoCount = 0): Message | undefined {
     if (!this.messages) return;
     const user = role === 'user';
     const editId = user && this.onEdit ? `ai-edit-message-${++this.messageSerial}` : undefined;
@@ -111,6 +120,11 @@ export class WorkspaceChat {
       text: user ? this.onEdit ? 'You | Tap to edit' : 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
     }));
     if (text) this.addCopy(bubble, user, text);
+    if (user && photoCount > 0) {
+      bubble.add(new UIKit.Text({ text: photoCount + (photoCount === 1 ? ' photo' : ' photos'),
+        color: '#c3e6ff', fontSize: 14, fontWeight: 600, alignSelf: 'flex-start', backgroundColor: '#253f50',
+        borderRadius: 6, padding: 5 }, ['chat-photo-badge']));
+    }
     this.doc.getElementById('ai-empty')?.setProperties({ display: 'none' });
     this.messages.add(bubble);
     const entry = { role, text, bubble };
