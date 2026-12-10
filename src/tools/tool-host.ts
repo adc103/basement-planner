@@ -16,7 +16,7 @@ export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, mar
   if (tool === Tool.Workspace && camera) return 'workspace-camera';
   if (tool === Tool.Workspace && marking) return 'workspace-mark';
   switch (tool) {
-    case Tool.None: case Tool.Select: case Tool.Workspace: return 'select';
+    case Tool.Select: case Tool.Workspace: return 'select';
     case Tool.Delete: return 'delete';
     case Tool.Walls: return 'walls';
     case Tool.Doors: return 'doors';
@@ -97,7 +97,7 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     if (!app) { this.lifecycle?.stop(); return; }
     const tool = (app.getValue(AppState, 'tool') ?? Tool.None) as ToolId;
     const inXR = this.world.renderer.xr.getSession() !== null;
-    const mode = resolveToolMode(inXR, roomState.ready && !app.getValue(AppState,'settingsOpen'), tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
+    const mode = resolveToolMode(inXR, roomState.ready && !app.getValue(AppState,'settingsOpen'), app.getValue(AppState,'workspaceWalkTalk')&&tool===Tool.Workspace?Tool.None:tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
     const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
     this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);
     app.setValue(AppState,'activeToolMode',mode);

@@ -87,6 +87,11 @@
 </style>
 <Panel class="root">
   <div class="content">
+    <div id="walk-talk-controls" class="groups" style="display: none">
+      <Button id="walk-mic" size="sm" variant="primary"><ButtonLabel id="walk-mic-label">Speak</ButtonLabel></Button>
+      <Button id="walk-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
+      <Button id="walk-open-chat" size="sm" variant="secondary"><ButtonLabel>Open chat</ButtonLabel></Button>
+    </div>
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
       <Button class="dock-button" id="tool-select" variant="primary"><ButtonLabel>Select</ButtonLabel></Button>
@@ -165,30 +170,30 @@
       </Button>
       <Button id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
       <Button id="sound-effects" variant="primary"><ButtonLabel id="sound-effects-label">Sounds on</ButtonLabel></Button>
-      <div class="show-title">Show (lit = on)</div>
+      <div class="show-title">Show layers</div>
       <Button id="view-scan" variant="primary" style="display: none">
         <ButtonLabel>Alignment overlay</ButtonLabel>
-      </Button>
+      <div id="view-scan-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-pictures" variant="primary">
         <ButtonLabel>Pictures</ButtonLabel>
-      </Button>
-      <Button id="show-fixtures" variant="primary"><ButtonLabel>Fixtures</ButtonLabel></Button>
+      <div id="show-pictures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+      <Button id="show-fixtures" variant="primary"><ButtonLabel>Fixtures</ButtonLabel><div id="show-fixtures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-realwalls" variant="primary">
         <ButtonLabel>Real walls</ButtonLabel>
-      </Button>
+      <div id="show-realwalls-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-planwalls" variant="primary">
         <ButtonLabel>Planned walls</ButtonLabel>
-      </Button>
-      <Button id="show-floor-finishes" variant="secondary"><ButtonLabel>Floor finishes</ButtonLabel></Button>
+      <div id="show-planwalls-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+      <Button id="show-floor-finishes" variant="secondary"><ButtonLabel>Floor finishes</ButtonLabel><div id="show-floor-finishes-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-ceilings" variant="primary">
         <ButtonLabel>Ceilings</ButtonLabel>
-      </Button>
+      <div id="show-ceilings-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-measures" variant="primary">
         <ButtonLabel>Measurements</ButtonLabel>
-      </Button>
+      <div id="show-measures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
       <Button id="show-roomnames" variant="primary">
         <ButtonLabel>Room names</ButtonLabel>
-      </Button>
+      <div id="show-roomnames-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
     </div>
     <div id="tool-controls" style="display: none; flex-direction: column; gap: 6px">
       <div id="wall-kind-controls" class="groups" style="display: none">

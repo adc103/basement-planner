@@ -1,3 +1,4 @@
+import { isSimplePolygon } from './proceduralModel.js';
 import { validateFixture } from './fixtures.js';
 import type { Draft } from 'immer';
 import { soffitPoly } from './ceiling.js';
@@ -1088,4 +1089,104 @@ export function setOpeningBounds(d: Draft<Plan>, id: string, bounds: {offset:num
   const offset=clampOpeningOffset(wallLength(d,w as Wall),bounds.width,bounds.offset);
   if(offset===null||Math.abs(offset-bounds.offset)>1e-6||openingOverlaps(d,o.wallId,offset,bounds.width,id)) return false;
   Object.assign(o,bounds);return true;
+}
+
+/** Move one freehand vertex, rejecting any invalid outline atomically. */
+export function moveCutoutVertex(d: Draft<Plan>, id: string, index: number, u: number, v: number, snap = .75): boolean {
+  const c = d.cutouts.find(x=>x.id===id), w=c&&d.walls.find(x=>x.id===c.wallId);
+  if (!c || !w || c.locked || w.locked || w.demolish || !Number.isInteger(index) || index<0 || index>=c.points.length || !Number.isFinite(u+v)) return false;
+  const length=wallLength(d,w);
+  u=Math.max(0,Math.min(length,u));v=Math.max(0,Math.min(w.height,v));
+  const prev=c.points[(index+c.points.length-1)%c.points.length], next=c.points[(index+1)%c.points.length];
+  const axis=(value:number,a:number,b:number)=>Math.min(Math.abs(value-a),Math.abs(value-b))<=snap?(Math.abs(value-a)<=Math.abs(value-b)?a:b):value;
+  u=axis(u,prev.u,next.u);v=axis(v,prev.v,next.v);
+  const points=c.points.map((p,i)=>i===index?{u,v}:{u:p.u,v:p.v});
+  if(Math.abs(polygonArea(points))<CUTOUT_MIN_IN*CUTOUT_MIN_IN||!isSimplePolygon(points.map(p=>[p.u,p.v])))return false;
+  c.points[index]={u,v};return true;
+}
+
+type DuplicateKind='fixture'|'pin'|'soffit'|'door'|'cutout';
+/** Closest free slot to the right, then left, with a six-inch separation. */
+function freeSlot(length:number,width:number,center:number, occupied: {lo:number;hi:number}[], edge=0):number|null {
+  const half=width/2, min=edge+half,max=length-edge-half,gap=6;
+  if(min>max)return null;
+  const choices=[center+width+gap,center-width-gap,min,max];
+  for(const interval of occupied)choices.push(interval.hi+half+gap,interval.lo-half-gap);
+  const okay=choices.filter(x=>x>=min-1e-7&&x<=max+1e-7&&occupied.every(i=>x-half>=i.hi+gap-1e-7||x+half<=i.lo-gap+1e-7));
+  okay.sort((a,b)=>Number(a<center)-Number(b<center)||Math.abs(a-center)-Math.abs(b-center));
+  return okay[0]??null;
+}
+export function duplicateItem(d:Draft<Plan>,kind:DuplicateKind,id:string):string|null {
+  if(kind==='door') {
+    const o=d.openings.find(x=>x.id===id),w=o&&d.walls.find(x=>x.id===o.wallId);
+    if(!o||!w||o.locked||w.locked||w.demolish)return null;
+    const offset=freeSlot(wallLength(d,w),o.width,o.offset,d.openings.filter(x=>x.wallId===w.id).map(x=>({lo:x.offset-x.width/2,hi:x.offset+x.width/2})),OPENING_END_CLEARANCE);
+    if(offset===null)return null;
+    const copy=OpeningSchema.parse({...o,id:newId('op'),offset,locked:false,fromScan:false,evidence:'manual',confidence:null});
+    d.openings.push(copy);return copy.id;
+  }
+  if(kind==='cutout'){
+    const c=d.cutouts.find(x=>x.id===id),w=c&&d.walls.find(x=>x.id===c.wallId);
+    if(!c||!w||c.locked||w.locked||w.demolish)return null;
+    const b=cutoutBounds(c);
+    const offset=freeSlot(wallLength(d,w),b.width,b.u+b.width/2,d.cutouts.filter(x=>x.wallId===w.id).map(x=>{const bounds=cutoutBounds(x);return {lo:bounds.u,hi:bounds.u+bounds.width};}));
+    if(offset===null)return null;
+    const delta=offset-b.u-b.width/2,copyId=newId('cut');
+    d.cutouts.push({...c,id:copyId,locked:false,evidence:'manual',confidence:null,points:c.points.map(p=>({u:p.u+delta,v:p.v}))});return copyId;
+  }
+  const f=d.fixtures.find(x=>x.id===id);
+  if(!f||f.locked)return null;
+  const copyId=newId('fx');
+  if(f.attachment.kind==='wall'){
+    const attachment=f.attachment,w=d.walls.find(x=>x.id===attachment.wallId);
+    if(!w||w.locked||w.demolish)return null;
+    const length=wallLength(d,w), {a,b}=wallEnds(d,w);
+    const current=f.shape==='point'?locateOnWall(d,w,f).along:attachment.offset;
+    const occupied=d.fixtures.flatMap(x=>x.attachment.kind==='wall'&&x.attachment.wallId===w.id&&x.attachment.side===attachment.side
+      ? [{lo:(x.shape==='point'?locateOnWall(d,w,x).along:x.attachment.offset)-x.width/2,hi:(x.shape==='point'?locateOnWall(d,w,x).along:x.attachment.offset)+x.width/2}]:[]);
+    const offset=freeSlot(length,f.width,current,occupied);
+    if(offset===null)return null;
+    const shift=offset-current;
+    return placeFixture(d,{...f,x:f.x+(b.x-a.x)*shift/length,y:f.y+(b.y-a.y)*shift/length,attachment:{...attachment,offset},locked:false,source:'manual',scanKey:undefined},copyId);
+  }
+  return placeFixture(d,{...f,x:f.x+f.width+6,locked:false,source:'manual',scanKey:undefined},copyId);
+}
+
+export function centerItemOnWall(d:Draft<Plan>,kind:DuplicateKind,id:string):boolean {
+  if(kind==='door'){
+    const o=d.openings.find(x=>x.id===id),w=o&&d.walls.find(x=>x.id===o.wallId);
+    return !!o&&!!w&&!w.locked&&!w.demolish&&setOpeningBounds(d,id,{offset:wallLength(d,w)/2,width:o.width,height:o.height,sill:o.sill});
+  }
+  if(kind==='cutout'){
+    const c=d.cutouts.find(x=>x.id===id),w=c&&d.walls.find(x=>x.id===c.wallId);
+    if(!c||!w||w.locked||w.demolish)return false;
+    const b=cutoutBounds(c);
+    return moveCutout(d,id,(wallLength(d,w)-b.width)/2-b.u,0);
+  }
+  const f=d.fixtures.find(x=>x.id===id);
+  if(f?.shape!=='rect'||f.locked)return false;
+  const w=d.walls.find(x=>x.id===f.attachment.wallId);
+  if(!w||w.locked||w.demolish||f.width>wallLength(d,w))return false;
+  updateFixture(d,id,{attachment:{...f.attachment,offset:wallLength(d,w)/2}});return true;
+}
+
+/** Nearest parallel wall with positive longitudinal overlap, measured face to face. */
+export function nearestParallelWall(plan:AnyPlan,id:string):{id:string;gap:number;normal:Vec2}|null {
+  const w=plan.walls.find(x=>x.id===id);if(!w||w.demolish)return null;
+  const {a,b}=wallEnds(plan,w),len=wallLength(plan,w);
+  if(len<.5)return null;
+  const dx=(b.x-a.x)/len,dy=(b.y-a.y)/len,nx=-dy,ny=dx;
+  let best:{id:string;gap:number;normal:Vec2}|null=null;
+  for(const other of plan.walls){
+    if(other.id===id||other.demolish)continue;
+    const ends=wallEnds(plan,other),l=wallLength(plan,other);if(l<.5)continue;
+    if(Math.abs(dx*(ends.b.y-ends.a.y)-dy*(ends.b.x-ends.a.x))>l*.002)continue;
+    const u=(ends.a.x-a.x)*dx+(ends.a.y-a.y)*dy,v=(ends.b.x-a.x)*dx+(ends.b.y-a.y)*dy;
+    if(Math.min(len,Math.max(u,v))-Math.max(0,Math.min(u,v))<=.5)continue;
+    const center=(ends.a.x-a.x)*nx+(ends.a.y-a.y)*ny;
+    const gap=Math.abs(center)-(w.thickness+other.thickness)/2;
+    if(gap<0||best&&best.gap<=gap)continue;
+    const sign=Math.sign(center);best={id:other.id,gap,normal:{x:nx*sign,y:ny*sign}};
+  }
+  return best;
 }

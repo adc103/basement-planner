@@ -58,7 +58,8 @@
 </style>
 <Panel class="root">
   <div id="insp-edit" class="content">
-    <div id="insp-title" class="title">Wall</div>
+    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <div class="row"><Button id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
     <div class="info">Hold grip to move</div>
     <div id="insp-info" class="info">-</div>
     <div id="wall-row-1" class="row">

@@ -12,7 +12,9 @@ import { AI_SYSTEM_PROMPT } from './prompt.js';
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
 export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
-export type AIResult = { reply: string; proposal?: Proposal; issue?: string };
+const focusSchema=z.object({kind:z.enum(['wall','door','cutout','fixture','room']),id:z.string(),label:z.string().trim().max(48).optional()});
+export type AIFocus=z.infer<typeof focusSchema>;
+export type AIResult = { reply: string; focus?: AIFocus[]; proposal?: Proposal; issue?: string };
 export interface AIRequest {
   config: AIConfig;
   plan: Plan;
@@ -32,7 +34,7 @@ export interface AIRequest {
 }
 
 const replySchema = z.object({ reply: z.string().trim().min(1) });
-const proposalField = z.object({ proposal: z.unknown().optional() });
+const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional() });
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };
 
 /** Prefer the entire JSON, otherwise scan balanced top-level objects while
@@ -85,13 +87,21 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
   const response = replySchema.safeParse(json);
   if (!response.success) return { error: response.error.message };
   const { reply } = response.data;
-  const { proposal } = proposalField.parse(json);
-  if (proposal === undefined) return { result: { reply } };
+  const { proposal, focus:rawFocus } = proposalField.parse(json);
+  const focus:AIFocus[]=[];
+  if(Array.isArray(rawFocus))for(const entry of rawFocus){
+    const parsed=focusSchema.safeParse(entry);if(!parsed.success)continue;
+    const f=parsed.data,items=f.kind==='wall'?plan.walls:f.kind==='door'?plan.openings:f.kind==='cutout'?plan.cutouts:f.kind==='fixture'?plan.fixtures:plan.rooms;
+    if(items.some(x=>x.id===f.id)&&!focus.some(x=>x.kind===f.kind&&x.id===f.id))focus.push(f);
+    if(focus.length===4)break;
+  }
+  const result:AIResult={reply,...(focus.length?{focus}:{})};
+  if (proposal === undefined) return { result };
   const parsed = ProposalSchema.safeParse(proposal);
   if (!parsed.success) return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
   try {
     if (applyProposal(plan, parsed.data) === plan) throw new Error('This proposal would make no changes.');
-    return { result: { reply, proposal: parsed.data } };
+    return { result: { ...result, proposal: parsed.data } };
   } catch (error) {
     const message = error instanceof Error ? redactAISecrets(error.message) : 'The proposal cannot be applied to the plan.';
     return { reply, error: message, reason: message.split('\n')[0]?.slice(0, 180) };

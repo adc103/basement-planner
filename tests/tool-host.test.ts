@@ -29,3 +29,8 @@ describe('ToolHost lifecycle', () => {
     expect(resolveToolMode(true,true,Tool.Measure,false,false)).toBe('measure');
   });
 });
+
+it('quiet mode has no selection tools or hover HUD',()=>{
+  expect(resolveToolMode(true,true,Tool.None,false,false)).toBe('inactive');
+  expect(resolveToolMode(true,true,Tool.Select,false,false)).toBe('select');
+});

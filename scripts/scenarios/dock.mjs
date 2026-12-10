@@ -31,9 +31,11 @@ const fits = (layout, ids) => ids.every((id) => {
   return Number.isFinite(width) && Number.isFinite(x) && Number.isFinite(size) && Math.abs(x) + size / 2 <= width / 2 + 1 && !element.state.clipped;
 });
 check('Select, Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
+setState(app,'tool','none');
 await clickUi('tool-select');
 check('Select enters explicit neutral mode',state(app).tool==='select' && /point at any wall/i.test(state(app).message));
-setState(app,'tool','none');
+await clickUi('tool-select');
+check('Select toggles back to quiet walk-around',state(app).tool==='none'&&state(app).activeToolMode==='inactive');
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
@@ -56,7 +58,7 @@ check('Planned returns to the selected size', state(app).tool === 'doors' && sta
 t = shown();
 check('with Done in the footer', t.has('tool-done'));
 await clickUi('tool-done');
-check('Done goes back to selecting', state(app).tool === 'none' && /select/.test(state(app).message), `${state(app).tool}; ${state(app).message}`);
+check('Done goes back to selecting', state(app).tool === 'select' && /select/i.test(state(app).message), `${state(app).tool}; ${state(app).message}`);
 await clickUi('group-add');
 await clickUi('tool-objects');
 const groups = ['objects-electrical', 'objects-mechanical', 'objects-structure', 'objects-furnishings'];
@@ -176,7 +178,7 @@ check('Room leads with the Space Setup room, and names both alignments', t.has('
 await clickUi('tool-measure');
 check('Measure is one press away', state(app).tool === 'measure', state(app).tool);
 await clickUi('tool-measure');
-check('and the same press puts it away', state(app).tool === 'none', state(app).tool);
+check('and the same press puts it away', state(app).tool === 'select', state(app).tool);
 await clickUi('group-view');
 t = shown();
 check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));

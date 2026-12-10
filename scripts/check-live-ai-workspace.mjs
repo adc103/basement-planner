@@ -22,6 +22,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     if (action === 'camera-fail-next') { window.plannerAIScenario.failPhoto = true; return { ok:true }; }
     if (action === 'loading-fixture') return window.plannerAIScenario.loadingFixture();
     if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
+    if (action === 'presence') return window.plannerAIScenario.presence();
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
@@ -80,6 +81,14 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
     window.plannerAIScenario = {
       calls,
+      presence(){
+        let root=planSpace;while(root.parent)root=root.parent;
+        const presence=root.getObjectByName('AI spatial presence');
+        const hud=presence?.getObjectByName('DimensionHUD');
+        return {thinking:!!presence?.visible&&!!presence.getObjectByName('AI thinking anchor')?.visible,
+          focus:!!presence?.visible&&!!presence.getObjectByName('AI focus 0')?.visible,
+          diff:!!presence?.visible&&!!hud?.getObjectByName('DimensionHUD-5')?.visible};
+      },
       async loadingFixture() {
       const { session } = appContext();
       const { review, store } = session;
@@ -207,7 +216,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         return new Response(new ReadableStream({
           start(controller){
             controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
-            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.'})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
           },
           cancel(){clearTimeout(timer);}
         }),{headers:{'content-type':'text/event-stream'}});

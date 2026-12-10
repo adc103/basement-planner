@@ -242,7 +242,7 @@ export class PlanViewSystem extends createSystem({
       app.setValue(AppState, 'startOverRequested', false);
       const { saved, variantsReset } = appContext().session.startOver();
       void captureService.remove();
-      app.setValue(AppState, 'tool', Tool.None);
+      app.setValue(AppState, 'tool', Tool.Select);
       app.setValue(AppState, 'selectedKind', 'none');
       app.setValue(AppState, 'selectedId', '');
       app.setValue(AppState, 'scanShown', false);
@@ -265,10 +265,12 @@ export class PlanViewSystem extends createSystem({
     if (app.getValue(AppState, 'demoRequested')) {
       app.setValue(AppState, 'demoRequested', false);
       appContext().session.store.load(demoPlan());
+      app.setValue(AppState,'tool',Tool.Select);
     }
     if (app.getValue(AppState, 'fixtureWallsRequested')) {
       app.setValue(AppState, 'fixtureWallsRequested', false);
       appContext().session.store.load(fixtureWallsPlan());
+      app.setValue(AppState,'tool',Tool.Select);
     }
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.display) this.applyDisplay(display);

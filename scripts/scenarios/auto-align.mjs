@@ -55,7 +55,7 @@ cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.
 // Open the tool and leave it without accepting: still nothing accepted; a reload proposes again.
 setState(app, 'tool', 'scan');
 await sleep(600);
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(300);
 check('leaving the tool without Use this fit accepts nothing', state(app).scanPose === '', state(app).scanPose);
 cli(['browser', 'reload'], {});
@@ -75,7 +75,7 @@ setState(app, 'tool', 'scan');
 await sleep(400);
 await clickUi('scan-fit');
 await waitFit('proposed');
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(300);
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 setState(app, 'tool', 'scan');

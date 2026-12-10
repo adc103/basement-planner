@@ -1,7 +1,8 @@
+import { slideWallTo } from './core/slide.js';
 import { CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
 import { feedback } from './input/feedback.js';
 import { RENDER_ORDER } from './plan/surface-style.js';
-import { cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
+import { duplicateItem, centerItemOnWall, nearestParallelWall, cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
 import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
@@ -128,6 +129,25 @@ export class InspectorSystem extends createSystem({
       this.lastLeaderPlan = undefined;
     };
     const store = editTarget;
+    on(this.doc,'insp-duplicate',()=>{
+      const app=this.app(), id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');
+      if(!app||!id||!kind||!['door','cutout','fixture','pin','soffit'].includes(kind))return;
+      const copy=store().edit('Duplicate',d=>duplicateItem(d,kind as Parameters<typeof duplicateItem>[1],id));
+      if(typeof copy==='string'){this.select(app,kind as (typeof Selection)[keyof typeof Selection],copy);feedback.emit('commit','right');this.say('Duplicated.');}
+      else this.say('No free space for a duplicate.');
+    });
+    on(this.doc,'insp-center-wall',()=>{
+      const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');
+      if(id&&kind&&store().edit('Center on wall',d=>centerItemOnWall(d,kind as Parameters<typeof centerItemOnWall>[1],id))){
+        feedback.emit('commit','right');this.say('Centered on wall.');
+      }else this.say('Cannot center this item.');
+    });
+    on(this.doc,'insp-ask-ai',()=>{
+      const app=this.app();if(!app)return;
+      app.setValue(AppState,'workspaceWalkTalk',false);app.setValue(AppState,'workspaceOpen',true);
+      app.setValue(AppState,'tool',Tool.Workspace);app.setValue(AppState,'workspaceSummon',(app.getValue(AppState,'workspaceSummon')??0)+1);
+    });
+    on(this.doc,'wall-space',()=>this.openDimension('wall-space'));
 
     on(this.doc,'cutout-color',edit('Cutout color',id=>{
       store().edit('Cutout color',d=>{
@@ -437,6 +457,14 @@ export class InspectorSystem extends createSystem({
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
+    const opening=plan.openings.find(x=>x.id===id),cutout=plan.cutouts.find(x=>x.id===id),wall=plan.walls.find(x=>x.id===id);
+    const item=fixture??opening??cutout;
+    const host=opening?.wallId??cutout?.wallId??(fixture?.attachment.kind==='wall'?fixture.attachment.wallId:undefined);
+    const hostWall=plan.walls.find(x=>x.id===host);
+    const editable=!!item&&!item.locked&&(!hostWall||!hostWall.locked&&!hostWall.demolish);
+    show('insp-duplicate',editable);show('insp-center-wall',editable&&!!(opening||cutout||fixture?.shape==='rect'));
+    show('wall-space',!!wall&&!wall.locked&&!!nearestParallelWall(plan,id));
+    show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit'].includes(kind));
     if (fixture) {
       show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
@@ -703,6 +731,13 @@ export class InspectorSystem extends createSystem({
     const spec=(label:string,currentInches:number,min:number,max:number,apply:(value:number)=>boolean)=>
       this.openKeypad({label,currentInches,min,max,allowFeetInches:true,apply});
     const w=plan.walls.find(x=>x.id===id),o=plan.openings.find(x=>x.id===id),c=plan.cutouts.find(x=>x.id===id),f=plan.fixtures.find(x=>x.id===id);
+    if(field==='wall-space'&&w&&!w.locked){
+      const target=nearestParallelWall(plan,id);if(!target)return;
+      return spec('Distance to opposite wall',target.gap,.25,2400,v=>{
+        const now=nearestParallelWall(store.plan,id);if(!now||now.id!==target.id)return false;
+        const delta=now.gap-v;return slideWallTo(store,id,now.normal,0,delta)===delta;
+      });
+    }
     if(field==='wall-height'&&w) return spec('Wall height',w.height,24,240,v=>store.edit('Wall height',d=>(setWallHeight(d,id,v),true)));
     if(o){
       const host=plan.walls.find(x=>x.id===o.wallId);if(!host)return;

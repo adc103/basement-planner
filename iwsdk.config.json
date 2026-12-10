@@ -14,6 +14,7 @@
       "offer": "always",
       "features": {
         "handTracking": true,
+        "layers": { "required": false },
         "anchors": true,
         "planeDetection": true,
         "meshDetection": true,

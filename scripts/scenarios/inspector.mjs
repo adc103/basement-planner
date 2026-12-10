@@ -22,7 +22,7 @@ await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
 if (!hands) {
   const pose = await gripPanel(panel, 'wall-lower', true);
-  check('grip moves the inspector and release keeps its position', pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
+  check('grip moves the inspector and release keeps its position', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1,
     JSON.stringify(pose));
   check('grip by itself leaves the selected wall and edit history alone', state(app).selectedKind === 'wall' && !state(app).canUndo);
 }
@@ -55,6 +55,16 @@ if(hands)cli(['xr','set-select-value'],{device:RIGHT,value:0});else cli(['xr','s
 await sleep(300);
 const moved = spatial().anchor.position;
 check('dragging selected wall updates the ribbon endpoint', Math.hypot(...moved.map((v,i)=>v-initialLeader.anchor.position[i])) > 0.06);
+const selectedWall=state(app).selectedId;
+await clickUi('insp-ask-ai');
+check('Ask AI opens with the inspected wall still attached',state(app).workspaceOpen&&state(app).selectedId===selectedWall&&state(app).selectedKind==='wall');
+await clickUi('ai-close');
+await clickUi('insp-close');
+cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
+await sleep(300);
+await pinch({x:1.5,y:0,z:-2.1});
+check('tapping an enclosed room floor selects its room',state(app).selectedKind==='room');
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

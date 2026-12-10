@@ -101,17 +101,19 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
   await aim(target.position);
   const { position, orientation } = cli(['xr', 'get-transform'], { device: RIGHT }).result;
   squeeze(1);
-  let moved, finalHeld, depthMovement = 0;
+  let moved, finalHeld, depthMovement = 0, nativeGrabbed = false;
   try {
     await sleep(180);
+    nativeGrabbed = cli(['ecs','query'],{entityIndex}).result.components.some(c=>c.componentId==='Grabbed');
     cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05 }, orientation });
     await sleep(220);
     moved = pose();
     finalHeld = moved;
     if (adjustDepth) {
-      cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: -0.8 }] });
+      // Native distance grabbing follows the controller in depth rather than
+      // a hand-authored thumbstick translation.
+      cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05, z: position.z - 0.25 }, orientation });
       await sleep(500);
-      cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
       await sleep(250);
       finalHeld = pose();
       depthMovement = Math.hypot(finalHeld[0] - moved[0], finalHeld[1] - moved[1], finalHeld[2] - moved[2]);
@@ -125,7 +127,7 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
   await sleep(160);
   const released = pose();
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  return { movement: distance(before, moved), releasedMovement: distance(finalHeld, released), depthMovement };
+  return { nativeGrabbed, movement: distance(before, moved), releasedMovement: distance(finalHeld, released), depthMovement };
 }
 
 export function targets() {

@@ -31,7 +31,7 @@ setState(app, 'selectedKind', 'none');
 setState(app, 'tool', 'realwall');
 await sleep(300);
 check('tracing real walls shows them all again', drawn('realWalls') === all, state(app).layersDrawn);
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 await sleep(300);
 check('and they hide again after', drawn('realWalls') === 0, state(app).layersDrawn);
 

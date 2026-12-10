@@ -357,6 +357,7 @@ export class AlignmentSystem extends createSystem({
     }
     if (status === this.lastStatus) return;
     this.lastStatus = status;
+    if(this.lock.ready&&app.getValue(AppState,'tool')===Tool.None&&appContext().session.store.plan.walls.length)app.setValue(AppState,'tool',Tool.Select);
     // Holding: no tool but Align (it places the plan) may stay on.
     const active = app.getValue(AppState, 'tool');
     if (!this.lock.ready && active !== Tool.None && active !== Tool.Align && active !== Tool.Workspace) app.setValue(AppState, 'tool', Tool.None);

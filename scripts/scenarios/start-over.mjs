@@ -45,7 +45,7 @@ await pinch({ x: 0, y: 0, z: 1.2 });
 await pinch({ x: 0, y: 0, z: 0 });
 check('a wall into a doorway is refused, with the reason', /cannot meet another in a door opening/.test(st().message) && st().walls === walls, `${st().message} (${walls} -> ${st().walls})`);
 await pinch({ x: 0, y: 0, z: 1.2 }); // finish the chain
-setState(app, 'tool', 'none');
+setState(app, 'tool', 'select');
 
 // Start over from the wrist menu: first press asks, second does it.
 pose('headset', { x: 0, y: 1.6, z: 0 });

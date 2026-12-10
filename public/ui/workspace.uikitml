@@ -21,12 +21,13 @@
   .action { flex-shrink: 0; }
   .review { flex-direction: row; gap: 6px; width: 100%; flex-wrap: no-wrap; }
 </style>
-<Panel class="root">
+<Panel id="workspace-root" class="root">
   <div id="ai-body" class="body">
     <div class="row header">
-      <div>
+      <div style="flex-shrink: 0; min-width: 140px; gap: 2px">
         <div class="title">Ask AI</div>
         <div class="muted">Hold grip to move</div>
+        <Button id="ai-walk-talk" size="sm" variant="tertiary"><ButtonLabel>Walk &amp; Talk</ButtonLabel></Button>
       </div>
       <div style="flex-direction: row; gap: 6px">
         <Button id="ai-follow" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
