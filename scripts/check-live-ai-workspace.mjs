@@ -1,19 +1,18 @@
 // The emulator drives the headset controls. This companion script supplies
-// deterministic provider replies and types into the native input after focus.
+// deterministic provider replies and types through the physical keyboard path.
 export default async function checkLiveAIWorkspace({ page, frame }) {
   const action = process.env.BP_SCENARIO_AI_ACTION;
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
   return (frame ?? page).evaluate(async ({ action, prompt }) => {
-    if (action === 'type') {
-      const input = document.querySelector('textarea[aria-label="Design request"]');
-      if (!input || input.disabled) throw new Error('The workspace input must be enabled before setting its text');
-      input.value = prompt;
-      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: prompt ? 'insertText' : 'deleteContentBackward' }));
-      return { typed: input.value };
-    }
-    if (action === 'status') {
-      const input = document.querySelector('textarea[aria-label="Design request"]');
-      return { calls: window.plannerAIScenario.calls, transcript: input?.value, focused: input === document.activeElement, voiceReplies: JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies === true };
+    if (action === 'type' || action === 'status') {
+      const {keyboardSnapshot}=await import('/src/ui/workspace-keyboard.ts');
+      if(action==='type'){
+        window.dispatchEvent(new KeyboardEvent('keydown',{key:'Clear'}));
+        for(const key of prompt??'')window.dispatchEvent(new KeyboardEvent('keydown',{key}));
+        return {typed:keyboardSnapshot().text};
+      }
+      const keyboard=keyboardSnapshot();
+      return {calls:window.plannerAIScenario.calls,transcript:keyboard.text,focused:keyboard.visible,voiceReplies:JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies===true};
     }
     if (action === 'camera-enable') {
       const prefs = JSON.parse(localStorage.getItem('bp:ai-workspace') ?? '{}');
@@ -86,7 +85,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       },
       markStatus() {
         const mesh = planSpace.getObjectByName('AI saved marks');
-        return { vertices: mesh?.geometry.getAttribute('position')?.count ?? 0, visible: mesh?.visible && mesh?.parent?.visible };
+        const pos=mesh?.geometry.getAttribute('position');let maxX=-Infinity;for(let i=0;i<(pos?.count??0);i++)maxX=Math.max(maxX,pos.getX(i));
+        return { vertices: pos?.count??0, visible: mesh?.visible && mesh?.parent?.visible, maxX };
       },
       seedFloor() {
         const { session } = appContext();

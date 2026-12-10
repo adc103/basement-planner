@@ -38,6 +38,7 @@ export const AppState = createComponent('AppState', {
   hoveredPanel: { type: Types.String, default: '' },
   interactionPriority: { type: Types.String, default: 'room-tool' },
   workspaceSummon: { type: Types.Int32, default: 0 },
+  settingsOpen: {type:Types.Boolean,default:false},
   workspaceOpen: { type: Types.Boolean, default: false },
   workspaceCamera: { type: Types.Boolean, default: false },
   workspacePhotoCount: { type: Types.Int32, default: 0 },

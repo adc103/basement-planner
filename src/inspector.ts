@@ -1,3 +1,4 @@
+import { CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
 import { feedback } from './input/feedback.js';
 import { RENDER_ORDER } from './plan/surface-style.js';
 import { cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
@@ -115,8 +116,9 @@ export class InspectorSystem extends createSystem({
 
     const on = (doc: UIKitMLAsset | undefined, id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
-      el?.addEventListener('click', fn);
-      this.cleanupFuncs.push(() => el?.removeEventListener('click', fn));
+      const click=()=>{feedback.unlock();fn();};
+      el?.addEventListener('click', click);
+      this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
     const edit = (label: string, fn: (id: string) => void) => () => {
       const app = this.app();
@@ -127,6 +129,13 @@ export class InspectorSystem extends createSystem({
     };
     const store = editTarget;
 
+    on(this.doc,'cutout-color',edit('Cutout color',id=>{
+      store().edit('Cutout color',d=>{
+        const c=d.cutouts.find(x=>x.id===id);if(!c||c.locked)return;
+        const index=CUTOUT_COLORS.findIndex(color=>color===(c.color??CUTOUT_DEFAULT_COLOR));
+        c.color=CUTOUT_COLORS[(index+1)%CUTOUT_COLORS.length];
+      });
+    }));
     on(this.doc, 'wall-length', () => this.openKeypad('length'));
     on(this.doc, 'wall-thick', () => this.openKeypad('thickness'));
     on(this.doc, 'wall-move', () => this.openKeypad('move'));
@@ -385,7 +394,7 @@ export class InspectorSystem extends createSystem({
       this.select(app, Selection.None, '');
       return;
     }
-    const available = inXR && !app.getValue(AppState, 'workspaceOpen');
+    const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState,'settingsOpen');
     if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now() > this.deleted.until)) this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
@@ -424,7 +433,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'cutout-color-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
@@ -503,7 +512,9 @@ export class InspectorSystem extends createSystem({
       text('cut-width-value',formatLength(Math.max(...us)-Math.min(...us)));
       text('cut-height-value',formatLength(Math.max(...vs)-Math.min(...vs)));
       text('cut-sill-value','Sill '+formatLength(Math.min(...vs)));
-      only('cutout-size-row');
+      const colors=['Orange','Blue','Mint','Pink','White'];
+      text('cutout-color-label','Outline: '+(colors[CUTOUT_COLORS.findIndex(color=>color===(c.color??CUTOUT_DEFAULT_COLOR))]??c.color??'Orange'));
+      only('cutout-size-row','cutout-color-row');
     } else if (kind === Selection.Soffit) {
       const sf = fixtureSoffits(plan).find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;

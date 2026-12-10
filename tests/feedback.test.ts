@@ -18,7 +18,7 @@ it('uses standard rumble fallback and tolerates unavailable audio and haptics',(
   const playEffect=vi.fn();
   const f=new SpatialFeedback();
   f.attach({inputSources:[{handedness:'left',gamepad:{vibrationActuator:{playEffect}}}]} as unknown as XRSession);
-  f.emit('commit','left');expect(playEffect).toHaveBeenCalledWith('dual-rumble',expect.objectContaining({duration:18}));
+  f.emit('commit','left');expect(playEffect).toHaveBeenCalledWith('dual-rumble',expect.objectContaining({duration:30}));
   f.attach(null);expect(()=>{f.unlock();f.emit('error');f.setSoundEffects(false);f.dispose();}).not.toThrow();
 });
 
@@ -49,4 +49,13 @@ it('persists mute preference without storing any audio data',()=>{
   f.setSoundEffects(false);expect(new SpatialFeedback().soundEffects).toBe(false);
   f.setSoundEffects(true);expect(new SpatialFeedback().soundEffects).toBe(true);
  }finally{vi.unstubAllGlobals();}
+});
+
+it('uses Quest-strength pulses and respects independent haptics preference',()=>{
+ let now=0;const pulse=vi.fn();const f=new SpatialFeedback(()=>now);
+ f.attach({inputSources:[{handedness:'right',gamepad:{hapticActuators:[{pulse}]}}]} as unknown as XRSession);
+ f.emit('hover');expect(pulse).toHaveBeenCalledWith(.35,18);
+ now=50;f.emit('error');expect(pulse).toHaveBeenCalledWith(.85,40);
+ f.setHaptics(false);now=100;f.emit('commit');expect(pulse).toHaveBeenCalledTimes(2);
+ f.setHaptics(true);now=150;f.emit('flush');expect(pulse).toHaveBeenLastCalledWith(.75,35);
 });

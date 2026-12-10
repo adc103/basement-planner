@@ -23,7 +23,7 @@ import {
   VisibilityState,
   type Entity,
 } from '@iwsdk/core';
-import { createEmptyPlan, type Plan } from '../core/plan.js';
+import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
@@ -125,7 +125,7 @@ export class PlanViewSystem extends createSystem({
     this.removed.renderOrder = RENDER_ORDER.removedWalls;
     this.removed.frustumCulled = false;
     planSpace.add(this.removed);
-    this.cutouts = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.cutouts = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ vertexColors:true, transparent: true, opacity: 0.95, depthWrite: false }));
     this.cutouts.name = 'CutoutEdges';
     this.cutouts.renderOrder = RENDER_ORDER.cutoutEdges;
     this.cutouts.frustumCulled = false;
@@ -372,7 +372,8 @@ export class PlanViewSystem extends createSystem({
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
-    const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : '');
+    const cutColors:number[]=[];
+    const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : selKind===Selection.Cutout?selId:'',cutColors);
     const needsCutoutDepth = reveals || cut.length > 0;
     const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const ghost=style.ghost;
@@ -451,6 +452,7 @@ export class PlanViewSystem extends createSystem({
     this.fillCutoutDepth(this.ghostOutlineDepth, ghostDepth, []);
     const cutGeo = new BufferGeometry();
     cutGeo.setAttribute('position', new BufferAttribute(cut, 3));
+    cutGeo.setAttribute('color',new BufferAttribute(new Float32Array(cutColors),3));
     this.cutouts.geometry = cutGeo;
     this.cutouts.visible = cut.length > 0;
     return [realN, plannedN];
@@ -627,10 +629,11 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
 
 /** Outline of every cut-out, on both faces of its wall, in room meters. */
 /** Outlines of the cut-outs: all of them (only = null), the one with id `only`, or none (''). */
-function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null): Float32Array {
+function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null, colors?:number[]): Float32Array {
   const out: number[] = [];
   for (const c of plan.cutouts) {
     if (only !== null && (typeof only === 'string' ? c.id !== only : !only.has(c.id))) continue;
+    const start=out.length;
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
     const { a, b } = wallEnds(plan, w);
@@ -645,6 +648,7 @@ function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<st
       };
       for (let i = 0; i < c.points.length; i++) out.push(...at(c.points[i]!), ...at(c.points[(i + 1) % c.points.length]!));
     }
+    if(colors){const color=new Color(c.color??CUTOUT_DEFAULT_COLOR);for(let i=start;i<out.length;i+=3)colors.push(color.r,color.g,color.b);}
   }
   return new Float32Array(out);
 }

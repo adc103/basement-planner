@@ -125,3 +125,13 @@ it('keeps a soffit attached to the joists when changing its underside', () => {
   expect(store.plan).toBe(previous);
   dispose();
 });
+
+it('keeps manual cutout colors undoable and retains legacy default',()=>{
+  const session=createPlanSession({storage:null}),{store}=session;
+  let id='';
+  store.edit('Cutout',d=>{const wall=addWallBetween(d,{x:0,y:0},{x:120,y:0},{kind:'existing',height:96,thickness:4})!;id=addCutout(d,wall,[{u:10,v:10},{u:40,v:10},{u:40,v:40},{u:10,v:40}])!;});
+  expect(store.plan.cutouts[0]?.color).toBe('#f59e0b');
+  store.edit('Color',d=>{d.cutouts.find(c=>c.id===id)!.color='#38bdf8';});
+  expect(store.plan.cutouts[0]?.color).toBe('#38bdf8');store.undo();expect(store.plan.cutouts[0]?.color).toBe('#f59e0b');
+  session.dispose();
+});

@@ -1,6 +1,6 @@
 import { insideOutline } from './wallFace.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
-import { planToWorld, worldToPlan, type PlanTransform } from './alignment.js';
+import { IDENTITY, planToWorld, worldToPlan, type PlanTransform } from './alignment.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Measure, Opening, Plan, Wall } from './plan.js';
 import { INCH_M } from './units.js';
@@ -226,13 +226,25 @@ export function pickDesignSurface(plan: Plan, transform: PlanTransform, ray: Ray
   return pickFixture(plan, transform, ray, wall?.distance ?? 15, acceptsFixture) ?? wall;
 }
 
-/** Fallback when the headset provides no physical-surface hit. An aligned
- * recorded wall (excluding openings/cutouts) or floor can still anchor a mark. */
+/** Fallback when the headset provides no physical-surface hit. Real and
+ * planned solid wall faces block a floor mark, even when their overlay is hidden. */
 export function pickRecordedMarkSurface(plan: Plan, transform: PlanTransform, ray: Ray3): SurfacePick | null {
   const floorDistance = ray.dir.y < -0.0001 ? -ray.origin.y / ray.dir.y : Infinity;
-  const wall = pickWall(plan, transform, ray, Math.min(15, floorDistance > 0 ? floorDistance : 15), false, w => w.kind === 'existing');
+  const wall = pickWall(plan, transform, ray, Math.min(15, floorDistance > 0 ? floorDistance : 15), false, () => true);
   if (wall) return wall;
   return floorDistance > 0 && floorDistance <= 15 ? { distance: floorDistance, normal: { x: 0, y: 1, z: 0 } } : null;
+}
+
+/** Clamp a floor-plane stroke to the nearest solid wall face, in plan inches.
+ * A small inset keeps the next continued sample from starting inside the wall.
+ * Open doorways and demolished walls do not block it. */
+export function clampFloorMark(plan:Plan,from:{x:number;y:number},to:{x:number;y:number}):{x:number;y:number}{
+  const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
+  if(length<1e-6)return to;
+  const hit=pickWall(plan,IDENTITY,{origin:{x:from.x*INCH_M,y:.5*INCH_M,z:from.y*INCH_M},dir:{x:dx/length,y:0,z:dy/length}},length*INCH_M,false,()=>true);
+  if(!hit)return to;
+  const t=Math.max(0,hit.distance/INCH_M-.15)/length;
+  return {x:from.x+dx*t,y:from.y+dy*t};
 }
 
 export function pickMeasure(plan: Plan, transform: PlanTransform, ray: Ray3, maxDistance = 15) {

@@ -4,8 +4,8 @@ import { OneEuroFilter } from '../ui/one-euro.js';
 
 type Hand = 'right' | 'left';
 type Priority = 'panel-grip' | 'ui' | 'object-drag' | 'room-tool';
-const PANEL_IDS = ['menu', 'workspace', 'inspector', 'keypad', 'scan-panel', 'welcome-panel'];
-const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'scan-panel']);
+const PANEL_IDS = ['menu', 'workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel', 'welcome-panel'];
+const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel']);
 const HANDS: readonly Hand[] = ['right', 'left'];
 const origin = new Vector3(), direction = new Vector3(0, 0, -1);
 export const interaction = {
@@ -151,7 +151,7 @@ export class InteractionRouterSystem extends createSystem({
     }
     if (!visible) return;
     for (const hand of HANDS) {
-      if (!interaction.gripHand && this.input.xr.gamepads[hand]?.getButtonDown(InputComponent.Squeeze)) {
+      if (!interaction.objectDrag && !interaction.gripHand && this.input.xr.gamepads[hand]?.getButtonDown(InputComponent.Squeeze)) {
         this.sampleGrip(hand);
         this.pick(interaction.gripOrigin, interaction.gripDirection);
         if (this.hitId && FLOATING_PANELS.has(this.hitId)) {

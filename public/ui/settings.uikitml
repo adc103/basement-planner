@@ -1,0 +1,32 @@
+<style>
+  .root { width: 500px; flex-direction: column; gap: 10px; padding: 14px; }
+  .row { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .heading { font-size: 21px; font-weight: 600; }
+  .note { font-size: 15px; }
+</style>
+<Panel class="root">
+  <div class="row"><div class="heading">Settings</div><Button id="settings-done" variant="primary"><ButtonLabel>Done</ButtonLabel></Button></div>
+  <div class="heading">AI Settings</div>
+  <Button id="settings-model" variant="secondary"><ButtonLabel id="settings-model-label">Model</ButtonLabel></Button>
+  <div class="row">
+    <Button id="settings-voice" variant="secondary"><ButtonLabel id="settings-voice-label">Voice replies</ButtonLabel></Button>
+    <Button id="settings-test-voice" variant="secondary"><ButtonLabel>Test voice</ButtonLabel></Button>
+    <Button id="settings-camera" variant="secondary"><ButtonLabel id="settings-camera-label">Camera</ButtonLabel></Button>
+  </div>
+  <div class="heading">Comfort &amp; Feedback</div>
+  <div class="row">
+    <Button id="settings-sounds" variant="secondary"><ButtonLabel id="settings-sounds-label">Sounds</ButtonLabel></Button>
+    <Button id="settings-haptics" variant="secondary"><ButtonLabel id="settings-haptics-label">Haptics</ButtonLabel></Button>
+    <Button id="settings-depth" variant="secondary"><ButtonLabel id="settings-depth-label">Depth occlusion</ButtonLabel></Button>
+  </div>
+  <div class="heading">Whole-floor finish</div>
+  <div class="row">
+    <Button id="settings-floor-none" variant="secondary"><ButtonLabel>None</ButtonLabel></Button>
+    <Button id="settings-floor-lvp" variant="secondary"><ButtonLabel>LVP</ButtonLabel></Button>
+    <Button id="settings-floor-tile" variant="secondary"><ButtonLabel>Tile</ButtonLabel></Button>
+    <Button id="settings-floor-carpet" variant="secondary"><ButtonLabel>Carpet</ButtonLabel></Button>
+    <Button id="settings-floor-concrete" variant="secondary"><ButtonLabel>Concrete</ButtonLabel></Button>
+    <Button id="settings-floor-epoxy" variant="secondary"><ButtonLabel>Epoxy</ButtonLabel></Button>
+  </div>
+  <div class="note" id="settings-status">Changes save here.</div>
+</Panel>

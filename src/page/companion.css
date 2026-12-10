@@ -6,8 +6,9 @@ body { margin: 0; }
 #companion { min-width: 0; padding: clamp(16px, 3vw, 25px); border: 1px solid #ced9cf; border-radius: 19px; background: #fcfdf9; box-shadow: 0 12px 35px #233b2712; }
 #scene-container { position: relative; width: 100%; height: clamp(340px, 66vh, 690px); contain: layout paint; overflow: hidden; background: #dde6dc; border-radius: 16px; }
 body:not([data-immersive]) #scene-container canvas { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; }
-[data-immersive] #flat-workspace { display: block; margin: 0; padding: 0; }
-[data-immersive] #scene-container { position: fixed; inset: 0; height: 100%; contain: none; overflow: visible; border-radius: 0; }
+[data-immersive] #flat-workspace { grid-template-columns: minmax(0, 1fr); }
+[data-immersive] #companion { position: relative; z-index: 1; }
+[data-immersive] #scene-container { position: fixed; inset: 0; height: 100%; contain: none; overflow: visible; border-radius: 0; pointer-events: none; z-index: -1; }
 @media (max-width: 760px) {
   #flat-workspace { grid-template-columns: minmax(0, 1fr); }
   #scene-container { height: clamp(240px, 45vh, 400px); }

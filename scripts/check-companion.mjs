@@ -20,7 +20,12 @@ export default async function checkCompanion({ page, frame }) {
   });
   assert.ok(hitCanvas, 'The desktop canvas can receive pointer input');
   await enter.click();
-  await companion.waitFor({ state: 'hidden' });
+  await companion.waitFor({ state: 'visible' });
   await runtime.locator('body[data-immersive]').waitFor({ state: 'attached' });
+  await runtime.locator('#tab-ai').click();
+  await runtime.locator('#ai-setup-form').waitFor({state:'visible'});
+  await runtime.locator('#tab-plan').click();
+  await runtime.locator('#plan-svg').waitFor({state:'visible'});
+  assert.equal(await companion.isVisible(),true,'Companion stays available during AR');
   return { canvasReachable: true, enteredFromCompanion: true };
 }

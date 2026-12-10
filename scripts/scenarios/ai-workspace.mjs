@@ -261,6 +261,17 @@ try {
   await clickUi('ai-proposal-apply');
   const appliedFloor=browser('unnamed-floor');
   check('Apply commits whole-floor finish and enables the layer', appliedFloor.finish==='lvp' && appliedFloor.visible);
+  // Trace a floor path inside the new wall layout, then aim beyond the side wall.
+  await clickUi('ai-mark');
+  cli(['xr','set-transform'],{device:LEFT,position:{x:-.3,y:.9,z:-.15}});
+  await aim({x:1.0,y:0,z:-.6});
+  cli(['xr','set-select-value'],{device:RIGHT,value:1});await sleep(200);
+  await aim({x:2.1,y:0,z:-.6});
+  await aim({x:4.1,y:0,z:-.6});
+  cli(['xr','set-select-value'],{device:RIGHT,value:0});await sleep(250);
+  const clippedMark=browser('marks');
+  check('floor trace stops at the side wall rather than crossing it',clippedMark.visible&&clippedMark.vertices>0&&clippedMark.maxX>2.8&&clippedMark.maxX<3.05,JSON.stringify(clippedMark));
+  await wrist();await clickUi('ai-mark-done');await clickUi('ai-clear');
   await send('Put a table in front of me');
   check('unmarked spatial prompt uses viewer placement and yaw', browser('status').calls.at(-1).marks.length === 0 &&
     browser('status').calls.at(-1).viewer.inFrontPoint.length === 2 && Number.isFinite(browser('status').calls.at(-1).viewer.facingViewerYaw) && shown('ai-proposal-apply'));
@@ -273,11 +284,12 @@ try {
   await aim(table);
   const hover = spatial();
   check('fixture surface pointer and outline appear while Ask AI is open', hover.pointer?.visible && hover.hover?.visible && hover.hover.mesh);
-  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
-  await sleep(450);
+  cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:1}]});
+  await sleep(120);
+  check('Grip starts immediate preview fixture drag inside Ask AI',state(app).interactionPriority==='object-drag');
   await aim({ x: tableX - 0.45, y: 0.45, z: tableY + 0.15 });
   await sleep(650);
-  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:0}]});
   await sleep(400);
   const moved = state(app).selectionInfo.split(',').map(Number);
   check('table can be selected and moved while chat remains open without Inspector', shown('ai-send') && !shown('fixture-rotate') &&

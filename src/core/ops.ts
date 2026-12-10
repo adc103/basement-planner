@@ -989,7 +989,7 @@ export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v
   if (Math.max(...us) - Math.min(...us) < CUTOUT_MIN_IN || Math.max(...vs) - Math.min(...vs) < CUTOUT_MIN_IN) return null;
   if (Math.abs(polygonArea(pts)) < CUTOUT_MIN_IN * CUTOUT_MIN_IN) return null;
   const id = newId('c');
-  d.cutouts.push({ id, wallId, points: pts, evidence: 'manual', confidence: null, locked: false } as Cutout);
+  d.cutouts.push({ id, wallId, points: pts, color: '#f59e0b', evidence: 'manual', confidence: null, locked: false } as Cutout);
   return id;
 }
 
