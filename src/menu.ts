@@ -1,11 +1,13 @@
+import { feedback } from './input/feedback.js';
+import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { isPanelOutOfRange } from './ui/spatial-panel.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
-import { createSystem, Group, Pressed, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity, type Sprite } from '@iwsdk/core';
-import { disposeTextSprite, makeTextSprite, setTextSpriteText } from './ui/text-sprite.js';
+import { createSystem, Pressed, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import { DimensionHUD } from './ui/dimension-hud.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
 import { AppState, Display, Tool, type ToolId } from './app-state-component.js';
@@ -103,7 +105,7 @@ const TRACKED_MIN_Y = 0.2;
 const SHOW_DEG = 40;
 const HIDE_DEG = 55;
 /** How long a hint stays up when the dock is closed, seconds. */
-const TOAST_S = 4;
+
 
 /**
  * Main menu: floats above the left hand or controller in AR (in front of you
@@ -133,7 +135,6 @@ export class MenuSystem extends createSystem({
   private hasScan: boolean | null = null;
   private lastDoorPreset = -1;
   private shown: boolean | null = null;
-  private lastMessage = '';
   private lastTool = '';
   private lastPreset?: ObjectPreset;
   private lastDisplay = '';
@@ -144,33 +145,33 @@ export class MenuSystem extends createSystem({
   private toWrist = new Vector3();
   /** Dock open (wrist raised into view). */
   private open = false;
-  private toast: Sprite | null = null;
-  private toastHolder!: Group;
+  private hints!: DimensionHUD;
   /** Small label over the left wrist while the dock is closed: the current tool, and how to open the menu. */
-  private chip: Sprite | null = null;
-  private chipText = '';
+  private readonly hintPos=new Vector3();
   private errorsSeen = debugLog.version;
   private noticeAt = -Infinity;
   private wasXR = false;
-  private toastLeft = 0;
-  /** A hint that arrived while the welcome was up; shown after it. */
-  private queued: string | null = null;
-  private welcomeUp = false;
+
   private doc: UIKitMLAsset | undefined;
   private prefsLoaded = false;
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
-  private reviewFeedback: string | null = null;
+  private undoAvailable?: boolean;
+  private redoAvailable?: boolean;
+  private soundShown?: boolean;
   private workspace?: Entity;
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
 
   init(): void {
-    this.toastHolder = new Group();
-    this.toastHolder.name = 'Hints';
-    this.world.createTransformEntity(this.toastHolder);
+    this.hints=new DimensionHUD(2);
+    this.hints.root.name='Hints';
+    this.hints.root.children[0]!.name='WristChip';
+    this.hints.root.children[1]!.name='HintToast';
+    const hintEntity=this.world.createTransformEntity(this.hints.root);
+    this.cleanupFuncs.push(()=>{this.hints.dispose();hintEntity.dispose();});
     this.panel = this.world.getSceneEntity('menu');
     this.workspace = this.world.getSceneEntity('workspace');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
@@ -292,7 +293,8 @@ export class MenuSystem extends createSystem({
     on('ai-camera-cancel', openWorkspace);
     on('proposal-revise', openWorkspace);
     for (const action of PROPOSAL_ACTIONS) on(`proposal-${action}`, () => this.withApp((app) => {
-      this.reviewFeedback = runProposalAction(app, action);
+      const message=runProposalAction(app, action);
+      if(message)statusBus.confirm(message,performance.now());
     }));
     // Start over: a second press within a few seconds confirms.
     on('start-over', () =>
@@ -335,15 +337,19 @@ export class MenuSystem extends createSystem({
     for (const id of ['undo', 'preview-undo']) on(id, () => this.withApp((app) => {
       const label = editTarget().undo();
       const message = label ? `Undid: ${label}` : 'Nothing to undo.';
-      if (id === 'preview-undo') this.reviewFeedback = message;
+      statusBus.confirm(message,performance.now());
       app.setValue(AppState, 'message', message);
     }));
     for (const id of ['redo', 'preview-redo']) on(id, () => this.withApp((app) => {
       const label = editTarget().redo();
       const message = label ? `Redid: ${label}` : 'Nothing to redo.';
-      if (id === 'preview-redo') this.reviewFeedback = message;
+      statusBus.confirm(message,performance.now());
       app.setValue(AppState, 'message', message);
     }));
+    on('sound-effects', () => {
+      feedback.setSoundEffects(!feedback.soundEffects);
+      if(feedback.soundEffects)feedback.unlock();
+    });
     on('display', () => this.withApp((app) => {
       // See-through -> cutaway (waist high) -> solid -> see-through.
       const order = [Display.Ghost, Display.Cutaway, Display.Solid];
@@ -438,14 +444,33 @@ export class MenuSystem extends createSystem({
     if (blocked.count !== this.seenBlocked) {
       this.seenBlocked = blocked.count;
       app.setValue(AppState, 'message', blocked.message);
+      statusBus.error(blocked.message,performance.now());
+      feedback.emit('error');
+    }
+    const undo=editTarget().canUndo, redo=editTarget().canRedo;
+    if(undo!==this.undoAvailable){
+      this.undoAvailable=undo;
+      this.doc?.getElementById('undo')?.setProperties({disabled:!undo});
+      this.doc?.getElementById('preview-undo')?.setProperties({disabled:!undo});
+    }
+    if(redo!==this.redoAvailable){
+      this.redoAvailable=redo;
+      this.doc?.getElementById('redo')?.setProperties({disabled:!redo});
+      this.doc?.getElementById('preview-redo')?.setProperties({disabled:!redo});
+    }
+    if(feedback.soundEffects!==this.soundShown){
+      this.soundShown=feedback.soundEffects;
+      this.doc?.getElementById('sound-effects')?.setProperties({variant:feedback.soundEffects?'primary':'secondary'});
+      this.doc?.getElementById<UIKit.Text>('sound-effects-label')?.setProperties({text:feedback.soundEffects?'Sounds on':'Sounds off'});
     }
     const { review } = appContext().session;
     const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const camera = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceCamera') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const key = camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
-    if (key !== this.reviewKey) {
+    const reviewChanged=key!==this.reviewKey;
+    if (reviewChanged) {
       this.reviewKey = key;
-      this.reviewFeedback = null;
+      if (review.activeProposal) statusBus.clearTransient();
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
       this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' || key === 'marking' || key === 'camera' ? 'none' : 'flex' });
       this.doc?.getElementById('dock-camera')?.setProperties({ display: camera ? 'flex' : 'none' });
@@ -462,30 +487,20 @@ export class MenuSystem extends createSystem({
       this.shown = visible;
       setPanelActive(this.panel, visible);
       if (visible) {
-        this.hideToast();
-        this.welcomeUp = false;
-        this.queued = null;
+        this.hints.hide(1);
       }
     }
     if (!inXR) {
       this.wasXR = false;
       this.placed = false;
       this.holdUntil = 0;
-      this.setChip('');
-      return this.hideToast();
+      return this.hints.clearFrom(0);
     }
     if (!this.wasXR) {
       // Entering AR: say how to start, once per session.
       this.wasXR = true;
       app.setValue(AppState, 'message', WELCOME);
-      this.lastMessage = WELCOME;
-      this.status?.setProperties({ text: WELCOME });
-      // (The start card in front of you says it on an empty plan; otherwise a short hint.)
-      const plan = appContext().session.store.plan;
-      if (!visible && plan.walls.length > 0) {
-        this.showToast(WELCOME, 6);
-        this.welcomeUp = true;
-      }
+
     }
     if (visible) this.place(this.panel.object3D, delta);
     // Shown again later: it appears where it belongs, not eased from where it was.
@@ -507,30 +522,35 @@ export class MenuSystem extends createSystem({
       this.errorsSeen = debugLog.version;
       this.noticeAt = now;
       app.setValue(AppState, 'message', ERROR_NOTICE);
+      statusBus.error(ERROR_NOTICE,now);
+      feedback.emit('error');
     }
-    if (this.chip) {
-      this.player.gripSpaces.left.getWorldPosition(this.grip);
-      // Below the left controller, so the wrist menu (above it) never covers it.
-      this.chip.position.set(this.grip.x, this.grip.y - 0.07, this.grip.z);
-      this.chip.visible = this.grip.y > TRACKED_MIN_Y;
-    }
-
     const message = app.getValue(AppState, 'message') ?? '';
-    if (message !== this.lastMessage) {
-      this.lastMessage = message;
-      if (message) {
-        if (!visible) {
-          if (this.welcomeUp) this.queued = message;
-          else this.showToast(message);
-        }
-      }
-    }
-    const statusText = camera ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.' : marking ? (!roomState.ready ? 'Realign to the room before marking.' : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`) : this.reviewFeedback ?? review.activeProposal?.summary ?? message;
+    const changingTool=toolNow!==this.lastTool || preset!==this.lastPreset;
+    if(changingTool)statusBus.clearTransient();
+
+    const context=statusBus.context;
+    context.modalMode=camera ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
+      : marking ? (!roomState.ready ? 'Realign to the room before marking.' : `${app.getValue(AppState,'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`)
+      : (toolNow===Tool.Align||toolNow===Tool.Scan) ? message || toolHint(app,toolNow) : '';
+    context.reviewSummary=review.activeProposal?.summary ?? '';
+    context.toolHint=toolHint(app,toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
+    const selection=app.getValue(AppState,'selectedKind');
+    context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
+    const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
+    if(!context.activeDragText) statusBus.observe(message,now,contextual);
+    const statusText=statusBus.resolve(now);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
     }
-    this.updateToast(delta);
+    const toast=visible?'':statusBus.toast(now);
+    if(toast){
+      this.player.head.getWorldPosition(this.head);
+      this.player.head.getWorldQuaternion(this.headQuat);
+      this.hintPos.set(0,-.32,-.9).applyQuaternion(this.headQuat).add(this.head);
+      this.hints.show(1,toast,this.hintPos,.038);
+    }else this.hints.hide(1);
     // Scan tools appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
     if (hasScan !== this.hasScan) {
@@ -607,49 +627,11 @@ export class MenuSystem extends createSystem({
   }
 
   private setChip(text: string): void {
-    if (text === this.chipText) return;
-    this.chipText = text;
-    // Same sprite, new text (a fresh one each change blinked the whole app on Quest).
-    if (this.chip && text) return setTextSpriteText(this.chip, text);
-    if (this.chip) disposeTextSprite(this.chip);
-    this.chip = null;
-    if (!text) return;
-    this.chip = makeTextSprite(text, 0.022, false);
-    this.chip.name = 'WristChip';
-    this.toastHolder.add(this.chip);
-  }
-
-  /** A short-lived hint low in your view while the dock is closed. */
-  private showToast(text: string, seconds = TOAST_S): void {
-    this.hideToast();
-    this.toast = makeTextSprite(text, 0.038, false);
-    this.toast.name = 'HintToast';
-    this.toastHolder.add(this.toast);
-    this.toastLeft = seconds;
-  }
-
-  private updateToast(delta: number): void {
-    if (!this.toast) return;
-    this.toastLeft -= delta;
-    if (this.toastLeft <= 0) {
-      this.hideToast();
-      if (this.welcomeUp) {
-        this.welcomeUp = false;
-        if (this.queued) this.showToast(this.queued);
-        this.queued = null;
-      }
-      return;
-    }
-    this.player.head.getWorldPosition(this.head);
-    this.player.head.getWorldQuaternion(this.headQuat);
-    this.fwd.set(0, -0.32, -0.9).applyQuaternion(this.headQuat);
-    this.toast.position.copy(this.head).add(this.fwd);
-  }
-
-  private hideToast(): void {
-    if (!this.toast) return;
-    disposeTextSprite(this.toast);
-    this.toast = null;
+    if(!text){this.hints.hide(0);return;}
+    this.player.gripSpaces.left.getWorldPosition(this.grip);
+    if(this.grip.y<=TRACKED_MIN_Y){this.hints.hide(0);return;}
+    this.hintPos.copy(this.grip);this.hintPos.y-=.07;
+    this.hints.show(0,text,this.hintPos,.022);
   }
 
   /**

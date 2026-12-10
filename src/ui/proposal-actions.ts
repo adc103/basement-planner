@@ -1,3 +1,4 @@
+import { feedback } from '../input/feedback.js';
 import type { Entity } from '@iwsdk/core';
 import { AppState, Tool } from '../app-state-component.js';
 import { appContext } from '../app/context.js';
@@ -19,6 +20,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
   if (action === 'apply') {
     const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
     const applied = review.apply(store);
+    if(applied)feedback.emit('commit');
     if (applied && floors) {
       app.setValue(AppState, 'showFloorFinishes', true);
       saveShowPrefs(app);

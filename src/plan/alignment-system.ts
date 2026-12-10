@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from './surface-style.js';
 import { interaction } from '../input/interaction-router.js';
 import {
   XRPlane,
@@ -156,7 +157,7 @@ export class AlignmentSystem extends createSystem({
       new MeshBasicMaterial({ color: 0xa855f7, depthTest: false, transparent: true }),
     );
     this.cursor.rotation.x = -Math.PI / 2;
-    this.cursor.renderOrder = 20;
+    this.cursor.renderOrder = RENDER_ORDER.alignCursor;
     this.cursor.visible = false;
     this.cursor.name = 'AlignCursor';
     this.world.createTransformEntity(this.cursor);

@@ -1,3 +1,5 @@
+import { feedback } from './input/feedback.js';
+import { RENDER_ORDER } from './plan/surface-style.js';
 import { cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
 import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
@@ -88,14 +90,14 @@ export class InspectorSystem extends createSystem({
     const material = new MeshBasicMaterial({ color: 0x9eeaff, side: DoubleSide, depthTest: false, depthWrite: false });
     this.leader = new Mesh(this.ribbon.geometry, material);
     this.leader.name = 'InspectorLeader';
-    this.leader.renderOrder = 19;
+    this.leader.renderOrder = RENDER_ORDER.inspectorLeader;
     this.leader.frustumCulled = false;
     this.leader.visible = false;
     const dots = new SphereGeometry(0.012, 12, 8);
     this.leaderDot = new Mesh(dots, material);
     this.leaderDot.name = 'InspectorLeaderAnchor';
     this.panelDot = new Mesh(dots, material);
-    this.leaderDot.renderOrder = this.panelDot.renderOrder = 19;
+    this.leaderDot.renderOrder = this.panelDot.renderOrder = RENDER_ORDER.inspectorLeader;
     this.leaderDot.frustumCulled = this.panelDot.frustumCulled = false;
     this.leader.add(this.leaderDot, this.panelDot);
     this.world.createTransformEntity(this.leader);
@@ -268,6 +270,7 @@ export class InspectorSystem extends createSystem({
       if (before === store().plan || !kind) return;
       this.deleted = { until: performance.now() + 4500, plan: store().plan, kind, id };
       this.select(app, Selection.None, '');
+      feedback.emit('delete');
       this.say('Deleted.');
     });
     on(this.doc, 'insp-undo-delete', () => {

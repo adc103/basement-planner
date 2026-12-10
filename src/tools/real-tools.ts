@@ -1,3 +1,5 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
+import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, registerSurfaceProbe, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
@@ -107,7 +109,7 @@ export class RealToolsSystem extends createSystem({
   init(): void {
     this.reticleMat = new MeshBasicMaterial({ color: 0x22d3ee, depthTest: false, transparent: true });
     const mesh = new Mesh(new SphereGeometry(0.012, 16, 12), this.reticleMat);
-    mesh.renderOrder = 25;
+    mesh.renderOrder = RENDER_ORDER.surfaceReticle;
     mesh.name = 'SurfaceReticle';
     mesh.visible = false;
     this.reticle = this.world.createTransformEntity(mesh);
@@ -116,7 +118,7 @@ export class RealToolsSystem extends createSystem({
       new SphereGeometry(0.014, 16, 12),
       new MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true }),
     );
-    this.wallDot.renderOrder = 26;
+    this.wallDot.renderOrder = RENDER_ORDER.planWallReticle;
     this.wallDot.name = 'PlanWallReticle';
     this.wallDot.visible = false;
     this.world.createTransformEntity(this.wallDot);
@@ -131,7 +133,7 @@ export class RealToolsSystem extends createSystem({
     this.live = new LineSegments(new BufferGeometry(), lineMat);
     reservePositions(this.live, 8);
     this.live.frustumCulled = false;
-    this.live.renderOrder = 24;
+    this.live.renderOrder = RENDER_ORDER.measureLine;
     this.live.visible = false;
     this.world.createTransformEntity(this.live);
 
@@ -307,7 +309,7 @@ export class RealToolsSystem extends createSystem({
     this.picks.push(hit);
     const dot = new Mesh(this.dotGeo, this.dotMat);
     dot.position.copy(hit.p);
-    dot.renderOrder = 25;
+    dot.renderOrder = RENDER_ORDER.surfaceReticle;
     this.dots.add(dot);
     if (this.picks.length < 2) {
       // Space Setup or a scan is there but knew nothing at this spot (furniture?): say so.
@@ -754,6 +756,8 @@ export class RealToolsSystem extends createSystem({
   }
 
   private say(app: Entity, message: string): void {
+    if(/deleted|removed/i.test(message))feedback.emit('delete');
+    else if(/added|Measured|found from|found:|Ceiling.*set/i.test(message))feedback.emit('commit');
     app.setValue(AppState, 'message', message);
   }
 }

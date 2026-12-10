@@ -1,3 +1,4 @@
+import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { interaction } from '../input/interaction-router.js';
@@ -122,6 +123,8 @@ export class RoomsToolSystem extends createSystem({
   }
 
   private say(app: Entity, message: string): void {
+    if(/deleted|removed/i.test(message))feedback.emit('delete');
+    else if(/added|Measured|found from|found:|Ceiling.*set/i.test(message))feedback.emit('commit');
     app.setValue(AppState, 'message', message);
   }
 }

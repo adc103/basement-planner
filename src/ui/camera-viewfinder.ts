@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Vector3, type Object3D } from '@iwsdk/core';
 
 /** Only a thin frame and center dot; nothing blocks the actual camera view. */
@@ -23,7 +24,7 @@ export class CameraViewfinder {
     this.mesh = new Mesh(geometry, new MeshBasicMaterial({ color: 0xa9f8e5, depthTest: false, depthWrite: false, transparent:true, opacity:.85 }));
     this.mesh.name = 'AI camera viewfinder';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 25;
+    this.mesh.renderOrder = RENDER_ORDER.cameraViewfinder;
     this.mesh.visible = false;
   }
 

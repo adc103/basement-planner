@@ -100,7 +100,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const {session}=appContext();
         const floor=planSpace.getObjectByName('RoomFloorFinishes');
         const base=session.store.plan;
-        return {rooms:base.rooms.length,finish:base.settings.defaultFloorFinish,preview:session.review.previewPlan?.settings.defaultFloorFinish,visible:floor?.visible,vertices:floor?.geometry.getAttribute('position')?.count??0};
+        return {rooms:base.rooms.length,finish:base.settings.defaultFloorFinish,preview:session.review.previewPlan?.settings.defaultFloorFinish,visible:floor?.visible,vertices:floor?.geometry.getAttribute('position')?.count??0,uvs:floor?.geometry.getAttribute('uv')?.count??0,texture32:floor?.material.some?.(m=>m.map?.image?.width===32&&m.map?.image?.height===32)??false};
       },
       phaseTwo() {
         const { session } = appContext();

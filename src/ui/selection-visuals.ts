@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
 import { RibbonStroke } from './ribbon-stroke.js';
 import { fixtureFootprint, fixtureTop } from '../core/fixtures.js';
@@ -19,7 +20,7 @@ export class SelectionVisuals {
   private readonly pose = new Vector3(Infinity,Infinity,Infinity);
   private segments = 0;
   constructor(name:string) {
-    this.mesh.name=name;this.mesh.frustumCulled=false;this.mesh.renderOrder=20;this.mesh.visible=false;
+    this.mesh.name=name;this.mesh.frustumCulled=false;this.mesh.renderOrder=RENDER_ORDER.selection;this.mesh.visible=false;
   }
   hide():void { this.mesh.visible=false; }
   dispose():void { this.ribbon.dispose();this.mesh.material.dispose();this.mesh.removeFromParent(); }

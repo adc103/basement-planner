@@ -1,3 +1,6 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
+import { feedback } from '../input/feedback.js';
+import { statusBus } from '../app/status-bus.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
@@ -170,7 +173,7 @@ export class EditToolsSystem extends createSystem({
     reservePositions(this.highlight, 144);
     this.highlight.name = 'EditHighlight';
     this.highlight.frustumCulled = false;
-    this.highlight.renderOrder = 5;
+    this.highlight.renderOrder = RENDER_ORDER.doorPreview;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
     this.world.createTransformEntity(this.hoverVisual.mesh);
@@ -192,7 +195,7 @@ export class EditToolsSystem extends createSystem({
       const mat = new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,transparent:true,opacity:0.9});
       this.handleMats.push(mat);
       const mesh = new Mesh(this.handleGeo,mat);
-      mesh.renderOrder=20;this.handleMeshes.push(mesh);
+      mesh.renderOrder=RENDER_ORDER.selection;this.handleMeshes.push(mesh);
     }
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox], {
       id: 'edit', onUpdate: (ctx, dt) => this.onUpdate(ctx, dt), onExit: () => this.onExit(),
@@ -210,6 +213,7 @@ export class EditToolsSystem extends createSystem({
 
   private onExit(): void {
     this.cancelDrag();
+    feedback.edge('hover',null);feedback.edge('snap',null);feedback.edge('flush',null);feedback.edge('detent',null);
     this.armed = null; this.held = 0; this.pressUi = false;
     this.wallHit = null; this.pinHit = null; this.fixtureHit = null; this.measureHit = null;
     this.setHover(null);
@@ -294,6 +298,7 @@ export class EditToolsSystem extends createSystem({
     }
     interaction.objectDrag = this.drag !== null;
     if (this.drag && sel.active && interaction.roomPointerActive) {
+      if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':'Sliding door';
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -303,7 +308,7 @@ export class EditToolsSystem extends createSystem({
       if (this.drag) this.endDrag(app);
       else if (this.armed && !this.pressUi && !this.armed.handle) {
         if (this.armed.pin) {
-          if(tool===Tool.Delete){editTarget().edit('Delete pin',d=>deleteFixture(d,this.armed!.pin!.id));this.clearSelection(app,this.armed.pin.id);}
+          if(tool===Tool.Delete){const target=editTarget(),before=target.plan;target.edit('Delete pin',d=>deleteFixture(d,this.armed!.pin!.id));if(target.plan!==before){feedback.emit('delete');this.clearSelection(app,this.armed.pin.id);}}
           else this.selectItem(app, Selection.Pin, this.armed.pin.id);
         }
         else this.click(app, tool, this.armed);
@@ -423,7 +428,10 @@ export class EditToolsSystem extends createSystem({
         const rotation = stickAxis(axes.x) * this.dt * 1.8;
         if (rotation !== 0) {
           drag.rotated = true;
+          const before=Math.round(drag.yaw/(Math.PI/12));
           drag.yaw += rotation;
+          const after=Math.round(drag.yaw/(Math.PI/12));
+          if(after!==before)feedback.emit('detent');
         }
       }
     }
@@ -579,12 +587,15 @@ export class EditToolsSystem extends createSystem({
         const id = measure.measure.id;
         if (tool === Tool.Select) return this.selectItem(app, Selection.Measure, id);
         store.edit('Delete measurement', (d) => deleteMeasure(d, id));
+        if(store.plan===plan)return;
+        feedback.emit('delete');
         return this.clearSelection(app, id);
       }
       if (fixture) {
         const id = fixture.fixture.id;
         if (tool === Tool.Select) return this.selectItem(app, fixture.fixture.category === 'soffit' ? Selection.Soffit : Selection.Fixture, id);
         store.edit('Delete fixture', (d) => deleteFixture(d, id));
+        if(store.plan===plan)return;
         this.clearSelection(app, id);
         return this.say(app, 'Fixture deleted.');
       }
@@ -595,6 +606,7 @@ export class EditToolsSystem extends createSystem({
       const id = cut.id;
       if (tool === Tool.Delete) {
         store.edit('Delete cut-out', (d) => deleteCutout(d, id));
+        if(store.plan===plan)return;
         this.clearSelection(app, id);
         return this.say(app, 'Cut-out deleted.');
       }
@@ -605,10 +617,12 @@ export class EditToolsSystem extends createSystem({
       if (hit.opening) {
         const id = hit.opening.id;
         store.edit('Delete door', (d) => deleteOpening(d, id));
+        if(store.plan===plan)return;
         return this.say(app, 'Door deleted.');
       }
       const id = hit.wall.id;
       store.edit('Delete wall', (d) => deleteWall(d, id));
+        if(store.plan===plan)return;
       this.clearSelection(app, id);
       return this.say(app, 'Wall deleted.');
     }
@@ -900,8 +914,9 @@ export class EditToolsSystem extends createSystem({
       // Refused (a door would not fit): no snap shown for a spot the corner never reached.
       if (!ok) return this.snapVis.hideSnap();
       this.dragSnapped = result.kind !== 'free';
+      feedback.edge('snap',this.dragSnapped?(result.targetId??result.kind):null);
       this.snapVis.showSnap(result);
-      app.setValue(AppState, 'message', result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
+      this.dragStatus(app,result.kind === 'endpoint' ? 'Release to join these corners.' : 'Moving corner. Drop it on another corner to join them.');
     } else if (drag.kind === 'wall') {
       const delta = sub(this.heldPoint(drag.reach), drag.start);
       // Slide only across the wall so it stays parallel; it lines up with other
@@ -928,11 +943,12 @@ export class EditToolsSystem extends createSystem({
       }
       drag.across = now;
       this.dragSnapped=!!s.guide;
+      feedback.edge('snap',this.dragSnapped);
       if (s.guide) {
         const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
         this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
       } else this.snapVis.hideSnap();
-      app.setValue(AppState, 'message', s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
+      this.dragStatus(app,s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
     } else {
       const door = plan.openings.find((o) => o.id === drag.openingId);
       if (!door) return this.cancelDrag();
@@ -945,7 +961,7 @@ export class EditToolsSystem extends createSystem({
       if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
       drag.moved = true;
       store.edit('Move door', (d) => void slideOpening(d, drag.openingId, offset));
-      app.setValue(AppState, 'message', 'Sliding door.');
+      this.dragStatus(app,'Sliding door.');
     }
   }
 
@@ -1008,7 +1024,7 @@ export class EditToolsSystem extends createSystem({
       drag.offset = { x: drag.offset.x + (r.p.x - raw.x), y: drag.offset.y + (r.p.y - raw.y), z: drag.offset.z + (r.p.z - raw.z) };
       drag.on = r.on;
       const where = r.on?.kind === 'floor' ? 'on the floor' : r.on ? 'on the wall' : 'free (pull back to a wall or the floor to set it on one)';
-      app.setValue(AppState, 'message', `Pin ${where}.`);
+      this.dragStatus(app,`Pin ${where}.`);
     }
     const m = fixtureMarkers(store.plan).find((x) => x.id === drag.markerId);
     if (!m) return this.cancelDrag();
@@ -1150,9 +1166,11 @@ export class EditToolsSystem extends createSystem({
     const flush = drag.floorBox && f.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
     if (flush) drag.yaw = flush.yaw;
     drag.flush = flush;
+    feedback.edge('flush',flush?.wallId??null);
     const snapped = f.shape === 'box' && !flush ? snap(plan, raw, {
       ...defaultSnapOptions, axisAngle: primaryAxis(plan), tolerance: snapTolerance(drag.reach), ignoreFixtures: true,
     }) : null;
+    feedback.edge('snap',snapped && snapped.kind!=='free'?(snapped.targetId??snapped.kind):null);
     const round = (n: number) => Math.round(n * 4) / 4;
     const next = flush ? { x: flush.x, y: flush.y, z: raw.z, yaw: flush.yaw }
       : snapped ? { ...snapped.point, z: raw.z, yaw: rotation } : { x: round(raw.x), y: round(raw.y), z: round(raw.z), ...(f.shape === 'box' ? { yaw: rotation } : {}) };
@@ -1160,7 +1178,7 @@ export class EditToolsSystem extends createSystem({
     drag.moved = true;
     const moved = store.plan.fixtures.find((item) => item.id === drag.id)!;
     drag.pointerZ = moved.z + moved.height / 2;
-    app.setValue(AppState, 'message', flush ? 'Flush against wall.' : 'Moving fixture.');
+    this.dragStatus(app,flush ? 'Flush against wall.' : 'Moving fixture.');
   }
 
   private endDrag(app: Entity): void {
@@ -1174,6 +1192,8 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    statusBus.context.activeDragText='';
+    feedback.edge('snap',null);feedback.edge('flush',null);
     interaction.objectDrag = false;
     this.snapVis.hide();
     this.hud?.clearFrom(0);
@@ -1191,6 +1211,7 @@ export class EditToolsSystem extends createSystem({
     } else {
       const summary =
         drag.kind === 'pin' ? (drag.on?.kind === 'wall' ? ' On the wall.' : drag.on ? ' On the floor.' : '') : drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
+      feedback.emit('commit');
       app.setValue(AppState, 'message', `Moved.${summary} Undo puts it back.`);
     }
   }
@@ -1200,6 +1221,8 @@ export class EditToolsSystem extends createSystem({
     if (!this.drag) return;
     editTarget().end();
     this.drag = null;
+    statusBus.context.activeDragText='';
+    feedback.edge('snap',null);feedback.edge('flush',null);
     interaction.objectDrag = false;
     this.snapVis.hide();
   }
@@ -1268,6 +1291,7 @@ export class EditToolsSystem extends createSystem({
         kind=h.opening?'door':cut?'cutout':'wall';id=h.opening?.id||(cut?cut.id:h.wall.id);
       }
     }
+    feedback.edge('hover',!drag&&id?id:null);
     this.hoverVisual.show(plan,t,kind,id,color);
     const selected=app.getValue(AppState,'selectedId')??'';
     this.selectedVisual.show(plan,t,app.getValue(AppState,'selectedKind')??'',tool===Tool.Select&&selected!==id?selected:'',SELECTION_COLOR.selected);
@@ -1284,7 +1308,14 @@ export class EditToolsSystem extends createSystem({
     this.highlight.visible = true;
   }
 
+  private dragStatus(app:Entity,message:string):void {
+    statusBus.context.activeDragText=message;
+    app.setValue(AppState,'message',message);
+  }
   private say(app: Entity, message: string): void {
+    if(/deleted\./i.test(message))feedback.emit('delete');
+    else if(/added\./i.test(message))feedback.emit('commit');
+    else if(/does not fit|No room/i.test(message)){feedback.emit('error');statusBus.error(message,performance.now());}
     app.setValue(AppState, 'message', message);
   }
 }

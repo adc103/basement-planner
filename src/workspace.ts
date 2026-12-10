@@ -1,3 +1,6 @@
+import { statusBus } from './app/status-bus.js';
+import { feedback } from './input/feedback.js';
+import { editTarget } from './app/edit-target.js';
 import { registerSpatialTool, type ToolContext } from './tools/tool-host.js';
 import { resolveFixtureModel } from './core/builtinModels.js';
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
@@ -50,6 +53,8 @@ export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
   planes: { required: [XRPlane] },
 }) {
+  private undoAvailable?: boolean;
+  private redoAvailable?: boolean;
   private panel?: Entity;
   private doc?: UIKitMLAsset;
   private readonly rayOrigin = new Vector3();
@@ -221,6 +226,16 @@ export class WorkspaceSystem extends createSystem({
       const status = runProposalAction(app, action);
       if (status) this.say(status);
     });
+    on('ai-proposal-undo', app => {
+      if (!appContext().session.review.activeProposal) return;
+      const label = editTarget().undo();
+      if (label) { app.setValue(AppState,'message',`Undid: ${label}`); this.say(`Undid: ${label}`); }
+    });
+    on('ai-proposal-redo', app => {
+      if (!appContext().session.review.activeProposal) return;
+      const label = editTarget().redo();
+      if (label) { app.setValue(AppState,'message',`Redid: ${label}`); this.say(`Redid: ${label}`); }
+    });
     on('ai-draft-clear', () => { if (!this.aiRequest && !this.voiceRequest) this.clearTranscript(); });
     on('ai-send', (app) => { this.playback.unlock(); void this.send(app); });
     const xr = this.world.renderer.xr;
@@ -334,6 +349,10 @@ export class WorkspaceSystem extends createSystem({
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
       this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
     }
+    const undo = !!reviewKey && editTarget().canUndo;
+    const redo = !!reviewKey && editTarget().canRedo;
+    if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
+    if(redo!==this.redoAvailable){this.redoAvailable=redo;this.doc?.getElementById('ai-proposal-redo')?.setProperties({disabled:!redo});}
     // The Quest keyboard can change the native value while XR is blurred.
     this.promptInput?.read();
     this.chat?.update();
@@ -517,6 +536,7 @@ export class WorkspaceSystem extends createSystem({
 
   private say(text: string): void {
     this.setText('ai-status', text);
+    if (/^(Could not|The plan changed|The plan or preview changed|Microphone permission denied|The browser could not|No speech was detected)/i.test(text)) {feedback.emit('error');statusBus.error(text,performance.now());}
   }
 
   private setText(id: string, text: string): void {
@@ -795,6 +815,7 @@ export class WorkspaceSystem extends createSystem({
   private async capturePhoto(app: Entity): Promise<void> {
     const request = new AbortController();
     this.cameraRequest = request;
+    feedback.emit('shutter');
     this.flashUntil = performance.now() + 140;
     let status = 'Photo attached.';
     let photo: WorkspacePhoto | undefined;

@@ -1,3 +1,5 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
+import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import {
@@ -94,7 +96,7 @@ export class CutoutToolSystem extends createSystem({
     reservePositions(this.guides, 8, true);
     reservePositions(this.closingLine, 2, true);
     for (const o of [this.outline, this.guides, this.cursor, this.closingLine]) {
-      o.renderOrder = 22;
+      o.renderOrder = RENDER_ORDER.cutoutGuide;
       o.frustumCulled = false;
       this.root.add(o);
     }
@@ -116,6 +118,7 @@ export class CutoutToolSystem extends createSystem({
     this.pending = this.current = null;
     this.planned = null;
     this.closing = false;
+    feedback.edge('snap',null);
     this.select.reset();
     this.plannedSaid = '';
     this.plannedFrames = 0;
@@ -130,6 +133,7 @@ export class CutoutToolSystem extends createSystem({
     this.root.visible = true;
     const free = app.getValue(AppState, 'cutoutShape') === 'free';
     this.aim();
+    feedback.edge('snap',this.current?.guides.length?this.current.guides[0]!.axis:null);
     // Resting on a planned wall for a moment (not just sweeping past): say why nothing will happen.
     this.plannedFrames = this.planned ? this.plannedFrames + 1 : 0;
     const onPlanned = this.plannedFrames > 10 ? 'planned' : this.planned ? this.plannedSaid : '';
@@ -252,6 +256,7 @@ export class CutoutToolSystem extends createSystem({
     appContext().session.store.edit('Cut-out', (d) => {
       id = addCutout(d, wallId, points);
     });
+    if(id) feedback.emit('commit');
     // Saved in the plan now; what it shows (or what is still needed for that) follows.
     this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Too small for a cut-out. Try again.');
   }

@@ -257,7 +257,7 @@ try {
   browser('seed-floor');
   await send('Finish whole floor');
   const floor=browser('unnamed-floor');
-  check('unnamed gapped floor previews across the hull', floor.rooms===0 && floor.preview==='lvp' && floor.vertices>0 && floor.visible, JSON.stringify(floor));
+  check('unnamed gapped floor previews across the hull', floor.rooms===0 && floor.preview==='lvp' && floor.vertices>0 && floor.visible && floor.uvs===floor.vertices && floor.texture32, JSON.stringify(floor));
   await clickUi('ai-proposal-apply');
   const appliedFloor=browser('unnamed-floor');
   check('Apply commits whole-floor finish and enables the layer', appliedFloor.finish==='lvp' && appliedFloor.visible);
@@ -265,6 +265,9 @@ try {
   check('unmarked spatial prompt uses viewer placement and yaw', browser('status').calls.at(-1).marks.length === 0 &&
     browser('status').calls.at(-1).viewer.inFrontPoint.length === 2 && Number.isFinite(browser('status').calls.at(-1).viewer.facingViewerYaw) && shown('ai-proposal-apply'));
   const originalPreview = browser('preview-fixture');
+  const historyDisabled = id => inspect(workspace,'#ai-proposal-'+id)?.state.disabled;
+  check('inline review buttons fit without clipping',layout(workspace,'#ai-review .action').elements.every(el=>!el.state.clipped));
+  check('inline preview history starts disabled before any manual tweak',historyDisabled('undo')===true && historyDisabled('redo')===true);
   const [tableX, tableY] = browser('status').calls.at(-1).viewer.inFrontPoint.map(i => i * 0.0254);
   const table = { x: tableX, y: 0.45, z: tableY };
   await aim(table);
@@ -283,19 +286,17 @@ try {
   const adjustedPreview = browser('preview-fixture');
   check('dragging the table edits the unapplied preview only', originalPreview.committed===null && adjustedPreview.committed===null &&
     adjustedPreview.active && shown('ai-proposal-apply') && Math.hypot(adjustedPreview.preview.x-originalPreview.preview.x,adjustedPreview.preview.y-originalPreview.preview.y)>5);
-  // Close only the chat card; the wrist review remains active.
-  await clickUi('ai-close');
-  await wrist();
-  await clickUi('preview-undo');
+  check('inline Undo enables after drag while Redo stays disabled',historyDisabled('undo')===false && historyDisabled('redo')===true);
+  await clickUi('ai-proposal-undo');
   const undone = browser('preview-fixture');
-  check('wrist Undo restores only the original proposed placement', undone.active && undone.committed===null &&
-    undone.preview.x===originalPreview.preview.x && undone.preview.y===originalPreview.preview.y && state(app).canRedo);
-  await clickUi('preview-redo');
+  check('inline Undo restores only the original proposed placement without closing chat', undone.active && undone.committed===null &&
+    undone.preview.x===originalPreview.preview.x && undone.preview.y===originalPreview.preview.y &&
+    historyDisabled('undo')===true && historyDisabled('redo')===false && shown('ai-proposal-apply'));
+  await clickUi('ai-proposal-redo');
   const redone = browser('preview-fixture');
-  check('wrist Redo restores the manual preview placement', redone.active && redone.committed===null &&
-    redone.preview.x===adjustedPreview.preview.x && redone.preview.y===adjustedPreview.preview.y);
-  await clickUi('proposal-revise');
-  check('inline Apply remains available after preview history steps', shown('ai-proposal-apply'));
+  check('inline Redo restores the manual preview placement', redone.active && redone.committed===null &&
+    redone.preview.x===adjustedPreview.preview.x && redone.preview.y===adjustedPreview.preview.y &&
+    historyDisabled('undo')===false && historyDisabled('redo')===true && shown('ai-proposal-apply'));
   await clickUi('ai-proposal-apply');
   const committedPreview=browser('preview-fixture');
   check('Apply commits the manually dragged preview location', committedPreview.committed?.x===adjustedPreview.preview?.x &&

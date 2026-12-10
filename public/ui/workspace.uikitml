@@ -52,6 +52,8 @@
       <Button class="action" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
       <Button class="action" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
       <Button class="action" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
+      <Button class="action" id="ai-proposal-undo" size="sm" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon></Button>
+      <Button class="action" id="ai-proposal-redo" size="sm" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon></Button>
       <Button class="action" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
     </div>
     <div id="ai-navigation" class="row navigation">

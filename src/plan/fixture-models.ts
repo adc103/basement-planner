@@ -1,3 +1,4 @@
+import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Path,
@@ -187,7 +188,8 @@ function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | n
 }
 
 function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opacity = 1): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ vertexColors: true, map: texture, transparent, opacity, depthWrite: !transparent });
+  const style=resolveDisplayStyle('solid',true);
+  const material = new MeshStandardMaterial({ vertexColors: true, map: texture, transparent, opacity:transparent?opacity:style.fixtureOpacity, depthWrite: !transparent && style.fixtureDepthWrite });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'attribute vec3 partStyle; varying vec3 vPartStyle;\n' + shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPartStyle = partStyle;');
@@ -323,6 +325,7 @@ export class FixtureModels {
       fixture.depth * INCH_M / model.bounds[1]);
     for (const [finish, { geometry, translucent }] of cached.finishes) {
       const mesh = new Mesh(geometry, this.look(finish, translucent));
+      mesh.renderOrder=RENDER_ORDER.fixture;
       mesh.userData.finish = finish;
       mesh.userData.translucent = translucent;
       group.add(mesh);

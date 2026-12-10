@@ -1,3 +1,4 @@
+import { RENDER_ORDER } from '../plan/surface-style.js';
 import { interaction } from '../input/interaction-router.js';
 import {
   BufferAttribute,
@@ -86,10 +87,10 @@ export class ScanSystem extends createSystem({
     this.root.visible = false;
     this.world.createTransformEntity(this.root);
     this.slice = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
-    this.slice.renderOrder = 18;
+    this.slice.renderOrder = RENDER_ORDER.scanGuide;
     this.slice.frustumCulled = false;
     this.floorLine = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
-    this.floorLine.renderOrder = 18;
+    this.floorLine.renderOrder = RENDER_ORDER.scanGuide;
     this.floorLine.frustumCulled = false;
     this.floorLine.visible = false;
 
@@ -236,7 +237,7 @@ export class ScanSystem extends createSystem({
     this.wallMesh?.geometry.dispose();
     this.wallMesh = new Mesh(geo, this.ghost);
     this.wallMesh.frustumCulled = false;
-    this.wallMesh.renderOrder = -12;
+    this.wallMesh.renderOrder = RENDER_ORDER.scanWalls;
     this.root.add(this.wallMesh);
     // The wall line: a short dash along each slice point, 1.2 m above the scan's floor.
     const s = capture.analysis.wallSlice;
