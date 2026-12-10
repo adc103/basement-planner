@@ -68,7 +68,9 @@ jobs:
     # A skipped lookup on PRs or a failed lookup must never suppress testing.
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.reuse.result != 'success' || needs.reuse.outputs.reuse != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Shard 1 owns the longest scenario (live AI workspace). Leave room for
+    # its bounded 25-minute scenario timeout plus browser setup and cleanup.
+    timeout-minutes: ${{ matrix.part == '1/10' && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:

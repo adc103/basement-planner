@@ -11,10 +11,11 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
-// Conservative durations (seconds): recent PR #14 and main runs. In CI
+// Conservative durations (seconds): recent CI runs. The live AI workspace
+// passed every assertion reached in 600s on PR #23 before hitting the old timeout. In CI
 // see-through is split into two independent scenarios, each with cold setup.
 const SECONDS = {
-  'ai-setup.mjs': 53, 'ai-workspace.mjs': 241,
+  'ai-setup.mjs': 53, 'ai-workspace.mjs': 1100,
   'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
   'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
   'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
@@ -27,6 +28,11 @@ const SECONDS = {
   'wall-controls.mjs': 53,
 };
 const DEFAULT_S = 90;
+// The live workspace exercises several complete conversations, streamed replies,
+// proposal editing and camera capture. Software-rendered CI can take much longer
+// than the shorter scenarios. Keep all checks and give only this file extra time.
+const TIMEOUT_MS = { 'ai-workspace.mjs': 25 * 60_000 };
+const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
 const args = process.argv.slice(2);
 const shardArg = args.find((a) => a.startsWith('--shard='));
@@ -61,11 +67,13 @@ let failed = 0;
 for (const {file, label, args} of scenarios) {
   const t0 = Date.now();
   console.log(`\n# ${label}`);
+  const timeout = TIMEOUT_MS[file] ?? DEFAULT_TIMEOUT_MS;
   try {
-    execFileSync('node', [new URL(`./scenarios/${file}`, import.meta.url).pathname,...args], { stdio: 'inherit', timeout: 600000 });
-  } catch {
+    execFileSync('node', [new URL(`./scenarios/${file}`, import.meta.url).pathname,...args], { stdio: 'inherit', timeout });
+  } catch (error) {
     failed++;
-    console.log(`FAILED ${label}`);
+    const reason = error.code === 'ETIMEDOUT' ? `exceeded ${timeout / 1000}s timeout` : error.message;
+    console.log(`FAILED ${label}: ${reason}`);
   }
   console.log(`# ${label} took ${Math.round((Date.now() - t0) / 1000)} s`);
 }
