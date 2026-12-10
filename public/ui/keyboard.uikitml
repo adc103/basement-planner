@@ -3,10 +3,12 @@
   .row { flex-direction: row; gap: 5px; justify-content: center; }
   .key { width: 58px; height: 48px; flex-shrink: 0; }
   .wide { flex-grow: 1; height: 44px; }
-  .preview { width: 100%; height: 52px; font-size: 17px; }
+  .preview-box { width: 100%; height: 52px; background-color: #293441; border-color: #4a5869; border-width: 1px; border-radius: 8px; padding-left: 12px; padding-right: 12px; justify-content: center; overflow: hidden; }
+  .preview-text { font-size: 17px; color: #f4f7fb; }
+  .modifier { flex-grow: 1; height: 48px; min-width: 60px; padding-left: 6px; padding-right: 6px; }
 </style>
 <Panel id="keyboard-root" class="root">
-  <div class="row"><div id="keyboard-preview" class="preview">Type your request</div></div>
+  <div id="keyboard-preview-box" class="preview-box"><div id="keyboard-preview" class="preview-text">Type your request</div></div>
   <div class="row">
     <Button class="key" id="key-1" variant="secondary"><ButtonLabel id="key-1-label">1</ButtonLabel></Button>
     <Button class="key" id="key-2" variant="secondary"><ButtonLabel id="key-2-label">2</ButtonLabel></Button>
@@ -43,6 +45,7 @@
     <Button class="key" id="key-l" variant="secondary"><ButtonLabel id="key-l-label">l</ButtonLabel></Button>
   </div>
   <div class="row">
+    <Button id="key-shift" class="modifier" variant="secondary"><ButtonLabel id="key-shift-label">Shift</ButtonLabel></Button>
     <Button class="key" id="key-z" variant="secondary"><ButtonLabel id="key-z-label">z</ButtonLabel></Button>
     <Button class="key" id="key-x" variant="secondary"><ButtonLabel id="key-x-label">x</ButtonLabel></Button>
     <Button class="key" id="key-c" variant="secondary"><ButtonLabel id="key-c-label">c</ButtonLabel></Button>
@@ -50,15 +53,14 @@
     <Button class="key" id="key-b" variant="secondary"><ButtonLabel id="key-b-label">b</ButtonLabel></Button>
     <Button class="key" id="key-n" variant="secondary"><ButtonLabel id="key-n-label">n</ButtonLabel></Button>
     <Button class="key" id="key-m" variant="secondary"><ButtonLabel id="key-m-label">m</ButtonLabel></Button>
+    <Button id="key-backspace" class="modifier" style="flex-grow: 1.5; min-width: 110px" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button id="key-shift" class="wide" variant="secondary"><ButtonLabel id="key-shift-label">Shift</ButtonLabel></Button>
     <Button id="key-comma" class="wide" variant="secondary"><ButtonLabel id="key-comma-label">,</ButtonLabel></Button>
     <Button id="key-period" class="wide" variant="secondary"><ButtonLabel id="key-period-label">.</ButtonLabel></Button>
     <Button id="key-question" class="wide" variant="secondary"><ButtonLabel id="key-question-label">?</ButtonLabel></Button>
     <Button id="key-apostrophe" class="wide" variant="secondary"><ButtonLabel id="key-apostrophe-label">'</ButtonLabel></Button>
     <Button id="key-hyphen" class="wide" variant="secondary"><ButtonLabel id="key-hyphen-label">-</ButtonLabel></Button>
-    <Button id="key-backspace" class="wide" style="flex-grow: 1.5" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
   </div>
   <div class="row">
     <Button id="key-left" class="wide" variant="secondary"><ButtonLabel>Left</ButtonLabel></Button>

@@ -110,9 +110,13 @@ await clickUi('ai-transcript');
 check('single 3D keyboard opens with real QWERTY keys',shown().has('key-q')&&shown().has('key-send'));
 const keyboardEntity=cli(['ecs','find'],{namePattern:'^Workspace Keyboard$'}).result.entities[0].entityIndex;
 check('keyboard is both ray and finger-touch interactable',['RayInteractable','PokeInteractable'].every(id=>cli(['ecs','query'],{entityIndex:keyboardEntity}).result.components.some(c=>c.componentId===id)));
+const kbLayout=id=>cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#'+id}).result.elements[0]?.layout;
+const shift=kbLayout('key-shift'),zKey=kbLayout('key-z'),mKey=kbLayout('key-m'),back=kbLayout('key-backspace');
+check('Shift and Backspace sit at opposite ends of the Z row',Math.abs(shift.relativeCenter[1]-zKey.relativeCenter[1])<2&&Math.abs(back.relativeCenter[1]-mKey.relativeCenter[1])<2&&shift.relativeCenter[0]<zKey.relativeCenter[0]&&back.relativeCenter[0]>mKey.relativeCenter[0]);
 await clickUi('key-shift');await clickUi('key-q');
 const firstDraft=cli(['ui','inspect'],{entityIndex:workspaceEntity.entityIndex,selector:'#ai-transcript-label'}).result.elements[0]?.text;
 check('virtual Shift and letter key update the composer',firstDraft==='Q');
+check('inset keyboard preview keeps the draft and cursor visible',cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#keyboard-preview'}).result.elements[0]?.text==='Q|');
 await clickUi('key-backspace');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);
 const workspaceText = (selector) => cli(['ui', 'inspect'], { entityIndex: workspaceEntity.entityIndex, selector }).result.elements[0]?.text;
@@ -197,14 +201,17 @@ check('View sound toggle restores the previous setting',soundLabel()===priorSoun
 await clickUi('open-settings');
 const settingsEntity=cli(['ecs','find'],{namePattern:'^Settings Panel$'}).result.entities[0].entityIndex;
 const settingsText=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-label'}).result.elements[0]?.text;
+const switchX=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-thumb'}).result.elements[0]?.layout.relativeCenter?.[0];
 check('View opens an independent AR Settings panel',state(app).settingsOpen && shown().has('settings-done'));
 check('settings supports direct finger touch',cli(['ecs','query'],{entityIndex:settingsEntity}).result.components.some(c=>c.componentId==='PokeInteractable'));
-for(const id of ['haptics','sounds','depth','voice','camera']){
-  const before=settingsText(id);
+for(const [id,label] of [['haptics','Haptics'],['sounds','Sounds'],['depth','Depth occlusion'],['voice','Voice replies'],['camera','Camera'],['sharp-text','Sharp text layers']]){
+  const before=switchX(id);
+  check('Settings '+id+' uses a concise stable label',settingsText(id)===label);
   await clickUi('settings-'+id);
-  check('Settings '+id+' toggle updates its label',settingsText(id)!==before);
+  const toggled=switchX(id);
+  check('Settings '+id+' moves the switch thumb instead of changing its label',Number.isFinite(before)&&Number.isFinite(toggled)&&Math.abs(toggled-before)>8&&settingsText(id)===label);
   await clickUi('settings-'+id);
-  if(id==='depth') check('Settings restores the actual depth system toggle',settingsText(id)===before);
+  check('Settings '+id+' restores the previous switch state',Math.abs(switchX(id)-before)<1);
 }
 await clickUi('settings-floor-lvp');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;

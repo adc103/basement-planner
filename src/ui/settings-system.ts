@@ -1,3 +1,4 @@
+import { sharpTextLayersEnabled, setSharpTextLayers } from '../app/panel-layer-preference.js';
 import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { AppState, Tool } from '../app-state-component.js';
 import { loadAIConfig, saveAIConfig, MODEL_PRESETS } from '../ai/config.js';
@@ -50,6 +51,10 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
       this.depth.config.enableOcclusion.value=enabled;
       try{localStorage.setItem(DEPTH_KEY,String(enabled));}catch{}
     });
+    on('settings-sharp-text',()=>{
+      const enabled=!sharpTextLayersEnabled();setSharpTextLayers(enabled);
+      this.say(enabled?'Sharp text layers enabled where supported. Pointing at a panel restores normal rendering.':'Standard text rendering restored.');
+    });
     for(const finish of FINISHES)on('settings-floor-'+finish,app=>{
       editTarget().edit('Whole-floor finish',d=>{d.settings.defaultFloorFinish=finish;for(const room of d.rooms)room.finish=finish;});
       app.setValue(AppState,'showFloorFinishes',finish!=='none');saveShowPrefs(app);
@@ -73,11 +78,12 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     const toggle=(id:string,label:string,value:boolean)=>{
       this.doc?.getElementById('settings-'+id)?.setProperties({variant:'secondary'});
       this.doc?.getElementById('settings-'+id+'-track')?.setProperties({backgroundColor:value?'#288c70':'#62656a',justifyContent:value?'flex-end':'flex-start'});
-      this.doc?.getElementById<UIKit.Text>('settings-'+id+'-label')?.setProperties({text:label+(value?' on':' off')});
+      this.doc?.getElementById<UIKit.Text>('settings-'+id+'-label')?.setProperties({text:label});
     };
     toggle('voice','Voice replies',prefs.voiceReplies);toggle('camera','Camera',prefs.camera);
     toggle('sounds','Sounds',feedback.soundEffects);toggle('haptics','Haptics',feedback.haptics);
     toggle('depth','Depth occlusion',this.depth?.config.enableOcclusion.peek()??false);
+    toggle('sharp-text','Sharp text layers',sharpTextLayersEnabled());
     const finish=editTarget().plan.settings.defaultFloorFinish;
     for(const value of FINISHES)this.doc?.getElementById('settings-floor-'+value)?.setProperties({variant:value===finish?'primary':'secondary'});
   }

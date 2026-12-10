@@ -346,6 +346,7 @@ export class WorkspaceSystem extends createSystem({
     const marking = show && !camera && !!app.getValue(AppState, 'workspaceMarking');
     if (!show && app.getValue(AppState, 'workspaceCamera')) app.setValue(AppState, 'workspaceCamera', false);
     if (!show && app.getValue(AppState, 'workspaceMarking')) app.setValue(AppState, 'workspaceMarking', false);
+    if (interaction.gripPanel && interaction.gripPanel === this.panel?.object3D && this.keyboard?.isVisible) this.keyboard.blur();
     if (this.following && (!show || interaction.gripPanel === this.panel?.object3D)) this.setFollowing(false);
     if (this.following) this.syncFollower(!marking && !camera && !walk);
     if (show !== this.open) {

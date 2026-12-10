@@ -65,6 +65,8 @@ cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
 await sleep(300);
 await pinch({x:1.5,y:0,z:-2.1});
 check('tapping an enclosed room floor selects its room',state(app).selectedKind==='room');
+const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-row'}).result.elements[0];
+check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);
