@@ -133,6 +133,12 @@ try {
   check('after preview shows spatial delta badges',browser('presence').diff);
   check('Send shows the reply, clears the input and opens proposal review',
     replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
+  await clickUi('ai-walk-talk');
+  await wrist();
+  check('Walk & Talk hides chat, enables voice and exposes wrist review',state(app).workspaceWalkTalk&&!shown('ai-send')&&shown('walk-mic')&&shown('walk-open-chat')&&shown('proposal-apply')&&shown('proposal-discard')&&browser('status').voiceReplies);
+  await clickUi('walk-open-chat');
+  check('Open chat restores composer and review',!state(app).workspaceWalkTalk&&shown('ai-send')&&shown('ai-proposal-apply'));
+  if(browser('status').voiceReplies)await clickUi('ai-voice');
   const userBubble = inspect(workspace, '.chat-user-bubble');
   check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&
     replies()[0]?.state.clipped === false, JSON.stringify(userBubble.layout));
@@ -178,7 +184,7 @@ try {
   check('the fixed conversation area keeps the composer visible for an unusually long reply',
     layout(workspace, '#ai-thread').panel.computedSize?.width === 700 &&
       cardHeight() === emptyHeight && shown('ai-send')
-      && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped);
+      && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped, JSON.stringify({width:layout(workspace,'#ai-thread').panel.computedSize?.width,emptyHeight,height:cardHeight(),send:shown('ai-send'),detail:replies()[1]?.text?.slice(0,30),clipped:tail()?.state.clipped}));
   if (!hands) {
     const heading = () => replies().find((reply) => reply.text === 'The wall is 110 inches tall.');
     await aim(targets().find(({ name }) => name === 'ai-later').position);
@@ -414,11 +420,6 @@ try {
       JSON.stringify(pose));
     check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
   }
-  await clickUi('ai-walk-talk');
-  await wrist();
-  check('Walk & Talk hides the chat and keeps voice controls on wrist',state(app).workspaceWalkTalk&&!shown('ai-send')&&shown('walk-mic')&&shown('walk-open-chat'));
-  await clickUi('walk-open-chat');
-  check('Open chat restores composer',!state(app).workspaceWalkTalk&&shown('ai-send'));
   await clickUi('ai-follow');
   await clickUi('ai-close');
   check('closing Ask AI removes Follow', !hasFollower());

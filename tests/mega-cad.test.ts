@@ -99,3 +99,23 @@ it('duplicates a fixture and a cutout without losing their editable properties a
   store.edit('lock',d=>{d.fixtures[0].locked=true;});
   expect(store.edit('locked duplicate',d=>duplicateItem(d,'fixture',fixture))).toBeNull();
 });
+
+import { SpatialAIPresence } from '../src/ui/spatial-ai-presence';
+import { IDENTITY } from '../src/core/alignment';
+
+it('shows new focus targets on the same plan after the initial empty update and clears on tap',()=>{
+  const {store,review}=createPlanSession({storage:null});let wall='';
+  store.edit('wall',d=>{wall=addWallBetween(d,{x:0,y:0},{x:100,y:0},{height:96,thickness:4})!;});
+  const ctx={font:'',fillStyle:'',strokeStyle:'',lineWidth:0,textBaseline:'',measureText:()=>({width:130}),clearRect(){},beginPath(){},roundRect(){},fill(){},stroke(){},fillText(){}};
+  const doc={createElement:()=>({width:0,height:0,getContext:()=>ctx})} as unknown as Document;
+  const presence=new SpatialAIPresence(doc);
+  const update=()=>presence.update(store.plan,review,IDENTITY,true,'',false,0);
+  try{
+    update();
+    presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}]);
+    update();
+    expect(presence.root.getObjectByName('AI focus 0')?.visible).toBe(true);
+    presence.clearFocus();update();
+    expect(presence.root.getObjectByName('AI focus 0')?.visible).toBe(false);
+  }finally{presence.dispose();}
+});

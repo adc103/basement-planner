@@ -13,7 +13,7 @@ type Badge={anchor:Anchor;label:string};
 export class SpatialAIPresence {
   readonly root=new Group();
   readonly ring=new Mesh(new RingGeometry(.12,.14,48),new MeshBasicMaterial({color:0x46e2bc,transparent:true,opacity:.7,side:DoubleSide,depthWrite:false}));
-  private readonly hud=new DimensionHUD(9);
+  private readonly hud:DimensionHUD;
   private readonly visuals=Array.from({length:4},(_,i)=>new SelectionVisuals('AI focus '+i));
   private readonly pos=new Vector3();
   private target?:Anchor;
@@ -23,14 +23,15 @@ export class SpatialAIPresence {
   private diffPlan?:Plan;
   private diffs:Badge[]=[];
   private readonly transform=new Vector3(Infinity,Infinity,Infinity);
-  constructor(){
+  constructor(doc:Document=document){
+    this.hud=new DimensionHUD(9,doc);
     this.root.name='AI spatial presence';this.ring.name='AI thinking anchor';this.ring.rotation.x=-Math.PI/2;this.ring.visible=false;
     this.root.add(this.hud.root,this.ring);for(const v of this.visuals)this.root.add(v.mesh);
   }
   get hasTarget():boolean{return !!this.target;}
   think(anchor:Anchor):void{this.target=anchor;}
   clearFocus():void{if(!this.focus.length)return;this.focus=[];this.focusBadges=[];this.focusPlan=undefined;for(let i=0;i<4;i++){this.visuals[i]!.hide();this.hud.hide(i+1);}}
-  setFocus(focus:readonly AIFocus[]):void{this.clearFocus();this.focus=focus;}
+  setFocus(focus:readonly AIFocus[]):void{this.clearFocus();this.focus=focus;this.focusPlan=undefined;}
   private world(t:PlanTransform,p:Anchor,height:number):Vector3{
     const c=Math.cos(t.theta),s=Math.sin(t.theta);
     return this.pos.set(t.tx+(p.x*c-p.y*s)*INCH_M,height,t.tz+(p.x*s+p.y*c)*INCH_M);
