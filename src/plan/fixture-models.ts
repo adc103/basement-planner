@@ -1,6 +1,6 @@
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  ContactShadow, DepthOccludable, OcclusionShadersMode, type Entity, type World, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, Path,
   Quaternion, RepeatWrapping, Shape, SphereGeometry, TubeGeometry, Vector3,
 } from '@iwsdk/core';
@@ -209,13 +209,20 @@ export class FixtureModels {
   readonly rects = new Group();
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
+  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; shape: string; used: boolean }>();
+  private boxParent?: Entity;
+  private rectParent?: Entity;
   private readonly pending = new Map<ScriptModel, AbortController>();
   private readonly failed = new WeakSet<ScriptModel>();
   revision = 0;
 
-  constructor() {
+  constructor(private readonly world?: World, parent?: Entity) {
     this.boxes.name = 'ProceduralFixtureBoxes';
     this.rects.name = 'ProceduralWallFixtures';
+    if (world && parent) {
+      this.boxParent = world.createTransformEntity(this.boxes, { parent });
+      this.rectParent = world.createTransformEntity(this.rects, { parent });
+    }
     for (const finish of MODEL_FINISHES) {
       const map = finish === 'glass' || typeof document === 'undefined' ? null : finishTexture(finish);
       this.materials.set(finish, { map, solid: sharedMaterial(map, false),
@@ -224,8 +231,7 @@ export class FixtureModels {
   }
 
   rebuild(plan: Plan, retain: Plan | null): void {
-    this.boxes.clear();
-    this.rects.clear();
+    for (const instance of this.instances.values()) instance.used = false;
     for (const [model, request] of this.pending) {
       if (![plan, retain].some(p=>p?.fixtures.some(f=>f.assetId && p.models[f.assetId]===model))) {
         request.abort();
@@ -235,9 +241,13 @@ export class FixtureModels {
     for (const versions of this.cache.values()) for (const entry of versions) entry.used = false;
     for (const fixture of plan.fixtures) {
       const id = fixture.assetId;
-      if (!id || fixture.shape === 'point' || fixture.category === 'soffit') continue;
-      const model = resolveFixtureModel(plan.models, id);
-      if (!model) continue;
+      if (fixture.shape === 'point' || fixture.category === 'soffit') continue;
+      const model = id ? resolveFixtureModel(plan.models, id) : null;
+      const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
+      if (!model || !id) {
+        if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
+        continue;
+      }
       if (isScriptModel(model) && !preparedCommands(model) && !this.cache.get(id)?.some(entry => entry.source === model)) {
         if (!this.pending.has(model) && !this.failed.has(model)) {
           const controller = new AbortController();
@@ -245,10 +255,15 @@ export class FixtureModels {
           void prepareModelScript(model,controller.signal).catch(() => {if (!controller.signal.aborted) this.failed.add(model);})
             .finally(() => {if (this.pending.get(model)===controller) this.pending.delete(model);if (!controller.signal.aborted) this.revision++;});
         }
+        if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
-      const group = this.instance(plan, fixture, model, this.get(id, model));
-      if (group) (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
+      this.updateInstance(plan, fixture, model, this.get(id, model));
+    }
+    for (const [id, instance] of this.instances) {
+      if (instance.used) continue;
+      this.releaseInstance(instance);
+      this.instances.delete(id);
     }
     // Keep already-compiled assets from both sides of a proposal comparison.
     for (const [id, versions] of this.cache) {
@@ -266,8 +281,10 @@ export class FixtureModels {
   dispose(): void {
     for (const request of this.pending.values()) request.abort();
     this.pending.clear();
-    this.boxes.clear();
-    this.rects.clear();
+    for (const item of this.instances.values()) this.releaseInstance(item);
+    this.instances.clear();
+    this.boxParent?.dispose({ disposeResources: false });
+    this.rectParent?.dispose({ disposeResources: false });
     this.boxes.removeFromParent();
     this.rects.removeFromParent();
     for (const versions of this.cache.values()) for (const entry of versions) disposeFixtureModel(entry.finishes);
@@ -301,14 +318,27 @@ export class FixtureModels {
     return cached;
   }
 
-  private instance(plan: Plan, fixture: Exclude<Fixture, { shape: 'point' }>, model: ProceduralModel, cached: CachedModel): Group | null {
+  private releaseInstance(item: { group: Group; entity?: Entity }): void {
+    // Geometry/materials are cache-owned. Removing the depth component lets
+    // IWSDK restore/dispose its material clones before we release the cache.
+    if (item.entity?.active) {
+      if (item.entity.hasComponent(DepthOccludable)) item.entity.removeComponent(DepthOccludable);
+      if (item.entity.hasComponent(ContactShadow)) item.entity.removeComponent(ContactShadow);
+      item.entity.dispose({ disposeResources: false });
+    }
+    item.group.removeFromParent();
+    item.group.clear();
+  }
+
+  private updateInstance(plan: Plan, fixture: Exclude<Fixture, { shape: 'point' }>,
+      model: ProceduralModel | null, cached: CachedModel | null): void {
     let { x, y } = fixture;
     let yaw = 0;
     if (fixture.shape === 'rect') {
       const { wallId, offset, side } = fixture.attachment;
       const wall = plan.walls.find((w) => w.id === wallId);
       const a = plan.nodes.find((n) => n.id === wall?.a), b = plan.nodes.find((n) => n.id === wall?.b);
-      if (!wall || wall.demolish || !a || !b) return null;
+      if (!wall || wall.demolish || !a || !b) return;
       const angle = Math.atan2(b.y - a.y, b.x - a.x), c = Math.cos(angle), s = Math.sin(angle);
       const face = (wall.thickness + fixture.depth) * side / 2;
       x = a.x + c * offset - s * face;
@@ -317,19 +347,56 @@ export class FixtureModels {
     } else {
       yaw = fixture.yaw;
     }
-    const group = new Group();
-    group.name = `FixtureModel:${fixture.id}`;
-    group.position.set(x * INCH_M, fixture.z * INCH_M, y * INCH_M);
-    group.rotation.y = -yaw;
-    group.scale.set(fixture.width * INCH_M / model.bounds[0], (fixtureTop(plan, fixture) - fixture.z) * INCH_M / model.bounds[2],
-      fixture.depth * INCH_M / model.bounds[1]);
-    for (const [finish, { geometry, translucent }] of cached.finishes) {
-      const mesh = new Mesh(geometry, this.look(finish, translucent));
-      mesh.renderOrder=RENDER_ORDER.fixture;
-      mesh.userData.finish = finish;
-      mesh.userData.translucent = translucent;
-      group.add(mesh);
+    let item = this.instances.get(fixture.id);
+    if (item && (item.cache !== cached || item.shape !== fixture.shape)) {
+      this.releaseInstance(item);
+      this.instances.delete(fixture.id);
+      item = undefined;
     }
-    return group;
+    if (!item) {
+      const group = new Group();
+      group.name = (model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
+      if (cached) for (const [finish, { geometry, translucent }] of cached.finishes) {
+        const mesh = new Mesh(geometry, this.look(finish, translucent));
+        mesh.renderOrder = RENDER_ORDER.fixture;
+        mesh.userData.finish = finish;
+        mesh.userData.translucent = translucent;
+        group.add(mesh);
+      }
+      const parent = fixture.shape === 'box' ? this.boxParent : this.rectParent;
+      let entity: Entity | undefined;
+      if (this.world && parent) {
+        entity = this.world.createTransformEntity(group, { parent });
+        if (cached) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+      } else (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
+      item = { group, entity, cache: cached, shape: fixture.shape, used: true };
+      this.instances.set(fixture.id, item);
+    }
+    item.used = true;
+    const { group, entity } = item;
+    const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
+    group.position.set(x * INCH_M, shadow ? 0 : fixture.z * INCH_M, y * INCH_M);
+    group.rotation.y = -yaw;
+    // Keep the transform unscaled so ContactShadow's size is in real meters.
+    if (model) for (const child of group.children) {
+      if (child.userData.finish !== undefined) {
+        child.position.y = shadow ? fixture.z * INCH_M : 0;
+        child.scale.set(fixture.width * INCH_M / model.bounds[0],
+          (fixtureTop(plan, fixture) - fixture.z) * INCH_M / model.bounds[2], fixture.depth * INCH_M / model.bounds[1]);
+      }
+    }
+    if (entity) {
+      if (shadow) {
+        if (!entity.hasComponent(ContactShadow)) entity.addComponent(ContactShadow, {
+          size: [fixture.width * INCH_M * 1.15, fixture.depth * INCH_M * 1.15], opacity: 0.55,
+          height: 0.002,
+        });
+        else {
+          const size = entity.getVectorView(ContactShadow, 'size');
+          size[0] = fixture.width * INCH_M * 1.15;
+          size[1] = fixture.depth * INCH_M * 1.15;
+        }
+      } else if (entity.hasComponent(ContactShadow)) entity.removeComponent(ContactShadow);
+    }
   }
 }

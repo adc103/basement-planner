@@ -1,8 +1,9 @@
-import { createSystem } from '@iwsdk/core';
+import { createSystem, Quaternion, Vector3 } from '@iwsdk/core';
 import { statusBus } from '../app/status-bus.js';
 
 export type FeedbackKind = 'hover'|'snap'|'detent'|'flush'|'commit'|'delete'|'shutter'|'error';
 type Hand = 'left'|'right';
+type WorldPosition = { x: number; y: number; z: number };
 type Edge = string | number | boolean | null;
 type HapticPad = {
   hapticActuators?: readonly { pulse(intensity:number, duration:number): Promise<unknown> | void }[];
@@ -18,6 +19,7 @@ const swallow = () => {};
 export class SpatialFeedback {
   private session: XRSession | null = null;
   private audio?: AudioContext;
+  private readonly playing = new Set<() => void>();
   private last = { left: -Infinity, right: -Infinity };
   private readonly edges: Record<Hand, Partial<Record<FeedbackKind, Edge>>> = { left:{},right:{} };
   soundEffects = true;
@@ -50,12 +52,27 @@ export class SpatialFeedback {
       if (this.audio.state === 'suspended') void this.audio.resume().catch(swallow);
     } catch {}
   };
-  edge(kind:FeedbackKind, target:Edge, hand:Hand='right'):void {
+  /** Web Audio uses the same world axes as the headset (forward is -Z). */
+  listener(position: WorldPosition, forward: WorldPosition, up: WorldPosition): void {
+    const listener = this.audio?.listener;
+    if (!listener) return;
+    try {
+      if (listener.positionX) {
+        listener.positionX.value = position.x; listener.positionY.value = position.y; listener.positionZ.value = position.z;
+        listener.forwardX.value = forward.x; listener.forwardY.value = forward.y; listener.forwardZ.value = forward.z;
+        listener.upX.value = up.x; listener.upY.value = up.y; listener.upZ.value = up.z;
+      } else {
+        listener.setPosition(position.x, position.y, position.z);
+        listener.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+      }
+    } catch { /* optional audio on older runtimes */ }
+  }
+  edge(kind:FeedbackKind, target:Edge, hand:Hand='right', worldPos?: WorldPosition):void {
     if (this.edges[hand][kind] === target) return;
     this.edges[hand][kind] = target;
-    if (target !== null && target !== false && target !== '') this.emit(kind,hand);
+    if (target !== null && target !== false && target !== '') this.emit(kind,hand,worldPos);
   }
-  emit(kind:FeedbackKind, hand:Hand='right'):void {
+  emit(kind:FeedbackKind, hand:Hand='right', worldPos?: WorldPosition):void {
     const now=this.clock();
     if (now-this.last[hand]<45) return;
     this.last[hand]=now;
@@ -72,10 +89,10 @@ export class SpatialFeedback {
       }
     } catch {}
     if(!this.soundEffects || this.audio?.state!=='running')return;
-    this.tick(hz,ms,0);
-    if(kind==='error')this.tick(hz*.82,ms,.028);
+    this.tick(hz,ms,0,worldPos);
+    if(kind==='error')this.tick(hz*.82,ms,.028,worldPos);
   }
-  private tick(hz:number,ms:number,delay:number):void {
+  private tick(hz:number,ms:number,delay:number,position?: WorldPosition):void {
     const audio=this.audio!;
     try {
       const osc=audio.createOscillator(),gain=audio.createGain(),filter=audio.createBiquadFilter();
@@ -85,13 +102,36 @@ export class SpatialFeedback {
       gain.gain.setValueAtTime(.0001,start);
       gain.gain.linearRampToValueAtTime(.035,start+.001);
       gain.gain.exponentialRampToValueAtTime(.0001,end);
-      osc.connect(filter);filter.connect(gain);gain.connect(audio.destination);
-      osc.onended=()=>{osc.disconnect();filter.disconnect();gain.disconnect();};
-      osc.start(start);osc.stop(end);
+      let panner: PannerNode | undefined;
+      if (position && Number.isFinite(position.x + position.y + position.z)) {
+        try {
+          panner = audio.createPanner();
+          panner.panningModel = 'HRTF';
+          panner.distanceModel = 'inverse';
+          panner.refDistance = 0.7;
+          panner.rolloffFactor = 0.7;
+          if (panner.positionX) {
+            panner.positionX.value = position.x; panner.positionY.value = position.y; panner.positionZ.value = position.z;
+          } else panner.setPosition(position.x, position.y, position.z);
+          panner.connect(audio.destination);
+        } catch { panner?.disconnect(); panner = undefined; }
+      }
+      const cleanup = () => {
+        this.playing.delete(cleanup);
+        osc.onended = null;
+        osc.disconnect(); filter.disconnect(); gain.disconnect(); panner?.disconnect();
+      };
+      this.playing.add(cleanup);
+      osc.onended = cleanup;
+      try {
+        osc.connect(filter); filter.connect(gain); gain.connect(panner ?? audio.destination);
+        osc.start(start); osc.stop(end);
+      } catch { cleanup(); }
     } catch {}
   }
   dispose():void {
     this.attach(null);
+    for (const cleanup of this.playing) cleanup();
     const audio=this.audio;this.audio=undefined;
     if(audio) void audio.close().catch(swallow);
   }
@@ -99,6 +139,20 @@ export class SpatialFeedback {
 export const feedback = new SpatialFeedback();
 
 export class FeedbackSystem extends createSystem({}) {
+  private readonly position = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly forward = new Vector3();
+  private readonly up = new Vector3();
+
+  update(): void {
+    if (!this.world.renderer.xr.getSession()) return;
+    this.player.head.getWorldPosition(this.position);
+    this.player.head.getWorldQuaternion(this.rotation);
+    this.forward.set(0, 0, -1).applyQuaternion(this.rotation);
+    this.up.set(0, 1, 0).applyQuaternion(this.rotation);
+    feedback.listener(this.position, this.forward, this.up);
+  }
+
   init():void {
     const xr=this.world.renderer.xr;
     let session:XRSession|null=null;

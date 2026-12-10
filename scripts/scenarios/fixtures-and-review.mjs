@@ -10,6 +10,8 @@ setState(app, 'roomSetup', 'done');
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 
+const planEntity = cli(['ecs','find'],{namePattern:'^PlanSpace$'}).result.entities[0];
+check('ready plan uses the native XRAnchor component', cli(['ecs','query'],{entityIndex:planEntity.entityIndex}).result.components.some(c=>c.componentId==='XRAnchor'));
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
@@ -66,9 +68,18 @@ check('a resized wall rectangle can be deleted in its inspector', state(app).sel
 await pickObject('furnishings', 'custom-box');
 await pinch({ x: -0.5, y: 0, z: -0.68 });
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
+const boxId = state(app).selectedId;
+const shadowEntity = () => cli(['ecs','find'],{namePattern:'^FixtureShadow:'+boxId+'$'}).result.entities[0];
+const shadow = () => cli(['ecs','query'],{entityIndex:shadowEntity().entityIndex}).result.components.find(c=>c.componentId==='ContactShadow');
+check('a plain floor box gets a native contact shadow', Math.abs(shadow().values.opacity-.55)<.001);
+const planned = cli(['ecs','find'],{namePattern:'^PlannedWalls$'}).result.entities[0];
+check('planned wall fill has soft occlusion', cli(['ecs','query'],{entityIndex:planned.entityIndex}).result.components.some(c=>c.componentId==='DepthOccludable' && c.values.mode==='MinMaxSoftOcclusion'));
+const originalShadowIndex = shadowEntity().entityIndex;
 await clickUi('fixture-width-val');
 for(const key of ['k2','k5','kdecimal','k5','kok'])await clickUi(key);
 check('fixture width keypad accepts fractional inches',inspect('#fixture-width-value')?.text.includes('1/2'));
+check('resizing reuses the shadow entity and updates its width', shadowEntity().entityIndex===originalShadowIndex &&
+  Math.abs(shadow().values.size[0]-25.5*.0254*1.15)<.001);
 
 await clickUi('fixture-height-more');
 const box = state(app).selectionInfo.split(',').map(Number);
@@ -78,6 +89,7 @@ const hover = spatial();
 check('hovering a floor box shows a crisp surface dot and ribbon outline', hover.hover?.visible && hover.hover.mesh && hover.pointer?.visible);
 await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 }, true);
 const movedBox = state(app).selectionInfo.split(',').map(Number);
+check('dragging keeps the same native shadow entity', shadowEntity().entityIndex===originalShadowIndex);
 check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
 check('a box dragged near the front wall snaps flush to its face', Math.abs(Math.abs(movedBox[1] + 40) - 14.25) < 0.35, movedBox.join(','));
 const anchorBefore = spatial().anchor.position;

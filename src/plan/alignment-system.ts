@@ -340,7 +340,7 @@ export class AlignmentSystem extends createSystem({
       t.tz += Number(dz);
       t.theta += (Number(deg ?? 0) * Math.PI) / 180;
       if (how === 'anchor') {
-        this.lock.placedByHand();
+        roomState.alignmentEpoch++; this.lock.placedByHand();
         this.recordPending = true;
         this.checkPlanes = -1;
         if (this.frame && this.refSpace) {
@@ -505,7 +505,7 @@ export class AlignmentSystem extends createSystem({
     t.tx += c * fit.pose.x - sn * fit.pose.y;
     t.tz += sn * fit.pose.x + c * fit.pose.y;
     t.theta += fit.pose.yaw;
-    this.lock.placedByHand();
+    roomState.alignmentEpoch++; this.lock.placedByHand();
     console.info(`[room] ${what}: moved ${Math.hypot(fit.pose.x, fit.pose.y).toFixed(3)} m, turned ${((fit.pose.yaw * 180) / Math.PI).toFixed(1)} deg`);
     // Realign puts the plan on Space Setup's fit: its offset is none.
     if (byHand) writeOffset(ROOMFIT_PREFIX + appContext().session.store.plan.createdAt, { x: 0, y: 0, yaw: 0 });
@@ -624,7 +624,7 @@ export class AlignmentSystem extends createSystem({
     t.theta = sol.transform.theta;
     t.tx = sol.transform.tx;
     t.tz = sol.transform.tz;
-    this.lock.placedByHand();
+    roomState.alignmentEpoch++; this.lock.placedByHand();
     // Placed by hand: record how it sits against Space Setup once the walls are in (see roomCheck).
     this.recordPending = true;
     this.checkPlanes = -1;

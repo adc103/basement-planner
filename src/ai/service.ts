@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { buildAIContext, type AISelection, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
+import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
 import { applyProposal, ProposalSchema, type Proposal } from '../core/proposal.js';
@@ -26,6 +26,7 @@ export interface AIRequest {
   photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
   signal?: AbortSignal;
   viewer?: AIViewer | null;
+  detectedObjects?: readonly AIDetectedObject[];
   onThought?: (excerpt: string) => void;
   onProgress?: (stage: AIProgress) => void;
 }
@@ -67,9 +68,9 @@ export const aiService = {
     const photos = input.photos ?? (photo ? [{ blob: photo }] : []);
     if (photos.length > 4) throw new Error('Attach up to four camera photos.');
     const context = {
-      plan: buildAIContext(plan, marks, selection, input.viewer),
+      plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects),
       activeProposal: activeProposal ?? undefined,
-      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer) : undefined,
+      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects) : undefined,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };

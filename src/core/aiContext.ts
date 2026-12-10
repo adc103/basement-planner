@@ -79,13 +79,14 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
     unnamedRoomSeed: face && !room ? xy(openSpot(face.inner, face.holes)) : null, lookingAt };
 }
 
-export type AIPhotoSurfaceHit = { kind: 'surface'; point: [number, number, number]; distanceIn: number };
+export type AIPhotoSurfaceHit = { kind: 'surface'; point: [number, number, number]; distanceIn: number; semanticLabel?: string; objectSizeIn?: [number, number, number] };
+export interface AIDetectedObject { label: string; center: [number, number, number]; size: [number, number, number] }
 export interface AIPhotoContext {
   cameraPosition: [number, number, number];
   lookDirection: [number, number];
   roomId: string | null;
   centerHit: { kind: 'fixture' | 'wall' | 'surface' | 'floor'; id?: string;
-    point: [number, number, number]; distanceIn: number; fixtureSizeIn?: [number, number, number] } | null;
+    point: [number, number, number]; distanceIn: number; fixtureSizeIn?: [number, number, number]; semanticLabel?: string; objectSizeIn?: [number, number, number] } | null;
 }
 
 /** Metric grounding of the camera center ray. Environment hits are in plan inches. */
@@ -99,7 +100,8 @@ export function buildPhotoContext(plan: Plan, transform: PlanTransform, gaze: Ra
   } : null;
   if (envHit && Number.isFinite(envHit.distanceIn) && envHit.distanceIn >= 0 && envHit.point.every(Number.isFinite)
     && (!centerHit || envHit.distanceIn < centerHit.distanceIn)) {
-    centerHit = { kind: 'surface', point: envHit.point.map(inches) as [number, number, number], distanceIn: inches(envHit.distanceIn) };
+    centerHit = { ...envHit, point: envHit.point.map(inches) as [number, number, number], distanceIn: inches(envHit.distanceIn),
+      ...(envHit.objectSizeIn ? { objectSizeIn: envHit.objectSizeIn.map(inches) as [number, number, number] } : {}) };
   }
   return { cameraPosition: viewer.position as [number, number, number], lookDirection: viewer.forward as [number, number],
     roomId: viewer.roomId, centerHit };
@@ -113,7 +115,7 @@ const inches = (value: number) => Math.round(value * 100) / 100;
 const xy = (p: { x: number; y: number }) => [inches(p.x), inches(p.y)];
 
 /** JSON-ready design context. All geometry, including clearance dimensions, is in plan inches. */
-export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null) {
+export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null, detectedObjects: readonly AIDetectedObject[] = []) {
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
@@ -189,7 +191,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, viewer, defaultFloorFinish: plan.settings.defaultFloorFinish, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
+    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

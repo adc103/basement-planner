@@ -7,6 +7,7 @@ import { FixtureModels } from './fixture-models.js';
 import { ceilingFor } from '../core/ceiling.js';
 import { fixtureBoxes, fixtureFootprint, fixtureTop } from '../core/fixtures.js';
 import {
+  DepthOccludable, OcclusionShadersMode,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -25,7 +26,7 @@ import {
 } from '@iwsdk/core';
 import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
-import { PLAN_SPACE, planSpace, roomState } from '../app/plan-space.js';
+import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { FINISH_COLORS } from '../core/plan2d.js';
 import { resolveRooms } from '../core/rooms.js';
@@ -72,6 +73,8 @@ export class PlanViewSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private planned!: Layer;
+  private plannedEntity?: Entity;
+  private fixtureFillEntity?: Entity;
   private real!: Layer;
   private plannedMat!: MeshStandardMaterial;
   private realMat!: MeshStandardMaterial;
@@ -113,6 +116,9 @@ export class PlanViewSystem extends createSystem({
     this.realMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
     this.edgeMat = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
     this.planned = this.makeLayer('PlannedWalls', this.plannedMat);
+    const parent = planSpaceEntity(this.world);
+    this.plannedEntity = this.world.createTransformEntity(this.planned.mesh, { parent });
+    this.plannedEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
     this.real = this.makeLayer('RealWalls', this.realMat);
     this.realHoled = new Mesh(new BufferGeometry(), this.realMat.clone());
     (this.realHoled.material as MeshStandardMaterial).side = DoubleSide;
@@ -164,6 +170,8 @@ export class PlanViewSystem extends createSystem({
       color: 0xc28c43, transparent: true, opacity: 0.18, roughness: 0.9, depthWrite: false, side: DoubleSide,
     }));
     this.fixtureFill.name = 'FixtureBoxFill';
+    this.fixtureFillEntity = this.world.createTransformEntity(this.fixtureFill, { parent });
+    this.fixtureFillEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
     this.fixtureFill.renderOrder = RENDER_ORDER.fixtureFill;
     this.fixtureEdges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xc28c43, depthWrite: false }));
     this.fixtureEdges.name = 'FixtureBoxOutlines';
@@ -180,10 +188,12 @@ export class PlanViewSystem extends createSystem({
     this.highlights.renderOrder = RENDER_ORDER.proposalHighlight;
     this.highlights.frustumCulled = false;
     this.removedHighlights.frustumCulled = false;
-    this.fixtureModels = new FixtureModels();
+    this.fixtureModels = new FixtureModels(this.world, parent);
     planSpace.add(this.fixtureFill, this.fixtureEdges, this.fixtureModels.boxes, this.fixtureModels.rects, this.highlights, this.removedHighlights);
     this.cleanupFuncs.push(() => {
       this.fixtureModels.dispose();
+      this.fixtureFillEntity?.dispose({ disposeResources: false });
+      this.plannedEntity?.dispose({ disposeResources: false });
       for (const object of [this.fixtureFill, this.fixtureEdges, this.highlights, this.removedHighlights]) {
         object.removeFromParent();
         object.geometry.dispose();
@@ -551,8 +561,8 @@ export class PlanViewSystem extends createSystem({
     this.display = display;
     const style=resolveDisplayStyle(display,this.inXR);
     const ghost=style.ghost;
-    for (const mat of [this.plannedMat, this.realMat, this.realHoled.material as MeshStandardMaterial]) {
-      mat.transparent = style.plannedTransparent;
+    for (const mat of [this.plannedMat, this.planned.mesh.material as MeshStandardMaterial, this.realMat, this.realHoled.material as MeshStandardMaterial]) {
+      mat.transparent = mat === this.planned.mesh.material && mat !== this.plannedMat ? true : style.plannedTransparent;
       // Light enough that standing inside a room doesn't fog the whole view.
       mat.opacity = style.plannedOpacity;
       mat.depthWrite = style.plannedDepthWrite;

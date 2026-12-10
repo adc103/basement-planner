@@ -65,3 +65,38 @@ it('persists haptics independently of sounds',()=>{
  vi.stubGlobal('localStorage',{getItem:(key:string)=>map.get(key)??null,setItem:(key:string,value:string)=>map.set(key,value)});
  try{const f=new SpatialFeedback();f.setHaptics(false);expect(new SpatialFeedback().haptics).toBe(false);expect(new SpatialFeedback().soundEffects).toBe(true);f.setHaptics(true);expect(new SpatialFeedback().haptics).toBe(true);}finally{vi.unstubAllGlobals();}
 });
+
+it('routes spatial ticks through a temporary panner and falls back to stereo without it', () => {
+  const destination = {};
+  const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() });
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), frequency: param(), gain: param(), start: vi.fn(), stop: vi.fn(), onended: null as null | (() => void) });
+  const osc = node(), gain = node(), filter = node();
+  const panner = { connect: vi.fn(), disconnect: vi.fn(), positionX: param(), positionY: param(), positionZ: param() };
+  const createPanner = vi.fn(() => panner);
+  const listener = { positionX: param(), positionY: param(), positionZ: param(), forwardX: param(), forwardY: param(), forwardZ: param(), upX: param(), upY: param(), upZ: param() };
+  vi.stubGlobal('AudioContext', function () {
+    return { state: 'running', currentTime: 0, destination, listener, createPanner, createOscillator: () => osc,
+      createGain: () => gain, createBiquadFilter: () => filter, close: vi.fn().mockResolvedValue(undefined) };
+  });
+  let time = 0;
+  try {
+    const f = new SpatialFeedback(() => time);
+    f.unlock();
+    f.listener({ x: 1, y: 2, z: 3 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    expect(listener.positionY.value).toBe(2);
+    expect(listener.forwardZ.value).toBe(-1);
+    f.emit('snap', 'right', { x: 4, y: 5, z: 6 });
+    expect(panner.positionX.value).toBe(4);
+    expect(panner.positionZ.value).toBe(6);
+    expect(gain.connect).toHaveBeenCalledWith(panner);
+    expect(panner.connect).toHaveBeenCalledWith(destination);
+    osc.onended?.();
+    expect(panner.disconnect).toHaveBeenCalled();
+    createPanner.mockImplementationOnce(() => { throw Error('unavailable'); });
+    time = 50;
+    expect(() => f.emit('commit', 'right', { x: 1, y: 2, z: 3 })).not.toThrow();
+    expect(gain.connect).toHaveBeenLastCalledWith(destination);
+    f.dispose();
+  } finally { vi.unstubAllGlobals(); }
+  expect(() => new SpatialFeedback().emit('commit', 'right', { x: 0, y: 0, z: 0 })).not.toThrow();
+});
