@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import { needsAPIKey, normalizeAIConfig, registerAISecret, redactAISecrets, type AIConfig } from './config.js';
 
-type Content = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
+type Content = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } } | { type: 'file'; file: { filename: string; file_data: string } }>;
 export type AIMessage = { role: 'system' | 'user' | 'assistant'; content: Content };
 export type ClientOptions = { fetch?: typeof fetch; origin?: string };
 
@@ -35,10 +35,10 @@ function requestError(status: number, body: unknown): Error {
 }
 
 /** An in-memory JPEG attachment. The provider request is the only destination. */
-export async function jpegMessage(text: string, photos?: Blob | readonly Blob[] | null, signal?: AbortSignal): Promise<AIMessage> {
+export async function jpegMessage(text: string, photos?: Blob | readonly Blob[] | null, signal?: AbortSignal, files: readonly import('./attachments.js').AIFileAttachment[] = []): Promise<AIMessage> {
   signal?.throwIfAborted();
   const frames = photos instanceof Blob ? [photos] : photos ?? [];
-  if (!frames.length) return { role: 'user', content: text };
+  if (!frames.length && !files.some(f => f.kind === 'pdf')) return { role: 'user', content: text };
   if (frames.length > 4) throw new Error('Attach up to four camera photos.');
   const content: Exclude<Content, string> = [{ type: 'text', text }];
   for (const photo of frames) {
@@ -48,6 +48,13 @@ export async function jpegMessage(text: string, photos?: Blob | readonly Blob[] 
     let binary = '';
     for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
     content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${btoa(binary)}` } });
+  }
+  for (const file of files) if (file.kind === 'pdf') {
+    const bytes = new Uint8Array(await file.blob.arrayBuffer());
+    signal?.throwIfAborted();
+    let binary = '';
+    for (let i=0;i<bytes.length;i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+    content.push({type:'file',file:{filename:file.name,file_data:'data:application/pdf;base64,'+btoa(binary)}});
   }
   return { role: 'user', content };
 }

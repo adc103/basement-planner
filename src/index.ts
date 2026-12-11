@@ -1,3 +1,4 @@
+import { FloatingPanelMotionSystem } from './ui/spatial-panel.js';
 import {
   DepthSensingSystem, IBLGradient, GroundShadowSystem,
   World,
@@ -229,7 +230,6 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(WorkspaceSystem);
   if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem);
   if (!world.getSystem(AudioSystem)) world.registerSystem(AudioSystem);
-  world.registerSystem(NativePanelLayersSystem);
   // Active pointer handling runs once, after the passive views and workspace UI sync.
   world.registerSystem(ToolHostSystem);
   world.registerSystem(DevStatsSystem);
@@ -242,6 +242,9 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(LabelScaleSystem);
   world.registerSystem(CaptureSystem);
   world.registerSystem(ScanSystem);
+  // All floating panels have settled their visibility before motion and quad sync.
+  world.registerSystem(FloatingPanelMotionSystem);
+  world.registerSystem(NativePanelLayersSystem);
   // RevealSystem decides this frame's see-through (masks, clips, splat mode) before SplatSystem sets the draw state.
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);

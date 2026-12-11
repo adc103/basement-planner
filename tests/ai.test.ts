@@ -416,7 +416,7 @@ it('decodes OpenRouter chat audio as MP3 and routes it to the reusable audio ele
   const status=vi.fn(),playback=new VoicePlayback(undefined,status);
   const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({choices:[{message:{audio:{data:'SUQzAQID'}}}]}));
   try{
-    await playback.play({...defaultAIConfig('openrouter'),apiKey:KEY,ttsModel:'tts-1'},'Read this exactly.',{fetch});
+    await playback.play({...defaultAIConfig('openrouter'),apiKey:KEY,ttsModel:'openai/gpt-audio-mini'},'Read this exactly.',{fetch});
     expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/chat/completions');
     const body=JSON.parse(String(fetch.mock.calls[0][1]?.body));
     expect(body).toMatchObject({model:'openai/gpt-audio-mini',modalities:['text','audio'],audio:{voice:'alloy',format:'mp3'},stream:false});

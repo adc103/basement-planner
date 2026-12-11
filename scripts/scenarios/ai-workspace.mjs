@@ -88,8 +88,12 @@ try {
   const panel = layout(workspace, '#ai-body').panel.computedSize;
   const body = inspect(workspace, '#ai-body');
   const thread = inspect(workspace, '#ai-thread');
-  check('the native body and thread occupy the panel width', panel.width === 700 &&
+  check('the native body and thread occupy the panel width', panel.width === 920 &&
     Math.abs(body.layout.size[0] - panel.width) < 3 && thread.layout.size[0] >= panel.width - 34, JSON.stringify({ panel, body: body.layout.size, thread: thread.layout.size }));
+  await clickUi('ai-size-toggle');
+  check('compact mode fits 700 px', await waitUntil(()=>layout(workspace,'#ai-body').panel.computedSize?.width===700));
+  await clickUi('ai-size-toggle');
+  check('wide mode restores 920 px', await waitUntil(()=>layout(workspace,'#ai-body').panel.computedSize?.width===920));
   const emptyHeight = cardHeight();
   await aim(targets().find(({ name }) => name === 'ai-transcript').position);
   check('aiming at Ask AI takes priority over the room pointer', state(app).hoveredPanel === 'workspace' && !state(app).roomPointerActive);
@@ -139,8 +143,11 @@ try {
   await clickUi('walk-open-chat');
   check('Open chat restores composer and review',!state(app).workspaceWalkTalk&&shown('ai-send')&&shown('ai-proposal-apply'));
   if(browser('status').voiceReplies)await clickUi('ai-voice');
-  const headerActions=['ai-walk-talk','ai-follow','ai-voice','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
+  const headerActions=['ai-walk-talk','ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
   check('Ask AI action row fits without wrapping or clipping',headerActions.every(el=>el?.state.visible&&!el.state.clipped&&Math.abs(el.layout.relativeCenter[1]-headerActions[0].layout.relativeCenter[1])<2)&&!inspect(workspace,'#ai-title').state.clipped);
+  await clickUi('ai-size-toggle');
+  check('compact header actions remain within the panel',await waitUntil(()=>['ai-walk-talk','ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
+  await clickUi('ai-size-toggle');
   const userBubble = inspect(workspace, '.chat-user-bubble');
   check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&
     replies()[0]?.state.clipped === false, JSON.stringify(userBubble.layout));
@@ -184,9 +191,9 @@ try {
       && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
   check('the fixed conversation area keeps the composer visible for an unusually long reply',
-    layout(workspace, '#ai-thread').panel.computedSize?.width === 700 &&
+    layout(workspace, '#ai-thread').panel.computedSize?.width === 920 &&
       cardHeight() === emptyHeight && shown('ai-send')
-      && replies()[1]?.text.startsWith('- Detail 1') && tail()?.state.clipped, JSON.stringify({width:layout(workspace,'#ai-thread').panel.computedSize?.width,emptyHeight,height:cardHeight(),send:shown('ai-send'),detail:replies()[1]?.text?.slice(0,30),clipped:tail()?.state.clipped}));
+      && replies()[1]?.text.startsWith('Detail 1') && tail()?.state.clipped, JSON.stringify({width:layout(workspace,'#ai-thread').panel.computedSize?.width,emptyHeight,height:cardHeight(),send:shown('ai-send'),detail:replies()[1]?.text?.slice(0,30),clipped:tail()?.state.clipped}));
   if (!hands) {
     const heading = () => replies().find((reply) => reply.text === 'The wall is 110 inches tall.');
     await aim(targets().find(({ name }) => name === 'ai-later').position);
@@ -225,7 +232,7 @@ try {
   const thought = () => layout(workspace, '.chat-thought-copy').elements.at(-1);
   const thoughtLabel = () => layout(workspace, '.chat-thought-label').elements.at(-1);
   check('provider reasoning streams inside the assistant turn', thought()?.text?.includes('Checking doorway clearance') && thought()?.state.visible);
-  check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
+  check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && thoughtLabel()?.text.includes('steps') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
   check('spatial reply highlights the relevant wall',browser('presence').focus);
   // Finalizing a streamed thought collapses its box and schedules a scroll
   // after Yoga layout. Wait for that position before sampling XR targets.
@@ -233,8 +240,10 @@ try {
   const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
   const targetBefore = targets().find(t=>t.name===pill.id);
   await clickUi(pill.id);
-  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▾') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance') && thought()?.text.includes('available width and depth'), 2500),
+  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▾') && layout(workspace,'.chat-thought-step-copy').elements.some(e=>e.text?.includes('Checking doorway clearance')), 2500),
     JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
+  const step=layout(workspace,'.chat-thought-step').elements.find(e=>e.state.visible&&!e.state.clipped);
+  if(step){await clickUi(step.id);check('individual reasoning details expand',layout(workspace,'.chat-thought-step-copy').elements.some(e=>e.state.visible));}
   await sleep(450);
   await clickUi(pill.id);
   check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▸') && !thought()?.state.visible, 2500));
@@ -272,6 +281,17 @@ try {
       savedVariant.savedFixture?.assetId === 'phase-two-oak-chair' && savedVariant.savedRoom?.ceilingType === 'drop' &&
       savedVariant.pickerRefreshed && /^Saved as variant/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
 
+  const artifact=layout(workspace,'.chat-artifact').elements.at(-1);
+  check('saved proposal has a chat artifact card',!!artifact);
+  const previewButton=layout(workspace,'.chat-artifact-preview').elements.at(-1);
+  // Earlier card may extend below the viewport: scroll to its controls.
+  check('artifact offers Preview in room',!!previewButton);
+  if(previewButton){
+    for(let i=0;i<4&&!shown(previewButton.id);i++)await clickUi('ai-later');
+    await clickUi(previewButton.id);
+    check('saved artifact reopens its proposal',await waitUntil(()=>shown('ai-proposal-apply')));
+    await clickUi('ai-proposal-discard');
+  }
   await send('Make this wall 106 inches');
   await clickUi('ai-proposal-discard');
   check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));
@@ -413,6 +433,14 @@ try {
   check('Retry sends the same JPEG and prompt without a duplicate message or lost attachment', retried.length===2 &&
     retried[0].images[0]===retried[1].images[0] && users().filter(u=>u.text==='Describe attached photo').length===1 &&
     layout(workspace,'.chat-photo-badge').elements.some(el=>el.text==='1 photo') && !shown('ai-retry'));
+  browser('attach-files');
+  check('uploaded files and images share the attachment tray',await waitUntil(()=>shown('ai-file-remove-1')&&shown('ai-photo-remove-0')));
+  await clickUi('ai-file-remove-0');
+  check('file removal preserves the remaining file',await waitUntil(()=>!shown('ai-file-remove-1')&&inspect(workspace,'#ai-file-label-0')?.text.includes('takeoff.csv')));
+  await clickUi('ai-photo-remove-0');
+  check('uploaded image can be removed independently',state(app).workspacePhotoCount===0&&shown('ai-file-remove-0'));
+  await send('Read the attached takeoff');
+  check('CSV reaches the provider, table renders, and file strip clears',await waitUntil(()=>!shown('ai-file-remove-0')&&layout(workspace,'.chat-markdown-table').elements.length>0)&&browser('status').calls.at(-1).files[0].name==='takeoff.csv');
   cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
   await wrist();
   await sleep(300);

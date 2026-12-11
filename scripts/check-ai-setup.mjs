@@ -19,8 +19,8 @@ export default async function checkAISetup({ page, frame }) {
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), true);
   assert.equal(await model.inputValue(), 'openai/gpt-4.1-mini');
   assert.equal(await stt.inputValue(), 'openai/gpt-audio-mini');
-  assert.equal(await tts.inputValue(), 'openai/gpt-audio-mini');
-  assert.equal(await voice.inputValue(), 'alloy');
+  assert.equal(await tts.inputValue(), 'google/gemini-3.8-flash-lite-tts');
+  assert.equal(await voice.inputValue(), 'Zephyr');
   await tts.fill('example-speech');
   assert.equal(await voice.inputValue(), 'alloy');
   await voice.fill('nova');

@@ -4,6 +4,7 @@ const KEY = 'bp:ai-workspace';
 
 export interface WorkspacePreferences {
   camera: boolean;
+  compact: boolean;
   voiceReplies: boolean;
   draft: string;
 }
@@ -11,9 +12,9 @@ export interface WorkspacePreferences {
 export function workspacePreferences(): WorkspacePreferences {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { camera: p?.camera === true, voiceReplies: p?.voiceReplies === true, draft: typeof p?.draft === 'string' ? p.draft.slice(0, 500) : '' };
+    return { compact: p?.compact === true, camera: p?.camera === true, voiceReplies: p?.voiceReplies === true, draft: typeof p?.draft === 'string' ? p.draft.slice(0, 500) : '' };
   } catch {
-    return { camera: false, voiceReplies: false, draft: '' };
+    return { compact: false, camera: false, voiceReplies: false, draft: '' };
   }
 }
 
@@ -23,6 +24,7 @@ export function saveWorkspacePreferences(patch: Partial<WorkspacePreferences>): 
     const next = { ...workspacePreferences(), ...patch };
     localStorage.setItem(KEY, JSON.stringify({
       camera: next.camera,
+      compact: next.compact,
       voiceReplies: next.voiceReplies,
       draft: redactAISecrets(next.draft).slice(0, 500),
     }));

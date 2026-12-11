@@ -26,6 +26,18 @@ export function encodeWav(channels: readonly Float32Array[], sampleRate: number)
   }
   return buffer;
 }
+/** Wrap signed little-endian mono PCM in a standard RIFF/WAVE container. */
+export function wrapPcmAsWav(pcm: ArrayBuffer, sampleRate = 24000): ArrayBuffer {
+  if (!pcm.byteLength || pcm.byteLength % 2 || !Number.isInteger(sampleRate) || sampleRate <= 0) throw new Error('Invalid PCM audio');
+  const buffer = new ArrayBuffer(44 + pcm.byteLength), view = new DataView(buffer);
+  const write = (at: number, value: string) => { for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i)); };
+  write(0, 'RIFF'); view.setUint32(4, 36 + pcm.byteLength, true); write(8, 'WAVE'); write(12, 'fmt ');
+  view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+  view.setUint32(24,sampleRate,true); view.setUint32(28,sampleRate*2,true); view.setUint16(32,2,true); view.setUint16(34,16,true);
+  write(36,'data'); view.setUint32(40,pcm.byteLength,true);
+  new Uint8Array(buffer,44).set(new Uint8Array(pcm));
+  return buffer;
+}
 export class SilenceDetector {
   private speech = false;
   private lastSpeech = 0;
@@ -36,6 +48,7 @@ export class SilenceDetector {
   }
 }
 export class VoiceRecorder {
+  level = 0;
   private recorder: MediaRecorder | null = null;
   private finishRequested = false;
   finish(): void {
@@ -77,7 +90,8 @@ export class VoiceRecorder {
         timer=setInterval(()=>{
           analyser.getFloatTimeDomainData(buffer);
           let sum=0;for(let i=0;i<buffer.length;i++)sum+=buffer[i]*buffer[i];
-          if(detector.update(Math.sqrt(sum/buffer.length),performance.now()-started)&&recorder.state==='recording')recorder.stop();
+          this.level=Math.sqrt(sum/buffer.length);
+          if(detector.update(this.level,performance.now()-started)&&recorder.state==='recording')recorder.stop();
         },40);
       });
     } finally {
@@ -85,7 +99,7 @@ export class VoiceRecorder {
       signal.removeEventListener('abort',stopEarly);
       if(abort)signal.removeEventListener('abort',abort);
       if(this.recorder?.state==='recording')this.recorder.stop();
-      this.recorder=null;
+      this.recorder=null;this.level=0;
       stopTracks();
       if(context && context.state !== 'closed') await context.close().catch(()=>{});
     }
@@ -262,7 +276,15 @@ export class VoicePlayback {
       const sdk = createProviderSDK(config, options);
       const { ttsModel, ttsVoice } = voiceModels(config);
       let blob: Blob;
-      if(config.provider==='openrouter'){
+      if(config.provider==='openrouter' && /^google\/.*-tts$/.test(ttsModel)){
+        const response=await sdk.audio.speech.create({model:ttsModel,voice:ttsVoice,input,response_format:'pcm'},{signal:controller.signal});
+        if (/json|text\//i.test(response.headers.get('content-type')??'')) throw new Error('Invalid PCM response');
+        const pcm=await response.arrayBuffer();
+        // Reject an error envelope even when the server forgot its content type.
+        const prefix=new TextDecoder().decode(pcm.slice(0,64)).trimStart();
+        if (/^\{\s*"/.test(prefix)) throw new Error('Provider returned JSON instead of PCM');
+        blob=new Blob([wrapPcmAsWav(pcm)],{type:'audio/wav'});
+      }else if(config.provider==='openrouter'){
         const response=await sdk.chat.completions.create({
           model:ttsModel,modalities:['text','audio'],audio:{voice:ttsVoice,format:'mp3'},stream:false,
           messages:[{role:'system',content:'Read the user-provided text aloud verbatim. Do not answer, paraphrase, translate, or add anything.'},{role:'user',content:input}],

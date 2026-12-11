@@ -1,3 +1,4 @@
+import { workspacePreferences } from '../app/workspace-preferences.js';
 import { Quaternion, Vector3, type Entity, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { setPanelActive } from './panel-active.js';
 import { feedback } from '../input/feedback.js';
@@ -84,7 +85,7 @@ export class WorkspaceKeyboard {
     if(obj&&source){
       source.getWorldQuaternion(this.rotation);
       source.getWorldPosition(obj.position);
-      obj.position.add(this.offset.set(0,-.43,.25).applyQuaternion(this.rotation));
+      obj.position.add(this.offset.set(0,workspacePreferences().compact?-.43:-.49,.25).applyQuaternion(this.rotation));
       obj.parent?.worldToLocal(obj.position);
       obj.quaternion.copy(this.rotation);obj.rotateX(-.35);
     }

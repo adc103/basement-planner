@@ -152,8 +152,8 @@ export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: str
   // Older AI Setup versions persisted an unavailable default even without user customization.
   const legacyRouterModel = router && ['tts-1','openai/tts-1','openai/gpt-4o-mini-tts','google/gemini-2.5-flash-tts'].includes(config.ttsModel ?? '');
   const ttsModel = (legacyRouterModel ? undefined : config.ttsModel)
-    || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-tts');
+    || (router ? 'google/gemini-3.8-flash-lite-tts' : 'gpt-4o-mini-tts');
   const legacyRouterStt = router && ['openai/gpt-4o-mini-transcribe','gpt-4o-mini-transcribe','whisper-1'].includes(config.sttModel ?? '');
   return { sttModel: (legacyRouterStt ? undefined : config.sttModel) || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-transcribe'),
-    ttsModel, ttsVoice: (router && config.ttsModel==='google/gemini-2.5-flash-tts' && config.ttsVoice==='Zephyr' ? undefined : config.ttsVoice) || 'alloy' };
+    ttsModel, ttsVoice: config.ttsVoice || (router && /^google\/.*-tts$/.test(ttsModel) ? 'Zephyr' : 'alloy') };
 }

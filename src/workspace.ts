@@ -1,3 +1,6 @@
+import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
+import { applyProposal, type Proposal } from './core/proposal.js';
+import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
 import { elementAnchor } from './core/aiSpatial.js';
 import { statusBus } from './app/status-bus.js';
@@ -38,7 +41,7 @@ import { interaction } from './input/interaction-router.js';
 import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
 import { CameraViewfinder } from './ui/camera-viewfinder.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
-import { disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
+import { compressAttachmentImage, disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
@@ -108,7 +111,7 @@ export class WorkspaceSystem extends createSystem({
   private recorder = new VoiceRecorder();
   private readonly playback = new VoicePlayback(
     () => { if (this.open) this.refreshChatControls(isLiveAI(loadAIConfig())); },
-    status => { if (this.open && this.voiceReplies) this.say(status.message); },
+    status => { if (this.open) this.say(status.message); },
   );
   private voiceReplies = false;
   private transcribing = false;
@@ -121,6 +124,14 @@ export class WorkspaceSystem extends createSystem({
   private elapsed = -1;
   private readonly history: AITurn[] = [];
   private readonly photos: WorkspacePhoto[] = [];
+  private readonly files: AIFileAttachment[] = [];
+  private attachRequest?: AbortController;
+  private compact = false;
+  private readonly micProps = [{height:8},{height:8},{height:8}];
+  private micShown = false;
+  private wristMic?:UIKit.Component<any>;
+  private wristBars:(UIKit.Component<any>|undefined)[]=[];
+  private micBars: (UIKit.Component<any> | undefined)[] = [];
   private transcript = '';
   private keyboard?: WorkspaceKeyboard;
   private pendingDraft: string | null = null;
@@ -132,6 +143,7 @@ export class WorkspaceSystem extends createSystem({
   private paintedMarks = -1;
   private loadedDraft = '';
   private paintedPhotoCount = -1;
+  private paintedFileCount = -1;
 
   private presence!:SpatialAIPresence;
   private walkTalk=false;
@@ -160,7 +172,13 @@ export class WorkspaceSystem extends createSystem({
 
     this.panel = this.world.getSceneEntity('workspace');
     this.doc = this.world.getSceneObject<UIKitMLAsset>('workspace');
-    if (this.doc) this.chat = new WorkspaceChat(this.doc, (text) => this.editMessage(text));
+    if (this.doc) this.chat = new WorkspaceChat(this.doc, (text) => this.editMessage(text), {
+      replay: text => { this.playback.unlock(); void this.playback.play(loadAIConfig(),text); },
+      revise: text => this.editMessage('Revise this reply: '+text.slice(0,400)),
+      preview: snapshot => { try { const {session}=appContext(); session.review.propose(session.store.plan,snapshot); this.say('Review the saved proposal'); return session.review.activeProposal!; } catch(error) { this.say('Cannot preview: '+redactAISecrets(String(error))); } },
+      copy: snapshot => this.placeArtifactCopy(snapshot),
+      review: action => { const app=this.queries.app.entities.values().next().value; if(app)this.say(runProposalAction(app,action)??''); },
+    });
     setPanelActive(this.panel, false);
     this.overlay.name = 'AI spatial context';
     this.activeStroke.frustumCulled = false;
@@ -185,6 +203,20 @@ export class WorkspaceSystem extends createSystem({
       target.addEventListener('click', click);
       this.cleanupFuncs.push(() => target.removeEventListener('click', click));
     };
+    this.setCompact(workspacePreferences().compact);
+    this.micBars = [0,1,2].map(i=>this.doc?.getElementById('ai-mic-'+i)??undefined);
+    const wristDoc=this.world.getSceneObject<UIKitMLAsset>('menu');
+    this.wristMic=wristDoc?.getElementById('walk-mic-meter')??undefined;
+    this.wristBars=[0,1,2].map(i=>wristDoc?.getElementById('walk-mic-'+i)??undefined);
+    on('ai-size-toggle',()=>{this.setCompact(!this.compact);saveWorkspacePreferences({compact:this.compact});this.keyboard?.blur();});
+    const fileInput = document.createElement('input');
+    fileInput.id='ai-file-input'; fileInput.type='file'; fileInput.accept='image/*,.pdf,.txt,.md,.json,.csv'; fileInput.multiple=true; fileInput.hidden=true;
+    document.body.append(fileInput);
+    const fileChange=()=>{const selected=Array.from(fileInput.files??[]);fileInput.value='';void this.attachFiles(selected);};
+    fileInput.addEventListener('change',fileChange);
+    this.cleanupFuncs.push(()=>{fileInput.removeEventListener('change',fileChange);fileInput.remove();});
+    on('ai-attach',()=>{if(!this.aiRequest&&!this.voiceRequest&&!this.attachRequest&&!this.cameraRequest)fileInput.click();});
+    for(let i=0;i<MAX_FILES;i++)on('ai-file-remove-'+i,()=>{if(!this.aiRequest&&!this.voiceRequest&&!this.attachRequest){this.files.splice(i,1);this.paintPhotos();}});
     on('ai-follow', () => this.setFollowing(!this.following));
     on('ai-voice', () => {
       this.playback.unlock();
@@ -357,6 +389,7 @@ export class WorkspaceSystem extends createSystem({
         this.seenSummon = app.getValue(AppState, 'workspaceSummon') ?? 0;
         const preferences = workspacePreferences();
         this.voiceReplies = preferences.voiceReplies;
+        this.setCompact(preferences.compact);
         const draft = preferences.draft;
         if (draft !== this.loadedDraft) {
           this.loadedDraft = draft;
@@ -401,6 +434,9 @@ export class WorkspaceSystem extends createSystem({
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.marks.length) app.setValue(AppState, 'workspaceMarkCount', this.marks.length);
     this.overlay.visible = !camera && inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
     this.reticle.visible = false;
+    const mic=!!this.voiceRequest&&!this.transcribing;
+    if(mic!==this.micShown){this.micShown=mic;this.doc?.getElementById('ai-mic-meter')?.setProperties({display:mic?'flex':'none'});this.wristMic?.setProperties({display:mic?'flex':'none'});}
+    if(mic) for(let i=0;i<3;i++){const p=this.micProps[i];p.height=8+Math.min(22,this.recorder.level*180*(i===1?1:.65));this.micBars[i]?.setProperties(p);this.wristBars[i]?.setProperties(p);}
     if (!show) return;
     if (camera) return;
     const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
@@ -416,19 +452,22 @@ export class WorkspaceSystem extends createSystem({
     if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
     if(redo!==this.redoAvailable){this.redoAvailable=redo;this.doc?.getElementById('ai-proposal-redo')?.setProperties({disabled:!redo});}
 
+    this.chat?.syncArtifacts(session.review.activeProposal,session.review.lastAppliedProposal,session.review.previewCompareMode);
     this.chat?.update(performance.now());
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
-    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length) {
+    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length || this.paintedFileCount!==this.files.length) {
       this.selectedId = id;
       this.selectedKind = kind;
       this.paintedMarks = this.marks.length;
       this.paintedPhotoCount = this.photos.length;
+      this.paintedFileCount=this.files.length;
       const context: string[] = [];
       if (id && kind !== 'none') context.push('Selected ' + (session.review.effectivePlan(current).fixtures.find(f => f.id === id)?.category ?? kind));
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
+      if(this.files.length)context.push(this.files.length+(this.files.length===1?' file':' files'));
       this.setText('ai-context', context.join(' / ') || 'No scene context attached');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
     }
@@ -756,7 +795,8 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async send(app: Entity, starter?: string): Promise<void> {
-    if (this.aiRequest || this.voiceRequest) return;
+    if(this.attachRequest)return this.say('Wait for attachments to finish loading.');
+    if (this.aiRequest || this.voiceRequest || this.cameraRequest) return;
     this.playback.stop();
     const config = loadAIConfig();
     const live = isLiveAI(config);
@@ -767,7 +807,7 @@ export class WorkspaceSystem extends createSystem({
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.keyboard?.blur();
     this.retryDraft = null;
-    const userMessage = this.chat?.append('user', prompt, this.photos.length);
+    const userMessage = this.chat?.append('user', prompt, this.photos.length, this.files.length);
     if (!live) {
       this.chat?.append('assistant', 'You are in Local demo. Try Preview demo, or connect a provider in AI Setup on the companion page.');
       this.refreshChatControls(false);
@@ -805,7 +845,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, signal: request.signal,
+        prompt, viewer, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, files:this.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -822,7 +862,7 @@ export class WorkspaceSystem extends createSystem({
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
-      this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000);
+      this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined);
       this.say(result.proposal ? 'Review the proposed changes below' : '');
       this.pendingDraft = null;
       this.clearPhotos();
@@ -866,7 +906,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async speak(app: Entity): Promise<void> {
-    if (this.voiceRequest) return;
+    if (this.voiceRequest||this.attachRequest||this.cameraRequest) return;
     const config=loadAIConfig();
     if(!isLiveAI(config))return this.say('Connect a live AI provider in AI Setup to use Speak.');
     this.cancelAIRequest();
@@ -899,11 +939,59 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
+  private setCompact(compact:boolean):void {
+    this.compact=compact;
+    this.doc?.getElementById('workspace-root')?.setProperties({width:compact?700:920});
+    this.doc?.getElementById('ai-thread')?.setProperties({height:compact?310:390});
+    this.setText('ai-size-label',compact?'Wide':'Compact');
+  }
+
+  private async attachFiles(selected:File[]):Promise<void>{
+    if(!this.open||this.aiRequest||this.voiceRequest||this.cameraRequest||this.attachRequest)return;
+    const request=this.attachRequest=new AbortController();this.paintPhotos();
+    let rejected=0;
+    try{
+      for(const file of selected){
+        request.signal.throwIfAborted();
+        try{
+          const kind=attachmentKind(file);
+          if(kind==='image'&&this.photos.length<MAX_PHOTOS){
+            const jpeg=await compressAttachmentImage(file,request.signal);
+            const photo=await makeWorkspacePhoto(jpeg,undefined,request.signal);
+            if(request.signal.aborted){disposeWorkspacePhoto(photo);break;}
+            this.photos.push(photo);
+          }else if((kind==='text'||kind==='pdf')&&this.files.length<MAX_FILES){
+            const attachment=await readAttachment(file);request.signal.throwIfAborted();this.files.push(attachment);
+          }else rejected++;
+        }catch{if(request.signal.aborted)break;rejected++;}
+      }
+      if(!request.signal.aborted)this.say(rejected?'Some attachments were unsupported, too large, or exceeded the limit.':'Attachments ready.');
+    }finally{if(this.attachRequest===request){this.attachRequest=undefined;this.paintPhotos();}}
+  }
+
+  private placeArtifactCopy(snapshot:Proposal):void{
+    const {session,transform}=appContext();
+    if(session.review.activeProposal){this.say('Apply or discard the active preview before placing a copy.');return;}
+    try{
+      const head=this.player.head,orientation=head.getWorldQuaternion(new Quaternion());
+      const gaze={origin:head.getWorldPosition(new Vector3()),dir:new Vector3(0,0,-1).applyQuaternion(orientation)};
+      const yaw=new Euler().setFromQuaternion(orientation,'YXZ').y;
+      const plan=session.store.plan,viewer=buildViewerContext(plan,transform,gaze,{x:-Math.sin(yaw),y:0,z:-Math.cos(yaw)});
+      const copy=copyArtifactProposal(plan,snapshot,viewer);
+      if(!copy)throw new Error('No custom furniture in this artifact.');
+      session.store.replace('Place furniture copy',applyProposal(plan,copy));this.say('Furniture copy placed.');
+    }catch(error){this.say('Cannot place copy: '+redactAISecrets(String(error)));}
+  }
+
   private paintPhotos(): void {
-    paintWorkspacePhotos(this.doc, this.photos, !!this.aiRequest || !!this.voiceRequest || !!this.cameraRequest);
+    const busy=!!this.aiRequest||!!this.voiceRequest||!!this.cameraRequest||!!this.attachRequest;
+    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0);
+    this.doc?.getElementById('ai-attach')?.setProperties({disabled:busy||(this.files.length>=MAX_FILES&&this.photos.length>=MAX_PHOTOS)});
+    for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});if(f)this.setText('ai-file-label-'+i, f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''));}
   }
 
   private clearPhotos(): void {
+    this.attachRequest?.abort();this.attachRequest=undefined;this.files.length=0;
     for (const photo of this.photos) disposeWorkspacePhoto(photo);
     this.photos.length = 0;
     this.paintPhotos();

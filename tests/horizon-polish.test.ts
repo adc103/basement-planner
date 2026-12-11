@@ -56,8 +56,9 @@ it('keeps a compositor attached and follows the transform throughout an active n
   panelObject.position.set(.2,1.4,-1);
   const panel={object3D:panelObject,hasComponent:(c:unknown)=>c===Grabbed};
   let attached=false;
-  const layer={object3D:layerObject,hasComponent:(c:unknown)=>attached&&c===XRQuadLayer,addComponent:vi.fn(()=>{attached=true;}),removeComponent:vi.fn(()=>{attached=false;}),setValue:vi.fn()};
-  const entry={id:'workspace',panel,root:Object.assign(root,{size:{peek:()=>[700,500]}}),layer,camera:new OrthographicCamera(),width:0,height:0,painted:true,hiddenForEye:false,render:vi.fn()};
+  const layer={object3D:layerObject,hasComponent:(c:unknown)=>attached&&c===XRQuadLayer,addComponent:vi.fn((_component:unknown,_value:unknown)=>{attached=true;}),removeComponent:vi.fn(()=>{attached=false;}),setValue:vi.fn()};
+  let dimensions=[700,500];
+  const entry={id:'workspace',panel,root:Object.assign(root,{size:{peek:()=>dimensions}}),layer,camera:new OrthographicCamera(),width:0,height:0,painted:true,hiddenForEye:false,render:vi.fn()};
   const session={enabledFeatures:['layers'],renderState:{layers:[{}]}};
   const system=Object.assign(Object.create(NativePanelLayersSystem.prototype),{entries:[entry],position:new Vector3(),orientation:new Quaternion(),scale:new Vector3(),offset:new Vector3(),failedSession:null});
   Object.defineProperty(system,'world',{value:{renderer:{xr:{getSession:()=>session,getBinding:()=>({createQuadLayer(){}})}}}});
@@ -68,5 +69,6 @@ it('keeps a compositor attached and follows the transform throughout an active n
     panelObject.position.set(.4,1.5,-1.3);system.update();
     expect(layerObject.position.toArray()).toEqual([.4,1.5,-1.301]);
     expect(layerObject.visible).toBe(true);expect(layer.removeComponent).not.toHaveBeenCalled();
+    dimensions=[920,580];system.update();expect(layer.removeComponent).toHaveBeenCalledOnce();expect(layer.addComponent).toHaveBeenCalledTimes(2);expect(layer.addComponent.mock.calls.at(-1)?.[1]).toMatchObject({pixelWidth:2048});
   }finally{interaction.gripPanel=prevPanel;interaction.gripHand=prevHand;setSharpTextLayers(old,storage);}
 });

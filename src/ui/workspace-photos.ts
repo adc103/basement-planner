@@ -2,10 +2,10 @@ import { CanvasTexture, SRGBColorSpace, UIKit, type UIKitMLAsset } from '@iwsdk/
 import type { AIPhotoContext } from '../core/aiContext.js';
 
 export const MAX_PHOTOS = 4;
-export type WorkspacePhoto = { blob: Blob; context: AIPhotoContext; texture: CanvasTexture; image: UIKit.Image<any> };
+export type WorkspacePhoto = { blob: Blob; context: AIPhotoContext | undefined; texture: CanvasTexture; image: UIKit.Image<any> };
 
 /** A small owned texture, independent of the full-size JPEG sent to the provider. */
-export async function makeWorkspacePhoto(blob: Blob, context: AIPhotoContext, signal: AbortSignal): Promise<WorkspacePhoto> {
+export async function makeWorkspacePhoto(blob: Blob, context: AIPhotoContext | undefined, signal: AbortSignal): Promise<WorkspacePhoto> {
   const url = URL.createObjectURL(blob);
   let texture: CanvasTexture | undefined;
   try {
@@ -39,9 +39,9 @@ export function disposeWorkspacePhoto(photo: WorkspacePhoto): void {
   photo.texture.dispose();
 }
 
-export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean): void {
+export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean, filesPresent=false): void {
   if (!doc) return;
-  doc.getElementById('ai-photos')?.setProperties({ display: photos.length ? 'flex' : 'none' });
+  doc.getElementById('ai-photos')?.setProperties({ display: photos.length || filesPresent ? 'flex' : 'none' });
   doc.getElementById('ai-photo-add')?.setProperties({ display: photos.length && photos.length < MAX_PHOTOS ? 'flex' : 'none', disabled: busy });
   doc.getElementById('ai-look')?.setProperties({ disabled: busy || photos.length >= MAX_PHOTOS });
   doc.getElementById<UIKit.Text>('ai-look-label')?.setProperties({ text: photos.length ? `Camera (${photos.length}/4)` : 'Camera' });
@@ -52,4 +52,19 @@ export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: read
     const slot = doc.getElementById<UIKit.Container>('ai-photo-thumb-' + i);
     if (slot && photo && photo.image.parent !== slot) slot.add(photo.image);
   }
+}
+
+/** Compress user-selected images to bounded JPEGs before thumbnail creation. */
+export async function compressAttachmentImage(file: File, signal: AbortSignal): Promise<Blob> {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Images must be 20 MB or smaller.');
+  const url = URL.createObjectURL(file);
+  try {
+    const image = document.createElement('img'); image.src = url; await image.decode(); signal.throwIfAborted();
+    const canvas = document.createElement('canvas'), scale = Math.min(1, 1280 / Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width = Math.max(1,Math.round(image.naturalWidth*scale)); canvas.height = Math.max(1,Math.round(image.naturalHeight*scale));
+    const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Image processing unavailable.');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob = await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Image compression failed.')),'image/jpeg',.84));
+    signal.throwIfAborted(); return blob;
+  } finally { URL.revokeObjectURL(url); }
 }

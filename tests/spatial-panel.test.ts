@@ -1,6 +1,6 @@
 import { Group, Vector3 } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
-import { isPanelOutOfRange, placePanelInFront } from '../src/ui/spatial-panel';
+import { FloatingPanelMotionSystem, isPanelOutOfRange, placePanelInFront } from '../src/ui/spatial-panel';
 
 describe('shared spatial panel placement', () => {
   it('centers an upright panel on head yaw even when the user looks down', () => {
@@ -29,4 +29,14 @@ describe('shared spatial panel placement', () => {
     panel.position.set(0, 0, -1.4);
     expect(isPanelOutOfRange(panel, head)).toBe(false);
   });
+});
+
+it('eases the authored panel scale on open and restores it when hidden',()=>{
+ const object=new Group();object.visible=false;object.scale.setScalar(.085);
+ const scale=object.scale.clone();
+ const system=Object.assign(Object.create(FloatingPanelMotionSystem.prototype),{panels:[{object,scale,visible:false,elapsed:.16}]});
+ object.visible=true;system.update(.02);expect(object.scale.x).toBeGreaterThan(.085*.94);expect(object.scale.x).toBeLessThan(.085);
+ system.update(.14);expect(object.scale.x).toBeCloseTo(.085);
+ object.visible=false;system.update(.01);expect(object.scale.x).toBeCloseTo(.085);
+ object.visible=true;system.update(0);expect(object.scale.x).toBeCloseTo(.085);
 });

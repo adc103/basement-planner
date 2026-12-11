@@ -413,6 +413,7 @@ export function changedIds<T extends { id: string }>(before: readonly T[], after
 
 export class ProposalReview {
   activeProposal: Proposal | null = null;
+  lastAppliedProposal: Proposal | null = null;
   previewCompareMode: 'after' | 'before' = 'after';
   private base: Plan | null = null;
   private after: Plan | null = null;
@@ -491,6 +492,7 @@ export class ProposalReview {
       return false;
     }
     const next = this.after;
+    this.lastAppliedProposal = this.activeProposal;
     this.discard();
     store.replace('Apply design proposal', { ...next, updatedAt: new Date().toISOString() });
     return true;
