@@ -1,4 +1,4 @@
-import { Color, createSystem, Group, OrthographicCamera, Quaternion, Vector3, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
+import { Color, createSystem, Group, OrthographicCamera, Quaternion, Vector3, XRLayerState, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
 import { loadSharpTextLayers, sharpTextLayersEnabled } from '../app/panel-layer-preference.js';
 
 /** Require an actual projection-layer session, not just the presence of a global XR class. */
@@ -24,6 +24,8 @@ export class NativePanelLayersSystem extends createSystem({}) {
   private readonly offset=new Vector3();
   private readonly previousClear=new Color();
   private failedSession:XRSession|null=null;
+  private referenceSpace:XRReferenceSpace|null=null;
+  private layerSession:XRSession|null=null;
   init():void{
     loadSharpTextLayers();
     const renderer=this.world.renderer;
@@ -48,8 +50,19 @@ export class NativePanelLayersSystem extends createSystem({}) {
           renderer.clear(true,true,true);
           renderer.autoClear=false;
           if(object.visible&&panel.object3D?.visible&&sharpTextLayersEnabled()){
-            renderer.render(panel.object3D,camera);
-            entry.painted=true;
+            // SDK callbacks also run against an internal fallback texture while
+            // the native layer is queued or unsupported. Do not count that as
+            // an active compositor frame.
+            const native=layer.hasComponent(XRLayerState) ? layer.getValue(XRLayerState,'xrLayer') : null;
+            const active=!!native&&renderer.xr.getSession()?.renderState.layers?.includes(native as XRLayer);
+            const fallback=layer.hasComponent(XRLayerState) ? layer.getValue(XRLayerState,'fallbackMaterial') : null;
+            // Our live panel is the fallback, not an SDK texture plane. Keep
+            // that plane out of the eye pass to avoid double rendering.
+            if(fallback)(fallback as {visible:boolean}).visible=false;
+            if(active){
+              renderer.render(panel.object3D,camera);
+              entry.painted=true;
+            }
           }
         }catch{
           // A failed layer render must not hide the working eye-buffer UI.
@@ -69,9 +82,12 @@ export class NativePanelLayersSystem extends createSystem({}) {
     // per-frame allocation; ray/poke tests see the live original panel.
     const hide:typeof before=(renderer,sc,camera,geometry,material,group)=>{
       before.call(scene,renderer,sc,camera,geometry,material,group);
-      if(!renderer.xr.isPresenting||!sharpTextLayersEnabled())return;
+      if(!renderer.xr.isPresenting||!renderer.xr.enabled||!sharpTextLayersEnabled())return;
+      const session=renderer.xr.getSession();
+      if(session!==this.layerSession||renderer.xr.getReferenceSpace()!==this.referenceSpace)return;
       for(const entry of this.entries){
-        if(entry.painted&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible){
+        const native=entry.layer.hasComponent(XRLayerState)?entry.layer.getValue(XRLayerState,'xrLayer'):null;
+        if(entry.painted&&native&&session?.renderState.layers?.includes(native as XRLayer)&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible){
           entry.panel.object3D.visible=false;entry.hiddenForEye=true;
         }
       }
@@ -98,24 +114,45 @@ export class NativePanelLayersSystem extends createSystem({}) {
     this.restoreEyePanels();
     const xr=this.world.renderer.xr, session=xr.getSession();
     if(!session)this.failedSession=null;
-    const supported=sharpTextLayersEnabled()&&!!session&&session!==this.failedSession&&supportsPanelLayers(session,xr.getBinding());
+    const space=xr.getReferenceSpace();
+    // Native quads are bound to the reference space supplied at creation.
+    // FloorSpaceSystem replaces that space after levelling or a tracking reset.
+    // Recreate the quad instead of moving it in an obsolete coordinate frame.
+    const changed=session!==this.layerSession||space!==this.referenceSpace;
+    this.layerSession=session;this.referenceSpace=space;
+    const supported=sharpTextLayersEnabled()&&!!session&&!!space&&session!==this.failedSession&&supportsPanelLayers(session,xr.getBinding());
     for(const e of this.entries){
       const panel=e.panel.object3D, object=e.layer.object3D;
       if(!panel||!object)continue;
+      e.painted=false; // Only a successful draw into an active native quad THIS frame suppresses the live panel.
+      if(changed&&e.layer.hasComponent(XRQuadLayer))e.layer.removeComponent(XRQuadLayer);
       if(!supported||session===this.failedSession){
         if(e.layer.hasComponent(XRQuadLayer))e.layer.removeComponent(XRQuadLayer);
         object.visible=e.painted=false;continue;
       }
       const size=e.root.size.peek();
       if(!size||!size[0]||!size[1]||!panel.visible){
-        object.visible=e.painted=false;continue;
+        object.visible=e.painted=false;
+        // Retire the hidden dock's native layer rather than reusing an old
+        // compositor allocation when the wrist re-enters the viewing cone.
+        if(e.id==='menu'&&e.layer.hasComponent(XRQuadLayer))e.layer.removeComponent(XRQuadLayer);
+        continue;
       }
       object.visible=true;
       e.root.getWorldPosition(this.position);e.root.getWorldQuaternion(this.orientation);panel.getWorldScale(this.scale);
       const width=size[0]*.01*this.scale.x,height=size[1]*.01*this.scale.y;
+      // The SDK may activate a native layer synchronously on addComponent.
+      // Set its actual pose and camera before allocating/registering the quad.
+      object.position.copy(this.position);object.quaternion.copy(this.orientation);
+      this.offset.set(0,0,-.001).applyQuaternion(this.orientation);object.position.add(this.offset);
+      this.offset.set(0,0,1).applyQuaternion(this.orientation);e.camera.position.copy(this.position).add(this.offset);e.camera.quaternion.copy(this.orientation);e.camera.updateMatrixWorld();
+      if(e.width!==width||e.height!==height){
+        e.width=width;e.height=height;
+        e.camera.left=-width/2;e.camera.right=width/2;e.camera.top=height/2;e.camera.bottom=-height/2;e.camera.updateProjectionMatrix();
+      }
       const pixelWidth=e.id==='workspace'&&size[0]>700?2048:1536;
       const aspect=Math.min(pixelWidth,Math.max(1,Math.round(pixelWidth*size[1]/size[0])));
-      if(e.layer.hasComponent(XRQuadLayer)&&e.pixelLayoutWidth!==size[0]){
+      if(e.layer.hasComponent(XRQuadLayer)&&(e.pixelLayoutWidth!==size[0]||e.pixelAspect!==aspect)){
         e.layer.removeComponent(XRQuadLayer);e.painted=false;
       }
       if(!e.layer.hasComponent(XRQuadLayer)){
@@ -127,14 +164,9 @@ export class NativePanelLayersSystem extends createSystem({}) {
           continue;
         }
       }
-      if(e.width!==width||e.height!==height){
-        e.width=width;e.height=height;
-        e.layer.setValue(XRQuadLayer,'width',width);e.layer.setValue(XRQuadLayer,'height',height);
-        e.camera.left=-width/2;e.camera.right=width/2;e.camera.top=height/2;e.camera.bottom=-height/2;e.camera.updateProjectionMatrix();
-      }
-      object.position.copy(this.position);object.quaternion.copy(this.orientation);
-      this.offset.set(0,0,-.001).applyQuaternion(this.orientation);object.position.add(this.offset);
-      this.offset.set(0,0,1).applyQuaternion(this.orientation);e.camera.position.copy(this.position).add(this.offset);e.camera.quaternion.copy(this.orientation);e.camera.updateMatrixWorld();
+      // Keep the native quad physically matched to the current UIKit bounds.
+      if(e.layer.getValue(XRQuadLayer,'width')!==Math.fround(width))e.layer.setValue(XRQuadLayer,'width',width);
+      if(e.layer.getValue(XRQuadLayer,'height')!==Math.fround(height))e.layer.setValue(XRQuadLayer,'height',height);
     }
   }
 }

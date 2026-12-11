@@ -234,7 +234,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(WorkspaceSystem);
-  if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem);
+  if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem, { priority: 1 });
   if (!world.getSystem(AudioSystem)) world.registerSystem(AudioSystem);
   // Active pointer handling runs once, after the passive views and workspace UI sync.
   world.registerSystem(ToolHostSystem);

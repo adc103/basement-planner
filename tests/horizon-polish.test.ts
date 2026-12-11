@@ -1,5 +1,5 @@
 import { expect,it,vi } from 'vitest';
-import { Group, Vector3, Quaternion, OrthographicCamera, Grabbed, XRQuadLayer } from '@iwsdk/core';
+import { Color, Group, Scene, Vector3, Quaternion, OrthographicCamera, Grabbed, XRLayerState, XRQuadLayer } from '@iwsdk/core';
 import { formatModelSlug } from '../src/ui/settings-system';
 import { floorDiffLabel, SpatialAIPresence } from '../src/ui/spatial-ai-presence';
 import { nextRoomName } from '../src/core/rooms';
@@ -56,12 +56,12 @@ it('keeps a compositor attached and follows the transform throughout an active n
   panelObject.position.set(.2,1.4,-1);
   const panel={object3D:panelObject,hasComponent:(c:unknown)=>c===Grabbed};
   let attached=false;
-  const layer={object3D:layerObject,hasComponent:(c:unknown)=>attached&&c===XRQuadLayer,addComponent:vi.fn((_component:unknown,_value:unknown)=>{attached=true;}),removeComponent:vi.fn(()=>{attached=false;}),setValue:vi.fn()};
+  const layer={object3D:layerObject,hasComponent:(c:unknown)=>attached&&c===XRQuadLayer,addComponent:vi.fn((_component:unknown,_value:unknown)=>{attached=true;}),removeComponent:vi.fn(()=>{attached=false;}),getValue:vi.fn(),setValue:vi.fn()};
   let dimensions=[700,500];
   const entry={id:'workspace',panel,root:Object.assign(root,{size:{peek:()=>dimensions}}),layer,camera:new OrthographicCamera(),width:0,height:0,painted:true,hiddenForEye:false,render:vi.fn()};
-  const session={enabledFeatures:['layers'],renderState:{layers:[{}]}};
+  const session={enabledFeatures:['layers'],renderState:{layers:[{}]}},space={};
   const system=Object.assign(Object.create(NativePanelLayersSystem.prototype),{entries:[entry],position:new Vector3(),orientation:new Quaternion(),scale:new Vector3(),offset:new Vector3(),failedSession:null});
-  Object.defineProperty(system,'world',{value:{renderer:{xr:{getSession:()=>session,getBinding:()=>({createQuadLayer(){}})}}}});
+  Object.defineProperty(system,'world',{value:{renderer:{xr:{getSession:()=>session,getReferenceSpace:()=>space,getBinding:()=>({createQuadLayer(){}})}}}});
   const prevPanel=interaction.gripPanel,prevHand=interaction.gripHand;
   try{
     setSharpTextLayers(true,storage);interaction.gripPanel=panelObject;interaction.gripHand='right';
@@ -71,4 +71,66 @@ it('keeps a compositor attached and follows the transform throughout an active n
     expect(layerObject.visible).toBe(true);expect(layer.removeComponent).not.toHaveBeenCalled();
     dimensions=[920,580];system.update();expect(layer.removeComponent).toHaveBeenCalledOnce();expect(layer.addComponent).toHaveBeenCalledTimes(2);expect(layer.addComponent.mock.calls.at(-1)?.[1]).toMatchObject({pixelWidth:2048});
   }finally{interaction.gripPanel=prevPanel;interaction.gripHand=prevHand;setSharpTextLayers(old,storage);}
+});
+
+
+it('hands off the moving wrist dock only after a native quad is active and freshly painted, and rebinds after floor-space changes',()=>{
+  const old=sharpTextLayersEnabled(),storage={setItem:vi.fn()};
+  const scene=new Scene(),menu=new Group(),root=Object.assign(new Group(),{size:{peek:()=>[420,300]}});
+  menu.position.set(-.15,1.4,-.45);menu.scale.setScalar(.065);menu.add(root);scene.add(menu);
+  const projection={};let native={};
+  const session={enabledFeatures:['layers'],renderState:{layers:[projection]}};
+  let space={};
+  const renderer={xr:{enabled:true,isPresenting:true,getSession:()=>session,getReferenceSpace:()=>space,getBinding:()=>({createQuadLayer(){}})},
+    getClearColor:(out:Color)=>out.set(0),getClearAlpha:()=>1,setClearColor:vi.fn(),autoClear:true,clear:vi.fn(),render:vi.fn()};
+  const fallback={visible:true};
+  let attached=false;
+  const quad=new Group(),values=new Map<string,unknown>();
+  const layer={object3D:quad,hasComponent:(c:unknown)=>attached&&(c===XRQuadLayer||c===XRLayerState),
+    getValue:(c:unknown,k:string)=>c===XRLayerState?(k==='xrLayer'?native:fallback):values.get(k),
+    addComponent:vi.fn((_c:unknown,v:Record<string,unknown>)=>{
+      // When IWSDK activates a quad synchronously it must already be at the wrist, never at the origin.
+      expect(layer.object3D.position.x).toBeCloseTo(menu.position.x);
+      expect(layer.object3D.position.y).toBeCloseTo(menu.position.y);
+      expect(layer.object3D.position.z).toBeCloseTo(menu.position.z-.001);
+      attached=true;native={};for(const [k,value] of Object.entries(v))values.set(k,value);
+    }),
+    removeComponent:vi.fn(()=>{attached=false;}),setValue:vi.fn((_c:unknown,k:string,v:unknown)=>values.set(k,v)),dispose:vi.fn()};
+  const system=Object.assign(Object.create(NativePanelLayersSystem.prototype),{
+    entries:[],position:new Vector3(),orientation:new Quaternion(),scale:new Vector3(),offset:new Vector3(),
+    previousClear:new Color(),failedSession:null,referenceSpace:null,layerSession:null,cleanupFuncs:[],
+  });
+  Object.defineProperty(system,'world',{value:{renderer,scene,getSceneEntity:(id:string)=>id==='menu'?{object3D:menu}:undefined,
+    getSceneObject:(id:string)=>id==='menu'?{getElementById:()=>root}:undefined,
+    createTransformEntity:(object:Group)=>{layer.object3D=object;return layer;}}});
+  const camera=new OrthographicCamera();
+  const eyePass=(expected:boolean)=>{
+    scene.onBeforeRender(renderer as never,scene,camera,null as never,null as never,null as never);
+    expect(menu.visible).toBe(expected);
+    scene.onAfterRender(renderer as never,scene,camera,null as never,null as never,null as never);
+  };
+  try{
+    system.init();setSharpTextLayers(true,storage);
+    const entry=system.entries[0];expect(entry.id).toBe('menu');expect(layer.object3D.name).toBe('menu compositor');
+    system.update();expect(layer.addComponent).toHaveBeenCalledOnce();
+    // A queued layer and its empty SDK fallback texture do not replace live UI.
+    entry.render();expect(fallback.visible).toBe(false);expect(renderer.render).not.toHaveBeenCalled();
+    eyePass(true);
+    session.renderState.layers.push(native);
+    entry.render();expect(renderer.render).toHaveBeenCalledOnce();eyePass(false);expect(menu.visible).toBe(true);
+    // An SDK frame which didn't draw (e.g. no subimage) cannot suppress the live panel.
+    menu.position.x=-.25;system.update();eyePass(true);
+    entry.render();eyePass(false);expect(layer.removeComponent).not.toHaveBeenCalled();
+    // The floor leveller adopted a new offset reference space. Retire and re-create
+    // instead of suppressing the panel using a quad bound to the old origin.
+    const oldNative=native;space={};session.renderState.layers=[projection,oldNative];system.update();
+    expect(layer.removeComponent).toHaveBeenCalledOnce();expect(layer.addComponent).toHaveBeenCalledTimes(2);expect(native).not.toBe(oldNative);
+    entry.render();eyePass(true);
+    session.renderState.layers.push(native);entry.render();eyePass(false);
+    // Lower/raise: release the old quad, remain interactive during recreation, then go sharp.
+    menu.visible=false;system.update();expect(layer.removeComponent).toHaveBeenCalledTimes(2);eyePass(false);
+    menu.visible=true;session.renderState.layers=[projection];system.update();
+    expect(layer.addComponent).toHaveBeenCalledTimes(3);entry.render();eyePass(true);
+    session.renderState.layers.push(native);entry.render();eyePass(false);
+  }finally{for(const cleanup of system.cleanupFuncs)cleanup();setSharpTextLayers(old,storage);}
 });
