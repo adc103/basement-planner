@@ -1,10 +1,10 @@
-// Opt-in, session-cached preference. Storage is never read in the render loop.
+// Session-cached preference; explicitly disabled settings remain respected. Storage is never read in the render loop.
 export const SHARP_TEXT_KEY = 'bp:sharp-text-layers';
-let sharpText = false;
+let sharpText = true;
 
 export function loadSharpTextLayers(storage?: Pick<Storage,'getItem'>): boolean {
-  try { sharpText = (storage ?? localStorage).getItem(SHARP_TEXT_KEY) === 'true'; }
-  catch { sharpText = false; }
+  try { sharpText = (storage ?? localStorage).getItem(SHARP_TEXT_KEY) !== 'false'; }
+  catch { sharpText = true; }
   return sharpText;
 }
 export function sharpTextLayersEnabled(): boolean { return sharpText; }

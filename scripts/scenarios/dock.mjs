@@ -110,7 +110,15 @@ await clickUi('ai-transcript');
 check('single 3D keyboard opens with real QWERTY keys',shown().has('key-q')&&shown().has('key-send'));
 const keyboardEntity=cli(['ecs','find'],{namePattern:'^Workspace Keyboard$'}).result.entities[0].entityIndex;
 check('keyboard is both ray and finger-touch interactable',['RayInteractable','PokeInteractable'].every(id=>cli(['ecs','query'],{entityIndex:keyboardEntity}).result.components.some(c=>c.componentId===id)));
-const kbLayout=id=>cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#'+id}).result.elements[0]?.layout;
+const kbElement=id=>cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#'+id}).result.elements[0];
+const kbLayout=id=>kbElement(id)?.layout;
+const keyboardRoot=kbLayout('keyboard-root');
+const keysFit=['key-1','key-0','key-q','key-p','key-shift','key-backspace'].every(id=>{
+  const key=kbElement(id),[cx,cy]=key.layout.relativeCenter,[w,h]=key.layout.size;
+  const [rx,ry]=keyboardRoot.relativeCenter,[rw,rh]=keyboardRoot.size;
+  return !key.state.clipped&&Math.abs(cx-rx)+w/2<=rw/2+.5&&Math.abs(cy-ry)+h/2<=rh/2+.5;
+});
+check('edge keys and modifiers fit completely in keyboard root',keysFit);
 const shift=kbLayout('key-shift'),zKey=kbLayout('key-z'),mKey=kbLayout('key-m'),back=kbLayout('key-backspace');
 check('Shift and Backspace sit at opposite ends of the Z row',Math.abs(shift.relativeCenter[1]-zKey.relativeCenter[1])<2&&Math.abs(back.relativeCenter[1]-mKey.relativeCenter[1])<2&&shift.relativeCenter[0]<zKey.relativeCenter[0]&&back.relativeCenter[0]>mKey.relativeCenter[0]);
 await clickUi('key-shift');await clickUi('key-q');
@@ -213,6 +221,8 @@ for(const [id,label] of [['haptics','Haptics'],['sounds','Sounds'],['depth','Dep
   await clickUi('settings-'+id);
   check('Settings '+id+' restores the previous switch state',Math.abs(switchX(id)-before)<1);
 }
+const floorKeys=['none','lvp','tile','carpet','concrete','epoxy'].map(id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-floor-'+id}).result.elements[0]);
+check('all six floor finishes share a clean row',floorKeys.every(key=>!key.state.clipped&&Math.abs(key.layout.relativeCenter[1]-floorKeys[0].layout.relativeCenter[1])<2));
 await clickUi('settings-floor-lvp');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
 check('manual whole floor finish works without named-room setup',floor.floorFinish==='lvp'&&state(app).showFloorFinishes);

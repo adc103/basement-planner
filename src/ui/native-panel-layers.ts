@@ -1,4 +1,4 @@
-import { Color, createSystem, Group, Hovered, Pressed, Grabbed, OrthographicCamera, Quaternion, Vector3, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
+import { Color, createSystem, Group, Grabbed, OrthographicCamera, Quaternion, Vector3, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
 import { interaction } from '../input/interaction-router.js';
 import { loadSharpTextLayers, sharpTextLayersEnabled } from '../app/panel-layer-preference.js';
 
@@ -15,8 +15,8 @@ interface PanelLayer {
 
 /** A rendered quad replaces, rather than overlays, the eye-buffer panel.
  * Keep the original live UI visible for input and restore it after the eye pass.
- * Interaction always uses the original depth-tested panel so the cursor/poke
- * indicator can appear in front of it. Compositor surfaces never accept input. */
+ * Hover and press do not change the rendering path. Only a native grab can
+ * suspend the layer; the compositor surface itself never accepts input. */
 export class NativePanelLayersSystem extends createSystem({}) {
   private readonly entries:PanelLayer[]=[];
   private readonly position=new Vector3();
@@ -28,7 +28,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
   init():void{
     loadSharpTextLayers();
     const renderer=this.world.renderer;
-    for(const id of ['workspace','keyboard']){
+    for(const id of ['workspace','keyboard','settings','inspector','keypad']){
       const panel=this.world.getSceneEntity(id);
       const asset=this.world.getSceneObject<UIKitMLAsset>(id);
       const root=asset?.getElementById(id+'-root');
@@ -44,11 +44,11 @@ export class NativePanelLayersSystem extends createSystem({}) {
         const alpha=renderer.getClearAlpha(),autoClear=renderer.autoClear;
         try{
           // SDK supplies the layer target and camera mode. Explicitly erase
-          // stale texels even if the panel is now hidden or being interacted with.
+          // stale texels even if the panel is now hidden or being moved.
           renderer.setClearColor(0x000000,0);
           renderer.clear(true,true,true);
           renderer.autoClear=false;
-          if(object.visible&&panel.object3D?.visible&&sharpTextLayersEnabled()&&!this.interacting(entry)){
+          if(object.visible&&panel.object3D?.visible&&sharpTextLayersEnabled()&&!this.grabbing(entry)){
             renderer.render(panel.object3D,camera);
             entry.painted=true;
           }
@@ -72,7 +72,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
       before.call(scene,renderer,sc,camera,geometry,material,group);
       if(!renderer.xr.isPresenting||!sharpTextLayersEnabled())return;
       for(const entry of this.entries){
-        if(entry.painted&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible&&!this.interacting(entry)){
+        if(entry.painted&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible&&!this.grabbing(entry)){
           entry.panel.object3D.visible=false;entry.hiddenForEye=true;
         }
       }
@@ -95,9 +95,8 @@ export class NativePanelLayersSystem extends createSystem({}) {
       const panel=entry.panel.object3D;if(panel)panel.visible=true;entry.hiddenForEye=false;
     }
   }
-  private interacting(e:PanelLayer):boolean{
-    return interaction.hoveredPanel===e.id||interaction.gripPanel===e.panel.object3D||
-      e.panel.hasComponent(Hovered)||e.panel.hasComponent(Pressed)||e.panel.hasComponent(Grabbed);
+  private grabbing(e:PanelLayer):boolean{
+    return interaction.gripPanel===e.panel.object3D||e.panel.hasComponent(Grabbed);
   }
   update():void{
     this.restoreEyePanels();
@@ -112,7 +111,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
         object.visible=e.painted=false;continue;
       }
       const size=e.root.size.peek();
-      if(!size||!size[0]||!size[1]||!panel.visible||this.interacting(e)){
+      if(!size||!size[0]||!size[1]||!panel.visible||this.grabbing(e)){
         object.visible=e.painted=false;continue;
       }
       object.visible=true;
@@ -133,7 +132,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
         e.camera.left=-width/2;e.camera.right=width/2;e.camera.top=height/2;e.camera.bottom=-height/2;e.camera.updateProjectionMatrix();
       }
       object.position.copy(this.position);object.quaternion.copy(this.orientation);
-      this.offset.set(0,0,.001).applyQuaternion(this.orientation);object.position.add(this.offset);
+      this.offset.set(0,0,-.001).applyQuaternion(this.orientation);object.position.add(this.offset);
       this.offset.set(0,0,1).applyQuaternion(this.orientation);e.camera.position.copy(this.position).add(this.offset);e.camera.quaternion.copy(this.orientation);e.camera.updateMatrixWorld();
     }
   }

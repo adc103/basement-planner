@@ -4,17 +4,18 @@ import { WorkspaceKeyboard } from '../src/ui/workspace-keyboard';
 import { feedback } from '../src/input/feedback';
 import { loadSharpTextLayers, setSharpTextLayers, sharpTextLayersEnabled, SHARP_TEXT_KEY } from '../src/app/panel-layer-preference';
 
-describe('opt-in compositor preference',()=>{
-  it('defaults off, persists changes and tolerates unavailable storage',()=>{
+describe('compositor preference',()=>{
+  it('defaults on, persists changes and tolerates unavailable storage',()=>{
     const values=new Map<string,string>();
     const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);}};
-    expect(loadSharpTextLayers(storage)).toBe(false);
+    expect(loadSharpTextLayers(storage)).toBe(true);
     setSharpTextLayers(true,storage);
     expect(values.get(SHARP_TEXT_KEY)).toBe('true');
     expect(loadSharpTextLayers(storage)).toBe(true);
     setSharpTextLayers(false,storage);
     expect(sharpTextLayersEnabled()).toBe(false);
-    expect(loadSharpTextLayers({getItem(){throw Error('storage unavailable');}})).toBe(false);
+    expect(loadSharpTextLayers(storage)).toBe(false);
+    expect(loadSharpTextLayers({getItem(){throw Error('storage unavailable');}})).toBe(true);
   });
 });
 
@@ -40,4 +41,25 @@ it('emits one tactile tick for each virtual key and a detent for editing and act
     expect(emit.mock.calls.at(-1)?.[0]).toBe('detent');
   }finally{keyboard.dispose();emit.mockRestore();unlock.mockRestore();}
   expect(elements.get('key-q')?.click).toBeUndefined();
+});
+
+import { Vector3 } from '@iwsdk/core';
+import { PanelGripPose } from '../src/input/manipulation-system';
+
+it('keeps a grabbed panel upright and retains bounded depth across SDK translation and release',()=>{
+  const panel=new Group(),head=new Vector3(0,1.6,0),grip=new PanelGripPose();
+  panel.position.set(0,1.6,-1);panel.rotation.set(.8,.1,.4);
+  for(let i=0;i<10;i++){
+    // Simulate an SDK update resetting the panel to its native pointer pose.
+    panel.position.set(0,1.6,-1);
+    grip.move(panel,head,-1,.1);
+  }
+  expect(panel.position.distanceTo(head)).toBeCloseTo(1.9);
+  expect(panel.quaternion.x).toBeCloseTo(0);expect(panel.quaternion.z).toBeCloseTo(0);
+  for(let i=0;i<20;i++)grip.move(panel,head,-1,.1);
+  expect(panel.position.distanceTo(head)).toBeCloseTo(2.5);
+  for(let i=0;i<30;i++)grip.move(panel,head,1,.1);
+  expect(panel.position.distanceTo(head)).toBeCloseTo(.45);
+  panel.position.set(0,1.6,-1);grip.finish();
+  expect(panel.position.distanceTo(head)).toBeCloseTo(.45);
 });

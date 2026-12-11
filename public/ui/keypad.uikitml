@@ -42,7 +42,7 @@
     justify-content: center;
   }
 </style>
-<Panel class="root">
+<Panel id="keypad-root" class="root">
   <div class="content">
     <div id="kp-label" class="label">Wall length</div>
     <div id="kp-value" class="value">_</div>

@@ -1,11 +1,11 @@
 <style>
-  .root { width: 700px; flex-direction: column; gap: 6px; padding: 12px; }
+  .root { width: 760px; flex-direction: column; gap: 6px; padding: 12px; }
   .row { flex-direction: row; gap: 5px; justify-content: center; }
-  .key { width: 58px; height: 48px; flex-shrink: 0; }
-  .wide { flex-grow: 1; height: 44px; }
+  .key { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 48px; padding-left: 0px; padding-right: 0px; }
+  .wide { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 44px; padding-left: 6px; padding-right: 6px; }
   .preview-box { width: 100%; height: 52px; background-color: #293441; border-color: #4a5869; border-width: 1px; border-radius: 8px; padding-left: 12px; padding-right: 12px; justify-content: center; overflow: hidden; }
   .preview-text { font-size: 17px; color: #f4f7fb; }
-  .modifier { flex-grow: 1; height: 48px; min-width: 60px; padding-left: 6px; padding-right: 6px; }
+  .modifier { flex-grow: 1.5; flex-basis: 0; height: 48px; min-width: 0px; padding-left: 6px; padding-right: 6px; }
 </style>
 <Panel id="keyboard-root" class="root">
   <div id="keyboard-preview-box" class="preview-box"><div id="keyboard-preview" class="preview-text">Type your request</div></div>
@@ -53,7 +53,7 @@
     <Button class="key" id="key-b" variant="secondary"><ButtonLabel id="key-b-label">b</ButtonLabel></Button>
     <Button class="key" id="key-n" variant="secondary"><ButtonLabel id="key-n-label">n</ButtonLabel></Button>
     <Button class="key" id="key-m" variant="secondary"><ButtonLabel id="key-m-label">m</ButtonLabel></Button>
-    <Button id="key-backspace" class="modifier" style="flex-grow: 1.5; min-width: 110px" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
+    <Button id="key-backspace" class="modifier" style="flex-grow: 2" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
   </div>
   <div class="row">
     <Button id="key-comma" class="wide" variant="secondary"><ButtonLabel id="key-comma-label">,</ButtonLabel></Button>

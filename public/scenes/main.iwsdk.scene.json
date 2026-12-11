@@ -115,7 +115,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
@@ -143,7 +143,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
@@ -171,7 +171,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
@@ -247,7 +247,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
@@ -275,7 +275,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
@@ -303,7 +303,7 @@
           "returnToOrigin": false,
           "detachOnGrab": false,
           "translate": true,
-          "rotate": true,
+          "rotate": false,
           "scale": false
         }
       }
