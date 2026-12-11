@@ -133,6 +133,7 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
+  private hasHiddenRegions: boolean | null = null;
   private lastDoorPreset = -1;
   private shown: boolean | null = null;
   private lastTool = '';
@@ -472,7 +473,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('redo')?.setProperties({disabled:!redo});
       this.doc?.getElementById('preview-redo')?.setProperties({disabled:!redo});
     }
-    const { review } = appContext().session;
+    const { review, store } = appContext().session;
+    const hasHiddenRegions = review.effectivePlan(store.plan).hiddenRegions.length > 0;
+    if (hasHiddenRegions !== this.hasHiddenRegions) {
+      this.hasHiddenRegions = hasHiddenRegions;
+      this.doc?.getElementById('show-hidden-regions')?.setProperties({ display: hasHiddenRegions ? 'flex' : 'none' });
+    }
     const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const camera = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceCamera') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const key = camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';

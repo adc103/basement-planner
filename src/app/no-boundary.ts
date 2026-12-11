@@ -8,6 +8,42 @@
  * the browser's own Enter pill alike) before it reaches the browser.
  */
 const DROP = new Set(['bounded-floor']);
+// XRSession does not expose its request mode on every runtime. Remember it
+// from the request/offer so only immersive AR gets the resume nudge.
+const sessionModes = new WeakMap<object, string>();
+const nudgedSessions = new WeakSet<XRSession>();
+
+export function sessionMode(session: XRSession): string | undefined {
+  return sessionModes.get(session);
+}
+
+/** Request (but do not adopt) an unbounded reference space on AR resume.
+ * In particular, do not replace the floor-levelled tracking space or end
+ * the session when the user switches to the companion browser. */
+export function installARResumeNudge(session: XRSession, mode: string | undefined): void {
+  if (mode !== 'immersive-ar' || nudgedSessions.has(session)) return;
+  nudgedSessions.add(session);
+  let suspended = session.visibilityState !== 'visible';
+  const onVisibility = () => {
+    if (session.visibilityState !== 'visible') {
+      suspended = true;
+      return;
+    }
+    if (!suspended) return;
+    suspended = false;
+    // Older implementations don't expose enabledFeatures. Probe safely then.
+    const features = (session as XRSession & { enabledFeatures?: readonly string[] }).enabledFeatures;
+    if (features && !features.includes('unbounded')) return;
+    void session.requestReferenceSpace('unbounded').catch(() => {});
+  };
+  const onEnd = () => {
+    session.removeEventListener('visibilitychange', onVisibility);
+    session.removeEventListener('end', onEnd);
+    nudgedSessions.delete(session);
+  };
+  session.addEventListener('visibilitychange', onVisibility);
+  session.addEventListener('end', onEnd);
+}
 
 type SessionInit = { requiredFeatures?: string[]; optionalFeatures?: string[] } & Record<string, unknown>;
 
@@ -35,7 +71,10 @@ export function dropBoundaryRequests(): void {
   for (const name of ['requestSession', 'offerSession'] as const) {
     const original = xr[name] as ((mode: string, init?: SessionInit) => Promise<unknown>) | undefined;
     if (typeof original !== 'function') continue;
-    xr[name] = (mode: string, init?: SessionInit) => original.call(xr, mode, withoutBoundary(init, xrOffFeatures()));
+    xr[name] = (mode: string, init?: SessionInit) => original.call(xr, mode, withoutBoundary(init, xrOffFeatures())).then(session => {
+      if (session && typeof session === 'object') sessionModes.set(session, mode);
+      return session;
+    });
   }
   (xr as { __noBoundary?: boolean }).__noBoundary = true;
 }

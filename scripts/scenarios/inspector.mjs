@@ -94,12 +94,17 @@ await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles to Planned
 await clickUi('insp-hidden-mode');await sleep(200);check('Ghost restores physical view but retains safety outline',hidden().mode==='ghost'&&!hidden().mask&&hidden().border);
 await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles back to Auto',hidden().mode==='auto'&&hidden().mask);
 cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});await sleep(300);
-await clickUi('group-view');await clickUi('show-hidden-regions');await sleep(200);
+await clickUi('group-view');
+const menuIndex=cli(['ecs','find'],{namePattern:'^Menu$'}).result.entities[0].entityIndex;
+const hiddenToggle=()=>cli(['ui','inspect'],{entityIndex:menuIndex,selector:'#show-hidden-regions'}).result.elements[0];
+check('Hidden objects appears when a hidden region exists',hiddenToggle()?.state.displayed===true);
+await clickUi('show-hidden-regions');await sleep(200);
 check('global Hidden objects toggle restores the physical view',!hidden().mask&&!hidden().border);
 await clickUi('show-hidden-regions');await sleep(200);
 check('global Hidden objects toggle restores visual portal',hidden().mask);
 await clickUi('insp-hidden-restore');await sleep(200);
 check('Restore removes the portal but preserves the real fixture',!hidden().id&&hidden().fixture);
+check('Hidden objects disappears after restoring the last region',hiddenToggle()?.state.displayed===false);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);
