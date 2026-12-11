@@ -404,7 +404,7 @@ export class FixtureModels {
       let entity: Entity | undefined;
       if (this.world && parent) {
         entity = this.world.createTransformEntity(group, { parent });
-        if (cached) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+        if (cached||plain) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
       } else (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
       item = { group, entity, cache: cached, loading, plain,pop:fresh&&!priorLoading?0:.2, shape: fixture.shape, used: true };
       this.instances.set(fixture.id, item);

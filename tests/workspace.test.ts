@@ -391,7 +391,7 @@ it('buffers whole-word reasoning previews and shows full wrapped text when expan
   chat.beginAssistantTurn();
   const buffer=new ThoughtBuffer((full,preview)=>chat.updateThought('Thinking...',3,full,preview));
   const section=(messages.children[0] as UIKit.Container).children[1] as UIKit.Container;
-  const pill=section.children[0] as UIKit.Container, body=section.children[1] as UIKit.Text;
+  const pill=section.children[0] as UIKit.Container, body=section.children[2] as UIKit.Text;
   buffer.push('Checking clear',0);
   expect(body.properties.peek().text).toBe('Checking');
   buffer.push('ance and ',100);
@@ -408,9 +408,12 @@ it('buffers whole-word reasoning previews and shows full wrapped text when expan
   expect(body.properties.peek().display).toBe('none');
   pill.dispatchEvent({type:'click'} as never);
   expect((section.children[1] as UIKit.Container).properties.peek().display).toBe('flex');
-  expect(body.properties.peek().text).toContain('Checking clearance and dimensions.');
-  expect(body.properties.peek().text).toContain(tail.trim());
-  expect(body.properties.peek().maxHeight).toBeUndefined();
+  const rows=(section.children[1] as UIKit.Container).children as UIKit.Container[];
+  const full=rows.map(row=>(row.children[1] as UIKit.Text).properties.peek().text).join('\n');
+  expect(full).toContain('Checking clearance and dimensions.');
+  expect(full).toContain(tail.trim());
+  const last=rows.at(-1)!;(last.children[0] as UIKit.Container).dispatchEvent({type:'click'} as never);
+  expect((last.children[1] as UIKit.Text).properties.peek().display).toBe('flex');
   chat.clear();messages.dispose();
 });
 
