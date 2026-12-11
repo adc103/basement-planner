@@ -434,7 +434,9 @@ try {
     retried[0].images[0]===retried[1].images[0] && users().filter(u=>u.text==='Describe attached photo').length===1 &&
     layout(workspace,'.chat-photo-badge').elements.some(el=>el.text==='1 photo') && !shown('ai-retry'));
   browser('attach-files');
-  check('uploaded files and images share the attachment tray',await waitUntil(()=>shown('ai-file-remove-0')&&shown('ai-photo-remove-0')));
+  check('uploaded files and images share the attachment tray',await waitUntil(()=>shown('ai-file-remove-1')&&shown('ai-photo-remove-0')));
+  await clickUi('ai-file-remove-0');
+  check('file removal preserves the remaining file',await waitUntil(()=>!shown('ai-file-remove-1')&&inspect(workspace,'#ai-file-label-0')?.text.includes('takeoff.csv')));
   await clickUi('ai-photo-remove-0');
   check('uploaded image can be removed independently',state(app).workspacePhotoCount===0&&shown('ai-file-remove-0'));
   await send('Read the attached takeoff');

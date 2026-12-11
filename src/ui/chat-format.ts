@@ -40,7 +40,8 @@ export function chatBlocks(reply:string):ChatBlock[]{
 export type ThinkingStep={title:string;detail:string};
 export function reasoningSteps(text:string):ThinkingStep[]{
   const chunks=headsetText(text).replace(/(^|\n)\s*(?:#{1,6}\s+|\*\*(?=[^*]+\*\*))/g,'\n\n$&').split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
-  return chunks.slice(0,24).map(chunk=>{
+  if(chunks.length>24)chunks.splice(23,chunks.length-23,chunks.slice(23).join("\n\n"));
+  return chunks.map(chunk=>{
     const detail=inlineRuns(chunk.replace(/^#{1,6}\s+/,'')).map(r=>r.text).join('');
     const title=detail.split(/\n|[.!?](?:\s|$)/)[0].trim().split(/\s+/).slice(0,7).join(' ');
     return {title:title||'Reasoning',detail};

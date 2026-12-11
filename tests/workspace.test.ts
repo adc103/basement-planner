@@ -303,7 +303,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const section = bubble.children[1] as UIKit.Container;
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
-    const body = section.children[1] as UIKit.Text;
+    const body = section.children[2] as UIKit.Text;
     expect(label.properties.peek().text).toContain('Checking fit · 3s');
     expect(body.properties.peek().text).toBe('Checking fit');
     const dot=pill.children[1] as UIKit.Container;
@@ -315,7 +315,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     expect(body.properties.peek().display).toBe('none');
     expect(dot.properties.peek().display).toBe('none');
     pill.dispatchEvent({type:'click'} as never);
-    expect((section.children[2] as UIKit.Container).properties.peek().display).toBe('flex');
+    expect((section.children[1] as UIKit.Container).properties.peek().display).toBe('flex');
     expect(bubble.children).toHaveLength(3);
     const pending = chat.append('user', 'Move it');
     chat.beginAssistantTurn();
@@ -407,7 +407,7 @@ it('buffers whole-word reasoning previews and shows full wrapped text when expan
   chat.finishAssistantTurn('Ready',5);
   expect(body.properties.peek().display).toBe('none');
   pill.dispatchEvent({type:'click'} as never);
-  expect((section.children[2] as UIKit.Container).properties.peek().display).toBe('flex');
+  expect((section.children[1] as UIKit.Container).properties.peek().display).toBe('flex');
   expect(body.properties.peek().text).toContain('Checking clearance and dimensions.');
   expect(body.properties.peek().text).toContain(tail.trim());
   expect(body.properties.peek().maxHeight).toBeUndefined();
@@ -427,4 +427,35 @@ it('keeps photo count badges on their own sent messages only and rolls back a fa
   expect(messages.children).toHaveLength(2);
   expect((one.bubble.children.at(-1) as UIKit.Text).properties.peek().text).toBe('1 photo');
   chat.clear();messages.dispose();
+});
+
+it('retains pipeline and reasoning steps and toggles their details individually',()=>{
+ const messages=new UIKit.Container(),doc={getElementById:(id:string)=>id==='ai-messages'?messages:undefined};
+ const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset);
+ chat.beginAssistantTurn();chat.updateThought('Preparing context',0);chat.updateThought('Thinking...',1,'**Checking dimensions**\nMeasure the wall.\n\n## Drafting layout\nPlace the chair.');chat.updateThought('Checking clearances',3);chat.finishAssistantTurn('Ready',4);
+ const bubble=messages.children[0] as UIKit.Container,section=bubble.children[1] as UIKit.Container,pill=section.children[0] as UIKit.Container,timeline=section.children[1] as UIKit.Container;
+ expect((pill.children[0] as UIKit.Text).properties.peek().text).toBe('Thought for 4s · 4 steps ▸');
+ pill.dispatchEvent({type:'click'} as never);expect(timeline.properties.peek().display).toBe('flex');
+ const row=timeline.children[1] as UIKit.Container,header=row.children[0] as UIKit.Container,detail=row.children[1] as UIKit.Text;
+ expect(detail.properties.peek().text).toContain('Measure the wall.');expect(detail.properties.peek().display).toBe('none');
+ header.dispatchEvent({type:'click'} as never);expect(detail.properties.peek().display).toBe('flex');
+ header.dispatchEvent({type:'click'} as never);expect(detail.properties.peek().display).toBe('none');
+ chat.clear();messages.dispose();
+});
+
+it('keeps a detached proposal snapshot on the completed assistant card',()=>{
+ const messages=new UIKit.Container(),doc={getElementById:(id:string)=>id==='ai-messages'?messages:undefined};
+ const initial={summary:'Floor layout',changes:[{kind:'setDefaultFloorFinish' as const,finish:'lvp' as const,applyToRooms:true}]};
+ const reloaded=structuredClone(initial);const preview=vi.fn(()=>reloaded);
+ const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview,copy:vi.fn(),review:vi.fn()});
+ chat.beginAssistantTurn();chat.updateThought('Checking clearances',1);chat.finishAssistantTurn('Floor plan ready',2,initial);
+ const card=(messages.children[0] as UIKit.Container).children.at(-1) as UIKit.Container;
+ const status=card.children[1] as UIKit.Text,buttons=card.children[3] as UIKit.Container,controls=card.children[4] as UIKit.Container;
+ chat.syncArtifacts(initial,null,'after');expect(status.properties.peek().text).toBe('Active preview');
+ chat.syncArtifacts(null,null,'after');expect(status.properties.peek().text).toBe('Saved in chat');expect(controls.properties.peek().display).toBe('none');
+ initial.summary='Edited elsewhere';(buttons.children[0] as UIKit.Container).dispatchEvent({type:'click'} as never);
+ expect(preview).toHaveBeenCalledWith(expect.objectContaining({summary:'Floor layout'}));
+ chat.syncArtifacts(reloaded,null,'before');expect(status.properties.peek().text).toBe('Active preview');
+ chat.syncArtifacts(null,reloaded,'after');expect(status.properties.peek().text).toBe('Applied');
+ chat.clear();messages.dispose();
 });

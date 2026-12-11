@@ -111,7 +111,7 @@ export class WorkspaceSystem extends createSystem({
   private recorder = new VoiceRecorder();
   private readonly playback = new VoicePlayback(
     () => { if (this.open) this.refreshChatControls(isLiveAI(loadAIConfig())); },
-    status => { if (this.open && this.voiceReplies) this.say(status.message); },
+    status => { if (this.open) this.say(status.message); },
   );
   private voiceReplies = false;
   private transcribing = false;
@@ -143,6 +143,7 @@ export class WorkspaceSystem extends createSystem({
   private paintedMarks = -1;
   private loadedDraft = '';
   private paintedPhotoCount = -1;
+  private paintedFileCount = -1;
 
   private presence!:SpatialAIPresence;
   private walkTalk=false;
@@ -456,15 +457,17 @@ export class WorkspaceSystem extends createSystem({
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
-    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length) {
+    if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length || this.paintedFileCount!==this.files.length) {
       this.selectedId = id;
       this.selectedKind = kind;
       this.paintedMarks = this.marks.length;
       this.paintedPhotoCount = this.photos.length;
+      this.paintedFileCount=this.files.length;
       const context: string[] = [];
       if (id && kind !== 'none') context.push('Selected ' + (session.review.effectivePlan(current).fixtures.find(f => f.id === id)?.category ?? kind));
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
+      if(this.files.length)context.push(this.files.length+(this.files.length===1?' file':' files'));
       this.setText('ai-context', context.join(' / ') || 'No scene context attached');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
     }

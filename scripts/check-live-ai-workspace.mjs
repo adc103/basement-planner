@@ -16,6 +16,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if(action==='attach-files'){
       const input=document.getElementById('ai-file-input'),data=new DataTransfer();
+      data.items.add(new File(['temporary note'],'remove-me.txt',{type:'text/plain'}));
       data.items.add(new File(['Wall,Length\nA,96'],'takeoff.csv',{type:'text/csv'}));
       const canvas=document.createElement('canvas');canvas.width=20;canvas.height=20;canvas.getContext('2d').fillRect(0,0,20,20);
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));

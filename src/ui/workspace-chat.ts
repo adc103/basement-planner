@@ -56,7 +56,7 @@ export class WorkspaceChat {
       color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, whiteSpace: 'pre-line' }, ['chat-thought-copy']);
     pill.add(label,dot);
     const timeline=new UIKit.Container({width:'100%',flexDirection:'column',gap:4});
-    section.add(pill, body, timeline);
+    section.add(pill, timeline, body);
     entry.bubble.add(section);
     const thought: Thought = entry.thought = { section, pill, label, dot, body, timeline, rows:[], stages:[], lastFull:'',lastStage:'',activeTitle:'',expanded: true, full: '', excerpt: '', stage: '', seconds: 0, done: false };
     pill.addEventListener('click', () => {
@@ -247,7 +247,7 @@ export class WorkspaceChat {
         const row=new UIKit.Container({width:'100%',minWidth:0,flexDirection:'row',flexWrap:'wrap',padding:3,...(block.kind==='quote'?{borderLeftWidth:3,borderColor:'#46e2bc',backgroundColor:'#232a33',padding:8,borderRadius:6}: {})});
         const list=block.kind==='list'&&'marker' in block&&block.marker;
         const target=list?new UIKit.Container({flexGrow:1,flexBasis:0,minWidth:0,flexDirection:'row',flexWrap:'wrap'}):row;
-        if(list){row.setProperties({flexWrap:'no-wrap',alignItems:'flex-start',paddingLeft:10,gap:5});row.add(new UIKit.Text({text:list==='-'?'•':list,fontSize:18,color:'#f4f4f5',flexShrink:0}),target);}
+        if(list){row.setProperties({flexWrap:'no-wrap',alignItems:'flex-start',paddingLeft:10,gap:5});row.add(list==='-'?new UIKit.Container({width:5,height:5,borderRadius:3,backgroundColor:'#f4f4f5',marginTop:9,flexShrink:0}):new UIKit.Text({text:list,fontSize:18,color:'#f4f4f5',flexShrink:0}),target);}
         this.addRuns(target,'runs' in block&&block.runs?block.runs:[{kind:'plain',text:list?block.text.slice(list.length+1):block.text}],block.kind==='heading',block.kind==='heading'?21:17);bubble.add(row);continue;
       }
       const copy = new UIKit.Text({
