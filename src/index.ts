@@ -64,7 +64,7 @@ import { ToolHostSystem } from './tools/tool-host.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
-import { dropBoundaryRequests, xrOffFeatures } from './app/no-boundary.js';
+import { dropBoundaryRequests, installARResumeNudge, sessionMode, xrOffFeatures } from './app/no-boundary.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 
 /** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
@@ -186,11 +186,15 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     world.camera.updateProjectionMatrix();
   }
   if (off.length || near > 0) debugLog.live.diagnostics = `xroff=${off.join(',') || '-'} near=${near > 0 ? near : 'default'}`;
-  world.renderer.xr.addEventListener('sessionstart', () => {
+  const onXRSessionStart = () => {
     const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
     console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
-  });
+    if (session) installARResumeNudge(session, sessionMode(session));
+  };
+  world.renderer.xr.addEventListener('sessionstart', onXRSessionStart);
+  // The native browser offer can be accepted while World.create is resolving.
+  if (world.renderer.xr.getSession()) onXRSessionStart();
   // Diagnostics: ?sysoff=Name,Name skips those systems (names without "System", any case), to bisect a headset problem.
   const sysOff = new Set((new URLSearchParams(location.search).get('sysoff') ?? '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
   if (sysOff.size) {

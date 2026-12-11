@@ -195,11 +195,8 @@ check('and the same press puts it away', state(app).tool === 'select', state(app
 await clickUi('group-view');
 t = shown();
 check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
-const hiddenBefore=state(app).showHiddenRegions;
-await clickUi('show-hidden-regions');
-check('Hidden objects toggle changes the global visual-hide safety layer',state(app).showHiddenRegions!==hiddenBefore);
-await clickUi('show-hidden-regions');
-check('Hidden objects toggle can restore the original safety setting',state(app).showHiddenRegions===hiddenBefore);
+check('Hidden objects is absent when the effective plan has no hidden regions',
+  !t.has('show-hidden-regions') && dockLayout('#show-hidden-regions').elements[0]?.state.displayed === false);
 const before = state(app);
 await clickUi('display');
 const after = state(app);

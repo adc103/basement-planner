@@ -64,6 +64,7 @@ describe('inpainting snapshot projection',()=>{
   expect(cam.near).toBeCloseTo(11.65);expect(cam.far).toBeCloseTo(12.35);
   expect(cam.left).toBeCloseTo(-span/2);expect(cam.right).toBeCloseTo(span/2);
   expect(cam.bottom).toBeCloseTo(-span/2);expect(cam.top).toBeCloseTo(span/2);
+  expect(cam.right-cam.left).toBe(span);expect(cam.top-cam.bottom).toBe(span);
   expect((cam.right-cam.left)/(cam.top-cam.bottom)).toBe(1);
   const {mw,mh,x,y}=hiddenSnapshotMask({width:width*INCH_M,height:height*INCH_M,maskWidth:maskWidth*INCH_M,maskHeight:maskHeight*INCH_M,offsetX:4*INCH_M,offsetY:-3*INCH_M});
   expect(mw/mh).toBeCloseTo(maskWidth/maskHeight);
