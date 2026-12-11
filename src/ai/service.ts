@@ -17,6 +17,7 @@ const focusSchema=z.object({kind:z.enum(['wall','door','cutout','fixture','room'
 export type AIFocus=z.infer<typeof focusSchema>;
 export type AIResult = { reply: string; focus?: AIFocus[]; proposal?: Proposal; issue?: string };
 export interface AIRequest {
+  hasCapture?:boolean;
   config: AIConfig;
   plan: Plan;
   marks: readonly SpatialMark[];
@@ -122,9 +123,9 @@ export const aiService = {
     if (files.length > MAX_FILES || files.some(f => f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES)) throw new Error('Attachment limit exceeded.');
     const context = {
       files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
-      plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects),
+      plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture),
       activeProposal: activeProposal ?? undefined,
-      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects) : undefined,
+      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture) : undefined,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };

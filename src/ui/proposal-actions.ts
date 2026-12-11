@@ -19,6 +19,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
   let status: string;
   if (action === 'apply') {
     const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
+    const hidden=review.changedHiddenRegions.size>0;
     const ceilings=review.changedCeilings.size>0;
     const applied = review.apply(store);
     if(applied)feedback.emit('commit');
@@ -27,7 +28,8 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
       if(floors)app.setValue(AppState, 'showFloorFinishes', true);
       saveShowPrefs(app);
     }
-    status = applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.';
+    if(applied&&hidden){app.setValue(AppState,'showHiddenRegions',true);saveShowPrefs(app);}
+    status = applied ? (hidden?'Proposal applied. Visual removal only; physical objects remain.':'Proposal applied. Undo restores the previous plan.') : 'The plan changed. Create a new proposal.';
   } else if (action === 'save-variant') {
     try {
       const saved = session.savePlanAsVariant(review.previewPlan!, review.activeProposal.summary);

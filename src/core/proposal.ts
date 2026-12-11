@@ -1,7 +1,7 @@
 import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
-import { CEILING_TYPES, FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
+import { CEILING_TYPES, FINISHES, FixtureSchema, HiddenRegionSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
 import { ceilingFor } from './ceiling.js';
 import { resolveFixtureModel } from './builtinModels.js';
 import { fixtureTop, validateFixture } from './fixtures.js';
@@ -61,6 +61,8 @@ const settingsPatch = z.strictObject({
 export const ProposalSchema = z.object({
   summary: z.string().trim().min(1).max(240),
   changes: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({kind:z.literal('hideRealRegion'),region:HiddenRegionSchema}),
+    z.strictObject({kind:z.literal('restoreRealRegion'),id:z.string().min(1)}),
     z.strictObject({ kind: z.literal('defineMaterial'), id: MaterialIdSchema, material: CustomMaterialSchema }),
     z.strictObject({ kind: z.literal('setSurfaceMaterial'), target: z.enum(['wall','room-floor','room-ceiling','default-floor','fixture']), id: z.string().optional(), materialId: MaterialIdSchema.nullable() }),
     z.strictObject({ kind: z.literal('patchWall'), id: z.string(), patch: wallPatch }),
@@ -134,6 +136,19 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
     const roomFaces = () => findRoomFaces({ ...draft, walls: draft.walls.filter((wall) => !wall.demolish) });
     for (const change of proposal.changes) {
       switch (change.kind) {
+        case 'hideRealRegion': {
+          const r=change.region,previous=draft.hiddenRegions.find(x=>x.id===r.id);
+          if(previous?.locked)throw new Error('That hidden region is locked.');
+          if(r.fixtureId&&!draft.fixtures.some(f=>f.id===r.fixtureId&&f.kind==='real'&&f.shape==='box'))throw new Error('Choose an actual real box fixture.');
+          const index=draft.hiddenRegions.findIndex(x=>x.id===r.id);
+          if(index<0)draft.hiddenRegions.push(r);else draft.hiddenRegions[index]=r;
+          break;
+        }
+        case 'restoreRealRegion': {
+          const index=draft.hiddenRegions.findIndex(x=>x.id===change.id);
+          if(index<0||draft.hiddenRegions[index].locked)throw new Error('Choose an existing unlocked hidden region.');
+          draft.hiddenRegions.splice(index,1);break;
+        }
         case 'defineMaterial': {
           const id=change.id;
           if(draft.walls.some(w=>w.locked&&w.materialId===id)||draft.rooms.some(r=>r.locked&&(r.floorMaterialId===id||r.ceilingMaterialId===id))||draft.fixtures.some(f=>f.locked&&f.materialId===id)) throw new Error('That material is used by a locked surface. Define a new material ID instead.');
@@ -391,6 +406,8 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
 }
 
 function validatePreviewGeometry(plan: Plan, result: Plan): void {
+  const changedHidden=changedIds(plan.hiddenRegions,result.hiddenRegions);
+  if(plan.hiddenRegions.some(r=>r.locked&&changedHidden.has(r.id)))throw new Error('That hidden region is locked.');
   const changedMaterial=(id?:string)=>!!id&&plan.materials[id]!==result.materials[id];
   if(plan.walls.some(w=>w.locked&&changedMaterial(w.materialId))||plan.rooms.some(r=>r.locked&&(changedMaterial(r.floorMaterialId)||changedMaterial(r.ceilingMaterialId)))||plan.fixtures.some(f=>f.locked&&changedMaterial(f.materialId)))throw new Error('That would change a locked material.');
 
@@ -459,6 +476,7 @@ export class ProposalReview {
   changedDefaultFloor = false;
   changedOpenings = new Set<string>();
   changedFixtures = new Set<string>();
+  changedHiddenRegions=new Set<string>();
   changedCutouts = new Set<string>();
   changedCeilings = new Set<string>();
 
@@ -483,6 +501,7 @@ export class ProposalReview {
       plan.settings.defaultFloorMaterialId!==after.settings.defaultFloorMaterialId || materialChanged(after.settings.defaultFloorMaterialId);
     this.changedOpenings = changedIds(plan.openings, after.openings);
     this.changedFixtures = changedIds(plan.fixtures, after.fixtures);
+    this.changedHiddenRegions=changedIds(plan.hiddenRegions,after.hiddenRegions);
     this.changedCutouts = changedIds(plan.cutouts, after.cutouts);
     const ceilings = new Map(plan.rooms.map((room) => [room.id, room]));
     this.changedCeilings = new Set([...this.changedRooms].filter((id) => {
@@ -550,6 +569,7 @@ export class ProposalReview {
     this.changedDefaultFloor = false;
     this.changedOpenings.clear();
     this.changedFixtures.clear();
+    this.changedHiddenRegions.clear();
     this.changedCutouts.clear();
     this.changedCeilings.clear();
     this.previewCompareMode = 'after';

@@ -253,7 +253,7 @@ export class MenuSystem extends createSystem({
           const shown = !(app.getValue(AppState, l.field) ?? true);
           app.setValue(AppState, l.field, shown);
           saveShowPrefs(app);
-          app.setValue(AppState, 'message', shown ? `${l.label}: shown.` : `${l.label}: hidden. They still show while you edit them, or for the one you select.`);
+          app.setValue(AppState, 'message', l.field==='showHiddenRegions'?(shown?'Visual hide enabled. Physical objects remain.':'All hidden objects restored to passthrough.'):shown ? `${l.label}: shown.` : `${l.label}: hidden. They still show while you edit them, or for the one you select.`);
         }),
       );
     }

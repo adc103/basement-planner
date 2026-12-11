@@ -1,3 +1,4 @@
+import { coveredByHiddenRegion } from './hidden-regions.js';
 import { isScriptModel } from './proceduralModel.js';
 import { worldToPlan, type PlanTransform } from './alignment.js';
 import { pickFixture, pickWall, type Ray3 } from './pick.js';
@@ -115,7 +116,7 @@ const inches = (value: number) => Math.round(value * 100) / 100;
 const xy = (p: { x: number; y: number }) => [inches(p.x), inches(p.y)];
 
 /** JSON-ready design context. All geometry, including clearance dimensions, is in plan inches. */
-export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null, detectedObjects: readonly AIDetectedObject[] = []) {
+export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null, detectedObjects: readonly AIDetectedObject[] = [], hasCapture=false) {
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
@@ -133,7 +134,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     return { id: f.id, shape: f.shape, category: f.category, label: f.label, kind: f.kind, locked: f.locked,
       attachment: f.attachment, yaw: f.shape === 'box' ? f.yaw : undefined, size: [f.width, f.depth, top - f.z].map(inches),
       bounds: [[Math.min(...xs), Math.min(...ys), f.z], [Math.max(...xs), Math.max(...ys), top]].map((p) => p.map(inches)),
-      assetId: f.assetId, materialId: f.materialId };
+      assetId: f.assetId, materialId: f.materialId, hiddenBy:plan.hiddenRegions.find(r=>r.fixtureId===f.id)?.id };
   });
   const faces = findRoomFaces(plan);
   const resolved = resolveRooms(plan, faces);
@@ -191,7 +192,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, defaultFloorMaterialId:plan.settings.defaultFloorMaterialId, wallHeight: plan.settings.wallHeight, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
+    selection, viewer, hiddenRegions:plan.hiddenRegions,hasCapture, ...(detectedObjects.length ? { detectedObjects: detectedObjects.filter(object=>!plan.hiddenRegions.some(r=>coveredByHiddenRegion(r,object.center,object.size))).map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, defaultFloorMaterialId:plan.settings.defaultFloorMaterialId, wallHeight: plan.settings.wallHeight, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

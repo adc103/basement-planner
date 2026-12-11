@@ -383,6 +383,15 @@ export type Settings = z.infer<typeof SettingsSchema>;
 
 export const PLAN_VERSION = 3;
 
+const regionDimension=z.number().positive().transform(n=>Math.max(6,Math.min(240,n)));
+export const HiddenRegionSchema=z.object({
+  id:z.string().trim().min(1).max(120),label:z.string().trim().min(1).max(120),
+  x:z.number().min(-24000).max(24000),y:z.number().min(-24000).max(24000),z:z.number().min(0).max(24000),
+  width:regionDimension,depth:regionDimension,height:regionDimension,yaw:z.number().finite().default(0),
+  fixtureId:z.string().optional(),mode:z.enum(['auto','planned','ghost']).default('auto'),locked:z.boolean().default(false),
+});
+export type HiddenRegion=z.infer<typeof HiddenRegionSchema>;
+
 export const PlanSchema = z.object({
   format: z.literal('basement-planner'),
   /** 1 = first release; 2 = building model; 3 = unified fixtures. */
@@ -399,6 +408,7 @@ export const PlanSchema = z.object({
   fixtures: z.array(FixtureSchema).default([]),
   models: z.record(ModelIdSchema, ProceduralModelSchema).default({}),
   materials: z.record(MaterialIdSchema, CustomMaterialSchema).default({}),
+  hiddenRegions:z.array(HiddenRegionSchema).default([]),
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
   constraints: z.array(ConstraintSchema).default([]),

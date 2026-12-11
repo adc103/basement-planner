@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../core/hyperscapeSpz.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
-import { buildCutData, FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+import { buildCutData, buildHiddenData, FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
 import { applyPruneMask, Pruner } from '../core/cutPrune.js';
 import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
 
@@ -46,6 +46,7 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
     }
     return;
   }
+  if(msg.type==='build-hidden'&&splats){const data=buildHiddenData(splats,msg.toPlan,msg.regions);postMessage({type:'hidden-built',id:msg.id,data} satisfies CutWorkerReply,[data.buffer]);return;}
   if (msg.type === 'build' && splats) {
     // Sets for another placement or other cuts won't be shown: don't spend time pruning them.
     for (let i = pruneQueue.length - 1; i >= 0; i--) if (pruneQueue[i]!.base !== msg.base) pruneQueue.splice(i, 1);

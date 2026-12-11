@@ -1,3 +1,4 @@
+import {pickHiddenRegion} from '../core/hidden-regions.js';
 import { dragClearanceWarning } from '../core/takeoff.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
@@ -550,6 +551,7 @@ export class EditToolsSystem extends createSystem({
   // --- Clicks ----------------------------------------------------------------
 
   private fixtureVisible(app: Entity, fixture: Fixture): boolean {
+    if(fixture.kind==='real'&&app.getValue(AppState,'showHiddenRegions')&&editTarget().plan.hiddenRegions.some(r=>r.fixtureId===fixture.id))return false;
     if (fixture.shape === 'rect') {
       const modeled = fixture.assetId && resolveFixtureModel(editTarget().plan.models, fixture.assetId);
       return layerShown(app, 'pictures') && (!modeled || layerShown(app, 'fixtures'));
@@ -598,6 +600,10 @@ export class EditToolsSystem extends createSystem({
       return;
     }
     if (tool === Tool.Select || tool === Tool.Delete) {
+      if(tool===Tool.Select&&app.getValue(AppState,'showHiddenRegions')){
+        const region=pickHiddenRegion(plan,appContext().transform,this.ray,Math.min(at.fixture?.distance??15,hit?.distance??15)+.08);
+        if(region)return this.selectItem(app,Selection.HiddenRegion,region.region.id);
+      }
       const { fixture, measure } = at;
       if (measure && (!fixture || measure.distance < fixture.distance)) {
         const id = measure.measure.id;

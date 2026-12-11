@@ -69,8 +69,8 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.reuse.result != 'success' || needs.reuse.outputs.reuse != 'true') }}
     runs-on: ubuntu-latest
     # Shard 1 owns the longest scenario (live AI workspace). Leave room for
-    # its bounded 25-minute scenario timeout plus browser setup and cleanup.
-    timeout-minutes: ${{ matrix.part == '1/10' && 30 || 20 }}
+    # its bounded 40-minute scenario timeout plus browser setup and cleanup.
+    timeout-minutes: ${{ matrix.part == '1/10' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:

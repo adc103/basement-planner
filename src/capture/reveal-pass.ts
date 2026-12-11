@@ -21,3 +21,8 @@ export const testOpeningStencil = {
   stencilFuncMask: OPENING_BIT,
   stencilRef: OPENING_BIT,
 };
+
+const HIDDEN_BIT=2;
+export const HIDDEN_ORDER={mask:-97.9,reset:-97.8,backdrop:-97.7,planes:-97.6,patches:-97.5,splats:-97.4,border:23} as const;
+export const writeHiddenStencil={stencilWrite:true,stencilRef:HIDDEN_BIT,stencilWriteMask:HIDDEN_BIT,stencilZPass:ReplaceStencilOp};
+export const testHiddenStencil={stencilWrite:true,stencilWriteMask:0,stencilFunc:EqualStencilFunc,stencilFuncMask:HIDDEN_BIT,stencilRef:HIDDEN_BIT};

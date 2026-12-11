@@ -1,3 +1,7 @@
+import {regionForFixture} from './core/hidden-regions.js';
+import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} from './plan/diminished-view.js';
+import {canInpaint,loadAIConfig} from './ai/config.js';
+import {saveShowPrefs} from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
 import { CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
 import { feedback } from './input/feedback.js';
@@ -130,6 +134,25 @@ export class InspectorSystem extends createSystem({
       this.lastLeaderPlan = undefined;
     };
     const store = editTarget;
+    on(this.doc,'insp-hide-real',()=>{
+      const app=this.app(),id=app?.getValue(AppState,'selectedId');if(!app||!id)return;
+      const plan=store().plan,fixture=plan.fixtures.find(f=>f.id===id);
+      if(!fixture)return;
+      const region=plan.hiddenRegions.find(r=>r.fixtureId===id)??regionForFixture(plan,fixture);if(!region)return;
+      if(!plan.hiddenRegions.some(r=>r.id===region.id))store().edit('Hide real object',d=>{d.hiddenRegions.push(region);});
+      app.setValue(AppState,'showHiddenRegions',true);saveShowPrefs(app);
+      this.select(app,Selection.HiddenRegion,region.id);feedback.emit('commit','right');this.say(alignedCapture()?'Visual hide only. Physical object remains.':NO_SCAN_HINT);
+    });
+    for(const field of ['width','depth','height','z'] as const)for(const step of [-6,6])on(this.doc,'insp-hidden-'+field+(step<0?'-less':'-more'),()=>{
+      const id=this.app()?.getValue(AppState,'selectedId');if(!id)return;
+      store().edit('Resize hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(!r||r.locked)return;r[field]=field==='z'?Math.max(0,Math.min(24000,r[field]+step)):Math.max(6,Math.min(240,r[field]+step));});
+    });
+    on(this.doc,'insp-hidden-rotate',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Rotate hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.yaw=(r.yaw+Math.PI/4)%(2*Math.PI);});});
+    on(this.doc,'insp-hidden-mode',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Change hidden fill',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.mode=r.mode==='auto'?'planned':r.mode==='planned'?'ghost':'auto';});});
+    on(this.doc,'insp-hidden-inpaint',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id&&alignedCapture()&&canInpaint(loadAIConfig())){const r=store().plan.hiddenRegions.find(r=>r.id===id);if(!r||r.locked)return;if(r.mode!=='auto')store().edit('Use scan fill',d=>{const region=d.hiddenRegions.find(r=>r.id===id);if(region)region.mode='auto';});this.world.getSystem(DiminishedViewSystem)?.retry(id);}});
+    on(this.doc,'insp-hidden-restore',()=>{const app=this.app(),id=app?.getValue(AppState,'selectedId');if(!app||!id)return;const region=store().plan.hiddenRegions.find(r=>r.id===id);if(!region||region.locked)return;
+      store().edit('Restore real object',d=>{const index=d.hiddenRegions.findIndex(r=>r.id===id&&!r.locked);if(index>=0)d.hiddenRegions.splice(index,1);});const fixture=region.fixtureId&&store().plan.fixtures.find(f=>f.id===region.fixtureId);this.select(app,fixture?Selection.Fixture:Selection.None,fixture?fixture.id:'');feedback.emit('commit','right');this.say('Real object restored.');
+    });
     on(this.doc,'insp-material-target',()=>{this.materialCeiling=!this.materialCeiling;const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');if(id&&kind)this.refresh(kind,id);});
     on(this.doc,'insp-material-rotate',()=>this.editMaterial(false));
     on(this.doc,'insp-material-clear',()=>this.editMaterial(true));
@@ -412,7 +435,7 @@ export class InspectorSystem extends createSystem({
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
       (kind === Selection.Soffit && fixtureSoffits(plan).some((x) => x.id === id)) ||
-      (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id));
+      (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id)) || (kind===Selection.HiddenRegion&&plan.hiddenRegions.some(r=>r.id===id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
       this.select(app, Selection.None, '');
@@ -486,7 +509,7 @@ export class InspectorSystem extends createSystem({
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'cutout-color-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row'];
+    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'cutout-color-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row','insp-hidden-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
     const surface=this.selectedMaterial(plan,kind,id);
@@ -498,6 +521,9 @@ export class InspectorSystem extends createSystem({
       this.doc?.getElementById('insp-material-clear')?.setProperties({disabled:surface.locked});
     }
     const fixture = plan.fixtures.find((item) => item.id === id);
+    show('insp-hide-real',kind===Selection.Fixture&&fixture?.shape==='box'&&fixture.kind==='real');
+    show('insp-delete',kind!==Selection.HiddenRegion);
+
     const opening=plan.openings.find(x=>x.id===id),cutout=plan.cutouts.find(x=>x.id===id),wall=plan.walls.find(x=>x.id===id);
     const item=fixture??opening??cutout;
     const host=opening?.wallId??cutout?.wallId??(fixture?.attachment.kind==='wall'?fixture.attachment.wallId:undefined);
@@ -507,7 +533,7 @@ export class InspectorSystem extends createSystem({
     const spacing=!!wall&&!wall.locked&&!!nearestParallelWall(plan,id);
     show('insp-duplicate',editable);show('insp-center-wall',center);show('wall-space',spacing);
     show('insp-actions-row',editable||center||spacing);
-    show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit'].includes(kind));
+    show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit','hidden-region'].includes(kind));
     if (fixture) {
       show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
@@ -523,7 +549,17 @@ export class InspectorSystem extends createSystem({
         text(`fixture-${field}-value`, formatLength(dimensions[field]));
       }
     }
-    if (kind === Selection.Wall) {
+    if(kind===Selection.HiddenRegion){
+      const region=plan.hiddenRegions.find(r=>r.id===id)!;
+      text('insp-title','Hidden: '+region.label);text('insp-info',hiddenRegionStatus(id));only('insp-hidden-row');
+      for(const [field,label] of [['width','Width'],['depth','Depth'],['height','Height'],['z','Elevation']] as const){
+        text('insp-hidden-'+field+'-value',label+' '+formatLength(region[field]));
+        for(const n of ['less','more'])this.doc?.getElementById('insp-hidden-'+field+'-'+n)?.setProperties({disabled:region.locked});
+      }
+      text('insp-hidden-mode-label','Fill: '+region.mode[0].toUpperCase()+region.mode.slice(1));
+      show('insp-hidden-inpaint',alignedCapture()&&canInpaint(loadAIConfig()));
+      for(const btn of ['rotate','mode','restore','inpaint'])this.doc?.getElementById('insp-hidden-'+btn)?.setProperties({disabled:region.locked});
+    } else if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
       const clear = wallClearLength(plan, w);
@@ -622,6 +658,7 @@ export class InspectorSystem extends createSystem({
   /** The cut the selection is, if any (a removed wall, a new opening in a real wall, a cut-out): its preview line. */
   private cutStatus(kind: string, id: string): string {
     const plan = editTarget().plan;
+    if(kind===Selection.HiddenRegion)return hiddenRegionStatus(id)+'|'+(alignedCapture()&&canInpaint(loadAIConfig()));
     if (kind === Selection.Cutout) return previewStatus(id);
     if (kind === Selection.Wall && plan.walls.find((w) => w.id === id)?.demolish) return previewStatus(id);
     if (kind === Selection.Door) {
@@ -689,6 +726,7 @@ export class InspectorSystem extends createSystem({
   /** World point the selection is about: wall middle or door center at handle height, room label. */
   private selectionAnchor(plan: Plan, kind: string, id: string, out: Vector3): boolean {
     const { transform } = appContext();
+    if(kind===Selection.HiddenRegion){const r=plan.hiddenRegions.find(r=>r.id===id);if(!r)return false;const w=planToWorld(transform,r);out.set(w.x,(r.z+r.height/2)*INCH_M,w.z);return true;}
     if (kind === Selection.Measure || kind === Selection.Fixture) {
       const measure = plan.measures.find((m) => m.id === id);
       const f = plan.fixtures.find((item) => item.id === id);

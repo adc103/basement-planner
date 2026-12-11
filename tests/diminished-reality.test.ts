@@ -1,0 +1,106 @@
+import {describe,it,expect,vi} from 'vitest';
+import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,type World} from '@iwsdk/core';
+import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
+import {applyProposal,ProposalReview,ProposalSchema} from '../src/core/proposal';
+import {buildAIContext} from '../src/core/aiContext';
+import {artifactChips} from '../src/core/chat-artifacts';
+import {regionForFixture,containsRegionPoint,pickHiddenRegion} from '../src/core/hidden-regions';
+import {PlanStore} from '../src/core/store';
+import {IDENTITY} from '../src/core/alignment';
+import {INCH_M} from '../src/core/units';
+import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
+import {inpaintSurface} from '../src/ai/inpaint';
+import {buildHiddenData} from '../src/core/cutSplatData';
+import type {DecodedSplats} from '../src/core/hyperscapeSpz';
+import {DiminishedView,configureHiddenSnapshotCamera,hiddenSnapshotMask} from '../src/plan/diminished-view';
+import {planSpace} from '../src/app/plan-space';
+import {writeHiddenStencil,testHiddenStencil,testOpeningStencil} from '../src/capture/reveal-pass';
+
+const r=HiddenRegionSchema.parse({id:'couch-hide',label:'Couch',x:60,y:-120,z:0,width:60,depth:30,height:36});
+const wrap=(...changes:unknown[])=>({summary:'Hide couch',changes});
+const hide={kind:'hideRealRegion',region:r};
+describe('hidden regions',()=>{
+ it('validates bounds and defaults and upgrades old plans',()=>{
+  expect(r).toMatchObject({mode:'auto',yaw:0,locked:false});
+  expect(HiddenRegionSchema.parse({...r,width:500,height:1})).toMatchObject({width:240,height:6});
+  for(const p of [{depth:0},{height:Infinity},{z:-1},{yaw:NaN},{mode:'invalid'}])expect(HiddenRegionSchema.safeParse({...r,...p}).success).toBe(false);
+  const {hiddenRegions,...old}=createEmptyPlan();expect(PlanSchema.parse(old).hiddenRegions).toEqual([]);
+ });
+ it('matches real boxes, preserves the physical fixture, tracks atomic review and undo',()=>{
+  const base=applyProposal(createEmptyPlan(),wrap({kind:'placeFixture',fixture:{id:'couch',label:'Couch',shape:'box',category:'couch',kind:'new',x:60,y:-120,z:0,width:60,depth:30,height:36,yaw:.25,attachment:{kind:'floor'}}}));
+  const plan={...base,fixtures:base.fixtures.map(f=>({...f,kind:'real' as const}))};
+  const region=regionForFixture(plan,plan.fixtures[0])!;expect(region).toMatchObject({fixtureId:'couch',x:60,y:-120,width:60,yaw:.25});
+  const review=new ProposalReview(),store=new PlanStore(plan);review.propose(plan,wrap({kind:'hideRealRegion',region}));
+  expect(review.changedHiddenRegions.has(region.id)).toBe(true);expect(review.effectivePlan(plan).fixtures).toEqual(plan.fixtures);
+  review.previewCompareMode='before';expect(review.effectivePlan(plan).hiddenRegions).toEqual([]);review.previewCompareMode='after';
+  expect(review.apply(store)).toBe(true);expect(store.plan.hiddenRegions).toHaveLength(1);expect(artifactChips(ProposalSchema.parse(wrap(hide)))).toContain('Hide: Couch');
+  store.undo();expect(store.plan.hiddenRegions).toEqual([]);store.redo();expect(store.plan.hiddenRegions).toHaveLength(1);
+  expect(applyProposal(store.plan,wrap({kind:'restoreRealRegion',id:region.id})).hiddenRegions).toEqual([]);
+  expect(()=>applyProposal(plan,wrap({kind:'hideRealRegion',region:{...region,fixtureId:'missing'}}))).toThrow(/real box/);
+  expect(()=>applyProposal({...plan,hiddenRegions:[{...r,locked:true}]},wrap({kind:'restoreRealRegion',id:r.id}))).toThrow(/locked/);
+ });
+ it('reports scan availability and filters only detected footprints covered by a hide region',()=>{
+  const plan=applyProposal(createEmptyPlan(),wrap(hide));
+  const objects=[{label:'Couch',center:[60,-120,18] as [number,number,number],size:[30,20,36] as [number,number,number]},
+   {label:'Other',center:[150,-120,18] as [number,number,number],size:[30,20,36] as [number,number,number]}];
+  const context=buildAIContext(plan,[],null,null,objects,true);
+  expect(context.hasCapture).toBe(true);expect(context.hiddenRegions).toEqual([r]);expect(context.detectedObjects?.map(o=>o.label)).toEqual(['Other']);
+  expect(buildAIContext(createEmptyPlan(),[],null).hasCapture).toBe(false);
+  expect(containsRegionPoint(r,60,-120,10)).toBe(true);
+  const picked=pickHiddenRegion(plan,IDENTITY,{origin:{x:60*INCH_M,y:.5,z:0},dir:{x:0,y:0,z:-1}});
+  expect(picked?.region.id).toBe(r.id);
+ });
+ it('clips packed Gaussian centers inside the oriented volume but keeps the rest',()=>{
+  const centers=new Float32Array([60*INCH_M,18*INCH_M,-120*INCH_M,60*INCH_M,18*INCH_M,-170*INCH_M,0,.1,0]);
+  const s:DecodedSplats={count:3,degree:0,centers,scales:new Float32Array(9).fill(.01),quats:new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1]),opacity:new Float32Array(3).fill(.9),rgb:new Float32Array(9).fill(.5),sh:[],shMax:[]};
+  const data=buildHiddenData(s,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],[r]);
+  expect(data.length).toBe(32);expect([data[0],data[16]]).toContain(0);
+ });
+});
+describe('inpainting snapshot projection',()=>{
+ it.each([[108,60,84,36],[60,108,36,84]])('clips a surface slab and preserves physical scale in a square %s by %s inch snapshot',(width,height,maskWidth,maskHeight)=>{
+  const cam=new OrthographicCamera(),span=Math.max(width,height)*INCH_M;
+  configureHiddenSnapshotCamera(cam,width*INCH_M,height*INCH_M);
+  expect(cam.near).toBeCloseTo(11.65);expect(cam.far).toBeCloseTo(12.35);
+  expect(cam.left).toBeCloseTo(-span/2);expect(cam.right).toBeCloseTo(span/2);
+  expect(cam.bottom).toBeCloseTo(-span/2);expect(cam.top).toBeCloseTo(span/2);
+  expect((cam.right-cam.left)/(cam.top-cam.bottom)).toBe(1);
+  const {mw,mh,x,y}=hiddenSnapshotMask({width:width*INCH_M,height:height*INCH_M,maskWidth:maskWidth*INCH_M,maskHeight:maskHeight*INCH_M,offsetX:4*INCH_M,offsetY:-3*INCH_M});
+  expect(mw/mh).toBeCloseTo(maskWidth/maskHeight);
+  expect(mw).toBeCloseTo(512*maskWidth/Math.max(width,height));
+  expect(mh).toBeCloseTo(512*maskHeight/Math.max(width,height));
+  expect(x+mw/2).toBeCloseTo(256+512*4/Math.max(width,height));
+  expect(y+mh/2).toBeCloseTo(256+512*3/Math.max(width,height));
+ });
+});
+describe('inpainting',()=>{
+ const config={...defaultAIConfig('openrouter'),apiKey:'mock-token'},url='data:image/png;base64,AQIDBA==';
+ it('posts multimodal masked input to OpenRouter and decodes the returned data URL',async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(Response.json({choices:[{message:{images:[{image_url:{url}}]}}]}));
+  const result=await inpaintSurface(config,url,'floor',undefined,fetcher);
+  expect(result?.type).toBe('image/png');expect(Array.from(new Uint8Array(await result!.arrayBuffer()))).toEqual([1,2,3,4]);
+  const [endpoint,init]=fetcher.mock.calls[0];expect(endpoint).toBe('https://openrouter.ai/api/v1/chat/completions');
+  expect(JSON.parse(String(init?.body))).toMatchObject({model:'google/gemini-3.1-flash-image-preview',modalities:['image','text'],messages:[{role:'user',content:[{type:'text'},{type:'image_url',image_url:{url}}]}]});
+  expect(normalizeAIConfig({...config,imageModel:'custom/image'}).imageModel).toBe('custom/image');
+ });
+ it('returns neutral-fallback signals on HTTP, JSON, invalid image, and no provider',async()=>{
+  for(const result of [new Response('failed',{status:503}),new Response('invalid'),Response.json({choices:[]})])expect(await inpaintSurface(config,url,'wall',undefined,vi.fn<typeof fetch>().mockResolvedValue(result))).toBeNull();
+  const fetcher=vi.fn<typeof fetch>();expect(await inpaintSurface(defaultAIConfig(),url,'floor',undefined,fetcher)).toBeNull();expect(fetcher).not.toHaveBeenCalled();
+  const abort=new AbortController();abort.abort();await expect(inpaintSurface(config,url,'floor',abort.signal,fetcher)).rejects.toMatchObject({name:'AbortError'});
+ });
+});
+it('keeps stencil bits independent, reuses the region cache and disposes render targets, patch textures and geometry',()=>{
+ expect(writeHiddenStencil.stencilWriteMask&testOpeningStencil.stencilFuncMask).toBe(0);expect(testHiddenStencil.stencilFuncMask).toBe(2);
+ const world={createTransformEntity:(object3D:Mesh,parent?:{parent?:{object3D:Mesh}})=>{
+  parent?.parent?.object3D.add(object3D);return {object3D,active:true,addComponent:vi.fn(),removeComponent:vi.fn(),dispose:()=>object3D.removeFromParent()};
+ }} as unknown as World;
+ const view=new DiminishedView(world),plan=applyProposal(createEmptyPlan(),wrap(hide));view.sync(plan);
+ const entry=view.entries.get(r.id)!;view.sync(plan);expect(view.entries.get(r.id)).toBe(entry);
+ view.paint(true,new Vector3(0,1.6,0),false,'',0);expect(entry.mask.visible).toBe(true);
+ view.paint(true,new Vector3(r.x*INCH_M,1.6,r.y*INCH_M),false,'',1);expect(entry.mask.visible).toBe(false);expect(entry.border.visible).toBe(true);
+ const texture=new CanvasTexture({} as HTMLCanvasElement),geo=new PlaneGeometry(),mat=new MeshBasicMaterial({map:texture}),mesh=new Mesh(geo,mat);
+ entry.patches.push({mesh,texture});const dispose=[texture,geo,mat,entry.border.material].map(x=>vi.spyOn(x,'dispose'));
+ view.sync({...plan,hiddenRegions:[{...r,width:70}]});for(const d of dispose)expect(d).toHaveBeenCalledOnce();
+ const next=view.entries.get(r.id)!;const target=vi.spyOn(view.snapshot.target,'dispose'),box=vi.spyOn(next.mask.geometry,'dispose'),mask=vi.spyOn(next.mask.material as MeshBasicMaterial,'dispose');
+ view.dispose();for(const d of [target,box,mask])expect(d).toHaveBeenCalledOnce();expect(view.entries.size).toBe(0);
+});

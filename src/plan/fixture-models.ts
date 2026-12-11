@@ -242,7 +242,7 @@ export class FixtureModels {
     }
   }
 
-  rebuild(plan: Plan, retain: Plan | null, preview=false): void {
+  rebuild(plan: Plan, retain: Plan | null, preview=false,hiddenOn=false): void {
     for (const [id,instance] of this.instances){
       const fixture=plan.fixtures.find(f=>f.id===id),definition=fixture?.materialId?plan.materials[fixture.materialId]:undefined;
       const key=fixture&&definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z,fixture.shape==='box'?fixture.outline:undefined]):'';
@@ -259,7 +259,7 @@ export class FixtureModels {
     for (const fixture of plan.fixtures) {
       const id = fixture.assetId;
       const fresh=preview&&!!retain&&!retain.fixtures.some(f=>f.id===fixture.id);
-      if (fixture.shape === 'point' || fixture.category === 'soffit') continue;
+      if (fixture.shape === 'point' || fixture.category === 'soffit'||(hiddenOn&&fixture.kind==='real'&&plan.hiddenRegions.some(r=>r.fixtureId===fixture.id))) continue;
       const model = id ? resolveFixtureModel(plan.models, id) : null;
       const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
       if (!model || !id) {

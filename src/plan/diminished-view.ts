@@ -1,0 +1,303 @@
+import {
+ AlwaysDepth,BackSide,BoxGeometry,BufferAttribute,BufferGeometry,CanvasTexture,Color,DoubleSide,EdgesGeometry,FrontSide,
+ GLSL3,Group,LineBasicMaterial,LineSegments,Mesh,MeshBasicMaterial,MeshStandardMaterial,OrthographicCamera,PlaneGeometry,Scene,ShaderMaterial,
+ ShapeUtils,SRGBColorSpace,Vector2,Vector3,Vector4,VisibilityState,WebGLRenderTarget,createSystem,DepthOccludable,OcclusionShadersMode,
+ type Entity,type World,type WebGLRenderer,
+} from '@iwsdk/core';
+import {AppState} from '../app-state-component.js';
+import {appContext} from '../app/context.js';
+import {planSpace,PLAN_SPACE,planSpaceEntity,roomState} from '../app/plan-space.js';
+import {reportDrawn,saveShowPrefs} from '../app/show-layers.js';
+import {loadAIConfig,canInpaint} from '../ai/config.js';
+import {inpaintSurface,type InpaintSurface} from '../ai/inpaint.js';
+import {captureService} from '../capture/capture-service.js';
+import {SplatSystem} from '../capture/splat-system.js';
+import type {CutSplatMesh} from '../capture/cut-splat-mesh.js';
+import {HIDDEN_ORDER,writeHiddenStencil,testHiddenStencil} from '../capture/reveal-pass.js';
+import {hiddenPortalState,writeHiddenClip,MAX_HIDDEN_SCAN_REGIONS} from '../capture/hidden-portals.js';
+import {containsRegionPoint,hiddenBoundsSignature} from '../core/hidden-regions.js';
+import {worldToPlan,planToWorld} from '../core/alignment.js';
+import {floorRegions} from '../core/flooring.js';
+import {wallEnds} from '../core/ops.js';
+import {INCH_M} from '../core/units.js';
+import {FINISH_COLORS} from '../core/plan2d.js';
+import type {HiddenRegion,Plan,Wall} from '../core/plan.js';
+import {computeFootprints,wallPrisms} from '../core/wallGeometry.js';
+import {prismPositions} from '../core/prismMesh.js';
+import {holedWallTriangles} from '../core/wallHoles.js';
+import {floorTexture} from './floor-texture.js';
+import {applyPhysicalUV,ProceduralMaterialCache} from './procedural-materials.js';
+
+export const NO_SCAN_HINT='No scan loaded - showing planned room clear-out. Enable a floor/wall finish or load a Hyperscape scan for realistic fill. Physical objects remain.';
+export const NO_IMAGE_HINT='Connect OpenRouter in AI Setup to inpaint scan blind spots. Physical objects remain.';
+const SAFE_HINT='Visual removal only. Real objects are still present; do not walk through them.';
+const SIZE=512;
+const SNAPSHOT_DISTANCE=12,SNAPSHOT_HALF_SLAB=.35;
+const safetyStatus=new Map<string,string>();
+const nearbyRegions=new Set<string>();
+export function hiddenRegionStatus(id:string):string{return nearbyRegions.has(id)?'Nearby physical object - visual hide paused for safety.':safetyStatus.get(id)??SAFE_HINT;}
+export function alignedCapture():boolean{return !!captureService.current?.meta.hasSplat&&!!captureService.current.meta.pose&&roomState.ready;}
+
+interface PatchSpec{surface:InpaintSurface;center:Vector3;normal:Vector3;up:Vector3;width:number;height:number;maskWidth:number;maskHeight:number;offsetX:number;offsetY:number;yaw:number;floor:boolean;}
+interface Patch{mesh:Mesh<PlaneGeometry,MeshBasicMaterial>;texture:CanvasTexture;}
+interface Entry{
+ region:HiddenRegion;signature:string;mask:Mesh;entity:Entity;backdrop:Mesh;border:LineSegments<EdgesGeometry,LineBasicMaterial>;
+ patches:Patch[];request?:AbortController;attempted:boolean;scanKey:string;safe:boolean;
+}
+
+/** Match the square image's physical scale on both axes and keep only splats
+ * within 35 cm of the target surface (not the opposite wall or ceiling). */
+export function configureHiddenSnapshotCamera(cam:OrthographicCamera,width:number,height:number):void{
+ const span=Math.max(width,height);
+ cam.left=-span/2;cam.right=span/2;cam.top=span/2;cam.bottom=-span/2;
+ cam.near=SNAPSHOT_DISTANCE-SNAPSHOT_HALF_SLAB;cam.far=SNAPSHOT_DISTANCE+SNAPSHOT_HALF_SLAB;
+ cam.updateProjectionMatrix();
+}
+
+/** The mask and returned patch share the square snapshot's pixels-per-meter.
+ * Image Y grows downward, opposite the camera's up direction. */
+export function hiddenSnapshotMask(spec:Pick<PatchSpec,'width'|'height'|'maskWidth'|'maskHeight'|'offsetX'|'offsetY'>){
+ const span=Math.max(spec.width,spec.height),scale=SIZE/span;
+ const mw=spec.maskWidth*scale,mh=spec.maskHeight*scale;
+ return {mw,mh,x:(SIZE-mw)/2+spec.offsetX*scale,y:(SIZE-mh)/2-spec.offsetY*scale};
+}
+
+/** Reusable offscreen orthographic renderer. A temporary proxy shares only the
+ * scan geometry/material; every renderer setting is restored in finally. */
+export class HiddenSnapshotRenderer{
+ readonly target=new WebGLRenderTarget(SIZE,SIZE,{depthBuffer:true,stencilBuffer:false});
+ private readonly camera=new OrthographicCamera(-1,1,1,-1,SNAPSHOT_DISTANCE-SNAPSHOT_HALF_SLAB,SNAPSHOT_DISTANCE+SNAPSHOT_HALF_SLAB);
+ private readonly scene=new Scene();
+ private readonly pixels=new Uint8Array(SIZE*SIZE*4);
+ private readonly eye=new Vector3();private readonly aim=new Vector3();
+ private readonly color=new Color();private readonly viewport=new Vector4();private readonly scissor=new Vector4();
+ snapshot(renderer:WebGLRenderer,scan:CutSplatMesh,spec:PatchSpec):HTMLCanvasElement{
+  const cam=this.camera;configureHiddenSnapshotCamera(cam,spec.width,spec.height);
+  planSpace.updateWorldMatrix(true,false);
+  this.aim.copy(spec.center);planSpace.localToWorld(this.aim);
+  this.eye.copy(spec.normal).multiplyScalar(SNAPSHOT_DISTANCE).add(spec.center);planSpace.localToWorld(this.eye);
+  cam.position.copy(this.eye);cam.up.copy(spec.up).transformDirection(planSpace.matrixWorld);cam.lookAt(this.aim);cam.updateMatrixWorld(true);
+  scan.updateWorldMatrix(true,false);
+  const proxy=new Mesh(scan.geometry,scan.material);proxy.matrixAutoUpdate=false;proxy.matrix.copy(scan.matrixWorld);proxy.frustumCulled=false;this.scene.add(proxy);
+  const mat=scan.material,stencil=mat.stencilWrite,depth=mat.depthTest,mode=mat.uniforms.snapshotMode.value;
+  const oldTarget=renderer.getRenderTarget(),oldXR=renderer.xr.enabled,alpha=renderer.getClearAlpha(),auto=renderer.autoClear,scissorTest=renderer.getScissorTest();
+  renderer.getClearColor(this.color);renderer.getViewport(this.viewport);renderer.getScissor(this.scissor);
+  try{
+   renderer.xr.enabled=false;mat.stencilWrite=false;mat.depthTest=false;mat.uniforms.snapshotMode.value=true;
+   renderer.setRenderTarget(this.target);renderer.setViewport(0,0,SIZE,SIZE);renderer.setScissorTest(false);renderer.setClearColor(0xbcb6ab,1);renderer.autoClear=true;
+   renderer.render(this.scene,cam);renderer.readRenderTargetPixels(this.target,0,0,SIZE,SIZE,this.pixels);
+  }finally{
+   this.scene.remove(proxy);mat.stencilWrite=stencil;mat.depthTest=depth;mat.uniforms.snapshotMode.value=mode;
+   renderer.setRenderTarget(oldTarget);renderer.setViewport(this.viewport);renderer.setScissor(this.scissor);renderer.setScissorTest(scissorTest);renderer.setClearColor(this.color,alpha);renderer.autoClear=auto;renderer.xr.enabled=oldXR;
+  }
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE;const ctx=canvas.getContext('2d')!;const image=ctx.createImageData(SIZE,SIZE);
+  for(let y=0;y<SIZE;y++)image.data.set(this.pixels.subarray((SIZE-1-y)*SIZE*4,(SIZE-y)*SIZE*4),y*SIZE*4);
+  ctx.putImageData(image,0,0);return canvas;
+ }
+ dispose():void{this.target.dispose();}
+}
+
+function specForFloor(r:HiddenRegion):PatchSpec{
+ const w=(r.width+24)*INCH_M,h=(r.depth+24)*INCH_M;
+ return {surface:'floor',center:new Vector3(r.x*INCH_M,.008,r.y*INCH_M),normal:new Vector3(0,1,0),up:new Vector3(Math.sin(r.yaw),0,-Math.cos(r.yaw)),width:w,height:h,maskWidth:r.width*INCH_M,maskHeight:r.depth*INCH_M,offsetX:0,offsetY:0,yaw:r.yaw,floor:true};
+}
+function specForWall(plan:Plan,r:HiddenRegion):PatchSpec|undefined{
+ let best:Wall|undefined,dist=Infinity,along=0,dx=0,dz=0,nx=0,nz=0;
+ for(const wall of plan.walls){
+  if(wall.kind!=='existing'||wall.demolish)continue;
+  const {a,b}=wallEnds(plan,wall),len=Math.hypot(b.x-a.x,b.y-a.y);if(len<1)continue;
+  const ux=(b.x-a.x)/len,uz=(b.y-a.y)/len,u=(r.x-a.x)*ux+(r.y-a.y)*uz,v=(r.x-a.x)*-uz+(r.y-a.y)*ux;
+  const c=Math.cos(r.yaw),s=Math.sin(r.yaw),radius=Math.abs(-uz*c+ux*s)*r.width/2+Math.abs(uz*s+ux*c)*r.depth/2;
+  const gap=Math.max(0,Math.abs(v)-wall.thickness/2-radius);
+  if(u<0||u>len||gap>18||gap>=dist)continue;
+  dist=gap;best=wall;along=u;dx=ux;dz=uz;nx=-uz*Math.sign(v||1);nz=ux*Math.sign(v||1);
+ }
+ if(!best)return;
+ const {a,b}=wallEnds(plan,best),len=Math.hypot(b.x-a.x,b.y-a.y),c=Math.cos(r.yaw),s=Math.sin(r.yaw);
+ const projected=Math.abs(dx*c+dz*s)*r.width+Math.abs(-dx*s+dz*c)*r.depth;
+ const u0=Math.max(0,along-projected/2-12),u1=Math.min(len,along+projected/2+12),v0=Math.max(0,r.z-12),v1=Math.min(best.height,r.z+r.height+12);
+ if(u1-u0<2||v1-v0<2)return;
+ const mu0=Math.max(0,along-projected/2),mu1=Math.min(len,along+projected/2),mv0=Math.max(0,r.z),mv1=Math.min(best.height,r.z+r.height);
+ if(mu1-mu0<1||mv1-mv0<1)return;
+ const overlaps=(a:number,b:number,c:number,d:number)=>a<d&&b>c;
+ if(plan.openings.some(o=>o.wallId===best!.id&&overlaps(mu0,mu1,o.offset-o.width/2,o.offset+o.width/2)&&overlaps(mv0,mv1,o.sill,o.sill+o.height)))return;
+ if(plan.cutouts.some(o=>o.wallId===best!.id&&overlaps(mu0,mu1,Math.min(...o.points.map(p=>p.u)),Math.max(...o.points.map(p=>p.u)))&&overlaps(mv0,mv1,Math.min(...o.points.map(p=>p.v)),Math.max(...o.points.map(p=>p.v)))))return;
+ const offsetX=((mu0+mu1-u0-u1)/2)*INCH_M*(nz*dx-nx*dz),offsetY=(mv0+mv1-v0-v1)/2*INCH_M;
+ const off=best.thickness/2;
+ return {surface:'wall',center:new Vector3((a.x+dx*(u0+u1)/2+nx*off)*INCH_M+nx*.004,(v0+v1)/2*INCH_M,(a.y+dz*(u0+u1)/2+nz*off)*INCH_M+nz*.004),normal:new Vector3(nx,0,nz),up:new Vector3(0,1,0),width:(u1-u0)*INCH_M,height:(v1-v0)*INCH_M,maskWidth:(mu1-mu0)*INCH_M,maskHeight:(mv1-mv0)*INCH_M,offsetX,offsetY,yaw:Math.atan2(nx,nz),floor:false};
+}
+
+/** Owns all portal resources. Rebuilds only immutable plan/region changes. */
+export class DiminishedView{
+ readonly entries=new Map<string,Entry>();
+ readonly snapshot=new HiddenSnapshotRenderer();
+ private readonly box=new BoxGeometry(1,1,1);
+ private readonly borderGeometry=new EdgesGeometry(this.box);
+ private readonly maskMat=new MeshBasicMaterial({...writeHiddenStencil,colorWrite:false,depthWrite:true,side:FrontSide});
+ private readonly backgroundMat=new MeshBasicMaterial({...testHiddenStencil,color:0xbcb6ab,side:BackSide,depthWrite:false});
+ private readonly reset=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({...testHiddenStencil,colorWrite:false,depthWrite:true,depthFunc:AlwaysDepth,glslVersion:GLSL3,vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:'precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.);}' }));
+ private readonly surfaces=new Group();
+ private readonly cache=new ProceduralMaterialCache();
+ private readonly builtin=new Map<string,MeshStandardMaterial>();
+ private plan?:Plan;
+ constructor(private readonly world:World){
+  this.reset.name='HiddenPortalDepthReset';this.reset.renderOrder=HIDDEN_ORDER.reset;this.reset.frustumCulled=false;this.reset.visible=false;
+  this.surfaces.name='HiddenPortalPlannedSurfaces';this.surfaces.visible=false;
+  planSpace.add(this.reset,this.surfaces);
+ }
+ sync(plan:Plan):void{
+  if(this.plan===plan)return;const wallChanged=!!this.plan&&(this.plan.walls!==plan.walls||this.plan.nodes!==plan.nodes);this.plan=plan;
+  for(const [id,e] of this.entries){
+   const r=plan.hiddenRegions.find(x=>x.id===id);
+   if(!r||e.signature!==hiddenBoundsSignature(r)){this.release(e);this.entries.delete(id);}
+   else{if(wallChanged)this.clearPatches(e);if(e.region.mode!==r.mode&&r.mode!=='auto'&&e.request){e.request.abort();e.request=undefined;e.attempted=e.patches.length>0;}e.region=r;}
+  }
+  for(const r of plan.hiddenRegions)if(!this.entries.has(r.id)){
+   const mask=new Mesh(this.box,this.maskMat),backdrop=new Mesh(this.box,this.backgroundMat);
+   const border=new LineSegments(this.borderGeometry,new LineBasicMaterial({color:0xf6b94f,transparent:true,opacity:.8,depthWrite:false,depthTest:false}));
+   const put=(m:Mesh|LineSegments)=>{m.position.set(r.x*INCH_M,(r.z+r.height/2)*INCH_M,r.y*INCH_M);m.scale.set(r.width*INCH_M,r.height*INCH_M,r.depth*INCH_M);m.rotation.y=-r.yaw;m.frustumCulled=false;m.visible=false;};
+   put(mask);put(backdrop);put(border);mask.name='HiddenRegionMask:'+r.id;backdrop.name='HiddenRegionFallback:'+r.id;border.name='HiddenRegionSafety:'+r.id;
+   mask.renderOrder=HIDDEN_ORDER.mask;backdrop.renderOrder=HIDDEN_ORDER.backdrop;border.renderOrder=HIDDEN_ORDER.border;
+   const entity=this.world.createTransformEntity(mask,{parent:planSpaceEntity(this.world)});
+   entity.addComponent(DepthOccludable,{mode:OcclusionShadersMode.HardOcclusion});planSpace.add(backdrop,border);
+   this.entries.set(r.id,{region:r,signature:hiddenBoundsSignature(r),mask,entity,backdrop,border,patches:[],attempted:false,scanKey:'',safe:false});
+  }
+  this.rebuildSurfaces(plan);
+ }
+ private built(key:string,color:number|string,finish?:string):MeshStandardMaterial{
+  let m=this.builtin.get(key);if(!m){m=new MeshStandardMaterial({...testHiddenStencil,color,side:DoubleSide,roughness:.9,map:finish&&finish!=='none'&&typeof document!=='undefined'?floorTexture(finish as Exclude<Plan['settings']['defaultFloorFinish'],'none'>):null});this.builtin.set(key,m);}return m;
+ }
+ private addSurface(g:BufferGeometry,m:MeshStandardMaterial):void{const mesh=new Mesh(g,m);mesh.renderOrder=HIDDEN_ORDER.planes;mesh.frustumCulled=false;this.surfaces.add(mesh);}
+ private rebuildSurfaces(plan:Plan):void{
+  for(const mesh of this.surfaces.children)if(mesh instanceof Mesh)mesh.geometry.dispose();this.surfaces.clear();this.cache.sync(plan.materials);
+  if(!this.entries.size)return;
+  // Neutral floor catches gaps in an unclosed plan; finished face meshes sit slightly above it.
+  const floor=new PlaneGeometry(100,100);floor.rotateX(-Math.PI/2);floor.translate(0,-.003,0);this.addSurface(floor,this.built('neutral-floor',0xbdb7ac));
+  for(const r of floorRegions(plan)){
+   const outline=r.outline.map(p=>new Vector2(p.x,p.y)),holes=r.holes.map(h=>h.map(p=>new Vector2(p.x,p.y))),pts=outline.concat(...holes),p:number[]=[],uv:number[]=[];
+   for(const tri of ShapeUtils.triangulateShape(outline,holes))for(const i of tri){const at=pts[i];p.push(at.x*INCH_M,.004,at.y*INCH_M);uv.push(at.x/24,at.y/24);}
+   const g=new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(p),3)).setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));g.computeVertexNormals();
+   const d=r.materialId?plan.materials[r.materialId]:undefined;
+   if(d&&r.materialId){applyPhysicalUV(g,d);this.addSurface(g,this.cache.get(r.materialId,d,'hidden-floor',testHiddenStencil));}
+   else this.addSurface(g,this.built('floor:'+r.finish,FINISH_COLORS[r.finish]??0xbdb7ac,r.finish));
+  }
+  const footprints=computeFootprints(plan);
+  for(const w of plan.walls){
+   const fp=footprints.get(w.id);if(!fp||w.demolish)continue;
+   const openings=plan.openings.filter(o=>o.wallId===w.id),cuts=plan.cutouts.filter(c=>c.wallId===w.id);
+   let p:Float32Array;
+   if(w.kind==='existing'&&cuts.length){
+    const triangles=holedWallTriangles(fp,w.height,[...cuts.map(c=>c.points),...openings.map(o=>[{u:o.offset-o.width/2,v:o.sill},{u:o.offset+o.width/2,v:o.sill},{u:o.offset+o.width/2,v:o.sill+o.height},{u:o.offset-o.width/2,v:o.sill+o.height}])]);
+    p=new Float32Array(triangles.length*3);for(let i=0;i<triangles.length;i++){const v=triangles[i],at=planToWorld(PLAN_SPACE,v.p);p.set([at.x,v.h*INCH_M,at.z],i*3);}
+   }else p=prismPositions(wallPrisms(fp,w,openings),PLAN_SPACE);
+   const g=new BufferGeometry().setAttribute('position',new BufferAttribute(p,3));g.computeVertexNormals();
+   const d=w.materialId?plan.materials[w.materialId]:undefined;
+   if(d&&w.materialId){const {a,b}=wallEnds(plan,w),l=Math.hypot(b.x-a.x,b.y-a.y)||1;applyPhysicalUV(g,d,'wall',(b.x-a.x)/l,(b.y-a.y)/l);this.addSurface(g,this.cache.get(w.materialId,d,'hidden-wall',testHiddenStencil));}
+   else this.addSurface(g,this.built('wall:'+(w.paint??'neutral'),w.paint==='black'?0x252626:w.paint==='gray'?0x86878a:0xe8e4db));
+  }
+ }
+ /** Visibility and safety distance use reusable transforms, not geometry allocations. */
+ paint(enabled:boolean,head:Vector3,scan:boolean,scanKey:string,now:number):number{
+  let visible=0,portals=0;
+  for(const e of this.entries.values()){
+   if(e.scanKey!==scanKey){this.clearPatches(e);e.scanKey=scanKey;}
+   if(!enabled&&e.request){e.request.abort();e.request=undefined;e.attempted=e.patches.length>0;}
+   const r=e.region;
+   e.safe=containsRegionPoint(r,head.x/INCH_M,head.z/INCH_M,Math.min(Math.max(head.y/INCH_M,r.z),r.z+r.height),24);
+   if(e.safe&&enabled)nearbyRegions.add(r.id);else nearbyRegions.delete(r.id);
+   const show=enabled&&!e.safe&&r.mode!=='ghost';e.mask.visible=e.backdrop.visible=show;e.border.visible=enabled;
+   e.border.material.opacity=e.request?.signal.aborted===false?.55+.25*Math.sin(now*.008):e.safe?1:.75;
+   for(const p of e.patches)p.mesh.visible=show&&scan&&r.mode==='auto';
+   if(enabled)visible++;if(show)portals++;
+  }
+  this.reset.visible=this.surfaces.visible=portals>0;return visible;
+ }
+ retry(id:string):void{const e=this.entries.get(id);if(e){this.clearPatches(e);e.attempted=false;}}
+ private clearPatches(e:Entry):void{
+  e.request?.abort();e.request=undefined;e.attempted=false;
+  for(const p of e.patches){p.mesh.removeFromParent();p.mesh.geometry.dispose();p.mesh.material.dispose();p.texture.dispose();}e.patches.length=0;
+ }
+ private release(e:Entry):void{this.clearPatches(e);if(e.entity.active){e.entity.removeComponent(DepthOccludable);e.entity.dispose({disposeResources:false});}e.backdrop.removeFromParent();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
+ async inpaint(e:Entry,scan:CutSplatMesh,plan:Plan,onStatus:(text:string)=>void):Promise<void>{
+  if(e.attempted||e.request)return;e.attempted=true;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}
+  const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');
+  try{
+   const floor=specForFloor(e.region),wall=specForWall(plan,e.region);let succeeded=0;
+   for(const spec of wall?[floor,wall]:[floor]){
+    signal.throwIfAborted();const canvas=this.snapshot.snapshot(this.world.renderer,scan,spec),ctx=canvas.getContext('2d')!;
+    const {mw,mh,x,y}=hiddenSnapshotMask(spec);
+    // A separate image preserves the exact mask; only generated pixels under the mask are used.
+    ctx.fillStyle='#ff00ff';ctx.fillRect(x,y,mw,mh);
+    const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),spec.surface,signal);
+    if(!blob)continue;const bitmap=await createImageBitmap(blob);
+    try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height)continue;ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
+    signal.throwIfAborted();
+    // Mask is composited into the returned image only on the actual hidden blind spot;
+    // the padded surrounding scan stays visible through the clipped splat.
+    const cropped=document.createElement('canvas');cropped.width=Math.max(1,Math.round(mw));cropped.height=Math.max(1,Math.round(mh));
+    const c=cropped.getContext('2d')!;c.drawImage(canvas,x,y,mw,mh,0,0,cropped.width,cropped.height);
+    const texture=new CanvasTexture(cropped);texture.colorSpace=SRGBColorSpace;
+    const g=new PlaneGeometry(spec.maskWidth,spec.maskHeight);if(spec.floor)g.rotateX(-Math.PI/2);
+    const mat=new MeshBasicMaterial({...testHiddenStencil,map:texture,side:DoubleSide,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
+    const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.patches;mesh.visible=false;planSpace.add(mesh);
+    e.patches.push({mesh,texture});succeeded++;
+   }
+   if(!signal.aborted)onStatus(succeeded?'Scan patch ready. Physical objects remain.':'Inpaint unavailable. Planned fill remains; tap Inpaint scan to retry.');
+  }catch{if(!signal.aborted)onStatus('Inpaint failed. Planned fill remains; tap Inpaint scan to retry.');}
+  finally{clearTimeout(timeout);if(e.request===request){e.request=undefined;if(signal.aborted&&signal.reason instanceof Error&&signal.reason.message==='Image request timed out')onStatus('Inpaint timed out. Planned fill remains; tap Inpaint scan to retry.');}}
+ }
+ dispose():void{
+  for(const e of this.entries.values())this.release(e);this.entries.clear();for(const m of this.surfaces.children)if(m instanceof Mesh)m.geometry.dispose();this.surfaces.removeFromParent();this.surfaces.clear();
+  this.reset.removeFromParent();this.reset.geometry.dispose();this.reset.material.dispose();this.box.dispose();this.borderGeometry.dispose();this.maskMat.dispose();this.backgroundMat.dispose();this.cache.dispose();
+  for(const m of this.builtin.values()){m.map?.dispose();m.dispose();}this.builtin.clear();this.snapshot.dispose();
+ }
+}
+
+export class DiminishedViewSystem extends createSystem({app:{required:[AppState]}}){
+ private view!:DiminishedView;
+ private head=new Vector3();private scanKey='';private previousPlan?:Plan;private previousEnabled=false;private captureKey='';
+ private readonly visibleScanRegions:HiddenRegion[]=[];private scanVisibleKey=0;
+ private priorX=NaN;private priorZ=NaN;private priorTheta=NaN;private statusKey='';
+ init():void{this.view=new DiminishedView(this.world);this.cleanupFuncs.push(()=>{this.view.dispose();hiddenPortalState.regions.length=0;hiddenPortalState.key='';hiddenClipClear();});}
+ retry(id:string):void{this.view.retry(id);}
+ update():void{
+  const app=this.queries.app.entities.values().next().value;if(!app)return;
+  const {session,transform}=appContext(),plan=session.review.effectivePlan(session.store.plan);
+  const enabled=!!app.getValue(AppState,'showHiddenRegions')&&roomState.ready&&this.world.visibilityState.peek()!==VisibilityState.NonImmersive;
+  const capture=captureService.current,scan=alignedCapture();
+  const scanKey=scan&&capture?capture.meta.importedAt+':'+capture.meta.pose!.x+','+capture.meta.pose!.y+','+capture.meta.pose!.yaw:'';
+  this.view.sync(plan);
+  this.world.camera.getWorldPosition(this.head);planSpace.worldToLocal(this.head);
+  reportDrawn('hiddenRegions',this.view.paint(enabled,this.head,scan,scanKey,performance.now()));
+  if(plan!==this.previousPlan||enabled!==this.previousEnabled||scanKey!==this.captureKey){
+   this.previousPlan=plan;this.previousEnabled=enabled;this.captureKey=scanKey;
+   const list=hiddenPortalState.regions;list.length=0;
+   if(enabled&&scan)for(const r of plan.hiddenRegions)if(r.mode==='auto'&&list.length<MAX_HIDDEN_SCAN_REGIONS)list.push(r);
+   hiddenPortalState.key=list.map(r=>r.id+':'+hiddenBoundsSignature(r)).join('|');
+   this.priorTheta=NaN;
+   if(enabled&&plan.hiddenRegions.some(r=>r.mode!=='ghost')){
+    const finish=plan.settings.defaultFloorFinish!=='none'||!!plan.settings.defaultFloorMaterialId||plan.rooms.some(r=>r.finish!=='none'||r.floorMaterialId);
+    if(finish&&!app.getValue(AppState,'showFloorFinishes')){app.setValue(AppState,'showFloorFinishes',true);saveShowPrefs(app);}
+    const wallFinish=plan.walls.some(w=>w.paint||w.materialId);
+    const status=!scan&&!finish&&!wallFinish?NO_SCAN_HINT:scan&&!canInpaint(loadAIConfig())?NO_IMAGE_HINT:SAFE_HINT;
+    if(this.statusKey!==status){this.statusKey=status;app.setValue(AppState,'message',status);}
+    for(const r of plan.hiddenRegions)if(!safetyStatus.has(r.id)||!scan)safetyStatus.set(r.id,scan&&r.mode==='auto'&&!list.includes(r)?'Scan portal limit reached; planned fill remains. Physical object remains.':status);
+   }else this.statusKey='';
+  }
+  const visible=this.visibleScanRegions;visible.length=0;let bits=0;
+  for(let i=0;i<hiddenPortalState.regions.length;i++){const r=hiddenPortalState.regions[i];if(!this.view.entries.get(r.id)?.safe){visible.push(r);bits|=1<<i;}}
+  if(bits!==this.scanVisibleKey||transform.theta!==this.priorTheta||transform.tx!==this.priorX||transform.tz!==this.priorZ){this.scanVisibleKey=bits;this.priorTheta=transform.theta;this.priorX=transform.tx;this.priorZ=transform.tz;writeHiddenClip(visible,transform);}
+  if(!enabled||!scan)return;
+  const splat=this.world.getSystem(SplatSystem)?.hiddenScan;
+  if(!splat||!splat.count)return;
+  for(const e of this.view.entries.values())if(e.request)return;
+  for(const e of this.view.entries.values())if(e.region.mode==='auto'&&hiddenPortalState.regions.includes(e.region)&&!e.safe&&!e.attempted&&!e.request){
+   // Defer snapshot work until after the frame's renderer/system pass.
+   e.attempted=true;queueMicrotask(()=>{
+    if(this.view.entries.get(e.region.id)!==e||!alignedCapture()||this.world.getSystem(SplatSystem)?.hiddenScan!==splat){e.attempted=false;return;}e.attempted=false;
+    void this.view.inpaint(e,splat,plan,text=>{safetyStatus.set(e.region.id,text);app.setValue(AppState,'message',text);});
+   });break;
+  }
+ }
+}
+function hiddenClipClear(){writeHiddenClip([],PLAN_SPACE);}

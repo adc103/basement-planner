@@ -63,6 +63,16 @@
     <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
     <div id="insp-actions-row" class="row"><Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
     <div id="insp-info" class="info">-</div>
+    <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide in AR</ButtonLabel></Button>
+    <div id="insp-hidden-row" style="display: none; flex-direction: column; gap: 4px">
+      <div class="info">Visual preview only. The real object remains.</div>
+      <div class="row"> <Button id="insp-hidden-width-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-width-value" class="info" style="flex-grow: 1">Width</div><Button id="insp-hidden-width-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
+      <div class="row"> <Button id="insp-hidden-depth-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-depth-value" class="info" style="flex-grow: 1">Depth</div><Button id="insp-hidden-depth-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
+      <div class="row"> <Button id="insp-hidden-height-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-height-value" class="info" style="flex-grow: 1">Height</div><Button id="insp-hidden-height-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
+      <div class="row"> <Button id="insp-hidden-z-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-z-value" class="info" style="flex-grow: 1">Elevation</div><Button id="insp-hidden-z-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
+      <div class="row"><Button id="insp-hidden-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 45 degrees</ButtonLabel></Button><Button id="insp-hidden-mode" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-hidden-mode-label">Fill: Auto</ButtonLabel></Button></div>
+      <div class="row"><Button id="insp-hidden-inpaint" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Inpaint scan</ButtonLabel></Button><Button id="insp-hidden-restore" class="tactile" variant="primary"><ButtonLabel>Restore</ButtonLabel></Button></div>
+    </div>
     <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
       <div id="insp-material-name" class="info">Custom finish</div>
       <div class="row">

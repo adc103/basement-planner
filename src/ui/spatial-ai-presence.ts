@@ -58,12 +58,14 @@ export class SpatialAIPresence {
         const old=before.find(x=>x.id===id),item=next.find(x=>x.id===id);
         const anchor=elementAnchor(item?after:base,kind,id);if(!anchor)continue;
         let label=(old?item?'Changed ':'Removed ':'New ')+kind;
+        if(kind==='hidden-region'){const r=(item?after:base).hiddenRegions.find(r=>r.id===id);if(r)label=(item?'Hide: ':'Restore: ')+r.label;}
         if(kind==='fixture'){const f=after.fixtures.find(x=>x.id===id);if(f)label=(old?'Updated ':'New ')+(f.label||f.category);}
         if(kind==='wall'&&old&&item){const a=base.walls.find(x=>x.id===id)!,b=after.walls.find(x=>x.id===id)!;if(a.height!==b.height)label='Wall '+(b.height>a.height?'+':'−')+formatLength(Math.abs(b.height-a.height));}
         if(kind==='room'&&item){const r=after.rooms.find(x=>x.id===id)!;label=floorDiffLabel(r.finish);}
         this.diffs.push({anchor,label:label.slice(0,48)});
       }
     };
+    add('hidden-region',review.changedHiddenRegions,base.hiddenRegions,after.hiddenRegions);
     add('fixture',review.changedFixtures,base.fixtures,after.fixtures);
     add('wall',review.changedWalls,base.walls,after.walls);
     add('door',review.changedOpenings,base.openings,after.openings);
