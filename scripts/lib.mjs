@@ -105,7 +105,7 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
   await aim(target.position);
   const { position, orientation } = cli(['xr', 'get-transform'], { device: RIGHT }).result;
   squeeze(1);
-  let moved, finalHeld, depthMovement = 0, pullMovement = 0, nativeGrabbed = false, upright=false, facing=0;
+  let moved, finalHeld, heldOrientation, depthMovement = 0, pullMovement = 0, nativeGrabbed = false, upright=false, facing=0;
   try {
     await sleep(180);
     nativeGrabbed = cli(['ecs','query'],{entityIndex}).result.components.some(c=>c.componentId==='Grabbed');
@@ -121,7 +121,8 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
       stick(1);await sleep(350);stick(0);await sleep(180);
       finalHeld=pose();pullMovement=reach(pushed)-reach(finalHeld);
     }
-    const [qx,qy,qz,qw]=transform().orientation;
+    heldOrientation=transform().orientation;
+    const [qx,qy,qz,qw]=heldOrientation;
     upright=Math.abs(qx)<.005&&Math.abs(qz)<.005;
     const dx=head.x-finalHeld[0],dz=head.z-finalHeld[2];
     facing=(2*(qx*qz+qw*qy)*dx+(1-2*(qx*qx+qy*qy))*dz)/(Math.hypot(dx,dz)||1);
@@ -131,9 +132,12 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
     cli(['xr','set-transform'],{device:RIGHT,position,orientation});
   }
   await sleep(160);
-  const released=pose();
+  const releasedPose=transform(),released=releasedPose.position;
+  // Quaternion signs can differ without changing the orientation.
+  const cosine=Math.abs(heldOrientation.reduce((sum,q,i)=>sum+q*releasedPose.orientation[i],0));
+  const releasedRotation=2*Math.acos(Math.min(1,cosine));
   const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-  return {nativeGrabbed,movement:distance(before,moved),releasedMovement:distance(finalHeld,released),depthMovement,pullMovement,upright,facing,reach:reach(finalHeld)};
+  return {nativeGrabbed,movement:distance(before,moved),releasedMovement:distance(finalHeld,released),releasedRotation,depthMovement,pullMovement,upright,facing,reach:reach(finalHeld)};
 }
 
 export function targets() {

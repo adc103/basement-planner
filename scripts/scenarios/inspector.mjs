@@ -22,7 +22,7 @@ await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
 if (!hands) {
   const pose = await gripPanel(panel, 'wall-lower', true);
-  check('grip moves the inspector and release keeps its position', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.depthMovement > 0.1 && pose.pullMovement > 0.06 && pose.upright && pose.facing > .995 && pose.reach >= .45 && pose.reach <= 2.5,
+  check('grip moves the inspector and release preserves its position and orientation', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.releasedRotation < 0.02 && pose.depthMovement > 0.1 && pose.pullMovement > 0.06 && pose.upright && pose.facing > .995 && pose.reach >= .45 && pose.reach <= 2.5,
     JSON.stringify(pose));
   check('grip by itself leaves the selected wall and edit history alone', state(app).selectedKind === 'wall' && !state(app).canUndo);
 }

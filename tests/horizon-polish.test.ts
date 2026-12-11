@@ -5,6 +5,7 @@ import { floorDiffLabel, SpatialAIPresence } from '../src/ui/spatial-ai-presence
 import { nextRoomName } from '../src/core/rooms';
 import { createPlanSession } from '../src/app/planSession';
 import { IDENTITY } from '../src/core/alignment';
+import { PanelLayerCursors } from '../src/ui/panel-layer-cursors';
 import { NativePanelLayersSystem } from '../src/ui/native-panel-layers';
 import { interaction } from '../src/input/interaction-router';
 import { setSharpTextLayers, sharpTextLayersEnabled } from '../src/app/panel-layer-preference';
@@ -84,6 +85,8 @@ it('hands off the moving wrist dock only after a native quad is active and fresh
   const renderer={xr:{enabled:true,isPresenting:true,getSession:()=>session,getReferenceSpace:()=>space,getBinding:()=>({createQuadLayer(){}})},
     getClearColor:(out:Color)=>out.set(0),getClearAlpha:()=>1,setClearColor:vi.fn(),autoClear:true,clear:vi.fn(),render:vi.fn()};
   const fallback={visible:true};
+  const rightHit={object:root,pointOnFace:menu.position.clone(),distance:.45};
+  const rightPointer={getActiveKind:()=> 'ray',getActivePointer:()=>({getIntersection:()=>rightHit})};
   let attached=false;
   const quad=new Group(),values=new Map<string,unknown>();
   const layer={object3D:quad,hasComponent:(c:unknown)=>attached&&(c===XRQuadLayer||c===XRLayerState),
@@ -100,7 +103,7 @@ it('hands off the moving wrist dock only after a native quad is active and fresh
     entries:[],position:new Vector3(),orientation:new Quaternion(),scale:new Vector3(),offset:new Vector3(),
     previousClear:new Color(),failedSession:null,referenceSpace:null,layerSession:null,cleanupFuncs:[],
   });
-  Object.defineProperty(system,'world',{value:{renderer,scene,getSceneEntity:(id:string)=>id==='menu'?{object3D:menu}:undefined,
+  Object.defineProperty(system,'world',{value:{renderer,scene,input:{xr:{multiPointers:{right:rightPointer}}},getSceneEntity:(id:string)=>id==='menu'?{object3D:menu}:undefined,
     getSceneObject:(id:string)=>id==='menu'?{getElementById:()=>root}:undefined,
     createTransformEntity:(object:Group)=>{layer.object3D=object;return layer;}}});
   const camera=new OrthographicCamera();
@@ -117,7 +120,10 @@ it('hands off the moving wrist dock only after a native quad is active and fresh
     entry.render();expect(fallback.visible).toBe(false);expect(renderer.render).not.toHaveBeenCalled();
     eyePass(true);
     session.renderState.layers.push(native);
-    entry.render();expect(renderer.render).toHaveBeenCalledOnce();eyePass(false);expect(menu.visible).toBe(true);
+    entry.render();expect(renderer.render).toHaveBeenCalledTimes(2);
+    expect(renderer.render).toHaveBeenNthCalledWith(2,system.cursors.scene,entry.camera);
+    expect(system.cursors.dots.right.visible).toBe(true);
+    eyePass(false);expect(menu.visible).toBe(true);
     // An SDK frame which didn't draw (e.g. no subimage) cannot suppress the live panel.
     menu.position.x=-.25;system.update();eyePass(true);
     entry.render();eyePass(false);expect(layer.removeComponent).not.toHaveBeenCalled();
@@ -133,4 +139,35 @@ it('hands off the moving wrist dock only after a native quad is active and fresh
     expect(layer.addComponent).toHaveBeenCalledTimes(3);entry.render();eyePass(true);
     session.renderState.layers.push(native);entry.render();eyePass(false);
   }finally{for(const cleanup of system.cleanupFuncs)cleanup();setSharpTextLayers(old,storage);}
+});
+
+
+it('projects the SDK ray hits of either hand onto only the hit native panel, without extra allocations',()=>{
+  const cursors=new PanelLayerCursors(),panel=new Group(),child=new Group(),other=new Group();
+  panel.add(child);panel.position.set(.3,1,-.5);panel.rotation.y=.6;panel.updateMatrixWorld(true);
+  const camera=new OrthographicCamera(-.15,.15,.1,-.1,.01,5);
+  camera.quaternion.copy(panel.quaternion);camera.position.set(0,0,1).applyQuaternion(panel.quaternion).add(panel.position);camera.updateMatrixWorld(true);
+  const leftHit={object:child,pointOnFace:panel.localToWorld(new Vector3(-.03,.02,0)),distance:.5};
+  const rightHit={object:child,pointOnFace:panel.localToWorld(new Vector3(.04,-.02,0)),distance:.65};
+  let rightKind='ray';
+  const pointers={left:{getActiveKind:()=> 'ray',getActivePointer:()=>({getIntersection:()=>leftHit})},
+    right:{getActiveKind:()=>rightKind,getActivePointer:()=>({getIntersection:()=>rightHit})}};
+  const dot=cursors.dots.right,geometry=(dot.children[0] as import('@iwsdk/core').Mesh).geometry;
+  const material=(dot.children[0] as import('@iwsdk/core').Mesh).material as import('@iwsdk/core').MeshBasicMaterial;
+  const disposeGeometry=vi.spyOn(geometry,'dispose'),disposeMaterial=vi.spyOn(material,'dispose');
+  try{
+    expect(cursors.sync(panel,camera,pointers)).toBe(true);
+    expect(cursors.dots.left.visible).toBe(true);expect(dot.visible).toBe(true);
+    expect(dot.position.distanceTo(rightHit.pointOnFace)).toBeLessThan(1e-8);
+    expect(dot.quaternion.angleTo(camera.quaternion)).toBeLessThan(1e-7);
+    leftHit.object=other;rightHit.pointOnFace.copy(panel.localToWorld(new Vector3(.3,0,0)));
+    expect(cursors.sync(panel,camera,pointers)).toBe(false);
+    expect(cursors.dots.left.visible).toBe(false);expect(dot.visible).toBe(false);
+    rightHit.pointOnFace.copy(panel.position);rightKind='grab';
+    expect(cursors.sync(panel,camera,pointers)).toBe(false);
+    rightKind='touch';expect(cursors.sync(panel,camera,pointers)).toBe(true);
+    rightKind='ray';expect(cursors.sync(panel,camera,pointers)).toBe(true);
+    expect(cursors.dots.right).toBe(dot);expect((dot.children[0] as import('@iwsdk/core').Mesh).geometry).toBe(geometry);
+  }finally{cursors.dispose();}
+  expect(disposeGeometry).toHaveBeenCalledOnce();expect(disposeMaterial).toHaveBeenCalledOnce();
 });
