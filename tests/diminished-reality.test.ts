@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {CanvasTexture,Mesh,MeshBasicMaterial,PlaneGeometry,Vector3,type World} from '@iwsdk/core';
+import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,type World} from '@iwsdk/core';
 import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
 import {applyProposal,ProposalReview,ProposalSchema} from '../src/core/proposal';
 import {buildAIContext} from '../src/core/aiContext';
@@ -12,7 +12,7 @@ import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
 import {inpaintSurface} from '../src/ai/inpaint';
 import {buildHiddenData} from '../src/core/cutSplatData';
 import type {DecodedSplats} from '../src/core/hyperscapeSpz';
-import {DiminishedView} from '../src/plan/diminished-view';
+import {DiminishedView,configureHiddenSnapshotCamera,hiddenSnapshotMask} from '../src/plan/diminished-view';
 import {planSpace} from '../src/app/plan-space';
 import {writeHiddenStencil,testHiddenStencil,testOpeningStencil} from '../src/capture/reveal-pass';
 
@@ -55,6 +55,22 @@ describe('hidden regions',()=>{
   const s:DecodedSplats={count:3,degree:0,centers,scales:new Float32Array(9).fill(.01),quats:new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1]),opacity:new Float32Array(3).fill(.9),rgb:new Float32Array(9).fill(.5),sh:[],shMax:[]};
   const data=buildHiddenData(s,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],[r]);
   expect(data.length).toBe(32);expect([data[0],data[16]]).toContain(0);
+ });
+});
+describe('inpainting snapshot projection',()=>{
+ it.each([[108,60,84,36],[60,108,36,84]])('clips a surface slab and preserves physical scale in a square %s by %s inch snapshot',(width,height,maskWidth,maskHeight)=>{
+  const cam=new OrthographicCamera(),span=Math.max(width,height)*INCH_M;
+  configureHiddenSnapshotCamera(cam,width*INCH_M,height*INCH_M);
+  expect(cam.near).toBeCloseTo(11.65);expect(cam.far).toBeCloseTo(12.35);
+  expect(cam.left).toBeCloseTo(-span/2);expect(cam.right).toBeCloseTo(span/2);
+  expect(cam.bottom).toBeCloseTo(-span/2);expect(cam.top).toBeCloseTo(span/2);
+  expect((cam.right-cam.left)/(cam.top-cam.bottom)).toBe(1);
+  const {mw,mh,x,y}=hiddenSnapshotMask({width:width*INCH_M,height:height*INCH_M,maskWidth:maskWidth*INCH_M,maskHeight:maskHeight*INCH_M,offsetX:4*INCH_M,offsetY:-3*INCH_M});
+  expect(mw/mh).toBeCloseTo(maskWidth/maskHeight);
+  expect(mw).toBeCloseTo(512*maskWidth/Math.max(width,height));
+  expect(mh).toBeCloseTo(512*maskHeight/Math.max(width,height));
+  expect(x+mw/2).toBeCloseTo(256+512*4/Math.max(width,height));
+  expect(y+mh/2).toBeCloseTo(256+512*3/Math.max(width,height));
  });
 });
 describe('inpainting',()=>{

@@ -32,6 +32,7 @@ export const NO_SCAN_HINT='No scan loaded - showing planned room clear-out. Enab
 export const NO_IMAGE_HINT='Connect OpenRouter in AI Setup to inpaint scan blind spots. Physical objects remain.';
 const SAFE_HINT='Visual removal only. Real objects are still present; do not walk through them.';
 const SIZE=512;
+const SNAPSHOT_DISTANCE=12,SNAPSHOT_HALF_SLAB=.35;
 const safetyStatus=new Map<string,string>();
 const nearbyRegions=new Set<string>();
 export function hiddenRegionStatus(id:string):string{return nearbyRegions.has(id)?'Nearby physical object - visual hide paused for safety.':safetyStatus.get(id)??SAFE_HINT;}
@@ -44,20 +45,37 @@ interface Entry{
  patches:Patch[];request?:AbortController;attempted:boolean;scanKey:string;safe:boolean;
 }
 
+/** Match the square image's physical scale on both axes and keep only splats
+ * within 35 cm of the target surface (not the opposite wall or ceiling). */
+export function configureHiddenSnapshotCamera(cam:OrthographicCamera,width:number,height:number):void{
+ const span=Math.max(width,height);
+ cam.left=-span/2;cam.right=span/2;cam.top=span/2;cam.bottom=-span/2;
+ cam.near=SNAPSHOT_DISTANCE-SNAPSHOT_HALF_SLAB;cam.far=SNAPSHOT_DISTANCE+SNAPSHOT_HALF_SLAB;
+ cam.updateProjectionMatrix();
+}
+
+/** The mask and returned patch share the square snapshot's pixels-per-meter.
+ * Image Y grows downward, opposite the camera's up direction. */
+export function hiddenSnapshotMask(spec:Pick<PatchSpec,'width'|'height'|'maskWidth'|'maskHeight'|'offsetX'|'offsetY'>){
+ const span=Math.max(spec.width,spec.height),scale=SIZE/span;
+ const mw=spec.maskWidth*scale,mh=spec.maskHeight*scale;
+ return {mw,mh,x:(SIZE-mw)/2+spec.offsetX*scale,y:(SIZE-mh)/2-spec.offsetY*scale};
+}
+
 /** Reusable offscreen orthographic renderer. A temporary proxy shares only the
  * scan geometry/material; every renderer setting is restored in finally. */
 export class HiddenSnapshotRenderer{
  readonly target=new WebGLRenderTarget(SIZE,SIZE,{depthBuffer:true,stencilBuffer:false});
- private readonly camera=new OrthographicCamera(-1,1,1,-1,.01,100);
+ private readonly camera=new OrthographicCamera(-1,1,1,-1,SNAPSHOT_DISTANCE-SNAPSHOT_HALF_SLAB,SNAPSHOT_DISTANCE+SNAPSHOT_HALF_SLAB);
  private readonly scene=new Scene();
  private readonly pixels=new Uint8Array(SIZE*SIZE*4);
  private readonly eye=new Vector3();private readonly aim=new Vector3();
  private readonly color=new Color();private readonly viewport=new Vector4();private readonly scissor=new Vector4();
  snapshot(renderer:WebGLRenderer,scan:CutSplatMesh,spec:PatchSpec):HTMLCanvasElement{
-  const cam=this.camera;cam.left=-spec.width/2;cam.right=spec.width/2;cam.top=spec.height/2;cam.bottom=-spec.height/2;cam.updateProjectionMatrix();
+  const cam=this.camera;configureHiddenSnapshotCamera(cam,spec.width,spec.height);
   planSpace.updateWorldMatrix(true,false);
   this.aim.copy(spec.center);planSpace.localToWorld(this.aim);
-  this.eye.copy(spec.normal).multiplyScalar(12).add(spec.center);planSpace.localToWorld(this.eye);
+  this.eye.copy(spec.normal).multiplyScalar(SNAPSHOT_DISTANCE).add(spec.center);planSpace.localToWorld(this.eye);
   cam.position.copy(this.eye);cam.up.copy(spec.up).transformDirection(planSpace.matrixWorld);cam.lookAt(this.aim);cam.updateMatrixWorld(true);
   scan.updateWorldMatrix(true,false);
   const proxy=new Mesh(scan.geometry,scan.material);proxy.matrixAutoUpdate=false;proxy.matrix.copy(scan.matrixWorld);proxy.frustumCulled=false;this.scene.add(proxy);
@@ -207,7 +225,7 @@ export class DiminishedView{
    const floor=specForFloor(e.region),wall=specForWall(plan,e.region);let succeeded=0;
    for(const spec of wall?[floor,wall]:[floor]){
     signal.throwIfAborted();const canvas=this.snapshot.snapshot(this.world.renderer,scan,spec),ctx=canvas.getContext('2d')!;
-    const mw=SIZE*spec.maskWidth/spec.width,mh=SIZE*spec.maskHeight/spec.height,x=(SIZE-mw)/2+SIZE*spec.offsetX/spec.width,y=(SIZE-mh)/2-SIZE*spec.offsetY/spec.height;
+    const {mw,mh,x,y}=hiddenSnapshotMask(spec);
     // A separate image preserves the exact mask; only generated pixels under the mask are used.
     ctx.fillStyle='#ff00ff';ctx.fillRect(x,y,mw,mh);
     const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),spec.surface,signal);
