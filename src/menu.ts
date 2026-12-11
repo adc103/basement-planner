@@ -159,7 +159,6 @@ export class MenuSystem extends createSystem({
   private reviewKey = '';
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
-  private soundShown?: boolean;
   private workspace?: Entity;
   private walkKey=false;
   private walkVoice='';
@@ -356,10 +355,6 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'message', message);
     }));
     on('open-settings',()=>this.withApp(app=>{this.setTool(app,Tool.None);app.setValue(AppState,'settingsOpen',true);this.setGroup(null);}));
-    on('sound-effects', () => {
-      feedback.setSoundEffects(!feedback.soundEffects);
-      if(feedback.soundEffects)feedback.unlock();
-    });
     on('display', () => this.withApp((app) => {
       // See-through -> cutaway (waist high) -> solid -> see-through.
       const order = [Display.Ghost, Display.Cutaway, Display.Solid];
@@ -476,11 +471,6 @@ export class MenuSystem extends createSystem({
       this.redoAvailable=redo;
       this.doc?.getElementById('redo')?.setProperties({disabled:!redo});
       this.doc?.getElementById('preview-redo')?.setProperties({disabled:!redo});
-    }
-    if(feedback.soundEffects!==this.soundShown){
-      this.soundShown=feedback.soundEffects;
-      this.doc?.getElementById('sound-effects')?.setProperties({variant:feedback.soundEffects?'primary':'secondary'});
-      this.doc?.getElementById<UIKit.Text>('sound-effects-label')?.setProperties({text:feedback.soundEffects?'Sounds on':'Sounds off'});
     }
     const { review } = appContext().session;
     const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;

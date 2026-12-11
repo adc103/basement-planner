@@ -139,6 +139,8 @@ try {
   await clickUi('walk-open-chat');
   check('Open chat restores composer and review',!state(app).workspaceWalkTalk&&shown('ai-send')&&shown('ai-proposal-apply'));
   if(browser('status').voiceReplies)await clickUi('ai-voice');
+  const headerActions=['ai-walk-talk','ai-follow','ai-voice','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
+  check('Ask AI action row fits without wrapping or clipping',headerActions.every(el=>el?.state.visible&&!el.state.clipped&&Math.abs(el.layout.relativeCenter[1]-headerActions[0].layout.relativeCenter[1])<2)&&!inspect(workspace,'#ai-title').state.clipped);
   const userBubble = inspect(workspace, '.chat-user-bubble');
   check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&
     replies()[0]?.state.clipped === false, JSON.stringify(userBubble.layout));
@@ -207,8 +209,9 @@ try {
   check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
   check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
   check('pending request shows an in-world anchor',browser('presence').thinking);
+  check('streaming thought shows a status dot before any reasoning tokens',layout(workspace,'.chat-thought-dot').elements.at(-1)?.state.visible===true);
   await clickUi('ai-stop');
-  check('thinking anchor hides on Stop',!browser('presence').thinking);
+  check('thinking beacon fades out on Stop',await waitUntil(()=>!browser('presence').thinking,2500));
   check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
     && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 
@@ -230,11 +233,11 @@ try {
   const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
   const targetBefore = targets().find(t=>t.name===pill.id);
   await clickUi(pill.id);
-  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' v') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance') && thought()?.text.includes('available width and depth'), 2500),
+  check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▾') && thought()?.state.visible && thought()?.text.includes('Checking doorway clearance') && thought()?.text.includes('available width and depth'), 2500),
     JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
   await sleep(450);
   await clickUi(pill.id);
-  check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' >') && !thought()?.state.visible, 2500));
+  check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▸') && !thought()?.state.visible, 2500));
   await sleep(450);
   const messages = inspect(workspace, '#ai-messages');
   const finalBubble = layout(workspace, '.chat-assistant-bubble').elements.at(-1);

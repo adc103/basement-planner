@@ -4,7 +4,7 @@
   .row { width: 100%; flex-direction: row; gap: 6px; align-items: center; }
   .header { justify-content: space-between; height: 48px; flex-shrink: 0; }
   .header-actions { flex-direction: row; gap: 3px; flex-shrink: 0; align-items: center; }
-  .header-button { padding-left: 7px; padding-right: 7px; flex-shrink: 0; }
+  .header-button { padding-left: 6px; padding-right: 6px; flex-shrink: 0; }
   .title { font-size: 24px; font-weight: 700; color: #202227; }
   .title:dark { color: #f4f4f5; }
   .muted { font-size: 14px; color: #b8bbc0; line-height: 1.2; }
@@ -25,12 +25,11 @@
 </style>
 <Panel id="workspace-root" class="root">
   <div id="ai-body" class="body">
-    <div class="row header">
-      <div style="flex-shrink: 0; width: 115px; gap: 2px">
-        <div class="title">Ask AI</div>
-        <div class="muted">Hold grip to move</div>
+    <div id="ai-header" class="row header">
+      <div style="flex-grow: 1; flex-shrink: 0; min-width: 0px; gap: 2px">
+        <div id="ai-title" class="title">Ask AI</div>
       </div>
-      <div class="header-actions">
+      <div id="ai-header-actions" class="header-actions">
         <Button id="ai-walk-talk" class="header-button" size="sm" variant="tertiary"><ButtonLabel>Walk &amp; Talk</ButtonLabel></Button>
         <Button id="ai-follow" class="header-button" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
         <Button id="ai-voice" class="header-button" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Voice off</ButtonLabel></Button>
@@ -105,4 +104,5 @@
       <Button class="action" id="ai-demo" size="sm" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>
   </div>
+    <div id="workspace-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

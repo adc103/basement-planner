@@ -179,3 +179,12 @@ export function openArea(plan: Plan, faces = findRoomFaces(plan)): { outline: Ve
   if (rest < 10) return null;
   return { outline, holes, areaSqFt: rest };
 }
+
+/** Lowest available auto-name, without changing any existing room names. */
+export function nextRoomName(rooms:readonly Pick<Room,'name'>[]):string {
+  for(let n=1;n<=rooms.length+1;n++){
+    const name='Room '+n;
+    if(!rooms.some(room=>room.name.trim().toLowerCase()===name.toLowerCase()))return name;
+  }
+  return 'Room '+(rooms.length+1);
+}

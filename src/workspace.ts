@@ -42,11 +42,11 @@ import { disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePh
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
-  prepare: 'Preparing your plan and context',
+  prepare: 'Preparing context',
   waiting: 'Thinking...',
-  checking: 'Checking plan and clearances',
-  compiling: 'Compiling 3D furniture model',
-  repairing: 'Rechecking the proposed changes',
+  checking: 'Checking clearances',
+  compiling: 'Building 3D model',
+  repairing: 'Rechecking changes',
 };
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
@@ -416,7 +416,7 @@ export class WorkspaceSystem extends createSystem({
     if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
     if(redo!==this.redoAvailable){this.redoAvailable=redo;this.doc?.getElementById('ai-proposal-redo')?.setProperties({disabled:!redo});}
 
-    this.chat?.update();
+    this.chat?.update(performance.now());
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';

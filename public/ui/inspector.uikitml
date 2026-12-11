@@ -60,7 +60,6 @@
   <div id="insp-edit" class="content">
     <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
     <div id="insp-actions-row" class="row"><Button id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
-    <div class="info">Hold grip to move</div>
     <div id="insp-info" class="info">-</div>
     <div id="wall-row-1" class="row">
       <Button id="wall-length" variant="secondary">
@@ -276,4 +275,5 @@
     <div class="info">Deleted from plan</div>
     <div class="row"><Button id="insp-undo-delete" variant="primary"><ButtonLabel>Undo</ButtonLabel></Button></div>
   </div>
+    <div id="inspector-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>
