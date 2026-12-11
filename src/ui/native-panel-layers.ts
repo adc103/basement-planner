@@ -1,5 +1,4 @@
-import { Color, createSystem, Group, Grabbed, OrthographicCamera, Quaternion, Vector3, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
-import { interaction } from '../input/interaction-router.js';
+import { Color, createSystem, Group, OrthographicCamera, Quaternion, Vector3, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
 import { loadSharpTextLayers, sharpTextLayersEnabled } from '../app/panel-layer-preference.js';
 
 /** Require an actual projection-layer session, not just the presence of a global XR class. */
@@ -15,8 +14,8 @@ interface PanelLayer {
 
 /** A rendered quad replaces, rather than overlays, the eye-buffer panel.
  * Keep the original live UI visible for input and restore it after the eye pass.
- * Hover and press do not change the rendering path. Only a native grab can
- * suspend the layer; the compositor surface itself never accepts input. */
+ * Hover, press and native grabs all use the same render path. The compositor
+ * follows the panel transform and never accepts input. */
 export class NativePanelLayersSystem extends createSystem({}) {
   private readonly entries:PanelLayer[]=[];
   private readonly position=new Vector3();
@@ -48,7 +47,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
           renderer.setClearColor(0x000000,0);
           renderer.clear(true,true,true);
           renderer.autoClear=false;
-          if(object.visible&&panel.object3D?.visible&&sharpTextLayersEnabled()&&!this.grabbing(entry)){
+          if(object.visible&&panel.object3D?.visible&&sharpTextLayersEnabled()){
             renderer.render(panel.object3D,camera);
             entry.painted=true;
           }
@@ -72,7 +71,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
       before.call(scene,renderer,sc,camera,geometry,material,group);
       if(!renderer.xr.isPresenting||!sharpTextLayersEnabled())return;
       for(const entry of this.entries){
-        if(entry.painted&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible&&!this.grabbing(entry)){
+        if(entry.painted&&entry.layer.object3D?.visible&&entry.panel.object3D?.visible){
           entry.panel.object3D.visible=false;entry.hiddenForEye=true;
         }
       }
@@ -95,9 +94,6 @@ export class NativePanelLayersSystem extends createSystem({}) {
       const panel=entry.panel.object3D;if(panel)panel.visible=true;entry.hiddenForEye=false;
     }
   }
-  private grabbing(e:PanelLayer):boolean{
-    return interaction.gripPanel===e.panel.object3D||e.panel.hasComponent(Grabbed);
-  }
   update():void{
     this.restoreEyePanels();
     const xr=this.world.renderer.xr, session=xr.getSession();
@@ -111,7 +107,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
         object.visible=e.painted=false;continue;
       }
       const size=e.root.size.peek();
-      if(!size||!size[0]||!size[1]||!panel.visible||this.grabbing(e)){
+      if(!size||!size[0]||!size[1]||!panel.visible){
         object.visible=e.painted=false;continue;
       }
       object.visible=true;

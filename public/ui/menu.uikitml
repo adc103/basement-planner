@@ -169,7 +169,6 @@
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
       </Button>
       <Button id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
-      <Button id="sound-effects" variant="primary"><ButtonLabel id="sound-effects-label">Sounds on</ButtonLabel></Button>
       <div class="show-title">Show layers</div>
       <Button id="view-scan" variant="primary" style="display: none">
         <ButtonLabel>Alignment overlay</ButtonLabel>

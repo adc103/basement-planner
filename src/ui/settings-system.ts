@@ -13,6 +13,13 @@ import { placePanelInFront } from './spatial-panel.js';
 
 const PLACEMENT={distance:.72,elevation:.01};
 const DEPTH_KEY='bp:depth-occlusion';
+export function formatModelSlug(model:string):string {
+  const name=model.slice(model.lastIndexOf('/')+1);
+  return name.split(/[-_\s]+/).filter(Boolean).map(word=>{
+    if(/^(gpt|ai|tts|stt|llm|xl|vl)$/i.test(word))return word.toUpperCase();
+    return word.charAt(0).toUpperCase()+word.slice(1);
+  }).join(' ')||model;
+}
 export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
   private panel?:Entity;
   private doc?:UIKitMLAsset;
@@ -74,7 +81,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
   private say(text:string,error=false):void{this.doc?.getElementById<UIKit.Text>('settings-status')?.setProperties({text,color:error?'#f87171':'#b8bbc0'});}
   private refresh():void{
     const config=loadAIConfig(),prefs=workspacePreferences();
-    this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({text:'Model: '+(config.provider==='demo'?'Local demo':MODEL_PRESETS[config.provider].find(p=>p.id===config.model)?.label??config.model)});
+    this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({text:'Model: '+(config.provider==='demo'?'Local demo':MODEL_PRESETS[config.provider].find(p=>p.id===config.model)?.label??formatModelSlug(config.model))});
     const toggle=(id:string,label:string,value:boolean)=>{
       this.doc?.getElementById('settings-'+id)?.setProperties({variant:'secondary'});
       this.doc?.getElementById('settings-'+id+'-track')?.setProperties({backgroundColor:value?'#288c70':'#62656a',justifyContent:value?'flex-end':'flex-start'});

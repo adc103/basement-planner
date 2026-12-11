@@ -285,8 +285,8 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     chat.finishAssistantTurn('Ready', 0.2);
-    expect(label.properties.peek().text).toBe('Thought for 1s >');
-    expect(pill.properties.peek().minHeight).toBe(36);
+    expect(label.properties.peek().text).toBe('Thought for 1s ▸');
+    expect(pill.properties.peek().minHeight).toBe(30);
     expect(pill.properties.peek().pointerEvents).toBe('auto');
     chat.clear();
     messages.dispose();
@@ -304,11 +304,16 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     const body = section.children[1] as UIKit.Text;
-    expect(label.properties.peek().text).toContain('Thinking... 3s');
+    expect(label.properties.peek().text).toContain('Thinking... · 3s');
     expect(body.properties.peek().text).toBe('Checking fit');
+    const dot=pill.children[1] as UIKit.Container;
+    chat.update(350);const bright=dot.properties.peek().opacity;
+    chat.update(1050);expect(dot.properties.peek().opacity).toBeLessThan(Number(bright));
+    expect(section.properties.peek().backgroundColor).toBe('#232a33');
     chat.finishAssistantTurn('Table preview', 4);
     expect(label.properties.peek().text).toContain('Thought for 4s');
     expect(body.properties.peek().display).toBe('none');
+    expect(dot.properties.peek().display).toBe('none');
     pill.dispatchEvent({type:'click'} as never);
     expect(body.properties.peek().display).toBe('flex');
     expect(bubble.children).toHaveLength(3);

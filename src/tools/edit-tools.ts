@@ -10,7 +10,7 @@ import { layerShown } from '../app/show-layers.js';
 import { moveCutoutVertex, upsertRoom, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
-import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
+import { faceAt, findRoomFaces, resolveRooms, nextRoomName } from '../core/rooms.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -663,7 +663,7 @@ export class EditToolsSystem extends createSystem({
         const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
         if (named) return this.selectItem(app, Selection.Room, named.room.id);
         if(face){
-          const roomId=store.edit('Name enclosed room',d=>upsertRoom(d,floor,{name:'Room'}));
+          const roomId=store.edit('Name enclosed room',d=>upsertRoom(d,floor,{name:nextRoomName(d.rooms)}));
           if(roomId)return this.selectItem(app,Selection.Room,roomId);
         }
       }

@@ -70,4 +70,5 @@
     <Button id="key-done" class="wide" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
     <Button id="key-send" class="wide" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
   </div>
+    <div id="keyboard-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

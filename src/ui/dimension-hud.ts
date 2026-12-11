@@ -83,6 +83,7 @@ export class DimensionHUD {
       slot.sprite.scale.set(height*slot.width/HEIGHT,height,1);
     }
   }
+  setOpacity(index:number,opacity:number):void{const slot=this.slots[index];if(slot)slot.sprite.material.opacity=opacity;}
   hide(index:number):void { const slot=this.slots[index];if(slot)slot.sprite.visible=false; }
   clearFrom(count: number): void {
     for (let i = Math.max(0, count); i < this.slots.length; i++) this.slots[i].sprite.visible = false;

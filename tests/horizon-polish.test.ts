@@ -1,0 +1,72 @@
+import { expect,it,vi } from 'vitest';
+import { Group, Vector3, Quaternion, OrthographicCamera, Grabbed, XRQuadLayer } from '@iwsdk/core';
+import { formatModelSlug } from '../src/ui/settings-system';
+import { floorDiffLabel, SpatialAIPresence } from '../src/ui/spatial-ai-presence';
+import { nextRoomName } from '../src/core/rooms';
+import { createPlanSession } from '../src/app/planSession';
+import { IDENTITY } from '../src/core/alignment';
+import { NativePanelLayersSystem } from '../src/ui/native-panel-layers';
+import { interaction } from '../src/input/interaction-router';
+import { setSharpTextLayers, sharpTextLayersEnabled } from '../src/app/panel-layer-preference';
+
+it('formats provider model slugs and floor changes as human-readable labels',()=>{
+  expect(formatModelSlug('anthropic/claude-sonnet-5.5')).toBe('Claude Sonnet 5.5');
+  expect(formatModelSlug('openai/gpt-audio-mini')).toBe('GPT Audio Mini');
+  expect(formatModelSlug('custom_model')).toBe('Custom Model');
+  expect(['none','lvp','tile','carpet','concrete','epoxy'].map(f=>floorDiffLabel(f as Parameters<typeof floorDiffLabel>[0])))
+    .toEqual(['Unfinished floor','LVP floor','Tile floor','Carpet floor','Concrete floor','Epoxy floor']);
+});
+it('auto-names enclosed rooms using the lowest unused number without modifying existing names',()=>{
+  const rooms=[{name:'Room 1'},{name:'Room 3'},{name:'Workshop'}];
+  expect(nextRoomName([])).toBe('Room 1');
+  expect(nextRoomName(rooms)).toBe('Room 2');
+  expect(nextRoomName([...rooms,{name:' room 2 '}])).toBe('Room 4');
+  expect(rooms.map(r=>r.name)).toEqual(['Room 1','Room 3','Workshop']);
+});
+it('eases a reusable thinking beacon in and out, ripples and floats, and disposes all its resources',()=>{
+  const {store,review}=createPlanSession({storage:null});
+  const ctx={measureText:()=>({width:130}),clearRect:vi.fn(),beginPath(){},roundRect(){},fill(){},stroke(){},fillText(){}};
+  const doc={createElement:vi.fn(()=>({width:0,height:0,getContext:()=>ctx}))} as unknown as Document;
+  const presence=new SpatialAIPresence(doc);
+  const meshes=[presence.ring,presence.ripple,presence.stem];
+  const geometry=meshes.map(m=>m.geometry),materials=meshes.map(m=>m.material);
+  const disposed=[...geometry.map(g=>vi.spyOn(g,'dispose')),...materials.map(m=>vi.spyOn(m,'dispose'))];
+  const count=(doc.createElement as ReturnType<typeof vi.fn>).mock.calls.length;
+  const update=(stage:string,now:number)=>presence.update(store.plan,review,IDENTITY,true,stage,false,now);
+  presence.think({x:12,y:18,z:0});
+  update('Thinking...',0);
+  expect(presence.ring.material.opacity).toBe(0);
+  update('Thinking...',100);const half=presence.ring.material.opacity;
+  expect(half).toBeGreaterThan(0);expect(half).toBeLessThan(.4);
+  update('Thinking...',200);expect(presence.ring.material.opacity).toBeGreaterThan(half);
+  update('Thinking...',900);expect(presence.ripple.scale.x).toBeCloseTo(1.45);expect(presence.ripple.material.opacity).toBeCloseTo(.275);
+  update('Thinking...',1799);expect(presence.ripple.scale.x).toBeCloseTo(1.9,2);expect(presence.ripple.material.opacity).toBeLessThan(.002);
+  update('Thinking...',1800);expect(presence.ripple.scale.x).toBe(1);
+  update('',1800);expect(presence.ring.visible).toBe(true);
+  const initial=presence.ring.material.opacity;
+  update('',1925);expect(presence.ring.material.opacity).toBeGreaterThan(0);expect(presence.ring.material.opacity).toBeLessThan(initial);
+  update('',2050);expect(meshes.every(m=>!m.visible)).toBe(true);
+  expect((doc.createElement as ReturnType<typeof vi.fn>).mock.calls.length).toBe(count);
+  expect(meshes.map(m=>m.geometry)).toEqual(geometry);expect(meshes.map(m=>m.material)).toEqual(materials);
+  presence.dispose();for(const spy of disposed)expect(spy).toHaveBeenCalledOnce();
+});
+it('keeps a compositor attached and follows the transform throughout an active native grab',()=>{
+  const old=sharpTextLayersEnabled(),storage={setItem:vi.fn()};
+  const panelObject=new Group(),layerObject=new Group(),root=new Group();panelObject.add(root);
+  panelObject.position.set(.2,1.4,-1);
+  const panel={object3D:panelObject,hasComponent:(c:unknown)=>c===Grabbed};
+  let attached=false;
+  const layer={object3D:layerObject,hasComponent:(c:unknown)=>attached&&c===XRQuadLayer,addComponent:vi.fn(()=>{attached=true;}),removeComponent:vi.fn(()=>{attached=false;}),setValue:vi.fn()};
+  const entry={id:'workspace',panel,root:Object.assign(root,{size:{peek:()=>[700,500]}}),layer,camera:new OrthographicCamera(),width:0,height:0,painted:true,hiddenForEye:false,render:vi.fn()};
+  const session={enabledFeatures:['layers'],renderState:{layers:[{}]}};
+  const system=Object.assign(Object.create(NativePanelLayersSystem.prototype),{entries:[entry],position:new Vector3(),orientation:new Quaternion(),scale:new Vector3(),offset:new Vector3(),failedSession:null});
+  Object.defineProperty(system,'world',{value:{renderer:{xr:{getSession:()=>session,getBinding:()=>({createQuadLayer(){}})}}}});
+  const prevPanel=interaction.gripPanel,prevHand=interaction.gripHand;
+  try{
+    setSharpTextLayers(true,storage);interaction.gripPanel=panelObject;interaction.gripHand='right';
+    system.update();expect(layerObject.visible).toBe(true);expect(layer.addComponent).toHaveBeenCalledOnce();
+    panelObject.position.set(.4,1.5,-1.3);system.update();
+    expect(layerObject.position.toArray()).toEqual([.4,1.5,-1.301]);
+    expect(layerObject.visible).toBe(true);expect(layer.removeComponent).not.toHaveBeenCalled();
+  }finally{interaction.gripPanel=prevPanel;interaction.gripHand=prevHand;setSharpTextLayers(old,storage);}
+});
