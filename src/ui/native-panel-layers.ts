@@ -28,7 +28,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
   init():void{
     loadSharpTextLayers();
     const renderer=this.world.renderer;
-    for(const id of ['workspace','keyboard','settings','inspector','keypad']){
+    for(const id of ['workspace','keyboard','settings','inspector','keypad','menu','scan-panel']){
       const panel=this.world.getSceneEntity(id);
       const asset=this.world.getSceneObject<UIKitMLAsset>(id);
       const root=asset?.getElementById(id+'-root');

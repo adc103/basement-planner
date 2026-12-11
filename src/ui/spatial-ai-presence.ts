@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshBasicMaterial, RingGeometry, DoubleSide, Vector3 } from '@iwsdk/core';
+import { Group, Mesh, MeshBasicMaterial, RingGeometry, DoubleSide, Vector3, type Object3D } from '@iwsdk/core';
 import { DimensionHUD } from './dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from './selection-visuals.js';
 import { elementAnchor, type Anchor } from '../core/aiSpatial.js';
@@ -59,7 +59,7 @@ export class SpatialAIPresence {
       const n=after.nodes[0];if(n)this.diffs.push({anchor:{x:n.x,y:n.y,z:0},label:after.settings.defaultFloorFinish+' floor'});
     }
   }
-  update(base:Plan,review:ProposalReview,t:PlanTransform,visible:boolean,stage:string,dragging:boolean,now:number):void{
+  update(base:Plan,review:ProposalReview,t:PlanTransform,visible:boolean,stage:string,dragging:boolean,now:number,head?:Object3D):void{
     this.root.visible=visible;
     if(!visible)return;
     const moved=this.transform.x!==t.theta||this.transform.y!==t.tx||this.transform.z!==t.tz;
@@ -87,6 +87,7 @@ export class SpatialAIPresence {
       if(after&&!dragging&&b)this.hud.show(i+5,b.label,this.world(t,b.anchor,b.anchor.z*INCH_M+.22));
       else this.hud.hide(i+5);
     }
+    if(head)this.hud.updateScale(head);
   }
   dispose():void{this.ring.geometry.dispose();this.ring.material.dispose();this.hud.dispose();for(const v of this.visuals)v.dispose();this.root.removeFromParent();}
 }
