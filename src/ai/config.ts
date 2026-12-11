@@ -150,8 +150,9 @@ export function saveAIConfig(input: AIConfig, storage = browserStorage()): AICon
 export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: string; ttsVoice: string } {
   const router = config.provider === 'openrouter';
   // Older AI Setup versions persisted an unavailable default even without user customization.
-  const ttsModel = (router && config.ttsModel === 'openai/gpt-4o-mini-tts' ? undefined : config.ttsModel)
-    || (router ? 'google/gemini-2.5-flash-tts' : 'gpt-4o-mini-tts');
+  const legacyRouterModel = router && ['tts-1','openai/tts-1','openai/gpt-4o-mini-tts','google/gemini-2.5-flash-tts'].includes(config.ttsModel ?? '');
+  const ttsModel = (legacyRouterModel ? undefined : config.ttsModel)
+    || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-tts');
   return { sttModel: config.sttModel || (router ? 'openai/' : '') + 'gpt-4o-mini-transcribe',
-    ttsModel, ttsVoice: config.ttsVoice || (ttsModel.startsWith('google/') ? 'Zephyr' : 'alloy') };
+    ttsModel, ttsVoice: (router && config.ttsModel==='google/gemini-2.5-flash-tts' && config.ttsVoice==='Zephyr' ? undefined : config.ttsVoice) || 'alloy' };
 }

@@ -95,39 +95,45 @@ export async function pinch(target, { hold = 0.12, after = 250 } = {}) {
 export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
   const target = targets().find(({ name }) => name === targetName);
   if (!target) throw new Error(`No panel target ${targetName} for grip`);
-  const pose = () => state(entityIndex, 'Transform').position;
+  const transform = () => state(entityIndex, 'Transform');
+  const pose = () => transform().position;
   const squeeze = (value) => cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value }] });
+  const stick = (value) => cli(['xr','set-gamepad-state'],{device:RIGHT,axes:[{index:1,value}]});
   const before = pose();
+  const head = cli(['xr','get-transform'],{device:'headset'}).result.position;
+  const reach = p => Math.hypot(p[0]-head.x,p[1]-head.y,p[2]-head.z);
   await aim(target.position);
   const { position, orientation } = cli(['xr', 'get-transform'], { device: RIGHT }).result;
   squeeze(1);
-  let moved, finalHeld, depthMovement = 0, nativeGrabbed = false;
+  let moved, finalHeld, depthMovement = 0, pullMovement = 0, nativeGrabbed = false, upright=false, facing=0;
   try {
     await sleep(180);
     nativeGrabbed = cli(['ecs','query'],{entityIndex}).result.components.some(c=>c.componentId==='Grabbed');
-    cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05 }, orientation });
+    // Twist the controller around its pointing axis while moving it sideways.
+    const c=Math.cos(.5),s=Math.sin(.5),q=orientation;
+    const twisted={x:q.x*c+q.y*s,y:q.y*c-q.x*s,z:q.z*c+q.w*s,w:q.w*c-q.z*s};
+    cli(['xr','set-transform'],{device:RIGHT,position:{...position,x:position.x+.2,y:position.y+.05},orientation:twisted});
     await sleep(220);
-    moved = pose();
-    finalHeld = moved;
-    if (adjustDepth) {
-      // Native distance grabbing follows the controller in depth rather than
-      // a hand-authored thumbstick translation.
-      cli(['xr', 'set-transform'], { device: RIGHT, position: { ...position, x: position.x + 0.2, y: position.y + 0.05, z: position.z - 0.25 }, orientation });
-      await sleep(500);
-      await sleep(250);
-      finalHeld = pose();
-      depthMovement = Math.hypot(finalHeld[0] - moved[0], finalHeld[1] - moved[1], finalHeld[2] - moved[2]);
+    moved=pose();finalHeld=moved;
+    if(adjustDepth){
+      stick(-1);await sleep(650);stick(0);await sleep(180);
+      const pushed=pose();depthMovement=reach(pushed)-reach(moved);
+      stick(1);await sleep(350);stick(0);await sleep(180);
+      finalHeld=pose();pullMovement=reach(pushed)-reach(finalHeld);
     }
+    const [qx,qy,qz,qw]=transform().orientation;
+    upright=Math.abs(qx)<.005&&Math.abs(qz)<.005;
+    const dx=head.x-finalHeld[0],dz=head.z-finalHeld[2];
+    facing=(2*(qx*qz+qw*qy)*dx+(1-2*(qx*qx+qy*qy))*dz)/(Math.hypot(dx,dz)||1);
   } finally {
-    cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: 0 }] });
-    squeeze(0);
+    stick(0);squeeze(0);
     await sleep(160);
-    cli(['xr', 'set-transform'], { device: RIGHT, position, orientation });
+    cli(['xr','set-transform'],{device:RIGHT,position,orientation});
   }
   await sleep(160);
-  const released = pose();
-  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  return { nativeGrabbed, movement: distance(before, moved), releasedMovement: distance(finalHeld, released), depthMovement };
+  const released=pose();
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  return {nativeGrabbed,movement:distance(before,moved),releasedMovement:distance(finalHeld,released),depthMovement,pullMovement,upright,facing,reach:reach(finalHeld)};
 }
 
 export function targets() {

@@ -19,12 +19,13 @@ export default async function checkAISetup({ page, frame }) {
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), true);
   assert.equal(await model.inputValue(), 'openai/gpt-4.1-mini');
   assert.equal(await stt.inputValue(), 'openai/gpt-4o-mini-transcribe');
-  assert.equal(await tts.inputValue(), 'google/gemini-2.5-flash-tts');
-  assert.equal(await voice.inputValue(), 'Zephyr');
+  assert.equal(await tts.inputValue(), 'openai/gpt-audio-mini');
+  assert.equal(await voice.inputValue(), 'alloy');
   await tts.fill('example-speech');
   assert.equal(await voice.inputValue(), 'alloy');
-  await tts.fill('google/gemini-2.5-flash-tts');
-  assert.equal(await voice.inputValue(), 'Zephyr');
+  await voice.fill('nova');
+  await tts.fill('openai/gpt-audio-mini');
+  assert.equal(await voice.inputValue(), 'nova');
   await key.fill('mock-openrouter-key');
   await runtime.getByRole('button', { name: 'Show key' }).click();
   assert.equal(await key.getAttribute('type'), 'text');

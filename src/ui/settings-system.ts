@@ -17,7 +17,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
   private panel?:Entity;
   private doc?:UIKitMLAsset;
   private shown=false;
-  private playback=new VoicePlayback(undefined, status => { if (this.shown) this.say(status.message); });
+  private playback=new VoicePlayback(undefined, status => { if (this.shown) this.say(status.message,status.route==='error'); });
   private depth?:DepthSensingSystem;
   init():void{
     this.panel=this.world.getSceneEntity('settings');
@@ -53,7 +53,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     });
     on('settings-sharp-text',()=>{
       const enabled=!sharpTextLayersEnabled();setSharpTextLayers(enabled);
-      this.say(enabled?'Sharp text layers enabled where supported. Pointing at a panel restores normal rendering.':'Standard text rendering restored.');
+      this.say(enabled?'Sharp text layers enabled where supported.':'Standard text rendering restored.');
     });
     for(const finish of FINISHES)on('settings-floor-'+finish,app=>{
       editTarget().edit('Whole-floor finish',d=>{d.settings.defaultFloorFinish=finish;for(const room of d.rooms)room.finish=finish;});
@@ -71,7 +71,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     else{app.setValue(AppState,'settingsOpen',false);this.stopVoice();}
   }
   private stopVoice():void{this.playback.stop();}
-  private say(text:string):void{this.doc?.getElementById<UIKit.Text>('settings-status')?.setProperties({text});}
+  private say(text:string,error=false):void{this.doc?.getElementById<UIKit.Text>('settings-status')?.setProperties({text,color:error?'#f87171':'#b8bbc0'});}
   private refresh():void{
     const config=loadAIConfig(),prefs=workspacePreferences();
     this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({text:'Model: '+(config.provider==='demo'?'Local demo':MODEL_PRESETS[config.provider].find(p=>p.id===config.model)?.label??config.model)});

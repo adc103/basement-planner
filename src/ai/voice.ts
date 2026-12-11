@@ -252,8 +252,21 @@ export class VoicePlayback {
     try {
       const sdk = createProviderSDK(config, options);
       const { ttsModel, ttsVoice } = voiceModels(config);
-      const response = await sdk.audio.speech.create({ model: ttsModel, voice: ttsVoice, input, response_format: 'mp3' }, { signal: controller.signal });
-      const blob = await response.blob();
+      let blob: Blob;
+      if(config.provider==='openrouter'){
+        const response=await sdk.chat.completions.create({
+          model:ttsModel,modalities:['text','audio'],audio:{voice:ttsVoice,format:'mp3'},stream:false,
+          messages:[{role:'system',content:'Read the user-provided text aloud verbatim. Do not answer, paraphrase, translate, or add anything.'},{role:'user',content:input}],
+        },{signal:controller.signal});
+        const data=response.choices[0]?.message.audio?.data;
+        if(typeof data!=='string'||!data)throw new Error('Missing provider audio');
+        const binary=atob(data),bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        blob=new Blob([bytes],{type:'audio/mpeg'});
+      }else{
+        const response=await sdk.audio.speech.create({model:ttsModel,voice:ttsVoice,input,response_format:'mp3'},{signal:controller.signal});
+        blob=await response.blob();
+      }
       if (controller.signal.aborted || this.request !== controller) return;
       if (!blob.size || /json|text\//i.test(blob.type)) throw new Error('Invalid audio response');
       this.url = URL.createObjectURL(blob);

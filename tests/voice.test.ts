@@ -5,8 +5,10 @@ import { encodeWav, SilenceDetector, spokenText, transcribe, VoicePlayback } fro
 describe('native voice',()=>{
   it('uses provider-specific defaults, migrates the old OpenRouter default, and preserves custom voices', () => {
     const router = defaultAIConfig('openrouter');
-    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-4o-mini-transcribe',ttsModel:'google/gemini-2.5-flash-tts',ttsVoice:'Zephyr'});
+    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-4o-mini-transcribe',ttsModel:'openai/gpt-audio-mini',ttsVoice:'alloy'});
     expect(voiceModels(normalizeAIConfig({...router,ttsModel:'openai/gpt-4o-mini-tts'}))).toEqual(voiceModels(router));
+    expect(voiceModels({...router,ttsModel:'tts-1'})).toEqual(voiceModels(router));
+    expect(voiceModels({...router,ttsModel:'google/gemini-2.5-flash-tts',ttsVoice:'Zephyr'})).toEqual(voiceModels(router));
     expect(voiceModels(defaultAIConfig('openai'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
     expect(voiceModels(defaultAIConfig('custom'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
     expect(voiceModels(normalizeAIConfig({...router,ttsModel:'google/custom-tts',ttsVoice:'  Kore  '}))).toMatchObject({ttsModel:'google/custom-tts',ttsVoice:'Kore'});
@@ -17,7 +19,7 @@ describe('native voice',()=>{
     const Audio = vi.fn(function(){return audio;});
     vi.stubGlobal('Audio',Audio);
     const changed = vi.fn(), playback = new VoicePlayback(changed);
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>Response.json({choices:[{message:{audio:{data:'AQID'}}}]}));
     const config = {...defaultAIConfig('openrouter'),apiKey:'voice-test-key',ttsVoice:'Kore'};
     try {
       playback.unlock();
@@ -28,7 +30,7 @@ describe('native voice',()=>{
       playback.stop(); // The Send handler cancels pending work immediately after unlocking.
       expect(audio.pause).not.toHaveBeenCalled();
       await playback.play(config,'First response',{fetch});
-      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'google/gemini-2.5-flash-tts',voice:'Kore'});
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'openai/gpt-audio-mini',audio:{voice:'Kore',format:'mp3'},modalities:['text','audio']});
       expect(audio.src).toMatch(/^blob:/);
       playback.stop();
       expect(playback.active).toBe(false);
@@ -89,9 +91,9 @@ describe('native voice',()=>{
     const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));
     const playback=new VoicePlayback();
     try{
-      await playback.play({...defaultAIConfig('openrouter'),apiKey:'voice-test-key'},'A chair is 7 feet wide.',{fetch});
+      await playback.play({...defaultAIConfig('openai'),apiKey:'voice-test-key'},'A chair is 7 feet wide.',{fetch});
       expect(play).toHaveBeenCalledOnce();expect(playback.active).toBe(true);
-      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'google/gemini-2.5-flash-tts',voice:'Zephyr',response_format:'mp3'});
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'gpt-4o-mini-tts',voice:'alloy',response_format:'mp3'});
       playback.stop();expect(pause).toHaveBeenCalledOnce();expect(revoke).toHaveBeenCalledOnce();expect(playback.active).toBe(false);
     }finally{playback.stop();revoke.mockRestore();vi.unstubAllGlobals();}
   });

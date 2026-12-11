@@ -186,7 +186,7 @@ export class InteractionRouterSystem extends createSystem({
       interaction.gripHand = hand;
       interaction.gripPanel = this.hitPanel;
       this.gripEntity.addComponent(DistanceGrabbable, { movementMode: MovementMode.MoveFromTarget,
-        returnToOrigin: false, detachOnGrab: false, translate: true, rotate: true, scale: false });
+        returnToOrigin: false, detachOnGrab: false, translate: true, rotate: false, scale: false });
       this.gripEvent.timeStamp = performance.now();
       this.input.xr.multiPointers[hand].routeDown('squeeze', 'ray', this.gripEvent);
       feedback.emit('detent',hand);
