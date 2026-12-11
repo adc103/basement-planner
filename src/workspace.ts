@@ -985,9 +985,8 @@ export class WorkspaceSystem extends createSystem({
 
   private paintPhotos(): void {
     const busy=!!this.aiRequest||!!this.voiceRequest||!!this.cameraRequest||!!this.attachRequest;
-    paintWorkspacePhotos(this.doc, this.photos, busy);
+    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0);
     this.doc?.getElementById('ai-attach')?.setProperties({disabled:busy||(this.files.length>=MAX_FILES&&this.photos.length>=MAX_PHOTOS)});
-    this.doc?.getElementById('ai-files')?.setProperties({display:this.files.length?'flex':'none'});
     for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});if(f)this.setText('ai-file-label-'+i, f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''));}
   }
 

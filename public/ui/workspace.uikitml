@@ -87,8 +87,6 @@
         <Button class="tactile" id="ai-photo-remove-3" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
       </div>
       <Button id="ai-photo-add" class="action tactile" size="sm" variant="secondary"><ButtonLabel>+ Photo</ButtonLabel></Button>
-    </div>
-    <div id="ai-files" class="row" style="display: none; flex-wrap: wrap">
       <div id="ai-file-slot-0" style="display: none; flex-direction: row; background-color: #253f50; border-radius: 6px; padding: 4px; align-items: center"><div id="ai-file-label-0" class="muted">File</div><Button class="tactile" id="ai-file-remove-0" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button></div>
       <div id="ai-file-slot-1" style="display: none; flex-direction: row; background-color: #253f50; border-radius: 6px; padding: 4px; align-items: center"><div id="ai-file-label-1" class="muted">File</div><Button class="tactile" id="ai-file-remove-1" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button></div>
       <div id="ai-file-slot-2" style="display: none; flex-direction: row; background-color: #253f50; border-radius: 6px; padding: 4px; align-items: center"><div id="ai-file-label-2" class="muted">File</div><Button class="tactile" id="ai-file-remove-2" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button></div>

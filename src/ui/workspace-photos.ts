@@ -39,9 +39,9 @@ export function disposeWorkspacePhoto(photo: WorkspacePhoto): void {
   photo.texture.dispose();
 }
 
-export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean): void {
+export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean, filesPresent=false): void {
   if (!doc) return;
-  doc.getElementById('ai-photos')?.setProperties({ display: photos.length ? 'flex' : 'none' });
+  doc.getElementById('ai-photos')?.setProperties({ display: photos.length || filesPresent ? 'flex' : 'none' });
   doc.getElementById('ai-photo-add')?.setProperties({ display: photos.length && photos.length < MAX_PHOTOS ? 'flex' : 'none', disabled: busy });
   doc.getElementById('ai-look')?.setProperties({ disabled: busy || photos.length >= MAX_PHOTOS });
   doc.getElementById<UIKit.Text>('ai-look-label')?.setProperties({ text: photos.length ? `Camera (${photos.length}/4)` : 'Camera' });

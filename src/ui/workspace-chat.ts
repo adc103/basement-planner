@@ -145,7 +145,7 @@ export class WorkspaceChat {
     for(let i=0;i<steps.length;i++){
       const step=steps[i];let row=thought.rows[i];
       if(!row){
-        const root=new UIKit.Container({width:'100%',flexDirection:'column',gap:3,padding:4,borderLeftWidth:1,borderColor:'#46e2bc'});
+        const root=new UIKit.Container({width:'100%',flexDirection:'column',gap:3,padding:4,borderLeftWidth:1,borderColor:'#46e2bc',opacity:0});
         const id='ai-thought-step-'+(++this.serial),header=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',width:'100%',padding:4},['chat-thought-step']);
         header.name=id;header.setProperties({pointerEvents:'auto'});
         const label=new UIKit.Text({text:'',fontSize:14,color:'#c4ded8',pointerEvents:'none'});
