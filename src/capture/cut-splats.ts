@@ -1,3 +1,4 @@
+import {hiddenPortalState} from './hidden-portals.js';
 import { Euler, type Group, Matrix4, type Object3D, Quaternion, Vector3, type WebGLRenderer } from '@iwsdk/core';
 import { IDENTITY } from '../core/alignment.js';
 import { captureObjectPose } from '../core/scanFit.js';
@@ -42,6 +43,10 @@ export class CutSplats {
   private nextId = 0;
   /** Sets shown in full, waiting for their pruned version: build id to which set. */
   private building = new Map<number, { base: string; combo: string; full: number }>();
+  private hiddenMesh?:CutSplatMesh;
+  private hiddenKey='';
+  private hiddenRequest=0;
+  get hiddenScan():CutSplatMesh|undefined{return this.hiddenMesh;}
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
   private faces: RoomFace[] = [];
@@ -79,6 +84,9 @@ export class CutSplats {
           if (r.type === 'loaded') resolve(r);
           else if (r.type === 'built') this.pending.get(r.id)?.(r);
           else if (r.type === 'pruned') this.swapPruned(r);
+          else if(r.type==='hidden-built'&&r.id===this.hiddenRequest&&this.hiddenKey){
+            this.hiddenMesh?.dispose();const mesh=new CutSplatMesh(r.data,true);mesh.visible=false;this.parent.add(mesh);this.hiddenMesh=mesh;if(this.renderer)mesh.upload(this.renderer);
+          }
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
         const req: CutWorkerRequest = { type: 'load', key, bytes: raw.slice(), maxDegree };
@@ -98,7 +106,7 @@ export class CutSplats {
   }
 
   unload(): void {
-    this.jobs.cancel();
+    this.jobs.cancel();this.hiddenRequest++;this.hiddenKey='';this.hiddenMesh?.dispose();this.hiddenMesh=undefined;
     for (const resolve of this.pending.values()) resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
     this.pending.clear();
     this.building.clear();
@@ -148,6 +156,18 @@ export class CutSplats {
     for (const [c, m] of this.sets) m.visible = !!set && c === combo;
     this.shown = set ? { combo, count: set.count } : { combo: '', count: 0 };
     if (set) debugLog.live.splatCut = this.notes.get(combo) ?? '';
+  }
+
+  updateHidden(drawing:boolean,pose:{x:number;y:number;yaw:number}|null,floorY:number,upright:Quaternion):boolean{
+    const regions=hiddenPortalState.regions;
+    const key=this.loaded&&pose&&regions.length?hiddenPortalState.key+'|'+pose.x+','+pose.y+','+pose.yaw+','+floorY:'';
+    if(key!==this.hiddenKey){
+      this.hiddenKey=key;this.hiddenMesh?.dispose();this.hiddenMesh=undefined;
+      const id=++this.hiddenRequest;
+      if(key&&pose&&this.worker){const req:CutWorkerRequest={type:'build-hidden',id,toPlan:splatToPlan(pose,floorY,upright),regions};this.worker.postMessage(req);}
+    }
+    if(this.hiddenMesh)this.hiddenMesh.visible=drawing&&!!key;
+    return !!this.hiddenMesh?.visible;
   }
 
   private want(base: string, combo: string): void {

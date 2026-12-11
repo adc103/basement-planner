@@ -33,6 +33,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
     if (action === 'presence') return window.plannerAIScenario.presence();
     if (action === 'marks') return window.plannerAIScenario.markStatus();
+    if(action==='hidden')return window.plannerAIScenario.hidden();
     if(action==='materials')return window.plannerAIScenario.materials();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
@@ -186,6 +187,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           pickerRefreshed: [...document.querySelectorAll('#variant-picker option')].some((option) => option.value === saved?.id),
         };
       },
+      hidden(){
+       const {session}=appContext(),p=session.review.effectivePlan(session.store.plan),region=p.hiddenRegions.find(r=>r.id==='phase-four-area');
+       const mask=planSpace.getObjectByName('HiddenRegionMask:phase-four-area'),border=planSpace.getObjectByName('HiddenRegionSafety:phase-four-area'),planes=planSpace.getObjectByName('HiddenPortalPlannedSurfaces');
+       return {region,committed:session.store.plan.hiddenRegions.some(r=>r.id==='phase-four-area'),mask:!!mask?.visible,border:!!border?.visible,planes:!!planes?.visible};
+      },
       materials(){
         const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan),definition=plan.materials['phase-three-oak'];
         const wall=plan.walls.find(w=>w.materialId==='phase-three-oak'),room=plan.rooms.find(r=>r.floorMaterialId==='phase-three-oak');
@@ -216,7 +222,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const wall = context.plan.walls.find(({ id }) => id === context.plan.selection?.id);
       const call = {
         prompt,
-        images, photos: context.photos, files: context.files,
+        images, photos: context.photos, files: context.files,hasCapture:context.plan.hasCapture,
         selected: context.plan.selection?.kind,
         viewer: context.plan.viewer,
         stream: request.stream,
@@ -238,6 +244,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         }, { once: true }));
       }
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
+      if(prompt==='Hide the coffee table in this corner'){
+       return Response.json({choices:[{message:{content:JSON.stringify({reply:'The coffee table is visually hidden only. It remains physically present.',proposal:{summary:'Hide coffee table',changes:[{kind:'hideRealRegion',region:{id:'phase-four-area',label:'Coffee table',x:60,y:-120,z:0,width:30,depth:24,height:24,mode:'auto'}}]}})}}]});
+      }
       if(prompt==='Match the oak sample to the wall and room floor'){
         const target=wall??context.plan.walls[0],room=context.plan.rooms[0];
         const changes=[{kind:'defineMaterial',id:'phase-three-oak',material:{name:'Warm White Oak',pattern:'plank',baseColor:'#c8af91',secondaryColor:'#aa8665',groutColor:'#5f4633',tileWidthIn:7,tileHeightIn:48,roughness:.7}},

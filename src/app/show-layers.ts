@@ -12,6 +12,7 @@ export const LAYERS = {
   fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Fixtures', tools: [Tool.FixtureBox] as ToolId[] },
   realWalls: { field: 'showRealWalls', button: 'show-realwalls', label: 'Real walls', tools: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Delete, Tool.Align] as ToolId[] },
   planWalls: { field: 'showPlanWalls', button: 'show-planwalls', label: 'Planned walls', tools: [Tool.Walls, Tool.Doors, Tool.Delete] as ToolId[] },
+  hiddenRegions:{field:'showHiddenRegions',button:'show-hidden-regions',label:'Hidden objects',tools:[] as ToolId[]},
   floors: { field: 'showFloorFinishes', button: 'show-floor-finishes', label: 'Floor finishes', tools: [Tool.Rooms] as ToolId[] },
   ceilings: { field: 'showCeilings', button: 'show-ceilings', label: 'Ceilings', tools: [Tool.Ceiling, Tool.Soffit, Tool.Delete] as ToolId[] },
   measures: { field: 'showMeasures', button: 'show-measures', label: 'Measurements', tools: [Tool.Measure, Tool.Delete] as ToolId[] },

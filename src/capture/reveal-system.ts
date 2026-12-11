@@ -183,6 +183,7 @@ export class RevealSystem extends createSystem({
     perfContext.cutsInView = inView.length;
     perfContext.cuts = showWindows ? count : 0;
     this.splat ??= this.world.getSystem(SplatSystem)!;
+    // Diminished objects use an independent stencil bit and scan set; this mode controls wall openings only.
     this.splat?.setMode(inView.length ? 'reveal' : 'off');
 
     for (const w of this.all()) {

@@ -31,6 +31,8 @@ export function artifactChips(proposal:Proposal, materials:Plan['materials']={})
   const doors=proposal.changes.filter(c=>c.kind==='addOpening').length;
   if(doors)chips.push('+'+doors+' Openings');
   for(const c of proposal.changes){
+    if(c.kind==='hideRealRegion')chips.push('Hide: '+c.region.label);
+    if(c.kind==='restoreRealRegion')chips.push('Restore hidden object');
     if(c.kind==='defineMaterial'&&!chips.includes(c.material.name))chips.push(c.material.name);
     if(c.kind==='setSurfaceMaterial'&&c.materialId){const name=materials[c.materialId]?.name;if(name&&!chips.includes(name)&&!proposal.changes.some(m=>m.kind==='defineMaterial'&&m.id===c.materialId))chips.push(name);}
     if(c.kind==='placeFixture')chips.push('New '+(c.fixture.label||c.fixture.category));

@@ -5,7 +5,7 @@ import {
   DoubleSide,
   FloatType,
   GLSL3,
-  GreaterDepth,
+  GreaterDepth, LessEqualDepth,
   InstancedBufferGeometry,
   Float32BufferAttribute,
   Mesh,
@@ -17,8 +17,9 @@ import {
   type WebGLRenderer,
   Vector2,
 } from '@iwsdk/core';
+import {HIDDEN_CLIP_GLSL,hiddenClip} from './hidden-portals.js';
 import { CLIP_DECLS, revealClip } from './reveal-clip.js';
-import { REVEAL_ORDER, testOpeningStencil } from './reveal-pass.js';
+import { REVEAL_ORDER, testOpeningStencil,HIDDEN_ORDER,testHiddenStencil } from './reveal-pass.js';
 import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
 import { splatWork } from '../app/perf-probe.js';
 
@@ -49,6 +50,9 @@ out vec2 vSplatUv;
 flat out float vCenterLength;
 
 ${CLIP_DECLS}
+${HIDDEN_CLIP_GLSL}
+uniform bool hiddenMode;
+uniform bool snapshotMode;
 
 mat3 quatToMat3(vec4 q) {
     float x = q.x, y = q.y, z = q.z, w = q.w;
@@ -75,11 +79,22 @@ void main() {
     // One exit at the end (a chain of early returns misrenders on some shader compilers):
     // every check below only clears 'keep'.
     bool keep = viewCenter.z < 0.0;
-    if (revealCount > 0) {
+    if(snapshotMode){
+      mat3 R=mat3(modelViewMatrix)*quatToMat3(t1);
+      vec3 x=R[0]*scales.x,y=R[1]*scales.y,z=R[2]*scales.z;
+      float a=x.x*x.x+y.x*y.x+z.x*z.x,b=x.x*x.y+y.x*y.y+z.x*z.y,d=x.y*x.y+y.y*y.y+z.y*z.y;
+      float angle=.5*atan(2.*b,a-d),ca=cos(angle),sa=sin(angle);
+      vec2 u=vec2(ca,sa),v=vec2(-sa,ca);
+      float l0=max(1e-9,a*ca*ca+2.*b*ca*sa+d*sa*sa),l1=max(1e-9,a*sa*sa-2.*b*ca*sa+d*ca*ca);
+      vSplatUv=position.xy*3.;vCenterLength=1e6;vRgba=vec4(t3.rgb,alpha);
+      gl_Position=projectionMatrix*vec4(viewCenter+vec3(u*sqrt(l0)*vSplatUv.x+v*sqrt(l1)*vSplatUv.y,0.),1.);
+      return;
+    }
+    if (hiddenMode || revealCount > 0) {
         mat3 revealRot = transpose(mat3(viewMatrix));
         vec3 revealP = revealRot * (viewCenter - viewMatrix[3].xyz);
         vec3 revealE = revealRot * (-viewMatrix[3].xyz);
-        keep = keep && revealShows(revealP, revealE);
+        keep = keep && (hiddenMode?hiddenShows(revealP,revealE):revealShows(revealP, revealE));
     }
     vec4 clipCenter = projectionMatrix * vec4(viewCenter, 1.0);
     float clip = 1.4 * clipCenter.w;
@@ -140,7 +155,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
   readonly bytes: number;
   private readonly texture: DataTexture;
 
-  constructor(data: Float32Array) {
+  constructor(data: Float32Array,hidden=false) {
     const count = data.length / FLOATS_PER_SPLAT;
     const texels = Math.max(4, count * 4);
     const height = Math.ceil(texels / DATA_WIDTH);
@@ -161,29 +176,29 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     geometry.instanceCount = count;
 
     const material = new ShaderMaterial({
-      ...testOpeningStencil,
+      ...(hidden?testHiddenStencil:testOpeningStencil),
       glslVersion: GLSL3,
       vertexShader,
       fragmentShader,
       // The clip uniforms are shared with the RevealSystem (same value objects).
-      uniforms: { ...revealClip, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
+      uniforms: { ...revealClip,...hiddenClip,hiddenMode:{value:hidden},snapshotMode:{value:false}, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
       transparent: false,
       // A splat's quad follows its own axes, so it can face either way.
       side: DoubleSide,
       depthWrite: false,
       depthTest: true,
-      depthFunc: GreaterDepth,
+      depthFunc: hidden?LessEqualDepth:GreaterDepth,
       blending: CustomBlending,
       blendSrc: OneFactor,
       blendDst: OneMinusSrcAlphaFactor,
     });
     super(geometry, material);
-    this.name = 'CutSplats';
+    this.name = hidden?'HiddenRegionSplats':'CutSplats';
     this.count = count;
     this.bytes = pixels.byteLength;
     this.texture = texture;
     this.frustumCulled = false;
-    this.renderOrder = REVEAL_ORDER.splats;
+    this.renderOrder = hidden?HIDDEN_ORDER.splats:REVEAL_ORDER.splats;
   }
 
   /** The kernel's footprint depends on the eye's pixel size. */

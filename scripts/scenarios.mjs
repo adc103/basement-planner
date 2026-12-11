@@ -15,7 +15,7 @@ import { readdirSync } from 'node:fs';
 // passed every assertion reached in 600s on PR #23 before hitting the old timeout. In CI
 // see-through is split into two independent scenarios, each with cold setup.
 const SECONDS = {
-  'ai-setup.mjs': 53, 'ai-workspace.mjs': 1100,
+  'ai-setup.mjs': 53, 'ai-workspace.mjs': 1700,
   'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
   'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
   'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
@@ -31,7 +31,7 @@ const DEFAULT_S = 90;
 // The live workspace exercises several complete conversations, streamed replies,
 // proposal editing and camera capture. Software-rendered CI can take much longer
 // than the shorter scenarios. Keep all checks and give only this file extra time.
-const TIMEOUT_MS = { 'ai-workspace.mjs': 25 * 60_000 };
+const TIMEOUT_MS = { 'ai-workspace.mjs': 40 * 60_000 };
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
 const args = process.argv.slice(2);

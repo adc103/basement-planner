@@ -1,3 +1,4 @@
+import {NO_SCAN_HINT,alignedCapture} from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
 import { applyProposal, type Proposal } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
@@ -849,7 +850,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, files:this.files, signal: request.signal,
+        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, files:this.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -867,7 +868,7 @@ export class WorkspaceSystem extends createSystem({
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
       this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined, review.previewPlan?.materials);
-      this.say(result.proposal ? 'Review the proposed changes below' : '');
+      this.say(result.proposal?.changes.some(c=>c.kind==='hideRealRegion')?(!alignedCapture()?NO_SCAN_HINT:'Review visual removal. Physical objects remain.'):result.proposal ? 'Review the proposed changes below' : '');
       this.pendingDraft = null;
       this.clearPhotos();
       if (this.voiceReplies) void this.playback.play(config, reply);

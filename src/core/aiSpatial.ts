@@ -5,6 +5,7 @@ export type Anchor = {x:number;y:number;z:number};
 
 /** In plan inches; independent of the runtime, scene and alignment. */
 export function elementAnchor(plan:Plan,kind:string,id:string):Anchor|undefined {
+  if(kind==='hidden-region'){const r=plan.hiddenRegions.find(r=>r.id===id);return r?{x:r.x,y:r.y,z:r.z+r.height}:undefined;}
   if(kind==='room'){
     const r=plan.rooms.find(x=>x.id===id);return r?{...r.seed,z:0}:undefined;
   }

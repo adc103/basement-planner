@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { aim, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -80,6 +80,26 @@ await pinch({x:1.5,y:0,z:-2.1});
 check('tapping an enclosed room floor selects its room',state(app).selectedKind==='room');
 const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-row'}).result.elements[0];
 check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
+await clickUi('insp-close');
+const hidden=(action='read')=>{process.env.BP_HIDDEN_ACTION=action;return cli(['browser','run','scripts/check-hidden-region.mjs']).result;};
+hidden('seed');await sleep(350);
+await pinch({x:1.524,y:.45,z:-3.048});
+check('real box fixture is selectable and Hide in AR appears',state(app).selectedKind==='fixture'&&cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hide-real'}).result.elements[0]?.state.visible);
+await clickUi('insp-hide-real');await sleep(350);
+let region=hidden();
+check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
+check('Inpaint scan is unavailable without aligned capture/provider',cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hidden-inpaint'}).result.elements[0]?.state.displayed===false);
+await clickUi('insp-hidden-width-more');await sleep(200);check('hidden region width nudge regenerates bounds',hidden().width===42);
+await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles to Planned',hidden().mode==='planned'&&hidden().mask);
+await clickUi('insp-hidden-mode');await sleep(200);check('Ghost restores physical view but retains safety outline',hidden().mode==='ghost'&&!hidden().mask&&hidden().border);
+await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles back to Auto',hidden().mode==='auto'&&hidden().mask);
+cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});await sleep(300);
+await clickUi('group-view');await clickUi('show-hidden-regions');await sleep(200);
+check('global Hidden objects toggle restores the physical view',!hidden().mask&&!hidden().border);
+await clickUi('show-hidden-regions');await sleep(200);
+check('global Hidden objects toggle restores visual portal',hidden().mask);
+await clickUi('insp-hidden-restore');await sleep(200);
+check('Restore removes the portal but preserves the real fixture',!hidden().id&&hidden().fixture);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

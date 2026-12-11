@@ -43,7 +43,7 @@ import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan['materials']];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan['materials'],Plan['hiddenRegions']];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -103,6 +103,7 @@ export class PlanViewSystem extends createSystem({
   private readonly builtinFloorMaterials:MeshStandardMaterial[]=[];
   private floorInputs: readonly unknown[] = [];
   private fixturePlan?: Plan;
+  private hiddenFixturesOn=false;
   private modelRevision = -1;
   private comparisonPlan?: Plan | null;
   private fixtureModels!: FixtureModels;
@@ -292,7 +293,7 @@ export class PlanViewSystem extends createSystem({
     const tool = app.getValue(AppState, 'tool') ?? Tool.None;
     const cutOrRemoved = tool === Tool.Cutout || tool === Tool.RealWall || tool === Tool.Delete ? tool : '';
     const outlineSelection = app.getValue(AppState, 'selectedKind') === Selection.Cutout ? selectedOf(app, Selection.Cutout) : '';
-    const outlines = `${cutOrRemoved}|${selectedOf(app, Selection.Wall)}|${outlineSelection}|${layerShown(app, 'realWalls')}|${layerShown(app, 'planWalls')}`;
+    const outlines = `${cutOrRemoved}|${selectedOf(app, Selection.Wall)}|${outlineSelection}|${layerShown(app, 'realWalls')}|${layerShown(app, 'planWalls')}|${app.getValue(AppState,'showHiddenRegions')}|${roomState.ready}`;
     const { session } = appContext();
     const base = session.store.plan;
     const review = session.review;
@@ -302,15 +303,15 @@ export class PlanViewSystem extends createSystem({
       this.drawFloor(plan);
     }
     const compare = review.isCurrent(base) ? plan === base ? review.previewPlan : base : null;
-    const fixturePlan = this.fixturePlan;
-    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models || fixturePlan.materials!==plan.materials ||
+    const fixturePlan = this.fixturePlan;const hiddenOn=inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions');
+    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models || fixturePlan.materials!==plan.materials || fixturePlan.hiddenRegions!==plan.hiddenRegions || hiddenOn!==this.hiddenFixturesOn ||
         fixturePlan.nodes !== plan.nodes || fixturePlan.walls !== plan.walls ||
         fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare || this.modelRevision !== this.fixtureModels.revision) {
-      this.fixturePlan = plan;
+      this.fixturePlan = plan;this.hiddenFixturesOn=hiddenOn;
       this.comparisonPlan = compare;
       this.modelRevision = this.fixtureModels.revision;
-      this.fixtureModels.rebuild(plan, compare, !!compare&&plan!==base);
-      const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.hasVisual(f.id))
+      this.fixtureModels.rebuild(plan, compare, !!compare&&plan!==base,hiddenOn);
+      const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.hasVisual(f.id)&&!(hiddenOn&&f.kind==='real'&&plan.hiddenRegions.some(r=>r.fixtureId===f.id)))
         .map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
       this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
       this.fixtureFill.geometry.dispose();
@@ -348,8 +349,8 @@ export class PlanViewSystem extends createSystem({
       && (this.wallsCanReveal || plan.cutouts.length > 0);
     const key = this.activeWalls?.key;
     if (!key || key[0] !== plan.nodes || key[1] !== plan.walls || key[2] !== plan.openings || key[3] !== plan.cutouts ||
-        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8]!==plan.materials) {
-      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines,plan.materials],
+        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8]!==plan.materials || key[9]!==plan.hiddenRegions) {
+      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines,plan.materials,plan.hiddenRegions],
         app, tool, reveals);
     }
     app.setValue(AppState, 'walls', plan.walls.length);
@@ -396,7 +397,7 @@ export class PlanViewSystem extends createSystem({
     const editingCuts = tool === Tool.Cutout || tool === Tool.Delete;
     const cutColors:number[]=[];
     const cut = cutoutEdges(plan, PLAN_SPACE, editingCuts ? null : selKind===Selection.Cutout?selId:'',cutColors);
-    const needsCutoutDepth = reveals || cut.length > 0;
+    const needsCutoutDepth = reveals || cut.length > 0 || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&plan.hiddenRegions.some(r=>r.mode!=='ghost'));
     const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const ghost=style.ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;

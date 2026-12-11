@@ -6,7 +6,7 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks','materials'].includes(action);
+  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks','materials','hidden'].includes(action);
   const budget = action === 'loading-fixture' ? 75000 : 35000;
   const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', String(budget)];
   try {
@@ -303,6 +303,17 @@ try {
   check('Show after restores the custom finish',await waitUntil(()=>browser('materials').wallRendered&&browser('materials').floorRendered));
   await clickUi('ai-proposal-apply');
   check('Apply commits the reusable material and both references',await waitUntil(()=>{const m=browser('materials');return m.committed&&m.wall&&m.room;}));
+  await send('Hide the coffee table in this corner');
+  check('no-scan hide previews a planned-finish stencil portal with safety outline',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&h.border&&h.planes&&!h.committed;}));
+  check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('No scan loaded')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
+  await clickUi('ai-proposal-compare');
+  check('Show before restores the physical view',await waitUntil(()=>!browser('hidden').mask&&!browser('hidden').region));
+  await clickUi('ai-proposal-compare');
+  check('Show after restores the portal',await waitUntil(()=>browser('hidden').mask));
+  await clickUi('ai-proposal-apply');
+  check('Apply commits a single hidden region',await waitUntil(()=>browser('hidden').committed));
+  await wrist();await clickUi('undo');
+  check('Undo restores the physical view and removes the region',await waitUntil(()=>!browser('hidden').committed&&!browser('hidden').mask));
   await send('Make this wall 106 inches');
   await clickUi('ai-proposal-discard');
   check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));

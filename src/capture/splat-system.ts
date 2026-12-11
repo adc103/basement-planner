@@ -1,3 +1,4 @@
+import {hiddenPortalState} from './hidden-portals.js';
 import { createSystem, Group, Matrix4, VisibilityState } from '@iwsdk/core';
 import { upRotation, type Up } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
@@ -44,12 +45,14 @@ export class SplatSystem extends createSystem({
   private rateShown: boolean | null = null;
   private rateSession: XRSession | null = null;
 
+  get hiddenScan(){return this.cuts.hiddenScan;}
   init(): void {
     this.root.name = 'Splat';
     this.root.visible = false;
     this.root.add(this.upright);
     this.world.createTransformEntity(this.root);
     this.cuts.renderer = this.world.renderer;
+    this.cleanupFuncs.push(()=>this.cuts.unload());
     debugLog.live.splatSettings = describeSplatSettings(splatSettings);
   }
 
@@ -75,7 +78,7 @@ export class SplatSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const pose = capture?.meta.pose ?? null;
     // Nothing in room coordinates while the plan's place is restoring or lost.
-    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
+    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (hiddenPortalState.regions.length>0 || this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
     if (!capture?.meta.hasSplat) {
       if (this.cutsFor) this.cuts.unload();
       this.cutsFor = '';
@@ -98,12 +101,13 @@ export class SplatSystem extends createSystem({
       });
     }
     const shows = wanted && this.cuts.loaded && this.mode === 'reveal';
-    this.root.visible = shows;
+    const hidden=this.cuts.updateHidden(wanted&&hiddenPortalState.regions.length>0,pose,capture?.meta.analysis.floorY??0,this.upright.quaternion);
+    this.root.visible = shows||hidden;
     const {session}=appContext();
     this.cuts.update(shows, session.review.effectivePlan(session.store.plan), pose, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
     perfContext.splatSet = this.cuts.shown.count ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]` : '';
     this.appliedFrame = frameClock.n;
-    this.frameRate(shows);
+    this.frameRate(shows||hidden);
     perfContext.splat = shows ? this.mode : 'off';
     if (shows) splatWork.drawnFrames++;
     const st = this.failed ? 'failed' : this.cutsFor ? (this.cuts.loaded ? 'ready' : 'loading') : 'none';
@@ -111,7 +115,7 @@ export class SplatSystem extends createSystem({
     app.setValue(AppState, 'splatState', st);
     app.setValue(AppState, 'splatLateModes', renderChecks.lateModeChanges);
     debugLog.live.splat = `${st}/${this.mode}`;
-    if (!shows || !capture || !pose) return;
+    if ((!shows&&!hidden) || !capture || !pose) return;
     const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
     this.root.position.set(o.x, o.y, o.z);
     this.root.rotation.set(0, o.rotY, 0);

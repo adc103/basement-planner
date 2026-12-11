@@ -1,3 +1,4 @@
+import {DiminishedViewSystem} from './plan/diminished-view.js';
 import { FloatingPanelMotionSystem } from './ui/spatial-panel.js';
 import {
   DepthSensingSystem, IBLGradient, GroundShadowSystem,
@@ -98,6 +99,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     Scan: ScanSystem,
     Reveal: RevealSystem,
     Splat: SplatSystem,
+    DiminishedView:DiminishedViewSystem,
     Input: InputSystem,
     Workspace: WorkspaceSystem,
     PanelUI: PanelUISystem,
@@ -246,6 +248,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(FloatingPanelMotionSystem);
   world.registerSystem(NativePanelLayersSystem);
   // RevealSystem decides this frame's see-through (masks, clips, splat mode) before SplatSystem sets the draw state.
+  world.registerSystem(DiminishedViewSystem);
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);
   guardSystems(world, SYSTEM_NAMES);
