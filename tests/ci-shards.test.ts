@@ -5,15 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { emulatorShards } from '../scripts/ci-reuse.mjs';
 
 describe('CI scenario coverage',()=>{
-  it('runs every scenario exactly once across the matrix, with both see-through parts',()=>{
+  it('runs every scenario exactly once across the matrix, with all independent see-through and AI workspace parts',()=>{
     const files = readdirSync('scripts/scenarios').filter(file=>file.endsWith('.mjs'));
     const expected = files.flatMap(file=>file==='see-through.mjs'
-      ? [file+':geometry',file+':history'] : [file]).sort();
+      ? [file+':geometry',file+':history'] : file==='ai-workspace.mjs'
+      ? ['conversation','reasoning','artifacts','materials','layout','camera'].map(part=>file+':'+part) : [file]).sort();
     const actual: string[] = [];
     for(let i=1;i<=emulatorShards;i++){
       const shard=execFileSync(process.execPath,['scripts/scenarios.mjs','--list',`--shard=${i}/${emulatorShards}`],{encoding:'utf8'});
       const labels=shard.match(/: (.*?) \(about /)?.[1]?.split(', ');
       expect(labels?.length).toBeGreaterThan(0);
+      expect(labels!.filter(label=>label.startsWith('ai-workspace.mjs:')).length).toBeLessThanOrEqual(1);
       actual.push(...labels!);
     }
     expect(actual.sort()).toEqual(expected);

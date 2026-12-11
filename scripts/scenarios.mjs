@@ -10,12 +10,15 @@
 // scenario counts as DEFAULT_S until it is added there.
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
+import { aiWorkspaceParts } from './ai-workspace-parts.mjs';
 
-// Conservative durations (seconds): recent CI runs. The live AI workspace
-// passed every assertion reached in 600s on PR #23 before hitting the old timeout. In CI
-// see-through is split into two independent scenarios, each with cold setup.
+// Conservative durations (seconds), based on recent CI logs. Parts include
+// their own cold setup and are scheduled independently.
 const SECONDS = {
-  'ai-setup.mjs': 53, 'ai-workspace.mjs': 1700,
+  'ai-setup.mjs': 53,
+  'ai-workspace.mjs:conversation': 550, 'ai-workspace.mjs:reasoning': 400,
+  'ai-workspace.mjs:artifacts': 220, 'ai-workspace.mjs:materials': 240,
+  'ai-workspace.mjs:layout': 320, 'ai-workspace.mjs:camera': 500,
   'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
   'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
   'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
@@ -28,10 +31,8 @@ const SECONDS = {
   'wall-controls.mjs': 53,
 };
 const DEFAULT_S = 90;
-// The live workspace exercises several complete conversations, streamed replies,
-// proposal editing and camera capture. Software-rendered CI can take much longer
-// than the shorter scenarios. Keep all checks and give only this file extra time.
-const TIMEOUT_MS = { 'ai-workspace.mjs': 40 * 60_000 };
+// Each AI part has a bounded budget, not a single 40-minute serial run.
+const TIMEOUT_MS = { 'ai-workspace.mjs': 15 * 60_000 };
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
 const args = process.argv.slice(2);
@@ -43,9 +44,12 @@ const files = readdirSync(new URL('./scenarios/', import.meta.url))
   .filter((f) => !names.length || names.some((n) => f.includes(n)))
   .sort();
 
-let scenarios = files.flatMap(file => shardArg && file === 'see-through.mjs'
-  ? ['geometry', 'history'].map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
-  : [{ file, label: file, args: [] }]);
+let scenarios = files.flatMap(file => {
+  const parts = file === 'ai-workspace.mjs' ? aiWorkspaceParts
+    : shardArg && file === 'see-through.mjs' ? ['geometry', 'history'] : [];
+  return parts.length ? parts.map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
+    : [{ file, label: file, args: [] }];
+});
 
 if (shardArg) {
   const [k, n] = shardArg.slice('--shard='.length).split('/').map(Number);
