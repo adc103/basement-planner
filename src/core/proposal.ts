@@ -1,3 +1,4 @@
+import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
 import { CEILING_TYPES, FINISHES, FixtureSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
@@ -60,6 +61,8 @@ const settingsPatch = z.strictObject({
 export const ProposalSchema = z.object({
   summary: z.string().trim().min(1).max(240),
   changes: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('defineMaterial'), id: MaterialIdSchema, material: CustomMaterialSchema }),
+    z.strictObject({ kind: z.literal('setSurfaceMaterial'), target: z.enum(['wall','room-floor','room-ceiling','default-floor','fixture']), id: z.string().optional(), materialId: MaterialIdSchema.nullable() }),
     z.strictObject({ kind: z.literal('patchWall'), id: z.string(), patch: wallPatch }),
     z.strictObject({ kind: z.literal('patchCutout'), id: z.string(), patch: cutoutPatch }),
     z.strictObject({ kind: z.literal('patchFixture'), id: z.string(), patch: fixturePatch }),
@@ -125,9 +128,37 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
     const checkAsset = (id?: string | null) => {
       if (id != null && !resolveFixtureModel(draft.models, id)) throw new Error(`Model "${id}" is undefined. Define it before using it.`);
     };
+    const checkMaterial = (id?: string | null) => {
+      if (id != null && !Object.hasOwn(draft.materials,id)) throw new Error(`Material "${id}" is undefined. Define it before using it.`);
+    };
     const roomFaces = () => findRoomFaces({ ...draft, walls: draft.walls.filter((wall) => !wall.demolish) });
     for (const change of proposal.changes) {
       switch (change.kind) {
+        case 'defineMaterial': {
+          const id=change.id;
+          if(draft.walls.some(w=>w.locked&&w.materialId===id)||draft.rooms.some(r=>r.locked&&(r.floorMaterialId===id||r.ceilingMaterialId===id))||draft.fixtures.some(f=>f.locked&&f.materialId===id)) throw new Error('That material is used by a locked surface. Define a new material ID instead.');
+          draft.materials[id]=change.material;
+          break;
+        }
+        case 'setSurfaceMaterial': {
+          checkMaterial(change.materialId);
+          const id=change.id, materialId=change.materialId??undefined;
+          if(change.target==='default-floor'){
+            if(id!==undefined)throw new Error('Default floor does not have a target ID.');
+            if(materialId)draft.settings.defaultFloorMaterialId=materialId;else delete draft.settings.defaultFloorMaterialId;
+          }else{
+            if(!id)throw new Error('Choose the target surface ID.');
+            if(change.target==='wall'){const wall=wallForEdit(id);if(materialId)wall.materialId=materialId;else delete wall.materialId;}
+            else if(change.target==='room-floor'){const room=roomForEdit(id);if(materialId)room.floorMaterialId=materialId;else delete room.floorMaterialId;}
+            else if(change.target==='room-ceiling'){const room=roomForEdit(id);if(materialId)room.ceilingMaterialId=materialId;else delete room.ceilingMaterialId;}
+            else{
+              const fixture=draft.fixtures.find(f=>f.id===id);
+              if(!fixture||fixture.locked)throw new Error('Choose a fixture that exists and is unlocked.');
+              if(materialId)fixture.materialId=materialId;else delete fixture.materialId;
+            }
+          }
+          break;
+        }
         case 'patchWall': {
           const wall = draft.walls.find(item => item.id === wallId(change.id));
           if (!wall || wall.locked) throw new Error('Choose a wall that exists and is unlocked.');
@@ -142,7 +173,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           if (p.height !== undefined) setWallHeight(draft, wall.id, p.height);
           if (p.thickness !== undefined) setWallThickness(draft, wall.id, p.thickness);
           if (p.studSize !== undefined) wall.framing.studSize = p.studSize;
-          if (p.paint !== undefined) wall.paint = p.paint;
+          if (p.paint !== undefined) {wall.paint = p.paint;delete wall.materialId;}
           if (p.demolish !== undefined) setWallRemoved(draft, wall.id, p.demolish);
           break;
         }
@@ -176,12 +207,15 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           const room = roomForEdit(change.id);
           const { ceilingHeight, ...patch } = change.patch;
           Object.assign(room, patch);
+          if(patch.finish!==undefined)delete room.floorMaterialId;
+          if(patch.ceilingPaint!==undefined)delete room.ceilingMaterialId;
           if (ceilingHeight !== undefined) room.ceilingHeight = ceilingHeight === null ? null : Math.min(ceilingHeight, draft.settings.joistHeight ?? Infinity);
           if (patch.name !== undefined) touchedRooms.add(room.id);
           break;
         }
         case 'patchSettings':
           Object.assign(draft.settings, change.patch);
+          if(change.patch.defaultFloorFinish!==undefined)delete draft.settings.defaultFloorMaterialId;
           break;
         case 'wallHeight': {
           const wall = wallForEdit(change.id);
@@ -193,13 +227,13 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'setDefaultFloorFinish':
-          draft.settings.defaultFloorFinish = change.finish;
+          draft.settings.defaultFloorFinish = change.finish;delete draft.settings.defaultFloorMaterialId;
           if (change.applyToRooms) for (const room of draft.rooms) {
-            if (!room.locked) room.finish = change.finish;
+            if (!room.locked) {room.finish = change.finish;delete room.floorMaterialId;}
           }
           break;
         case 'floorFinish': {
-          roomForEdit(change.id).finish = change.finish;
+          const room=roomForEdit(change.id);room.finish = change.finish;delete room.floorMaterialId;
           break;
         }
         case 'addWall': {
@@ -223,7 +257,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'setWallPaint':
-          wallForEdit(change.id).paint = change.paint;
+          {const wall=wallForEdit(change.id);wall.paint = change.paint;delete wall.materialId;}
           break;
         case 'moveWall':
           moveWall(draft, wallForEdit(change.id).id, { x: change.dx, y: change.dy });
@@ -357,6 +391,9 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
 }
 
 function validatePreviewGeometry(plan: Plan, result: Plan): void {
+  const changedMaterial=(id?:string)=>!!id&&plan.materials[id]!==result.materials[id];
+  if(plan.walls.some(w=>w.locked&&changedMaterial(w.materialId))||plan.rooms.some(r=>r.locked&&(changedMaterial(r.floorMaterialId)||changedMaterial(r.ceilingMaterialId)))||plan.fixtures.some(f=>f.locked&&changedMaterial(f.materialId)))throw new Error('That would change a locked material.');
+
   if (plan.settings.joistHeight !== result.settings.joistHeight) {
     if (result.settings.joistHeight !== null && result.rooms.some(room =>
         room.ceilingHeight !== null && room.ceilingHeight > result.settings.joistHeight!))
@@ -441,7 +478,9 @@ export class ProposalReview {
   private refreshDiff(plan: Plan, after: Plan): void {
     this.changedWalls = changedIds(plan.walls, after.walls);
     this.changedRooms = changedIds(plan.rooms, after.rooms);
-    this.changedDefaultFloor = plan.settings.defaultFloorFinish !== after.settings.defaultFloorFinish;
+    const materialChanged=(id?:string)=>!!id&&plan.materials[id]!==after.materials[id];
+    this.changedDefaultFloor = plan.settings.defaultFloorFinish !== after.settings.defaultFloorFinish ||
+      plan.settings.defaultFloorMaterialId!==after.settings.defaultFloorMaterialId || materialChanged(after.settings.defaultFloorMaterialId);
     this.changedOpenings = changedIds(plan.openings, after.openings);
     this.changedFixtures = changedIds(plan.fixtures, after.fixtures);
     this.changedCutouts = changedIds(plan.cutouts, after.cutouts);
@@ -450,8 +489,14 @@ export class ProposalReview {
       const old = ceilings.get(id);
       const next = after.rooms.find((room) => room.id === id);
       return !old || !next || old.ceilingType !== next.ceilingType ||
-        old.ceilingHeight !== next.ceilingHeight || old.ceilingPaint !== next.ceilingPaint;
+        old.ceilingHeight !== next.ceilingHeight || old.ceilingPaint !== next.ceilingPaint || old.ceilingMaterialId!==next.ceilingMaterialId;
     }));
+    for(const wall of after.walls)if(materialChanged(wall.materialId))this.changedWalls.add(wall.id);
+    for(const room of after.rooms){
+      if(materialChanged(room.floorMaterialId))this.changedRooms.add(room.id);
+      if(materialChanged(room.ceilingMaterialId)){this.changedRooms.add(room.id);this.changedCeilings.add(room.id);}
+    }
+    for(const fixture of after.fixtures)if(materialChanged(fixture.materialId))this.changedFixtures.add(fixture.id);
     const changedModels = new Set([...Object.keys(plan.models), ...Object.keys(after.models)]
       .filter((id) => plan.models[id] !== after.models[id]));
     for (const fixture of after.fixtures) if (fixture.assetId && changedModels.has(fixture.assetId)) this.changedFixtures.add(fixture.id);

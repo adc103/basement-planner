@@ -6,7 +6,7 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks'].includes(action);
+  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks','materials'].includes(action);
   const budget = action === 'loading-fixture' ? 75000 : 35000;
   const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', String(budget)];
   try {
@@ -190,6 +190,7 @@ try {
     calls.length === 3 && calls[2].height === 110 && calls[2].history.length === 0 && !calls[2].priorSummary
       && transcript === '' && replies()[0]?.text === 'The wall is 110 inches tall.' && !shown('proposal-apply'));
   const tail = () => replies().find((reply) => reply.text === 'End of the layout notes.');
+  await waitUntil(()=>!!tail());
   check('the fixed conversation area keeps the composer visible for an unusually long reply',
     layout(workspace, '#ai-thread').panel.computedSize?.width === 920 &&
       cardHeight() === emptyHeight && shown('ai-send')
@@ -210,8 +211,7 @@ try {
   await send('Summarize that in a few points.');
   const summaryTitle = replies().find((reply) => reply.text === 'Wall summary');
   const summaryEnd = replies().find((reply) => reply.text === 'End of the summary.');
-  check('the short structured reply is visible when it arrives', summaryTitle?.state.visible === true &&
-    !summaryTitle?.state.clipped && summaryEnd?.state.visible === true && !summaryEnd?.state.clipped);
+  check('the short structured reply is visible when it arrives', await waitUntil(()=>{const title=replies().find(r=>r.text==='Wall summary'),end=replies().find(r=>r.text==='End of the summary.');return title?.state.visible&&!title.state.clipped&&end?.state.visible&&!end.state.clipped;}));
   await send('Hold this request until Stop');
   check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
   check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
@@ -226,7 +226,7 @@ try {
   check('Stop removes the aborted bubble', !users().some((entry) => entry.text === stopped));
   await send(stopped);
   check('resending the restored draft adds exactly one user bubble and receives a reply',
-    users().filter((entry) => entry.text === stopped).length === 1 && replies().some((entry) => entry.text === 'Ready to continue.'));
+    await waitUntil(()=>users().filter((entry) => entry.text === stopped).length === 1 && replies().some((entry) => entry.text === 'Ready to continue.')));
 
   await send('Stream a thought');
   const thought = () => layout(workspace, '.chat-thought-copy').elements.at(-1);
@@ -292,6 +292,17 @@ try {
     check('saved artifact reopens its proposal',await waitUntil(()=>shown('ai-proposal-apply')));
     await clickUi('ai-proposal-discard');
   }
+  browser('attach-files');
+  check('reference image attached for material matching',await waitUntil(()=>state(app).workspacePhotoCount===1));
+  await send('Match the oak sample to the wall and room floor');
+  check('AI custom material previews as PBR on both wall and room floor',await waitUntil(()=>{const m=browser('materials');return m.wallRendered&&m.floorRendered&&m.room&&!m.committed;}));
+  check('material artifact includes a human-readable material chip',layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Warm White Oak') && browser('status').calls.at(-1).images.length===1);
+  await clickUi('ai-proposal-compare');
+  check('Show before removes the custom material preview',await waitUntil(()=>!browser('materials').defined&&!browser('materials').wallRendered));
+  await clickUi('ai-proposal-compare');
+  check('Show after restores the custom finish',await waitUntil(()=>browser('materials').wallRendered&&browser('materials').floorRendered));
+  await clickUi('ai-proposal-apply');
+  check('Apply commits the reusable material and both references',await waitUntil(()=>{const m=browser('materials');return m.committed&&m.wall&&m.room;}));
   await send('Make this wall 106 inches');
   await clickUi('ai-proposal-discard');
   check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));
@@ -379,6 +390,7 @@ try {
   await wrist();
   check('Camera opens a head-locked viewfinder, hides chat, and exposes Cancel on wrist',
     state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
+  check('live uncropped camera preview has the exact shot aspect ratio',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs((s.viewfinder.scale[0]*.64)/(s.viewfinder.scale[1]*.4)-168/104)<.02;}));
   await clickUi('ai-camera-cancel');
   check('Cancel returns to chat without taking a photo', await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send')) && state(app).workspacePhotoCount===0);
 

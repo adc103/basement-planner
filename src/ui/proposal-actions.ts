@@ -19,10 +19,12 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
   let status: string;
   if (action === 'apply') {
     const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
+    const ceilings=review.changedCeilings.size>0;
     const applied = review.apply(store);
     if(applied)feedback.emit('commit');
-    if (applied && floors) {
-      app.setValue(AppState, 'showFloorFinishes', true);
+    if(applied&&ceilings)app.setValue(AppState,'showCeilings',true);
+    if (applied && (floors||ceilings)) {
+      if(floors)app.setValue(AppState, 'showFloorFinishes', true);
       saveShowPrefs(app);
     }
     status = applied ? 'Proposal applied. Undo restores the previous plan.' : 'The plan changed. Create a new proposal.';

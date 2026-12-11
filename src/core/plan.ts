@@ -1,3 +1,4 @@
+import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { z } from 'zod';
 import { ModelIdSchema, ProceduralModelSchema } from './proceduralModel.js';
 
@@ -55,6 +56,7 @@ export const NodeSchema = z.object({
 export type PlanNode = z.infer<typeof NodeSchema>;
 
 export const WallSchema = z.object({
+  materialId: MaterialIdSchema.optional(),
   id: z.string(),
   a: z.string(),
   b: z.string(),
@@ -194,6 +196,8 @@ export type CeilingType = (typeof CEILING_TYPES)[number];
 
 /** A named room. Its outline is the closed wall loop containing `seed`. */
 export const RoomSchema = z.object({
+  floorMaterialId: MaterialIdSchema.optional(),
+  ceilingMaterialId: MaterialIdSchema.optional(),
   id: z.string(),
   name: z.string(),
   seed: PointSchema,
@@ -371,6 +375,7 @@ export const SettingsSchema = z.object({
   /** Floor finish for the area outside named rooms. */
   floorFinish: z.enum(FINISHES).default('none'),
   defaultFloorFinish: z.enum(FINISHES).default('none'),
+  defaultFloorMaterialId: MaterialIdSchema.optional(),
   /** Default underside height for new soffits, inches. */
   soffitBottom: z.number().positive().default(84),
 });
@@ -393,6 +398,7 @@ export const PlanSchema = z.object({
   cutouts: z.array(CutoutSchema).default([]),
   fixtures: z.array(FixtureSchema).default([]),
   models: z.record(ModelIdSchema, ProceduralModelSchema).default({}),
+  materials: z.record(MaterialIdSchema, CustomMaterialSchema).default({}),
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
   constraints: z.array(ConstraintSchema).default([]),

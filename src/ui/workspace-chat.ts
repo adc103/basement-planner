@@ -1,3 +1,4 @@
+import type { Plan } from '../core/plan.js';
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { artifactChips, artifactFixture } from '../core/chat-artifacts.js';
 import type { Proposal } from '../core/proposal.js';
@@ -91,7 +92,7 @@ export class WorkspaceChat {
     this.paintThought(thought);
   }
 
-  finishAssistantTurn(text: string, elapsedSec: number, proposal?:Proposal): void {
+  finishAssistantTurn(text: string, elapsedSec: number, proposal?:Proposal, materials?:Plan['materials']): void {
     const entry = this.pending;
     this.pending = undefined;
     if (!entry) { this.append('assistant', text); return; }
@@ -110,7 +111,7 @@ export class WorkspaceChat {
     entry.text = text;
     this.addCopy(entry.bubble, false, text);
     this.addReplyActions(entry);
-    if(proposal)this.addArtifact(entry,proposal);
+    if(proposal)this.addArtifact(entry,proposal,materials);
     this.scrollTo = entry;this.scrollTarget=-1;
     this.scrollFrames = 2;
   }
@@ -169,13 +170,13 @@ export class WorkspaceChat {
     const serial=++this.serial,row=new UIKit.Container({flexDirection:'row',gap:6});
     row.add(this.button('ai-replay-'+serial,'Replay',()=>this.actions?.replay(entry.text)).button,this.button('ai-revise-'+serial,'Revise',()=>this.actions?.revise(entry.text)).button);entry.bubble.add(row);
   }
-  private addArtifact(entry:Message,proposal:Proposal):void{
+  private addArtifact(entry:Message,proposal:Proposal,materials?:Plan['materials']):void{
     if(!this.actions)return;
     const snapshot=structuredClone(proposal),serial=++this.serial,card=new UIKit.Container({width:'100%',flexDirection:'column',gap:6,padding:9,borderRadius:8,borderWidth:1,borderColor:'#46e2bc',backgroundColor:'#232a33'},['chat-artifact']);
     const status=new UIKit.Text({text:'Active preview',color:'#46e2bc',fontSize:14},['chat-artifact-status']);
     card.add(new UIKit.Text({text:snapshot.summary,fontSize:19,fontWeight:700,color:'#f4f4f5'}),status);
     const chips=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:4});
-    for(const chip of artifactChips(snapshot))chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'}));card.add(chips);
+    for(const chip of artifactChips(snapshot,materials))chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));card.add(chips);
     const buttons=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:6});
     const preview=this.button('ai-artifact-preview-'+serial,'Preview in room',()=>{const instance=this.actions?.preview(snapshot);if(instance){artifact.instance=instance;this.activeArtifact=null;}});
     buttons.add(preview.button);

@@ -119,7 +119,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
-      removed: w.demolish, locked: w.locked, paint: w.paint, studSize: w.framing.studSize };
+      removed: w.demolish, locked: w.locked, paint: w.paint, materialId:w.materialId, studSize: w.framing.studSize };
   });
   const openings = sorted(plan.openings).map((o) => ({
     id: o.id, wall: o.wallId, type: o.type, kind: o.kind, offset: inches(o.offset), width: inches(o.width),
@@ -155,7 +155,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     joistHeight: plan.settings.joistHeight,
     rooms: sorted(resolved.map(({ room, face }) => {
       const info = ceilingFor(plan, room, face?.outline ?? null);
-      return { id: room.id, ceilingType: info.type, ceilingHeight: info.height, ceilingPaint: room.ceilingPaint };
+      return { id: room.id, ceilingType: info.type, ceilingHeight: info.height, ceilingPaint: room.ceilingPaint, ceilingMaterialId:room.ceilingMaterialId };
     })),
     soffits: sorted(fixtureSoffits(plan)).map(({ id, bottom }) => ({ id, bottom: inches(bottom) })),
   };
@@ -166,7 +166,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
       height: inches(Math.max(...v) - bottom), bottom: inches(bottom) };
   });
   const rooms = resolved.map(({ room, face }) => ({
-    id: room.id, label: room.name, finish: room.finish, seed: xy(room.seed), inner: face?.inner.map(xy) ?? null,
+    id: room.id, label: room.name, finish: room.finish, floorMaterialId:room.floorMaterialId, ceilingMaterialId:room.ceilingMaterialId, seed: xy(room.seed), inner: face?.inner.map(xy) ?? null,
     holes: face?.holes.map((hole) => hole.map(xy)) ?? [],
   }));
   const toA = (o: Plan['openings'][number]) => o.offset - o.width / 2;
@@ -185,13 +185,13 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     side: f.attachment.kind === 'wall' ? f.attachment.side : null,
     planningEnvelope: [Math.max(30, inches(f.width)), 36, Math.max(78, inches(fixtureTop(plan, f)))],
   }));
-  return { revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models,
+  return { revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models, materials:sorted(Object.entries(plan.materials).map(([id,material])=>({id,...material}))),
     takeoff: { studs: takeoff.studs, plateFeet: inches(takeoff.plateFeet), drywallSheets: takeoff.drywallSheets,
       flooring: takeoff.flooring.map((entry) => ({ ...entry, areaSqFt: inches(entry.areaSqFt) })) },
     marks: marks.map((m) => m.kind === 'area'
       ? { id: m.id, kind: m.kind, surface: m.surface, points: m.points.map((p) => p.map(inches)), normal: m.normal }
       : { id: m.id, kind: m.kind, surface: m.surface, point: [m.x, m.y, m.z].map(inches), normal: m.normal }),
-    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, wallHeight: plan.settings.wallHeight, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
+    selection, viewer, ...(detectedObjects.length ? { detectedObjects: detectedObjects.map(object => ({ label: object.label, center: object.center.map(inches), size: object.size.map(inches) })) } : {}), defaultFloorFinish: plan.settings.defaultFloorFinish, defaultFloorMaterialId:plan.settings.defaultFloorMaterialId, wallHeight: plan.settings.wallHeight, clearances: { doors, panels, narrowHallways: takeoff.narrowHallways
       .map(({ name, clearIn }) => ({ name, clearIn: inches(clearIn) }))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.clearIn - b.clearIn)) } };
 }

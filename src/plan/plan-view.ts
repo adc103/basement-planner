@@ -1,3 +1,4 @@
+import { ProceduralMaterialCache, applyPhysicalUV, physicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
 import { floorTexture, FLOOR_TEXTURE_FINISHES } from './floor-texture.js';
 import { editTarget } from '../app/edit-target.js';
@@ -42,7 +43,7 @@ import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan['materials']];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -96,6 +97,10 @@ export class PlanViewSystem extends createSystem({
   private inXR = false;
   private wallCache: WallGeometryState[] = [];
   private activeWalls?: WallGeometryState;
+  private readonly floorMaterials=new ProceduralMaterialCache();
+  private readonly wallMaterials=new ProceduralMaterialCache();
+  private readonly customWalls:Entity[]=[];
+  private readonly builtinFloorMaterials:MeshStandardMaterial[]=[];
   private floorInputs: readonly unknown[] = [];
   private fixturePlan?: Plan;
   private modelRevision = -1;
@@ -157,6 +162,7 @@ export class PlanViewSystem extends createSystem({
     this.floor = new Mesh(new BufferGeometry(), FLOOR_TEXTURE_FINISHES.map(finish=>new MeshStandardMaterial({
       vertexColors:true,side:DoubleSide,roughness:.95,map:typeof document==='undefined'?null:floorTexture(finish),
     })));
+    this.builtinFloorMaterials.push(...this.floor.material);
     this.floor.renderOrder=RENDER_ORDER.floor;
     this.floor.name = 'RoomFloorFinishes';
     this.floor.visible = false;
@@ -164,7 +170,8 @@ export class PlanViewSystem extends createSystem({
     this.cleanupFuncs.push(() => {
       this.floor.removeFromParent();
       this.floor.geometry.dispose();
-      for(const material of this.floor.material){material.map?.dispose();material.dispose();}
+      for(const material of this.builtinFloorMaterials){material.map?.dispose();material.dispose();}
+      this.floorMaterials.dispose();
     });
     this.fixtureFill = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
       color: 0xc28c43, transparent: true, opacity: 0.18, roughness: 0.9, depthWrite: false, side: DoubleSide,
@@ -191,6 +198,7 @@ export class PlanViewSystem extends createSystem({
     this.fixtureModels = new FixtureModels(this.world, parent);
     planSpace.add(this.fixtureFill, this.fixtureEdges, this.fixtureModels.boxes, this.fixtureModels.rects, this.highlights, this.removedHighlights);
     this.cleanupFuncs.push(() => {
+      this.clearCustomWalls();this.wallMaterials.dispose();
       this.fixtureModels.dispose();
       this.fixtureFillEntity?.dispose({ disposeResources: false });
       this.plannedEntity?.dispose({ disposeResources: false });
@@ -289,13 +297,13 @@ export class PlanViewSystem extends createSystem({
     const base = session.store.plan;
     const review = session.review;
     const plan = review.effectivePlan(base);
-    if (this.floorInputs[0] !== plan.nodes || this.floorInputs[1] !== plan.walls || this.floorInputs[2] !== plan.rooms || this.floorInputs[3] !== plan.settings.defaultFloorFinish) {
-      this.floorInputs = [plan.nodes, plan.walls, plan.rooms, plan.settings.defaultFloorFinish];
+    if (this.floorInputs[0] !== plan.nodes || this.floorInputs[1] !== plan.walls || this.floorInputs[2] !== plan.rooms || this.floorInputs[3] !== plan.settings.defaultFloorFinish || this.floorInputs[4]!==plan.settings.defaultFloorMaterialId || this.floorInputs[5]!==plan.materials) {
+      this.floorInputs = [plan.nodes, plan.walls, plan.rooms, plan.settings.defaultFloorFinish,plan.settings.defaultFloorMaterialId,plan.materials];
       this.drawFloor(plan);
     }
     const compare = review.isCurrent(base) ? plan === base ? review.previewPlan : base : null;
     const fixturePlan = this.fixturePlan;
-    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models ||
+    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models || fixturePlan.materials!==plan.materials ||
         fixturePlan.nodes !== plan.nodes || fixturePlan.walls !== plan.walls ||
         fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare || this.modelRevision !== this.fixtureModels.revision) {
       this.fixturePlan = plan;
@@ -340,8 +348,8 @@ export class PlanViewSystem extends createSystem({
       && (this.wallsCanReveal || plan.cutouts.length > 0);
     const key = this.activeWalls?.key;
     if (!key || key[0] !== plan.nodes || key[1] !== plan.walls || key[2] !== plan.openings || key[3] !== plan.cutouts ||
-        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines) {
-      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines],
+        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8]!==plan.materials) {
+      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines,plan.materials],
         app, tool, reveals);
     }
     app.setValue(AppState, 'walls', plan.walls.length);
@@ -355,6 +363,7 @@ export class PlanViewSystem extends createSystem({
 
   private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean): void {
     if (this.activeWalls && same(key, this.activeWalls.key)) return;
+    this.drawCustomWalls(plan,app);
     const objects = this.wallObjects();
     let state = this.wallCache.find((entry) => same(key, entry.key));
     if (state) {
@@ -399,6 +408,7 @@ export class PlanViewSystem extends createSystem({
     const planned: WallPrism[] = [];
     const real: WallPrism[] = [];
     const realOutline: WallPrism[] = [];
+    const plannedOutline:WallPrism[]=[];
     const removed: WallPrism[] = [];
     const holed: HoleVertex[] = [];
     const holedColors: number[] = [];
@@ -413,6 +423,7 @@ export class PlanViewSystem extends createSystem({
         if (editingRemoved || (selKind === Selection.Wall && selId === wall.id)) removed.push(...wallPrisms(fp, { ...wall, height: wall.height }, []));
         continue;
       }
+      const custom=!!(wall.materialId&&plan.materials[wall.materialId]);
       const existing = wall.kind === 'existing';
       const visible = wall.id === selWall || (existing ? showReal : showPlanned);
       // XR real-wall visibility controls the overlay. The physical wall can
@@ -432,20 +443,20 @@ export class PlanViewSystem extends createSystem({
         if (holedDepth) depthHoled.push(...triangles);
         if (cuts.length) {
           if (visible) {
-            holed.push(...triangles);
+            if(!custom)holed.push(...triangles);
             const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
-            for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
+            if(!custom)for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
             realOutline.push(...wallPrisms(fp, shown, []));
           }
           continue;
         }
       }
       const prisms = wallPrisms(fp, shown, openings);
-      if (visible) (existing ? real : planned).push(...prisms);
+      if (visible) (custom?(existing?realOutline:plannedOutline):(existing ? real : planned)).push(...prisms);
       if (blocksCutout && !holedDepth) depthPrisms.push(...prisms);
       if (visible && !existing && ghost && cut.length) ghostDepth.push(...prisms);
     }
-    this.fill(this.planned, planned, paint, 0xe9e4da);
+    this.fill(this.planned, planned, paint, 0xe9e4da,plannedOutline);
     let realN = 0;
     let plannedN = 0;
     for (const wall of plan.walls) {
@@ -471,6 +482,49 @@ export class PlanViewSystem extends createSystem({
     return [realN, plannedN];
   }
 
+  private clearCustomWalls():void{
+    for(const entity of this.customWalls){
+      const mesh=entity.object3D;
+      if(entity.hasComponent(DepthOccludable))entity.removeComponent(DepthOccludable);
+      entity.dispose({disposeResources:false});
+      if(mesh instanceof Mesh)mesh.geometry.dispose();
+    }
+    this.customWalls.length=0;
+  }
+
+  private drawCustomWalls(plan:Plan,app:Entity):void{
+    this.clearCustomWalls();this.wallMaterials.sync(plan.materials);
+    if(!Object.keys(plan.materials).length)return;
+    const footprints=computeFootprints(plan),style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
+    const selected=selectedOf(app,Selection.Wall);
+    for(const wall of plan.walls){
+      const id=wall.materialId,definition=id?plan.materials[id]:undefined,fp=footprints.get(wall.id);
+      if(!id||!definition||!fp||wall.demolish)continue;
+      const existing=wall.kind==='existing';
+      if(wall.id!==selected&&!layerShown(app,existing?'realWalls':'planWalls'))continue;
+      const height=displayedWallHeight(style,wall.height,existing),shown=height===wall.height?wall:{...wall,height};
+      const openings=plan.openings.filter(o=>o.wallId===wall.id),cuts=plan.cutouts.filter(c=>c.wallId===wall.id);
+      let positions:Float32Array;
+      if(existing&&(cuts.length||openings.length)){
+        const triangles=holedWallTriangles(fp,height,[...cuts.map(c=>c.points),...openings.map(openingPolygon)]);
+        positions=new Float32Array(triangles.length*3);
+        for(let i=0;i<triangles.length;i++){const v=triangles[i],w=planToWorld(PLAN_SPACE,v.p);positions.set([w.x,v.h*INCH_M,w.z],i*3);}
+      }else positions=prismPositions(wallPrisms(fp,shown,openings),PLAN_SPACE);
+      if(!positions.length)continue;
+      const geometry=new BufferGeometry().setAttribute('position',new BufferAttribute(positions,3));
+      geometry.computeVertexNormals();
+      const {a,b}=wallEnds(plan,wall),length=Math.hypot(b.x-a.x,b.y-a.y)||1;
+      applyPhysicalUV(geometry,definition,'wall',(b.x-a.x)/length,(b.y-a.y)/length);
+      const ghost=!existing&&style.ghost;
+      const material=this.wallMaterials.get(id,definition,existing?'real-wall':ghost?'ghost-wall':'solid-wall',{
+        transparent:ghost,opacity:ghost?style.plannedOpacity:1,depthWrite:!ghost,side:DoubleSide,
+      });
+      const mesh=new Mesh(geometry,material);mesh.name='CustomWallMaterial:'+wall.id;mesh.renderOrder=RENDER_ORDER.walls;mesh.frustumCulled=false;
+      const entity=this.world.createTransformEntity(mesh,{parent:planSpaceEntity(this.world)});
+      entity.addComponent(DepthOccludable,{mode:OcclusionShadersMode.MinMaxSoftOcclusion});this.customWalls.push(entity);
+    }
+  }
+
   private fillCutoutDepth(mesh: typeof this.cutoutDepth, walls: WallPrism[], holes: HoleVertex[]): void {
     mesh.visible = walls.length > 0 || holes.length > 0;
     if (!mesh.visible) {
@@ -494,30 +548,27 @@ export class PlanViewSystem extends createSystem({
   }
 
   private drawFloor(plan: Plan): void {
-    const positions: number[] = [], colors: number[] = [], uv:number[]=[];
-    const color = new Color();
-    const regions=floorRegions(plan);
-    const geometry=new BufferGeometry();
-    for(let index=0;index<FLOOR_TEXTURE_FINISHES.length;index++){
-      const finish=FLOOR_TEXTURE_FINISHES[index]!;
+    const positions:number[]=[],colors:number[]=[],uv:number[]=[];
+    const color=new Color(),regions=floorRegions(plan),geometry=new BufferGeometry();
+    this.floorMaterials.sync(plan.materials);
+    const materials=this.builtinFloorMaterials.slice();
+    for(const region of regions){
+      const id=region.materialId,definition=id?plan.materials[id]:undefined;
+      let index=FLOOR_TEXTURE_FINISHES.indexOf(region.finish as typeof FLOOR_TEXTURE_FINISHES[number]);
+      if(definition&&id){index=materials.length;materials.push(this.floorMaterials.get(id,definition,'floor'));}
+      else if(index<0)continue;
+      color.set(definition?0xffffff:FINISH_COLORS[region.finish]);
       const start=positions.length/3;
-      color.set(FINISH_COLORS[finish]);
-      for(const region of regions){
-        if(region.finish!==finish)continue;
-        const outline=region.outline.map(p=>new Vector2(p.x,p.y));
-        const holes=region.holes.map(ring=>ring.map(p=>new Vector2(p.x,p.y)));
-        const triangles=ShapeUtils.triangulateShape(outline,holes);
-        const points=outline.concat(...holes);
-        for(const indices of triangles)for(const i of indices){
-          const p=points[i]!;
-          positions.push(p.x*INCH_M,.006,p.y*INCH_M);
-          colors.push(color.r,color.g,color.b);
-          uv.push(p.x/24,p.y/24);
-        }
+      const outline=region.outline.map(p=>new Vector2(p.x,p.y)),holes=region.holes.map(ring=>ring.map(p=>new Vector2(p.x,p.y)));
+      const triangles=ShapeUtils.triangulateShape(outline,holes),points=outline.concat(...holes);
+      for(const indices of triangles)for(const i of indices){
+        const p=points[i]!,x=p.x*INCH_M,z=p.y*INCH_M;
+        positions.push(x,.006,z);colors.push(color.r,color.g,color.b);
+        if(definition)uv.push(...physicalUV(x,z,definition));else uv.push(p.x/24,p.y/24);
       }
-      const count=positions.length/3-start;
-      if(count)geometry.addGroup(start,count,index);
+      const count=positions.length/3-start;if(count)geometry.addGroup(start,count,index);
     }
+    this.floor.material=materials;
     geometry.setAttribute('position',new BufferAttribute(new Float32Array(positions),3));
     geometry.setAttribute('color',new BufferAttribute(new Float32Array(colors),3));
     geometry.setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));

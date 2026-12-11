@@ -69,6 +69,7 @@ export class InspectorSystem extends createSystem({
   /** The selected cut's preview line as last shown. */
   private statusShown = '';
   private typing = false;
+  private materialCeiling=false;
   private buffer = '';
   private head = new Vector3();
   private quat = new Quaternion();
@@ -129,6 +130,9 @@ export class InspectorSystem extends createSystem({
       this.lastLeaderPlan = undefined;
     };
     const store = editTarget;
+    on(this.doc,'insp-material-target',()=>{this.materialCeiling=!this.materialCeiling;const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');if(id&&kind)this.refresh(kind,id);});
+    on(this.doc,'insp-material-rotate',()=>this.editMaterial(false));
+    on(this.doc,'insp-material-clear',()=>this.editMaterial(true));
     on(this.doc,'insp-duplicate',()=>{
       const app=this.app(), id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');
       if(!app||!id||!kind||!['door','cutout','fixture','pin','soffit'].includes(kind))return;
@@ -241,7 +245,7 @@ export class InspectorSystem extends createSystem({
       on(this.doc, `rf-${f}`, edit('Room floor', (id) => {
         store().edit('Room floor', (d) => {
           const room = d.rooms.find((x) => x.id === id);
-          if (room) room.finish = f;
+          if (room){room.finish = f;delete room.floorMaterialId;}
         });
       }));
     }
@@ -260,7 +264,7 @@ export class InspectorSystem extends createSystem({
       on(this.doc, `rp-${p}`, edit('Paint preview', (id) => {
         store().edit('Paint preview', (d) => {
           const room = d.rooms.find((x) => x.id === id);
-          if (room) room.ceilingPaint = p === 'none' ? null : p;
+          if (room){room.ceilingPaint = p === 'none' ? null : p;delete room.ceilingMaterialId;}
         });
         if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
           this.say('This headset session has no depth data, so the paint preview cannot show.');
@@ -419,6 +423,7 @@ export class InspectorSystem extends createSystem({
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
       this.shownKey = key;
+      this.materialCeiling=false;
       this.typing = false;
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
@@ -448,6 +453,34 @@ export class InspectorSystem extends createSystem({
     }
   }
 
+  private selectedMaterial(plan:Plan,kind:string,id:string):{materialId:string;field:'materialId'|'floorMaterialId'|'ceilingMaterialId';locked:boolean;both:boolean}|undefined{
+    if(kind===Selection.Room){
+      const room=plan.rooms.find(r=>r.id===id);if(!room)return;
+      const floor=room.floorMaterialId&&plan.materials[room.floorMaterialId]?room.floorMaterialId:undefined;
+      const ceiling=room.ceilingMaterialId&&plan.materials[room.ceilingMaterialId]?room.ceilingMaterialId:undefined;
+      const useCeiling=!!ceiling&&(!floor||this.materialCeiling),materialId=useCeiling?ceiling:floor;
+      return materialId?{materialId,field:useCeiling?'ceilingMaterialId':'floorMaterialId',locked:room.locked,both:!!floor&&!!ceiling}:undefined;
+    }
+    const item=kind===Selection.Wall?plan.walls.find(w=>w.id===id):kind===Selection.Fixture||kind===Selection.Pin||kind===Selection.Soffit?plan.fixtures.find(f=>f.id===id):undefined;
+    return item?.materialId&&plan.materials[item.materialId]?{materialId:item.materialId,field:'materialId',locked:item.locked,both:false}:undefined;
+  }
+
+  private materialLocked(plan:Plan,id:string):boolean{
+    return plan.walls.some(w=>w.locked&&w.materialId===id)||plan.rooms.some(r=>r.locked&&(r.floorMaterialId===id||r.ceilingMaterialId===id))||plan.fixtures.some(f=>f.locked&&f.materialId===id);
+  }
+
+  private editMaterial(clear:boolean):void{
+    const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');if(!id||!kind)return;
+    const store=editTarget(),surface=this.selectedMaterial(store.plan,kind,id);if(!surface||surface.locked||(!clear&&this.materialLocked(store.plan,surface.materialId)))return;
+    store.edit(clear?'Clear custom finish':'Rotate custom finish',d=>{
+      if(!clear){const m=d.materials[surface.materialId];m.rotationDeg=((m.rotationDeg+90)%360+360)%360;return;}
+      if(kind===Selection.Room){const r=d.rooms.find(r=>r.id===id);if(r)delete r[surface.field==='ceilingMaterialId'?'ceilingMaterialId':'floorMaterialId'];}
+      else if(kind===Selection.Wall){const w=d.walls.find(w=>w.id===id);if(w)delete w.materialId;}
+      else {const f=d.fixtures.find(f=>f.id===id);if(f)delete f.materialId;}
+    });
+    feedback.emit('commit');this.planVersion='';
+  }
+
   private refresh(kind: string, id: string): void {
     const plan = editTarget().plan;
     const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
@@ -456,6 +489,14 @@ export class InspectorSystem extends createSystem({
     const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'cutout-color-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row'];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
+    const surface=this.selectedMaterial(plan,kind,id);
+    show('insp-material-row',!!surface);
+    if(surface){
+      text('insp-material-name',plan.materials[surface.materialId].name);
+      show('insp-material-target',surface.both);text('insp-material-target-label',surface.field==='ceilingMaterialId'?'Ceiling':'Floor');
+      this.doc?.getElementById('insp-material-rotate')?.setProperties({disabled:surface.locked||this.materialLocked(plan,surface.materialId)});
+      this.doc?.getElementById('insp-material-clear')?.setProperties({disabled:surface.locked});
+    }
     const fixture = plan.fixtures.find((item) => item.id === id);
     const opening=plan.openings.find(x=>x.id===id),cutout=plan.cutouts.find(x=>x.id===id),wall=plan.walls.find(x=>x.id===id);
     const item=fixture??opening??cutout;

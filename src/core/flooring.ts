@@ -27,6 +27,7 @@ export function finishTotals(rooms: RoomSummary[]): FinishTotal[] {
 }
 
 export interface FloorRegion extends RoomSummary {
+  materialId?: string;
   outline: { x: number; y: number }[];
   holes: { x: number; y: number }[][];
 }
@@ -37,13 +38,14 @@ export function floorRegions(plan: Plan, faces: RoomFace[] = findRoomFaces(plan)
   const regions = faces.map((face) => {
     const room = assigned.find((entry) => entry.face === face)?.room;
     return { name: room?.name ?? 'Unnamed room', finish: room?.finish && room.finish !== 'none' ? room.finish : plan.settings.defaultFloorFinish,
+      materialId: room?.floorMaterialId ?? (room?.finish && room.finish!=='none' ? undefined : plan.settings.defaultFloorMaterialId),
       outline: face.inner, holes: face.holes, areaSqFt: face.areaSqFt };
   });
-  if (!faces.length && plan.settings.defaultFloorFinish !== 'none') {
+  if (!faces.length && (plan.settings.defaultFloorFinish !== 'none' || plan.settings.defaultFloorMaterialId)) {
     const ids = new Set(plan.walls.filter((wall) => !wall.demolish).flatMap((wall) => [wall.a, wall.b]));
     const outline = convexHull(plan.nodes.filter((node) => ids.has(node.id)).map(({ x, y }) => ({ x, y })));
     if (outline.length >= 3) regions.push({ name: 'Estimated floor', finish: plan.settings.defaultFloorFinish,
-      outline, holes: [], areaSqFt: Math.abs(polygonArea(outline)) / 144 });
+      materialId:plan.settings.defaultFloorMaterialId, outline, holes: [], areaSqFt: Math.abs(polygonArea(outline)) / 144 });
   }
   return regions;
 }
