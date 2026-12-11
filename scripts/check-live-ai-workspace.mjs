@@ -32,6 +32,12 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     if (action === 'loading-fixture') return window.plannerAIScenario.loadingFixture();
     if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
     if (action === 'presence') return window.plannerAIScenario.presence();
+    if (action === 'finish-reasoning') {
+      const finish=window.plannerAIScenario.finishReasoning;
+      if (!finish) throw Error('No pending reasoning stream');
+      finish();
+      return {finished:true};
+    }
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if(action==='hidden')return window.plannerAIScenario.hidden();
     if(action==='materials')return window.plannerAIScenario.materials();
@@ -261,9 +267,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         return new Response(new ReadableStream({
           start(controller){
             controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
-            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\n\n**Reviewing the dimensions**\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+            // Keep the first step active until the emulator has actually inspected
+            // it. A fixed 6.5s race is unreliable on software-rendered CI.
+            const finish=()=>{clearTimeout(timer);delete window.plannerAIScenario.finishReasoning;controller.enqueue(chunk({reasoning:'\n\n**Reviewing the dimensions**\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();};
+            window.plannerAIScenario.finishReasoning=finish;
+            timer=setTimeout(finish,90000);
           },
-          cancel(){clearTimeout(timer);}
+          cancel(){clearTimeout(timer);delete window.plannerAIScenario.finishReasoning;}
         }),{headers:{'content-type':'text/event-stream'}});
       }
       if (prompt === 'Put a table in front of me') {
