@@ -9,7 +9,7 @@ export function supportsPanelLayers(session: Pick<XRSession,'enabledFeatures'|'r
 
 interface PanelLayer {
   id:string; panel:Entity; root:UIKit.Component<any>; layer:Entity; camera:OrthographicCamera;
-  width:number; height:number; painted:boolean; hiddenForEye:boolean; render:()=>void;
+  width:number; height:number; pixelAspect:number; pixelLayoutWidth:number; painted:boolean; hiddenForEye:boolean; render:()=>void;
 }
 
 /** A rendered quad replaces, rather than overlays, the eye-buffer panel.
@@ -36,7 +36,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
       object.pointerEvents='none';
       const layer=this.world.createTransformEntity(object);
       const camera=new OrthographicCamera(-.5,.5,.5,-.5,.01,5);
-      const entry:PanelLayer={id,panel,root,layer,camera,width:0,height:0,painted:false,hiddenForEye:false,render:()=>{}};
+      const entry:PanelLayer={id,panel,root,layer,camera,width:0,height:0,pixelAspect:0,pixelLayoutWidth:0,painted:false,hiddenForEye:false,render:()=>{}};
       entry.render=()=>{
         entry.painted=false;
         renderer.getClearColor(this.previousClear);
@@ -113,8 +113,13 @@ export class NativePanelLayersSystem extends createSystem({}) {
       object.visible=true;
       e.root.getWorldPosition(this.position);e.root.getWorldQuaternion(this.orientation);panel.getWorldScale(this.scale);
       const width=size[0]*.01*this.scale.x,height=size[1]*.01*this.scale.y;
+      const pixelWidth=e.id==='workspace'&&size[0]>700?2048:1536;
+      const aspect=Math.min(pixelWidth,Math.max(1,Math.round(pixelWidth*size[1]/size[0])));
+      if(e.layer.hasComponent(XRQuadLayer)&&e.pixelLayoutWidth!==size[0]){
+        e.layer.removeComponent(XRQuadLayer);e.painted=false;
+      }
       if(!e.layer.hasComponent(XRQuadLayer)){
-        try{e.layer.addComponent(XRQuadLayer,{width,height,pixelWidth:1536,pixelHeight:Math.min(1536,Math.max(1,Math.round(1536*height/width))),stencil:true,renderCallback:e.render});}
+        try{e.layer.addComponent(XRQuadLayer,{width,height,pixelWidth,pixelHeight:aspect,stencil:true,renderCallback:e.render});e.pixelAspect=aspect;e.pixelLayoutWidth=size[0];}
         catch{
           // Some runtimes advertise Layers but reject quad creation.
           this.failedSession=session;object.visible=e.painted=false;

@@ -6,69 +6,71 @@
   .preview-box { width: 100%; height: 52px; background-color: #293441; border-color: #4a5869; border-width: 1px; border-radius: 8px; padding-left: 12px; padding-right: 12px; justify-content: center; overflow: hidden; }
   .preview-text { font-size: 17px; color: #f4f7fb; }
   .modifier { flex-grow: 1.5; flex-basis: 0; height: 48px; min-width: 0px; padding-left: 6px; padding-right: 6px; }
+  .tactile:hover { background-color: #465563; }
+  .tactile:active { background-color: #253f50; }
 </style>
 <Panel id="keyboard-root" class="root">
   <div id="keyboard-preview-box" class="preview-box"><div id="keyboard-preview" class="preview-text">Type your request</div></div>
   <div class="row">
-    <Button class="key" id="key-1" variant="secondary"><ButtonLabel id="key-1-label">1</ButtonLabel></Button>
-    <Button class="key" id="key-2" variant="secondary"><ButtonLabel id="key-2-label">2</ButtonLabel></Button>
-    <Button class="key" id="key-3" variant="secondary"><ButtonLabel id="key-3-label">3</ButtonLabel></Button>
-    <Button class="key" id="key-4" variant="secondary"><ButtonLabel id="key-4-label">4</ButtonLabel></Button>
-    <Button class="key" id="key-5" variant="secondary"><ButtonLabel id="key-5-label">5</ButtonLabel></Button>
-    <Button class="key" id="key-6" variant="secondary"><ButtonLabel id="key-6-label">6</ButtonLabel></Button>
-    <Button class="key" id="key-7" variant="secondary"><ButtonLabel id="key-7-label">7</ButtonLabel></Button>
-    <Button class="key" id="key-8" variant="secondary"><ButtonLabel id="key-8-label">8</ButtonLabel></Button>
-    <Button class="key" id="key-9" variant="secondary"><ButtonLabel id="key-9-label">9</ButtonLabel></Button>
-    <Button class="key" id="key-0" variant="secondary"><ButtonLabel id="key-0-label">0</ButtonLabel></Button>
+    <Button class="key tactile" id="key-1" variant="secondary"><ButtonLabel id="key-1-label">1</ButtonLabel></Button>
+    <Button class="key tactile" id="key-2" variant="secondary"><ButtonLabel id="key-2-label">2</ButtonLabel></Button>
+    <Button class="key tactile" id="key-3" variant="secondary"><ButtonLabel id="key-3-label">3</ButtonLabel></Button>
+    <Button class="key tactile" id="key-4" variant="secondary"><ButtonLabel id="key-4-label">4</ButtonLabel></Button>
+    <Button class="key tactile" id="key-5" variant="secondary"><ButtonLabel id="key-5-label">5</ButtonLabel></Button>
+    <Button class="key tactile" id="key-6" variant="secondary"><ButtonLabel id="key-6-label">6</ButtonLabel></Button>
+    <Button class="key tactile" id="key-7" variant="secondary"><ButtonLabel id="key-7-label">7</ButtonLabel></Button>
+    <Button class="key tactile" id="key-8" variant="secondary"><ButtonLabel id="key-8-label">8</ButtonLabel></Button>
+    <Button class="key tactile" id="key-9" variant="secondary"><ButtonLabel id="key-9-label">9</ButtonLabel></Button>
+    <Button class="key tactile" id="key-0" variant="secondary"><ButtonLabel id="key-0-label">0</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button class="key" id="key-q" variant="secondary"><ButtonLabel id="key-q-label">q</ButtonLabel></Button>
-    <Button class="key" id="key-w" variant="secondary"><ButtonLabel id="key-w-label">w</ButtonLabel></Button>
-    <Button class="key" id="key-e" variant="secondary"><ButtonLabel id="key-e-label">e</ButtonLabel></Button>
-    <Button class="key" id="key-r" variant="secondary"><ButtonLabel id="key-r-label">r</ButtonLabel></Button>
-    <Button class="key" id="key-t" variant="secondary"><ButtonLabel id="key-t-label">t</ButtonLabel></Button>
-    <Button class="key" id="key-y" variant="secondary"><ButtonLabel id="key-y-label">y</ButtonLabel></Button>
-    <Button class="key" id="key-u" variant="secondary"><ButtonLabel id="key-u-label">u</ButtonLabel></Button>
-    <Button class="key" id="key-i" variant="secondary"><ButtonLabel id="key-i-label">i</ButtonLabel></Button>
-    <Button class="key" id="key-o" variant="secondary"><ButtonLabel id="key-o-label">o</ButtonLabel></Button>
-    <Button class="key" id="key-p" variant="secondary"><ButtonLabel id="key-p-label">p</ButtonLabel></Button>
+    <Button class="key tactile" id="key-q" variant="secondary"><ButtonLabel id="key-q-label">q</ButtonLabel></Button>
+    <Button class="key tactile" id="key-w" variant="secondary"><ButtonLabel id="key-w-label">w</ButtonLabel></Button>
+    <Button class="key tactile" id="key-e" variant="secondary"><ButtonLabel id="key-e-label">e</ButtonLabel></Button>
+    <Button class="key tactile" id="key-r" variant="secondary"><ButtonLabel id="key-r-label">r</ButtonLabel></Button>
+    <Button class="key tactile" id="key-t" variant="secondary"><ButtonLabel id="key-t-label">t</ButtonLabel></Button>
+    <Button class="key tactile" id="key-y" variant="secondary"><ButtonLabel id="key-y-label">y</ButtonLabel></Button>
+    <Button class="key tactile" id="key-u" variant="secondary"><ButtonLabel id="key-u-label">u</ButtonLabel></Button>
+    <Button class="key tactile" id="key-i" variant="secondary"><ButtonLabel id="key-i-label">i</ButtonLabel></Button>
+    <Button class="key tactile" id="key-o" variant="secondary"><ButtonLabel id="key-o-label">o</ButtonLabel></Button>
+    <Button class="key tactile" id="key-p" variant="secondary"><ButtonLabel id="key-p-label">p</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button class="key" id="key-a" variant="secondary"><ButtonLabel id="key-a-label">a</ButtonLabel></Button>
-    <Button class="key" id="key-s" variant="secondary"><ButtonLabel id="key-s-label">s</ButtonLabel></Button>
-    <Button class="key" id="key-d" variant="secondary"><ButtonLabel id="key-d-label">d</ButtonLabel></Button>
-    <Button class="key" id="key-f" variant="secondary"><ButtonLabel id="key-f-label">f</ButtonLabel></Button>
-    <Button class="key" id="key-g" variant="secondary"><ButtonLabel id="key-g-label">g</ButtonLabel></Button>
-    <Button class="key" id="key-h" variant="secondary"><ButtonLabel id="key-h-label">h</ButtonLabel></Button>
-    <Button class="key" id="key-j" variant="secondary"><ButtonLabel id="key-j-label">j</ButtonLabel></Button>
-    <Button class="key" id="key-k" variant="secondary"><ButtonLabel id="key-k-label">k</ButtonLabel></Button>
-    <Button class="key" id="key-l" variant="secondary"><ButtonLabel id="key-l-label">l</ButtonLabel></Button>
+    <Button class="key tactile" id="key-a" variant="secondary"><ButtonLabel id="key-a-label">a</ButtonLabel></Button>
+    <Button class="key tactile" id="key-s" variant="secondary"><ButtonLabel id="key-s-label">s</ButtonLabel></Button>
+    <Button class="key tactile" id="key-d" variant="secondary"><ButtonLabel id="key-d-label">d</ButtonLabel></Button>
+    <Button class="key tactile" id="key-f" variant="secondary"><ButtonLabel id="key-f-label">f</ButtonLabel></Button>
+    <Button class="key tactile" id="key-g" variant="secondary"><ButtonLabel id="key-g-label">g</ButtonLabel></Button>
+    <Button class="key tactile" id="key-h" variant="secondary"><ButtonLabel id="key-h-label">h</ButtonLabel></Button>
+    <Button class="key tactile" id="key-j" variant="secondary"><ButtonLabel id="key-j-label">j</ButtonLabel></Button>
+    <Button class="key tactile" id="key-k" variant="secondary"><ButtonLabel id="key-k-label">k</ButtonLabel></Button>
+    <Button class="key tactile" id="key-l" variant="secondary"><ButtonLabel id="key-l-label">l</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button id="key-shift" class="modifier" variant="secondary"><ButtonLabel id="key-shift-label">Shift</ButtonLabel></Button>
-    <Button class="key" id="key-z" variant="secondary"><ButtonLabel id="key-z-label">z</ButtonLabel></Button>
-    <Button class="key" id="key-x" variant="secondary"><ButtonLabel id="key-x-label">x</ButtonLabel></Button>
-    <Button class="key" id="key-c" variant="secondary"><ButtonLabel id="key-c-label">c</ButtonLabel></Button>
-    <Button class="key" id="key-v" variant="secondary"><ButtonLabel id="key-v-label">v</ButtonLabel></Button>
-    <Button class="key" id="key-b" variant="secondary"><ButtonLabel id="key-b-label">b</ButtonLabel></Button>
-    <Button class="key" id="key-n" variant="secondary"><ButtonLabel id="key-n-label">n</ButtonLabel></Button>
-    <Button class="key" id="key-m" variant="secondary"><ButtonLabel id="key-m-label">m</ButtonLabel></Button>
-    <Button id="key-backspace" class="modifier" style="flex-grow: 2" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
+    <Button id="key-shift" class="modifier tactile" variant="secondary"><ButtonLabel id="key-shift-label">Shift</ButtonLabel></Button>
+    <Button class="key tactile" id="key-z" variant="secondary"><ButtonLabel id="key-z-label">z</ButtonLabel></Button>
+    <Button class="key tactile" id="key-x" variant="secondary"><ButtonLabel id="key-x-label">x</ButtonLabel></Button>
+    <Button class="key tactile" id="key-c" variant="secondary"><ButtonLabel id="key-c-label">c</ButtonLabel></Button>
+    <Button class="key tactile" id="key-v" variant="secondary"><ButtonLabel id="key-v-label">v</ButtonLabel></Button>
+    <Button class="key tactile" id="key-b" variant="secondary"><ButtonLabel id="key-b-label">b</ButtonLabel></Button>
+    <Button class="key tactile" id="key-n" variant="secondary"><ButtonLabel id="key-n-label">n</ButtonLabel></Button>
+    <Button class="key tactile" id="key-m" variant="secondary"><ButtonLabel id="key-m-label">m</ButtonLabel></Button>
+    <Button id="key-backspace" class="modifier tactile" style="flex-grow: 2" variant="secondary"><ButtonLabel id="key-backspace-label">Backspace</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button id="key-comma" class="wide" variant="secondary"><ButtonLabel id="key-comma-label">,</ButtonLabel></Button>
-    <Button id="key-period" class="wide" variant="secondary"><ButtonLabel id="key-period-label">.</ButtonLabel></Button>
-    <Button id="key-question" class="wide" variant="secondary"><ButtonLabel id="key-question-label">?</ButtonLabel></Button>
-    <Button id="key-apostrophe" class="wide" variant="secondary"><ButtonLabel id="key-apostrophe-label">'</ButtonLabel></Button>
-    <Button id="key-hyphen" class="wide" variant="secondary"><ButtonLabel id="key-hyphen-label">-</ButtonLabel></Button>
+    <Button id="key-comma" class="wide tactile" variant="secondary"><ButtonLabel id="key-comma-label">,</ButtonLabel></Button>
+    <Button id="key-period" class="wide tactile" variant="secondary"><ButtonLabel id="key-period-label">.</ButtonLabel></Button>
+    <Button id="key-question" class="wide tactile" variant="secondary"><ButtonLabel id="key-question-label">?</ButtonLabel></Button>
+    <Button id="key-apostrophe" class="wide tactile" variant="secondary"><ButtonLabel id="key-apostrophe-label">'</ButtonLabel></Button>
+    <Button id="key-hyphen" class="wide tactile" variant="secondary"><ButtonLabel id="key-hyphen-label">-</ButtonLabel></Button>
   </div>
   <div class="row">
-    <Button id="key-left" class="wide" variant="secondary"><ButtonLabel>Left</ButtonLabel></Button>
-    <Button id="key-right" class="wide" variant="secondary"><ButtonLabel>Right</ButtonLabel></Button>
-    <Button id="key-space" class="wide" style="flex-grow: 2.5" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
-    <Button id="key-clear" class="wide" variant="secondary"><ButtonLabel>Clear</ButtonLabel></Button>
-    <Button id="key-done" class="wide" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
-    <Button id="key-send" class="wide" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
+    <Button id="key-left" class="wide tactile" variant="secondary"><ButtonLabel>Left</ButtonLabel></Button>
+    <Button id="key-right" class="wide tactile" variant="secondary"><ButtonLabel>Right</ButtonLabel></Button>
+    <Button id="key-space" class="wide tactile" style="flex-grow: 2.5" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
+    <Button id="key-clear" class="wide tactile" variant="secondary"><ButtonLabel>Clear</ButtonLabel></Button>
+    <Button id="key-done" class="wide tactile" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
+    <Button id="key-send" class="wide tactile" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
   </div>
     <div id="keyboard-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

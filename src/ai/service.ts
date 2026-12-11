@@ -1,3 +1,4 @@
+import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
 import { z } from 'zod';
 import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
@@ -26,6 +27,7 @@ export interface AIRequest {
   adjustedPreviewPlan?: Plan | null;
   photo?: Blob | null;
   photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
+  files?: readonly AIFileAttachment[];
   signal?: AbortSignal;
   viewer?: AIViewer | null;
   detectedObjects?: readonly AIDetectedObject[];
@@ -116,14 +118,17 @@ export const aiService = {
     const client = createAIClient(input.config, options);
     const photos = input.photos ?? (photo ? [{ blob: photo }] : []);
     if (photos.length > 4) throw new Error('Attach up to four camera photos.');
+    const files = input.files ?? [];
+    if (files.length > MAX_FILES || files.some(f => f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES)) throw new Error('Attachment limit exceeded.');
     const context = {
+      files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
       plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects),
       activeProposal: activeProposal ?? undefined,
       adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects) : undefined,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
-    const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal);
+    const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal, files);
     const messages: AIMessage[] = [{ role: 'system', content: AI_SYSTEM_PROMPT }];
     for (const turn of history.slice(-HISTORY_LIMIT)) {
       messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });

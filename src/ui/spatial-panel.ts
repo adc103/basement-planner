@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
+import { createSystem, Euler, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
 
 const position = new Vector3(), viewer = new Vector3(), forward = new Vector3(), offset = new Vector3();
 const rotation = new Quaternion(), yaw = new Euler(0, 0, 0, 'YXZ');
@@ -32,4 +32,26 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
   offset.y = 0;
   if (offset.lengthSq() < 0.0001) return false;
   return forward.dot(offset.normalize()) < Math.cos(maxAngleDeg * Math.PI / 180);
+}
+
+// Panel transforms keep their authored scale; only visible opening transitions
+// animate. Closing is immediate for hit-testing and compositor safety.
+export class FloatingPanelMotionSystem extends createSystem({}){
+  private readonly panels:{object:Object3D;scale:Vector3;visible:boolean;elapsed:number}[]=[];
+  init():void{
+    for(const id of ['workspace','keyboard','settings','inspector','keypad','scan-panel']){
+      const object=this.world.getSceneEntity(id)?.object3D;
+      if(object)this.panels.push({object,scale:object.scale.clone(),visible:object.visible,elapsed:.16});
+    }
+    this.cleanupFuncs.push(()=>{for(const p of this.panels)p.object.scale.copy(p.scale);this.panels.length=0;});
+  }
+  update(delta:number):void{
+    for(const p of this.panels){
+      if(p.object.visible!==p.visible){p.visible=p.object.visible;p.elapsed=p.visible?0:.16;p.object.scale.copy(p.scale);}
+      if(!p.visible||p.elapsed>=.16)continue;
+      p.elapsed=delta>0?Math.min(.16,p.elapsed+delta):.16;
+      const t=1-p.elapsed/.16;
+      p.object.scale.copy(p.scale).multiplyScalar(1-.06*t*t*t);
+    }
+  }
 }

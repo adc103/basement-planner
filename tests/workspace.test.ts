@@ -285,7 +285,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     chat.finishAssistantTurn('Ready', 0.2);
-    expect(label.properties.peek().text).toBe('Thought for 1s ▸');
+    expect(label.properties.peek().text).toBe('Thought for 1s · 1 step ▸');
     expect(pill.properties.peek().minHeight).toBe(30);
     expect(pill.properties.peek().pointerEvents).toBe('auto');
     chat.clear();
@@ -304,7 +304,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     const body = section.children[1] as UIKit.Text;
-    expect(label.properties.peek().text).toContain('Thinking... · 3s');
+    expect(label.properties.peek().text).toContain('Checking fit · 3s');
     expect(body.properties.peek().text).toBe('Checking fit');
     const dot=pill.children[1] as UIKit.Container;
     chat.update(350);const bright=dot.properties.peek().opacity;
@@ -315,7 +315,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     expect(body.properties.peek().display).toBe('none');
     expect(dot.properties.peek().display).toBe('none');
     pill.dispatchEvent({type:'click'} as never);
-    expect(body.properties.peek().display).toBe('flex');
+    expect((section.children[2] as UIKit.Container).properties.peek().display).toBe('flex');
     expect(bubble.children).toHaveLength(3);
     const pending = chat.append('user', 'Move it');
     chat.beginAssistantTurn();
@@ -407,7 +407,7 @@ it('buffers whole-word reasoning previews and shows full wrapped text when expan
   chat.finishAssistantTurn('Ready',5);
   expect(body.properties.peek().display).toBe('none');
   pill.dispatchEvent({type:'click'} as never);
-  expect(body.properties.peek().display).toBe('flex');
+  expect((section.children[2] as UIKit.Container).properties.peek().display).toBe('flex');
   expect(body.properties.peek().text).toContain('Checking clearance and dimensions.');
   expect(body.properties.peek().text).toContain(tail.trim());
   expect(body.properties.peek().maxHeight).toBeUndefined();

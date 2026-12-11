@@ -235,7 +235,7 @@ export class PlanViewSystem extends createSystem({
   private startOverMessage = '';
   private startOverWait = 0;
 
-  update(): void {
+  update(delta:number): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     if (app.getValue(AppState, 'startOverRequested')) {
@@ -301,7 +301,7 @@ export class PlanViewSystem extends createSystem({
       this.fixturePlan = plan;
       this.comparisonPlan = compare;
       this.modelRevision = this.fixtureModels.revision;
-      this.fixtureModels.rebuild(plan, compare);
+      this.fixtureModels.rebuild(plan, compare, !!compare&&plan!==base);
       const boxes = fixtureBoxes(plan).filter((f) => !this.fixtureModels.hasVisual(f.id))
         .map((f) => ({ wallId: f.id, poly: f.poly, z0: f.z0, z1: f.z1 }));
       this.drawEdges(this.fixtureEdges, prismEdges(boxes, PLAN_SPACE));
@@ -310,6 +310,7 @@ export class PlanViewSystem extends createSystem({
         .setAttribute('position', new BufferAttribute(prismPositions(boxes, PLAN_SPACE), 3));
       this.fixtureFill.geometry.computeVertexNormals();
     }
+    this.fixtureModels.animate(delta);
     const fixtureLayer = layerShown(app, 'fixtures');
     const boxesShown = fixtureLayer && !!this.fixtureFill.geometry.getAttribute('position')?.count;
     this.fixtureFill.visible = this.fixtureEdges.visible = boxesShown;

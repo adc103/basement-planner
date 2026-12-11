@@ -1,11 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { defaultAIConfig, normalizeAIConfig, voiceModels } from '../src/ai/config';
-import { encodeWav, SilenceDetector, spokenText, transcribe, VoicePlayback } from '../src/ai/voice';
+import { encodeWav, wrapPcmAsWav, SilenceDetector, spokenText, transcribe, VoicePlayback } from '../src/ai/voice';
 
 describe('native voice',()=>{
   it('uses provider-specific defaults, migrates the old OpenRouter default, and preserves custom voices', () => {
     const router = defaultAIConfig('openrouter');
-    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-audio-mini',ttsModel:'openai/gpt-audio-mini',ttsVoice:'alloy'});
+    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-audio-mini',ttsModel:'google/gemini-3.8-flash-lite-tts',ttsVoice:'Zephyr'});
     for(const sttModel of ['openai/gpt-4o-mini-transcribe','gpt-4o-mini-transcribe','whisper-1'])expect(voiceModels({...router,sttModel}).sttModel).toBe('openai/gpt-audio-mini');
     expect(voiceModels({...router,sttModel:'custom/stt'}).sttModel).toBe('custom/stt');
     expect(voiceModels(defaultAIConfig('openai')).sttModel).toBe('gpt-4o-mini-transcribe');
@@ -24,7 +24,7 @@ describe('native voice',()=>{
     vi.stubGlobal('Audio',Audio);
     const changed = vi.fn(), playback = new VoicePlayback(changed);
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>Response.json({choices:[{message:{audio:{data:'AQID'}}}]}));
-    const config = {...defaultAIConfig('openrouter'),apiKey:'voice-test-key',ttsVoice:'Kore'};
+    const config = {...defaultAIConfig('openrouter'),apiKey:'voice-test-key',ttsModel:'openai/gpt-audio-mini',ttsVoice:'Kore'};
     try {
       playback.unlock();
       expect(audio.play).toHaveBeenCalledOnce();
@@ -115,4 +115,21 @@ describe('native voice',()=>{
     }finally{playback.stop();revoke.mockRestore();vi.unstubAllGlobals();}
   });
 
+});
+
+it('wraps Gemini PCM in a RIFF WAV and routes dedicated TTS to speech',async()=>{
+ const pcm=new Uint8Array([1,2,3,4]).buffer, wav=wrapPcmAsWav(pcm,24000), d=new DataView(wav);
+ expect(new TextDecoder().decode(wav.slice(0,4))).toBe('RIFF');
+ expect(d.getUint32(4,true)).toBe(40);expect(d.getUint32(24,true)).toBe(24000);expect(d.getUint32(28,true)).toBe(48000);expect(d.getUint32(40,true)).toBe(4);
+ expect(new Uint8Array(wav.slice(44))).toEqual(new Uint8Array(pcm));
+ const audio={src:'',play:vi.fn().mockResolvedValue(undefined),pause:vi.fn(),load:vi.fn(),removeAttribute:vi.fn()};
+ vi.stubGlobal('Audio',vi.fn(function(){return audio;}));
+ const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(pcm,{headers:{'content-type':'application/octet-stream'}}));
+ const voice=new VoicePlayback();
+ try{
+ await voice.play({...defaultAIConfig('openrouter'),apiKey:'voice-test-key'},'Read this',{fetch});
+ expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/audio/speech');
+ expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'google/gemini-3.8-flash-lite-tts',voice:'Zephyr',response_format:'pcm'});
+ expect(audio.src).toMatch(/^blob:/);
+ }finally{voice.dispose();vi.unstubAllGlobals();}
 });

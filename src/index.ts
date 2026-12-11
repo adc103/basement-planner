@@ -1,3 +1,4 @@
+import { FloatingPanelMotionSystem } from './ui/spatial-panel.js';
 import {
   DepthSensingSystem, IBLGradient, GroundShadowSystem,
   World,
@@ -229,6 +230,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(WorkspaceSystem);
   if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem);
   if (!world.getSystem(AudioSystem)) world.registerSystem(AudioSystem);
+  world.registerSystem(FloatingPanelMotionSystem);
   world.registerSystem(NativePanelLayersSystem);
   // Active pointer handling runs once, after the passive views and workspace UI sync.
   world.registerSystem(ToolHostSystem);

@@ -14,6 +14,14 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const keyboard=keyboardSnapshot();
       return {calls:window.plannerAIScenario.calls,transcript:keyboard.text,focused:keyboard.visible,voiceReplies:JSON.parse(localStorage.getItem('bp:ai-workspace')??'{}').voiceReplies===true};
     }
+    if(action==='attach-files'){
+      const input=document.getElementById('ai-file-input'),data=new DataTransfer();
+      data.items.add(new File(['Wall,Length\nA,96'],'takeoff.csv',{type:'text/csv'}));
+      const canvas=document.createElement('canvas');canvas.width=20;canvas.height=20;canvas.getContext('2d').fillRect(0,0,20,20);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      data.items.add(new File([blob],'floor.png',{type:'image/png'}));
+      input.files=data.files;input.dispatchEvent(new Event('change'));return {ok:true};
+    }
     if (action === 'camera-enable') {
       const prefs = JSON.parse(localStorage.getItem('bp:ai-workspace') ?? '{}');
       localStorage.setItem('bp:ai-workspace', JSON.stringify({...prefs,camera:true}));
@@ -57,7 +65,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     const originalPhoto = captureService.takePhoto;
     const prefsKey = 'bp:ai-workspace';
     const savedPrefs = localStorage.getItem(prefsKey);
-    localStorage.setItem(prefsKey, JSON.stringify({...JSON.parse(savedPrefs??'{}'), camera:false}));
+    localStorage.setItem(prefsKey, JSON.stringify({...JSON.parse(savedPrefs??'{}'), camera:false,compact:false}));
     let photoSerial = 0;
     // Deterministic camera source. Exercise the real JPEG decoding, texture,
     // viewfinder and attachment paths without requiring an emulator camera.
@@ -188,7 +196,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const wall = context.plan.walls.find(({ id }) => id === context.plan.selection?.id);
       const call = {
         prompt,
-        images, photos: context.photos,
+        images, photos: context.photos, files: context.files,
         selected: context.plan.selection?.kind,
         viewer: context.plan.viewer,
         stream: request.stream,
@@ -209,6 +217,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           reject(options.signal.reason);
         }, { once: true }));
       }
+      if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
       if(prompt==='Stream a thought'){
         const encoder=new TextEncoder();
         const chunk=delta=>encoder.encode('data: '+JSON.stringify({choices:[{index:0,delta}]})+'\n\n');
@@ -216,7 +225,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         return new Response(new ReadableStream({
           start(controller){
             controller.enqueue(chunk({reasoning:'Checking doorway clearance against the wall...'}));
-            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
+            timer=setTimeout(()=>{controller.enqueue(chunk({reasoning:'\n\n**Reviewing the dimensions**\nThe available width and depth match the wall.'}));controller.enqueue(chunk({content:JSON.stringify({reply:'The clearance looks good in the recorded plan.',focus:context.plan.walls.length?[{kind:'wall',id:(wall??context.plan.walls[0]).id,label:'Clearance here'}]:[]})}));controller.enqueue(encoder.encode('data: [DONE]\n\n'));controller.close();},6500);
           },
           cancel(){clearTimeout(timer);}
         }),{headers:{'content-type':'text/event-stream'}});

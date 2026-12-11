@@ -55,225 +55,227 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  .tactile:hover { background-color: #465563; }
+  .tactile:active { background-color: #253f50; }
 </style>
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">
-    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
-    <div id="insp-actions-row" class="row"><Button id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
+    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <div id="insp-actions-row" class="row"><Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
     <div id="insp-info" class="info">-</div>
     <div id="wall-row-1" class="row">
-      <Button id="wall-length" variant="secondary">
+      <Button class="tactile" id="wall-length" variant="secondary">
         <ButtonIcon>
           <Ruler></Ruler>
         </ButtonIcon>
         <ButtonLabel>Length</ButtonLabel>
       </Button>
-      <Button id="wall-lower" variant="secondary">
+      <Button class="tactile" id="wall-lower" variant="secondary">
         <ButtonLabel>-6 in</ButtonLabel>
       </Button>
-      <Button id="wall-height-val" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
-      <Button id="wall-higher" variant="secondary">
+      <Button class="tactile" id="wall-height-val" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="wall-higher" variant="secondary">
         <ButtonLabel>+6 in</ButtonLabel>
       </Button>
     </div>
     <div id="wall-row-2" class="row">
-      <Button id="wall-studs" variant="secondary">
+      <Button class="tactile" id="wall-studs" variant="secondary">
         <ButtonLabel id="wall-studs-label">Make 2x6</ButtonLabel>
       </Button>
-      <Button id="wall-kind" variant="secondary">
+      <Button class="tactile" id="wall-kind" variant="secondary">
         <ButtonLabel id="wall-kind-label">Mark as real</ButtonLabel>
       </Button>
     </div>
     <div id="wall-row-4" class="row">
-      <Button id="wall-move" variant="secondary">
+      <Button class="tactile" id="wall-move" variant="secondary">
         <ButtonIcon>
           <MoveHorizontal></MoveHorizontal>
         </ButtonIcon>
         <ButtonLabel>Move by...</ButtonLabel>
       </Button>
-      <Button id="wall-thick" variant="secondary">
+      <Button class="tactile" id="wall-thick" variant="secondary">
         <ButtonLabel id="wall-thick-value">Thickness...</ButtonLabel>
       </Button>
-      <Button id="wall-add-door" variant="secondary">
+      <Button class="tactile" id="wall-add-door" variant="secondary">
         <ButtonLabel>Add door</ButtonLabel>
       </Button>
     </div>
     <div id="wall-row-3" class="row">
-      <Button id="wall-remove" variant="secondary">
+      <Button class="tactile" id="wall-remove" variant="secondary">
         <ButtonLabel id="wall-remove-label">Remove wall</ButtonLabel>
       </Button>
-      <Button id="wall-cutout" variant="secondary" style="display: none">
+      <Button class="tactile" id="wall-cutout" variant="secondary" style="display: none">
         <ButtonLabel>Cut out</ButtonLabel>
       </Button>
     </div>
     <div id="door-width-row" class="row">
-      <Button id="door-width-less" variant="secondary"><ButtonLabel>-2 in</ButtonLabel></Button>
-      <Button id="door-width" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
-      <Button id="door-width-more" variant="secondary"><ButtonLabel>+2 in</ButtonLabel></Button>
+      <Button class="tactile" id="door-width-less" variant="secondary"><ButtonLabel>-2 in</ButtonLabel></Button>
+      <Button class="tactile" id="door-width" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
+      <Button class="tactile" id="door-width-more" variant="secondary"><ButtonLabel>+2 in</ButtonLabel></Button>
     </div>
     <div id="door-size-row" class="row">
-      <Button id="door-height-val" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
-      <Button id="door-sill-val" variant="secondary"><ButtonLabel id="door-sill-value">Sill</ButtonLabel></Button>
+      <Button class="tactile" id="door-height-val" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="door-sill-val" variant="secondary"><ButtonLabel id="door-sill-value">Sill</ButtonLabel></Button>
     </div>
     <div id="cutout-size-row" class="row">
-      <Button id="cut-width-val" variant="secondary"><ButtonLabel id="cut-width-value">Width</ButtonLabel></Button>
-      <Button id="cut-height-val" variant="secondary"><ButtonLabel id="cut-height-value">Height</ButtonLabel></Button>
-      <Button id="cut-sill-val" variant="secondary"><ButtonLabel id="cut-sill-value">Sill</ButtonLabel></Button>
+      <Button class="tactile" id="cut-width-val" variant="secondary"><ButtonLabel id="cut-width-value">Width</ButtonLabel></Button>
+      <Button class="tactile" id="cut-height-val" variant="secondary"><ButtonLabel id="cut-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="cut-sill-val" variant="secondary"><ButtonLabel id="cut-sill-value">Sill</ButtonLabel></Button>
     </div>
     <div id="cutout-color-row" class="row" style="display: none">
-      <Button id="cutout-color" variant="secondary"><ButtonLabel id="cutout-color-label">Outline: Orange</ButtonLabel></Button>
+      <Button class="tactile" id="cutout-color" variant="secondary"><ButtonLabel id="cutout-color-label">Outline: Orange</ButtonLabel></Button>
     </div>
     <div id="door-row" class="row">
-      <Button id="door-flip" variant="secondary">
+      <Button class="tactile" id="door-flip" variant="secondary">
         <ButtonLabel>Flip</ButtonLabel>
       </Button>
-      <Button id="door-type" variant="secondary">
+      <Button class="tactile" id="door-type" variant="secondary">
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
       </Button>
-      <Button id="door-kind" variant="secondary">
+      <Button class="tactile" id="door-kind" variant="secondary">
         <ButtonLabel id="door-kind-label">New cut</ButtonLabel>
       </Button>
     </div>
     <div id="room-name-head" class="section">Name</div>
     <div id="room-row" class="chips">
-      <Button id="rn-0" variant="secondary">
+      <Button class="tactile" id="rn-0" variant="secondary">
         <ButtonLabel>Family room</ButtonLabel>
       </Button>
-      <Button id="rn-1" variant="secondary">
+      <Button class="tactile" id="rn-1" variant="secondary">
         <ButtonLabel>Bedroom</ButtonLabel>
       </Button>
-      <Button id="rn-2" variant="secondary">
+      <Button class="tactile" id="rn-2" variant="secondary">
         <ButtonLabel>Bathroom</ButtonLabel>
       </Button>
-      <Button id="rn-3" variant="secondary">
+      <Button class="tactile" id="rn-3" variant="secondary">
         <ButtonLabel>Office</ButtonLabel>
       </Button>
-      <Button id="rn-4" variant="secondary">
+      <Button class="tactile" id="rn-4" variant="secondary">
         <ButtonLabel>Gym</ButtonLabel>
       </Button>
-      <Button id="rn-5" variant="secondary">
+      <Button class="tactile" id="rn-5" variant="secondary">
         <ButtonLabel>Laundry</ButtonLabel>
       </Button>
-      <Button id="rn-6" variant="secondary">
+      <Button class="tactile" id="rn-6" variant="secondary">
         <ButtonLabel>Storage</ButtonLabel>
       </Button>
-      <Button id="rn-7" variant="secondary">
+      <Button class="tactile" id="rn-7" variant="secondary">
         <ButtonLabel>Utility</ButtonLabel>
       </Button>
     </div>
     <div id="room-floor-head" class="section">Floor</div>
     <div id="room-floor-row" class="chips">
-      <Button id="rf-none" variant="secondary">
+      <Button class="tactile" id="rf-none" variant="secondary">
         <ButtonLabel>No finish</ButtonLabel>
       </Button>
-      <Button id="rf-carpet" variant="secondary">
+      <Button class="tactile" id="rf-carpet" variant="secondary">
         <ButtonLabel>Carpet</ButtonLabel>
       </Button>
-      <Button id="rf-lvp" variant="secondary">
+      <Button class="tactile" id="rf-lvp" variant="secondary">
         <ButtonLabel>LVP</ButtonLabel>
       </Button>
-      <Button id="rf-tile" variant="secondary">
+      <Button class="tactile" id="rf-tile" variant="secondary">
         <ButtonLabel>Tile</ButtonLabel>
       </Button>
-      <Button id="rf-concrete" variant="secondary">
+      <Button class="tactile" id="rf-concrete" variant="secondary">
         <ButtonLabel>Concrete</ButtonLabel>
       </Button>
-      <Button id="rf-epoxy" variant="secondary">
+      <Button class="tactile" id="rf-epoxy" variant="secondary">
         <ButtonLabel>Epoxy</ButtonLabel>
       </Button>
     </div>
     <div id="room-ceiling-head" class="section">Ceiling</div>
     <div id="room-ceiling-row" class="chips">
-      <Button id="rc-open" variant="secondary">
+      <Button class="tactile" id="rc-open" variant="secondary">
         <ButtonLabel>Open joists</ButtonLabel>
       </Button>
-      <Button id="rc-drywall" variant="secondary">
+      <Button class="tactile" id="rc-drywall" variant="secondary">
         <ButtonLabel>Drywall</ButtonLabel>
       </Button>
-      <Button id="rc-drop" variant="secondary">
+      <Button class="tactile" id="rc-drop" variant="secondary">
         <ButtonLabel>Drop ceiling</ButtonLabel>
       </Button>
     </div>
     <div id="room-paint-row" class="chips">
-      <Button id="rp-none" variant="secondary">
+      <Button class="tactile" id="rp-none" variant="secondary">
         <ButtonLabel>As is</ButtonLabel>
       </Button>
-      <Button id="rp-black" variant="secondary">
+      <Button class="tactile" id="rp-black" variant="secondary">
         <ButtonLabel>Paint black</ButtonLabel>
       </Button>
-      <Button id="rp-white" variant="secondary">
+      <Button class="tactile" id="rp-white" variant="secondary">
         <ButtonLabel>Paint white</ButtonLabel>
       </Button>
-      <Button id="rp-gray" variant="secondary">
+      <Button class="tactile" id="rp-gray" variant="secondary">
         <ButtonLabel>Paint gray</ButtonLabel>
       </Button>
     </div>
     <div id="room-height-row" class="row">
-      <Button id="rc-lower" variant="secondary">
+      <Button class="tactile" id="rc-lower" variant="secondary">
         <ButtonLabel>Lower 1 in</ButtonLabel>
       </Button>
-      <Button id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
-      <Button id="rc-higher" variant="secondary">
+      <Button class="tactile" id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="rc-higher" variant="secondary">
         <ButtonLabel>Raise 1 in</ButtonLabel>
       </Button>
     </div>
     <div id="ceil-info" class="info">-</div>
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
       <div class="row">
-        <Button id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
-        <Button id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
       </div>
-      <Button id="fixture-rotate" variant="secondary"><ButtonLabel>Rotate 45°</ButtonLabel></Button>
+      <Button class="tactile" id="fixture-rotate" variant="secondary"><ButtonLabel>Rotate 45°</ButtonLabel></Button>
       <div id="fixture-width-row" class="row">
         <div class="info">Width</div>
-        <Button id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value"></ButtonLabel></Button>
-        <Button id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-depth-row" class="row">
         <div class="info">Depth</div>
-        <Button id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value"></ButtonLabel></Button>
-        <Button id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-height-row" class="row">
         <div class="info">Height</div>
-        <Button id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value"></ButtonLabel></Button>
-        <Button id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div class="row">
         <div class="info">Elevation</div>
-        <Button id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value"></ButtonLabel></Button>
-        <Button id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
-        <Button id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value"></ButtonLabel></Button>
+        <Button class="tactile" id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
     </div>
     <div id="soffit-clearance-row" class="row" style="display: none">
       <div class="info">Clearance</div>
-      <Button id="soffit-elev-less" variant="secondary"><ButtonLabel>-1 in</ButtonLabel></Button>
-      <Button id="soffit-elev-val" variant="secondary"><ButtonLabel id="soffit-elev-value"></ButtonLabel></Button>
-      <Button id="soffit-elev-more" variant="secondary"><ButtonLabel>+1 in</ButtonLabel></Button>
+      <Button class="tactile" id="soffit-elev-less" variant="secondary"><ButtonLabel>-1 in</ButtonLabel></Button>
+      <Button class="tactile" id="soffit-elev-val" variant="secondary"><ButtonLabel id="soffit-elev-value"></ButtonLabel></Button>
+      <Button class="tactile" id="soffit-elev-more" variant="secondary"><ButtonLabel>+1 in</ButtonLabel></Button>
     </div>
     <div id="pin-row" class="row" style="display: none">
-      <Button id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>
+      <Button class="tactile" id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="insp-delete" variant="secondary">
+      <Button class="tactile" id="insp-delete" variant="secondary">
         <ButtonIcon>
           <Trash2></Trash2>
         </ButtonIcon>
         <ButtonLabel>Delete</ButtonLabel>
       </Button>
-      <Button id="insp-close" variant="secondary">
+      <Button class="tactile" id="insp-close" variant="secondary">
         <ButtonLabel>Done</ButtonLabel>
       </Button>
     </div>
   </div>
   <div id="insp-undo-row" class="content" style="display: none">
     <div class="info">Deleted from plan</div>
-    <div class="row"><Button id="insp-undo-delete" variant="primary"><ButtonLabel>Undo</ButtonLabel></Button></div>
+    <div class="row"><Button class="tactile" id="insp-undo-delete" variant="primary"><ButtonLabel>Undo</ButtonLabel></Button></div>
   </div>
     <div id="inspector-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>
