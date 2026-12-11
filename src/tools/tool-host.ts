@@ -100,6 +100,7 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     const mode = resolveToolMode(inXR, roomState.ready && !app.getValue(AppState,'settingsOpen'), app.getValue(AppState,'workspaceWalkTalk')&&tool===Tool.Workspace?Tool.None:tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
     const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
     this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);
+    this.hud.updateScale(this.player.head);
     app.setValue(AppState,'activeToolMode',mode);
     app.setValue(AppState,'dimensionHudCount',this.hud.visibleCount);
   }

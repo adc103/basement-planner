@@ -85,7 +85,7 @@
     color: #dddfe3;
   }
 </style>
-<Panel class="root">
+<Panel id="menu-root" class="root">
   <div class="content">
     <div id="walk-talk-controls" class="groups" style="display: none">
       <Button id="walk-mic" size="sm" variant="primary"><ButtonLabel id="walk-mic-label">Speak</ButtonLabel></Button>

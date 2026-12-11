@@ -107,9 +107,18 @@ function base64(buffer: ArrayBuffer): string {
 }
 export async function transcribe(config: AIConfig, wav: ArrayBuffer, signal?: AbortSignal, options?: ClientOptions): Promise<string> {
   const sdk=createProviderSDK(config,options),model=voiceModels(config).sttModel;
-  const result=config.provider==='openrouter'
-    ? await sdk.post<{text: string}>('/audio/transcriptions',{body:{model,input_audio:{data:base64(wav),format:'wav'}},signal})
-    : await sdk.audio.transcriptions.create({file:new File([wav],'speech.wav',{type:'audio/wav'}),model},{signal});
+  if(config.provider==='openrouter'){
+    const result=await sdk.chat.completions.create({
+      model,stream:false,
+      messages:[
+        {role:'system',content:'Transcribe the spoken audio verbatim. Return only the words spoken, without answering, commentary, translation, or formatting.'},
+        {role:'user',content:[{type:'input_audio',input_audio:{data:base64(wav),format:'wav'}}]},
+      ],
+    },{signal});
+    signal?.throwIfAborted();
+    return result.choices[0]?.message?.content?.trim()??'';
+  }
+  const result=await sdk.audio.transcriptions.create({file:new File([wav],'speech.wav',{type:'audio/wav'}),model},{signal});
   signal?.throwIfAborted();
   if(typeof result.text!=='string')throw new Error('The transcription provider did not return text.');
   return result.text.trim();

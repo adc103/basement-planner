@@ -153,6 +153,7 @@ export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: str
   const legacyRouterModel = router && ['tts-1','openai/tts-1','openai/gpt-4o-mini-tts','google/gemini-2.5-flash-tts'].includes(config.ttsModel ?? '');
   const ttsModel = (legacyRouterModel ? undefined : config.ttsModel)
     || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-tts');
-  return { sttModel: config.sttModel || (router ? 'openai/' : '') + 'gpt-4o-mini-transcribe',
+  const legacyRouterStt = router && ['openai/gpt-4o-mini-transcribe','gpt-4o-mini-transcribe','whisper-1'].includes(config.sttModel ?? '');
+  return { sttModel: (legacyRouterStt ? undefined : config.sttModel) || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-transcribe'),
     ttsModel, ttsVoice: (router && config.ttsModel==='google/gemini-2.5-flash-tts' && config.ttsVoice==='Zephyr' ? undefined : config.ttsVoice) || 'alloy' };
 }

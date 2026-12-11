@@ -5,7 +5,11 @@ import { encodeWav, SilenceDetector, spokenText, transcribe, VoicePlayback } fro
 describe('native voice',()=>{
   it('uses provider-specific defaults, migrates the old OpenRouter default, and preserves custom voices', () => {
     const router = defaultAIConfig('openrouter');
-    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-4o-mini-transcribe',ttsModel:'openai/gpt-audio-mini',ttsVoice:'alloy'});
+    expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-audio-mini',ttsModel:'openai/gpt-audio-mini',ttsVoice:'alloy'});
+    for(const sttModel of ['openai/gpt-4o-mini-transcribe','gpt-4o-mini-transcribe','whisper-1'])expect(voiceModels({...router,sttModel}).sttModel).toBe('openai/gpt-audio-mini');
+    expect(voiceModels({...router,sttModel:'custom/stt'}).sttModel).toBe('custom/stt');
+    expect(voiceModels(defaultAIConfig('openai')).sttModel).toBe('gpt-4o-mini-transcribe');
+    expect(voiceModels(defaultAIConfig('custom')).sttModel).toBe('gpt-4o-mini-transcribe');
     expect(voiceModels(normalizeAIConfig({...router,ttsModel:'openai/gpt-4o-mini-tts'}))).toEqual(voiceModels(router));
     expect(voiceModels({...router,ttsModel:'tts-1'})).toEqual(voiceModels(router));
     expect(voiceModels({...router,ttsModel:'google/gemini-2.5-flash-tts',ttsVoice:'Zephyr'})).toEqual(voiceModels(router));
@@ -57,18 +61,31 @@ describe('native voice',()=>{
     expect(d.update(0,4750)).toBe(true);
     expect(new SilenceDetector().update(0,30000)).toBe(true);
   });
-  it('routes OpenRouter base64 JSON and OpenAI multipart with editable models',async()=>{
-    const fetch=vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>Response.json({text:'Place a chair'}));
+  it('routes OpenRouter WAV input through chat completions and returns only trimmed transcript',async()=>{
+    const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({choices:[{message:{content:'  Place a chair.  \n'}}]}))
+      .mockResolvedValueOnce(Response.json({choices:[]}));
     const wav=encodeWav([new Float32Array(160)],16000);
     const r={...defaultAIConfig('openrouter'),apiKey:'voice-test-key',sttModel:'custom/stt'};
-    expect(await transcribe(r,wav,undefined,{fetch})).toBe('Place a chair');
-    expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/audio/transcriptions');
-    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({model:'custom/stt',input_audio:{format:'wav',data:expect.stringMatching(/^UklGR/)}});
-    const o={...defaultAIConfig('openai'),apiKey:'voice-test-key'};
-    await transcribe(o,wav,undefined,{fetch});
-    const form=fetch.mock.calls.find(([url])=>url==='https://api.openai.com/v1/audio/transcriptions')?.[1]?.body as FormData;
-    expect(form.get('model')).toBe(voiceModels(o).sttModel);
-    expect(form.get('file')).toMatchObject({name:'speech.wav',type:'audio/wav'});
+    expect(await transcribe(r,wav,undefined,{fetch})).toBe('Place a chair.');
+    expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/chat/completions');
+    const body=JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(body).toMatchObject({model:'custom/stt',stream:false,messages:[{role:'system',content:expect.stringMatching(/verbatim.*without answering/)},{role:'user',content:[{type:'input_audio',input_audio:{format:'wav',data:expect.stringMatching(/^UklGR/)}}]}]});
+    const decoded=Uint8Array.from(atob(body.messages[1].content[0].input_audio.data),c=>c.charCodeAt(0));
+    expect(decoded).toEqual(new Uint8Array(wav));
+    expect(await transcribe(r,wav,undefined,{fetch})).toBe('');
+  });
+  it.each(['openai','custom'] as const)('keeps multipart audio transcriptions for %s',async provider=>{
+    const fetch=vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>Response.json({text:'  Place a chair  '}));
+    const wav=encodeWav([new Float32Array(160)],16000);
+    const config={...defaultAIConfig(provider),apiKey:'voice-test-key',sttModel:'custom-transcribe',...(provider==='custom'?{baseUrl:'https://planner-ai-test.invalid/v1'}:{})};
+    expect(await transcribe(config,wav,undefined,{fetch})).toBe('Place a chair');
+    const request=fetch.mock.calls.find(([url])=>url===config.baseUrl+'/audio/transcriptions');
+    expect(request).toBeDefined();
+    const form=request?.[1]?.body as FormData;
+    expect(form.get('model')).toBe('custom-transcribe');
+    const file=form.get('file') as File;
+    expect(file).toMatchObject({name:'speech.wav',type:'audio/wav'});
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(new Uint8Array(wav));
   });
   it('cleans Markdown and reads dimensions naturally',()=>{
     expect(spokenText('# Size\n- **7\' 11"** wide\n- 1" tall')).toBe('Size. 7 feet 11 inches wide. 1 inch tall');

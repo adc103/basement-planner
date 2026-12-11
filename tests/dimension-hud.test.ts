@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { CanvasTexture, Sprite, Vector3 } from '@iwsdk/core';
-import { DimensionHUD } from '../src/ui/dimension-hud';
+import { CanvasTexture, Group, Sprite, Vector3 } from '@iwsdk/core';
+import { DimensionHUD, dimensionHUDScale } from '../src/ui/dimension-hud';
 
 it('keeps the exact same 8 canvases, textures, materials and geometries across 50 changing drag frames', () => {
   const ctx={measureText:vi.fn((s:string)=>({width:s.length*30})),clearRect:vi.fn(),beginPath:vi.fn(),roundRect:vi.fn(),fill:vi.fn(),stroke:vi.fn(),fillText:vi.fn()};
@@ -28,4 +28,35 @@ it('keeps the exact same 8 canvases, textures, materials and geometries across 5
   hud.clearFrom(0);expect(hud.visibleCount).toBe(0);
   const dispose=vi.spyOn(textures[0]!,'dispose');
   hud.dispose();expect(dispose).toHaveBeenCalledOnce();
+});
+
+
+it('smoothly clamps distance scale from 1x at 1.5 metres to 2.2x at 6 metres',()=>{
+  expect(dimensionHUDScale(0)).toBe(1);
+  expect(dimensionHUDScale(1.5)).toBe(1);
+  expect(dimensionHUDScale(3.75)).toBeCloseTo(1.6);
+  expect(dimensionHUDScale(6)).toBeCloseTo(2.2);
+  expect(dimensionHUDScale(100)).toBeCloseTo(2.2);
+  expect(dimensionHUDScale(2)).toBeLessThan(dimensionHUDScale(4));
+});
+
+it('rescales existing world-space labels as the viewer moves without repainting or allocating textures',()=>{
+  const ctx={measureText:vi.fn(()=>({width:120})),clearRect:vi.fn(),beginPath:vi.fn(),roundRect:vi.fn(),fill:vi.fn(),stroke:vi.fn(),fillText:vi.fn()};
+  const doc={createElement:vi.fn(()=>({width:0,height:0,getContext:()=>ctx}))};
+  const hud=new DimensionHUD(1,doc as unknown as Document);
+  const parent=new Group();parent.position.set(0,0,-4);parent.add(hud.root);
+  const viewer=new Group();viewer.position.set(0,0,2);
+  hud.show(0,'Far callout',new Vector3(),.065);
+  const sprite=hud.root.children[0] as Sprite,texture=sprite.material.map;
+  const width=sprite.scale.x;
+  hud.updateScale(viewer);
+  expect(sprite.scale.y).toBeCloseTo(.065*2.2);
+  expect(sprite.scale.x).toBeCloseTo(width*2.2);
+  viewer.position.set(0,0,-3);hud.updateScale(viewer);
+  expect(sprite.scale.y).toBeCloseTo(.065);
+  expect(sprite.scale.x).toBeCloseTo(width);
+  expect(sprite.material.map).toBe(texture);
+  expect(doc.createElement).toHaveBeenCalledOnce();
+  expect(ctx.fillText).toHaveBeenCalledOnce();
+  hud.dispose();
 });

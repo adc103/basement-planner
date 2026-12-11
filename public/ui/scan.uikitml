@@ -40,7 +40,7 @@
     gap: 8px;
   }
 </style>
-<Panel class="root">
+<Panel id="scan-panel-root" class="root">
   <div class="content">
     <div id="scan-title" class="title">Line up the scan</div>
     <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align.</div>

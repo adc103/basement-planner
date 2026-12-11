@@ -334,7 +334,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState,'workspaceVoiceCommand','');
       if(walk){if(command==='speak'){this.playback.unlock();void this.speak(app);}else if(command==='finish')this.recorder.finish();else if(command==='stop'){this.cancelVoice();this.cancelAIRequest();}}
     }
-    this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest&&show?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now());
+    this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest&&show?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now(),this.player.head);
     if(this.panel?.object3D){
       this.panel.object3D.getWorldPosition(this.audioSource);
       if(walk&&this.presence.hasTarget)this.audioSource.copy(this.presence.ring.position).y+=.6;
