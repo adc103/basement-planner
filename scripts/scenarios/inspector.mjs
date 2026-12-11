@@ -56,6 +56,19 @@ await sleep(300);
 const moved = spatial().anchor.position;
 check('dragging selected wall updates the ribbon endpoint', Math.hypot(...moved.map((v,i)=>v-initialLeader.anchor.position[i])) > 0.06);
 const selectedWall=state(app).selectedId;
+const material=(action='read')=>{
+ process.env.BP_MATERIAL_ACTION=action;process.env.BP_MATERIAL_WALL=selectedWall;
+ return cli(['browser','run','scripts/check-material-inspector.mjs']).result;
+};
+const materialRow=()=>cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-material-row'}).result.elements[0];
+check('custom material row hidden without a custom finish',materialRow()?.state.displayed===false);
+material('seed');await sleep(450);
+check('custom material name and rotate/clear controls appear',materialRow()?.state.visible&&cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-material-name'}).result.elements[0]?.text==='Sage Subway Tile');
+await clickUi('insp-material-rotate');await sleep(200);
+check('Rotate 90 changes the reusable definition',material().rotation===90&&material().rendered);
+await clickUi('insp-material-clear');await sleep(200);
+check('Clear finish restores built-in wall and hides the row',!material().materialId&&!material().rendered&&materialRow()?.state.displayed===false);
+
 await clickUi('insp-ask-ai');
 check('Ask AI opens with the inspected wall still attached',state(app).workspaceOpen&&state(app).selectedId===selectedWall&&state(app).selectedKind==='wall');
 await clickUi('ai-close');

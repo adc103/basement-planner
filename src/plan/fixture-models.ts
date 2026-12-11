@@ -1,3 +1,6 @@
+import { prismPositions } from '../core/prismMesh.js';
+import { PLAN_SPACE } from '../app/plan-space.js';
+import { ProceduralMaterialCache, applyPhysicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
   ContactShadow, DepthOccludable, OcclusionShadersMode, type Entity, type World, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
@@ -209,7 +212,8 @@ export class FixtureModels {
   readonly rects = new Group();
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
-  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; loading: boolean; plain:boolean; pop:number; shape: string; used: boolean }>();
+  private readonly customMaterials=new ProceduralMaterialCache();
+  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; loading: boolean; plain:boolean; customKey:string; pop:number; shape: string; used: boolean }>();
   private boxParent?: Entity;
   private rectParent?: Entity;
   // Unit-size resources shared across all pending fixture instances. The
@@ -239,7 +243,12 @@ export class FixtureModels {
   }
 
   rebuild(plan: Plan, retain: Plan | null, preview=false): void {
-    for (const instance of this.instances.values()) instance.used = false;
+    for (const [id,instance] of this.instances){
+      const fixture=plan.fixtures.find(f=>f.id===id),definition=fixture?.materialId?plan.materials[fixture.materialId]:undefined;
+      const key=fixture&&definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z,fixture.shape==='box'?fixture.outline:undefined]):'';
+      if(instance.customKey!==key){this.releaseInstance(instance);this.instances.delete(id);}else instance.used=false;
+    }
+    this.customMaterials.sync(plan.materials);
     for (const [model, request] of this.pending) {
       if (![plan, retain].some(p=>p?.fixtures.some(f=>f.assetId && p.models[f.assetId]===model))) {
         request.abort();
@@ -254,7 +263,7 @@ export class FixtureModels {
       const model = id ? resolveFixtureModel(plan.models, id) : null;
       const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
       if (!model || !id) {
-        if (fresh&&fixture.shape==='box'&&!fixture.outline) this.updateInstance(plan,fixture,null,null,false,true,true);
+        if ((fixture.materialId&&plan.materials[fixture.materialId])||(fresh&&fixture.shape==='box'&&!fixture.outline)) this.updateInstance(plan,fixture,null,null,false,true,fresh);
         else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
@@ -266,6 +275,7 @@ export class FixtureModels {
             .finally(() => {if (this.pending.get(model)===controller) this.pending.delete(model);if (!controller.signal.aborted) this.revision++;});
         }
         if (this.pending.has(model)) this.updateInstance(plan, fixture, model, null, true,false,false);
+        else if(fixture.materialId&&plan.materials[fixture.materialId])this.updateInstance(plan,fixture,null,null,false,true,fresh);
         else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
@@ -307,7 +317,7 @@ export class FixtureModels {
     for (const request of this.pending.values()) request.abort();
     this.pending.clear();
     for (const item of this.instances.values()) this.releaseInstance(item);
-    this.instances.clear();
+    this.instances.clear();this.customMaterials.dispose();
     this.boxParent?.dispose({ disposeResources: false });
     this.rectParent?.dispose({ disposeResources: false });
     this.boxes.removeFromParent();
@@ -353,6 +363,7 @@ export class FixtureModels {
       if (item.entity.hasComponent(ContactShadow)) item.entity.removeComponent(ContactShadow);
       item.entity.dispose({ disposeResources: false });
     }
+    for(const child of item.group.children)if((child instanceof Mesh||child instanceof LineSegments)&&child.userData.ownedMaterialGeometry)child.geometry.dispose();
     item.group.removeFromParent();
     item.group.clear();
   }
@@ -374,9 +385,12 @@ export class FixtureModels {
     } else {
       yaw = fixture.yaw;
     }
+    const definition=fixture.materialId?plan.materials[fixture.materialId]:undefined;
+    const customKey=definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z,fixture.shape==='box'?fixture.outline:undefined]):'';
+    const custom=definition&&fixture.materialId&&!loading;
     let item = this.instances.get(fixture.id);
     const priorLoading=!!item?.loading;
-    if (item && (item.cache !== cached || item.loading !== loading || item.plain!==plain || item.shape !== fixture.shape)) {
+    if (item && (item.cache !== cached || item.loading !== loading || item.plain!==plain || item.customKey!==customKey || item.shape !== fixture.shape)) {
       this.releaseInstance(item);
       this.instances.delete(fixture.id);
       item = undefined;
@@ -385,16 +399,25 @@ export class FixtureModels {
       const group = new Group();
       group.name = (loading ? 'FixtureLoading:' : model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
       if (loading||plain) {
-        const fill = new Mesh(this.loadingGeometry, plain?this.previewFill:this.loadingFill);
+        const outline=fixture.shape==='box'?fixture.outline:undefined;
+        const geo=custom&&plain?(outline?new BufferGeometry().setAttribute('position',new BufferAttribute(prismPositions([{wallId:fixture.id,poly:outline,z0:0,z1:1}],PLAN_SPACE),3)).scale(1/INCH_M,1/INCH_M,1/INCH_M):this.loadingGeometry.clone()):this.loadingGeometry;
+        if(custom&&plain&&outline)geo.computeVertexNormals();
+        if(custom&&plain)applyPhysicalUV(geo,definition!,'box',1,0,fixture.width*INCH_M,(fixtureTop(plan,fixture)-fixture.z)*INCH_M,fixture.depth*INCH_M);
+        const fill = new Mesh(geo,custom&&plain?this.customMaterials.get(fixture.materialId!,definition!,'fixture'):plain?this.previewFill:this.loadingFill);
+        fill.userData.ownedMaterialGeometry=!!(custom&&plain);
         fill.name = 'Loading fixture fill';
         fill.renderOrder = RENDER_ORDER.fixtureFill;
-        const wire = new LineSegments(this.loadingEdges, plain?this.previewWire:this.loadingWire);
+        const wire = new LineSegments(custom&&plain&&outline?new EdgesGeometry(geo):this.loadingEdges, plain?this.previewWire:this.loadingWire);
+        wire.userData.ownedMaterialGeometry=!!(custom&&plain&&outline);
         wire.name = 'Loading fixture outline';
         wire.renderOrder = RENDER_ORDER.fixture;
         group.add(fill, wire);
       }
       if (cached) for (const [finish, { geometry, translucent }] of cached.finishes) {
-        const mesh = new Mesh(geometry, this.look(finish, translucent));
+        const geo=custom?geometry.clone():geometry;
+        if(custom)applyPhysicalUV(geo,definition!,'box',1,0,fixture.width*INCH_M/model!.bounds[0],(fixtureTop(plan,fixture)-fixture.z)*INCH_M/model!.bounds[2],fixture.depth*INCH_M/model!.bounds[1]);
+        const mesh = new Mesh(geo, custom?this.customMaterials.get(fixture.materialId!,definition!,'fixture'):this.look(finish, translucent));
+        mesh.userData.ownedMaterialGeometry=!!custom;
         mesh.renderOrder = RENDER_ORDER.fixture;
         mesh.userData.finish = finish;
         mesh.userData.translucent = translucent;
@@ -406,7 +429,7 @@ export class FixtureModels {
         entity = this.world.createTransformEntity(group, { parent });
         if (cached||plain) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
       } else (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
-      item = { group, entity, cache: cached, loading, plain,pop:fresh&&!priorLoading?0:.2, shape: fixture.shape, used: true };
+      item = { group, entity, cache: cached, loading, plain,customKey,pop:fresh&&!priorLoading?0:.2, shape: fixture.shape, used: true };
       this.instances.set(fixture.id, item);
     }
     item.used = true;

@@ -33,6 +33,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     if (action === 'preview-fixture') return window.plannerAIScenario.previewFixture();
     if (action === 'presence') return window.plannerAIScenario.presence();
     if (action === 'marks') return window.plannerAIScenario.markStatus();
+    if(action==='materials')return window.plannerAIScenario.materials();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
     if (action === 'seed-floor') return window.plannerAIScenario.seedFloor();
@@ -63,7 +64,16 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     const key = 'bp:ai-config:v1';
     const saved = localStorage.getItem(key);
     const originalFetch = window.fetch;
-    const originalPhoto = captureService.takePhoto;
+    const originalPhoto = captureService.takePhoto, originalPreview=captureService.openPhotoPreview;
+    captureService.openPhotoPreview=async signal=>{
+      signal.throwIfAborted();
+      const canvas=document.createElement('canvas');canvas.width=168;canvas.height=104;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#927356';ctx.fillRect(0,0,168,104);
+      const stream=canvas.captureStream(5),video=document.createElement('video');
+      const stop=()=>{stream.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;};
+      signal.addEventListener('abort',stop,{once:true});video.muted=true;video.playsInline=true;video.srcObject=stream;
+      try{const ready=video.play();ctx.fillRect(0,0,168,104);stream.getVideoTracks()[0]?.requestFrame?.();await ready;signal.throwIfAborted();return video;}catch(error){stop();throw error;}
+    };
     const prefsKey = 'bp:ai-workspace';
     const savedPrefs = localStorage.getItem(prefsKey);
     localStorage.setItem(prefsKey, JSON.stringify({...JSON.parse(savedPrefs??'{}'), camera:false,compact:false}));
@@ -176,9 +186,18 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           pickerRefreshed: [...document.querySelectorAll('#variant-picker option')].some((option) => option.value === saved?.id),
         };
       },
+      materials(){
+        const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan),definition=plan.materials['phase-three-oak'];
+        const wall=plan.walls.find(w=>w.materialId==='phase-three-oak'),room=plan.rooms.find(r=>r.floorMaterialId==='phase-three-oak');
+        const mesh=wall&&planSpace.getObjectByName('CustomWallMaterial:'+wall.id),floor=planSpace.getObjectByName('RoomFloorFinishes');
+        const material=floor?.material.find(m=>m.name==='CustomMaterial:phase-three-oak:floor');
+        return {defined:!!definition,wall:!!wall,room:!!room,committed:!!session.store.plan.materials['phase-three-oak'],
+          wallRendered:!!mesh?.material?.map&&mesh.geometry.getAttribute('uv')?.count===mesh.geometry.getAttribute('position')?.count,
+          floorRendered:!!material?.map&&!!material.bumpMap&&!!material.roughnessMap&&floor.visible};
+      },
       restore() {
         window.fetch = originalFetch;
-        captureService.takePhoto = originalPhoto;
+        captureService.takePhoto = originalPhoto;captureService.openPhotoPreview=originalPreview;
         if (savedPrefs === null) localStorage.removeItem(prefsKey);
         else localStorage.setItem(prefsKey,savedPrefs);
         if (saved === null) localStorage.removeItem(key);
@@ -219,6 +238,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         }, { once: true }));
       }
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
+      if(prompt==='Match the oak sample to the wall and room floor'){
+        const target=wall??context.plan.walls[0],room=context.plan.rooms[0];
+        const changes=[{kind:'defineMaterial',id:'phase-three-oak',material:{name:'Warm White Oak',pattern:'plank',baseColor:'#c8af91',secondaryColor:'#aa8665',groutColor:'#5f4633',tileWidthIn:7,tileHeightIn:48,roughness:.7}},
+          {kind:'setSurfaceMaterial',target:'wall',id:target.id,materialId:'phase-three-oak'},
+          room?{kind:'setSurfaceMaterial',target:'room-floor',id:room.id,materialId:'phase-three-oak'}:{kind:'setSurfaceMaterial',target:'default-floor',materialId:'phase-three-oak'}];
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Warm White Oak is ready to preview.',proposal:{summary:'Match the oak finish',changes}})}}]});
+      }
       if(prompt==='Stream a thought'){
         const encoder=new TextEncoder();
         const chunk=delta=>encoder.encode('data: '+JSON.stringify({choices:[{index:0,delta}]})+'\n\n');
@@ -270,7 +296,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         ? { reply: `I suggest ${height} inches.`, proposal: { summary: `Set wall to ${height} inches`, changes: [{ kind: 'wallHeight', id: wall.id, height }] } }
         : { reply: [
           `# The wall is ${wall.height} inches tall.`, '',
-          ...Array.from({ length: 26 }, (_, i) => `- **Detail ${i + 1}** about the wall and its surrounding space.`),
+          ...Array.from({ length: 18 }, (_, i) => `- **Detail ${i + 1}** about the wall and its surrounding space.`),
           '', 'End of the layout notes.',
         ].join('\n') };
       return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });

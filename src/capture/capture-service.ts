@@ -38,21 +38,29 @@ class CaptureService {
     for (const fn of this.listeners) fn(this.current, status);
   }
 
-  /** Capture one browser camera frame. The caller may annotate the canvas before JPEG encoding. */
-  async takePhoto(signal: AbortSignal, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Blob> {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('No browser camera is available.');
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 768 } },
-    });
-    const stop = () => stream.getTracks().forEach((track) => track.stop());
-    const video = document.createElement('video');
-    try {
+  /** Open an owned, uncropped camera stream. Abort closes every track, even if
+   * permission resolves after the user has already cancelled. */
+  async openPhotoPreview(signal:AbortSignal):Promise<HTMLVideoElement>{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('No browser camera is available.');
+    signal.throwIfAborted();
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:768}}});
+    const video=document.createElement('video');
+    const stop=()=>{stream.getTracks().forEach(track=>track.stop());video.pause();video.srcObject=null;};
+    try{
+      signal.throwIfAborted();signal.addEventListener('abort',stop,{once:true});
+      video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play();signal.throwIfAborted();
+      return video;
+    }catch(error){signal.removeEventListener('abort',stop);stop();throw error;}
+  }
+
+  /** Capture the full video frame, including the same aspect ratio as the viewfinder. */
+  async takePhoto(signal: AbortSignal, annotate: (ctx: CanvasRenderingContext2D) => void, preview?:HTMLVideoElement): Promise<Blob> {
+    const owned=preview?undefined:new AbortController();
+    const stop=()=>owned?.abort();
+    signal.addEventListener('abort',stop,{once:true});
+    try{
       signal.throwIfAborted();
-      signal.addEventListener('abort', stop, { once: true });
-      video.muted = true;
-      video.playsInline = true;
-      video.srcObject = stream;
-      await video.play();
+      const video=preview??await this.openPhotoPreview(owned!.signal);
       signal.throwIfAborted();
       const canvas = document.createElement('canvas');
       canvas.width = Math.min(768, video.videoWidth);
@@ -66,9 +74,7 @@ class CaptureService {
       if (!jpeg) throw new Error('Camera frame unavailable.');
       return jpeg;
     } finally {
-      signal.removeEventListener('abort', stop);
-      stop();
-      video.srcObject = null;
+      signal.removeEventListener('abort',stop);owned?.abort();
     }
   }
 

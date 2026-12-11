@@ -63,7 +63,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
       this.say(enabled?'Sharp text layers enabled where supported.':'Standard text rendering restored.');
     });
     for(const finish of FINISHES)on('settings-floor-'+finish,app=>{
-      editTarget().edit('Whole-floor finish',d=>{d.settings.defaultFloorFinish=finish;for(const room of d.rooms)room.finish=finish;});
+      editTarget().edit('Whole-floor finish',d=>{d.settings.defaultFloorFinish=finish;delete d.settings.defaultFloorMaterialId;for(const room of d.rooms){room.finish=finish;if(!room.locked)delete room.floorMaterialId;}});
       app.setValue(AppState,'showFloorFinishes',finish!=='none');saveShowPrefs(app);
       feedback.emit('commit');this.say('Floor finish saved. Undo restores the previous finish.');
     });

@@ -63,6 +63,14 @@
     <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
     <div id="insp-actions-row" class="row"><Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
     <div id="insp-info" class="info">-</div>
+    <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
+      <div id="insp-material-name" class="info">Custom finish</div>
+      <div class="row">
+        <Button id="insp-material-target" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-material-target-label">Floor</ButtonLabel></Button>
+        <Button id="insp-material-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
+        <Button id="insp-material-clear" class="tactile" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
+      </div>
+    </div>
     <div id="wall-row-1" class="row">
       <Button class="tactile" id="wall-length" variant="secondary">
         <ButtonIcon>

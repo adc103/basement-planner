@@ -10,7 +10,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (!node) return null;
       let visible = node.visible;
       for (let parent = node.parent; parent; parent = parent.parent) visible &&= parent.visible;
-      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray(), renderOrder: node.renderOrder, frustumCulled: node.frustumCulled };
+      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray(), scale:node.scale.toArray(), renderOrder: node.renderOrder, frustumCulled: node.frustumCulled };
     };
     let messagesPadding;
     const photoThumbnails = [];
@@ -20,7 +20,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (node.name === 'AI photo thumbnail') photoThumbnails.push({ size:node.size?.peek(), texture:!!props?.src?.isTexture });
     });
     const handles=root.getObjectByName('SelectionHandles');
-    return { handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+    return { handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), liveCamera:read('AI live full camera frame'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
       hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot') };
   });
 }

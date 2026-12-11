@@ -107,6 +107,9 @@ export class WorkspaceSystem extends createSystem({
   private cameraMode = false;
   private flashUntil = 0;
   private cameraRequest: AbortController | null = null;
+  private cameraPreview?:AbortController;
+  private cameraVideo?:HTMLVideoElement;
+  private cameraPreviewReady?:Promise<HTMLVideoElement|undefined>;
   private voiceRequest: AbortController | null = null;
   private recorder = new VoiceRecorder();
   private readonly playback = new VoicePlayback(
@@ -416,6 +419,7 @@ export class WorkspaceSystem extends createSystem({
       this.cameraMode = camera;
       this.cameraTracker.reset();
       setPanelActive(this.panel, show && !marking && !camera && !walk);
+      if(!camera)this.stopCameraPreview();
       if (!camera && show) {
         this.cameraRequest?.abort();
         this.cameraRequest = null;
@@ -862,7 +866,7 @@ export class WorkspaceSystem extends createSystem({
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
-      this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined);
+      this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined, review.previewPlan?.materials);
       this.say(result.proposal ? 'Review the proposed changes below' : '');
       this.pendingDraft = null;
       this.clearPhotos();
@@ -997,7 +1001,12 @@ export class WorkspaceSystem extends createSystem({
     this.paintPhotos();
   }
 
+  private stopCameraPreview():void{
+    this.cameraPreview?.abort();this.cameraPreview=undefined;this.cameraVideo=undefined;this.cameraPreviewReady=undefined;this.viewfinder.setVideo(undefined);
+  }
+
   private cancelCamera(): void {
+    this.stopCameraPreview();
     this.cameraRequest?.abort();
     this.cameraRequest = null;
     this.cameraTracker.reset();
@@ -1014,6 +1023,12 @@ export class WorkspaceSystem extends createSystem({
     this.flashUntil = 0;
     setPanelActive(this.panel, false);
     app.setValue(AppState, 'workspaceCamera', true);
+    this.stopCameraPreview();
+    const preview=this.cameraPreview=new AbortController();
+    this.cameraPreviewReady=captureService.openPhotoPreview(preview.signal).then(video=>{
+      if(preview.signal.aborted||this.cameraPreview!==preview)return undefined;
+      this.cameraVideo=video;this.viewfinder.setVideo(video);return video;
+    }).catch(()=>undefined);
   }
 
   private photoContext(): AIPhotoContext {
@@ -1038,11 +1053,13 @@ export class WorkspaceSystem extends createSystem({
     let photo: WorkspacePhoto | undefined;
     try {
       let context = this.photoContext();
+      const video=this.cameraVideo??await this.cameraPreviewReady;
+      request.signal.throwIfAborted();
       const blob = await captureService.takePhoto(request.signal, ctx => {
         // Read the head pose at the actual camera frame, not the hand ray.
         context = this.photoContext();
         drawFrameMarks(ctx, this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera, appContext().transform, this.marks);
-      });
+      },video);
       request.signal.throwIfAborted();
       photo = await makeWorkspacePhoto(blob, context, request.signal);
       const remaining = this.flashUntil - performance.now();
@@ -1056,6 +1073,7 @@ export class WorkspaceSystem extends createSystem({
     } finally {
       if (photo) disposeWorkspacePhoto(photo);
       if (this.cameraRequest === request) {
+        this.stopCameraPreview();
         this.cameraRequest = null;
         this.cameraMode = false;
         this.keyboard?.setEnabled(!this.aiRequest&&!this.voiceRequest);
