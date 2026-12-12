@@ -59,6 +59,8 @@ const PROGRESS: Record<AIProgress, string> = {
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
+const COMMAND_PLACEMENT={distance:.9,elevation:-.42};
+
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
   planes: { required: [XRPlane] },
@@ -137,6 +139,10 @@ export class WorkspaceSystem extends createSystem({
   private readonly files: AIFileAttachment[] = [];
   private attachRequest?: AbortController;
   private compact = false;
+  private commandPill = false;
+  private refineVisible = false;
+  private lastReplyLine = 'Ready';
+  private inspectorSelection?: {kind:string;id:string};
   private readonly micProps = [{height:8},{height:8},{height:8}];
   private micShown = false;
   private wristMic?:UIKit.Component<any>;
@@ -240,15 +246,16 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState,'workspaceWalkTalk',true);
     });
     on('ai-speak', (app) => { this.playback.unlock(); void this.speak(app); });
+    on('ai-tuck',()=>this.setCommandPill(true));
+    on('ai-pill-expand',()=>this.setCommandPill(false));
+    on('ai-pill-speak',app=>{this.playback.unlock();void this.speak(app);});
+    on('ai-pill-voice-send',()=>this.recorder.finish());
+    on('ai-pill-stop',()=>{this.cancelVoice();this.cancelAIRequest();});
+    on('ai-pill-done',app=>this.closeWorkspace(app));
+    on('ai-refine',app=>{if(appContext().session.review.outcome==='edited')void this.send(app,'Refine around my edits. Preserve my manually adjusted preview and improve surrounding clearances, rugs and alignment.');});
     on('ai-voice-send', () => this.recorder.finish());
     on('ai-voice-cancel', () => {this.cancelVoice();this.say('Recording cancelled.');});
-    on('ai-close', (app) => {
-      app.setValue(AppState, 'workspaceWalkTalk', false);
-      app.setValue(AppState, 'workspaceOpen', false);
-      app.setValue(AppState, 'workspaceMarking', false);
-      app.setValue(AppState, 'workspaceCamera', false);
-      if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.Select);
-    });
+    on('ai-close', app=>this.closeWorkspace(app));
     on('ai-mark', app => this.beginMark(app));
     on('ai-clear', () => {
       this.marks.pop();
@@ -409,6 +416,7 @@ export class WorkspaceSystem extends createSystem({
           this.updateTranscript(draft);
         }
         this.keyboard?.open(this.transcript);
+        if(this.commandPill)this.keyboard?.blur();
         this.say(session.review.activeProposal ? 'Review the proposed changes below' : '');
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
@@ -458,13 +466,15 @@ export class WorkspaceSystem extends createSystem({
     if (!show) return;
     if (camera) return;
     const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
-    if (summon !== this.seenSummon) { this.seenSummon = summon; this.place(); }
+    if (summon !== this.seenSummon) { this.seenSummon = summon; this.setCommandPill(false); this.place(); }
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
     if (reviewKey !== this.reviewKey) {
       this.reviewKey = reviewKey;
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
       this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
     }
+    const refine=!!reviewKey&&session.review.outcome==='edited';
+    if(refine!==this.refineVisible){this.refineVisible=refine;this.doc?.getElementById('ai-refine')?.setProperties({display:refine?'flex':'none'});}
     const undo = !!reviewKey && editTarget().canUndo;
     const redo = !!reviewKey && editTarget().canRedo;
     if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
@@ -702,11 +712,12 @@ export class WorkspaceSystem extends createSystem({
 
   private place(): void {
     const object = this.panel?.object3D;
-    if (object) placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
+    if (object) placePanelInFront(object, this.player.head, this.commandPill?COMMAND_PLACEMENT:WORKSPACE_PLACEMENT);
   }
 
   private say(text: string): void {
     this.setText('ai-status', text);
+    this.setText('ai-pill-status',headsetText(text||this.lastReplyLine||'Ready').replace(/\s+/g,' ').slice(0,100));
     if (/^(Could not|The plan changed|The plan or preview changed|Microphone permission denied|The browser could not|Didn't catch that)/i.test(text)) {feedback.emit('error');statusBus.error(text,performance.now());}
   }
 
@@ -723,6 +734,9 @@ export class WorkspaceSystem extends createSystem({
     const config = loadAIConfig();
     const canSpeak = config.provider !== 'custom' || !!config.sttModel;
     this.doc?.getElementById('ai-speak')?.setProperties({display:live&&canSpeak&&!recording&&!busy?'flex':'none'});
+    this.doc?.getElementById('ai-pill-speak')?.setProperties({display:live&&canSpeak&&!recording&&!busy?'flex':'none'});
+    this.doc?.getElementById('ai-pill-voice-send')?.setProperties({display:recording&&!this.transcribing?'flex':'none'});
+    this.doc?.getElementById('ai-pill-stop')?.setProperties({display:recording||busy||this.playback.active?'flex':'none'});
     this.doc?.getElementById('ai-voice-send')?.setProperties({display:recording&&!this.transcribing?'flex':'none'});
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({display:recording?'flex':'none'});
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
@@ -879,8 +893,9 @@ export class WorkspaceSystem extends createSystem({
     const review = session.review;
     const proposal = review.isCurrent(base) ? review.activeProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
-    const kind = app.getValue(AppState, 'selectedKind');
-    const id = app.getValue(AppState, 'selectedId');
+    const kind = this.inspectorSelection?.kind??app.getValue(AppState, 'selectedKind');
+    const id = this.inspectorSelection?.id??app.getValue(AppState, 'selectedId');
+    this.inspectorSelection=undefined;
     const request = new AbortController();
     const marks = structuredClone(this.marks);
     const head = this.player.head;
@@ -959,6 +974,7 @@ export class WorkspaceSystem extends createSystem({
       ? result.focus.map(focus => ({...focus, id: review.resolveReference(focus.kind, focus.id)}))
       : result.focus);
     const reply = result.issue ? `${result.reply}\n\n${result.issue}` : result.reply;
+    this.lastReplyLine=result.reply;
     this.chat?.finishAssistantTurn(reply, (performance.now() - this.startedAt) / 1000,
       artifact, !warning && result.proposal ? review.previewPlan?.materials : store.plan.materials);
     if(result.surface){
@@ -984,7 +1000,7 @@ export class WorkspaceSystem extends createSystem({
     try{
       const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
       const resolved=resolveSpatialSurface(surface,plan);
-      system.show(resolved, action=>{
+      const shown=system.show(resolved, action=>{
         const app=this.queries.app.entities.values().next().value;
         if(!app)return 'The planner is unavailable.';
         if(action.kind==='previewMaterial'){
@@ -1019,6 +1035,7 @@ export class WorkspaceSystem extends createSystem({
         }
         return 'This control is not available yet.';
       });
+      if(shown&&this.open)this.setCommandPill(true);
     }catch(error){this.say('Cannot open panel: '+redactAISecrets(error instanceof Error?error.message:String(error)));}
   }
 
@@ -1049,7 +1066,7 @@ export class WorkspaceSystem extends createSystem({
     const config=loadAIConfig();
     if(!isLiveAI(config))return this.say('Connect a live AI provider in AI Setup to use Speak.');
     if(config.provider==='custom'&&!config.sttModel)return this.say('Set a transcription model in AI Setup to use Speak.');
-    const handsFree = this.walkTalk;
+    const handsFree = this.walkTalk||this.commandPill;
     this.keyboard?.blur();
     const controller=new AbortController();
     this.voiceRequest=controller;
@@ -1086,9 +1103,40 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
+  openFromInspector(app:Entity,mode:'ask'|'speak'|'prompt',prompt?:string):void {
+    if(this.aiRequest||this.voiceRequest||this.cameraRequest||this.attachRequest)return this.say('Finish the current request first.');
+    const kind=app.getValue(AppState,'selectedKind'),id=app.getValue(AppState,'selectedId');
+    this.inspectorSelection=kind&&id?{kind,id}:undefined;
+    app.setValue(AppState,'workspaceWalkTalk',false);
+    app.setValue(AppState,'workspaceOpen',true);
+    app.setValue(AppState,'tool',Tool.Workspace);
+    this.setCommandPill(true);
+    if(mode==='speak'){this.playback.unlock();void this.speak(app);}
+    else if(mode==='prompt'&&prompt)void this.send(app,prompt);
+    else this.inspectorSelection=undefined;
+  }
+  private closeWorkspace(app:Entity):void{
+    app.setValue(AppState,'workspaceWalkTalk',false);
+    app.setValue(AppState,'workspaceOpen',false);
+    app.setValue(AppState,'workspaceMarking',false);
+    app.setValue(AppState,'workspaceCamera',false);
+    this.setCommandPill(false);
+    this.inspectorSelection=undefined;
+    this.world.getSystem(SpatialSurfaceSystem)?.dismiss();
+    if(!appContext().session.review.activeProposal)app.setValue(AppState,'tool',Tool.Select);
+  }
+  private setCommandPill(on:boolean):void {
+    this.commandPill=on;
+    this.doc?.getElementById('ai-body')?.setProperties({display:on?'none':'flex'});
+    this.doc?.getElementById('ai-command-pill')?.setProperties({display:on?'flex':'none'});
+    this.doc?.getElementById('workspace-root')?.setProperties({width:on?420:this.compact?700:920});
+    if(on){this.setFollowing(false);this.keyboard?.blur();}
+    this.place();
+  }
+
   private setCompact(compact:boolean):void {
     this.compact=compact;
-    this.doc?.getElementById('workspace-root')?.setProperties({width:compact?700:920});
+    this.doc?.getElementById('workspace-root')?.setProperties({width:this.commandPill?420:compact?700:920});
     this.doc?.getElementById('ai-thread')?.setProperties({height:compact?310:390});
     this.setText('ai-size-label',compact?'Wide':'Compact');
   }
