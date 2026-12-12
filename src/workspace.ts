@@ -246,13 +246,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceCamera', false);
       if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.Select);
     });
-    on('ai-mark', (app) => {
-      if (this.aiRequest || this.voiceRequest) return;
-      this.keyboard?.blur();
-      this.clearTrace();
-      app.setValue(AppState, 'workspaceMarking', true);
-      app.setValue(AppState, 'message', 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
-    });
+    on('ai-mark', app => this.beginMark(app));
     on('ai-clear', () => {
       this.marks.pop();
       this.draw();
@@ -354,8 +348,7 @@ export class WorkspaceSystem extends createSystem({
     if (this.baseId !== current.createdAt) {
       if (this.baseId) this.resetConversation();
       this.baseId = current.createdAt;
-      this.marks.length = 0;
-      this.draw();
+      this.clearMarks();
     }
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const walk=show&&!!app.getValue(AppState,'workspaceWalkTalk');
@@ -368,7 +361,13 @@ export class WorkspaceSystem extends createSystem({
     const command=app.getValue(AppState,'workspaceVoiceCommand');
     if(command){
       app.setValue(AppState,'workspaceVoiceCommand','');
-      if(walk){if(command==='speak'){this.playback.unlock();void this.speak(app);}else if(command==='finish')this.recorder.finish();else if(command==='stop'){this.cancelVoice();this.cancelAIRequest();}}
+      if (walk) {
+        if (command === 'speak') { this.playback.unlock(); void this.speak(app); }
+        else if (command === 'finish') this.recorder.finish();
+        else if (command === 'stop') { this.cancelVoice(); this.cancelAIRequest(); }
+        else if (command === 'camera') this.look(app);
+        else if (command === 'mark') this.beginMark(app);
+      }
     }
     this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest&&show?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now(),this.player.head);
     if(this.panel?.object3D){
@@ -413,7 +412,7 @@ export class WorkspaceSystem extends createSystem({
       this.marking = marking;
       this.clearTrace();
       setPanelActive(this.panel, show && !marking && !camera && !walk);
-      if (!marking && !camera && show) this.place();
+      if (!marking && !camera && show && !walk) this.place();
     }
     if (camera !== this.cameraMode) {
       this.keyboard?.setEnabled(!marking&&!camera&&!this.aiRequest&&!this.voiceRequest);
@@ -425,7 +424,7 @@ export class WorkspaceSystem extends createSystem({
         this.cameraRequest?.abort();
         this.cameraRequest = null;
         this.paintPhotos();
-        this.place();
+        if (!walk) this.place();
         this.say('Camera cancelled.');
       }
     }
@@ -433,6 +432,10 @@ export class WorkspaceSystem extends createSystem({
       this.walkTalk=walk;setPanelActive(this.panel,show&&!marking&&!camera&&!walk);
       this.keyboard?.setEnabled(!walk&&!marking&&!camera&&!this.aiRequest&&!this.voiceRequest);
       if(walk){this.keyboard?.blur();this.setFollowing(false);}else if(show)this.place();
+    }
+    if (app.getValue(AppState, 'workspaceClearMarks')) {
+      app.setValue(AppState, 'workspaceClearMarks', false);
+      this.clearMarks();
     }
     this.viewfinder.update(this.player.head, false, false);
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.photos.length) app.setValue(AppState, 'workspacePhotoCount', this.photos.length);
@@ -607,6 +610,21 @@ export class WorkspaceSystem extends createSystem({
   private traceVertex(x:number,y:number,z:number,normal:Vector3):void {
     const p=this.traceVectors[this.tracePoints.length]!;
     this.tracePoints.push(p.set(x,z,y).multiplyScalar(INCH_M).addScaledVector(normal,0.014));
+  }
+
+  private beginMark(app: Entity): void {
+    if (this.aiRequest || this.voiceRequest || app.getValue(AppState, 'workspaceCamera')) return;
+    this.keyboard?.blur();
+    this.clearTrace();
+    app.setValue(AppState, 'workspaceMarking', true);
+    app.setValue(AppState, 'message', 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
+  }
+
+  private clearMarks(): void {
+    this.clearTrace();
+    if (!this.marks.length) return;
+    this.marks.length = 0;
+    this.draw();
   }
 
   private clearTrace(): void {
@@ -862,9 +880,11 @@ export class WorkspaceSystem extends createSystem({
     this.startedAt = performance.now();
     this.chat?.beginAssistantTurn();
     this.setProgress('prepare');
+    const voiceMode = this.voiceReplies || !!app.getValue(AppState, 'workspaceWalkTalk');
+    let openCamera = false;
     try {
       const result = await aiService.ask({
-        config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
+        config, voiceMode, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
         prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
@@ -886,7 +906,8 @@ export class WorkspaceSystem extends createSystem({
       this.say(result.proposal?.changes.some(c=>c.kind==='hideRealRegion')?(!alignedCapture()?NO_SCAN_HINT:'Review visual removal. Physical objects remain.'):result.proposal ? 'Review the proposed changes below' : '');
       this.disposePendingDraft();
       this.paintPhotos();
-      if (this.voiceReplies) void this.playback.play(config, reply);
+      openCamera = result.action === 'openCamera';
+      if (voiceMode) void this.playback.play(config, result.reply);
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
         this.chat?.popPendingTurn(this.pendingMessage);
@@ -902,6 +923,7 @@ export class WorkspaceSystem extends createSystem({
         this.pendingMessage = undefined;
         this.progress = undefined;
         this.refreshChatControls(true);
+        if (openCamera && this.open && app.getValue(AppState, 'workspaceOpen')) this.look(app);
       }
     }
   }
@@ -1032,9 +1054,19 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private look(app: Entity): void {
-    if (!workspacePreferences().camera) return this.say('Enable camera input in AI Setup on the companion page first.');
-    if (this.photos.length >= MAX_PHOTOS) return this.say('Four photos attached. Remove one before taking another.');
-    if (this.cameraRequest || this.aiRequest || this.voiceRequest) return;
+    if (!workspacePreferences().camera) {
+      const message = 'Enable camera input in AI Setup on the companion page first.';
+      this.say(message);
+      if (app.getValue(AppState, 'workspaceWalkTalk')) statusBus.confirm(message, performance.now());
+      return;
+    }
+    if (this.photos.length >= MAX_PHOTOS) {
+      const message = 'Four photos attached. Open chat to remove one before taking another.';
+      this.say(message);
+      if (app.getValue(AppState, 'workspaceWalkTalk')) statusBus.confirm(message, performance.now());
+      return;
+    }
+    if (this.cameraRequest || this.aiRequest || this.voiceRequest || app.getValue(AppState, 'workspaceMarking')) return;
     this.keyboard?.blur();
     this.cameraTracker.reset();
     this.flashUntil = 0;
@@ -1099,8 +1131,10 @@ export class WorkspaceSystem extends createSystem({
         this.viewfinder.mesh.visible = false;
         this.paintPhotos();
         if (this.open) {
-          setPanelActive(this.panel, true);
-          this.place();
+          const walk = !!app.getValue(AppState, 'workspaceWalkTalk');
+          setPanelActive(this.panel, !walk);
+          if (!walk) this.place();
+          else if (status) statusBus.confirm(status, performance.now());
           this.say(status);
         }
       }

@@ -10,6 +10,8 @@ interface Slot {
   texture: CanvasTexture;
   text: string;
   width: number;
+  pixelHeight: number;
+  maxWidthPx: number;
   height: number;
 }
 
@@ -23,15 +25,17 @@ export function dimensionHUDScale(distance:number):number {
 export class DimensionHUD {
   readonly root = new Group();
   private readonly slots: Slot[] = [];
+  private readonly lines: string[] = [];
   readonly capacity: number;
   private readonly viewer=new Vector3();
   private readonly labelWorld=new Vector3();
-  constructor(capacity = 8, doc: Document = document) {
+  constructor(capacity = 8, doc: Document = document, wrappedSlot = -1) {
     this.capacity = capacity;
     this.root.name = 'DimensionHUD';
     for (let i = 0; i < capacity; i++) {
       const canvas = doc.createElement('canvas');
-      canvas.width = WIDTH; canvas.height = HEIGHT;
+      canvas.width = i === wrappedSlot ? 2048 : WIDTH;
+      canvas.height = i === wrappedSlot ? 480 : HEIGHT;
       const ctx = canvas.getContext('2d')!;
       const texture = new CanvasTexture(canvas);
       texture.minFilter = LinearFilter;
@@ -42,20 +46,38 @@ export class DimensionHUD {
       sprite.frustumCulled = false;
       sprite.visible = false;
       this.root.add(sprite);
-      this.slots.push({ sprite, canvas, ctx, texture, text: '', width: WIDTH, height: .065 });
+      this.slots.push({ sprite, canvas, ctx, texture, text: '', width: canvas.width, pixelHeight: HEIGHT, maxWidthPx: 0, height: .065 });
     }
   }
-  show(index: number, text: string, pos: Pick<Vector3, 'x'|'y'|'z'>, height = 0.065): void {
+  show(index: number, text: string, pos: Pick<Vector3, 'x'|'y'|'z'>, height = 0.065, maxWidth = Infinity): void {
     const slot = this.slots[index];
     if (!slot) return;
-    const { sprite, ctx, texture } = slot;
-    if (slot.text !== text) {
+    const { sprite, canvas, ctx, texture } = slot;
+    const wrapped = canvas.height > HEIGHT;
+    const lineHeight = wrapped ? 108 : HEIGHT;
+    const padding = wrapped ? 44 : 24;
+    const maxWidthPx = Math.max(2 * padding + 80, Math.min(canvas.width, Math.floor(maxWidth * lineHeight / height)));
+    if (slot.text !== text || slot.maxWidthPx !== maxWidthPx) {
       slot.text = text;
-      ctx.font = FONT;
-      slot.width = Math.min(WIDTH, Math.ceil(ctx.measureText(text).width) + 48);
-      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      slot.maxWidthPx = maxWidthPx;
+      ctx.font = wrapped ? '600 72px system-ui, sans-serif' : FONT;
+      const lines = this.lines;
+      lines.length = 0;
+      if (wrapped) wrapHUDText(ctx, text, maxWidthPx - 2 * padding, lines);
+      else lines.push(text);
+      const count = Math.min(lines.length, Math.floor(canvas.height / lineHeight));
+      if (count < lines.length) {
+        let last = lines[count - 1]!;
+        while (last && ctx.measureText(last + '…').width > maxWidthPx - 2 * padding) last = last.slice(0, -1);
+        lines[count - 1] = last + '…';
+      }
+      let longest = 0;
+      for (let i = 0; i < count; i++) longest = Math.max(longest, ctx.measureText(lines[i]!).width);
+      slot.width = Math.min(maxWidthPx, Math.ceil(longest) + 2 * padding);
+      slot.pixelHeight = count * lineHeight;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.beginPath();
-      ctx.roundRect(2, 2, slot.width - 4, HEIGHT - 4, 32);
+      ctx.roundRect(2, 2, slot.width - 4, slot.pixelHeight - 4, 32);
       ctx.fillStyle = 'rgba(24,26,31,0.92)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(220,230,245,0.55)';
@@ -63,13 +85,17 @@ export class DimensionHUD {
       ctx.stroke();
       ctx.fillStyle = '#ffffff';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 24, HEIGHT / 2 + 2, slot.width - 48);
-      texture.repeat.set(slot.width / WIDTH, 1);
+      for (let i = 0; i < count; i++) {
+        ctx.fillText(lines[i]!, padding, (i + .5) * lineHeight + 2, slot.width - 2 * padding);
+      }
+      // Canvas rows start at the top; texture UVs start at the bottom.
+      texture.repeat.set(slot.width / canvas.width, slot.pixelHeight / canvas.height);
+      texture.offset.y = 1 - texture.repeat.y;
       texture.needsUpdate = true;
     }
     sprite.position.set(pos.x, pos.y, pos.z);
-    slot.height=height;
-    sprite.scale.set(height * slot.width / HEIGHT, height, 1);
+    slot.height = height * slot.pixelHeight / lineHeight;
+    sprite.scale.set(slot.height * slot.width / slot.pixelHeight, slot.height, 1);
     sprite.visible = true;
   }
   /** Re-evaluate visible labels even when their text and anchors have not changed.
@@ -80,7 +106,7 @@ export class DimensionHUD {
       if(!slot.sprite.visible)continue;
       slot.sprite.getWorldPosition(this.labelWorld);
       const height=slot.height*dimensionHUDScale(this.viewer.distanceTo(this.labelWorld));
-      slot.sprite.scale.set(height*slot.width/HEIGHT,height,1);
+      slot.sprite.scale.set(height*slot.width/slot.pixelHeight,height,1);
     }
   }
   setOpacity(index:number,opacity:number):void{const slot=this.slots[index];if(slot)slot.sprite.material.opacity=opacity;}
@@ -101,4 +127,31 @@ export class DimensionHUD {
     }
     this.slots.length = 0;
   }
+}
+
+function wrapHUDText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, lines: string[]): void {
+  let line = '';
+  for (let start = 0; start < text.length;) {
+    if (text.charCodeAt(start) <= 32) { start++; continue; }
+    let end = start + 1;
+    while (end < text.length && text.charCodeAt(end) > 32) end++;
+    const word = text.slice(start, end);
+    start = end;
+    const joined = line ? line + ' ' + word : word;
+    if (ctx.measureText(joined).width <= maxWidth) {
+      line = joined;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = '';
+    // Break long, unspaced values as well as ordinary text.
+    for (const char of word) {
+      if (line && ctx.measureText(line + char).width > maxWidth) {
+        lines.push(line);
+        line = '';
+      }
+      line += char;
+    }
+  }
+  lines.push(line);
 }

@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,type World} from '@iwsdk/core';
+import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,VisibilityState,type World} from '@iwsdk/core';
 import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
 import {applyProposal,ProposalReview,ProposalSchema} from '../src/core/proposal';
 import {buildAIContext} from '../src/core/aiContext';
@@ -12,8 +12,12 @@ import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
 import {inpaintSurface} from '../src/ai/inpaint';
 import {buildHiddenData} from '../src/core/cutSplatData';
 import type {DecodedSplats} from '../src/core/hyperscapeSpz';
-import {DiminishedView,configureHiddenSnapshotCamera,hiddenSnapshotMask} from '../src/plan/diminished-view';
-import {planSpace} from '../src/app/plan-space';
+import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus} from '../src/plan/diminished-view';
+import {roomState} from '../src/app/plan-space';
+import { setAppContext } from '../src/app/context';
+import { statusBus } from '../src/app/status-bus';
+import { AppState } from '../src/app-state-component';
+import type { PlanSession } from '../src/app/planSession';
 import {writeHiddenStencil,testHiddenStencil,testOpeningStencil} from '../src/capture/reveal-pass';
 
 const r=HiddenRegionSchema.parse({id:'couch-hide',label:'Couch',x:60,y:-120,z:0,width:60,depth:30,height:36});
@@ -97,11 +101,47 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  }} as unknown as World;
  const view=new DiminishedView(world),plan=applyProposal(createEmptyPlan(),wrap(hide));view.sync(plan);
  const entry=view.entries.get(r.id)!;view.sync(plan);expect(view.entries.get(r.id)).toBe(entry);
- view.paint(true,new Vector3(0,1.6,0),false,'',0);expect(entry.mask.visible).toBe(true);
- view.paint(true,new Vector3(r.x*INCH_M,1.6,r.y*INCH_M),false,'',1);expect(entry.mask.visible).toBe(false);expect(entry.border.visible).toBe(true);
+ const head = new Vector3((r.x + r.width / 2 + 12) * INCH_M, 1.6, r.y * INCH_M);
+ view.paint(true, head, false, '', 0);
+ expect(entry.mask.visible).toBe(true);
+ head.x = (r.x + r.width / 2 + 5) * INCH_M;
+ view.paint(true, head, false, '', 1);
+ expect(entry.mask.visible).toBe(false);
+ expect(entry.border.visible).toBe(true);
+ expect(hiddenRegionStatus(r.id)).toBe('Visual hide paused (too close).');
+ expect(statusBus.toast(2)).toBe('Visual hide paused (too close).');
+ head.x = (r.x + r.width / 2 + 12) * INCH_M;
+ view.paint(true, head, false, '', 3);
+ expect(entry.mask.visible).toBe(true);
+ statusBus.reset();
  const texture=new CanvasTexture({} as HTMLCanvasElement),geo=new PlaneGeometry(),mat=new MeshBasicMaterial({map:texture}),mesh=new Mesh(geo,mat);
  entry.patches.push({mesh,texture});const dispose=[texture,geo,mat,entry.border.material].map(x=>vi.spyOn(x,'dispose'));
  view.sync({...plan,hiddenRegions:[{...r,width:70}]});for(const d of dispose)expect(d).toHaveBeenCalledOnce();
  const next=view.entries.get(r.id)!;const target=vi.spyOn(view.snapshot.target,'dispose'),box=vi.spyOn(next.mask.geometry,'dispose'),mask=vi.spyOn(next.mask.material as MeshBasicMaterial,'dispose');
  view.dispose();for(const d of [target,box,mask])expect(d).toHaveBeenCalledOnce();expect(view.entries.size).toBe(0);
+});
+
+it('keeps whole-floor visibility off when a hidden region uses a planned floor finish', () => {
+ const store = new PlanStore(applyProposal(createEmptyPlan(), wrap(hide)));
+ store.edit('Set LVP', draft => { draft.settings.defaultFloorFinish = 'lvp'; });
+ setAppContext({ session: { store, review: new ProposalReview() } as PlanSession, transform: IDENTITY });
+ const app = {
+   getValue: (_component: typeof AppState, field: string) => field === 'showHiddenRegions',
+   setValue: vi.fn(),
+ };
+ const paint = vi.fn(() => 1);
+ const system = Object.assign(Object.create(DiminishedViewSystem.prototype), {
+   view: { sync: vi.fn(), paint },
+   queries: { app: { entities: new Set([app]) } },
+   world: { visibilityState: { peek: () => VisibilityState.Visible } },
+   player: { head: { getWorldPosition: (out: Vector3) => out.set(0, 1.6, 0) } },
+   head: new Vector3(), visibleScanRegions: [],
+ });
+ const ready = roomState.ready;
+ try {
+   roomState.ready = true;
+   system.update();
+   expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number));
+   expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
+ } finally { roomState.ready = ready; }
 });

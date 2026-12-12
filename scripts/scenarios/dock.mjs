@@ -176,6 +176,13 @@ await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('selecting a demo wall makes a review available', state(app).selectedKind === 'wall');
 await clickUi('ask-ai');
 await clickUi('ai-demo');
+await clickUi('ai-walk-talk');
+const walkButtons = ['walk-mic', 'walk-camera', 'walk-mark', 'walk-open-chat'];
+check('Walk & Talk controls fit the wrist dock', fits({
+  panel: dockLayout('#walk-talk-controls').panel,
+  elements: walkButtons.map(id => dockLayout('#' + id).elements[0]).filter(Boolean),
+}, walkButtons));
+await clickUi('walk-open-chat');
 await clickUi('ai-close');
 const reviewRows = [
   ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],

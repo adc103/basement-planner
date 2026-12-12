@@ -8,16 +8,17 @@ import { AI_TOKEN_BUDGET, createAIClient, jpegMessage, type AIMessage, type Clie
 import { redactAISecrets, registerAISecret, type AIConfig } from './config.js';
 import { isScriptModel } from '../core/proceduralModel.js';
 import { prepareModelScript } from '../plan/model-sandbox.js';
-import { AI_SYSTEM_PROMPT } from './prompt.js';
+import { AI_SYSTEM_PROMPT, SPOKEN_REPLY_GUIDANCE } from './prompt.js';
 
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
 export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
 const focusSchema=z.object({kind:z.enum(['wall','door','cutout','fixture','room']),id:z.string(),label:z.string().trim().max(48).optional()});
 export type AIFocus=z.infer<typeof focusSchema>;
-export type AIResult = { reply: string; focus?: AIFocus[]; proposal?: Proposal; issue?: string };
+export type AIResult = { reply: string; action?: z.infer<typeof cameraAction>; focus?: AIFocus[]; proposal?: Proposal; issue?: string };
 export interface AIRequest {
   hasCapture?:boolean;
+  voiceMode?: boolean;
   config: AIConfig;
   plan: Plan;
   marks: readonly SpatialMark[];
@@ -36,7 +37,19 @@ export interface AIRequest {
   onProgress?: (stage: AIProgress) => void;
 }
 
-const replySchema = z.object({ reply: z.string().trim().min(1) });
+const cameraAction = z.enum(['openCamera']);
+const replySchema = z.object({ reply: z.string().trim().min(1), action: cameraAction.optional() });
+
+function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number): string | undefined {
+  if (!input.voiceMode || !input.config.voiceModel || photoCount || fileCount || input.activeProposal || input.marks.length) return;
+  // Only clear conversational intents use the fast model. Edits and attached references use the main model.
+  const prompt = input.prompt.trim();
+  if (/^(?:hi|hey|hello|thanks|thank you|good morning|good evening|okay|ok)[.!?]*$/i.test(prompt) ||
+      /^(?:how (?:tall|high|wide|long|deep) is|what is the (?:height|width|length|depth|finish) of) (?:this|that|the selected) (?:wall|door|window|fixture|room)\??$/i.test(prompt) ||
+      /^(?:what can you (?:do|help (?:me )?with)|how (?:do i|can i) (?:open|use) (?:the )?(?:camera|menu|inspector|keyboard))\??$/i.test(prompt)) {
+    return input.config.voiceModel;
+  }
+}
 const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional() });
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };
 
@@ -89,7 +102,7 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
   }
   const response = replySchema.safeParse(json);
   if (!response.success) return { error: response.error.message };
-  const { reply } = response.data;
+  const { reply, action } = response.data;
   const { proposal, focus:rawFocus } = proposalField.parse(json);
   const focus:AIFocus[]=[];
   if(Array.isArray(rawFocus))for(const entry of rawFocus){
@@ -98,7 +111,7 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
     if(items.some(x=>x.id===f.id)&&!focus.some(x=>x.kind===f.kind&&x.id===f.id))focus.push(f);
     if(focus.length===4)break;
   }
-  const result:AIResult={reply,...(focus.length?{focus}:{})};
+  const result:AIResult={reply,...(action?{action}:{}),...(focus.length?{focus}:{})};
   if (proposal === undefined) return { result };
   const parsed = ProposalSchema.safeParse(proposal);
   if (!parsed.success) return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
@@ -116,11 +129,12 @@ export const aiService = {
     const { plan, marks, selection, activeProposal, photo, signal, history = [], onProgress } = input;
     onProgress?.('prepare');
     registerAISecret(input.config.apiKey);
-    const client = createAIClient(input.config, options);
     const photos = input.photos ?? (photo ? [{ blob: photo }] : []);
     if (photos.length > 4) throw new Error('Attach up to four camera photos.');
     const files = input.files ?? [];
     if (files.length > MAX_FILES || files.some(f => f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES)) throw new Error('Attachment limit exceeded.');
+    const voiceModel = voiceModelFor(input, photos.length, files.length);
+    const client = createAIClient(voiceModel ? { ...input.config, model: voiceModel } : input.config, options);
     const context = {
       files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
       plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture),
@@ -130,7 +144,7 @@ export const aiService = {
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
     const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal, files);
-    const messages: AIMessage[] = [{ role: 'system', content: AI_SYSTEM_PROMPT }];
+    const messages: AIMessage[] = [{ role: 'system', content: input.voiceMode ? AI_SYSTEM_PROMPT + SPOKEN_REPLY_GUIDANCE : AI_SYSTEM_PROMPT }];
     for (const turn of history.slice(-HISTORY_LIMIT)) {
       messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });
     }

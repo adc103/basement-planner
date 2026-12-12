@@ -93,6 +93,7 @@ export class PlanViewSystem extends createSystem({
    * right there, and a fill would cover the opening you cut.
    */
   private realHoled!: Mesh;
+  private cutoutTrim!: Mesh<BufferGeometry, MeshBasicMaterial>;
   private floor!: Mesh<BufferGeometry, MeshStandardMaterial[]>;
   private inXR = false;
   private wallCache: WallGeometryState[] = [];
@@ -133,6 +134,14 @@ export class PlanViewSystem extends createSystem({
     this.realHoled.renderOrder = RENDER_ORDER.walls;
     this.realHoled.frustumCulled = false;
     planSpace.add(this.realHoled);
+    this.cutoutTrim = new Mesh(new BufferGeometry(), new MeshBasicMaterial({
+      vertexColors: true, side: DoubleSide, toneMapped: false,
+    }));
+    this.cutoutTrim.name = 'CutoutTrim';
+    this.cutoutTrim.renderOrder = RENDER_ORDER.walls;
+    const trimEntity = this.world.createTransformEntity(this.cutoutTrim, { parent });
+    trimEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.HardOcclusion });
+    this.cleanupFuncs.push(() => trimEntity.dispose({ disposeResources: false }));
     this.removed = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }));
     this.removed.name = 'RemovedWallsEdges';
     this.removed.renderOrder = RENDER_ORDER.removedWalls;
@@ -366,7 +375,7 @@ export class PlanViewSystem extends createSystem({
   }
 
   private wallObjects() {
-    return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.ghostOutlineDepth, this.cutouts];
+    return [this.planned.mesh, this.planned.edges, this.real.mesh, this.real.edges, this.realHoled, this.removed, this.cutoutDepth, this.ghostOutlineDepth, this.cutouts, this.cutoutTrim];
   }
 
   private updateWallGeometry(plan: Plan, key: WallsKey, app: Entity, tool: string, reveals: boolean,showReal:boolean,showPlanned:boolean,changedCuts:ReadonlySet<string>|null): void {
@@ -402,7 +411,10 @@ export class PlanViewSystem extends createSystem({
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const cutColors:number[]=[];
-    const cut = cutoutEdges(plan, PLAN_SPACE, visibleCutoutIds(plan,tool,selKind,selId,changedCuts),cutColors);
+    const visibleCuts = visibleCutoutIds(plan, tool, selKind, selId, changedCuts);
+    const cut = cutoutEdges(plan, PLAN_SPACE, visibleCuts, cutColors);
+    const trimPositions: number[] = [], trimColors: number[] = [];
+    const trimColor = new Color();
     const needsCutoutDepth = reveals || cut.length > 0 || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&plan.hiddenRegions.some(r=>r.mode!=='ghost'));
     const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const ghost=style.ghost;
@@ -448,10 +460,23 @@ export class PlanViewSystem extends createSystem({
         const triangles = holedWallTriangles(fp, height, holes);
         if (holedDepth) depthHoled.push(...triangles);
         if (cuts.length) {
+          const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
+          for (const vertex of triangles) {
+            const cutout = vertex.holeIndex === undefined ? undefined : cuts[vertex.holeIndex];
+            if (cutout) {
+              // The scan's measured jamb replaces this nominal wall-depth trim.
+              if (!reveals && (visible || visibleCuts === null || visibleCuts.has(cutout.id))) {
+                const p = planToWorld(PLAN_SPACE, vertex.p);
+                trimPositions.push(p.x, vertex.h * INCH_M, p.z);
+                trimColor.set(cutout.color ?? CUTOUT_DEFAULT_COLOR);
+                trimColors.push(trimColor.r, trimColor.g, trimColor.b);
+              }
+            } else if (visible && !custom) {
+              holed.push(vertex);
+              holedColors.push(color.r, color.g, color.b);
+            }
+          }
           if (visible) {
-            if(!custom)holed.push(...triangles);
-            const color = new Color(paint.get(wall.id) ?? 0x9aa3ad);
-            if(!custom)for (const _vertex of triangles) holedColors.push(color.r, color.g, color.b);
             realOutline.push(...wallPrisms(fp, shown, []));
           }
           continue;
@@ -485,6 +510,10 @@ export class PlanViewSystem extends createSystem({
     cutGeo.setAttribute('color',new BufferAttribute(new Float32Array(cutColors),3));
     this.cutouts.geometry = cutGeo;
     this.cutouts.visible = cut.length > 0;
+    this.cutoutTrim.geometry = new BufferGeometry()
+      .setAttribute('position', new BufferAttribute(new Float32Array(trimPositions), 3))
+      .setAttribute('color', new BufferAttribute(new Float32Array(trimColors), 3));
+    this.cutoutTrim.visible = trimPositions.length > 0;
     return [realN, plannedN];
   }
 
@@ -511,7 +540,8 @@ export class PlanViewSystem extends createSystem({
       const openings=plan.openings.filter(o=>o.wallId===wall.id),cuts=plan.cutouts.filter(c=>c.wallId===wall.id);
       let positions:Float32Array;
       if(existing&&(cuts.length||openings.length)){
-        const triangles=holedWallTriangles(fp,height,[...cuts.map(c=>c.points),...openings.map(openingPolygon)]);
+        const triangles = holedWallTriangles(fp, height, [...cuts.map(c => c.points), ...openings.map(openingPolygon)])
+          .filter(vertex => vertex.holeIndex === undefined || vertex.holeIndex >= cuts.length);
         positions=new Float32Array(triangles.length*3);
         for(let i=0;i<triangles.length;i++){const v=triangles[i],w=planToWorld(PLAN_SPACE,v.p);positions.set([w.x,v.h*INCH_M,w.z],i*3);}
       }else positions=prismPositions(wallPrisms(fp,shown,openings),PLAN_SPACE);

@@ -1,3 +1,6 @@
+import { openingGeometry, shapeKey } from '../src/capture/reveal-system';
+import { revealShapes } from '../src/core/reveal';
+import type { Plan } from '../src/core/plan';
 import { Color, Group, Mesh, MeshStandardMaterial } from '@iwsdk/core';
 import { describe,expect,it,vi } from 'vitest';
 import { PlanViewSystem, visibleCutoutIds,cutoutEdges,proposalHighlightPositions } from '../src/plan/plan-view';
@@ -54,4 +57,31 @@ describe('visible proposal finishes',()=>{
    expect((meshes[1].material as MeshStandardMaterial).color.getHex()).toBe(new Color('#223366').getHex());
   }finally{view.clearCustomWalls();view.wallMaterials.dispose();for(const mat of view.paintMaterials.values())mat.dispose();}
  });
+});
+
+it('previews and commits cutout jamb vertex colors, restoring the old geometry key in Before', () => {
+  const store = new PlanStore(createEmptyPlan());
+  let cutout = '';
+  store.edit('Add a cutout', draft => {
+    const wall = addWallBetween(draft, { x: 0, y: 0 }, { x: 120, y: 0 }, { kind: 'existing', height: 96, thickness: 6 })!;
+    cutout = addCutout(draft, wall, rectCutout({ u: 12, v: 12 }, { u: 36, v: 36 }))!;
+  });
+  const scanShape = (plan: Plan) => revealShapes(plan).find(shape => shape.id === cutout)!;
+  const vertexColor = (shape: ReturnType<typeof scanShape>) => {
+    const { caps, sides, prism } = openingGeometry(shape.outline, -.08, .08, shape.color);
+    try {
+      return Array.from(sides.getAttribute('color').array.slice(0, 3));
+    } finally { caps.dispose(); sides.dispose(); prism.dispose(); }
+  };
+  const base = store.plan;
+  const original = scanShape(base);
+  const review = new ProposalReview();
+  review.propose(base, { summary: 'Magenta jamb', changes: [{ kind: 'patchCutout', id: cutout, patch: { color: '#ff00ff' } }] });
+  const after = scanShape(review.effectivePlan(base));
+  expect(shapeKey(after)).not.toEqual(shapeKey(original));
+  expect(vertexColor(after)).toEqual([1, 0, 1]);
+  review.previewCompareMode = 'before';
+  expect(vertexColor(scanShape(review.effectivePlan(base)))).toEqual(vertexColor(original));
+  expect(review.apply(store)).toBe(true);
+  expect(vertexColor(scanShape(store.plan))).toEqual([1, 0, 1]);
 });

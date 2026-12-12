@@ -4,10 +4,11 @@ import {
  ShapeUtils,SRGBColorSpace,Vector2,Vector3,Vector4,VisibilityState,WebGLRenderTarget,createSystem,DepthOccludable,OcclusionShadersMode,
  type Entity,type World,type WebGLRenderer,
 } from '@iwsdk/core';
+import {statusBus} from '../app/status-bus.js';
 import {AppState} from '../app-state-component.js';
 import {appContext} from '../app/context.js';
 import {planSpace,PLAN_SPACE,planSpaceEntity,roomState} from '../app/plan-space.js';
-import {reportDrawn,saveShowPrefs} from '../app/show-layers.js';
+import {reportDrawn} from '../app/show-layers.js';
 import {loadAIConfig,canInpaint} from '../ai/config.js';
 import {inpaintSurface,type InpaintSurface} from '../ai/inpaint.js';
 import {captureService} from '../capture/capture-service.js';
@@ -35,7 +36,8 @@ const SIZE=512;
 const SNAPSHOT_DISTANCE=12,SNAPSHOT_HALF_SLAB=.35;
 const safetyStatus=new Map<string,string>();
 const nearbyRegions=new Set<string>();
-export function hiddenRegionStatus(id:string):string{return nearbyRegions.has(id)?'Nearby physical object - visual hide paused for safety.':safetyStatus.get(id)??SAFE_HINT;}
+const PROXIMITY_HINT = 'Visual hide paused (too close).';
+export function hiddenRegionStatus(id:string):string{return nearbyRegions.has(id)?PROXIMITY_HINT:safetyStatus.get(id)??SAFE_HINT;}
 export function alignedCapture():boolean{return !!captureService.current?.meta.hasSplat&&!!captureService.current.meta.pose&&roomState.ready;}
 
 interface PatchSpec{surface:InpaintSurface;center:Vector3;normal:Vector3;up:Vector3;width:number;height:number;maskWidth:number;maskHeight:number;offsetX:number;offsetY:number;yaw:number;floor:boolean;}
@@ -203,8 +205,12 @@ export class DiminishedView{
    if(e.scanKey!==scanKey){this.clearPatches(e);e.scanKey=scanKey;}
    if(!enabled&&e.request){e.request.abort();e.request=undefined;e.attempted=e.patches.length>0;}
    const r=e.region;
-   e.safe=containsRegionPoint(r,head.x/INCH_M,head.z/INCH_M,Math.min(Math.max(head.y/INCH_M,r.z),r.z+r.height),24);
-   if(e.safe&&enabled)nearbyRegions.add(r.id);else nearbyRegions.delete(r.id);
+   e.safe = enabled && r.mode !== 'ghost' &&
+     containsRegionPoint(r, head.x / INCH_M, head.z / INCH_M, r.z, 6);
+   if (e.safe) {
+    if (!nearbyRegions.has(r.id)) statusBus.confirm(PROXIMITY_HINT, now);
+    nearbyRegions.add(r.id);
+   } else nearbyRegions.delete(r.id);
    const show=enabled&&!e.safe&&r.mode!=='ghost';e.mask.visible=e.backdrop.visible=show;e.border.visible=enabled;
    e.border.material.opacity=e.request?.signal.aborted===false?.55+.25*Math.sin(now*.008):e.safe?1:.75;
    for(const p of e.patches)p.mesh.visible=show&&scan&&r.mode==='auto';
@@ -267,7 +273,7 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
   const capture=captureService.current,scan=alignedCapture();
   const scanKey=scan&&capture?capture.meta.importedAt+':'+capture.meta.pose!.x+','+capture.meta.pose!.y+','+capture.meta.pose!.yaw:'';
   this.view.sync(plan);
-  this.world.camera.getWorldPosition(this.head);planSpace.worldToLocal(this.head);
+  this.player.head.getWorldPosition(this.head);planSpace.worldToLocal(this.head);
   reportDrawn('hiddenRegions',this.view.paint(enabled,this.head,scan,scanKey,performance.now()));
   if(plan!==this.previousPlan||enabled!==this.previousEnabled||scanKey!==this.captureKey){
    this.previousPlan=plan;this.previousEnabled=enabled;this.captureKey=scanKey;
@@ -277,7 +283,6 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
    this.priorTheta=NaN;
    if(enabled&&plan.hiddenRegions.some(r=>r.mode!=='ghost')){
     const finish=plan.settings.defaultFloorFinish!=='none'||!!plan.settings.defaultFloorMaterialId||plan.rooms.some(r=>r.finish!=='none'||r.floorMaterialId);
-    if(finish&&!app.getValue(AppState,'showFloorFinishes')){app.setValue(AppState,'showFloorFinishes',true);saveShowPrefs(app);}
     const wallFinish=plan.walls.some(w=>w.paint||w.materialId);
     const status=!scan&&!finish&&!wallFinish?NO_SCAN_HINT:scan&&!canInpaint(loadAIConfig())?NO_IMAGE_HINT:SAFE_HINT;
     if(this.statusKey!==status){this.statusKey=status;app.setValue(AppState,'message',status);}

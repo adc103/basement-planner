@@ -168,7 +168,7 @@ export class MenuSystem extends createSystem({
   private drawnVersion = -1;
 
   init(): void {
-    this.hints=new DimensionHUD(2);
+    this.hints = new DimensionHUD(2, document, 1);
     this.hints.root.name='Hints';
     this.hints.root.children[0]!.name='WristChip';
     this.hints.root.children[1]!.name='HintToast';
@@ -298,8 +298,10 @@ export class MenuSystem extends createSystem({
     on('walk-open-chat',openWorkspace);
     on('walk-mic',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand',app.getValue(AppState,'workspaceVoiceState')==='recording'?'finish':'speak')));
     on('walk-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
-    on('ai-mark-done', openWorkspace);
-    on('ai-camera-cancel', openWorkspace);
+    on('walk-camera', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'camera')));
+    on('walk-mark', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'mark')));
+    on('ai-mark-done', () => this.withApp(app => app.setValue(AppState, 'workspaceMarking', false)));
+    on('ai-camera-cancel', () => this.withApp(app => app.setValue(AppState, 'workspaceCamera', false)));
     on('proposal-revise', openWorkspace);
     for (const action of PROPOSAL_ACTIONS) on(`proposal-${action}`, () => this.withApp((app) => {
       const message=runProposalAction(app, action);
@@ -497,11 +499,15 @@ export class MenuSystem extends createSystem({
     // A proposal still exposes its review controls on the wrist.
     const workspace = this.workspace?.object3D;
     const walk=!!app.getValue(AppState,'workspaceWalkTalk')&&!!app.getValue(AppState,'workspaceOpen');
+    const walkControls = walk && !camera && !marking;
     const voiceState=app.getValue(AppState,'workspaceVoiceState')??'';
-    if(this.walkKey!==walk||this.walkVoice!==voiceState||reviewChanged){
-      this.walkKey=walk;this.walkVoice=voiceState;
-      this.doc?.getElementById('walk-talk-controls')?.setProperties({display:walk?'flex':'none'});
+    if(this.walkKey!==walkControls||this.walkVoice!==voiceState||reviewChanged){
+      this.walkKey=walkControls;this.walkVoice=voiceState;
+      this.doc?.getElementById('walk-talk-controls')?.setProperties({display:walkControls?'flex':'none'});
       this.doc?.getElementById('dock-normal')?.setProperties({display:key==='normal'&&!walk?'flex':'none'});
+      const busy = voiceState === 'waiting' || voiceState === 'recording';
+      this.doc?.getElementById('walk-camera')?.setProperties({ disabled: busy });
+      this.doc?.getElementById('walk-mark')?.setProperties({ disabled: busy });
       this.doc?.getElementById('walk-mic')?.setProperties({disabled:voiceState==='waiting'});
       this.doc?.getElementById<UIKit.Text>('walk-mic-label')?.setProperties({text:voiceState==='recording'?'Send now':'Speak'});
       this.doc?.getElementById('walk-stop')?.setProperties({display:voiceState?'flex':'none'});
@@ -569,12 +575,13 @@ export class MenuSystem extends createSystem({
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
     }
-    const toast=visible?'':statusBus.toast(now);
+    const toast = visible ? '' : statusBus.toast(now) ||
+      (walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
     if(toast){
       this.player.head.getWorldPosition(this.head);
       this.player.head.getWorldQuaternion(this.headQuat);
-      this.hintPos.set(0,-.32,-.9).applyQuaternion(this.headQuat).add(this.head);
-      this.hints.show(1,toast,this.hintPos,.038);
+      this.hintPos.set(0,-.235,-.9).applyQuaternion(this.headQuat).add(this.head);
+      this.hints.show(1,toast,this.hintPos,.046,.64);
     }else this.hints.hide(1);
     // Scan tools appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;

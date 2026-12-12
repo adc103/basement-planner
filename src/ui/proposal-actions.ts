@@ -28,7 +28,10 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
       if(walls&2)app.setValue(AppState,'showPlanWalls',true);
       saveShowPrefs(app);
     }
-    if(applied)feedback.emit('commit');
+    if (applied) {
+      app.setValue(AppState, 'workspaceClearMarks', true);
+      feedback.emit('commit');
+    }
     if(applied&&ceilings)app.setValue(AppState,'showCeilings',true);
     if (applied && (floors||ceilings)) {
       if(floors)app.setValue(AppState, 'showFloorFinishes', true);

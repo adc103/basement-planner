@@ -3,6 +3,7 @@ import {
   BackSide,
   BufferAttribute,
   BufferGeometry,
+  Color,
   createSystem,
   CustomBlending,
   DepthOccludable,
@@ -281,7 +282,7 @@ export class RevealSystem extends createSystem({
       const band = wallBand(points, { x: a.x, z: a.z }, d, shape.outline, modeledHalf);
       const faces = wallFaces(points, { x: a.x, z: a.z }, d, shape.outline, 2 * modeledHalf, shape.manual);
       const b0 = Math.min(band.b0, faces.f0 - FILTER_PAD_M), b1 = Math.max(band.b1, faces.f1 + FILTER_PAD_M);
-      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, shape.outline, faces.f0, faces.f1);
+      const w = this.makeWindow(`${shape.why}:${shape.wallId}`, shape.outline, faces.f0, faces.f1, shape.color);
       w.key = key;
       w.measured = band.measured;
       w.faces = faces.seen;
@@ -383,8 +384,8 @@ export class RevealSystem extends createSystem({
     if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
   }
 
-  private makeWindow(name: string, outlineIn: { u: number; v: number }[], f0: number, f1: number): Window {
-    const { caps, sides, prism } = openingGeometry(outlineIn, f0, f1);
+  private makeWindow(name: string, outlineIn: { u: number; v: number }[], f0: number, f1: number, color?: string): Window {
+    const { caps, sides, prism } = openingGeometry(outlineIn, f0, f1, color);
     const mask = new Mesh(caps, this.maskMat);
     mask.name = `RevealMask:${name}`;
     mask.renderOrder = REVEAL_ORDER.mask;
@@ -446,7 +447,7 @@ export class RevealSystem extends createSystem({
  * faces) shaded by which way they face, and all of it (the plug, and the mask
  * from inside the wall).
  */
-function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: number): { caps: BufferGeometry; sides: BufferGeometry; prism: BufferGeometry } {
+export function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: number, trimColor?: string): { caps: BufferGeometry; sides: BufferGeometry; prism: BufferGeometry } {
   const pts = ccw(outline).map((p) => new Vector2(p.u * INCH_M, p.v * INCH_M));
   const tris = ShapeUtils.triangulateShape(pts, []);
   const cap: number[] = [];
@@ -459,6 +460,7 @@ function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: nu
   }
   const side: number[] = [];
   const shade: number[] = [];
+  const color = trimColor ? new Color(trimColor) : new Color(...JAMB_COLOR);
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!, q = pts[(i + 1) % pts.length]!;
     side.push(p.x, p.y, z1, p.x, p.y, z0, q.x, q.y, z0, p.x, p.y, z1, q.x, q.y, z0, q.x, q.y, z1);
@@ -466,7 +468,7 @@ function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: nu
     const ex = q.x - p.x, ey = q.y - p.y, len = Math.hypot(ex, ey) || 1;
     const up = ex / len; // inward normal's y: +1 on the sill (faces up), -1 at the head (faces down)
     const k = up > 0.5 ? 1 : up < -0.5 ? 0.72 : 0.86;
-    for (let n = 0; n < 6; n++) shade.push(JAMB_COLOR[0] * k, JAMB_COLOR[1] * k, JAMB_COLOR[2] * k);
+    for (let n = 0; n < 6; n++) shade.push(color.r * k, color.g * k, color.b * k);
   }
   const make = (positions: number[], colors?: number[]) => {
     const g = new BufferGeometry();
@@ -479,9 +481,9 @@ function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: nu
 }
 
 /** A cut's identity for reuse: which wall and where, its shape and depth (rounded so float noise doesn't rebuild). */
-function shapeKey(s: RevealShape): string {
+export function shapeKey(s: RevealShape): string {
   const r = (v: number) => Math.round(v * 100) / 100;
-  return `${s.why}:${s.wallId}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}${s.manual ? 'm' : ''}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
+  return `${s.why}:${s.id}:${s.wallId}:${s.color ?? ''}:${r(s.ax)},${r(s.ay)},${r(s.angle * 1000)},${r(s.depth)}${s.manual ? 'm' : ''}:${s.outline.map((p) => `${r(p.u)},${r(p.v)}`).join(' ')}`;
 }
 
 /** A plan-space window's clip in room coordinates (the wall frame turned and moved; the slab and outline are unchanged). */

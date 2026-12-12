@@ -1,5 +1,5 @@
 import { wallEnds } from './ops.js';
-import type { Plan, Wall } from './plan.js';
+import { CUTOUT_DEFAULT_COLOR, type Plan, type Wall } from './plan.js';
 
 /**
  * Places where the plan takes away real structure, so the photo scan should
@@ -23,6 +23,7 @@ export interface RevealShape {
   depth: number;
   /** The wall's thickness was entered by hand (the scan's best face stays, the other follows it). */
   manual: boolean;
+  color?: string;
   outline: { u: number; v: number }[];
 }
 
@@ -72,7 +73,7 @@ export function revealShapes(plan: Plan): RevealShape[] {
     }
     for (const c of plan.cutouts) {
       if (c.wallId !== w.id) continue;
-      out.push({ ...base, id: c.id, why: 'cutout', outline: c.points.map((p) => ({ u: p.u, v: p.v })) });
+      out.push({ ...base, id: c.id, why: 'cutout', color: c.color ?? CUTOUT_DEFAULT_COLOR, outline: c.points.map((p) => ({ u: p.u, v: p.v })) });
     }
   }
   return out;

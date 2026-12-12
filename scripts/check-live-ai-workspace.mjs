@@ -217,10 +217,18 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const wall=plan.walls.find(w=>w.materialId==='phase-polish-navy'),cut=plan.cutouts.find(c=>c.color==='#ff00ff');
         const mesh=wall&&planSpace.getObjectByName('CustomWallMaterial:'+wall.id);
         const real=cut&&planSpace.getObjectByName('PaintedWall:'+cut.wallId);
-        const edges=planSpace.getObjectByName('CutoutEdges'),rgb=edges?.geometry.getAttribute('color')?.array;
-        let magenta=false;if(rgb)for(let i=0;i<rgb.length;i+=3)if(rgb[i]>.99&&rgb[i+1]<.01&&rgb[i+2]>.99){magenta=true;break;}
+        const magenta = name => {
+          const mesh = planSpace.getObjectByName(name);
+          const rgb = mesh?.geometry.getAttribute('color')?.array;
+          if (mesh?.visible && rgb) {
+            for (let i = 0; i < rgb.length; i += 3) {
+              if (rgb[i] > .99 && rgb[i + 1] < .01 && rgb[i + 2] > .99) return true;
+            }
+          }
+          return false;
+        };
         return {wallOpaque:!!mesh?.visible&&mesh.material.opacity===1&&mesh.material.depthWrite,realOpaque:!!real?.visible&&real.material.opacity===1,
-          cutoutMagenta:!!edges?.visible&&magenta};
+          cutoutMagenta:magenta('CutoutEdges'), trimMagenta:magenta('CutoutTrim')};
       },
       materials(){
         const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan),definition=plan.materials['phase-three-oak'];
@@ -242,6 +250,25 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       },
     };
     window.fetch = async (url, options) => {
+      if (url === baseUrl + '/audio/speech') {
+        // A short silent PCM WAV keeps the real playback path local to the emulator.
+        const wav = new ArrayBuffer(44 + 3200);
+        const bytes = new DataView(wav);
+        bytes.setUint32(0, 0x52494646); // RIFF
+        bytes.setUint32(4, wav.byteLength - 8, true);
+        bytes.setUint32(8, 0x57415645); // WAVE
+        bytes.setUint32(12, 0x666d7420); // fmt
+        bytes.setUint32(16, 16, true);
+        bytes.setUint16(20, 1, true);
+        bytes.setUint16(22, 1, true);
+        bytes.setUint32(24, 16000, true);
+        bytes.setUint32(28, 32000, true);
+        bytes.setUint16(32, 2, true);
+        bytes.setUint16(34, 16, true);
+        bytes.setUint32(36, 0x64617461); // data
+        bytes.setUint32(40, wav.byteLength - 44, true);
+        return new Response(wav, { headers: { 'Content-Type': 'audio/wav' } });
+      }
       if (url !== baseUrl + '/chat/completions') return originalFetch(url, options);
       const request = JSON.parse(options.body);
       const content = request.messages.at(-1).content;
@@ -252,6 +279,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const wall = context.plan.walls.find(({ id }) => id === context.plan.selection?.id);
       const call = {
         prompt,
+        spoken: request.messages[0]?.content.includes('Voice mode: The reply will be spoken aloud'),
         images, photos: context.photos, files: context.files,hasCapture:context.plan.hasCapture,
         selected: context.plan.selection?.kind,
         viewer: context.plan.viewer,
@@ -274,6 +302,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         }, { once: true }));
       }
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
+      if (prompt === 'Look at this wall') {
+        return Response.json({ choices: [{ message: { content: JSON.stringify({
+          reply: 'Aim at the wall and pinch to take a photo.', action: 'openCamera',
+        }) } }] });
+      }
       if(prompt==='Hide the coffee table in this corner'){
        return Response.json({choices:[{message:{content:JSON.stringify({reply:'The coffee table is visually hidden only. It remains physically present.',proposal:{summary:'Hide coffee table',changes:[{kind:'hideRealRegion',region:{id:'phase-four-area',label:'Coffee table',x:60,y:-120,z:0,width:30,depth:24,height:24,mode:'auto'}}]}})}}]});
       }
