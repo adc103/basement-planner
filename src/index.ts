@@ -36,6 +36,7 @@ import { SettingsSystem } from './ui/settings-system.js';
 import { InspectorSystem } from './inspector.js';
 import { NativePanelLayersSystem } from './ui/native-panel-layers.js';
 import { WorkspaceSystem } from './workspace.js';
+import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { MenuSystem } from './menu.js';
 import { setupPageTools } from './page-tools.js';
 import { setupCompanion } from './page/companion.js';
@@ -102,6 +103,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     DiminishedView:DiminishedViewSystem,
     Input: InputSystem,
     Workspace: WorkspaceSystem,
+    SpatialSurface: SpatialSurfaceSystem,
     PanelUI: PanelUISystem,
     SceneUnderstanding: SceneUnderstandingSystem,
     Grab: GrabSystem,
@@ -234,6 +236,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(InspectorSystem);
   world.registerSystem(MenuSystem);
   world.registerSystem(WorkspaceSystem);
+  world.registerSystem(SpatialSurfaceSystem);
   if (!world.getSystem(XRLayerSystem)) world.registerSystem(XRLayerSystem, { priority: 1 });
   if (!world.getSystem(AudioSystem)) world.registerSystem(AudioSystem);
   // Active pointer handling runs once, after the passive views and workspace UI sync.
