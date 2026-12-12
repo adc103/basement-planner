@@ -1,5 +1,6 @@
 import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
 import { z } from 'zod';
+import { SpatialSurfaceSchema, resolveSpatialSurface, type SpatialSurface } from '../core/spatialUI.js';
 import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
@@ -15,7 +16,7 @@ export type AITurn = { prompt: string; reply: string };
 export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
 const focusSchema=z.object({kind:z.enum(['wall','door','cutout','fixture','room']),id:z.string(),label:z.string().trim().max(48).optional()});
 export type AIFocus=z.infer<typeof focusSchema>;
-export type AIResult = { reply: string; action?: z.infer<typeof cameraAction>; focus?: AIFocus[]; proposal?: Proposal; issue?: string };
+export type AIResult = { reply: string; action?: z.infer<typeof cameraAction>; focus?: AIFocus[]; proposal?: Proposal; surface?: SpatialSurface; issue?: string };
 export interface AIRequest {
   hasCapture?:boolean;
   voiceMode?: boolean;
@@ -53,7 +54,7 @@ function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number):
       /\b(?:should|needs? to|must) (?:be )?(?:moved|removed|added|painted|resized|replaced)\b/i.test(request)) return;
   return input.config.voiceModel;
 }
-const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional() });
+const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional(), surface:z.unknown().optional() });
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };
 
 /** Prefer the entire JSON, otherwise scan balanced top-level objects while
@@ -106,7 +107,7 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
   const response = replySchema.safeParse(json);
   if (!response.success) return { error: response.error.message };
   const { reply, action } = response.data;
-  const { proposal, focus:rawFocus } = proposalField.parse(json);
+  const { proposal, focus:rawFocus, surface:rawSurface } = proposalField.parse(json);
   const result: AIResult = { reply, ...(action ? { action } : {}) };
   const references: ProposalReferences = new Map();
   let target = plan;
@@ -129,6 +130,11 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
       if (focus.length === 4) break;
     }
     if (focus.length) result.focus = focus;
+    if(rawSurface!==undefined){
+      const parsed=SpatialSurfaceSchema.parse(rawSurface);
+      resolveSpatialSurface(parsed,target,(kind,id)=>resolveProposalReference(references,kind,id));
+      result.surface=parsed;
+    }
     return { result };
   } catch (error) {
     const message = error instanceof Error ? redactAISecrets(error.message) : 'The proposal cannot be applied to the plan.';
