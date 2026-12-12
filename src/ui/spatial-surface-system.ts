@@ -1,0 +1,152 @@
+import { createSystem, Euler, Quaternion, UIKit, Vector3, type Entity, type Object3D, type UIKitMLAsset } from '@iwsdk/core';
+import { appContext } from '../app/context.js';
+import { roomState, planSpace } from '../app/plan-space.js';
+import { elementAnchor, type Anchor } from '../core/aiSpatial.js';
+import { INCH_M } from '../core/units.js';
+import { type SpatialSurface, type SurfaceAction } from '../core/spatialUI.js';
+import { setPanelActive } from './panel-active.js';
+import { feedback } from '../input/feedback.js';
+
+/** A single panel pose: offset toward viewer and sideways, reachable, no roll. */
+export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,space?:Object3D):void {
+  const viewer=head.getWorldPosition(new Vector3());
+  const orientation=head.getWorldQuaternion(new Quaternion());
+  const angles=new Euler().setFromQuaternion(orientation,'YXZ');
+  const forward=new Vector3(-Math.sin(angles.y),0,-Math.cos(angles.y));
+  const right=new Vector3(Math.cos(angles.y),0,-Math.sin(angles.y));
+  const p=anchor?new Vector3(anchor.x*INCH_M,anchor.z*INCH_M,anchor.y*INCH_M):viewer.clone().addScaledVector(forward,.95);
+  if(anchor){
+    space?.localToWorld(p);
+    const toward=viewer.clone().sub(p);toward.y=0;
+    if(toward.lengthSq()<1e-6)toward.copy(forward).negate();
+    p.addScaledVector(toward.normalize(),.26);
+  }
+  p.addScaledVector(right,-.32);
+  p.y=Math.max(viewer.y-.38,Math.min(viewer.y+.24,p.y+.18));
+  const ray=p.clone().sub(viewer);
+  if(ray.lengthSq()<1e-6)ray.copy(forward);
+  // A target behind the viewer opens in front instead of requiring a blind turn.
+  if(ray.dot(forward)<.15)ray.copy(forward).multiplyScalar(.95).addScaledVector(right,-.32);
+  p.copy(viewer).addScaledVector(ray.normalize(),Math.max(.55,Math.min(1.8,p.distanceTo(viewer))));
+  const dx=viewer.x-p.x,dz=viewer.z-p.z;
+  const pitch=Math.max(-25*Math.PI/180,Math.min(25*Math.PI/180,Math.atan2(p.y-viewer.y,Math.hypot(dx,dz))));
+  orientation.setFromEuler(angles.set(pitch,Math.atan2(dx,dz),0,'YXZ'));
+  if(panel.parent)orientation.premultiply(panel.parent.getWorldQuaternion(new Quaternion()).invert());
+  panel.position.copy(p);panel.parent?.worldToLocal(panel.position);
+  panel.quaternion.copy(orientation);panel.updateMatrixWorld(true);
+}
+
+type Dispatch = (action:SurfaceAction)=>string|undefined;
+export class SpatialSurfaceSystem extends createSystem({}) {
+  private panel?:Entity;
+  private doc?:UIKitMLAsset;
+  private body?:UIKit.Container;
+  private status?:UIKit.Text;
+  private active?:SpatialSurface;
+  private dispatch?:Dispatch;
+  private serial=0;
+  private readonly listeners:(()=>void)[]=[];
+  private baseId='';
+  init():void {
+    this.panel=this.world.getSceneEntity('spatial-surface');
+    this.doc=this.world.getSceneObject<UIKitMLAsset>('spatial-surface');
+    this.body=this.doc?.getElementById<UIKit.Container>('spatial-surface-body')??undefined;
+    this.status=this.doc?.getElementById<UIKit.Text>('spatial-surface-status')??undefined;
+    const close=this.doc?.getElementById('spatial-surface-dismiss');
+    const onClose=()=>{feedback.unlock();this.dismiss();};
+    if(close){close.name='spatial-surface-dismiss';close.addEventListener('click',onClose);}
+    const xr=this.world.renderer.xr;
+    const end=()=>this.dismiss();
+    xr.addEventListener('sessionend',end);
+    this.cleanupFuncs.push(()=>{close?.removeEventListener('click',onClose);xr.removeEventListener('sessionend',end);this.dismiss();});
+    setPanelActive(this.panel,false);
+  }
+  /** All UIKit creation and disposal happen only on a response or explicit click. */
+  show(surface:SpatialSurface,dispatch:Dispatch):boolean {
+    if(!this.panel?.object3D||!this.body||!this.world.renderer.xr.getSession()||!roomState.ready)return false;
+    this.dismiss();
+    this.active=surface;this.dispatch=dispatch;this.serial=0;
+    const {session}=appContext();this.baseId=session.store.plan.createdAt;
+    const plan=session.review.previewPlan??session.store.plan;
+    const a=surface.anchor;
+    const anchor=a.kind==='element'?elementAnchor(plan,a.targetKind,a.id):a.kind==='point'?a:undefined;
+    this.doc?.getElementById<UIKit.Text>('spatial-surface-title')?.setProperties({text:surface.title});
+    this.say('Choose an option.');
+    for(const block of surface.blocks){
+      const group=new UIKit.Container({width:'100%',flexDirection:'column',gap:5});
+      this.body.add(group);
+      if(block.kind==='stats'){
+        const row=new UIKit.Container({flexDirection:'row',gap:5,flexWrap:'wrap'});group.add(row);
+        for(const item of block.items){
+          const pill=new UIKit.Container({backgroundColor:'#35434b',borderRadius:7,padding:8,gap:3,flexGrow:1,flexBasis:90});
+          pill.add(this.text(item.label,13,'#b8bbc0'),this.text(item.value,19));row.add(pill);
+        }
+      }else if(block.kind==='swatches'){
+        if(block.label)group.add(this.text(block.label,17));
+        const row=new UIKit.Container({flexDirection:'row',gap:6,flexWrap:'wrap'});group.add(row);
+        for(const item of block.items){
+          const button=this.button('swatch',item.label,{kind:'previewMaterial',target:block.target,material:item});
+          button.add(new UIKit.Container({height:24,width:'100%',backgroundColor:item.hex,borderRadius:4,pointerEvents:'none'}));
+          button.setProperties({flexBasis:105,flexGrow:1});row.add(button);
+        }
+      }else if(block.kind==='choices'){
+        if(block.prompt)group.add(this.text(block.prompt,17));
+        for(const item of block.items){
+          const button=this.button('choice',item.label,item.action);
+          if(item.subtitle)button.add(this.text(item.subtitle,13,'#b8bbc0'));
+          group.add(button);
+        }
+      }else if(block.kind==='actions'){
+        const row=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:6});group.add(row);
+        for(const item of block.items)row.add(this.button('action',item.label,item.action,item.variant==='primary'));
+      }
+    }
+    // Local swatches always have an explicit review exit, even if the model
+    // omitted its optional footer. No edit is committed by a material tap.
+    if(surface.blocks.some(b=>b.kind==='swatches')){
+      const row=new UIKit.Container({flexDirection:'row',gap:6,flexWrap:'wrap'});
+      const actions=surface.blocks.flatMap(b=>b.kind==='actions'?b.items.map(i=>i.action.kind):[]);
+      if(!actions.includes('applyProposal'))row.add(this.button('apply','Apply preview',{kind:'applyProposal'},true));
+      if(!actions.includes('discardProposal'))row.add(this.button('discard','Discard preview',{kind:'discardProposal'}));
+      this.body.add(row);
+    }
+    placeSpatialSurface(this.panel.object3D,this.player.head,anchor,planSpace);
+    setPanelActive(this.panel,true);
+    return true;
+  }
+  private text(text:string,fontSize=16,color='#f4f4f5'):UIKit.Text {
+    return new UIKit.Text({text,fontSize,color,pointerEvents:'none',minWidth:0,flexShrink:1});
+  }
+  private button(kind:string,label:string,action:SurfaceAction,primary=false):UIKit.Container {
+    const id='spatial-'+kind+'-'+(++this.serial);
+    const button=new UIKit.Container({id,flexDirection:'column',gap:4,minHeight:40,padding:8,borderRadius:7,backgroundColor:primary?'#176b60':'#35434b',pointerEvents:'auto',cursor:'pointer'},['tactile']);
+    button.name=id;button.add(this.text(label));
+    const click=()=>{
+      feedback.unlock();
+      if(action.kind==='dismiss'){this.dismiss();return;}
+      try{const status=this.dispatch?.(action);if(status&&this.active)this.say(status);}
+      catch(error){this.say(error instanceof Error?error.message:'Could not perform that action.');}
+    };
+    button.addEventListener('click',click);this.listeners.push(()=>button.removeEventListener('click',click));
+    return button;
+  }
+  say(text:string):void {this.status?.setProperties({text});}
+  dismiss():void {
+    setPanelActive(this.panel,false);
+    this.active=undefined;this.dispatch=undefined;
+    for(const remove of this.listeners)remove();
+    this.listeners.length=0;
+    if(this.body)while(this.body.children.length){
+      const child=this.body.children[0];
+      child.removeFromParent();
+      if(child instanceof UIKit.Component)this.disposeTree(child);
+    }
+  }
+  private disposeTree(node:UIKit.Component<any>):void {
+    for(const child of [...node.children])if(child instanceof UIKit.Component)this.disposeTree(child);
+    node.dispose();
+  }
+  update():void {
+    if(this.active&&(!roomState.ready||this.baseId!==appContext().session.store.plan.createdAt))this.dismiss();
+  }
+}
