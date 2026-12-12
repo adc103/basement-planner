@@ -15,6 +15,8 @@ export const interaction = {
   roomPointerActive: false,
   selectBlocked: false,
   objectDrag: false,
+  hoveredHiddenRegion: '',
+  draggedHiddenRegion: '',
   gripHand: null as Hand | null,
   gripPanel: null as Object3D | null,
 
@@ -139,6 +141,7 @@ export class InteractionRouterSystem extends createSystem({
     this.pressBlocked = false;
     panelPointers.sample(undefined,false);
     interaction.gripHand = interaction.gripPanel = interaction.hoveredPanel = null;
+    interaction.hoveredHiddenRegion = interaction.draggedHiddenRegion = '';
     interaction.objectDrag = interaction.roomPointerActive = false;
   }
 }

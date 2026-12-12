@@ -181,7 +181,6 @@ export class WorkspaceSystem extends createSystem({
       revise: text => this.editMessage('Revise this reply: '+text.slice(0,400)),
       preview: snapshot => { try { const {session}=appContext(); session.review.propose(session.store.plan,snapshot); this.say('Review the saved proposal'); return session.review.activeProposal!; } catch(error) { this.say('Cannot preview: '+redactAISecrets(String(error))); } },
       copy: snapshot => this.placeArtifactCopy(snapshot),
-      review: action => { const app=this.queries.app.entities.values().next().value; if(app)this.say(runProposalAction(app,action)??''); },
     });
     setPanelActive(this.panel, false);
     this.overlay.name = 'AI spatial context';
@@ -460,7 +459,7 @@ export class WorkspaceSystem extends createSystem({
     if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
     if(redo!==this.redoAvailable){this.redoAvailable=redo;this.doc?.getElementById('ai-proposal-redo')?.setProperties({disabled:!redo});}
 
-    this.chat?.syncArtifacts(session.review.activeProposal,session.review.lastAppliedProposal,session.review.previewCompareMode);
+    this.chat?.syncArtifacts(session.review.activeProposal,session.review.lastAppliedProposal);
     this.chat?.update(performance.now());
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';

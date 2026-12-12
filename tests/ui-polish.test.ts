@@ -59,7 +59,7 @@ it('shares primary-down semantics with dimension keypad and removes the listener
   expect(handlers.size).toBe(0);
 });
 
-import { Vector3 } from '@iwsdk/core';
+import { Euler, Vector3 } from '@iwsdk/core';
 import { PanelGripPose } from '../src/input/manipulation-system';
 
 it('keeps a grabbed panel upright and retains bounded depth across SDK translation and release',()=>{
@@ -99,4 +99,20 @@ it('preserves the last world-facing pose on release even under a transformed par
   expect(panel.getWorldPosition(new Vector3()).distanceTo(position)).toBeLessThan(1e-7);
   expect(panel.getWorldQuaternion(panel.quaternion.clone()).angleTo(rotation)).toBeLessThan(1e-7);
   grip.finish();expect(panel.getWorldQuaternion(panel.quaternion.clone()).angleTo(rotation)).toBeLessThan(1e-7);
+});
+
+it.each([1, -1])('clamps grab pitch and keeps zero roll on release (head side %s)', sign => {
+  const panel = new Group();
+  panel.position.set(.2, 1.6, -.7);
+  const head = new Vector3(0, 1.6 + sign * 2, 0);
+  const grip = new PanelGripPose();
+  grip.move(panel, head, 0, .016);
+  const held = panel.quaternion.clone();
+  const angles = new Euler().setFromQuaternion(held, 'YXZ');
+  expect(angles.x).toBeCloseTo(sign * -25 * Math.PI / 180);
+  expect(angles.y).toBeCloseTo(Math.atan2(-.2, .7));
+  expect(angles.z).toBeCloseTo(0);
+  panel.rotation.set(.9, .2, .6);
+  grip.finish();
+  expect(panel.quaternion.angleTo(held)).toBeLessThan(1e-7);
 });

@@ -2,15 +2,14 @@ import type { Plan } from '../core/plan.js';
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { artifactChips, artifactFixture } from '../core/chat-artifacts.js';
 import type { Proposal } from '../core/proposal.js';
-import type { ProposalAction } from './proposal-actions.js';
 import { chatBlocks, headsetText, reasoningSteps, type InlineRun, type ThinkingStep } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
 type StepRow = { root:UIKit.Container; label:UIKit.Text; detail:UIKit.Text; expanded:boolean; step:ThinkingStep; born?:number };
 type Thought = { timeline:UIKit.Container; rows:StepRow[]; stages:ThinkingStep[]; lastFull:string; lastStage:string; activeTitle:string; section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; toggle: UIKit.Text; dot:UIKit.Container; body: UIKit.Text; expanded: boolean; full: string; excerpt: string; paintedLabel?: string; paintedText?: string; paintedExpanded?: boolean; stage: string; seconds: number; done: boolean };
-type Artifact = { snapshot:Proposal; instance:Proposal; status:UIKit.Text; actions:UIKit.Container; compare:UIKit.Text; applied:boolean };
+type Artifact = { snapshot:Proposal; instance:Proposal; status:UIKit.Text; buttons:UIKit.Container; applied:boolean };
 type Message = { artifact?:Artifact; born?:number; role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
-type ChatActions = { replay:(text:string)=>void; revise:(text:string)=>void; preview:(snapshot:Proposal)=>Proposal|undefined; copy:(snapshot:Proposal)=>void; review:(action:ProposalAction)=>void };
+type ChatActions = { replay:(text:string)=>void; revise:(text:string)=>void; preview:(snapshot:Proposal)=>Proposal|undefined; copy:(snapshot:Proposal)=>void };
 const MESSAGE_LIMIT = 40;
 
 export class WorkspaceChat {
@@ -26,7 +25,7 @@ export class WorkspaceChat {
   private serial=0;
   private activeArtifact:Proposal|null=null;
   private appliedArtifact:Proposal|null=null;
-  private compareMode='';
+
   private messageSerial = 0;
   private thoughtSerial = 0;
   private pending?: Message;
@@ -190,21 +189,27 @@ export class WorkspaceChat {
     card.add(new UIKit.Text({text:snapshot.summary,fontSize:19,fontWeight:700,color:'#f4f4f5'}),status);
     const chips=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:4});
     for(const chip of artifactChips(snapshot,materials))chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));card.add(chips);
-    const buttons=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:6});
+    const buttons = new UIKit.Container({ flexDirection: 'row', flexWrap: 'wrap', gap: 6, display: 'none' });
     const preview=this.button('ai-artifact-preview-'+serial,'Preview in room',()=>{const instance=this.actions?.preview(snapshot);if(instance){artifact.instance=instance;this.activeArtifact=null;}});
     buttons.add(preview.button);
     if(artifactFixture(snapshot))buttons.add(this.button('ai-artifact-copy-'+serial,'Place copy',()=>this.actions?.copy(snapshot)).button);
-    const controls=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:6});
-    const compare=this.button('ai-artifact-compare-'+serial,'Show before',()=>this.actions?.review('compare'));
-    controls.add(compare.button,this.button('ai-artifact-apply-'+serial,'Apply',()=>this.actions?.review('apply')).button,this.button('ai-artifact-discard-'+serial,'Discard',()=>this.actions?.review('discard')).button);
-    const artifact:Artifact={snapshot,instance:proposal,status,actions:controls,compare:compare.label,applied:false};entry.artifact=artifact;
-    card.add(buttons,controls);entry.bubble.add(card);
+    const artifact: Artifact = { snapshot, instance: proposal, status, buttons, applied: false };
+    entry.artifact = artifact;
+    card.add(buttons);
+    entry.bubble.add(card);
   }
-  syncArtifacts(active:Proposal|null,applied:Proposal|null,mode:string):void{
-    if(active===this.activeArtifact&&applied===this.appliedArtifact&&mode===this.compareMode)return;
-    this.activeArtifact=active;this.appliedArtifact=applied;this.compareMode=mode;
-    for(const entry of this.entries){const a=entry.artifact;if(!a)continue;const current=a.instance===active;if(a.instance===applied)a.applied=true;
-      a.status.setProperties({text:current?'Active preview':a.applied?'Applied':'Saved in chat'});a.actions.setProperties({display:current?'flex':'none'});a.compare.setProperties({text:mode==='before'?'Show after':'Show before'});
+
+  syncArtifacts(active: Proposal | null, applied: Proposal | null): void {
+    if (active === this.activeArtifact && applied === this.appliedArtifact) return;
+    this.activeArtifact = active;
+    this.appliedArtifact = applied;
+    for (const entry of this.entries) {
+      const artifact = entry.artifact;
+      if (!artifact) continue;
+      const current = artifact.instance === active;
+      if (artifact.instance === applied) artifact.applied = true;
+      artifact.status.setProperties({ text: current ? 'Active preview' : artifact.applied ? 'Applied' : 'Saved in chat' });
+      artifact.buttons.setProperties({ display: current ? 'none' : 'flex' });
     }
   }
 

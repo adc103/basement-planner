@@ -4,7 +4,7 @@ import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} fro
 import {canInpaint,loadAIConfig} from './ai/config.js';
 import {saveShowPrefs} from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
-import { CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
+import { clampRegionBrightness, CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
 import { feedback } from './input/feedback.js';
 import { RENDER_ORDER } from './plan/surface-style.js';
 import { duplicateItem, centerItemOnWall, nearestParallelWall, cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
@@ -147,6 +147,14 @@ export class InspectorSystem extends createSystem({
     for(const field of ['width','depth','height','z'] as const)for(const step of [-6,6])on(this.doc,'insp-hidden-'+field+(step<0?'-less':'-more'),()=>{
       const id=this.app()?.getValue(AppState,'selectedId');if(!id)return;
       store().edit('Resize hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(!r||r.locked)return;r[field]=field==='z'?Math.max(0,Math.min(24000,r[field]+step)):Math.max(6,Math.min(240,r[field]+step));});
+    });
+    for (const delta of [-0.15, 0.15]) on(this.doc, 'insp-hidden-brightness-' + (delta < 0 ? 'less' : 'more'), () => {
+      const id = this.app()?.getValue(AppState, 'selectedId');
+      if (!id) return;
+      store().edit('Adjust hidden area brightness', draft => {
+        const region = draft.hiddenRegions.find(item => item.id === id);
+        if (region && !region.locked) region.brightness = clampRegionBrightness(Math.round((region.brightness + delta) * 100) / 100);
+      });
     });
     on(this.doc,'insp-hidden-rotate',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Rotate hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.yaw=(r.yaw+Math.PI/4)%(2*Math.PI);});});
     on(this.doc,'insp-hidden-mode',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Change hidden fill',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.mode=r.mode==='auto'?'planned':r.mode==='planned'?'ghost':'auto';});});
@@ -558,6 +566,9 @@ export class InspectorSystem extends createSystem({
         text('insp-hidden-'+field+'-value',label+' '+formatLength(region[field]));
         for(const n of ['less','more'])this.doc?.getElementById('insp-hidden-'+field+'-'+n)?.setProperties({disabled:region.locked});
       }
+      text('insp-hidden-brightness-value', 'Brightness ' + Math.round(region.brightness * 100) + '%');
+      this.doc?.getElementById('insp-hidden-brightness-less')?.setProperties({ disabled: region.locked || region.brightness <= .2 });
+      this.doc?.getElementById('insp-hidden-brightness-more')?.setProperties({ disabled: region.locked || region.brightness >= 1.8 });
       text('insp-hidden-mode-label','Fill: '+region.mode[0].toUpperCase()+region.mode.slice(1));
       show('insp-hidden-inpaint',alignedCapture()&&canInpaint(loadAIConfig()));
       for(const btn of ['rotate','mode','restore','inpaint'])this.doc?.getElementById('insp-hidden-'+btn)?.setProperties({disabled:region.locked});

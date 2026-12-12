@@ -1,12 +1,12 @@
 import { expect, it, vi } from 'vitest';
-import { CanvasTexture, Group, Sprite, Vector3 } from '@iwsdk/core';
+import { CanvasTexture, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from '@iwsdk/core';
 import { DimensionHUD, dimensionHUDScale } from '../src/ui/dimension-hud';
 
 it('keeps the exact same 8 canvases, textures, materials and geometries across 50 changing drag frames', () => {
   const ctx={measureText:vi.fn((s:string)=>({width:s.length*30})),clearRect:vi.fn(),beginPath:vi.fn(),roundRect:vi.fn(),fill:vi.fn(),stroke:vi.fn(),fillText:vi.fn()};
   const doc={createElement:vi.fn(()=>({width:0,height:0,getContext:()=>ctx}))};
   const hud=new DimensionHUD(8,doc as unknown as Document);
-  const sprites=hud.root.children as Sprite[];
+  const sprites=hud.root.children as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>[];
   const textures=sprites.map(s=>s.material.map as CanvasTexture);
   const materials=sprites.map(s=>s.material);
   const geometries=sprites.map(s=>s.geometry);
@@ -47,7 +47,7 @@ it('rescales existing world-space labels as the viewer moves without repainting 
   const parent=new Group();parent.position.set(0,0,-4);parent.add(hud.root);
   const viewer=new Group();viewer.position.set(0,0,2);
   hud.show(0,'Far callout',new Vector3(),.065);
-  const sprite=hud.root.children[0] as Sprite,texture=sprite.material.map;
+  const sprite=hud.root.children[0] as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>,texture=sprite.material.map;
   const width=sprite.scale.x;
   hud.updateScale(viewer);
   expect(sprite.scale.y).toBeCloseTo(.065*2.2);
@@ -66,7 +66,7 @@ it('wraps the full Apply message in a padded, bounded high-resolution toast', ()
     measureText: (text: string) => ({ width: text.length * 38 }),
     clearRect: vi.fn(), beginPath: vi.fn(), roundRect: vi.fn(),
     fill: vi.fn(), stroke: vi.fn(),
-    fillText: vi.fn((_line: string, _x: number, _y: number, _width: number) => {}),
+    fillText: vi.fn((_line: string, _x: number, _y: number) => {}),
   };
   const doc = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
   const hud = new DimensionHUD(1, doc as unknown as Document, 0);
@@ -76,13 +76,46 @@ it('wraps the full Apply message in a padded, bounded high-resolution toast', ()
     const calls = ctx.fillText.mock.calls;
     expect(calls.length).toBeGreaterThan(1);
     expect(calls.map(([line]) => line).join(' ')).toBe(text);
-    for (const [line, padding, , width] of calls) {
-      expect(width).toBeGreaterThanOrEqual(ctx.measureText(line).width);
+    const mesh = hud.root.children[0] as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>;
+    const pixels = mesh.material.map!.repeat.x * 2048;
+    for (const [line, padding] of calls) {
+      expect(pixels - 2 * padding).toBeGreaterThanOrEqual(ctx.measureText(line).width);
       expect(padding).toBeGreaterThan(24);
     }
-    const sprite = hud.root.children[0] as Sprite;
+    const sprite = hud.root.children[0] as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>;
     expect(sprite.scale.x).toBeLessThanOrEqual(.64);
     expect(sprite.scale.y).toBeCloseTo(.046 * calls.length);
     expect((sprite.material.map!.image as HTMLCanvasElement).width).toBe(2048);
+  } finally { hud.dispose(); }
+});
+
+it('faces the viewer with clamped pitch and zero roll regardless of headset or parent roll', () => {
+  const ctx = {
+    measureText: (text: string) => ({ width: text.length * 40 }), clearRect: vi.fn(),
+    beginPath: vi.fn(), roundRect: vi.fn(), fill: vi.fn(), stroke: vi.fn(), fillText: vi.fn(),
+  };
+  const doc = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+  const hud = new DimensionHUD(1, doc as unknown as Document);
+  const viewer = new Group();
+  viewer.position.set(1, 3, 1);
+  const label = hud.root.children[0] as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>;
+  const text = 'Updated Farmhouse coffee table';
+  try {
+    hud.root.rotation.z = .4;
+    hud.show(0, text, new Vector3());
+    hud.updateScale(viewer);
+    const orientation = label.getWorldQuaternion(new Quaternion());
+    const angles = new Euler().setFromQuaternion(orientation, 'YXZ');
+    expect(angles.x).toBeCloseTo(-25 * Math.PI / 180);
+    expect(angles.y).toBeCloseTo(Math.PI / 4);
+    expect(angles.z).toBeCloseTo(0);
+    viewer.rotation.z = .9;
+    hud.updateScale(viewer);
+    expect(label.getWorldQuaternion(new Quaternion()).angleTo(orientation)).toBeLessThan(1e-7);
+    expect(ctx.fillText).toHaveBeenCalledWith(text, 40, expect.any(Number));
+    expect(label.material.map!.repeat.x * 2048).toBeGreaterThanOrEqual(ctx.measureText(text).width + 80);
+    const dispose = vi.spyOn(label.geometry, 'dispose');
+    hud.dispose();
+    expect(dispose).toHaveBeenCalledOnce();
   } finally { hud.dispose(); }
 });

@@ -23,7 +23,7 @@ const SECONDS = {
   'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
   'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
   'far-drag.mjs': 65, 'fixtures-and-review.mjs': 104, 'handles.mjs': 44,
-  'inspector.mjs:editing': 320, 'inspector.mjs:hidden': 310, 'inspector.mjs:hidden-proximity': 125, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
+  'inspector.mjs:editing': 320, 'inspector.mjs:hidden': 310, 'inspector.mjs:hidden-proximity': 125, 'inspector.mjs:hidden-edit': 125, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
   'menu-up-tools.mjs': 157, 'new-user-flow.mjs': 50, 'pin-drag.mjs': 44,
   'reentry.mjs': 86, 'room-flow.mjs': 58, 'see-through.mjs': 373,
   'see-through.mjs:geometry': 185, 'see-through.mjs:history': 215,
@@ -46,7 +46,7 @@ const files = readdirSync(new URL('./scenarios/', import.meta.url))
 
 let scenarios = files.flatMap(file => {
   const parts = file === 'ai-workspace.mjs' ? aiWorkspaceParts
-    : file === 'inspector.mjs' ? ['editing','hidden','hidden-proximity']
+    : file === 'inspector.mjs' ? ['editing','hidden','hidden-proximity','hidden-edit']
     : shardArg && file === 'see-through.mjs' ? ['geometry', 'history'] : [];
   return parts.length ? parts.map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
     : [{ file, label: file, args: [] }];

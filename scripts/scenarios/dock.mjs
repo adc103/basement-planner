@@ -96,7 +96,7 @@ await clickUi('ask-ai');
 t = shown();
 check('Ask AI opens with an editable prompt, Send, Camera and Close', state(app).tool === 'workspace'
   && ['ai-transcript', 'ai-send', 'ai-look', 'ai-close', 'ai-mark'].every((id) => t.has(id)) && !t.has('ai-clear'));
-check('the regular wrist dock stays clear of the card while composing', !t.has('group-add'));
+check('the raised wrist dock stays available in Ask AI with selection active', t.has('group-add') && state(app).activeToolMode === 'select');
 const workspaceEntity = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0];
 check('wrist dock and scan panel have dedicated sharp-text compositor entities',['menu','scan-panel'].every(id=>cli(['ecs','find'],{namePattern:'^'+id+' compositor$'}).result.entities.length===1));
 const transform = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values;

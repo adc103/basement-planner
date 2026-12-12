@@ -448,8 +448,13 @@ describe('voice-aware chat', () => {
     await aiService.ask({ ...input, voiceMode: true, prompt: 'Paint this wall navy' }, { fetch });
     await aiService.ask(input, { fetch });
     await aiService.ask({ ...input, config, voiceMode: true }, { fetch });
+    await aiService.ask({ ...input, voiceMode: true, prompt: 'What would be a good layout for a cozy family movie room?' }, { fetch });
+    await aiService.ask({ ...input, voiceMode: true, prompt: 'Could you move the coffee table toward the couch?' }, { fetch });
+    const photo = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+    await aiService.ask({ ...input, voiceMode: true, photo }, { fetch });
+    await aiService.ask({ ...input, voiceMode: true, activeProposal: { summary: 'Existing layout', changes: [] } }, { fetch });
     const calls = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-    expect(calls.map(call => call.model)).toEqual(['fast/chat', config.model, config.model, config.model]);
+    expect(calls.map(call => call.model)).toEqual(['fast/chat', config.model, config.model, config.model, 'fast/chat', config.model, config.model, config.model]);
     expect(calls[0].messages[0].content).toMatch(/spoken aloud.*one or two short.*raw hex codes/);
     expect(calls[2].messages[0].content).not.toContain('Voice mode:');
   });

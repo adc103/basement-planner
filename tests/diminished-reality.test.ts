@@ -25,7 +25,9 @@ const wrap=(...changes:unknown[])=>({summary:'Hide couch',changes});
 const hide={kind:'hideRealRegion',region:r};
 describe('hidden regions',()=>{
  it('validates bounds and defaults and upgrades old plans',()=>{
-  expect(r).toMatchObject({mode:'auto',yaw:0,locked:false});
+  expect(r).toMatchObject({mode:'auto',yaw:0,locked:false,brightness:1});
+  expect(HiddenRegionSchema.parse({...r,brightness:-3}).brightness).toBe(.2);
+  expect(HiddenRegionSchema.parse({...r,brightness:9}).brightness).toBe(1.8);
   expect(HiddenRegionSchema.parse({...r,width:500,height:1})).toMatchObject({width:240,height:6});
   for(const p of [{depth:0},{height:Infinity},{z:-1},{yaw:NaN},{mode:'invalid'}])expect(HiddenRegionSchema.safeParse({...r,...p}).success).toBe(false);
   const {hiddenRegions,...old}=createEmptyPlan();expect(PlanSchema.parse(old).hiddenRegions).toEqual([]);
@@ -104,6 +106,11 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  const head = new Vector3((r.x + r.width / 2 + 12) * INCH_M, 1.6, r.y * INCH_M);
  view.paint(true, head, false, '', 0);
  expect(entry.mask.visible).toBe(true);
+ expect(entry.border.visible).toBe(false);
+ view.paint(true, head, false, '', 0, '', r.id);
+ expect(entry.border.visible).toBe(true);
+ view.paint(true, head, false, '', 0, r.id);
+ expect(entry.border.visible).toBe(true);
  head.x = (r.x + r.width / 2 + 5) * INCH_M;
  view.paint(true, head, false, '', 1);
  expect(entry.mask.visible).toBe(false);
@@ -115,8 +122,21 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  expect(entry.mask.visible).toBe(true);
  statusBus.reset();
  const texture=new CanvasTexture({} as HTMLCanvasElement),geo=new PlaneGeometry(),mat=new MeshBasicMaterial({map:texture}),mesh=new Mesh(geo,mat);
- entry.patches.push({mesh,texture});const dispose=[texture,geo,mat,entry.border.material].map(x=>vi.spyOn(x,'dispose'));
- view.sync({...plan,hiddenRegions:[{...r,width:70}]});for(const d of dispose)expect(d).toHaveBeenCalledOnce();
+ entry.patches.push({ mesh, texture });
+ const fallbackRed = entry.backdrop.material.color.r;
+ const dim = {...r, brightness: .55};
+ view.sync({...plan, hiddenRegions: [dim]});
+ expect(entry.backdrop.material.color.r).toBeCloseTo(fallbackRed * .55);
+ expect(mat.color.r).toBeCloseTo(.55);
+ const dispose = [texture, geo, mat].map(x => vi.spyOn(x, 'dispose'));
+ view.sync({...plan, hiddenRegions: [{...dim, x: 80}]});
+ for (const d of dispose) expect(d).toHaveBeenCalledOnce();
+ expect(view.entries.get(r.id)).toBe(entry);
+ expect(entry.mask.position.x).toBeCloseTo(80 * INCH_M);
+ view.sync({...plan, hiddenRegions: [{...dim, x: 80, mode: 'ghost'}]});
+ view.paint(true, head, false, '', 4);
+ expect(entry.mask.visible).toBe(false);
+ expect(entry.border.visible).toBe(true);
  const next=view.entries.get(r.id)!;const target=vi.spyOn(view.snapshot.target,'dispose'),box=vi.spyOn(next.mask.geometry,'dispose'),mask=vi.spyOn(next.mask.material as MeshBasicMaterial,'dispose');
  view.dispose();for(const d of [target,box,mask])expect(d).toHaveBeenCalledOnce();expect(view.entries.size).toBe(0);
 });
@@ -141,7 +161,7 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
  try {
    roomState.ready = true;
    system.update();
-   expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number));
+   expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number), '', '');
    expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
  } finally { roomState.ready = ready; }
 });

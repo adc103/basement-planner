@@ -5,7 +5,8 @@ import {
  type Entity,type World,type WebGLRenderer,
 } from '@iwsdk/core';
 import {statusBus} from '../app/status-bus.js';
-import {AppState} from '../app-state-component.js';
+import {interaction} from '../input/interaction-router.js';
+import {AppState, Selection} from '../app-state-component.js';
 import {appContext} from '../app/context.js';
 import {planSpace,PLAN_SPACE,planSpaceEntity,roomState} from '../app/plan-space.js';
 import {reportDrawn} from '../app/show-layers.js';
@@ -16,7 +17,7 @@ import {SplatSystem} from '../capture/splat-system.js';
 import type {CutSplatMesh} from '../capture/cut-splat-mesh.js';
 import {HIDDEN_ORDER,writeHiddenStencil,testHiddenStencil} from '../capture/reveal-pass.js';
 import {hiddenPortalState,writeHiddenClip,MAX_HIDDEN_SCAN_REGIONS} from '../capture/hidden-portals.js';
-import {containsRegionPoint,hiddenBoundsSignature} from '../core/hidden-regions.js';
+import {containsRegionPoint,hiddenBoundsSignature, sameHiddenBounds} from '../core/hidden-regions.js';
 import {worldToPlan,planToWorld} from '../core/alignment.js';
 import {floorRegions} from '../core/flooring.js';
 import {wallEnds} from '../core/ops.js';
@@ -43,7 +44,7 @@ export function alignedCapture():boolean{return !!captureService.current?.meta.h
 interface PatchSpec{surface:InpaintSurface;center:Vector3;normal:Vector3;up:Vector3;width:number;height:number;maskWidth:number;maskHeight:number;offsetX:number;offsetY:number;yaw:number;floor:boolean;}
 interface Patch{mesh:Mesh<PlaneGeometry,MeshBasicMaterial>;texture:CanvasTexture;}
 interface Entry{
- region:HiddenRegion;signature:string;mask:Mesh;entity:Entity;backdrop:Mesh;border:LineSegments<EdgesGeometry,LineBasicMaterial>;
+ region:HiddenRegion;mask:Mesh;entity:Entity;backdrop:Mesh<BoxGeometry, MeshBasicMaterial>;border:LineSegments<EdgesGeometry,LineBasicMaterial>;
  patches:Patch[];request?:AbortController;attempted:boolean;scanKey:string;safe:boolean;
 }
 
@@ -147,26 +148,79 @@ export class DiminishedView{
   this.surfaces.name='HiddenPortalPlannedSurfaces';this.surfaces.visible=false;
   planSpace.add(this.reset,this.surfaces);
  }
- sync(plan:Plan):void{
-  if(this.plan===plan)return;const wallChanged=!!this.plan&&(this.plan.walls!==plan.walls||this.plan.nodes!==plan.nodes);this.plan=plan;
-  for(const [id,e] of this.entries){
-   const r=plan.hiddenRegions.find(x=>x.id===id);
-   if(!r||e.signature!==hiddenBoundsSignature(r)){this.release(e);this.entries.delete(id);}
-   else{if(wallChanged)this.clearPatches(e);if(e.region.mode!==r.mode&&r.mode!=='auto'&&e.request){e.request.abort();e.request=undefined;e.attempted=e.patches.length>0;}e.region=r;}
+ sync(plan: Plan): void {
+  const previous = this.plan;
+  if (previous === plan) return;
+  this.plan = plan;
+  const wallChanged = previous?.walls !== plan.walls || previous.nodes !== plan.nodes;
+  const hadRegions = this.entries.size > 0;
+  for (const [id, entry] of this.entries) {
+   const region = plan.hiddenRegions.find(item => item.id === id);
+   if (!region) {
+    this.release(entry);
+    this.entries.delete(id);
+    continue;
+   }
+   const boundsChanged = !sameHiddenBounds(entry.region, region);
+   if (boundsChanged || wallChanged) {
+    this.clearPatches(entry);
+    if (boundsChanged) {
+     this.placeRegion(entry.mask, region);
+     this.placeRegion(entry.backdrop, region);
+     this.placeRegion(entry.border, region);
+     safetyStatus.delete(id);
+    }
+   } else if (entry.region.mode !== region.mode && region.mode !== 'auto' && entry.request) {
+    entry.request.abort();
+    entry.request = undefined;
+    entry.attempted = entry.patches.length > 0;
+   }
+   entry.region = region;
+   this.updateBrightness(entry);
   }
-  for(const r of plan.hiddenRegions)if(!this.entries.has(r.id)){
-   const mask=new Mesh(this.box,this.maskMat),backdrop=new Mesh(this.box,this.backgroundMat);
-   const border=new LineSegments(this.borderGeometry,new LineBasicMaterial({color:0xf6b94f,transparent:true,opacity:.8,depthWrite:false,depthTest:false}));
-   const put=(m:Mesh|LineSegments)=>{m.position.set(r.x*INCH_M,(r.z+r.height/2)*INCH_M,r.y*INCH_M);m.scale.set(r.width*INCH_M,r.height*INCH_M,r.depth*INCH_M);m.rotation.y=-r.yaw;m.frustumCulled=false;m.visible=false;};
-   put(mask);put(backdrop);put(border);mask.name='HiddenRegionMask:'+r.id;backdrop.name='HiddenRegionFallback:'+r.id;border.name='HiddenRegionSafety:'+r.id;
-   mask.renderOrder=HIDDEN_ORDER.mask;backdrop.renderOrder=HIDDEN_ORDER.backdrop;border.renderOrder=HIDDEN_ORDER.border;
-   const entity=this.world.createTransformEntity(mask,{parent:planSpaceEntity(this.world)});
-   // Write the stencil even when live depth contains the very object being hidden.
-   planSpace.add(backdrop,border);
-   this.entries.set(r.id,{region:r,signature:hiddenBoundsSignature(r),mask,entity,backdrop,border,patches:[],attempted:false,scanKey:'',safe:false});
+  for (const region of plan.hiddenRegions) {
+   if (this.entries.has(region.id)) continue;
+   const mask = new Mesh(this.box, this.maskMat);
+   const backdrop = new Mesh(this.box, this.backgroundMat.clone());
+   const border = new LineSegments(this.borderGeometry, new LineBasicMaterial({
+    color: 0xf6b94f, transparent: true, opacity: .55, depthWrite: false, depthTest: false,
+   }));
+   for (const mesh of [mask, backdrop, border]) {
+    this.placeRegion(mesh, region);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+   }
+   mask.name = 'HiddenRegionMask:' + region.id;
+   backdrop.name = 'HiddenRegionFallback:' + region.id;
+   border.name = 'HiddenRegionSafety:' + region.id;
+   mask.renderOrder = HIDDEN_ORDER.mask;
+   backdrop.renderOrder = HIDDEN_ORDER.backdrop;
+   border.renderOrder = HIDDEN_ORDER.border;
+   // Live depth contains the very object being hidden, so the mask only uses the plan depth pass.
+   const entity = this.world.createTransformEntity(mask, { parent: planSpaceEntity(this.world) });
+   planSpace.add(backdrop, border);
+   const entry: Entry = { region, mask, entity, backdrop, border, patches: [], attempted: false, scanKey: '', safe: false };
+   this.updateBrightness(entry);
+   this.entries.set(region.id, entry);
   }
-  this.rebuildSurfaces(plan);
+  if (hadRegions !== (this.entries.size > 0) || wallChanged || previous?.openings !== plan.openings ||
+      previous?.cutouts !== plan.cutouts || previous?.rooms !== plan.rooms || previous?.materials !== plan.materials ||
+      previous?.settings.defaultFloorFinish !== plan.settings.defaultFloorFinish ||
+      previous?.settings.defaultFloorMaterialId !== plan.settings.defaultFloorMaterialId) this.rebuildSurfaces(plan);
  }
+
+ private placeRegion(mesh: Mesh | LineSegments, region: HiddenRegion): void {
+  mesh.position.set(region.x * INCH_M, (region.z + region.height / 2) * INCH_M, region.y * INCH_M);
+  mesh.scale.set(region.width * INCH_M, region.height * INCH_M, region.depth * INCH_M);
+  mesh.rotation.y = -region.yaw;
+ }
+
+ private updateBrightness(entry: Entry): void {
+  const brightness = entry.region.brightness ?? 1;
+  entry.backdrop.material.color.copy(this.backgroundMat.color).multiplyScalar(brightness);
+  for (const patch of entry.patches) patch.mesh.material.color.setScalar(brightness);
+ }
+
  private built(key:string,color:number|string,finish?:string):MeshStandardMaterial{
   let m=this.builtin.get(key);if(!m){m=new MeshStandardMaterial({...testHiddenStencil,color,side:DoubleSide,roughness:.9,map:finish&&finish!=='none'&&typeof document!=='undefined'?floorTexture(finish as Exclude<Plan['settings']['defaultFloorFinish'],'none'>):null});this.builtin.set(key,m);}return m;
  }
@@ -200,7 +254,7 @@ export class DiminishedView{
   }
  }
  /** Visibility and safety distance use reusable transforms, not geometry allocations. */
- paint(enabled:boolean,head:Vector3,scan:boolean,scanKey:string,now:number):number{
+ paint(enabled:boolean,head:Vector3,scan:boolean,scanKey:string,now:number,selectedId = '', hoveredId = ''):number{
   let visible=0,portals=0;
   for(const e of this.entries.values()){
    if(e.scanKey!==scanKey){this.clearPatches(e);e.scanKey=scanKey;}
@@ -212,8 +266,11 @@ export class DiminishedView{
     if (!nearbyRegions.has(r.id)) statusBus.confirm(PROXIMITY_HINT, now);
     nearbyRegions.add(r.id);
    } else nearbyRegions.delete(r.id);
-   const show=enabled&&!e.safe&&r.mode!=='ghost';e.mask.visible=e.backdrop.visible=show;e.border.visible=enabled;
-   e.border.material.opacity=e.request?.signal.aborted===false?.55+.25*Math.sin(now*.008):e.safe?1:.75;
+   const show = enabled && !e.safe && r.mode !== 'ghost';
+   e.mask.visible = e.backdrop.visible = show;
+   const inpainting = e.request?.signal.aborted === false;
+   e.border.visible = enabled && (e.safe || r.mode === 'ghost' || inpainting || r.id === selectedId || r.id === hoveredId);
+   e.border.material.opacity = inpainting ? .45 + .15 * Math.sin(now * .008) : e.safe ? .85 : .55;
    for(const p of e.patches)p.mesh.visible=show&&scan&&r.mode==='auto';
    if(enabled)visible++;if(show)portals++;
   }
@@ -224,7 +281,7 @@ export class DiminishedView{
   e.request?.abort();e.request=undefined;e.attempted=false;
   for(const p of e.patches){p.mesh.removeFromParent();p.mesh.geometry.dispose();p.mesh.material.dispose();p.texture.dispose();}e.patches.length=0;
  }
- private release(e:Entry):void{this.clearPatches(e);if(e.entity.active)e.entity.dispose({disposeResources:false});e.backdrop.removeFromParent();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
+ private release(e:Entry):void{this.clearPatches(e);if(e.entity.active)e.entity.dispose({disposeResources:false});e.backdrop.removeFromParent();e.backdrop.material.dispose();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
  async inpaint(e:Entry,scan:CutSplatMesh,plan:Plan,onStatus:(text:string)=>void):Promise<void>{
   if(e.attempted||e.request)return;e.attempted=true;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}
   const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');
@@ -246,6 +303,7 @@ export class DiminishedView{
     const texture=new CanvasTexture(cropped);texture.colorSpace=SRGBColorSpace;
     const g=new PlaneGeometry(spec.maskWidth,spec.maskHeight);if(spec.floor)g.rotateX(-Math.PI/2);
     const mat=new MeshBasicMaterial({...testHiddenStencil,map:texture,side:DoubleSide,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
+    mat.color.setScalar(e.region.brightness ?? 1);
     const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.patches;mesh.visible=false;planSpace.add(mesh);
     e.patches.push({mesh,texture});succeeded++;
    }
@@ -262,7 +320,7 @@ export class DiminishedView{
 
 export class DiminishedViewSystem extends createSystem({app:{required:[AppState]}}){
  private view!:DiminishedView;
- private head=new Vector3();private scanKey='';private previousPlan?:Plan;private previousEnabled=false;private captureKey='';
+ private head=new Vector3();private scanKey='';private previousPlan?:Plan;private previousEnabled=false;private captureKey='';private previousDrag = '';
  private readonly visibleScanRegions:HiddenRegion[]=[];private scanVisibleKey=0;
  private priorX=NaN;private priorZ=NaN;private priorTheta=NaN;private statusKey='';
  init():void{this.view=new DiminishedView(this.world);this.cleanupFuncs.push(()=>{this.view.dispose();hiddenPortalState.regions.length=0;hiddenPortalState.key='';hiddenClipClear();});}
@@ -275,11 +333,13 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
   const scanKey=scan&&capture?capture.meta.importedAt+':'+capture.meta.pose!.x+','+capture.meta.pose!.y+','+capture.meta.pose!.yaw:'';
   this.view.sync(plan);
   this.player.head.getWorldPosition(this.head);planSpace.worldToLocal(this.head);
-  reportDrawn('hiddenRegions',this.view.paint(enabled,this.head,scan,scanKey,performance.now()));
-  if(plan!==this.previousPlan||enabled!==this.previousEnabled||scanKey!==this.captureKey){
-   this.previousPlan=plan;this.previousEnabled=enabled;this.captureKey=scanKey;
+  const moving = interaction.draggedHiddenRegion;
+  const selected = app.getValue(AppState, 'selectedKind') === Selection.HiddenRegion ? (app.getValue(AppState, 'selectedId') ?? '') : '';
+  reportDrawn('hiddenRegions', this.view.paint(enabled, this.head, scan, scanKey, performance.now(), selected, moving || interaction.hoveredHiddenRegion));
+  if(plan!==this.previousPlan||enabled!==this.previousEnabled||scanKey!==this.captureKey||moving!==this.previousDrag){
+   this.previousPlan=plan;this.previousEnabled=enabled;this.captureKey=scanKey;this.previousDrag=moving;
    const list=hiddenPortalState.regions;list.length=0;
-   if(enabled&&scan)for(const r of plan.hiddenRegions)if(r.mode==='auto'&&list.length<MAX_HIDDEN_SCAN_REGIONS)list.push(r);
+   if(enabled&&scan)for(const r of plan.hiddenRegions)if(r.mode==='auto'&&r.id!==moving&&list.length<MAX_HIDDEN_SCAN_REGIONS)list.push(r);
    hiddenPortalState.key=list.map(r=>r.id+':'+hiddenBoundsSignature(r)).join('|');
    this.priorTheta=NaN;
    if(enabled&&plan.hiddenRegions.some(r=>r.mode!=='ghost')){
@@ -287,13 +347,13 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
     const wallFinish=plan.walls.some(w=>w.paint||w.materialId);
     const status=!scan&&!finish&&!wallFinish?NO_SCAN_HINT:scan&&!canInpaint(loadAIConfig())?NO_IMAGE_HINT:SAFE_HINT;
     if(this.statusKey!==status){this.statusKey=status;app.setValue(AppState,'message',status);}
-    for(const r of plan.hiddenRegions)if(!safetyStatus.has(r.id)||!scan)safetyStatus.set(r.id,scan&&r.mode==='auto'&&!list.includes(r)?'Scan portal limit reached; planned fill remains. Physical object remains.':status);
+    for(const r of plan.hiddenRegions)if(!safetyStatus.has(r.id)||!scan)safetyStatus.set(r.id,scan&&r.mode==='auto'&&r.id!==moving&&!list.includes(r)?'Scan portal limit reached; planned fill remains. Physical object remains.':status);
    }else this.statusKey='';
   }
   const visible=this.visibleScanRegions;visible.length=0;let bits=0;
   for(let i=0;i<hiddenPortalState.regions.length;i++){const r=hiddenPortalState.regions[i];if(!this.view.entries.get(r.id)?.safe){visible.push(r);bits|=1<<i;}}
   if(bits!==this.scanVisibleKey||transform.theta!==this.priorTheta||transform.tx!==this.priorX||transform.tz!==this.priorZ){this.scanVisibleKey=bits;this.priorTheta=transform.theta;this.priorX=transform.tx;this.priorZ=transform.tz;writeHiddenClip(visible,transform);}
-  if(!enabled||!scan)return;
+  if(!enabled||!scan||moving)return;
   const splat=this.world.getSystem(SplatSystem)?.hiddenScan;
   if(!splat||!splat.count)return;
   for(const e of this.view.entries.values())if(e.request)return;

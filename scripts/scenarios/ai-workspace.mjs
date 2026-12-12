@@ -132,6 +132,14 @@ try {
     await clickUi('ai-mark-done');
     check('Done marking returns to Walk & Talk with a saved mark', await waitUntil(() =>
       state(app).workspaceWalkTalk && state(app).workspaceMarkCount === 1 && shown('walk-mark') && !shown('ai-send')));
+    check('Walk & Talk still allows selection and offers Clear marks', state(app).activeToolMode === 'select' && shown('walk-clear-marks'));
+    await clickUi('walk-clear-marks');
+    check('Clear marks removes the saved mark without opening chat', await waitUntil(() =>
+      state(app).workspaceWalkTalk && state(app).workspaceMarkCount === 0 && !shown('walk-clear-marks')));
+    await clickUi('walk-mark');
+    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
+    await wrist();
+    await clickUi('ai-mark-done');
     await clickUi('walk-open-chat');
     await send('Make this wall 106 inches');
     check('Voice replies send spoken guidance with the photo and mark', await waitUntil(() => {
@@ -362,6 +370,10 @@ try {
       chairComponents?.some(c=>c.componentId==='ContactShadow' && Math.abs(c.values.opacity-.55)<.001) &&
       chairComponents?.some(c=>c.componentId==='DepthOccludable' && c.values.mode==='MinMaxSoftOcclusion') && after.contactShadow);
     await clickUi('ai-proposal-compare');
+    check('active artifact lets the bottom bar own proposal actions',
+      layout(workspace, '.chat-artifact-preview').elements.at(-1)?.state.displayed === false &&
+      !targets().some(({ name }) => /^ai-artifact-(apply|compare|discard)-/.test(name)) &&
+      shown('ai-proposal-apply') && shown('ai-proposal-compare') && shown('ai-proposal-discard'));
     const before = browser('phase-two');
     check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
     await clickUi('ai-proposal-compare');
@@ -417,7 +429,7 @@ try {
     browser('seed-hidden-finish');
     setState(app, 'showFloorFinishes', false);
     await send('Hide the coffee table in this corner');
-    check('no-scan hide previews a planned-finish stencil portal with safety outline',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&h.border&&h.planes&&!h.committed&&!state(app).showFloorFinishes;}));
+    check('no-scan hide previews a planned-finish portal without an unselected wireframe',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&!h.border&&h.planes&&!h.committed&&!state(app).showFloorFinishes;}));
     check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('No scan loaded')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
     await clickUi('ai-proposal-compare');
     check('Show before restores the physical view',await waitUntil(()=>!browser('hidden').mask&&!browser('hidden').region));
@@ -425,11 +437,8 @@ try {
     check('Show after restores the portal',await waitUntil(()=>browser('hidden').mask));
     await clickUi('ai-proposal-apply');
     check('Apply commits a single hidden region',await waitUntil(()=>browser('hidden').committed&&!state(app).showFloorFinishes));
-    // The normal wrist dock is intentionally hidden when composing in Ask AI.
-    // Close chat to access the committed-plan Undo, not the preview history.
-    await clickUi('ai-close');
     await wrist();
-    check('committed plan Undo is available after closing chat',await waitUntil(()=>shown('undo'))&&state(app).canUndo);
+    check('committed plan Undo is available while Ask AI is open',await waitUntil(()=>shown('undo'))&&state(app).canUndo&&state(app).workspaceOpen);
     await clickUi('undo');
     check('Undo restores the physical view and removes the region',await waitUntil(()=>!browser('hidden').committed&&!browser('hidden').mask));
   }

@@ -19,6 +19,7 @@ export const Tool = {
   Workspace: 'workspace',
   FixtureRect: 'fixture-rect',
   FixtureBox: 'fixture-box',
+  HideArea: 'hide-area',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];
 

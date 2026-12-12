@@ -43,7 +43,7 @@ import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import { LAYERS, changedWallLayerMask, layerShown, reportDrawn, saveShowPrefs, selectedOf } from '../app/show-layers.js';
 
-type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan['materials'],Plan['hiddenRegions'],ReadonlySet<string>|null];
+type WallsKey = readonly [Plan['nodes'], Plan['walls'], Plan['openings'], Plan['cutouts'], string | null, boolean, boolean, string, Plan['materials'],boolean,ReadonlySet<string>|null];
 interface WallGeometryState {
   key: WallsKey;
   geometry: BufferGeometry[];
@@ -93,7 +93,7 @@ export class PlanViewSystem extends createSystem({
    * right there, and a fill would cover the opening you cut.
    */
   private realHoled!: Mesh;
-  private cutoutTrim!: Mesh<BufferGeometry, MeshBasicMaterial>;
+  private cutoutTrim!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private floor!: Mesh<BufferGeometry, MeshStandardMaterial[]>;
   private inXR = false;
   private wallCache: WallGeometryState[] = [];
@@ -134,8 +134,8 @@ export class PlanViewSystem extends createSystem({
     this.realHoled.renderOrder = RENDER_ORDER.walls;
     this.realHoled.frustumCulled = false;
     planSpace.add(this.realHoled);
-    this.cutoutTrim = new Mesh(new BufferGeometry(), new MeshBasicMaterial({
-      vertexColors: true, side: DoubleSide, toneMapped: false,
+    this.cutoutTrim = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
+      vertexColors: true, roughness: 0.9, side: DoubleSide,
     }));
     this.cutoutTrim.name = 'CutoutTrim';
     this.cutoutTrim.renderOrder = RENDER_ORDER.walls;
@@ -320,7 +320,7 @@ export class PlanViewSystem extends createSystem({
     }
     const compare = review.isCurrent(base) ? plan === base ? review.previewPlan : base : null;
     const fixturePlan = this.fixturePlan;const hiddenOn=inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions');
-    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models || fixturePlan.materials!==plan.materials || fixturePlan.hiddenRegions!==plan.hiddenRegions || hiddenOn!==this.hiddenFixturesOn ||
+    if (fixturePlan?.fixtures !== plan.fixtures || fixturePlan.models !== plan.models || fixturePlan.materials!==plan.materials || (hiddenOn && hiddenFixtureLinksChanged(fixturePlan.hiddenRegions, plan.hiddenRegions)) || hiddenOn!==this.hiddenFixturesOn ||
         fixturePlan.nodes !== plan.nodes || fixturePlan.walls !== plan.walls ||
         fixturePlan.settings.joistHeight !== plan.settings.joistHeight || this.comparisonPlan !== compare || this.modelRevision !== this.fixtureModels.revision) {
       this.fixturePlan = plan;this.hiddenFixturesOn=hiddenOn;
@@ -363,10 +363,11 @@ export class PlanViewSystem extends createSystem({
     }
     const reveals = inXR && roomState.ready && !!capture?.meta.hasSplat && !!capture.meta.pose
       && (this.wallsCanReveal || plan.cutouts.length > 0);
+    const hiddenDepth = inXR && roomState.ready && !!app.getValue(AppState, 'showHiddenRegions') && hasActiveHiddenRegion(plan);
     const key = this.activeWalls?.key;
     if (!key || key[0] !== plan.nodes || key[1] !== plan.walls || key[2] !== plan.openings || key[3] !== plan.cutouts ||
-        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8]!==plan.materials || key[9]!==plan.hiddenRegions || key[10]!==changedCuts) {
-      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines,plan.materials,plan.hiddenRegions,changedCuts],
+        key[4] !== this.display || key[5] !== inXR || key[6] !== reveals || key[7] !== outlines || key[8]!==plan.materials || key[9]!==hiddenDepth || key[10]!==changedCuts) {
+      this.updateWallGeometry(plan, [plan.nodes, plan.walls, plan.openings, plan.cutouts, this.display, inXR, reveals, outlines,plan.materials,hiddenDepth,changedCuts],
         app, tool, reveals,showReal,showPlanned,changedCuts);
     }
     app.setValue(AppState, 'walls', plan.walls.length);
@@ -416,7 +417,7 @@ export class PlanViewSystem extends createSystem({
     const trimPositions: number[] = [], trimColors: number[] = [];
     const trimColor = new Color();
     const hasPreviewTrim = plan.cutouts.some(outline => emphasizedCutout(outline, selKind === Selection.Wall ? selId : '', changedCuts));
-    const needsCutoutDepth = reveals || cut.length > 0 || hasPreviewTrim || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&plan.hiddenRegions.some(r=>r.mode!=='ghost'));
+    const needsCutoutDepth = reveals || cut.length > 0 || hasPreviewTrim || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&hasActiveHiddenRegion(plan));
     const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const ghost=style.ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
@@ -514,6 +515,7 @@ export class PlanViewSystem extends createSystem({
     this.cutoutTrim.geometry = new BufferGeometry()
       .setAttribute('position', new BufferAttribute(new Float32Array(trimPositions), 3))
       .setAttribute('color', new BufferAttribute(new Float32Array(trimColors), 3));
+    this.cutoutTrim.geometry.computeVertexNormals();
     this.cutoutTrim.visible = trimPositions.length > 0;
     return [realN, plannedN];
   }
@@ -731,6 +733,25 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
     });
   }
   return new Float32Array(edges);
+}
+
+function hasActiveHiddenRegion(plan: Plan): boolean {
+  for (const region of plan.hiddenRegions) if (region.mode !== 'ghost') return true;
+  return false;
+}
+
+/** Moving a mask or adjusting its brightness should not rebuild fixture meshes. */
+function hiddenFixtureLinksChanged(before: Plan['hiddenRegions'], after: Plan['hiddenRegions']): boolean {
+  if (before === after) return false;
+  let a = 0, b = 0;
+  while (a < before.length || b < after.length) {
+    while (a < before.length && !before[a]!.fixtureId) a++;
+    while (b < after.length && !after[b]!.fixtureId) b++;
+    if (before[a]?.fixtureId !== after[b]?.fixtureId) return true;
+    a++;
+    b++;
+  }
+  return false;
 }
 
 function offsetPaintFootprint(fp: WallFootprint): WallFootprint {

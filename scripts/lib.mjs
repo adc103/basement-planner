@@ -123,9 +123,12 @@ export async function gripPanel(entityIndex, targetName, adjustDepth = false) {
     }
     heldOrientation=transform().orientation;
     const [qx,qy,qz,qw]=heldOrientation;
-    upright=Math.abs(qx)<.005&&Math.abs(qz)<.005;
-    const dx=head.x-finalHeld[0],dz=head.z-finalHeld[2];
-    facing=(2*(qx*qz+qw*qy)*dx+(1-2*(qx*qx+qy*qy))*dz)/(Math.hypot(dx,dz)||1);
+    const roll = Math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz));
+    const pitch = Math.asin(Math.max(-1, Math.min(1, 2 * (qw * qx - qy * qz))));
+    upright = Math.abs(roll) < .01 && Math.abs(pitch) <= Math.PI * 25 / 180 + .01;
+    const dx = head.x - finalHeld[0], dz = head.z - finalHeld[2];
+    const forwardX = 2 * (qx * qz + qw * qy), forwardZ = 1 - 2 * (qx * qx + qy * qy);
+    facing = (forwardX * dx + forwardZ * dz) / (Math.hypot(dx, dz) * Math.hypot(forwardX, forwardZ) || 1);
   } finally {
     stick(0);squeeze(0);
     await sleep(160);

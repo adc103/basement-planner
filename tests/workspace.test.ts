@@ -453,16 +453,20 @@ it('keeps a detached proposal snapshot on the completed assistant card',()=>{
  const messages=new UIKit.Container(),doc={getElementById:(id:string)=>id==='ai-messages'?messages:undefined};
  const initial={summary:'Floor layout',changes:[{kind:'setDefaultFloorFinish' as const,finish:'lvp' as const,applyToRooms:true}]};
  const reloaded=structuredClone(initial);const preview=vi.fn(()=>reloaded);
- const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview,copy:vi.fn(),review:vi.fn()});
+ const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview,copy:vi.fn()});
  chat.beginAssistantTurn();chat.updateThought('Checking clearances',1);chat.finishAssistantTurn('Floor plan ready',2,initial);
  const card=(messages.children[0] as UIKit.Container).children.at(-1) as UIKit.Container;
- const status=card.children[1] as UIKit.Text,buttons=card.children[3] as UIKit.Container,controls=card.children[4] as UIKit.Container;
- chat.syncArtifacts(initial,null,'after');expect(status.properties.peek().text).toBe('Active preview');
- chat.syncArtifacts(null,null,'after');expect(status.properties.peek().text).toBe('Saved in chat');expect(controls.properties.peek().display).toBe('none');
+ const status=card.children[1] as UIKit.Text,buttons=card.children[3] as UIKit.Container;
+ chat.syncArtifacts(initial, null);
+ expect(status.properties.peek().text).toBe('Active preview');
+ expect(buttons.properties.peek().display).toBe('none');
+ expect(card.children).toHaveLength(4);
+ expect(buttons.children.map(button => button.name)).toEqual([expect.stringMatching(/^ai-artifact-preview-/)]);
+ chat.syncArtifacts(null, null);expect(status.properties.peek().text).toBe('Saved in chat');expect(buttons.properties.peek().display).toBe('flex');
  initial.summary='Edited elsewhere';(buttons.children[0] as UIKit.Container).dispatchEvent({type:'click'} as never);
  expect(preview).toHaveBeenCalledWith(expect.objectContaining({summary:'Floor layout'}));
- chat.syncArtifacts(reloaded,null,'before');expect(status.properties.peek().text).toBe('Active preview');
- chat.syncArtifacts(null,reloaded,'after');expect(status.properties.peek().text).toBe('Applied');
+ chat.syncArtifacts(reloaded, null);expect(status.properties.peek().text).toBe('Active preview');expect(buttons.properties.peek().display).toBe('none');
+ chat.syncArtifacts(null,reloaded);expect(status.properties.peek().text).toBe('Applied');
  chat.clear();messages.dispose();
 });
 
@@ -493,7 +497,7 @@ it('adds Revise only to proposal replies', () => {
   const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : undefined };
   const replay = vi.fn(), revise = vi.fn();
   const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset, undefined,
-    { replay, revise, preview: vi.fn(), copy: vi.fn(), review: vi.fn() });
+    { replay, revise, preview: vi.fn(), copy: vi.fn() });
   try {
     chat.append('assistant', 'The wall is eight feet tall.');
     chat.beginAssistantTurn();
