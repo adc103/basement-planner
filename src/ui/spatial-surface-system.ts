@@ -52,6 +52,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
   private panel?:Entity;
   private doc?:UIKitMLAsset;
   private body?:UIKit.Container;
+  private footer?:UIKit.Container;
   private status?:UIKit.Text;
   private active?:SpatialSurface;
   private dispatch?:Dispatch;
@@ -67,6 +68,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     this.panel=this.world.getSceneEntity('spatial-surface');
     this.doc=this.world.getSceneObject<UIKitMLAsset>('spatial-surface');
     this.body=this.doc?.getElementById<UIKit.Container>('spatial-surface-body')??undefined;
+    this.footer=this.doc?.getElementById<UIKit.Container>('spatial-surface-footer')??undefined;
     this.status=this.doc?.getElementById<UIKit.Text>('spatial-surface-status')??undefined;
     const close=this.doc?.getElementById('spatial-surface-dismiss');
     const onClose=()=>{feedback.unlock();this.dismiss();};
@@ -79,7 +81,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
   }
   /** All UIKit creation and disposal happen only on a response or explicit click. */
   show(surface:SpatialSurface,dispatch:Dispatch,read?:SurfaceRead):boolean {
-    if(!this.panel?.object3D||!this.body||!this.world.renderer.xr.getSession()||!roomState.ready)return false;
+    if(!this.panel?.object3D||!this.body||!this.footer||!this.world.renderer.xr.getSession()||!roomState.ready)return false;
     this.dismiss();
     this.active=surface;this.dispatch=dispatch;this.read=read;this.serial=0;
     const {session}=appContext();this.baseId=session.store.plan.createdAt;
@@ -120,7 +122,11 @@ export class SpatialSurfaceSystem extends createSystem({}) {
         const rail=new UIKit.Container({height:8,width:'100%',backgroundColor:'#36404b',borderRadius:4});
         const bar=new UIKit.Container({height:8,width:'0%',backgroundColor:'#46e2bc',borderRadius:4,pointerEvents:'none'});
         rail.add(bar);track.add(label,rail);
-        row.add(this.button('slider-less','-',()=>this.sliderAction(block,-1)),track,this.button('slider-more','+',()=>this.sliderAction(block,1)));
+        const less=this.button('slider-less','-',()=>this.sliderAction(block,-1));
+        const more=this.button('slider-more','+',()=>this.sliderAction(block,1));
+        less.setProperties({width:54,flexShrink:0,alignItems:'center',justifyContent:'center'});
+        more.setProperties({width:54,flexShrink:0,alignItems:'center',justifyContent:'center'});
+        row.add(less,track,more);
         this.sliderRows.push({block,label,bar});
       }else if(block.kind==='checklist'){
         for(const item of block.items){
@@ -142,8 +148,11 @@ export class SpatialSurfaceSystem extends createSystem({}) {
       const actions=surface.blocks.flatMap(b=>b.kind==='actions'?b.items.map(i=>i.action.kind):[]);
       if(!actions.includes('applyProposal'))row.add(this.button('apply','Apply preview',{kind:'applyProposal'},true));
       if(!actions.includes('discardProposal'))row.add(this.button('discard','Discard preview',{kind:'discardProposal'}));
-      this.body.add(row);
+      // Keep the review exit outside the scroll region so it remains reachable
+      // even when a long checklist or slider readout reflows the body.
+      this.footer.add(row);
     }
+    this.footer.setProperties({display:this.footer.children.length?'flex':'none'});
     placeSpatialSurface(this.panel.object3D,this.player.head,anchor,planSpace);
     setPanelActive(this.panel,true);
     this.refreshControls();
@@ -193,8 +202,8 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     this.sliderRows.length=this.checkRows.length=this.applyLabels.length=0;
     for(const remove of this.listeners)remove();
     this.listeners.length=0;
-    if(this.body)while(this.body.children.length){
-      const child=this.body.children[0];
+    for(const parent of [this.body,this.footer])if(parent)while(parent.children.length){
+      const child=parent.children[0];
       child.removeFromParent();
       if(child instanceof UIKit.Component)this.disposeTree(child);
     }

@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { execFileSync } from 'node:child_process';
 import { aiWorkspaceParts } from '../ai-workspace-parts.mjs';
 
@@ -155,10 +155,17 @@ try {
     check('local slider changes only preview width',await waitUntil(()=>browser('surface-state',id).previewWidth===36)&&browser('surface-state',id).committedWidth===undefined);
     await clickUi('spatial-check-3');
     check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
+    // Verify the actual routed hit before pressing each control; report the
+    // live panel state on failure rather than hiding a clipped target.
+    const compareHit=await aimPanelControl('spatial-slider-less-6');
     await clickUi('spatial-slider-less-6');
-    check('comparison slider updates ghost blend without a provider call',await waitUntil(()=>browser('surface-state',id).fade===.75)&&browser('status').calls.length===calls);
+    const compared=await waitUntil(()=>browser('surface-state',id).fade===.75,8000);
+    check('comparison slider updates ghost blend without a provider call',compared&&browser('status').calls.length===calls,
+      JSON.stringify({hit:compareHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
+    const applyHit=await aimPanelControl('spatial-apply-8');
     await clickUi('spatial-apply-8');
-    check('Apply commits only retained operations and manual size',await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active));
+    check('Apply commits only retained operations and manual size',await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active,8000),
+      JSON.stringify({hit:applyHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
   }
   if (part === 'walk-talk') {
     browser('camera-enable');

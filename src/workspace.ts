@@ -59,7 +59,7 @@ const PROGRESS: Record<AIProgress, string> = {
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
-const COMMAND_PLACEMENT={distance:.9,elevation:-.42};
+const COMMAND_PLACEMENT={distance:.9,elevation:-.42,lateral:.36};
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
