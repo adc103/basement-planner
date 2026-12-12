@@ -3,16 +3,17 @@
 import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
+const parts = ['editing', 'hidden', 'hidden-proximity'];
 const part=process.argv.find(arg=>arg.startsWith('--part='))?.slice(7);
 if(!part){
   let failures=0;
-  for(const name of ['editing','hidden']){
+  for(const name of parts){
     try{execFileSync(process.execPath,[new URL(import.meta.url).pathname,'--part='+name],{stdio:'inherit',timeout:10*60_000});}
     catch(error){failures++;console.error('Inspector '+name+':',error.message);}
   }
   process.exit(failures?1:0);
 }
-if(!['editing','hidden'].includes(part))throw Error('Invalid Inspector part: '+part);
+if(!parts.includes(part))throw Error('Invalid Inspector part: '+part);
 const { check, failed } = makeChecker();
 await ensureSession();
 if(cli(['xr','status']).result.sessionActive)cli(['xr','exit'],{});
@@ -102,41 +103,50 @@ const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-ro
 check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
 await clickUi('insp-close');
 }
-if(part==='hidden'){
-cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
-cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
-await sleep(300);
-const hidden=(action='read')=>{process.env.BP_HIDDEN_ACTION=action;return cli(['browser','run','scripts/check-hidden-region.mjs']).result;};
-hidden('seed');await sleep(350);
-await pinch({x:1.524,y:.45,z:-3.048});
-check('real box fixture is selectable and Hide in AR appears',state(app).selectedKind==='fixture'&&cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hide-real'}).result.elements[0]?.state.visible);
-await clickUi('insp-hide-real');await sleep(350);
-let region=hidden();
-check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
-// The couch front is at -108 in. Check just outside and just inside the six-inch footprint pad.
-cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-96*.0254}});
-check('Hide stays active 12 inches from the fixture',hidden().mask);
-cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-103*.0254}});
-check('Hide pauses five inches from the fixture',!hidden().mask&&hidden().border);
-cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
-check('Hide resumes after stepping back',hidden().mask);
-check('Inpaint scan is unavailable without aligned capture/provider',cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hidden-inpaint'}).result.elements[0]?.state.displayed===false);
-await clickUi('insp-hidden-width-more');await sleep(200);check('hidden region width nudge regenerates bounds',hidden().width===42);
-await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles to Planned',hidden().mode==='planned'&&hidden().mask);
-await clickUi('insp-hidden-mode');await sleep(200);check('Ghost restores physical view but retains safety outline',hidden().mode==='ghost'&&!hidden().mask&&hidden().border);
-await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles back to Auto',hidden().mode==='auto'&&hidden().mask);
-cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});await sleep(300);
-await clickUi('group-view');
-const menuIndex=cli(['ecs','find'],{namePattern:'^Menu$'}).result.entities[0].entityIndex;
-const hiddenToggle=()=>cli(['ui','inspect'],{entityIndex:menuIndex,selector:'#show-hidden-regions'}).result.elements[0];
-check('Hidden objects appears when a hidden region exists',hiddenToggle()?.state.displayed===true);
-await clickUi('show-hidden-regions');await sleep(200);
-check('global Hidden objects toggle restores the physical view',!hidden().mask&&!hidden().border);
-await clickUi('show-hidden-regions');await sleep(200);
-check('global Hidden objects toggle restores visual portal',hidden().mask);
-await clickUi('insp-hidden-restore');await sleep(200);
-check('Restore removes the portal but preserves the real fixture',!hidden().id&&hidden().fixture);
-check('Hidden objects disappears after restoring the last region',hiddenToggle()?.state.displayed===false);
+if(part!=='editing'){
+  cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+  cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
+  await sleep(300);
+  const hidden=(action='read')=>{process.env.BP_HIDDEN_ACTION=action;return cli(['browser','run','scripts/check-hidden-region.mjs']).result;};
+  hidden('seed');await sleep(350);
+  await pinch({x:1.524,y:.45,z:-3.048});
+  check('real box fixture is selectable and Hide in AR appears',state(app).selectedKind==='fixture'&&cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hide-real'}).result.elements[0]?.state.visible);
+  await clickUi('insp-hide-real');await sleep(350);
+  let region=hidden();
+  check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
+  if (part === 'hidden-proximity') {
+    // The couch front is at -108 in. Check just outside and just inside the six-inch footprint pad.
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-96*.0254}});
+    check('Hide stays active 12 inches from the fixture',hidden().mask);
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-103*.0254}});
+    region = hidden();
+    check('Hide pauses five inches from the fixture', !region.mask && region.border);
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+    check('Hide resumes after stepping back',hidden().mask);
+  } else {
+    check('Inpaint scan is unavailable without aligned capture/provider',cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hidden-inpaint'}).result.elements[0]?.state.displayed===false);
+    await clickUi('insp-hidden-width-more');await sleep(200);check('hidden region width nudge regenerates bounds',hidden().width===42);
+    await clickUi('insp-hidden-mode');await sleep(200);region = hidden();
+    check('Fill cycles to Planned', region.mode === 'planned' && region.mask);
+    await clickUi('insp-hidden-mode');await sleep(200);region = hidden();
+    check('Ghost restores physical view but retains safety outline', region.mode === 'ghost' && !region.mask && region.border);
+    await clickUi('insp-hidden-mode');await sleep(200);region = hidden();
+    check('Fill cycles back to Auto', region.mode === 'auto' && region.mask);
+    cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});await sleep(300);
+    await clickUi('group-view');
+    const menuIndex=cli(['ecs','find'],{namePattern:'^Menu$'}).result.entities[0].entityIndex;
+    const hiddenToggle=()=>cli(['ui','inspect'],{entityIndex:menuIndex,selector:'#show-hidden-regions'}).result.elements[0];
+    check('Hidden objects appears when a hidden region exists',hiddenToggle()?.state.displayed===true);
+    await clickUi('show-hidden-regions');await sleep(200);
+    region = hidden();
+    check('global Hidden objects toggle restores the physical view', !region.mask && !region.border);
+    await clickUi('show-hidden-regions');await sleep(200);
+    check('global Hidden objects toggle restores visual portal',hidden().mask);
+    await clickUi('insp-hidden-restore');await sleep(200);
+    region = hidden();
+    check('Restore removes the portal but preserves the real fixture', !region.id && region.fixture);
+    check('Hidden objects disappears after restoring the last region',hiddenToggle()?.state.displayed===false);
+  }
 }
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
