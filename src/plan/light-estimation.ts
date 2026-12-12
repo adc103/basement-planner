@@ -110,6 +110,9 @@ export class LightEstimationSystem extends createSystem({}) {
     this.baseEnvironment=this.world.scene.environmentIntensity;
     xr.addEventListener('sessionstart',this.onStart);xr.addEventListener('sessionend',this.onEnd);
     if(xr.getSession())this.onStart();
+    this.findLighting();
+    // If LightSystem creates its objects later in the same initialization turn.
+    if(!this.lighting)queueMicrotask(()=>this.findLighting());
     this.cleanupFuncs.push(()=>{
       xr.removeEventListener('sessionstart',this.onStart);xr.removeEventListener('sessionend',this.onEnd);
       this.probes.end();this.lighting?.restore();this.world.scene.environmentIntensity=this.baseEnvironment;
@@ -122,7 +125,6 @@ export class LightEstimationSystem extends createSystem({}) {
     if(key&&fill)this.lighting=new AdaptiveLighting(key,fill);
   }
   update(delta:number):void {
-    if(!this.lighting)this.findLighting();
     const brightness=sceneBrightness();
     this.lighting?.update(delta,this.probes.estimate(this.world.renderer.xr.getFrame() as unknown as ProbeFrame|null),brightness);
     this.world.scene.environmentIntensity=this.baseEnvironment*brightness;
