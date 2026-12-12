@@ -5,7 +5,7 @@ import { parseAIResponse } from '../src/ai/service';
 import { createEmptyPlan } from '../src/core/plan';
 import { addWallBetween } from '../src/core/ops';
 import { PlanStore } from '../src/core/store';
-import { ProposalReview } from '../src/core/proposal';
+import { applyProposal, ProposalReview } from '../src/core/proposal';
 import { validateCommands, validateGeometryBudget } from '../src/plan/model-sandbox';
 
 const config = defaultAIConfig('custom');
@@ -68,4 +68,19 @@ it('enforces the declared model volume after transforms', () => {
   }]);
   expect(() => validateGeometryBudget(commands,[10,8,12])).not.toThrow();
   expect(() => validateGeometryBudget(commands,[9,8,12])).toThrow('declared');
+});
+
+it('deletes a cutout created earlier in the same proposal using its temporary ref', () => {
+  const store = new PlanStore(createEmptyPlan());
+  let wallId = '';
+  store.edit('Existing wall', d => {
+    wallId = addWallBetween(d, {x:0,y:0},{x:160,y:0},{kind:'existing',height:96,thickness:8})!;
+  });
+  const before = store.plan;
+  const after = applyProposal(before, {summary:'Create and remove a cutout',changes:[
+    {kind:'addCutout',wallId,ref:'temporary-niche',points:[{u:90,v:12},{u:112,v:12},{u:112,v:24},{u:90,v:24}]},
+    {kind:'deleteCutout',id:'temporary-niche'},
+  ]});
+  expect(after.cutouts).toHaveLength(0);
+  expect(store.plan).toBe(before);
 });

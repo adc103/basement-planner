@@ -10,7 +10,7 @@ import { editTarget } from './app/edit-target.js';
 import { registerSpatialTool, type ToolContext } from './tools/tool-host.js';
 import { resolveFixtureModel } from './core/builtinModels.js';
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
-import { aiService, HISTORY_LIMIT, rememberOlderTurn, type AIProgress, type AITurn } from './ai/service.js';
+import { aiService, HISTORY_LIMIT, rememberOlderTurn, type AIProgress, type AIResult, type AITurn } from './ai/service.js';
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
@@ -908,22 +908,10 @@ export class WorkspaceSystem extends createSystem({
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
       if (this.aiRequest !== request || request.signal.aborted) return;
-      if (session.store.plan !== base || review.activeProposal !== proposal || (proposal && review.previewPlan !== adjustedPreviewPlan)) {
-        this.chat?.popPendingTurn(this.pendingMessage);
-        this.restorePendingDraft();
-        this.retryDraft = this.transcript;
-        this.say('The plan or preview changed while the AI was answering. Send again to use the current plan.');
-        return;
-      }
-      if (result.proposal) review.propose(base, result.proposal);
-      if (result.focus) this.presence.setFocus(result.proposal
-        ? result.focus.map(focus => ({...focus, id: review.resolveReference(focus.kind, focus.id)}))
-        : result.focus);
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.olderHistory = rememberOlderTurn(this.olderHistory, this.history.shift()!);
-      this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined, review.previewPlan?.materials);
-      this.say(result.proposal?.changes.some(c=>c.kind==='hideRealRegion')?(!alignedCapture()?NO_SCAN_HINT:'Review visual removal. Physical objects remain.'):result.proposal ? 'Review the proposed changes below' : '');
+      this.finishAIReply(session, result);
       this.disposePendingDraft();
       this.paintPhotos();
       openCamera = result.action === 'openCamera';
@@ -947,6 +935,31 @@ export class WorkspaceSystem extends createSystem({
         if (openCamera && this.open && app.getValue(AppState, 'workspaceOpen')) this.look(app);
       }
     }
+  }
+
+  // Requests may finish after committed edits. Keep the answer and its saved
+  // artifact even if the proposal no longer fits the latest plan.
+  private finishAIReply(session: Pick<PlanSession, 'store' | 'review'>, result: AIResult): void {
+    const { store, review } = session;
+    let artifact = result.proposal;
+    let warning = '';
+    if (result.proposal) {
+      try {
+        review.propose(store.plan, result.proposal);
+        artifact = review.activeProposal!;
+      } catch {
+        warning = 'The plan changed while AI was thinking; tap Preview in room or ask again.';
+      }
+    }
+    if (result.focus && !warning) this.presence.setFocus(result.proposal
+      ? result.focus.map(focus => ({...focus, id: review.resolveReference(focus.kind, focus.id)}))
+      : result.focus);
+    const reply = result.issue ? `${result.reply}\n\n${result.issue}` : result.reply;
+    this.chat?.finishAssistantTurn(reply, (performance.now() - this.startedAt) / 1000,
+      artifact, !warning && result.proposal ? review.previewPlan?.materials : store.plan.materials);
+    this.say(warning || (result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
+      ? (!alignedCapture() ? NO_SCAN_HINT : 'Review visual removal. Physical objects remain.')
+      : result.proposal ? 'Review the proposed changes below' : ''));
   }
 
   private hideInput(): void {

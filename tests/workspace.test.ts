@@ -518,3 +518,50 @@ it('adds Revise only to proposal replies', () => {
     expect(names(2)).toEqual(['replay', 'revise']);
   } finally { chat.clear(); messages.dispose(); }
 });
+
+describe('in-flight AI proposal completion', () => {
+  it.each([true, false])('keeps the answer and artifact after a concurrent edit (compatible: %s)', async compatible => {
+    const { store, wall } = sample();
+    const review = new ProposalReview();
+    const messages = new UIKit.Container();
+    const chat = new WorkspaceChat({getElementById:(id:string)=>id==='ai-messages'?messages:undefined} as unknown as UIKitMLAsset,
+      undefined, {replay:vi.fn(), revise:vi.fn(), preview:vi.fn(), copy:vi.fn()});
+    const say = vi.fn();
+    const finish = vi.spyOn(chat, 'finishAssistantTurn');
+    const system = Object.assign(Object.create(WorkspaceSystem.prototype), {
+      chat, say, startedAt:performance.now(), presence:{setFocus:vi.fn()},
+    });
+    const proposal = {summary:'Lower the wall',changes:[{kind:'wallHeight' as const,id:wall,height:90}]};
+    const base = store.plan;
+    chat.append('user', 'Lower the wall');
+    chat.beginAssistantTurn();
+    const pending = Promise.resolve({reply:'Here is the wall update.',proposal});
+    store.edit('Concurrent edit', draft => {
+      draft.name = 'Edited while thinking';
+      if (!compatible) draft.walls.find(item => item.id === wall)!.locked = true;
+    });
+    const latest = store.plan;
+    expect(latest).not.toBe(base);
+    try {
+      const result = await pending;
+      expect(() => system.finishAIReply({store,review}, result)).not.toThrow();
+      expect(store.plan).toBe(latest);
+      expect(finish).toHaveBeenCalledWith(result.reply, expect.any(Number), expect.objectContaining(proposal), expect.any(Object));
+      expect(messages.children).toHaveLength(2);
+      if (compatible) {
+        expect(review.isCurrent(latest)).toBe(true);
+        expect(review.previewPlan?.name).toBe('Edited while thinking');
+        expect(review.previewPlan?.walls.find(item => item.id === wall)?.height).toBe(90);
+        expect(say).toHaveBeenCalledWith('Review the proposed changes below');
+      } else {
+        expect(review.activeProposal).toBeNull();
+        expect(review.previewPlan).toBeNull();
+        expect(say).toHaveBeenCalledWith('The plan changed while AI was thinking; tap Preview in room or ask again.');
+        chat.syncArtifacts(null, null);
+        const card = messages.children[1]!.children.at(-1) as UIKit.Container;
+        expect((card.children[1] as UIKit.Text).properties.peek().text).toBe('Saved in chat');
+        expect((card.children[3] as UIKit.Container).properties.peek().display).toBe('flex');
+      }
+    } finally { chat.clear(); messages.dispose(); }
+  });
+});
