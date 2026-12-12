@@ -289,8 +289,11 @@ cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
 await sleep(500);
 setState(app, 'tool', 'measure');
 await sleep(300);
-const toast = cli(['browser','run','scripts/check-spatial-polish.mjs']).result.hintToast;
-check('hints still reach you while it is closed', toast?.visible === true && /Pinch two points/.test(state(app).message));
+check('the lowered wrist remains closed with the Measure tool', !shown().has('group-room') && /Pinch two points/.test(state(app).message));
+// Publish and sample the transient in the same browser command: starting a
+// second CLI process can take longer than the 3.5s confirmation lifetime.
+const toast = cli(['browser','run','scripts/check-hint-toast.mjs']).result;
+check('hints still reach you while it is closed', toast.visible === true, JSON.stringify(toast));
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);
