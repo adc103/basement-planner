@@ -14,7 +14,7 @@ describe('dependency-aware proposal review',()=>{
     const store=new PlanStore(createEmptyPlan()),review=new ProposalReview();
     const proposal:Proposal={summary:'Wall and floor',changes:[
       {kind:'addWall',ref:'new-wall',a:{x:0,y:0},b:{x:120,y:0},height:96},
-      {kind:'addOpening',ref:'new-door',opening:{wallId:'new-wall',type:'door',offset:60,width:32,height:80,sill:0,hinge:'left',swing:1,kind:'new'}},
+      {kind:'addOpening',ref:'new-door',opening:{wallId:'new-wall',type:'door',offset:60,width:32,height:80,sill:0,hinge:'a',swing:'left',kind:'new'}},
       {kind:'setWallPaint',id:'new-wall',paint:'gray'},
       {kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:false},
     ]};
