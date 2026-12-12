@@ -155,16 +155,22 @@ try {
     check('local slider changes only preview width',await waitUntil(()=>browser('surface-state',id).previewWidth===36)&&browser('surface-state',id).committedWidth===undefined);
     await clickUi('spatial-check-3');
     check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
-    // Verify the actual routed hit before pressing each control; report the
-    // live panel state on failure rather than hiding a clipped target.
+    // The wrist dock is physically closer than the spatial surface. Lower
+    // the left wrist just as a headset user would before reaching past it.
+    check('raised wrist exposes review controls',shown('review-history')&&shown('proposal-apply'));
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    check('lowering the wrist clears the dock while keeping the spatial review visible',
+      await waitUntil(()=>!shown('review-history')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
+    // Require the real native pointer hit, not merely a listed UI target.
     const compareHit=await aimPanelControl('spatial-slider-less-6');
     await clickUi('spatial-slider-less-6');
     const compared=await waitUntil(()=>browser('surface-state',id).fade===.75,8000);
-    check('comparison slider updates ghost blend without a provider call',compared&&browser('status').calls.length===calls,
+    check('comparison slider updates ghost blend without a provider call',compareHit.panel==='spatial-surface'&&compareHit.ancestors.includes('spatial-slider-less-6')&&compared&&browser('status').calls.length===calls,
       JSON.stringify({hit:compareHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
     const applyHit=await aimPanelControl('spatial-apply-8');
     await clickUi('spatial-apply-8');
-    check('Apply commits only retained operations and manual size',await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active,8000),
+    const applied=await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active,8000);
+    check('Apply commits only retained operations and manual size',applyHit.panel==='spatial-surface'&&applyHit.ancestors.includes('spatial-apply-8')&&applied,
       JSON.stringify({hit:applyHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
   }
   if (part === 'walk-talk') {
