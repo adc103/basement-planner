@@ -29,7 +29,7 @@ import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { distToSegment, type Vec2 } from '../core/geom2d.js';
 import { SOFFIT_WIDTH_IN } from '../core/ceiling.js';
 import { surfaceProbe } from './surface-probe.js';
-import { addMarker, addMeasure, addOpening, addSoffitAlong, setJoistHeight, addWallBetween, deleteMarker, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
+import { addMarker, addMeasure, addOpening, addSoffitAlong, setJoistHeight, addWallBetween, deleteMeasure, findNodeNear, placeDoorBetween, wallEnds } from '../core/ops.js';
 import { detectWall, doorwayAt, snapWallEnds } from '../core/wallDetect.js';
 import { scanWallPoints, spaceSetupSegments } from '../capture/room-walls.js';
 import type { Plan } from '../core/plan.js';
@@ -59,7 +59,7 @@ const CORNER_JOIN_IN = 6;
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
 const DOOR_HEIGHT = 80;
-/** Pinching within this distance of a pin removes it, meters. */
+/** Avoid placing a second pin within this distance of an existing pin, meters. */
 const PIN_HIT_M = 0.1;
 
 /**
@@ -592,7 +592,7 @@ export class RealToolsSystem extends createSystem({
     this.say(app, `Measured ${formatLength(mToIn(a.p.distanceTo(b.p)))}. Saved to the plan.`);
   }
 
-  /** Add a pin of the chosen type where the ray landed, or remove the pin already there. */
+  /** Add a pin of the chosen type where the ray landed, without deleting existing pins. */
   private placePin(app: Entity, hit: SurfaceHit): void {
     const { session, transform } = appContext();
     const { store } = session;
@@ -601,10 +601,7 @@ export class RealToolsSystem extends createSystem({
       const w = planToWorld(transform, m);
       return Math.hypot(w.x - hit.p.x, m.z * INCH_M - hit.p.y, w.z - hit.p.z) < PIN_HIT_M;
     });
-    if (near) {
-      store.edit('Remove pin', (d) => deleteMarker(d, near.id));
-      return this.say(app, `${MARKER_INFO[near.type].name} removed.`);
-    }
+    if (near) return this.say(app, 'Pin already here. Use Select or the Inspector to edit it, or Delete to remove it.');
     const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
     const preset = selected?.shape === 'point' ? selected : OBJECT_PRESETS[0];
     const type = preset.category;
@@ -631,7 +628,7 @@ export class RealToolsSystem extends createSystem({
     const height = preset.elevation === 'joists' ? plan.settings.joistHeight ?? plan.settings.wallHeight
       : preset.elevation === 'hit' ? mToIn(hit.p.y) : preset.elevation;
     store.edit(`Add ${preset.label}`, (d) => void addMarker(d, { type, x: p.x, y: p.y, z: height, wallId, note: preset.label }));
-    this.say(app, `${preset.label} added${height > 0 ? ` at ${formatLength(height)} high` : ''}. Pinch it again to remove it.`);
+    this.say(app, `${preset.label} added${height > 0 ? ` at ${formatLength(height)} high` : ''}. Select it to edit or delete it.`);
   }
 
   /** Line and length from the first pick to the reticle while choosing the second. */
