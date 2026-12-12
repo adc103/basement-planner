@@ -45,7 +45,7 @@ describe('spatial surface contract',()=>{
     expect(next.blocks[0]).toMatchObject({target:{id:review.previewPlan!.walls[0].id}});
     expect(parseAIResponse(JSON.stringify({reply:'Try colors',surface:surface('missing')}),base).error).toBeTruthy();
   });
-  it('refuses stale or locked targets, missing materials and unsupported advanced controls',()=>{
+  it('refuses stale or locked targets, missing materials and out-of-range checklist indices',()=>{
     const {session,id}=sample();
     try{
       const locked=new PlanStore(session.store.plan);
@@ -55,7 +55,7 @@ describe('spatial surface contract',()=>{
       const b=s.blocks[0];if(b.kind!=='swatches')throw Error('unexpected block');
       b.items[0].materialId='missing';
       expect(()=>resolveSpatialSurface(s,session.store.plan)).toThrow(/defined material/);
-      expect(()=>resolveSpatialSurface({id:'advanced',title:'Review',anchor:{kind:'viewer'},blocks:[{kind:'checklist',items:[{label:'Wall',changeIndex:0,checked:true}]}]},session.store.plan)).toThrow(/not available/);
+      expect(()=>resolveSpatialSurface({id:'advanced',title:'Review',anchor:{kind:'viewer'},blocks:[{kind:'checklist',items:[{label:'Wall',changeIndex:0,checked:true}]}]},session.store.plan)).toThrow(/active proposal/);
     }finally{session.dispose();}
   });
   it('creates a local preview and changes it transactionally, never writing the committed plan before Apply',()=>{
