@@ -129,7 +129,7 @@ export function materialProposal(plan:Plan,target:SurfaceTarget,material:Surface
 
 // Bounds are application-owned even when the provider supplies a slider range.
 export function validateParam(bind:SurfaceBind,value:number):void{
-  const min=bind.kind==='proposal'?0:bind.kind==='hidden-region'?.2:bind.property==='yaw'?-Math.PI*2:.5;
+  const min=bind.kind==='proposal'?0:bind.kind==='hidden-region'?0.2:bind.property==='yaw'?-Math.PI*2:.5;
   const max=bind.kind==='proposal'?1:bind.kind==='hidden-region'?1.8:bind.property==='yaw'?Math.PI*2:24000;
   if(!Number.isFinite(value)||value<min||value>max)throw Error('The slider value is outside its allowed range.');
 }
