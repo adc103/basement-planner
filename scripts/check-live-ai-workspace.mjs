@@ -8,7 +8,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const {appContext}=await import('/src/app/context.ts');
       const {store,review}=appContext().session;
       const color=plan=>plan?.materials[plan.walls.find(w=>w.id===prompt)?.materialId]?.baseColor??null;
-      return {active:!!review.activeProposal,committedColor:color(store.plan),previewColor:color(review.previewPlan)};
+      return {active:!!review.activeProposal,committedColor:color(store.plan),previewColor:color(review.previewPlan),brief:store.plan.designBrief,kept:review.keptCount,fade:review.comparisonFade,previewWidth:review.previewPlan?.fixtures.find(f=>f.id==='surface-table')?.width,committedWidth:store.plan.fixtures.find(f=>f.id==='surface-table')?.width,previewFloor:review.previewPlan?.settings.defaultFloorFinish};
     }
     if (action === 'type' || action === 'status') {
       const {keyboardSnapshot}=await import('/src/ui/workspace-keyboard.ts');
@@ -294,6 +294,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         marks: context.plan.marks.map((mark) => mark.kind),
         priorSummary: context.activeProposal?.summary,
         adjustedPreview: !!context.adjustedPreviewPlan,
+        designBrief:context.plan.designBrief,
         history: request.messages.slice(1, -1),
         jsonMode: request.response_format?.type === 'json_object',
         authenticated: new Headers(options.headers).get('authorization') === 'Bearer mock-scenario-key',
@@ -316,6 +317,20 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           {kind:'choices',prompt:'Want a recommendation?',items:[{label:'Just pick for me',action:{kind:'sendPrompt',prompt:'Pick a favorite paint color'}},{label:'Keep exploring',action:{kind:'dismiss'}}]}
         ]};
         return Response.json({choices:[{message:{content:JSON.stringify({reply:'Three colors to try.',surface})}}]});
+      }
+      if(prompt==='Review a layout with sliders'){
+        const target=wall??context.plan.walls.find(w=>w.kind==='new');
+        const proposal={summary:'Layout options',changes:[
+          {kind:'wallHeight',id:target.id,height:94},
+          {kind:'placeFixture',fixture:{id:'surface-table',kind:'new',shape:'box',category:'table',label:'Review table',x:60,y:-80,z:0,width:30,depth:24,height:30,attachment:{kind:'floor'}}},
+          {kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:false}
+        ]};
+        const surface={id:'layout-review',title:'Review layout',anchor:{kind:'viewer'},blocks:[
+          {kind:'checklist',items:[{label:'Wall height',changeIndex:0,checked:true},{label:'New table',changeIndex:1,checked:true},{label:'Floor finish',changeIndex:2,checked:true}]},
+          {kind:'slider',label:'Table width',min:24,max:48,step:6,value:30,unit:'in',bind:{kind:'fixture',id:'surface-table',property:'width'}},
+          {kind:'slider',label:'Compare',min:0,max:1,step:.25,value:1,unit:'',bind:{kind:'proposal',property:'fade'}}
+        ]};
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Review these three operations.',proposal,surface})}}]});
       }
       if(prompt.startsWith('Refine around my edits'))return Response.json({choices:[{message:{content:JSON.stringify({reply:'I will preserve your color and improve the surrounding layout.'})}}]});
       if(prompt==='Pick a favorite paint color')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I would pick sage.',surface:{id:'recommendation',title:'Recommended color',anchor:{kind:'viewer'},blocks:[{kind:'stats',items:[{label:'Pick',value:'Sage'}]}]}})}}]});
