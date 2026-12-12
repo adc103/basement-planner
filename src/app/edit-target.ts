@@ -11,6 +11,7 @@ export class PlanEditTarget {
   private previewUndo: Plan[] = [];
   private previewRedo: Plan[] = [];
   private previewOwner: unknown;
+  private previewRevision=-1;
   constructor(private readonly session: PlanSession) {}
   get plan(): Plan { return this.session.review.effectivePlan(this.session.store.plan); }
   get editing(): boolean {
@@ -22,7 +23,8 @@ export class PlanEditTarget {
   private syncOwner(): boolean {
     const {store, review} = this.session;
     const owner = review.isCurrent(store.plan) ? review.activeProposal : null;
-    if (owner !== this.previewOwner) {
+    if (owner !== this.previewOwner||review.previewRevision!==this.previewRevision) {
+      this.previewRevision=review.previewRevision;
       this.previewUndo.length = this.previewRedo.length = 0;
       this.previewOwner = owner;
     }
