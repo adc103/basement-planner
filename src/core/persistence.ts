@@ -9,7 +9,7 @@ const PREVIOUS_PLAN_KEY = 'bp:plan:v1';
  * The app's own storage keys (localStorage). Anything else under `bp:` was left
  * by an older version of the app and is removed at startup (dropOldStorage).
  */
-const CURRENT_KEYS = [AI_CONFIG_KEY, KEY, PREVIOUS_PLAN_KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev', 'bp:ai-workspace', 'bp:plan-variants:', 'bp:show', 'bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers'];
+const CURRENT_KEYS = [AI_CONFIG_KEY, KEY, PREVIOUS_PLAN_KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev', 'bp:ai-workspace', 'bp:plan-variants:', 'bp:show', 'bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers', 'bp:scene-brightness'];
 
 /** Remove what older versions of the app left in localStorage. */
 export function dropOldStorage(storage: (KV & { length: number; key(i: number): string | null; removeItem(key: string): void }) | null = defaultStorage() as never): string[] {

@@ -30,13 +30,31 @@ function changed(a, b) {
   return n;
 }
 setState(app, 'tool', 'walls');
+// Look between the two floor targets and the raised wrist. The original
+// shallow head angle could leave the floor ring at the edge of the rendered
+// view, and nearby targets can snap to the same demo-wall corner.
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.05, y: 0.55, z: -1.4 } });
+await sleep(500);
+const readCursor = () => cli(['browser','run','scripts/check-spatial-polish.mjs']).result.wallCursor;
+async function sampleFloor(target) {
+  await aim(target, RIGHT);
+  // Let the smoothed right ray settle before sampling the actual mesh.
+  await sleep(300);
+  const cursor = readCursor();
+  const pixels = await frame();
+  return {cursor, pixels};
+}
+const a = await sampleFloor({ x: -0.35, y: 0, z: -1.35 });
+const b = await sampleFloor({ x: 0.65, y: 0, z: -1.65 });
+const moved = changed(a.pixels, b.pixels);
+const distance = a.cursor && b.cursor ? Math.hypot(
+  a.cursor.position[0]-b.cursor.position[0], a.cursor.position[2]-b.cursor.position[2]) : 0;
+check('floor dot drawn and follows the ray with the menu up',
+  a.cursor?.visible && b.cursor?.visible && a.cursor.mesh && b.cursor.mesh &&
+  distance > .15 && moved > 30 && targets().some(t=>t.name==='group-room'),
+  `${moved} px changed; ${distance.toFixed(3)} m cursor movement; ${JSON.stringify([a.cursor,b.cursor])}`);
+cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.05, y: 1.2, z: -0.8 } });
 await sleep(300);
-await aim({ x: 0.2, y: 0, z: -1.2 }, RIGHT);
-const f1 = await frame();
-await aim({ x: 0.5, y: 0, z: -1.5 }, RIGHT);
-const f2 = await frame();
-const moved = changed(f1, f2);
-check('floor dot drawn and follows the ray with the menu up', moved > 30, `${moved} px changed`);
 
 // Walls: two corners and a finish add a wall.
 const w0 = state(app).walls;
