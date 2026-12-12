@@ -36,7 +36,7 @@
         <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
         <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Voice off</ButtonLabel></Button>
         <Button id="ai-size-toggle" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel id="ai-size-label">Compact</ButtonLabel></Button>
-        <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonLabel>New chat</ButtonLabel></Button>
+        <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonLabel id="ai-new-chat-label">New chat</ButtonLabel></Button>
         <Button id="ai-close" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
       </div>
     </div>

@@ -222,19 +222,23 @@ export class WorkspaceChat {
     const user = role === 'user';
     const editId = user && this.onEdit ? `ai-edit-message-${++this.messageSerial}` : undefined;
     const bubble = new UIKit.Container({
-      ...(editId ? { id: editId } : {}),
       flexDirection: 'column', flexShrink: 0, alignSelf: user ? 'flex-end' : 'stretch',
       width: user ? '78%' : '100%', maxWidth: '100%', minWidth: 0, gap: 5, borderRadius: 10,
       paddingTop: 9, paddingBottom: 9, paddingLeft: 11, paddingRight: 11,
       backgroundColor: user ? '#41454b' : '#303236',opacity:0,
-    }, editId ? ['chat-user-bubble','tactile'] : [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
-    if (editId) {
-      bubble.name = editId;
-      bubble.addEventListener('click', () => this.onEdit?.(text));
-    }
-    bubble.add(new UIKit.Text({
-      text: user ? this.onEdit ? 'You | Tap to edit' : 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
+    }, [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
+    const header = new UIKit.Container({flexDirection:'row', alignItems:'center', justifyContent:'space-between'});
+    header.add(new UIKit.Text({
+      text: user ? 'You' : 'Design assistant', fontSize: 14, fontWeight: 700, color: '#d0d2d5',
     }));
+    if (editId) {
+      const edit = new UIKit.Text({ id: editId, text: 'Edit', fontSize: 13, color: '#d0d2d5',
+        paddingX: 8, paddingY: 4, borderRadius: 5 }, ['tactile']);
+      edit.name = editId;
+      edit.addEventListener('click', () => this.onEdit?.(text));
+      header.add(edit);
+    }
+    bubble.add(header);
     if (text) this.addCopy(bubble, user, text);
     if (user && photoCount > 0) {
       bubble.add(new UIKit.Text({ text: photoCount + (photoCount === 1 ? ' photo' : ' photos'),

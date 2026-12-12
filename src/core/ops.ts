@@ -381,15 +381,16 @@ export function openingOverlaps(plan: AnyPlan, wallId: string, offset: number, w
   );
 }
 
-export function addOpening(d: Draft<Plan>, input: OpeningInput): string | null {
+export function addOpening(d: Draft<Plan>, input: OpeningInput, clamp = true): string | null {
   const o = OpeningSchema.parse({ ...input, id: 'tmp' });
   const w = d.walls.find((x) => x.id === o.wallId);
-  if (!w) return null;
+  if (!w || (o.type === 'door' && o.sill !== 0)) return null;
   const l = wallLength(d, w as Wall);
   const offset = clampOpeningOffset(l, o.width, o.offset);
-  if (offset === null) return null;
+  if (offset === null || (!clamp && Math.abs(offset - o.offset) > 1e-6)) return null;
   if (openingOverlaps(d, o.wallId, offset, o.width)) return null;
-  const height = Math.min(o.height, w.height - o.sill - 1);
+  const height = clamp ? Math.min(o.height, w.height - o.sill - 1) : o.height;
+  if (height + o.sill > w.height) return null;
   if (height <= 0) return null;
   const id = newId('o');
   d.openings.push({ ...o, id, offset, height });

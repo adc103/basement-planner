@@ -90,7 +90,7 @@ describe('OpenAI-compatible client', () => {
     expect(openAI).toBe('https://api.openai.com/v1/chat/completions');
     expect(new Headers(direct?.headers).get('authorization')).toBe(`Bearer ${KEY}`);
     expect(new Headers(direct?.headers).get('content-type')).toBe('application/json');
-    expect(JSON.parse(String(direct?.body)).max_completion_tokens).toBe(64);
+    expect(JSON.parse(String(direct?.body)).max_completion_tokens).toBe(384);
     expect(custom).toBe('http://localhost:1234/v1/chat/completions');
     expect(new Headers(localInit?.headers).get('authorization')).toBeNull();
     expect(new Headers(localInit?.headers).get('content-type')).toBe('application/json');
@@ -115,9 +115,9 @@ describe('OpenAI-compatible client', () => {
     [429, { error: 'busy' }, /rate limited/],
     [503, null, /temporarily unavailable/],
   ])('translates HTTP %i without echoing provider error data', async (status, body, message) => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response(body, status));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => response(body, status));
     await expect(testConnection(config, undefined, { fetch })).rejects.toThrow(message);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(status === 429 || status >= 500 ? 2 : 1);
   });
 
   it('gives network and custom CORS guidance and honors cancellation before and during fetch', async () => {

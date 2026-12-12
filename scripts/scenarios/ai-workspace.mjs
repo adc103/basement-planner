@@ -257,7 +257,9 @@ try {
     check('applying proposal hides spatial delta badges',!browser('presence').diff);
     check('inline Apply keeps the chat available', shown('ai-new-chat') && !shown('ai-proposal-apply'));
     await clickUi('ai-new-chat');
-    check('New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
+    check('New chat asks before clearing', shown('ai-new-chat') && replies().length > 0);
+    await clickUi('ai-new-chat');
+    check('Confirming New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
     await send('How tall is the wall now?');
     ({ calls, transcript } = browser('status'));
     check('a fresh question reads the committed height and produces only a reply',
@@ -339,19 +341,24 @@ try {
     check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));
     await send('Hold this request until Close');
     await clickUi('ai-close');
-    check('Close still aborts the fetch', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
+    check('closing chat keeps the request active and exposes wrist progress', await waitUntil(()=>shown('ai-background-stop')) &&
+      !browser('status').calls.find(call=>call.prompt==='Hold this request until Close')?.canceled);
     await clickUi('ask-ai');
+    check('reopening chat returns to the same pending turn', await waitUntil(()=>shown('ai-stop')));
+    await clickUi('ai-stop');
+    check('explicit Stop cancels the same request after reopening', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
     await send('Hold this request until XR ends');
     cli(['xr', 'exit'], {});
     await sleep(300);
-    check('leaving XR aborts the actual fetch signal', browser('status').calls.find((call) => call.prompt === 'Hold this request until XR ends')?.canceled === true);
+    check('leaving XR preserves the pending fetch', !browser('status').calls.find((call) => call.prompt === 'Hold this request until XR ends')?.canceled);
 
     await enterXR();
     await wrist();
     setState(app, 'startOverRequested', true);
     await sleep(450);
     await clickUi('ask-ai');
-    check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+    check('confirmed Start over clears chat and cancels its pending turn', !shown('ai-new-chat') && browser('status').transcript === '' &&
+      browser('status').calls.find(call => call.prompt === 'Hold this request until XR ends')?.canceled === true);
     await clickUi('ai-start-takeoff');
     check('quick starter immediately sends its own prompt', browser('status').calls.some((call) => call.prompt === 'Material takeoff'));
     if (!await waitUntil(() => shown('ai-send'))) throw Error('Quick starter did not complete before the floor edit.');
@@ -516,9 +523,11 @@ try {
     await pinch({x:committed.x*.0254,y:.45,z:committed.y*.0254});
     check('camera test has a selected fixture',state(app).selectedId==='nearby-table');
     const moved=[committed.x,committed.y];
-    await clickUi('ai-look');
-    check('camera opt-in is required before opening the viewfinder', !state(app).workspaceCamera && status()?.includes('Enable camera input'));
+    check('camera opt-in keeps the Camera control disabled', !state(app).workspaceCamera && inspect(workspace, '#ai-look')?.state.disabled);
     browser('camera-enable');
+    await clickUi('ai-close');
+    await wrist();
+    await clickUi('ask-ai');
     await clickUi('ai-look');
     await wrist();
     check('Camera opens a head-locked viewfinder, hides chat, and exposes Cancel on wrist',
@@ -576,8 +585,8 @@ try {
       JSON.stringify(browser('status').calls.at(-1).photos[0])===JSON.stringify({...photoCall.photos[1],index:0}) &&
       !inspect(workspace,'#ai-photos')?.state.visible && spatial().photoThumbnails.length===0);
     const retried = browser('status').calls.filter(call=>call.prompt==='Describe attached photo');
-    check('Retry sends the same JPEG and prompt without a duplicate message or lost attachment', retried.length===2 &&
-      retried[0].images[0]===retried[1].images[0] && users().filter(u=>u.text==='Describe attached photo').length===1 &&
+    check('Retry sends the same JPEG and prompt without a duplicate message or lost attachment', retried.length===3 &&
+      retried.every(call=>call.images[0]===retried[0].images[0]) && users().filter(u=>u.text==='Describe attached photo').length===1 &&
       layout(workspace,'.chat-photo-badge').elements.some(el=>el.text==='1 photo') && !shown('ai-retry'));
     browser('attach-files');
     check('uploaded files and images share the attachment tray',await waitUntil(()=>shown('ai-file-remove-1')&&shown('ai-photo-remove-0')));

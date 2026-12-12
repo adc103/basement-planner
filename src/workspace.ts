@@ -1,6 +1,6 @@
 import {NO_SCAN_HINT,alignedCapture} from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
-import { applyProposal, type Proposal } from './core/proposal.js';
+import { type Proposal } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
 import { elementAnchor } from './core/aiSpatial.js';
@@ -120,12 +120,12 @@ export class WorkspaceSystem extends createSystem({
   );
   private voiceReplies = false;
   private transcribing = false;
-  private requestBase?: Plan;
   private requestSession?: PlanSession;
   private aiRequest: AbortController | null = null;
   private pendingMessage?: ReturnType<WorkspaceChat['append']>;
   private chat?: WorkspaceChat;
   private progress?: AIProgress;
+  private resetChatUntil = 0;
   private startedAt = 0;
   private elapsed = -1;
   private readonly history: AITurn[] = [];
@@ -239,8 +239,6 @@ export class WorkspaceSystem extends createSystem({
     on('ai-voice-send', () => this.recorder.finish());
     on('ai-voice-cancel', () => {this.cancelVoice();this.say('Recording cancelled.');});
     on('ai-close', (app) => {
-      this.cancelAIRequest();
-      this.cancelVoice();
       app.setValue(AppState, 'workspaceWalkTalk', false);
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'workspaceMarking', false);
@@ -255,7 +253,16 @@ export class WorkspaceSystem extends createSystem({
     on('ai-demo', (app) => {
       if (!isLiveAI(loadAIConfig())) this.propose(app);
     });
-    on('ai-new-chat', () => this.resetConversation());
+    on('ai-new-chat', () => {
+      const now = performance.now();
+      if (now > this.resetChatUntil) {
+        this.resetChatUntil = now + 4500;
+        this.setText('ai-new-chat-label', 'Tap again');
+        this.say('Tap New chat again to clear this conversation and its attachments.');
+        return;
+      }
+      this.resetConversation();
+    });
     on('ai-earlier', () => this.chat?.scroll(-1));
     on('ai-later', () => this.chat?.scroll(1));
     on('ai-stop', () => {
@@ -302,7 +309,7 @@ export class WorkspaceSystem extends createSystem({
       if (this.retryDraft !== null) { this.playback.unlock(); void this.send(app, this.retryDraft); }
     });
     const xr = this.world.renderer.xr;
-    const end = () => this.stopInput();
+    const end = () => this.hideInput();
     xr.addEventListener('sessionend', end);
     this.cleanupFuncs.push(
       () => xr.removeEventListener('sessionend', end),
@@ -323,12 +330,9 @@ export class WorkspaceSystem extends createSystem({
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
+    if (this.resetChatUntil && performance.now() > this.resetChatUntil) this.resetNewChatButton();
     const { session } = appContext();
     const current = session.store.plan;
-    if (this.aiRequest && this.requestBase !== current) {
-      this.cancelAIRequest();
-      this.say('The plan changed. Send again to use the current plan.');
-    }
     if (session.review.activeProposal && !session.review.isCurrent(current)) {
       session.review.discard();
       this.draw();
@@ -347,7 +351,6 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
-      if (this.baseId) this.resetConversation();
       this.baseId = current.createdAt;
       this.clearMarks();
     }
@@ -359,18 +362,20 @@ export class WorkspaceSystem extends createSystem({
     if(!show)this.presence.clearFocus();
     const voiceState=this.voiceRequest?(this.transcribing?'waiting':'recording'):this.aiRequest?'waiting':this.playback.active?'playing':'';
     if(app.getValue(AppState,'workspaceVoiceState')!==voiceState)app.setValue(AppState,'workspaceVoiceState',voiceState);
+    const background = !show && this.aiRequest ? PROGRESS[this.progress ?? 'waiting'] : '';
+    if (app.getValue(AppState, 'workspaceAIProgress') !== background) app.setValue(AppState, 'workspaceAIProgress', background);
     const command=app.getValue(AppState,'workspaceVoiceCommand');
     if(command){
       app.setValue(AppState,'workspaceVoiceCommand','');
-      if (walk) {
+      if (command === 'stop') { this.cancelVoice(); this.cancelAIRequest(); }
+      else if (walk) {
         if (command === 'speak') { this.playback.unlock(); void this.speak(app); }
         else if (command === 'finish') this.recorder.finish();
-        else if (command === 'stop') { this.cancelVoice(); this.cancelAIRequest(); }
         else if (command === 'camera') this.look(app);
         else if (command === 'mark') this.beginMark(app);
       }
     }
-    this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest&&show?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now(),this.player.head);
+    this.presence.update(current,session.review,appContext().transform,inXR&&roomState.ready,this.aiRequest?PROGRESS[this.progress??'waiting']:'',interaction.objectDrag,performance.now(),this.player.head);
     if(this.panel?.object3D){
       this.panel.object3D.getWorldPosition(this.audioSource);
       if(walk&&this.presence.hasTarget)this.audioSource.copy(this.presence.ring.position).y+=.6;
@@ -405,7 +410,7 @@ export class WorkspaceSystem extends createSystem({
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
         this.clearTrace();
-        this.stopInput();
+        this.hideInput();
       }
     }
     if (marking !== this.marking) {
@@ -711,7 +716,9 @@ export class WorkspaceSystem extends createSystem({
     this.setText('ai-voice-label', this.voiceReplies ? 'Voice on' : 'Voice off');
     this.doc?.getElementById('ai-voice-mute')?.setProperties({display:this.voiceReplies?'none':'flex'});
     this.doc?.getElementById('ai-voice-unmute')?.setProperties({display:this.voiceReplies?'flex':'none'});
-    this.doc?.getElementById('ai-speak')?.setProperties({display:live&&!recording&&!busy?'flex':'none'});
+    const config = loadAIConfig();
+    const canSpeak = config.provider !== 'custom' || !!config.sttModel;
+    this.doc?.getElementById('ai-speak')?.setProperties({display:live&&canSpeak&&!recording&&!busy?'flex':'none'});
     this.doc?.getElementById('ai-voice-send')?.setProperties({display:recording&&!this.transcribing?'flex':'none'});
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({display:recording?'flex':'none'});
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
@@ -752,7 +759,6 @@ export class WorkspaceSystem extends createSystem({
     this.chat?.popPendingTurn(this.pendingMessage);
     this.pendingMessage = undefined;
     this.aiRequest = null;
-    this.requestBase = undefined;
     this.restorePendingDraft();
     this.progress = undefined;
     this.refreshChatControls(isLiveAI(loadAIConfig()));
@@ -821,7 +827,13 @@ export class WorkspaceSystem extends createSystem({
     saveWorkspacePreferences({draft:''});this.loadedDraft='';
   }
 
+  private resetNewChatButton(): void {
+    this.resetChatUntil = 0;
+    this.setText('ai-new-chat-label', 'New chat');
+  }
+
   private resetConversation(): void {
+    this.resetNewChatButton();
     this.presence.clearFocus();
     this.cancelAIRequest();
     this.cancelVoice();
@@ -880,7 +892,6 @@ export class WorkspaceSystem extends createSystem({
     session.aiRequestPending = true;
     const pending=this.takePendingDraft(draft);
     this.clearTranscript();
-    this.requestBase = base;
     this.refreshChatControls(true);
     this.startedAt = performance.now();
     this.chat?.beginAssistantTurn();
@@ -890,7 +901,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, voiceMode, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
+        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, previousProposalOutcome: review.outcome, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -903,7 +914,9 @@ export class WorkspaceSystem extends createSystem({
         return;
       }
       if (result.proposal) review.propose(base, result.proposal);
-      if(result.focus)this.presence.setFocus(result.focus);
+      if (result.focus) this.presence.setFocus(result.proposal
+        ? result.focus.map(focus => ({...focus, id: review.resolveReference(focus.kind, focus.id)}))
+        : result.focus);
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
@@ -926,8 +939,7 @@ export class WorkspaceSystem extends createSystem({
         this.aiRequest = null;
         session.aiRequestPending = false;
         this.requestSession = undefined;
-        this.requestBase = undefined;
-        this.pendingMessage = undefined;
+            this.pendingMessage = undefined;
         this.progress = undefined;
         this.refreshChatControls(true);
         if (openCamera && this.open && app.getValue(AppState, 'workspaceOpen')) this.look(app);
@@ -935,15 +947,18 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private stopInput(): void {
+  private hideInput(): void {
     this.setFollowing(false);
     this.presence.clearFocus();
+    this.cancelCamera();
+    this.keyboard?.close();
+  }
+
+  private stopInput(): void {
+    this.hideInput();
     this.cancelAIRequest();
     this.cancelVoice();
-    this.cancelCamera();
-    this.retryDraft = null;
     this.clearPhotos();
-    this.keyboard?.close();
   }
 
   private cancelVoice(): void {
@@ -955,15 +970,16 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async speak(app: Entity): Promise<void> {
-    if (this.voiceRequest||this.attachRequest||this.cameraRequest) return;
+    if (this.aiRequest||this.voiceRequest||this.attachRequest||this.cameraRequest) return;
     const config=loadAIConfig();
     if(!isLiveAI(config))return this.say('Connect a live AI provider in AI Setup to use Speak.');
-    this.cancelAIRequest();
+    if(config.provider==='custom'&&!config.sttModel)return this.say('Set a transcription model in AI Setup to use Speak.');
+    const handsFree = this.walkTalk;
     this.keyboard?.blur();
     const controller=new AbortController();
     this.voiceRequest=controller;
     this.refreshChatControls(true);
-    this.say('Listening. Pause to send, or tap Send now.');
+    this.say(handsFree ? 'Listening. Pause to send, or tap Send now.' : 'Listening. Pause when finished.');
     try {
       const recorder = this.recorder = new VoiceRecorder();
       const recorded=await recorder.record(controller.signal);
@@ -977,8 +993,15 @@ export class WorkspaceSystem extends createSystem({
       this.voiceRequest=null;
       this.transcribing=false;
       this.refreshChatControls(true);
-      if(text)await this.send(app,text);
-      else this.say("Didn't catch that - try speaking again.");
+      if (!text) this.say("Didn't catch that - try speaking again.");
+      else if (handsFree) await this.send(app, text);
+      else {
+        this.updateTranscript(text);
+        this.keyboard?.write(text);
+        saveWorkspacePreferences({draft:text});
+        this.loadedDraft = text;
+        this.say('Review your transcript, then send it.');
+      }
     }catch(error){
       if(!controller.signal.aborted&&this.voiceRequest===controller) {
         this.say(error instanceof Error && error.name==='NotAllowedError' ? 'Microphone permission denied. Enable it or type your request.' : 'Could not record or transcribe. Check microphone permission and the speech model in AI Setup.');
@@ -1028,13 +1051,14 @@ export class WorkspaceSystem extends createSystem({
       const plan=session.store.plan,viewer=buildViewerContext(plan,transform,gaze,{x:-Math.sin(yaw),y:0,z:-Math.cos(yaw)});
       const copy=copyArtifactProposal(plan,snapshot,viewer);
       if(!copy)throw new Error('No custom furniture in this artifact.');
-      session.store.replace('Place furniture copy',applyProposal(plan,copy));this.say('Furniture copy placed.');
+      session.review.propose(plan,copy);
+      this.say('Review the furniture copy before applying.');
     }catch(error){this.say('Cannot place copy: '+redactAISecrets(String(error)));}
   }
 
   private paintPhotos(): void {
     const busy=!!this.aiRequest||!!this.voiceRequest||!!this.cameraRequest||!!this.attachRequest;
-    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0);
+    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0,workspacePreferences().camera);
     this.doc?.getElementById('ai-attach')?.setProperties({disabled:busy||(this.files.length>=MAX_FILES&&this.photos.length>=MAX_PHOTOS)});
     for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});this.setText('ai-file-label-'+i, f?f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''):'');}
   }
@@ -1062,7 +1086,7 @@ export class WorkspaceSystem extends createSystem({
 
   private look(app: Entity): void {
     if (!workspacePreferences().camera) {
-      const message = 'Enable camera input in AI Setup on the companion page first.';
+      const message = 'Enable Camera in headset Settings first.';
       this.say(message);
       if (app.getValue(AppState, 'workspaceWalkTalk')) statusBus.confirm(message, performance.now());
       return;

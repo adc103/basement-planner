@@ -221,7 +221,7 @@ describe('marking without a physical hit-test', () => {
 });
 
 describe('editing a previously sent request', () => {
-  it('taps a user bubble to copy its original text without deleting the conversation', () => {
+  it('uses the explicit Edit control to copy a request without deleting the conversation', () => {
     const messages = new UIKit.Container();
     const empty = new UIKit.Container();
     const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : id === 'ai-empty' ? empty : undefined };
@@ -230,6 +230,8 @@ describe('editing a previously sent request', () => {
     const user = chat.append('user', 'Original “request”')!;
     chat.append('assistant', 'Answer');
     user.bubble.dispatchEvent({type:'click'} as never);
+    expect(edit).not.toHaveBeenCalled();
+    user.bubble.children[0]!.children.find(child => child.name === 'ai-edit-message-1')!.dispatchEvent({type:'click'} as never);
     expect(edit).toHaveBeenCalledWith('Original “request”');
     expect(messages.children).toHaveLength(2);
     chat.clear();messages.dispose();empty.dispose();
