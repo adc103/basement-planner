@@ -17,7 +17,7 @@ Proposal is { "summary": string (1-240 characters), "changes": [1-50 operations]
 - {kind:"addWall", a:{x,y}, b:{x,y}, [ref], [height], [thickness]}. Optional height 24-240 and thickness 0.5-36. A unique ref can be used as wallId in later operations in this proposal.
 - {kind:"addOpening", opening:{type, wallId, offset, width, height, [sill], [hinge], [swing]}}. type is door, opening, or window. offset is the center distance from wall a. Positive width/height. sill defaults to 0, hinge to a (a or b), swing to left (left or right).
 - {kind:"markWallForRemoval", id} for an existing wall only.
-- {kind:"setWallPaint", id, paint}. paint is ${PAINTS.join(', ')}, or null to clear.
+- {kind:"setWallPaint", id, paint}. paint is ${PAINTS.join(', ')}, or null to clear. For any specific requested wall color such as navy blue, sage green or warm white, prefer defineMaterial with pattern "drywall", the requested #rrggbb baseColor, realistic scale and roughness, then setSurfaceMaterial for that wall. This produces an opaque physical finish rather than a neutral preset.
 - {kind:"moveWall", id, dx, dy} translates both endpoints. {kind:"setWallLength", id, length} keeps end a. {kind:"setWallThickness", id, thickness} accepts 0.5-36 in.
 - {kind:"deleteWall", id} removes an unlocked wall and its unlocked dependent items. Prefer markWallForRemoval when planning demolition.
 - {kind:"moveOpening", id, offset} and {kind:"setOpeningWidth", id, width} must fit and maintain clearance from other openings. {kind:"flipOpening", id} swaps hinge and swing. {kind:"deleteOpening", id} removes an opening.

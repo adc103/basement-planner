@@ -75,3 +75,15 @@ export function reportDrawn(layer: LayerId, n: number): void {
 export function drawnSummary(): { version: number; text: string } {
   return { version: drawnVersion, text: Object.keys(LAYERS).map((k) => `${k}:${drawn[k] ?? 0}`).join(' ') };
 }
+
+
+/** A review affects the wall kinds present before or after an edit. No arrays
+ * or objects are allocated when this is queried from the render loop. */
+export function changedWallLayerMask(plan:import('../core/plan.js').Plan, ids:ReadonlySet<string>):number{
+  let mask=0;
+  for(const wall of plan.walls)if(ids.has(wall.id)){
+    mask|=wall.kind==='existing'?1:2;
+    if(mask===3)break;
+  }
+  return mask;
+}

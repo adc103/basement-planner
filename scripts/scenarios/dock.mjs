@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting (no tool: a pinch selects). Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -128,9 +128,9 @@ for(const key of ['key-q','key-space','key-backspace']){
 }
 const shift=kbLayout('key-shift'),zKey=kbLayout('key-z'),mKey=kbLayout('key-m'),back=kbLayout('key-backspace');
 check('Shift and Backspace sit at opposite ends of the Z row',Math.abs(shift.relativeCenter[1]-zKey.relativeCenter[1])<2&&Math.abs(back.relativeCenter[1]-mKey.relativeCenter[1])<2&&shift.relativeCenter[0]<zKey.relativeCenter[0]&&back.relativeCenter[0]>mKey.relativeCenter[0]);
-await clickUi('key-shift');await clickUi('key-q');
+await clickUi('key-shift');await pressKeyWithDrift('key-q','key-w');
 const firstDraft=cli(['ui','inspect'],{entityIndex:workspaceEntity.entityIndex,selector:'#ai-transcript-label'}).result.elements[0]?.text;
-check('virtual Shift and letter key update the composer',firstDraft==='Q');
+check('virtual Shift and letter commit once despite release drift to the neighboring key',firstDraft==='Q');
 check('inset keyboard preview keeps the draft and cursor visible',cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#keyboard-preview'}).result.elements[0]?.text==='Q|');
 await clickUi('key-backspace');
 cli(['browser', 'run', 'scripts/check-workspace-input.mjs']);

@@ -40,6 +40,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if(action==='hidden')return window.plannerAIScenario.hidden();
+    if(action==='seed-color-cutout')return window.plannerAIScenario.seedColorCutout();
+    if(action==='wall-colors')return window.plannerAIScenario.wallColors();
     if(action==='materials')return window.plannerAIScenario.materials();
     if (action === 'phase-two') return window.plannerAIScenario.phaseTwo();
     if (action === 'unnamed-floor') return window.plannerAIScenario.unnamedFloor();
@@ -64,7 +66,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     const { planSpace } = await import('/src/app/plan-space.ts');
     const { appContext } = await import('/src/app/context.ts');
     const { captureService } = await import('/src/capture/capture-service.ts');
-    const { addWallBetween, updateFixture } = await import('/src/core/ops.ts');
+    const { addWallBetween, addCutout, updateFixture } = await import('/src/core/ops.ts');
     const { editTarget } = await import('/src/app/edit-target.ts');
     if (window.plannerAIScenario) return { installed: true };
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
@@ -198,6 +200,24 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
        const mask=planSpace.getObjectByName('HiddenRegionMask:phase-four-area'),border=planSpace.getObjectByName('HiddenRegionSafety:phase-four-area'),planes=planSpace.getObjectByName('HiddenPortalPlannedSurfaces');
        return {region,committed:session.store.plan.hiddenRegions.some(r=>r.id==='phase-four-area'),mask:!!mask?.visible,border:!!border?.visible,planes:!!planes?.visible};
       },
+      seedColorCutout(){
+        const {session}=appContext();
+        session.store.edit('Seed real cutout for color preview',d=>{
+          const id=addWallBetween(d,{x:120,y:40},{x:240,y:40},{kind:'existing',height:96,thickness:6});
+          if(!id||!addCutout(d,id,[{u:16,v:12},{u:48,v:12},{u:48,v:44},{u:16,v:44}]))throw Error('Failed to seed real cutout');
+        });
+        return true;
+      },
+      wallColors(){
+        const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan);
+        const wall=plan.walls.find(w=>w.materialId==='phase-polish-navy'),cut=plan.cutouts.find(c=>c.color==='#ff00ff');
+        const mesh=wall&&planSpace.getObjectByName('CustomWallMaterial:'+wall.id);
+        const real=cut&&planSpace.getObjectByName('PaintedWall:'+cut.wallId);
+        const edges=planSpace.getObjectByName('CutoutEdges'),rgb=edges?.geometry.getAttribute('color')?.array;
+        let magenta=false;if(rgb)for(let i=0;i<rgb.length;i+=3)if(rgb[i]>.99&&rgb[i+1]<.01&&rgb[i+2]>.99){magenta=true;break;}
+        return {wallOpaque:!!mesh?.visible&&mesh.material.opacity===1&&mesh.material.depthWrite,realOpaque:!!real?.visible&&real.material.opacity===1,
+          cutoutMagenta:!!edges?.visible&&magenta};
+      },
       materials(){
         const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan),definition=plan.materials['phase-three-oak'];
         const wall=plan.walls.find(w=>w.materialId==='phase-three-oak'),room=plan.rooms.find(r=>r.floorMaterialId==='phase-three-oak');
@@ -252,6 +272,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
       if(prompt==='Hide the coffee table in this corner'){
        return Response.json({choices:[{message:{content:JSON.stringify({reply:'The coffee table is visually hidden only. It remains physically present.',proposal:{summary:'Hide coffee table',changes:[{kind:'hideRealRegion',region:{id:'phase-four-area',label:'Coffee table',x:60,y:-120,z:0,width:30,depth:24,height:24,mode:'auto'}}]}})}}]});
+      }
+      if(prompt==='Paint the wall navy and the cutout magenta'){
+        const cut=context.plan.cutouts.at(-1),target=wall??context.plan.walls.find(w=>w.kind==='new');
+        const changes=[{kind:'defineMaterial',id:'phase-polish-navy',material:{name:'Navy paint',pattern:'drywall',baseColor:'#223366',tileWidthIn:12,tileHeightIn:12}},
+          {kind:'setSurfaceMaterial',target:'wall',id:target.id,materialId:'phase-polish-navy'},
+          {kind:'setWallPaint',id:cut.wallId,paint:'gray'},{kind:'patchCutout',id:cut.id,patch:{color:'#ff00ff'}}];
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Navy wall and magenta opening.',proposal:{summary:'Recolor wall and cutout',changes}})}}]});
       }
       if(prompt==='Match the oak sample to the wall and room floor'){
         const target=wall??context.plan.walls[0],room=context.plan.rooms[0];

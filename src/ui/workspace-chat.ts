@@ -49,7 +49,7 @@ export class WorkspaceChat {
     const section = new UIKit.Container({ flexDirection: 'column', gap: 4, width: '100%', minWidth: 0,
       backgroundColor:'#232a33',borderLeftWidth:3,borderColor:'#46e2bc',borderRadius:9,padding:8 });
     const pill = new UIKit.Container({ id, flexDirection: 'row', padding: 7, flexShrink: 0,
-      width: '100%', minWidth: 0, minHeight: 32, gap:8, alignItems: 'center', pointerEvents: 'auto', borderRadius: 7, backgroundColor: '#232a33', cursor: 'pointer' }, ['chat-thought-pill']);
+      width: '100%', minWidth: 0, minHeight: 32, gap:8, alignItems: 'center', pointerEvents: 'auto', borderRadius: 7, backgroundColor: '#232a33', cursor: 'pointer' }, ['chat-thought-pill','tactile']);
     pill.name = id;
     const label = new UIKit.Text({ text: 'Thinking... · 0s ▾', fontWeight:600, fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
     const dot=new UIKit.Container({width:8,height:8,flexShrink:0,borderRadius:4,backgroundColor:'#46e2bc',pointerEvents:'none'},['chat-thought-dot']);
@@ -147,7 +147,7 @@ export class WorkspaceChat {
       const step=steps[i];let row=thought.rows[i];
       if(!row){
         const root=new UIKit.Container({width:'100%',flexDirection:'column',gap:3,padding:4,borderLeftWidth:1,borderColor:'#46e2bc',opacity:0});
-        const id='ai-thought-step-'+(++this.serial),header=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',width:'100%',padding:4},['chat-thought-step']);
+        const id='ai-thought-step-'+(++this.serial),header=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',width:'100%',padding:4},['chat-thought-step','tactile']);
         header.name=id;header.setProperties({pointerEvents:'auto'});
         const label=new UIKit.Text({text:'',fontSize:14,color:'#c4ded8',pointerEvents:'none'});
         const detail=new UIKit.Text({text:'',fontSize:15,color:'#b8bbc0',width:'100%',display:'none',whiteSpace:'pre-line'},['chat-thought-step-copy']);
@@ -162,7 +162,7 @@ export class WorkspaceChat {
   }
 
   private button(id:string,text:string,action:()=>void):{button:UIKit.Container;label:UIKit.Text}{
-    const button=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',padding:6,borderRadius:6,backgroundColor:'#253f50',flexShrink:0},id.startsWith('ai-artifact-preview-')?['chat-artifact-preview']:[]);
+    const button=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',padding:6,borderRadius:6,backgroundColor:'#253f50',flexShrink:0},id.startsWith('ai-artifact-preview-')?['chat-artifact-preview','tactile']:['tactile']);
     button.name=id;const label=new UIKit.Text({text,fontSize:14,color:'#d8eef5',pointerEvents:'none'});button.add(label);button.addEventListener('click',action);return {button,label};
   }
   private addReplyActions(entry:Message):void{
@@ -209,7 +209,7 @@ export class WorkspaceChat {
       width: user ? '78%' : '100%', maxWidth: '100%', minWidth: 0, gap: 5, borderRadius: 10,
       paddingTop: 9, paddingBottom: 9, paddingLeft: 11, paddingRight: 11,
       backgroundColor: user ? '#41454b' : '#303236',opacity:0,
-    }, [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
+    }, editId ? ['chat-user-bubble','tactile'] : [user ? 'chat-user-bubble' : 'chat-assistant-bubble']);
     if (editId) {
       bubble.name = editId;
       bubble.addEventListener('click', () => this.onEdit?.(text));

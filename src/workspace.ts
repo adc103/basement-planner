@@ -138,7 +138,7 @@ export class WorkspaceSystem extends createSystem({
   private micBars: (UIKit.Component<any> | undefined)[] = [];
   private transcript = '';
   private keyboard?: WorkspaceKeyboard;
-  private pendingDraft: string | null = null;
+  private pendingDraft: {text:string;photos:WorkspacePhoto[];files:AIFileAttachment[]} | null = null;
   private retryDraft: string | null = null;
   private seenSummon = -1;
   private reviewKey = '';
@@ -738,11 +738,26 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private restorePendingDraft(): void {
-    if (this.pendingDraft === null) return;
-    this.keyboard?.write(this.pendingDraft);
-    this.updateTranscript(this.pendingDraft);
-    saveWorkspacePreferences({draft:this.pendingDraft});this.loadedDraft=this.pendingDraft;
-    this.pendingDraft = null;
+    const draft=this.pendingDraft;if(!draft)return;
+    this.pendingDraft=null;
+    this.photos.push(...draft.photos);this.files.push(...draft.files);
+    this.keyboard?.write(draft.text);
+    this.updateTranscript(draft.text);
+    saveWorkspacePreferences({draft:draft.text});this.loadedDraft=draft.text;
+    this.paintPhotos();
+  }
+
+  private takePendingDraft(text:string):NonNullable<WorkspaceSystem['pendingDraft']>{
+    const pending={text,photos:this.photos.splice(0),files:this.files.splice(0)};
+    for(const photo of pending.photos)photo.image.removeFromParent();
+    this.pendingDraft=pending;
+    this.paintPhotos();
+    return pending;
+  }
+
+  private disposePendingDraft():void{
+    const pending=this.pendingDraft;this.pendingDraft=null;
+    if(pending)for(const photo of pending.photos)disposeWorkspacePhoto(photo);
   }
 
   private updateTranscript(value: string): void {
@@ -839,9 +854,9 @@ export class WorkspaceSystem extends createSystem({
     const anchor=mark?.kind==='point'?{x:mark.x,y:mark.y,z:mark.z}:mark?.kind==='area'?{x:mark.points.reduce((n,p)=>n+p[0],0)/mark.points.length,y:mark.points.reduce((n,p)=>n+p[1],0)/mark.points.length,z:mark.points.reduce((n,p)=>n+p[2],0)/mark.points.length}:kind&&id?elementAnchor(base,kind,id):undefined;
     this.presence.think(anchor??{x:viewer.inFrontPoint[0],y:viewer.inFrontPoint[1],z:0});
     this.pendingMessage = userMessage;
-    this.pendingDraft = draft;
-    this.clearTranscript();
     this.aiRequest = request;
+    const pending=this.takePendingDraft(draft);
+    this.clearTranscript();
     this.requestBase = base;
     this.refreshChatControls(true);
     this.startedAt = performance.now();
@@ -850,7 +865,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: this.photos, files:this.files, signal: request.signal,
+        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -869,8 +884,8 @@ export class WorkspaceSystem extends createSystem({
       if (this.history.length > HISTORY_LIMIT) this.history.shift();
       this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined, review.previewPlan?.materials);
       this.say(result.proposal?.changes.some(c=>c.kind==='hideRealRegion')?(!alignedCapture()?NO_SCAN_HINT:'Review visual removal. Physical objects remain.'):result.proposal ? 'Review the proposed changes below' : '');
-      this.pendingDraft = null;
-      this.clearPhotos();
+      this.disposePendingDraft();
+      this.paintPhotos();
       if (this.voiceReplies) void this.playback.play(config, reply);
     } catch (error) {
       if (this.aiRequest === request && !request.signal.aborted) {
@@ -992,10 +1007,11 @@ export class WorkspaceSystem extends createSystem({
     const busy=!!this.aiRequest||!!this.voiceRequest||!!this.cameraRequest||!!this.attachRequest;
     paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0);
     this.doc?.getElementById('ai-attach')?.setProperties({disabled:busy||(this.files.length>=MAX_FILES&&this.photos.length>=MAX_PHOTOS)});
-    for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});if(f)this.setText('ai-file-label-'+i, f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''));}
+    for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});this.setText('ai-file-label-'+i, f?f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''):'');}
   }
 
   private clearPhotos(): void {
+    this.disposePendingDraft();
     this.attachRequest?.abort();this.attachRequest=undefined;this.files.length=0;
     for (const photo of this.photos) disposeWorkspacePhoto(photo);
     this.photos.length = 0;

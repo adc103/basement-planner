@@ -9,7 +9,7 @@
 
   .content {
     flex-direction: column;
-    gap: 8px;
+    gap: 0px;
     padding: 18px;
   }
 
@@ -34,13 +34,22 @@
 
   .row {
     flex-direction: row;
-    gap: 8px;
+    gap: 0px;
   }
 
   .key {
-    width: 70px;
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0px;
+    border-width: 1px;
+    border-color: #202833;
+    border-radius: 0px;
     justify-content: center;
   }
+  .key:hover { background-color: #465563; }
+  .key:active { background-color: #253f50; }
+  .tactile:hover { background-color: #465563; }
+  .tactile:active { background-color: #253f50; }
 </style>
 <Panel id="keypad-root" class="root">
   <div class="content">
@@ -48,33 +57,33 @@
     <div id="kp-value" class="value">_</div>
     <div id="kp-preview" class="label"></div>
     <div class="row">
-      <Button id="k7" class="key" variant="secondary"><ButtonLabel>7</ButtonLabel></Button>
-      <Button id="k8" class="key" variant="secondary"><ButtonLabel>8</ButtonLabel></Button>
-      <Button id="k9" class="key" variant="secondary"><ButtonLabel>9</ButtonLabel></Button>
-      <Button id="kft" class="key" variant="secondary"><ButtonLabel>'</ButtonLabel></Button>
+      <Button id="k7" class="tactile key" variant="secondary"><ButtonLabel>7</ButtonLabel></Button>
+      <Button id="k8" class="tactile key" variant="secondary"><ButtonLabel>8</ButtonLabel></Button>
+      <Button id="k9" class="tactile key" variant="secondary"><ButtonLabel>9</ButtonLabel></Button>
+      <Button id="kft" class="tactile key" variant="secondary"><ButtonLabel>'</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="k4" class="key" variant="secondary"><ButtonLabel>4</ButtonLabel></Button>
-      <Button id="k5" class="key" variant="secondary"><ButtonLabel>5</ButtonLabel></Button>
-      <Button id="k6" class="key" variant="secondary"><ButtonLabel>6</ButtonLabel></Button>
-      <Button id="kin" class="key" variant="secondary"><ButtonLabel>in</ButtonLabel></Button>
+      <Button id="k4" class="tactile key" variant="secondary"><ButtonLabel>4</ButtonLabel></Button>
+      <Button id="k5" class="tactile key" variant="secondary"><ButtonLabel>5</ButtonLabel></Button>
+      <Button id="k6" class="tactile key" variant="secondary"><ButtonLabel>6</ButtonLabel></Button>
+      <Button id="kin" class="tactile key" variant="secondary"><ButtonLabel>in</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="k1" class="key" variant="secondary"><ButtonLabel>1</ButtonLabel></Button>
-      <Button id="k2" class="key" variant="secondary"><ButtonLabel>2</ButtonLabel></Button>
-      <Button id="k3" class="key" variant="secondary"><ButtonLabel>3</ButtonLabel></Button>
-      <Button id="kslash" class="key" variant="secondary"><ButtonLabel>/</ButtonLabel></Button>
+      <Button id="k1" class="tactile key" variant="secondary"><ButtonLabel>1</ButtonLabel></Button>
+      <Button id="k2" class="tactile key" variant="secondary"><ButtonLabel>2</ButtonLabel></Button>
+      <Button id="k3" class="tactile key" variant="secondary"><ButtonLabel>3</ButtonLabel></Button>
+      <Button id="kslash" class="tactile key" variant="secondary"><ButtonLabel>/</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="kspace" class="key" variant="secondary"><ButtonLabel>space</ButtonLabel></Button>
-      <Button id="k0" class="key" variant="secondary"><ButtonLabel>0</ButtonLabel></Button>
-      <Button id="kback" class="key" variant="secondary"><ButtonLabel>del</ButtonLabel></Button>
-      <Button id="kok" class="key"><ButtonLabel>OK</ButtonLabel></Button>
+      <Button id="kspace" class="tactile key" variant="secondary"><ButtonLabel>space</ButtonLabel></Button>
+      <Button id="k0" class="tactile key" variant="secondary"><ButtonLabel>0</ButtonLabel></Button>
+      <Button id="kback" class="tactile key" variant="secondary"><ButtonLabel>del</ButtonLabel></Button>
+      <Button id="kok" class="tactile key"><ButtonLabel>OK</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="kdecimal" class="key" variant="secondary"><ButtonLabel>.</ButtonLabel></Button>
-      <Button id="kflip" variant="secondary" style="display: none"><ButtonLabel id="kflip-label">Away from me</ButtonLabel></Button>
-      <Button id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
+      <Button id="kdecimal" class="tactile key" variant="secondary"><ButtonLabel>.</ButtonLabel></Button>
+      <Button class="tactile" id="kflip" variant="secondary" style="display: none"><ButtonLabel id="kflip-label">Away from me</ButtonLabel></Button>
+      <Button class="tactile" id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
     </div>
   </div>
     <div id="keypad-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>

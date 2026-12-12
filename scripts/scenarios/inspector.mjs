@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { aim, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -44,9 +44,10 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('wall-height-val');
 const keypadHit=await aimPanelControl('k7');
 check('unified native pointer targets the keypad key',keypadHit.panel==='keypad'&&keypadHit.ancestors.includes('k7'),JSON.stringify(keypadHit));
-for(const key of ['k7','kft','k1','k1','kok'])await clickUi(key);
+await pressKeyWithDrift('k7','k8');
+for(const key of ['kft','k1','k1','kok'])await clickUi(key);
 const height=cli(['ui','inspect'],{entityIndex:panel,selector:'#wall-height-value'}).result.elements[0]?.text;
-check('wall height keypad supports feet and inches',height?.includes("7' 11"),height);
+check('wall height keypad supports feet and inches despite a drifted key release',height?.includes("7' 11"),height);
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const initialLeader = spatial();
 check('Inspector renders a thick ribbon and anchor endpoint over walls', initialLeader.leader?.mesh && initialLeader.leader.visible && initialLeader.anchor?.visible && initialLeader.anchor.renderOrder === 19 && !initialLeader.anchor.frustumCulled);

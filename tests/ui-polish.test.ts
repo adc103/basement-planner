@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Group, type UIKitMLAsset } from '@iwsdk/core';
+import { bindTypingKey } from '../src/ui/typing-key';
 import { WorkspaceKeyboard } from '../src/ui/workspace-keyboard';
 import { feedback } from '../src/input/feedback';
 import { loadSharpTextLayers, setSharpTextLayers, sharpTextLayersEnabled, SHARP_TEXT_KEY } from '../src/app/panel-layer-preference';
@@ -19,28 +20,43 @@ describe('compositor preference',()=>{
   });
 });
 
-it('emits one tactile tick for each virtual key and a detent for editing and action keys',()=>{
-  const elements=new Map<string,{name:string;setProperties:ReturnType<typeof vi.fn>;addEventListener:(kind:string,fn:()=>void)=>void;removeEventListener:(kind:string,fn:()=>void)=>void;click?:()=>void}>();
+it('commits keyboard characters once on pointerdown even when release drifts to another key',()=>{
+  const elements=new Map<string,{name:string;setProperties:ReturnType<typeof vi.fn>;handlers:Map<string,(e:{button?:number})=>void>;addEventListener:(kind:string,fn:(e:{button?:number})=>void)=>void;removeEventListener:(kind:string,fn:(e:{button?:number})=>void)=>void}>();
   const doc={getElementById(id:string){
     let el=elements.get(id);
-    if(!el){el={name:id,setProperties:vi.fn(),addEventListener(_kind,fn){this.click=fn;},removeEventListener(_kind,fn){if(this.click===fn)this.click=undefined;}};elements.set(id,el);}
+    if(!el){el={name:id,setProperties:vi.fn(),handlers:new Map(),addEventListener(kind,fn){this.handlers.set(kind,fn);},removeEventListener(kind,fn){if(this.handlers.get(kind)===fn)this.handlers.delete(kind);}};elements.set(id,el);}
     return el;
   }} as unknown as UIKitMLAsset;
   const win={addEventListener:vi.fn(),removeEventListener:vi.fn()} as unknown as Window;
   const emit=vi.spyOn(feedback,'emit').mockImplementation(()=>{}),unlock=vi.spyOn(feedback,'unlock').mockImplementation(()=>{});
-  const send=vi.fn();
-  const keyboard=new WorkspaceKeyboard(undefined,doc,new Group(),vi.fn(),send,win);
+  const send=vi.fn(),keyboard=new WorkspaceKeyboard(undefined,doc,new Group(),vi.fn(),send,win);
+  const fire=(id:string,event:string,button=0)=>elements.get('key-'+id)?.handlers.get(event)?.({button});
   try{
     keyboard.open('');keyboard.focus('');
-    const click=(id:string)=>elements.get('key-'+id)?.click?.();
-    click('shift');click('q');click('space');click('period');click('backspace');click('clear');
-    expect(emit.mock.calls.map(c=>c[0])).toEqual(['detent','hover','hover','hover','detent','detent']);
-    click('done');expect(keyboard.isVisible).toBe(false);
-    click('q');expect(emit).toHaveBeenCalledTimes(7);
-    keyboard.focus('draft');click('send');expect(send).toHaveBeenCalledOnce();
-    expect(emit.mock.calls.at(-1)?.[0]).toBe('detent');
+    fire('shift','pointerdown');fire('q','pointerdown');fire('w','pointerup');fire('q','click');
+    expect(keyboard.editor.text).toBe('Q');
+    fire('space','pointerdown');fire('period','pointerdown');fire('backspace','pointerdown');
+    fire('w','pointerdown',2);expect(keyboard.editor.text).toBe('Q ');
+    expect(emit.mock.calls.map(c=>c[0])).toEqual(['tap','tap','tap','tap','tap']);
+    fire('clear','pointerdown');expect(keyboard.editor.text).toBe('Q ');
+    fire('clear','click');expect(keyboard.editor.text).toBe('');
+    fire('done','pointerdown');expect(keyboard.isVisible).toBe(true);fire('done','click');expect(keyboard.isVisible).toBe(false);
+    fire('q','pointerdown');expect(keyboard.editor.text).toBe('');
+    keyboard.focus('draft');fire('send','pointerdown');expect(send).not.toHaveBeenCalled();fire('send','click');expect(send).toHaveBeenCalledOnce();
   }finally{keyboard.dispose();emit.mockRestore();unlock.mockRestore();}
-  expect(elements.get('key-q')?.click).toBeUndefined();
+  expect(elements.get('key-q')?.handlers.size).toBe(0);
+});
+
+it('shares primary-down semantics with dimension keypad and removes the listener',()=>{
+  const handlers=new Map<string,(e:{button:number})=>void>(),element={addEventListener:(k:string,fn:(e:{button:number})=>void)=>handlers.set(k,fn),removeEventListener:(k:string)=>handlers.delete(k)};
+  let value='',enabled=true;
+  const emit=vi.spyOn(feedback,'emit').mockImplementation(()=>{}),unlock=vi.spyOn(feedback,'unlock').mockImplementation(()=>{});
+  const cleanup=bindTypingKey(element as never,()=>enabled,()=>value+='7');
+  try{handlers.get('pointerdown')?.({button:0});handlers.get('pointerup')?.({button:0});handlers.get('click')?.({button:0});
+    handlers.get('pointerdown')?.({button:2});enabled=false;handlers.get('pointerdown')?.({button:0});
+    expect(value).toBe('7');expect(emit).toHaveBeenCalledExactlyOnceWith('tap');
+  }finally{cleanup();emit.mockRestore();unlock.mockRestore();}
+  expect(handlers.size).toBe(0);
 });
 
 import { Vector3 } from '@iwsdk/core';

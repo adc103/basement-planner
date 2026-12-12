@@ -1,6 +1,6 @@
 import { ThoughtBuffer } from '../src/ai/client';
 import { describe, expect, it, vi } from 'vitest';
-import { Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
+import { CanvasTexture, Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
 import { CameraViewfinder } from '../src/ui/camera-viewfinder';
@@ -461,4 +461,26 @@ it('keeps a detached proposal snapshot on the completed assistant card',()=>{
  chat.syncArtifacts(reloaded,null,'before');expect(status.properties.peek().text).toBe('Active preview');
  chat.syncArtifacts(null,reloaded,'after');expect(status.properties.peek().text).toBe('Applied');
  chat.clear();messages.dispose();
+});
+
+import { WorkspaceSystem } from '../src/workspace';
+
+it('moves attachments out of the composer on send, restores them on Stop, and disposes once on completion',()=>{
+  const slots=new Map<string,Group&{setProperties:ReturnType<typeof vi.fn>}>();
+  const doc={getElementById(id:string){let el=slots.get(id);if(!el){el=Object.assign(new Group(),{setProperties:vi.fn()});slots.set(id,el);}return el;}};
+  const image=Object.assign(new Group(),{dispose:vi.fn()}),texture=new CanvasTexture({} as HTMLCanvasElement);
+  const dispose=vi.spyOn(texture,'dispose'),photo={image,texture,blob:new Blob(['image']),context:undefined};
+  const file={kind:'text',name:'takeoff.csv',size:12,text:'Wall,Length'};
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,photos:[photo],files:[file],pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
+  system.paintPhotos();expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
+  const pending=system.takePendingDraft('Hold');
+  expect(pending.photos[0]).toBe(photo);expect(pending.files[0]).toBe(file);
+  expect(system.photos).toHaveLength(0);expect(system.files).toHaveLength(0);expect(image.parent).toBeNull();
+  expect(slots.get('ai-photos')?.setProperties).toHaveBeenLastCalledWith({display:'none'});
+  expect(dispose).not.toHaveBeenCalled();
+  system.transcript='';system.aiRequest=new AbortController();system.cancelAIRequest();
+  expect(system.photos[0]).toBe(photo);expect(system.files[0]).toBe(file);expect(system.transcript).toBe('Hold');
+  expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
+  system.takePendingDraft('Hold');system.disposePendingDraft();system.disposePendingDraft();
+  expect(dispose).toHaveBeenCalledOnce();expect(image.dispose).toHaveBeenCalledOnce();
 });

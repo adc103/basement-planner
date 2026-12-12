@@ -2,7 +2,7 @@ import { feedback } from '../input/feedback.js';
 import type { Entity } from '@iwsdk/core';
 import { AppState, Tool } from '../app-state-component.js';
 import { appContext } from '../app/context.js';
-import { saveShowPrefs } from '../app/show-layers.js';
+import { changedWallLayerMask, saveShowPrefs } from '../app/show-layers.js';
 
 export const PROPOSAL_ACTIONS = ['apply', 'compare', 'save-variant', 'discard'] as const;
 export type ProposalAction = typeof PROPOSAL_ACTIONS[number];
@@ -21,7 +21,13 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
     const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
     const hidden=review.changedHiddenRegions.size>0;
     const ceilings=review.changedCeilings.size>0;
+    const walls=changedWallLayerMask(store.plan,review.changedWalls)|changedWallLayerMask(review.previewPlan!,review.changedWalls);
     const applied = review.apply(store);
+    if(applied&&walls){
+      if(walls&1)app.setValue(AppState,'showRealWalls',true);
+      if(walls&2)app.setValue(AppState,'showPlanWalls',true);
+      saveShowPrefs(app);
+    }
     if(applied)feedback.emit('commit');
     if(applied&&ceilings)app.setValue(AppState,'showCeilings',true);
     if (applied && (floors||ceilings)) {

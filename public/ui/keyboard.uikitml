@@ -1,11 +1,11 @@
 <style>
-  .root { width: 760px; flex-direction: column; gap: 6px; padding: 12px; }
-  .row { flex-direction: row; gap: 5px; justify-content: center; }
-  .key { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 48px; padding-left: 0px; padding-right: 0px; }
-  .wide { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 44px; padding-left: 6px; padding-right: 6px; }
+  .root { width: 760px; flex-direction: column; gap: 0px; padding: 12px; }
+  .row { flex-direction: row; gap: 0px; justify-content: center; }
+  .key { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 48px; border-width: 1px; border-color: #202833; border-radius: 0px; padding-left: 0px; padding-right: 0px; }
+  .wide { flex-grow: 1; flex-basis: 0; min-width: 0px; height: 44px; border-width: 1px; border-color: #202833; border-radius: 0px; padding-left: 6px; padding-right: 6px; }
   .preview-box { width: 100%; height: 52px; background-color: #293441; border-color: #4a5869; border-width: 1px; border-radius: 8px; padding-left: 12px; padding-right: 12px; justify-content: center; overflow: hidden; }
   .preview-text { font-size: 17px; color: #f4f7fb; }
-  .modifier { flex-grow: 1.5; flex-basis: 0; height: 48px; min-width: 0px; padding-left: 6px; padding-right: 6px; }
+  .modifier { flex-grow: 1.5; flex-basis: 0; height: 48px; border-width: 1px; border-color: #202833; border-radius: 0px; min-width: 0px; padding-left: 6px; padding-right: 6px; }
   .tactile:hover { background-color: #465563; }
   .tactile:active { background-color: #253f50; }
 </style>
