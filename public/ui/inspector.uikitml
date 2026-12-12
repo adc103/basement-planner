@@ -61,6 +61,11 @@
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">
     <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button id="insp-lock" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <div id="insp-ai-row" class="chips" style="display: none">
+      <Button id="insp-speak" class="tactile" size="sm" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Speak</ButtonLabel></Button>
+      <Button id="insp-ai-chip-0" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-0-label">Paint colors</ButtonLabel></Button>
+      <Button id="insp-ai-chip-1" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-1-label">Restyle</ButtonLabel></Button>
+    </div>
     <div id="insp-actions-row" class="row"><Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
     <div id="insp-info" class="info">-</div>
     <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide in AR</ButtonLabel></Button>
