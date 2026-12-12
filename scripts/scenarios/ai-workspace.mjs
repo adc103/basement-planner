@@ -530,9 +530,12 @@ try {
     await clickUi('ask-ai');
     await clickUi('ai-look');
     await wrist();
-    check('Camera opens a head-locked viewfinder, hides chat, and exposes Cancel on wrist',
+    check('Camera opens a compact handheld viewfinder, hides chat, and exposes Cancel on wrist',
       state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
-    check('live uncropped camera preview has the exact shot aspect ratio',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs((s.viewfinder.scale[0]*.64)/(s.viewfinder.scale[1]*.4)-168/104)<.02;}));
+    check('live uncropped camera preview fits inside the compact monitor',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs(s.liveCamera.scale[0]/s.liveCamera.scale[1]-168/104)<.02&&s.liveCamera.scale[0]<=.24&&s.liveCamera.scale[1]<=.14;}));
+    const oldMonitor=spatial().viewfinder.position;
+    cli(['xr','set-transform'],{device:RIGHT,position:{x:.4,y:1.1,z:-.5}});
+    check('monitor follows the right grip',await waitUntil(()=>{const p=spatial().viewfinder.position;return Math.hypot(p[0]-oldMonitor[0],p[1]-oldMonitor[1],p[2]-oldMonitor[2])>.08;}));
     await clickUi('ai-camera-cancel');
     check('Cancel returns to chat without taking a photo', await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send')) && state(app).workspacePhotoCount===0);
 
