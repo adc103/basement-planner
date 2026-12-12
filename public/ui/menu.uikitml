@@ -150,7 +150,9 @@
       <Button class="tactile dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
     <div id="object-presets" class="strip" style="display: none; flex-direction: column">
-      <Button id="hide-area" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Hide area</ButtonLabel></Button>
+      <div class="object-row">
+        <Button id="hide-area" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Hide area</ButtonLabel></Button>
+      </div>
       <div id="object-groups" class="object-row">
         <Button id="objects-electrical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
         <Button id="objects-mechanical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>
