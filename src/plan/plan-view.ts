@@ -34,7 +34,7 @@ import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
-import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { computeFootprints, footprintPoly, wallPrisms, type WallPrism, type WallFootprint } from '../core/wallGeometry.js';
 import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
@@ -411,11 +411,12 @@ export class PlanViewSystem extends createSystem({
     const selKind = app.getValue(AppState, 'selectedKind') ?? 'none';
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const cutColors:number[]=[];
-    const visibleCuts = visibleCutoutIds(plan, tool, selKind, selId, changedCuts);
+    const visibleCuts = visibleCutoutIds(tool, selKind, selId);
     const cut = cutoutEdges(plan, PLAN_SPACE, visibleCuts, cutColors);
     const trimPositions: number[] = [], trimColors: number[] = [];
     const trimColor = new Color();
-    const needsCutoutDepth = reveals || cut.length > 0 || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&plan.hiddenRegions.some(r=>r.mode!=='ghost'));
+    const hasPreviewTrim = plan.cutouts.some(outline => emphasizedCutout(outline, selKind === Selection.Wall ? selId : '', changedCuts));
+    const needsCutoutDepth = reveals || cut.length > 0 || hasPreviewTrim || (this.inXR&&roomState.ready&&!!app.getValue(AppState,'showHiddenRegions')&&plan.hiddenRegions.some(r=>r.mode!=='ghost'));
     const style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const ghost=style.ghost;
     const editingRemoved = tool === Tool.RealWall || tool === Tool.Delete;
@@ -465,7 +466,7 @@ export class PlanViewSystem extends createSystem({
             const cutout = vertex.holeIndex === undefined ? undefined : cuts[vertex.holeIndex];
             if (cutout) {
               // The scan's measured jamb replaces this nominal wall-depth trim.
-              if (!reveals && (visible || visibleCuts === null || visibleCuts.has(cutout.id))) {
+              if (!reveals && (visible || visibleCuts === null || visibleCuts === cutout.id || emphasizedCutout(cutout, selWall, changedCuts))) {
                 const p = planToWorld(PLAN_SPACE, vertex.p);
                 trimPositions.push(p.x, vertex.h * INCH_M, p.z);
                 trimColor.set(cutout.color ?? CUTOUT_DEFAULT_COLOR);
@@ -532,10 +533,13 @@ export class PlanViewSystem extends createSystem({
     const footprints=computeFootprints(plan),style=resolveDisplayStyle(this.display??Display.Ghost,this.inXR);
     const selected=selectedOf(app,Selection.Wall);
     for(const wall of plan.walls){
-      const id=wall.materialId,definition=id?plan.materials[id]:undefined,fp=footprints.get(wall.id);
-      if((!definition&&!wall.paint)||!fp||wall.demolish)continue;
+      const id=wall.materialId,definition=id?plan.materials[id]:undefined,footprint=footprints.get(wall.id);
+      if((!definition&&!wall.paint)||!footprint||wall.demolish)continue;
       const existing=wall.kind==='existing';
       if(wall.id!==selected&&!(existing?showReal:showPlanned))continue;
+      // Move both rendered faces in front of the physical wall's depth noise.
+      // Keep modeled wall, cutout and reveal depths unchanged.
+      const fp = existing ? offsetPaintFootprint(footprint) : footprint;
       const height=displayedWallHeight(style,wall.height,existing),shown=height===wall.height?wall:{...wall,height};
       const openings=plan.openings.filter(o=>o.wallId===wall.id),cuts=plan.cutouts.filter(c=>c.wallId===wall.id);
       let positions:Float32Array;
@@ -717,11 +721,6 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
     });
   }
   const edges = Array.from(prismEdges(prisms, PLAN_SPACE));
-  if (review.changedCutouts.size) {
-    // Do not draw the standard mint proposal line directly over a colored cutout.
-    const ids = new Set(plan.cutouts.filter((cut) => includes(cut.id, review.changedCutouts, remaining?.cutouts)&&(!!remaining||!cut.color||cut.color.toLowerCase()===CUTOUT_DEFAULT_COLOR.toLowerCase())).map((cut) => cut.id));
-    for (const value of cutoutEdges(plan, PLAN_SPACE, ids)) edges.push(value);
-  }
   if (review.changedRooms.size) for (const { room, face } of resolveRooms(plan)) {
     if (!face || !includes(room.id, review.changedRooms, remaining?.rooms)) continue;
     const height = review.changedCeilings.has(room.id) ? ceilingFor(plan, room, face.outline).height : null;
@@ -734,16 +733,28 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
   return new Float32Array(edges);
 }
 
-/** Outline of every cut-out, on both faces of its wall, in room meters. */
-/** Outlines of the cut-outs: all of them (only = null), the one with id `only`, or none (''). */
-export function visibleCutoutIds(plan:Plan,tool:string,selectedKind:string,selectedId:string,changed:ReadonlySet<string>|null):ReadonlySet<string>|null{
-  if(tool===Tool.Cutout||tool===Tool.Delete)return null;
-  const ids=new Set<string>();
-  for(const cut of plan.cutouts)if(changed?.has(cut.id)||
-    (selectedKind===Selection.Wall&&cut.wallId===selectedId)||
-    (selectedKind===Selection.Cutout&&cut.id===selectedId)||
-    (cut.color&&cut.color.toLowerCase()!==CUTOUT_DEFAULT_COLOR.toLowerCase()))ids.add(cut.id);
-  return ids;
+function offsetPaintFootprint(fp: WallFootprint): WallFootprint {
+  const offset = 0.6;
+  const dx = fp.normal.x * offset;
+  const dy = fp.normal.y * offset;
+  return {
+    ...fp, half: fp.half + offset,
+    leftA: { x: fp.leftA.x + dx, y: fp.leftA.y + dy },
+    leftB: { x: fp.leftB.x + dx, y: fp.leftB.y + dy },
+    rightA: { x: fp.rightA.x - dx, y: fp.rightA.y - dy },
+    rightB: { x: fp.rightB.x - dx, y: fp.rightB.y - dy },
+  };
+}
+
+function emphasizedCutout(cutout: Plan['cutouts'][number], selectedWall: string, changed: ReadonlySet<string> | null): boolean {
+  return cutout.wallId === selectedWall || !!changed?.has(cutout.id) ||
+    (!!cutout.color && cutout.color.toLowerCase() !== CUTOUT_DEFAULT_COLOR);
+}
+
+/** Wireframes follow the active cutout editing tool or selection. */
+export function visibleCutoutIds(tool: string, selectedKind: string, selectedId: string): string | null {
+  if (tool === Tool.Cutout || tool === Tool.Delete) return null;
+  return selectedKind === Selection.Cutout ? selectedId : '';
 }
 
 export function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null, colors?:number[]): Float32Array {

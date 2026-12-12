@@ -1,7 +1,7 @@
 import {
  AlwaysDepth,BackSide,BoxGeometry,BufferAttribute,BufferGeometry,CanvasTexture,Color,DoubleSide,EdgesGeometry,FrontSide,
  GLSL3,Group,LineBasicMaterial,LineSegments,Mesh,MeshBasicMaterial,MeshStandardMaterial,OrthographicCamera,PlaneGeometry,Scene,ShaderMaterial,
- ShapeUtils,SRGBColorSpace,Vector2,Vector3,Vector4,VisibilityState,WebGLRenderTarget,createSystem,DepthOccludable,OcclusionShadersMode,
+ ShapeUtils,SRGBColorSpace,Vector2,Vector3,Vector4,VisibilityState,WebGLRenderTarget,createSystem,
  type Entity,type World,type WebGLRenderer,
 } from '@iwsdk/core';
 import {statusBus} from '../app/status-bus.js';
@@ -161,7 +161,8 @@ export class DiminishedView{
    put(mask);put(backdrop);put(border);mask.name='HiddenRegionMask:'+r.id;backdrop.name='HiddenRegionFallback:'+r.id;border.name='HiddenRegionSafety:'+r.id;
    mask.renderOrder=HIDDEN_ORDER.mask;backdrop.renderOrder=HIDDEN_ORDER.backdrop;border.renderOrder=HIDDEN_ORDER.border;
    const entity=this.world.createTransformEntity(mask,{parent:planSpaceEntity(this.world)});
-   entity.addComponent(DepthOccludable,{mode:OcclusionShadersMode.HardOcclusion});planSpace.add(backdrop,border);
+   // Write the stencil even when live depth contains the very object being hidden.
+   planSpace.add(backdrop,border);
    this.entries.set(r.id,{region:r,signature:hiddenBoundsSignature(r),mask,entity,backdrop,border,patches:[],attempted:false,scanKey:'',safe:false});
   }
   this.rebuildSurfaces(plan);
@@ -223,7 +224,7 @@ export class DiminishedView{
   e.request?.abort();e.request=undefined;e.attempted=false;
   for(const p of e.patches){p.mesh.removeFromParent();p.mesh.geometry.dispose();p.mesh.material.dispose();p.texture.dispose();}e.patches.length=0;
  }
- private release(e:Entry):void{this.clearPatches(e);if(e.entity.active){e.entity.removeComponent(DepthOccludable);e.entity.dispose({disposeResources:false});}e.backdrop.removeFromParent();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
+ private release(e:Entry):void{this.clearPatches(e);if(e.entity.active)e.entity.dispose({disposeResources:false});e.backdrop.removeFromParent();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
  async inpaint(e:Entry,scan:CutSplatMesh,plan:Plan,onStatus:(text:string)=>void):Promise<void>{
   if(e.attempted||e.request)return;e.attempted=true;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}
   const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');

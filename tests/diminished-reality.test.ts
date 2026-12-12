@@ -100,7 +100,7 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
   parent?.parent?.object3D.add(object3D);return {object3D,active:true,addComponent:vi.fn(),removeComponent:vi.fn(),dispose:()=>object3D.removeFromParent()};
  }} as unknown as World;
  const view=new DiminishedView(world),plan=applyProposal(createEmptyPlan(),wrap(hide));view.sync(plan);
- const entry=view.entries.get(r.id)!;view.sync(plan);expect(view.entries.get(r.id)).toBe(entry);
+ const entry=view.entries.get(r.id)!;expect(entry.entity.addComponent).not.toHaveBeenCalled();view.sync(plan);expect(view.entries.get(r.id)).toBe(entry);
  const head = new Vector3((r.x + r.width / 2 + 12) * INCH_M, 1.6, r.y * INCH_M);
  view.paint(true, head, false, '', 0);
  expect(entry.mask.visible).toBe(true);

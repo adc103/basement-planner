@@ -7,7 +7,7 @@ import { chatBlocks, headsetText, reasoningSteps, type InlineRun, type ThinkingS
 
 type Role = 'user' | 'assistant';
 type StepRow = { root:UIKit.Container; label:UIKit.Text; detail:UIKit.Text; expanded:boolean; step:ThinkingStep; born?:number };
-type Thought = { timeline:UIKit.Container; rows:StepRow[]; stages:ThinkingStep[]; lastFull:string; lastStage:string; activeTitle:string; section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; dot:UIKit.Container; body: UIKit.Text; expanded: boolean; full: string; excerpt: string; paintedLabel?: string; paintedText?: string; paintedExpanded?: boolean; stage: string; seconds: number; done: boolean };
+type Thought = { timeline:UIKit.Container; rows:StepRow[]; stages:ThinkingStep[]; lastFull:string; lastStage:string; activeTitle:string; section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; toggle: UIKit.Text; dot:UIKit.Container; body: UIKit.Text; expanded: boolean; full: string; excerpt: string; paintedLabel?: string; paintedText?: string; paintedExpanded?: boolean; stage: string; seconds: number; done: boolean };
 type Artifact = { snapshot:Proposal; instance:Proposal; status:UIKit.Text; actions:UIKit.Container; compare:UIKit.Text; applied:boolean };
 type Message = { artifact?:Artifact; born?:number; role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
 type ChatActions = { replay:(text:string)=>void; revise:(text:string)=>void; preview:(snapshot:Proposal)=>Proposal|undefined; copy:(snapshot:Proposal)=>void; review:(action:ProposalAction)=>void };
@@ -51,15 +51,16 @@ export class WorkspaceChat {
     const pill = new UIKit.Container({ id, flexDirection: 'row', padding: 7, flexShrink: 0,
       width: '100%', minWidth: 0, minHeight: 32, gap:8, alignItems: 'center', pointerEvents: 'auto', borderRadius: 7, backgroundColor: '#232a33', cursor: 'pointer' }, ['chat-thought-pill','tactile']);
     pill.name = id;
-    const label = new UIKit.Text({ text: 'Thinking... · 0s ▾', fontWeight:600, fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
+    const label = new UIKit.Text({ text: 'Thinking 0s', flexGrow: 1, fontWeight:600, fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' }, ['chat-thought-label']);
     const dot=new UIKit.Container({width:8,height:8,flexShrink:0,borderRadius:4,backgroundColor:'#46e2bc',pointerEvents:'none'},['chat-thought-dot']);
     const body = new UIKit.Text({ text: '', width: '100%', minWidth: 0, flexShrink: 1,maxHeight:110,overflow:'hidden',
       color: '#b8bbc0', fontSize: 15, lineHeight: 1.2, whiteSpace: 'pre-line' }, ['chat-thought-copy']);
-    pill.add(label,dot);
+    const toggle = new UIKit.Text({ text: 'Hide', flexShrink: 0, fontSize: 14, color: '#c4ded8', pointerEvents: 'none' }, ['chat-thought-toggle-label']);
+    pill.add(label, dot, toggle);
     const timeline=new UIKit.Container({width:'100%',flexDirection:'column',gap:4});
     section.add(pill, timeline, body);
     entry.bubble.add(section);
-    const thought: Thought = entry.thought = { section, pill, label, dot, body, timeline, rows:[], stages:[], lastFull:'',lastStage:'',activeTitle:'',expanded: true, full: '', excerpt: '', stage: '', seconds: 0, done: false };
+    const thought: Thought = entry.thought = { section, pill, label, toggle, dot, body, timeline, rows:[], stages:[], lastFull:'',lastStage:'',activeTitle:'',expanded: true, full: '', excerpt: '', stage: '', seconds: 0, done: false };
     pill.addEventListener('click', () => {
       thought.expanded = !thought.expanded;
       this.paintThought(thought);
@@ -93,24 +94,26 @@ export class WorkspaceChat {
   }
 
   finishAssistantTurn(text: string, elapsedSec: number, proposal?:Proposal, materials?:Plan['materials']): void {
-    const entry = this.pending;
+    const entry = this.pending ?? this.append('assistant', '');
     this.pending = undefined;
-    if (!entry) { this.append('assistant', text); return; }
-    const thought = entry.thought!;
-    thought.done = true;
-    this.rebuildSteps(thought);
-    thought.seconds = elapsedSec;
-    for(const row of thought.rows){row.born=undefined;row.root.setProperties({opacity:1});}
-    thought.expanded = false;
-    thought.dot.setProperties({display:'none'});
-    thought.section.setProperties({padding:5,gap:3});
-    thought.pill.setProperties({minHeight:30,padding:5});
-    thought.body.setProperties({maxHeight:undefined,overflow:'visible'});
-    this.paintThought(thought);
-    if (!thought.full && !thought.stages.length && elapsedSec < 1) thought.section.setProperties({ display: 'none' });
+    if (!entry) return;
+    const thought = entry.thought;
+    if (thought) {
+      thought.done = true;
+      this.rebuildSteps(thought);
+      thought.seconds = elapsedSec;
+      for (const row of thought.rows) { row.born = undefined; row.root.setProperties({ opacity: 1 }); }
+      thought.expanded = false;
+      thought.dot.setProperties({ display: 'none' });
+      thought.section.setProperties({ padding: 5, gap: 3 });
+      thought.pill.setProperties({ minHeight: 30, padding: 5 });
+      thought.body.setProperties({ maxHeight: undefined, overflow: 'visible' });
+      this.paintThought(thought);
+      if (!thought.full && !thought.stages.length && elapsedSec < 1) thought.section.setProperties({ display: 'none' });
+    }
     entry.text = text;
     this.addCopy(entry.bubble, false, text);
-    this.addReplyActions(entry);
+    this.addReplyActions(entry, !!proposal);
     if(proposal)this.addArtifact(entry,proposal,materials);
     this.scrollTo = entry;this.scrollTarget=-1;
     this.scrollFrames = 2;
@@ -123,7 +126,14 @@ export class WorkspaceChat {
   }
 
   private paintThought(thought: Thought): void {
-    const label = (thought.done ? `Thought for ${Math.max(1, Math.round(thought.seconds))}s · ${Math.max(1,thought.rows.length)} step${thought.rows.length===1?'':'s'}` : `${thought.activeTitle||thought.stage||'Thinking...'} · ${Math.max(0,Math.floor(thought.seconds))}s`) + (thought.expanded ? ' ▾' : ' ▸');
+    const steps = Math.max(1, thought.rows.length);
+    const stage = thought.activeTitle || thought.stage || 'Thinking';
+    const label = thought.done
+      ? `Thought for ${Math.max(1, Math.round(thought.seconds))}s (${steps} ${steps === 1 ? 'step' : 'steps'})`
+      : `${stage.replace(/\.{3}$/, '')} ${Math.max(0, Math.floor(thought.seconds))}s`;
+    if (thought.expanded !== thought.paintedExpanded) {
+      thought.toggle.setProperties({ text: thought.expanded ? 'Hide' : 'Show' });
+    }
     const text = (thought.done ? thought.full : thought.excerpt) || thought.stage || 'Preparing your request';
     if (label !== thought.paintedLabel) {
       thought.label.setProperties({ text: label });
@@ -153,9 +163,9 @@ export class WorkspaceChat {
         const detail=new UIKit.Text({text:'',fontSize:15,color:'#b8bbc0',width:'100%',display:'none',whiteSpace:'pre-line'},['chat-thought-step-copy']);
         row={root,label,detail,step,expanded:false,born:this.lastUpdate||performance.now()};const owned=row;
         header.add(label);root.add(header,detail);thought.timeline.add(root);thought.rows.push(row);
-        header.addEventListener('click',()=>{owned.expanded=!owned.expanded;owned.detail.setProperties({display:owned.expanded?'flex':'none'});owned.label.setProperties({text:'✓ '+owned.step.title+(owned.expanded?' ▾':' ▸')});});
+        header.addEventListener('click',()=>{owned.expanded=!owned.expanded;owned.detail.setProperties({display:owned.expanded?'flex':'none'});owned.label.setProperties({text:owned.step.title + (owned.expanded ? ' (Hide)' : ' (Show)')});});
       }
-      row.step=step;row.label.setProperties({text:'✓ '+step.title+(row.expanded?' ▾':' ▸')});row.detail.setProperties({text:step.detail});
+      row.step=step;row.label.setProperties({text:step.title + (row.expanded ? ' (Hide)' : ' (Show)')});row.detail.setProperties({text:step.detail});
       row.root.setProperties({display:thought.done||i<steps.length-1?'flex':'none'});
     }
     while(thought.rows.length>steps.length){const row=thought.rows.pop()!;row.root.removeFromParent();this.disposeComponent(row.root);}
@@ -165,10 +175,13 @@ export class WorkspaceChat {
     const button=new UIKit.Container({id,pointerEvents:'auto',cursor:'pointer',padding:6,borderRadius:6,backgroundColor:'#253f50',flexShrink:0},id.startsWith('ai-artifact-preview-')?['chat-artifact-preview','tactile']:['tactile']);
     button.name=id;const label=new UIKit.Text({text,fontSize:14,color:'#d8eef5',pointerEvents:'none'});button.add(label);button.addEventListener('click',action);return {button,label};
   }
-  private addReplyActions(entry:Message):void{
-    if(!this.actions)return;
-    const serial=++this.serial,row=new UIKit.Container({flexDirection:'row',gap:6});
-    row.add(this.button('ai-replay-'+serial,'Replay',()=>this.actions?.replay(entry.text)).button,this.button('ai-revise-'+serial,'Revise',()=>this.actions?.revise(entry.text)).button);entry.bubble.add(row);
+  private addReplyActions(entry: Message, hasProposal = false): void {
+    if (!this.actions) return;
+    const serial = ++this.serial;
+    const row = new UIKit.Container({ flexDirection: 'row', gap: 6 });
+    row.add(this.button('ai-replay-' + serial, 'Replay', () => this.actions?.replay(entry.text)).button);
+    if (hasProposal) row.add(this.button('ai-revise-' + serial, 'Revise', () => this.actions?.revise(entry.text)).button);
+    entry.bubble.add(row);
   }
   private addArtifact(entry:Message,proposal:Proposal,materials?:Plan['materials']):void{
     if(!this.actions)return;

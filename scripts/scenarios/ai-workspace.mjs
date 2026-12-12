@@ -298,6 +298,7 @@ try {
     await send('Stream a thought');
     const thought = () => layout(workspace, '.chat-thought-copy').elements.at(-1);
     const thoughtLabel = () => layout(workspace, '.chat-thought-label').elements.at(-1);
+    const thoughtToggle = () => layout(workspace, '.chat-thought-toggle-label').elements.at(-1);
     check('provider reasoning streams inside the assistant turn', await waitUntil(()=>thought()?.text?.includes('Checking doorway clearance') && thought()?.state.visible));
     browser('finish-reasoning');
     check('inline thought collapses when the streamed reply arrives', await waitUntil(() => thoughtLabel()?.text.startsWith('Thought for') && thoughtLabel()?.text.includes('steps') && !thought()?.state.visible && replies().some(r=>r.text==='The clearance looks good in the recorded plan.')));
@@ -308,14 +309,14 @@ try {
     const pill = layout(workspace, '.chat-thought-pill').elements.at(-1);
     const targetBefore = targets().find(t=>t.name===pill.id);
     await clickUi(pill.id);
-    check('completed thought expands on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▾') && layout(workspace,'.chat-thought-step-copy').elements.some(e=>e.text?.includes('Checking doorway clearance')), 2500),
+    check('completed thought expands on click', await waitUntil(() => thoughtToggle()?.text === 'Hide' && layout(workspace,'.chat-thought-step-copy').elements.some(e=>e.text?.includes('Checking doorway clearance')), 2500),
       JSON.stringify({ pill: layout(workspace, '#' + pill.id).elements[0], targetBefore, label: thoughtLabel(), thought: thought() }));
     const step=layout(workspace,'.chat-thought-step').elements.find(e=>e.state.visible&&!e.state.clipped);
     check('individual reasoning step is available',!!step);
     if(step){await clickUi(step.id);check('individual reasoning details expand',layout(workspace,'.chat-thought-step-copy').elements.some(e=>e.state.visible));}
     await sleep(450);
     await clickUi(pill.id);
-    check('completed thought collapses again on click', await waitUntil(() => thoughtLabel()?.text.endsWith(' ▸') && !thought()?.state.visible, 2500));
+    check('completed thought collapses again on click', await waitUntil(() => thoughtToggle()?.text === 'Show' && !thought()?.state.visible, 2500));
     await sleep(450);
     const messages = inspect(workspace, '#ai-messages');
     const finalBubble = layout(workspace, '.chat-assistant-bubble').elements.at(-1);
@@ -404,9 +405,9 @@ try {
     browser('seed-color-cutout');
     setState(app,'showRealWalls',false);setState(app,'showPlanWalls',false);
     await send('Paint the wall navy and the cutout magenta');
-    check('Workspace preview shows opaque navy wall and magenta cutout with wall layers off',await waitUntil(()=>{const c=browser('wall-colors');return c.wallOpaque&&c.realOpaque&&c.cutoutMagenta&&c.trimMagenta&&state(app).tool==='workspace';}));
+    check('Workspace preview shows opaque navy paint and magenta trim with no cutout wireframe',await waitUntil(()=>{const c=browser('wall-colors');return c.wallOpaque&&c.realOpaque&&!c.cutoutVisible&&c.trimMagenta&&state(app).tool==='workspace';}));
     await clickUi('ai-proposal-compare');
-    check('Before hides proposed wall and cutout colors',await waitUntil(()=>{const c=browser('wall-colors');return !c.wallOpaque&&!c.cutoutMagenta&&!c.trimMagenta;}));
+    check('Before hides proposed wall and cutout colors',await waitUntil(()=>{const c=browser('wall-colors');return !c.wallOpaque&&!c.cutoutVisible&&!c.trimMagenta;}));
     await clickUi('ai-proposal-compare');
     await clickUi('ai-proposal-apply');
     check('Apply makes both affected wall layers visible',await waitUntil(()=>state(app).showRealWalls&&state(app).showPlanWalls&&browser('wall-colors').trimMagenta));

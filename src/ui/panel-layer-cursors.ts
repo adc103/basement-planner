@@ -32,7 +32,7 @@ export class PanelLayerCursors {
     for (const hand of PANEL_HANDS) {
       const dot=this.dots[hand];dot.visible=false;
       const hit=hits[hand];
-      if(hit.owner?.root!==panel||!panel.visible)continue;
+      if(hit.owner?.root!==panel||!panel.visible||(hand==='left'&&hit.owner.id==='menu'))continue;
       // Both routing and rendering consume this one native hit. In particular,
       // do not reject renderless UIKit nodes using Object3D.visible.
       dot.position.copy(hit.localPoint);

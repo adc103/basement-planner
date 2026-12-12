@@ -285,7 +285,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     chat.finishAssistantTurn('Ready', 0.2);
-    expect(label.properties.peek().text).toBe('Thought for 1s · 1 step ▸');
+    expect(label.properties.peek().text).toBe('Thought for 1s (1 step)');
     expect(pill.properties.peek().minHeight).toBe(30);
     expect(pill.properties.peek().pointerEvents).toBe('auto');
     chat.clear();
@@ -304,7 +304,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const pill = section.children[0] as UIKit.Container;
     const label = pill.children[0] as UIKit.Text;
     const body = section.children[2] as UIKit.Text;
-    expect(label.properties.peek().text).toContain('Checking fit · 3s');
+    expect(label.properties.peek().text).toContain('Checking fit 3s');
     expect(body.properties.peek().text).toBe('Checking fit');
     const dot=pill.children[1] as UIKit.Container;
     chat.update(350);const bright=dot.properties.peek().opacity;
@@ -437,8 +437,11 @@ it('retains pipeline and reasoning steps and toggles their details individually'
  const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset);
  chat.beginAssistantTurn();chat.updateThought('Preparing context',0);chat.updateThought('Thinking...',1,'**Checking dimensions**\nMeasure the wall.\n\n## Drafting layout\nPlace the chair.');chat.updateThought('Checking clearances',3);chat.finishAssistantTurn('Ready',4);
  const bubble=messages.children[0] as UIKit.Container,section=bubble.children[1] as UIKit.Container,pill=section.children[0] as UIKit.Container,timeline=section.children[1] as UIKit.Container;
- expect((pill.children[0] as UIKit.Text).properties.peek().text).toBe('Thought for 4s · 4 steps ▸');
+ expect((pill.children[0] as UIKit.Text).properties.peek().text).toBe('Thought for 4s (4 steps)');
+ const toggle = pill.children[2] as UIKit.Text;
+ expect(toggle.properties.peek().text).toBe('Show');
  pill.dispatchEvent({type:'click'} as never);expect(timeline.properties.peek().display).toBe('flex');
+ expect(toggle.properties.peek().text).toBe('Hide');
  const row=timeline.children[1] as UIKit.Container,header=row.children[0] as UIKit.Container,detail=row.children[1] as UIKit.Text;
  expect(detail.properties.peek().text).toContain('Measure the wall.');expect(detail.properties.peek().display).toBe('none');
  header.dispatchEvent({type:'click'} as never);expect(detail.properties.peek().display).toBe('flex');
@@ -483,4 +486,29 @@ it('moves attachments out of the composer on send, restores them on Stop, and di
   expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   system.takePendingDraft('Hold');system.disposePendingDraft();system.disposePendingDraft();
   expect(dispose).toHaveBeenCalledOnce();expect(image.dispose).toHaveBeenCalledOnce();
+});
+
+it('adds Revise only to proposal replies', () => {
+  const messages = new UIKit.Container();
+  const doc = { getElementById: (id: string) => id === 'ai-messages' ? messages : undefined };
+  const replay = vi.fn(), revise = vi.fn();
+  const chat = new WorkspaceChat(doc as unknown as UIKitMLAsset, undefined,
+    { replay, revise, preview: vi.fn(), copy: vi.fn(), review: vi.fn() });
+  try {
+    chat.append('assistant', 'The wall is eight feet tall.');
+    chat.beginAssistantTurn();
+    chat.finishAssistantTurn('Use the side door.', 2);
+    chat.beginAssistantTurn();
+    chat.finishAssistantTurn('Floor plan ready', 2, { summary: 'Paint the floor', changes: [] });
+    const names = (index: number) => {
+      const actions: string[] = [];
+      messages.children[index]!.traverse(node => {
+        if (/^ai-(replay|revise)-/.test(node.name)) actions.push(node.name.split('-')[1]!);
+      });
+      return actions;
+    };
+    expect(names(0)).toEqual(['replay']);
+    expect(names(1)).toEqual(['replay']);
+    expect(names(2)).toEqual(['replay', 'revise']);
+  } finally { chat.clear(); messages.dispose(); }
 });
