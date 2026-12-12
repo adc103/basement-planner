@@ -257,10 +257,11 @@ export class EditToolsSystem extends createSystem({
     const app = ctx.app;
     const tool = ctx.mode === 'select' ? Tool.Select : ctx.tool;
     this.hud = ctx.dimensionHud;
-    if (tool !== Tool.Select) this.cancelDrag();
+    const target = editTarget();
+    if (tool !== Tool.Select || (this.drag && !target.editing)) this.cancelDrag();
     this.updateRay();
     const { session, transform } = appContext();
-    const plan = editTarget().plan;
+    const plan = target.plan;
     if (tool === Tool.Select) this.refreshHandles(app);
     else this.setHandles([]);
     if (!this.drag) {
@@ -574,8 +575,13 @@ export class EditToolsSystem extends createSystem({
   /** Where the ray meets the floor, in plan inches. */
   private floorPoint(out?: Vec2): Vec2 | null {
     if (this.ray.dir.y > -0.02) return null;
-    const t = -this.ray.origin.y / this.ray.dir.y;
-    if (t <= 0 || t > 15) return null;
+    return this.horizontalPoint(0, out);
+  }
+
+  private horizontalPoint(heightM: number, out?: Vec2, fallbackReach?: number): Vec2 | null {
+    const hit = Math.abs(this.ray.dir.y) > 1e-5 ? (heightM - this.ray.origin.y) / this.ray.dir.y : -1;
+    const t = hit > 0 && hit <= 15 ? hit : fallbackReach;
+    if (t === undefined) return null;
     this.floorWorld.x = this.ray.origin.x + this.ray.dir.x * t;
     this.floorWorld.z = this.ray.origin.z + this.ray.dir.z * t;
     return worldToPlan(appContext().transform, this.floorWorld, out);
@@ -892,15 +898,18 @@ export class EditToolsSystem extends createSystem({
   private beginHiddenRegionDrag(id: string, reach: number): boolean {
     const target = editTarget();
     const region = target.plan.hiddenRegions.find(item => item.id === id);
-    const floor = this.floorPoint(this.floorPlan);
-    if (!region || region.locked || !floor) return false;
+    if (!region || region.locked) return false;
+    const origin = this.ray.origin.y;
+    const grabZ = Math.max(region.z, Math.min(region.z + region.height, (origin + this.ray.dir.y * reach) / INCH_M));
+    const point = this.horizontalPoint(grabZ * INCH_M, this.floorPlan, reach);
+    if (!point) return false;
     const drag = this.regionDrag;
     drag.id = id;
     drag.reach = reach;
     drag.moved = false;
-    drag.grabZ = region.z + region.height / 2;
-    drag.offsetX = region.x - floor.x;
-    drag.offsetY = region.y - floor.y;
+    drag.grabZ = grabZ;
+    drag.offsetX = region.x - point.x;
+    drag.offsetY = region.y - point.y;
     drag.grab.x = region.x;
     drag.grab.y = region.y;
     this.drag = drag;
@@ -1007,7 +1016,7 @@ export class EditToolsSystem extends createSystem({
     const store = editTarget();
     const plan = store.plan;
     if (drag.kind === 'hidden-region') {
-      const floor = this.floorPoint(this.floorPlan);
+      const floor = this.horizontalPoint(drag.grabZ * INCH_M, this.floorPlan, drag.reach);
       if (!floor) return;
       drag.x = Math.max(-24000, Math.min(24000, Math.round(floor.x + drag.offsetX)));
       drag.y = Math.max(-24000, Math.min(24000, Math.round(floor.y + drag.offsetY)));
@@ -1017,7 +1026,7 @@ export class EditToolsSystem extends createSystem({
         drag.moved = true;
         drag.grab.x = drag.x;
         drag.grab.y = drag.y;
-        this.held3.set(this.floorWorld.x, 0, this.floorWorld.z);
+        this.held3.set(this.floorWorld.x, drag.grabZ * INCH_M, this.floorWorld.z);
       }
       return;
     }
@@ -1367,6 +1376,8 @@ export class EditToolsSystem extends createSystem({
     interaction.objectDrag = false;
     if (!this.drag) return;
     editTarget().end();
+    this.pressUi = true;
+    this.armed = null;
     this.drag = null;
     interaction.draggedHiddenRegion = '';
     this.clearancePlan=undefined;this.clearance='';feedback.edge('error',null);

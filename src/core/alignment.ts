@@ -39,6 +39,13 @@ export interface AlignmentSolution {
   residual: number;
 }
 
+/** Refuse a reversed pair relative to the currently displayed plan orientation. */
+export function reversedReferenceCorners(t: PlanTransform, first: Vec2, second: Vec2, w1: { x: number; z: number }, w2: { x: number; z: number }): boolean {
+  const a = planToWorld(t, first);
+  const b = planToWorld(t, second);
+  return (b.x - a.x) * (w2.x - w1.x) + (b.z - a.z) * (w2.z - w1.z) < 0;
+}
+
 /**
  * Solve the plan->world transform from two reference corners.
  * r1/r2 are recorded plan points, w1/w2 the same corners clicked this session.

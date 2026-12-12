@@ -1,11 +1,20 @@
 import { generateFraming } from './framing.js';
 import { WASTE, finishTotals, floorRegions } from './flooring.js';
-import { resolveRooms, type RoomFace } from './rooms.js';
+import { resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
 import { fixtureFootprint } from './fixtures.js';
 import { pointInPolygon } from './poly.js';
 import type { Vec2 } from './geom2d.js';
-import type { Plan } from './plan.js';
+import type { Plan, Wall } from './plan.js';
+
+function foundationGap(planned: Wall, existing: Wall, gap: number): boolean {
+  return planned.kind === 'new' && existing.kind === 'existing' && gap <= planned.framing.foundationGap + 1;
+}
+
+export function isConcreteBacked(plan: Plan, wall: Wall): boolean {
+  return wall.kind === 'new' && (wall.againstFoundation ||
+    nearestParallelWall(plan, wall.id, (other, gap) => foundationGap(wall, other, gap)) !== null);
+}
 
 /** Planning quantities for new wall construction. Existing framing is excluded. */
 export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan), faces?: RoomFace[]) {
@@ -17,15 +26,15 @@ export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan), faces?: 
     const cuts = plan.cutouts.filter((item) => item.wallId === wall.id);
     const removed = openings.reduce((sum, item) => sum + item.width * Math.min(item.height, Math.max(0, wall.height - item.sill)), 0)
       + cuts.reduce((sum, item) => sum + Math.abs(polygonArea(item.points)), 0);
-    drywallIn2 += 2 * Math.max(0, wallLength(plan, wall) * wall.height - removed);
+    drywallIn2 += (isConcreteBacked(plan, wall) ? 1 : 2) * Math.max(0, wallLength(plan, wall) * wall.height - removed);
   }
   return {
     studs: framing.filter((member) => member.kind === 'stud' || member.kind === 'king' || member.kind === 'jack' || member.kind === 'cripple').length,
     plateFeet: framing.filter((member) => member.kind === 'plate').reduce((sum, member) => sum + member.len / 12, 0),
     drywallSqFt: drywallIn2 / 144,
     drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
-    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? rooms.flatMap(({ room, face }) => face ? [{ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt }] : []) : floorRegions(plan, faces, rooms)),
-    narrowHallways: rooms.flatMap(({ room, face }) => {
+    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? uniqueRoomFaces(rooms).map(({ room, face }) => ({ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt })) : floorRegions(plan, faces, rooms)),
+    narrowHallways: uniqueRoomFaces(rooms).flatMap(({ room, face }) => {
       if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || !face) return [];
       const corners = mergeCollinearEdges(face.inner);
       if (corners.length !== 4) return [];
@@ -55,7 +64,9 @@ function mergeCollinearEdges(poly: Vec2[]): Vec2[] {
  * Called only when an edited plan changes, never on unchanged drag frames. */
 export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
   if(kind==='wall'){
-    const nearest=nearestParallelWall(plan,id);
+    const wall = plan.walls.find(item => item.id === id);
+    const nearest = wall && nearestParallelWall(plan, id, (other, gap) =>
+      !foundationGap(wall, other, gap) && !foundationGap(other, wall, gap));
     if(nearest&&nearest.gap<36)return `Tight clearance: ${Math.round(nearest.gap)}" hallway (min 36")`;
   }
   if(kind==='fixture'){

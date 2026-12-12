@@ -13,6 +13,11 @@ export class PlanEditTarget {
   private previewOwner: unknown;
   constructor(private readonly session: PlanSession) {}
   get plan(): Plan { return this.session.review.effectivePlan(this.session.store.plan); }
+  get editing(): boolean {
+    if (this.group === 'base') return this.session.store.editing;
+    return this.group === 'preview' && this.groupOwner === this.session.review.activeProposal
+      && this.session.review.isEditingPreview(this.session.store.plan);
+  }
   get blocked() { return this.session.store.blocked; }
   private syncOwner(): boolean {
     const {store, review} = this.session;

@@ -118,7 +118,6 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
   const { a, b } = wallEnds(d, w as Wall);
   const p = add(a, scale(sub(b, a), t));
   const node = { id: newId('n'), x: p.x, y: p.y };
-  d.nodes.push(node);
   const total = dist(a, b);
   const cut = total * t;
   // A wall cannot meet another in the middle of a door or window.
@@ -128,6 +127,12 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
     if (f.shape === 'rect' && f.attachment.wallId === w.id && Math.abs(f.attachment.offset - cut) < f.width / 2)
       throw new EditBlocked('A wall cannot split through a wall fixture.');
   }
+  if (w.kind === 'existing' && d.cutouts.some(c => {
+    if (c.wallId !== w.id) return false;
+    const bounds = cutoutBounds(c);
+    return cut > bounds.u && cut < bounds.u + bounds.width;
+  })) throw new EditBlocked('A wall cannot split through a cut-out.');
+  d.nodes.push(node);
   const second = {
     ...JSON.parse(JSON.stringify(w)),
     id: newId('w'),
@@ -244,13 +249,10 @@ export function setWallLength(d: Draft<Plan>, wallId: string, length: number, ke
     if (Math.abs(od.x * dir.x + od.y * dir.y) < 0.03) {
       const delta = sub(p, moving);
       moveWall(d, o.id, delta);
-      settleOpenings(d, wallId);
       return true;
     }
   }
-  moving.x = p.x;
-  moving.y = p.y;
-  settleAround(d, [moving.id]);
+  moveNode(d, moving.id, p);
   return true;
 }
 
@@ -334,9 +336,39 @@ function settleOpenings(d: Draft<Plan>, wallId: string): void {
   }
 }
 
-/** Settle the openings of every wall that ends at one of these nodes. */
-function settleAround(d: Draft<Plan>, nodeIds: string[]): void {
-  for (const w of d.walls) if (nodeIds.includes(w.a) || nodeIds.includes(w.b)) settleOpenings(d, w.id);
+/** Keep the longitudinal placement when an end changes the wall's coordinate origin. */
+function rebaseWallAttachments(d: Draft<Plan>, wall: Wall, previousStart: Vec2): void {
+  const { a, b } = wallEnds(d, wall);
+  const shift = dot(sub(previousStart, a), norm(sub(b, a)));
+  if (Math.abs(shift) < 1e-8) return;
+  for (const opening of d.openings) if (opening.wallId === wall.id) opening.offset += shift;
+  for (const cutout of d.cutouts) if (cutout.wallId === wall.id)
+    for (const point of cutout.points) point.u += shift;
+  for (const fixture of d.fixtures)
+    if (fixture.shape === 'rect' && fixture.attachment.wallId === wall.id) fixture.attachment.offset += shift;
+}
+
+function settleWallAttachments(d: Draft<Plan>, wall: Wall): void {
+  settleOpenings(d, wall.id);
+  const length = wallLength(d, wall);
+  if (d.cutouts.some(c => c.wallId === wall.id && c.points.some(p => p.u < -1e-6 || p.u > length + 1e-6)))
+    throw new EditBlocked('That would leave a cut-out beyond the end of the wall.');
+  for (const fixture of d.fixtures) {
+    if (fixture.attachment.kind !== 'wall' || fixture.attachment.wallId !== wall.id) continue;
+    const along = fixture.shape === 'rect' ? fixture.attachment.offset : locateOnWall(d, wall, fixture).along;
+    const half = fixture.shape === 'rect' ? fixture.width / 2 : 0;
+    if (along - half < -1e-6 || along + half > length + 1e-6)
+      throw new EditBlocked('That would leave a wall fixture beyond the end of the wall.');
+  }
+}
+
+function settleAround(d: Draft<Plan>, oldNodes: ReadonlyMap<string, Vec2>, translatedWall?: string): void {
+  for (const wall of d.walls) {
+    if (!oldNodes.has(wall.a) && !oldNodes.has(wall.b)) continue;
+    const oldStart = oldNodes.get(wall.a);
+    if (oldStart && wall.id !== translatedWall) rebaseWallAttachments(d, wall, oldStart);
+    settleWallAttachments(d, wall);
+  }
 }
 
 /** True if an opening [offset±width/2] overlaps another on the same wall. */
@@ -501,6 +533,7 @@ export function replaceExistingWalls(
   // A wall you made thicker or thinner, with one face seen: the scan gives
   // the seen face's line for the assumed thickness, so move it to keep that
   // face where the scan saw it at your thickness.
+  const faceShifts = new Map<string, Vec2[]>();
   for (const m of matches) {
     const sg = segments[m.seg]!;
     if (!sg.seenSide || sg.bothFaces) continue;
@@ -512,8 +545,17 @@ export function replaceExistingWalls(
       const { a, b } = wallEnds(d as Plan, dw as Wall);
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const shift = -(dw.thickness - assumed) / 2;
-      moveWall(d, dw.id, { x: (-(b.y - a.y) / len) * side * shift, y: ((b.x - a.x) / len) * side * shift });
+      const delta = { x: (-(b.y - a.y) / len) * side * shift, y: ((b.x - a.x) / len) * side * shift };
+      for (const id of [dw.a, dw.b]) {
+        const shifts = faceShifts.get(id) ?? [];
+        if (!shifts.some(existing => dist(existing, delta) < 1e-6)) shifts.push(delta);
+        faceShifts.set(id, shifts);
+      }
     }
+  }
+  for (const [id, shifts] of faceShifts) {
+    const node = nodeById(d, id)!;
+    for (const delta of shifts) { node.x += delta.x; node.y += delta.y; }
   }
   for (const w of gone) deleteWall(d, w.id);
   let count = matches.length;
@@ -549,11 +591,11 @@ export function replaceExistingWalls(
   }
 
   // 5. Check every wall a moved corner touches, yours included.
-  const touched = d.walls.filter((w) => moves.has(w.a) || moves.has(w.b));
+  const touched = d.walls.filter((w) => moves.has(w.a) || moves.has(w.b) || faceShifts.has(w.a) || faceShifts.has(w.b));
   for (const w of touched) {
     if (wallLength(d, w as Wall) < 1) throw new EditBlocked('Import room refused: it would shrink a wall to nothing. Nothing was changed.');
     try {
-      settleOpenings(d, w.id);
+      settleWallAttachments(d, w);
     } catch (e) {
       if (e instanceof EditBlocked) throw new EditBlocked(`Import room refused (nothing changed): ${e.message}`);
       throw e;
@@ -577,9 +619,10 @@ export function locateOnWall(plan: AnyPlan, wall: Wall, p: Vec2): { along: numbe
 export function moveNode(d: Draft<Plan>, nodeId: string, p: Vec2): void {
   const n = d.nodes.find((x) => x.id === nodeId);
   if (!n) return;
+  const oldNodes = new Map([[nodeId, { x: n.x, y: n.y }]]);
   n.x = p.x;
   n.y = p.y;
-  settleAround(d, [nodeId]);
+  settleAround(d, oldNodes);
 }
 
 /** Slide an opening along its wall. Returns false if it doesn't fit there. */
@@ -760,7 +803,15 @@ export function setJoistHeight(d: Draft<Plan>, height: number): void {
   const old = d.settings.wallHeight;
   d.settings.joistHeight = height;
   d.settings.wallHeight = Math.round(height);
-  for (const w of d.walls) if (w.kind === 'new' && Math.abs(w.height - old) < 0.01) w.height = Math.round(height);
+  for (const wall of d.walls) {
+    if (wall.kind !== 'new' || Math.abs(wall.height - old) >= 0.01) continue;
+    let minimum = 0;
+    for (const opening of d.openings)
+      if (opening.wallId === wall.id) minimum = Math.max(minimum, opening.sill + opening.height);
+    for (const fixture of d.fixtures)
+      if (fixture.shape === 'rect' && fixture.attachment.wallId === wall.id) minimum = Math.max(minimum, fixture.z + fixture.height);
+    wall.height = Math.max(Math.round(height), minimum);
+  }
 }
 
 export function deleteSoffit(d: Draft<Plan>, id: string): void {
@@ -820,21 +871,29 @@ export function splitAtNodes(d: Draft<Plan>): void {
 export function moveWall(d: Draft<Plan>, wallId: string, delta: Vec2): void {
   const w = d.walls.find((x) => x.id === wallId);
   if (!w) return;
+  const oldNodes = new Map<string, Vec2>();
   for (const id of [w.a, w.b]) {
-    const n = d.nodes.find((x) => x.id === id);
-    if (n) {
-      n.x += delta.x;
-      n.y += delta.y;
-    }
+    const node = nodeById(d, id);
+    if (!node) continue;
+    oldNodes.set(id, { x: node.x, y: node.y });
+    node.x += delta.x;
+    node.y += delta.y;
   }
-  // The walls it drags along change length.
-  settleAround(d, [w.a, w.b]);
+  // Point fixtures store plan coordinates rather than a distance from node a.
+  for (const fixture of d.fixtures) {
+    if (fixture.shape !== 'point' || fixture.attachment.kind !== 'wall' || fixture.attachment.wallId !== wallId) continue;
+    fixture.x += delta.x;
+    fixture.y += delta.y;
+  }
+  settleAround(d, oldNodes, wallId);
 }
 
 /** Real (existing) <-> planned (new) wall. */
 export function setWallKind(d: Draft<Plan>, wallId: string, kind: 'new' | 'existing'): void {
   const w = d.walls.find((x) => x.id === wallId);
   if (!w) return;
+  if (kind === 'new' && d.cutouts.some(c => c.wallId === wallId))
+    throw new EditBlocked('Remove the cut-outs before marking this wall as planned.');
   w.kind = kind;
   if (kind === 'existing' && w.source === 'draw') w.source = 'capture';
 }
@@ -853,8 +912,12 @@ export function setWallRemoved(d: Draft<Plan>, wallId: string, removed: boolean)
  */
 export function mergeNode(d: Draft<Plan>, fromId: string, intoId: string): void {
   if (fromId === intoId) return;
+  const from = nodeById(d, fromId);
+  if (!from || !nodeById(d, intoId)) return;
+  const previousStart = { x: from.x, y: from.y };
+  const rebased = new Set<string>();
   for (const w of d.walls) {
-    if (w.a === fromId) w.a = intoId;
+    if (w.a === fromId) { w.a = intoId; rebased.add(w.id); }
     if (w.b === fromId) w.b = intoId;
   }
   const seen = new Set<string>();
@@ -866,7 +929,10 @@ export function mergeNode(d: Draft<Plan>, fromId: string, intoId: string): void 
   }
   for (const id of drop) deleteWall(d, id);
   pruneNodes(d);
-  settleAround(d, [intoId]);
+  for (const w of wallsAtNode(d, intoId)) {
+    if (rebased.has(w.id)) rebaseWallAttachments(d, w, previousStart);
+    settleWallAttachments(d, w);
+  }
 }
 
 /**
@@ -988,7 +1054,7 @@ export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v
   const us = pts.map((p) => p.u);
   const vs = pts.map((p) => p.v);
   if (Math.max(...us) - Math.min(...us) < CUTOUT_MIN_IN || Math.max(...vs) - Math.min(...vs) < CUTOUT_MIN_IN) return null;
-  if (Math.abs(polygonArea(pts)) < CUTOUT_MIN_IN * CUTOUT_MIN_IN) return null;
+  if (Math.abs(polygonArea(pts)) < CUTOUT_MIN_IN * CUTOUT_MIN_IN || !isSimplePolygon(pts.map(({u, v}) => [u, v]))) return null;
   const id = newId('c');
   d.cutouts.push({ id, wallId, points: pts, color: '#f59e0b', evidence: 'manual', confidence: null, locked: false } as Cutout);
   return id;
@@ -1171,7 +1237,7 @@ export function centerItemOnWall(d:Draft<Plan>,kind:DuplicateKind,id:string):boo
 }
 
 /** Nearest parallel wall with positive longitudinal overlap, measured face to face. */
-export function nearestParallelWall(plan:AnyPlan,id:string):{id:string;gap:number;normal:Vec2}|null {
+export function nearestParallelWall(plan:AnyPlan,id:string,accept?: (other: Wall, gap: number) => boolean):{id:string;gap:number;normal:Vec2}|null {
   const w=plan.walls.find(x=>x.id===id);if(!w||w.demolish)return null;
   const {a,b}=wallEnds(plan,w),len=wallLength(plan,w);
   if(len<.5)return null;
@@ -1185,7 +1251,7 @@ export function nearestParallelWall(plan:AnyPlan,id:string):{id:string;gap:numbe
     if(Math.min(len,Math.max(u,v))-Math.max(0,Math.min(u,v))<=.5)continue;
     const center=(ends.a.x-a.x)*nx+(ends.a.y-a.y)*ny;
     const gap=Math.abs(center)-(w.thickness+other.thickness)/2;
-    if(gap<0||best&&best.gap<=gap)continue;
+    if(gap<0||best&&best.gap<=gap||accept&&!accept(other,gap))continue;
     const sign=Math.sign(center);best={id:other.id,gap,normal:{x:nx*sign,y:ny*sign}};
   }
   return best;

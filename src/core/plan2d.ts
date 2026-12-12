@@ -6,7 +6,7 @@ import { wallClearLength, wallEnds } from './ops.js';
 import { ceilingFor } from './ceiling.js';
 import type { CeilingType, Finish, MarkerType, Plan, Room } from './plan.js';
 import { centroid, pointInPolygon } from './poly.js';
-import { findRoomFaces, openSpot, resolveRooms } from './rooms.js';
+import { findRoomFaces, openSpot, resolveRooms, uniqueRoomFaces } from './rooms.js';
 import { formatLength } from './units.js';
 import { computeFootprints, footprintPoly, wallPrisms } from './wallGeometry.js';
 
@@ -66,9 +66,8 @@ export interface RoomSummary {
 
 /** Named rooms with their current area (rooms whose walls no longer close are skipped). */
 export function roomSummaries(plan: Plan, rooms = resolveRooms(plan)): RoomSummary[] {
-  return rooms
-    .filter((r) => r.face)
-    .map((r) => ({ name: r.room.name, areaSqFt: r.face!.areaSqFt, finish: r.room.finish === 'none' ? plan.settings.defaultFloorFinish : r.room.finish }));
+  return uniqueRoomFaces(rooms)
+    .map((r) => ({ name: r.room.name, areaSqFt: r.face.areaSqFt, finish: r.room.finish === 'none' ? plan.settings.defaultFloorFinish : r.room.finish }));
 }
 
 export function renderPlanSvg(plan: Plan, opts: PlanSvgOptions = {}, roomLayout?: {

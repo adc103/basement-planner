@@ -27,7 +27,7 @@ export function findRoomFaces(plan: Plan): RoomFace[] {
   const half = new Map<string, number>(); // "u|v" -> half thickness of that wall
   const adj = new Map<string, Set<string>>();
   for (const w of plan.walls) {
-    if (w.a === w.b) continue;
+    if (w.demolish || w.a === w.b) continue;
     (adj.get(w.a) ?? adj.set(w.a, new Set()).get(w.a)!).add(w.b);
     (adj.get(w.b) ?? adj.set(w.b, new Set()).get(w.b)!).add(w.a);
     half.set(`${w.a}|${w.b}`, w.thickness / 2);
@@ -159,6 +159,18 @@ export function faceAt(faces: RoomFace[], p: Vec2): RoomFace | undefined {
 /** Pair each named room with its current face (null if its walls no longer close). */
 export function resolveRooms(plan: Plan, faces = findRoomFaces(plan)): Array<{ room: Room; face: RoomFace | null }> {
   return plan.rooms.map((room) => ({ room, face: faceAt(faces, room.seed) ?? null }));
+}
+
+/** Give a merged face the same primary room that floor rendering uses. */
+export function uniqueRoomFaces(rooms: ReturnType<typeof resolveRooms>): Array<{ room: Room; face: RoomFace }> {
+  const seen = new Set<RoomFace>();
+  const unique: Array<{ room: Room; face: RoomFace }> = [];
+  for (const { room, face } of rooms) {
+    if (!face || seen.has(face)) continue;
+    seen.add(face);
+    unique.push({ room, face });
+  }
+  return unique;
 }
 
 /**
