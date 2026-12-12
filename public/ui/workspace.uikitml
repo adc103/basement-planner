@@ -51,6 +51,7 @@
         <Button id="ai-close" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
       </div>
     </div>
+    <Button id="ai-brief" class="tactile" variant="secondary" size="sm"><ButtonLabel id="ai-brief-label">Brief: Style, budget, must-keep items...</ButtonLabel></Button>
     <div id="ai-context" class="muted context">No scene context attached</div>
     <div id="ai-thread" class="thread">
       <div id="ai-messages" class="messages">
@@ -66,7 +67,7 @@
       </div>
     </div>
     <div id="ai-review" class="review" style="display: none">
-      <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-undo" size="sm" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon></Button>

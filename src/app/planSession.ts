@@ -169,7 +169,9 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       if (saveFailed) throw new Error('The current plan could not be saved. Export it before switching.');
       const list = parkActiveVariant(previous, store.plan).map(item => item.id === id ? {...item, plan: null} : item);
       if (!saveVariants({active: id, list})) throw new Error('The browser could not save this layout switch.');
-      const saved = storage === undefined ? savePlan(next.plan) : savePlan(next.plan, storage);
+      // The brief describes the design intent shared by the layout family.
+      const layoutPlan={...next.plan,designBrief:store.plan.designBrief};
+      const saved = storage === undefined ? savePlan(layoutPlan) : savePlan(layoutPlan, storage);
       if (!saved) {
         saveVariants(previous);
         throw new Error('The selected layout could not be saved. The current plan is still open.');
@@ -177,14 +179,14 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       switchingLayout = true;
       try {
         sessionReview.discard();
-        store.load(next.plan);
+        store.load(layoutPlan);
       } finally { switchingLayout = false; }
       return next.name;
     },
     savePlanAsVariant(plan, name) {
       const state = readVariants();
       if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved variants.');
-      const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, name), plan };
+      const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, name), plan:{...plan,designBrief:store.plan.designBrief} };
       if (!saveVariants({ ...state, list: [...state.list, entry] })) throw new Error('This browser could not save the layout variant.');
       return entry;
     },

@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { execFileSync } from 'node:child_process';
 import { aiWorkspaceParts } from '../ai-workspace-parts.mjs';
 
@@ -142,6 +142,36 @@ try {
     check('edited review exposes a refine action',await waitUntil(()=>shown('ai-refine')));
     await clickUi('ai-refine');
     check('refinement carries the manually adjusted preview',await waitUntil(()=>browser('status').calls.at(-1)?.prompt.startsWith('Refine around my edits'))&&browser('status').calls.at(-1)?.adjustedPreview===true);
+    check('refinement finishes',await waitUntil(()=>shown('ai-send')));
+    await clickUi('ai-brief');
+    const brief='Warm oak, keep the sofa';
+    check('shared VR keyboard edits the design brief',browser('type',brief).typed===brief&&shown('key-send'));
+    await clickUi('key-send');
+    check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
+    await send('Review a layout with sliders');
+    check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
+    const calls=browser('status').calls.length;
+    await clickUi('spatial-slider-more-5');
+    check('local slider changes only preview width',await waitUntil(()=>browser('surface-state',id).previewWidth===36)&&browser('surface-state',id).committedWidth===undefined);
+    await clickUi('spatial-check-3');
+    check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
+    // The wrist dock is physically closer than the spatial surface. Lower
+    // the left wrist just as a headset user would before reaching past it.
+    check('raised wrist exposes review controls',shown('review-history')&&shown('proposal-apply'));
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    check('lowering the wrist clears the dock while keeping the spatial review visible',
+      await waitUntil(()=>!shown('review-history')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
+    // Require the real native pointer hit, not merely a listed UI target.
+    const compareHit=await aimPanelControl('spatial-slider-less-6');
+    await clickUi('spatial-slider-less-6');
+    const compared=await waitUntil(()=>browser('surface-state',id).fade===.75,8000);
+    check('comparison slider updates ghost blend without a provider call',compareHit.panel==='spatial-surface'&&compareHit.ancestors.includes('spatial-slider-less-6')&&compared&&browser('status').calls.length===calls,
+      JSON.stringify({hit:compareHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
+    const applyHit=await aimPanelControl('spatial-apply-8');
+    await clickUi('spatial-apply-8');
+    const applied=await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active,8000);
+    check('Apply commits only retained operations and manual size',applyHit.panel==='spatial-surface'&&applyHit.ancestors.includes('spatial-apply-8')&&applied,
+      JSON.stringify({hit:applyHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
   }
   if (part === 'walk-talk') {
     browser('camera-enable');

@@ -46,8 +46,8 @@ import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { compressAttachmentImage, disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
-import { resolveSpatialSurface, type SpatialSurface } from './core/spatialUI.js';
-import { previewSpatialMaterial } from './app/spatial-surface-actions.js';
+import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
+import { previewSpatialMaterial, setSpatialParam } from './app/spatial-surface-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing context',
@@ -59,7 +59,7 @@ const PROGRESS: Record<AIProgress, string> = {
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
-const COMMAND_PLACEMENT={distance:.9,elevation:-.42};
+const COMMAND_PLACEMENT={distance:.9,elevation:-.42,lateral:.36};
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
@@ -141,6 +141,9 @@ export class WorkspaceSystem extends createSystem({
   private compact = false;
   private commandPill = false;
   private refineVisible = false;
+  private reviewCountKey='';
+  private shownBrief?:string;
+  private closeBrief?:()=>void;
   private lastReplyLine = 'Ready';
   private inspectorSelection?: {kind:string;id:string};
   private readonly micProps = [{height:8},{height:8},{height:8}];
@@ -252,6 +255,7 @@ export class WorkspaceSystem extends createSystem({
     on('ai-pill-voice-send',()=>this.recorder.finish());
     on('ai-pill-stop',()=>{this.cancelVoice();this.cancelAIRequest();});
     on('ai-pill-done',app=>this.closeWorkspace(app));
+    on('ai-brief',()=>this.editBrief());
     on('ai-refine',app=>{if(appContext().session.review.outcome==='edited')void this.send(app,'Refine around my edits. Preserve my manually adjusted preview and improve surrounding clearances, rugs and alignment.');});
     on('ai-voice-send', () => this.recorder.finish());
     on('ai-voice-cancel', () => {this.cancelVoice();this.say('Recording cancelled.');});
@@ -472,6 +476,15 @@ export class WorkspaceSystem extends createSystem({
       this.reviewKey = reviewKey;
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
       this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
+    }
+    const count=session.review.changeCount,kept=session.review.keptCount;
+    const countKey=count?kept+':'+count:'';
+    if(countKey!==this.reviewCountKey){
+      this.reviewCountKey=countKey;this.setText('ai-proposal-apply-label',count?'Apply '+kept+' of '+count:'Apply');
+      this.doc?.getElementById('ai-proposal-apply')?.setProperties({disabled:!kept});
+    }
+    if(this.shownBrief!==current.designBrief){
+      this.shownBrief=current.designBrief;this.setText('ai-brief-label','Brief: '+(current.designBrief?headsetText(current.designBrief).replace(/\s+/g,' ').slice(0,80):'Style, budget, must-keep items...'));
     }
     const refine=!!reviewKey&&session.review.outcome==='edited';
     if(refine!==this.refineVisible){this.refineVisible=refine;this.doc?.getElementById('ai-refine')?.setProperties({display:refine?'flex':'none'});}
@@ -900,7 +913,7 @@ export class WorkspaceSystem extends createSystem({
     const { session } = appContext();
     const base = session.store.plan;
     const review = session.review;
-    const proposal = review.isCurrent(base) ? review.activeProposal : null;
+    const proposal = review.isCurrent(base) ? review.selectedProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
     const kind = this.inspectorSelection?.kind??app.getValue(AppState, 'selectedKind');
     const id = this.inspectorSelection?.id??app.getValue(AppState, 'selectedId');
@@ -992,7 +1005,7 @@ export class WorkspaceSystem extends createSystem({
       let snapshot=surface;
       const binding={owner:!warning&&review.isCurrent(store.plan)?review.activeProposal:null};
       try {
-        snapshot=resolveSpatialSurface(surface,review.previewPlan??store.plan,(kind,id)=>review.resolveReference(kind,id));
+        snapshot=resolveSpatialSurface(surface,review.previewPlan??store.plan,(kind,id)=>review.resolveReference(kind,id),review.changeCount);
         if(!warning)this.showSurface(snapshot,binding);
       } catch { warning ||= 'The spatial panel target changed. Re-open it or ask again.'; }
       this.chat?.addSurfaceCard(snapshot,()=>this.showSurface(snapshot,binding));
@@ -1008,7 +1021,7 @@ export class WorkspaceSystem extends createSystem({
     const {session}=appContext(),{store,review}=session;
     try{
       const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
-      const resolved=resolveSpatialSurface(surface,plan);
+      const resolved=resolveSpatialSurface(surface,plan,undefined,review.changeCount,binding.owner===review.activeProposal&&!!binding.owner);
       const shown=system.show(resolved, action=>{
         const app=this.queries.app.entities.values().next().value;
         if(!app)return 'The planner is unavailable.';
@@ -1022,14 +1035,27 @@ export class WorkspaceSystem extends createSystem({
           feedback.emit('commit');
           return message;
         }
+        if(action.kind==='setParam'){
+          if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)return 'A different preview is open. Apply or discard it first.';
+          const message=setSpatialParam(session,editTarget(),action);
+          binding.owner=review.activeProposal;
+          if(action.bind.kind==='hidden-region')app.setValue(AppState,'showHiddenRegions',true);
+          return message;
+        }
+        if(action.kind==='toggleProposalChange'){
+          if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active proposal.';
+          review.toggleChange(store.plan,action.changeIndex,action.checked);
+          return review.keptCount+' of '+review.changeCount+' changes kept.';
+        }
         if(action.kind==='applyProposal'||action.kind==='discardProposal'){
           if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active preview.';
           const message=runProposalAction(app,action.kind==='applyProposal'?'apply':'discard');
-          binding.owner=null;
+          if(!review.activeProposal)binding.owner=null;
           return message??undefined;
         }
         if(action.kind==='sendPrompt'){
           if(this.aiRequest||this.voiceRequest||this.cameraRequest||this.attachRequest)return 'Finish the current request first.';
+          if(resolved.anchor.kind==='element')this.inspectorSelection={kind:resolved.anchor.targetKind,id:resolved.anchor.id};
           void this.send(app,action.prompt);
           return 'Thinking...';
         }
@@ -1043,12 +1069,23 @@ export class WorkspaceSystem extends createSystem({
           return;
         }
         return 'This control is not available yet.';
+      },{
+        param:bind=>{
+          if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)return undefined;
+          if(bind.kind==='proposal'&&!review.isCurrent(store.plan))return undefined;
+          return readSurfaceParam(review.isCurrent(store.plan)?review.previewPlan!:store.plan,bind,review.comparisonFade??(review.previewCompareMode==='after'?1:0));
+        },
+        included:index=>!!binding.owner&&binding.owner===review.activeProposal&&review.includesChange(index),
+        count:()=>binding.owner===review.activeProposal?review.changeCount:0,
+        kept:()=>binding.owner===review.activeProposal?review.keptCount:0,
+        subscribe:fn=>review.subscribe(fn),
       });
       if(shown&&this.open)this.setCommandPill(true);
     }catch(error){this.say('Cannot open panel: '+redactAISecrets(error instanceof Error?error.message:String(error)));}
   }
 
   private hideInput(): void {
+    this.closeBrief?.();
     this.setFollowing(false);
     this.presence.clearFocus();
     this.cancelCamera();
@@ -1136,6 +1173,7 @@ export class WorkspaceSystem extends createSystem({
     if(!appContext().session.review.activeProposal)app.setValue(AppState,'tool',Tool.Select);
   }
   private setCommandPill(on:boolean):void {
+    if(on)this.closeBrief?.();
     this.commandPill=on;
     this.doc?.getElementById('ai-body')?.setProperties({display:on?'none':'flex'});
     this.doc?.getElementById('ai-command-pill')?.setProperties({display:on?'flex':'none'});
@@ -1143,6 +1181,25 @@ export class WorkspaceSystem extends createSystem({
     if(on){this.setFollowing(false);this.keyboard?.blur();}
     this.keyboard?.setEnabled(!on&&!this.aiRequest&&!this.voiceRequest&&!this.marking&&!this.cameraMode&&!this.walkTalk);
     this.place();
+  }
+
+  private editBrief():void{
+    const anchor=this.panel?.object3D;
+    if(!anchor||!this.keyboard||this.closeBrief||this.aiRequest||this.voiceRequest)return;
+    const {session}=appContext(),baseId=session.store.plan.createdAt;
+    this.closeBrief=this.keyboard.roomName(anchor,session.store.plan.designBrief,{
+      commit:value=>{
+        if(value.length>600){this.say('Keep the design brief to 600 characters.');return false;}
+        if(appContext().session!==session||session.store.plan.createdAt!==baseId){this.say('The plan changed. Re-open the brief.');return true;}
+        const previous=session.store.plan;
+        session.store.edit('Design brief',draft=>{draft.designBrief=value.trim();});
+        session.review.rebaseDesignBrief(previous,session.store.plan);
+        session.flush();
+        this.say('Design brief saved for future AI requests.');
+        return true;
+      },
+      close:()=>{this.closeBrief=undefined;this.keyboard?.open(this.transcript);},
+    });
   }
 
   private setCompact(compact:boolean):void {

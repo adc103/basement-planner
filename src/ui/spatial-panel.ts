@@ -11,11 +11,12 @@ function heading(head: Object3D): void {
 }
 
 /** Spawn upright in the viewer's current horizontal heading. */
-export function placePanelInFront(object: Object3D, head: Object3D, placement: { distance: number; elevation: number }): void {
+export function placePanelInFront(object: Object3D, head: Object3D, placement: { distance: number; elevation: number; lateral?:number }): void {
   head.getWorldPosition(viewer);
   heading(head);
   position.copy(viewer).addScaledVector(forward, placement.distance);
   position.y += placement.elevation;
+  if(placement.lateral) { offset.set(Math.cos(yaw.y),0,-Math.sin(yaw.y));position.addScaledVector(offset,placement.lateral); }
   object.position.copy(position);
   object.parent?.worldToLocal(object.position);
   viewer.y = position.y;

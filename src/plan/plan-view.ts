@@ -113,6 +113,7 @@ export class PlanViewSystem extends createSystem({
   private revealOpenings?: Plan['openings'];
   private wallsCanReveal = false;
   private highlightInputs: readonly unknown[] = [];
+  private highlightFade=false;
   private fixtureFill!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private fixtureEdges!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private removedHighlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
@@ -336,11 +337,18 @@ export class PlanViewSystem extends createSystem({
       (this.fixtureModels.rects.visible && this.fixtureModels.rects.children.length > 0) ? 1 : 0);
     const activeProposal = review.isCurrent(base) ? review.activeProposal : null;
     const highlightedPlan = activeProposal ? plan : null;
-    if (this.highlightInputs[0] !== activeProposal || this.highlightInputs[1] !== highlightedPlan) {
-      this.highlightInputs = [activeProposal, highlightedPlan];
+    // The normal scene stays depth-correct. Intermediate comparison values
+    // crossfade changed before/after wire silhouettes rather than duplicating
+    // the entire room or breaking the cutout stencil path.
+    const fade=review.comparisonFade;
+    const blending=!!activeProposal&&fade!==null&&fade>0&&fade<1;
+    if (this.highlightInputs[0] !== activeProposal || this.highlightInputs[1] !== highlightedPlan||this.highlightFade!==blending) {
+      this.highlightInputs = [activeProposal, highlightedPlan];this.highlightFade=blending;
       this.drawEdges(this.highlights, activeProposal && plan !== base ? proposalHighlightPositions(plan, review) : new Float32Array());
-      this.drawEdges(this.removedHighlights, activeProposal && plan !== base ? proposalHighlightPositions(base, review, plan) : new Float32Array());
+      this.drawEdges(this.removedHighlights, activeProposal && plan !== base ? proposalHighlightPositions(base, review, blending?undefined:plan) : new Float32Array());
     }
+    this.highlights.material.opacity=blending?.95*fade!:.95;
+    this.removedHighlights.material.opacity=blending?.95*(1-fade!):.95;
     this.floor.visible = floorLayerVisible(layerShown(app, 'floors'), review, base) && !!this.floor.geometry.getAttribute('position')?.count;
     reportDrawn('floors', this.floor.visible ? 1 : 0);
     // RevealSystem runs later in the frame. Use the same committed sources so

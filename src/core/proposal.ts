@@ -1,7 +1,7 @@
 import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
-import { CEILING_TYPES, FINISHES, FixtureSchema, HiddenRegionSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
+import { newId, CEILING_TYPES, FINISHES, FixtureSchema, HiddenRegionSchema, OpeningSchema, PAINTS, type Plan } from './plan.js';
 import { ceilingFor } from './ceiling.js';
 import { resolveFixtureModel } from './builtinModels.js';
 import { fixtureTop, validateFixture } from './fixtures.js';
@@ -12,6 +12,7 @@ import { isSimplePolygon, ModelIdSchema, ProceduralModelSchema } from './procedu
 import { pointInPolygon } from './poly.js';
 import { faceAt, findRoomFaces, type RoomFace } from './rooms.js';
 import type { PlanStore } from './store.js';
+import { proposalDependencies, effectiveSelection, requestedSelection, rebaseManualPreview } from './proposal-selection.js';
 
 const coordinate = z.number().min(-24000).max(24000);
 const point = z.object({ x: coordinate, y: coordinate });
@@ -114,7 +115,7 @@ export function resolveProposalReference(refs: ProposalReferences, kind: Proposa
 }
 export type ProposalOutcome = 'applied' | 'discarded' | 'edited';
 
-export function applyProposal(plan: Plan, input: unknown, references?: ProposalReferences): Plan {
+export function applyProposal(plan: Plan, input: unknown, references?: ProposalReferences, creationIds?:Map<number,string>, sourceIndices?:readonly number[]): Plan {
   const proposal = ProposalSchema.parse(input);
   const touchedRooms = new Set<string>();
   const result = produce(plan, (draft) => {
@@ -150,7 +151,14 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
       if (id != null && !Object.hasOwn(draft.materials,id)) throw new Error(`Material "${id}" is undefined. Define it before using it.`);
     };
     const roomFaces = () => findRoomFaces({ ...draft, walls: draft.walls.filter((wall) => !wall.demolish) });
-    for (const change of proposal.changes) {
+    for (const [index,change] of proposal.changes.entries()) {
+      const stableId=(prefix:string)=>{
+        if(!creationIds)return undefined;
+        const key=sourceIndices?.[index]??index;
+        let id=creationIds.get(key);
+        if(!id){id=newId(prefix);creationIds.set(key,id);}
+        return id;
+      };
       switch (change.kind) {
         case 'hideRealRegion': {
           const r=change.region,previous=draft.hiddenRegions.find(x=>x.id===r.id);
@@ -282,14 +290,14 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
         case 'addWall': {
           const id = addWallBetween(draft, change.a, change.b, {
             height: change.height ?? draft.settings.wallHeight, thickness: change.thickness ?? draft.settings.wallThickness,
-          });
+          },stableId('w'));
           if (!id) throw new Error('The planned wall overlaps an existing segment or is too short.');
           defineRef('wall', change.ref, id, draft.walls);
           break;
         }
         case 'addOpening': {
           const wall = wallForEdit(change.opening.wallId);
-          const id = addOpening(draft, { ...change.opening, wallId: wall.id }, false);
+          const id = addOpening(draft, { ...change.opening, wallId: wall.id }, false,stableId('o'));
           if (!id) throw new Error('That opening does not fit at the requested offset and height. Doors require a zero sill.');
           defineRef('door', change.ref, id, draft.openings);
           break;
@@ -341,7 +349,7 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
           if (existingId) roomForEdit(existingId).seed = change.seed;
           const id = upsertRoom(draft, change.seed, {
             name: change.name, ...(change.finish === undefined ? {} : { finish: change.finish }),
-          }, existingId);
+          }, existingId,stableId('r'));
           touchedRooms.add(id);
           defineRef('room', change.ref, id, draft.rooms);
           break;
@@ -362,7 +370,7 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
               !isSimplePolygon(rounded)) {
             throw new Error('Choose a simple cutout at least 3 inches wide and high, inside a real wall.');
           }
-          const id = addCutout(draft, wall.id, points);
+          const id = addCutout(draft, wall.id, points,stableId('c'));
           if (!id) throw new Error('Choose a simple cutout at least 3 inches wide and high, inside a real wall.');
           defineRef('cutout', change.ref, id, draft.cutouts);
           break;
@@ -496,6 +504,16 @@ export class ProposalReview {
   lastAppliedProposal: Proposal | null = null;
   outcome?: ProposalOutcome;
   private references: ProposalReferences = new Map();
+  private creationIds=new Map<number,string>();
+  private requested:boolean[]=[];
+  private included:boolean[]=[];
+  private kept=0;
+  private readonly listeners=new Set<()=>void>();
+  private dependencies:number[][]=[];
+  private unadjusted:Plan|null=null;
+  previewRevision=0;
+  /** Null is the ordinary binary compare; a slider opts into ghost blending. */
+  comparisonFade:number|null=null;
 
   resolveReference(kind: ProposalTarget, id: string): string {
     return resolveProposalReference(this.references, kind, id);
@@ -513,18 +531,69 @@ export class ProposalReview {
   changedCeilings = new Set<string>();
 
   get previewPlan(): Plan | null { return this.after; }
+  get changeCount():number{return this.included.length;}
+  get keptCount():number{return this.kept;}
+  subscribe(fn:()=>void):()=>void{this.listeners.add(fn);return()=>this.listeners.delete(fn);}
+  private notify():void{for(const fn of this.listeners)fn();}
+  includesChange(index:number):boolean{return this.included[index]===true;}
+  get selectedProposal():Proposal|null{
+    return this.activeProposal&&this.keptCount?{summary:this.activeProposal.summary,changes:this.activeProposal.changes.filter((_,i)=>this.included[i])}:null;
+  }
+  setComparisonFade(value:number):void{
+    if(!Number.isFinite(value))throw Error('Invalid comparison value.');
+    this.comparisonFade=Math.max(0,Math.min(1,value));
+    this.previewCompareMode=this.comparisonFade===0?'before':'after';
+    this.notify();
+  }
+  clearComparisonFade():void{this.comparisonFade=null;}
 
   propose(plan: Plan, input: unknown): void {
     const next = ProposalSchema.parse(input);
     const refs: ProposalReferences = new Map();
-    const after = applyProposal(plan, next, refs);
+    const ids=new Map<number,string>();
+    const after = applyProposal(plan, next, refs,ids);
     if (after === plan) throw new Error('This proposal would make no changes.');
     this.base = plan;
     this.after = after;
     this.activeProposal = next;
     this.references = refs;
+    this.creationIds=ids;
+    this.requested=next.changes.map(()=>true);
+    this.included=this.requested.slice();this.kept=this.included.length;
+    this.dependencies=proposalDependencies(next.changes);
+    this.unadjusted=after;
+    this.previewRevision++;
+    this.comparisonFade=null;
     this.previewCompareMode = 'after';
-    this.refreshDiff(plan, after);
+    if(this.outcome==='edited')this.outcome=undefined;
+    this.refreshDiff(plan, after);this.notify();
+  }
+
+  /** Selection is transactional. An invalid filtered plan or a conflict with
+   * a manual adjustment leaves the old preview, flags and refs untouched. */
+  toggleChange(plan:Plan,index:number,checked:boolean):void {
+    if(!this.isCurrent(plan)||!this.activeProposal||!this.unadjusted||!this.after)throw Error('The proposal is no longer current.');
+    const requested=requestedSelection(this.requested,this.dependencies,index,checked);
+    const included=effectiveSelection(requested,this.dependencies);
+    if(included.every((v,i)=>v===this.included[i])){this.requested=requested;return;}
+    const indices=this.activeProposal.changes.flatMap((_,i)=>included[i]?[i]:[]);
+    const refs:ProposalReferences=new Map(),ids=new Map(this.creationIds);
+    const next=indices.length?applyProposal(plan,{summary:this.activeProposal.summary,changes:indices.map(i=>this.activeProposal!.changes[i])},refs,ids,indices):plan;
+    const adjusted=this.after===this.unadjusted?next:rebaseManualPreview(this.unadjusted,this.after,next);
+    validatePreviewGeometry(plan,adjusted);
+    this.requested=requested;this.included=included;this.kept=indices.length;this.references=refs;this.creationIds=ids;
+    this.unadjusted=next;this.after=adjusted;
+    this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';this.outcome='edited';
+    this.refreshDiff(plan,adjusted);this.notify();
+  }
+
+  /** A committed metadata-only brief edit need not invalidate a geometry preview. */
+  rebaseDesignBrief(previous:Plan,next:Plan):void{
+    if(!this.isCurrent(previous)||!this.after||!this.unadjusted)return;
+    this.base=next;
+    this.after={...this.after,designBrief:next.designBrief};
+    this.unadjusted={...this.unadjusted,designBrief:next.designBrief};
+    this.previewRevision++;this.notify();
   }
 
   private refreshDiff(plan: Plan, after: Plan): void {
@@ -577,6 +646,7 @@ export class ProposalReview {
       this.after = produce(next, d => { d.updatedAt = new Date().toISOString(); });
       this.refreshDiff(base, this.after);
       this.outcome = 'edited';
+      this.notify();
       return true;
     } catch { return false; }
   }
@@ -586,6 +656,7 @@ export class ProposalReview {
   }
 
   apply(store: PlanStore): boolean {
+    if(this.isCurrent(store.plan)&&!this.keptCount)return false;
     if (!this.activeProposal || !this.after || this.base !== store.plan) {
       this.discard();
       return false;
@@ -601,6 +672,8 @@ export class ProposalReview {
   discard(): void {
     if (this.activeProposal) this.outcome = 'discarded';
     this.references.clear();
+    this.creationIds.clear();this.requested=[];this.included=[];this.kept=0;this.dependencies=[];this.unadjusted=null;
+    this.comparisonFade=null;this.previewRevision++;
     this.base = this.after = this.activeProposal = null;
     this.changedWalls.clear();
     this.changedRooms.clear();
@@ -611,5 +684,6 @@ export class ProposalReview {
     this.changedCutouts.clear();
     this.changedCeilings.clear();
     this.previewCompareMode = 'after';
+    this.notify();
   }
 }
