@@ -1,3 +1,4 @@
+import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
@@ -59,7 +60,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
 const START_OVER_CONFIRM_MS = 4000;
 
 const GROUP_HINTS: Record<GroupId, string> = {
-  room: 'Room: bring in the Space Setup room, trace what it missed, and line up the plan or the scan.',
+  room: 'Import Space Setup, trace missing walls, or align the plan and capture.',
   add: 'Add: pick what to place.',
   view: 'View: how walls and the scan show. Nothing here changes the plan.',
 };
@@ -122,6 +123,9 @@ export class MenuSystem extends createSystem({
   private readonly filterY = new OneEuroFilter();
   private readonly filterZ = new OneEuroFilter();
   private placed = false;
+  private readonly dockAnchor = new Vector3();
+  private restingHeight = 0;
+  private askAIActive = false;
   private holdUntil = 0;
   private statusText = '';
   private status: UIKit.Text | null | undefined;
@@ -548,6 +552,11 @@ export class MenuSystem extends createSystem({
     // Shown again later: it appears where it belongs, not eased from where it was.
     else this.placed = false;
     const toolNow = app.getValue(AppState, 'tool') ?? Tool.None;
+    const askAIActive = toolNow === Tool.Workspace && !!app.getValue(AppState, 'workspaceOpen');
+    if (askAIActive !== this.askAIActive) {
+      this.askAIActive = askAIActive;
+      this.doc?.getElementById('ask-ai')?.setProperties({variant:askAIActive?'primary':'secondary'});
+    }
     if (toolNow !== this.lastSelectTool) {
       this.lastSelectTool = toolNow;
       this.doc?.getElementById('tool-select')?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
@@ -581,13 +590,14 @@ export class MenuSystem extends createSystem({
     context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
     const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
-    const statusText=statusBus.resolve(now);
+    const toast = statusBus.toast(now) ||
+      (!visible && walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
+    const status = statusBus.resolve(now);
+    const statusText = status === toast ? (context.toolHint === toast ? '' : context.toolHint) : status;
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
     }
-    const toast = statusBus.toast(now) ||
-      (!visible && walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
     if(toast){
       this.player.head.getWorldPosition(this.head);
       this.player.head.getWorldQuaternion(this.headQuat);
@@ -685,7 +695,7 @@ export class MenuSystem extends createSystem({
    * the panel doesn't jitter with the hand, and it holds still while being
    * pressed (and a moment after), so a press lands where you aimed.
    */
-  private place(obj: { position: Vector3; lookAt: (x: number, y: number, z: number) => void }, delta: number): void {
+  private place(obj: Object3D, delta: number): void {
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
     const now = performance.now();
@@ -699,18 +709,21 @@ export class MenuSystem extends createSystem({
     }
     const { x, y, z } = this.target;
     if (!this.placed) {
-      obj.position.set(this.filterX.reset(x), this.filterY.reset(y), this.filterZ.reset(z));
+      this.dockAnchor.set(this.filterX.reset(x), this.filterY.reset(y), this.filterZ.reset(z));
     } else if (now < this.holdUntil) {
       this.filterX.hold(x);
       this.filterY.hold(y);
       this.filterZ.hold(z);
-      return;
     } else {
-      obj.position.set(this.filterX.update(x, delta), this.filterY.update(y, delta), this.filterZ.update(z, delta));
+      this.dockAnchor.set(this.filterX.update(x, delta), this.filterY.update(y, delta), this.filterZ.update(z, delta));
     }
     // Centred on the headset left to right (no lean towards one eye); aimed a little below the eyes,
     // so a right hand resting low is in front of the panel and its ray can press it.
-    obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
+    obj.position.copy(this.dockAnchor);
+    if (!this.placed || now >= this.holdUntil) obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
+    const height = this.doc?.getElementById('menu-root')?.size.peek()?.[1] ?? 0;
+    if (height && !this.restingHeight) this.restingHeight = height;
+    if (height) obj.translateY((this.restingHeight - height) * .005 * obj.scale.y);
     this.placed = true;
   }
 

@@ -22,6 +22,9 @@
     color: #c9ccd2;
   }
 
+  .error { color: #b91c1c; font-size: 14px; margin-top: 4px; }
+  .error:dark { color: #fca5a5; }
+
   .value {
     color: #1c1d20;
     font-size: 34px;
@@ -54,6 +57,7 @@
 <Panel id="keypad-root" class="root">
   <div class="content">
     <div id="kp-label" class="label">Wall length</div>
+    <div id="kp-error" class="error" style="display: none"></div>
     <div id="kp-value" class="value">_</div>
     <div id="kp-preview" class="label"></div>
     <div class="row">

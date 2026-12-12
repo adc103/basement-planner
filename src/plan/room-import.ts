@@ -27,7 +27,7 @@ const SETTLE_S = 1.5;
  * Brings in the walls from the headset's Space Setup as real (existing)
  * walls. Runs on its own once the room's planes have settled, when Space
  * Setup changed since the last import (and auto-import is on), or when the
- * menu's Import room button sets `importRequested`.
+ * menu's Import Space Setup button sets `importRequested`.
  */
 export class RoomImportSystem extends createSystem({
   app: { required: [AppState] },
@@ -126,14 +126,14 @@ export class RoomImportSystem extends createSystem({
     app.setValue(AppState, 'spaceSetupWalls', result.walls.length);
     const signature = scanSignature(result.walls, []);
     if (!manual && signature === settings.scanSignature) return;
-    // Already refused for this Space Setup version: wait for you to Import room.
+    // Already refused for this Space Setup version: wait for you to Import Space Setup.
     if (!manual && signature === this.refusedSignature) return;
     if (!manual && !settings.autoImportScan) {
       // Never change the plan unasked (a stale Space Setup would look like an
       // old room appearing); just say a scan is available, once.
       if (signature !== this.hinted) {
         this.hinted = signature;
-        app.setValue(AppState, 'message', `Space Setup has ${result.walls.length} walls. Use Import room to add them as real walls.`);
+        app.setValue(AppState, 'message', `Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`);
       }
       return;
     }
@@ -144,7 +144,7 @@ export class RoomImportSystem extends createSystem({
     let count = 0;
     const refusedBefore = store.blocked.count;
     let wallFixtures = 0;
-    store.edit('Import room', (d) => {
+    store.edit('Import Space Setup', (d) => {
       count = replaceExistingWalls(d, result.walls, height);
       const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
       d.fixtures = reconcileScanFixtures(d, detected);
@@ -155,9 +155,9 @@ export class RoomImportSystem extends createSystem({
     });
     if (store.blocked.count !== refusedBefore) {
       // Refused to protect your edits (nothing changed). A background refresh
-      // says so once per Space Setup version; Import room says it every time.
+      // says so once per Space Setup version; Import Space Setup says it every time.
       this.refusedSignature = signature;
-      app.setValue(AppState, 'message', manual ? store.blocked.message : `Space Setup changed, but updating the real walls would lose your edits. Use Import room to see why.`);
+      app.setValue(AppState, 'message', manual ? store.blocked.message : `Space Setup changed, but updating the real walls would lose your edits. Use Import Space Setup to see why.`);
       return;
     }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');

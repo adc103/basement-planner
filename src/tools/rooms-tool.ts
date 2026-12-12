@@ -2,11 +2,12 @@ import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { interaction } from '../input/interaction-router.js';
-import { createSystem, Group, Vector3, type Entity, type Sprite } from '@iwsdk/core';
+import { createSystem, Group, Vector3, type Entity, type Sprite, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection } from '../app-state-component.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
+import { PanelScreenBounds, type ScreenBounds } from '../ui/panel-screen-bounds.js';
 import { upsertRoom } from '../core/ops.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import { RightSelectTracker } from '../input/right-select.js';
@@ -27,16 +28,23 @@ export class RoomsToolSystem extends createSystem({
   private select = new RightSelectTracker();
   private pending: { x: number; z: number } | null = null;
   private labels!: Group;
-  private labelKey = '';
   private o = new Vector3();
   private d = new Vector3();
   private ring!: SnapVisuals;
+  private labelPlan?: import('../core/plan.js').Plan;
+  private readonly panelProjection = new PanelScreenBounds();
+  private readonly cover: { panel: Entity; root: UIKit.Component<any>; bounds: ScreenBounds; active: boolean }[] = [];
 
   init(): void {
     this.ring = new SnapVisuals(this.world, 'RoomsCursor');
     this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
+    for (const id of ['menu','inspector','keypad','workspace']) {
+      const panel = this.world.getSceneEntity(id);
+      const root = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById(id + '-root');
+      if (panel && root) this.cover.push({panel,root,bounds:{left:0,right:0,bottom:0,top:0,near:0},active:false});
+    }
     planSpace.add(this.labels); // built in plan space
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['rooms'], {
       id: 'rooms', onUpdate: ctx => this.onUpdate(ctx), onExit: () => {
@@ -54,7 +62,24 @@ export class RoomsToolSystem extends createSystem({
     if (!app) return;
     this.drawLabels();
     this.labels.visible = layerShown(app, 'roomNames') || selectedOf(app, Selection.Room) !== '';
+    if (this.labels.visible && this.labels.children.length) this.clipLabels();
     reportDrawn('roomNames', this.labels.visible && this.labels.children.length ? 1 : 0);
+  }
+
+  private clipLabels(): void {
+    this.panelProjection.start(this.player.head);
+    for (const cover of this.cover) {
+      const size = cover.root.size.peek();
+      cover.active = !!cover.panel.object3D?.visible && !!size &&
+        this.panelProjection.panel(cover.root, size[0] * .01, size[1] * .01, cover.bounds);
+    }
+    for (const label of this.labels.children) {
+      label.visible = true;
+      for (const cover of this.cover) if (cover.active && this.panelProjection.hides(label, cover.bounds)) {
+        label.visible = false;
+        break;
+      }
+    }
   }
 
   private onUpdate({app}: ToolContext): void {
@@ -109,9 +134,8 @@ export class RoomsToolSystem extends createSystem({
     const { session } = appContext();
     const transform = PLAN_SPACE;
     const plan = session.store.plan;
-    const key = plan.updatedAt;
-    if (key === this.labelKey) return;
-    this.labelKey = key;
+    if (plan === this.labelPlan) return;
+    this.labelPlan = plan;
     for (const c of [...this.labels.children]) disposeTextSprite(c as Sprite);
     for (const { room, face } of resolveRooms(plan)) {
       if (!face) continue;

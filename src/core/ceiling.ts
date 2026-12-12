@@ -135,7 +135,7 @@ export function gridSegments(poly: Vec2[], axisAngle: number, stepU = 24, stepV 
 /** One line for the room panel: the finished height and what limits headroom. */
 export function ceilingSummary(c: CeilingInfo, measured: boolean): string {
   const ft = (v: number) => formatLength(Math.round(v * 4) / 4);
-  if (!measured && c.height === null) return 'Ceiling: measure the joists first (Real, then Ceiling).';
+  if (!measured && c.height === null) return 'Ceiling: measure the joists first (Setup, then Ceiling joists).';
   const parts: string[] = [];
   if (c.type === 'open') parts.push(c.height !== null ? `Open joists at ${ft(c.height)}` : 'Open joists');
   else if (c.type === 'drywall') parts.push(c.height !== null ? `Drywall at ${ft(c.height)}` : 'Drywall');

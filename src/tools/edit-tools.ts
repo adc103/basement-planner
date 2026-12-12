@@ -9,10 +9,10 @@ import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
 import { editTarget } from '../app/edit-target.js';
 import { layerShown, saveShowPrefs } from '../app/show-layers.js';
-import { moveCutoutVertex, upsertRoom, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
+import { moveCutoutVertex, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
-import { faceAt, findRoomFaces, resolveRooms, nextRoomName } from '../core/rooms.js';
+import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -668,6 +668,7 @@ export class EditToolsSystem extends createSystem({
       if (fixture) {
         const id = fixture.fixture.id;
         if (tool === Tool.Select) return this.selectItem(app, fixture.fixture.category === 'soffit' ? Selection.Soffit : Selection.Fixture, id);
+        if (fixture.fixture.locked) return this.say(app, 'Unlock this fixture in the Inspector first.');
         store.edit('Delete fixture', (d) => deleteFixture(d, id));
         if(store.plan===plan)return;
         this.clearSelection(app, id);
@@ -679,6 +680,7 @@ export class EditToolsSystem extends createSystem({
     if (cut) {
       const id = cut.id;
       if (tool === Tool.Delete) {
+        if (cut.locked || hit?.wall.locked) return this.say(app, 'Unlock the wall or cut-out before deleting it.');
         store.edit('Delete cut-out', (d) => deleteCutout(d, id));
         if(store.plan===plan)return;
         this.clearSelection(app, id);
@@ -688,6 +690,7 @@ export class EditToolsSystem extends createSystem({
     }
     if (tool === Tool.Delete) {
       if (!hit) return this.say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
+      if (hit.wall.locked || hit.opening?.locked) return this.say(app, 'Unlock the wall or opening before deleting it.');
       if (hit.opening) {
         const id = hit.opening.id;
         store.edit('Delete door', (d) => deleteOpening(d, id));
@@ -720,10 +723,8 @@ export class EditToolsSystem extends createSystem({
         const face = faceAt(faces, floor);
         const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
         if (named) return this.selectItem(app, Selection.Room, named.room.id);
-        if(face){
-          const roomId=store.edit('Name enclosed room',d=>upsertRoom(d,floor,{name:nextRoomName(d.rooms)}));
-          if(roomId)return this.selectItem(app,Selection.Room,roomId);
-        }
+        if (face) this.say(app, 'To name this room, choose Add > Room name.');
+
       }
       this.selectItem(app, Selection.None, '');
     }
