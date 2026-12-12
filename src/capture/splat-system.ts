@@ -20,6 +20,27 @@ export const renderChecks = { lateModeChanges: 0 };
 /** View-dependent colour (SH) kept: Hyperscape uses all 3 degrees and they visibly change the look. */
 export const SH_DEGREE = 3;
 
+type FoveationLayer={fixedFoveation?:number|null};
+/** Own only the active layer's override, restoring the runtime's previous value. */
+export class SplatFoveation {
+  private layer:FoveationLayer|null=null;
+  private previous:number|null=0;
+  update(layer:FoveationLayer|null,active:boolean):void {
+    if(this.layer&&(this.layer!==layer||!active))this.restore();
+    if(!active||!layer||this.layer===layer)return;
+    try {
+      const previous=layer.fixedFoveation;
+      if(typeof previous!=='number'&&previous!==null)return;
+      layer.fixedFoveation=1;
+      this.previous=previous;this.layer=layer;
+    }catch{ /* Unsupported, read-only or ended XR layer. */ }
+  }
+  restore():void {
+    const layer=this.layer;this.layer=null;
+    if(layer)try{layer.fixedFoveation=this.previous;}catch{}
+  }
+}
+
 /**
  * Shows the capture's splat (the photoreal scan) through see-through cuts,
  * placed exactly where the scan was lined up: splat and room mesh share the
@@ -44,6 +65,8 @@ export class SplatSystem extends createSystem({
   /** The frame rate asked for while the scan shows (and what to go back to). */
   private rateShown: boolean | null = null;
   private rateSession: XRSession | null = null;
+  private readonly foveation=new SplatFoveation();
+  private readonly restoreFoveation=()=>this.foveation.restore();
 
   get hiddenScan(){return this.cuts.hiddenScan;}
   init(): void {
@@ -52,7 +75,9 @@ export class SplatSystem extends createSystem({
     this.root.add(this.upright);
     this.world.createTransformEntity(this.root);
     this.cuts.renderer = this.world.renderer;
-    this.cleanupFuncs.push(()=>this.cuts.unload());
+    const xr=this.world.renderer.xr;
+    xr.addEventListener('sessionend',this.restoreFoveation);
+    this.cleanupFuncs.push(()=>{xr.removeEventListener('sessionend',this.restoreFoveation);this.foveation.restore();this.cuts.unload();});
     debugLog.live.splatSettings = describeSplatSettings(splatSettings);
   }
 
@@ -108,6 +133,8 @@ export class SplatSystem extends createSystem({
     this.cuts.update(shows, session.review.effectivePlan(session.store.plan), pose, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
     perfContext.splatSet = this.cuts.shown.count ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]` : '';
     this.appliedFrame = frameClock.n;
+    const xr=this.world.renderer.xr;
+    this.foveation.update(xr.getSession()?xr.getBaseLayer() as FoveationLayer|null:null, (shows&&this.cuts.shown.count>0)||hidden);
     this.frameRate(shows||hidden);
     perfContext.splat = shows ? this.mode : 'off';
     if (shows) splatWork.drawnFrames++;
