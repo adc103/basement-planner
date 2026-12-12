@@ -163,6 +163,7 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
+  private reviewCountKey='';
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
   private backgroundAI = '';
@@ -492,6 +493,9 @@ export class MenuSystem extends createSystem({
     const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const camera = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceCamera') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const key = camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
+    const reviewCount=review.changeCount,kept=review.keptCount;
+    const countKey=reviewCount?kept+':'+reviewCount:'';
+    if(countKey!==this.reviewCountKey){this.reviewCountKey=countKey;this.doc?.getElementById<UIKit.Text>('proposal-apply-label')?.setProperties({text:reviewCount?'Apply '+kept+' of '+reviewCount:'Apply'});this.doc?.getElementById('proposal-apply')?.setProperties({disabled:!kept});}
     const reviewChanged=key!==this.reviewKey;
     if (reviewChanged) {
       this.reviewKey = key;
