@@ -404,7 +404,7 @@ export class WorkspaceSystem extends createSystem({
           this.loadedDraft = draft;
           this.updateTranscript(draft);
         }
-        if (!this.aiRequest && !this.voiceRequest) this.keyboard?.open(this.transcript);
+        this.keyboard?.open(this.transcript);
         this.say(session.review.activeProposal ? 'Review the proposed changes below' : '');
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
