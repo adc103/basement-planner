@@ -638,6 +638,7 @@ try {
 process.exit(failed() || process.exitCode ? 1 : 0);
 }).result.entities[0].entityIndex;
     check('assistant spawns one native spatial panel with color options',await waitUntil(()=>shown('spatial-swatch-1')&&shown('spatial-surface-dismiss')));
+    check('spatial reply tucks the expanded chat into the command pill',await waitUntil(()=>shown('ai-pill-expand')&&!shown('ai-send')));
     const initialCalls=browser('status').calls.length;
     const before=browser('surface-state',id);
     await clickUi('spatial-swatch-1');
@@ -646,6 +647,8 @@ process.exit(failed() || process.exitCode ? 1 : 0);
     check('second swatch updates only preview',await waitUntil(()=>browser('surface-state',id).previewColor==='#223366')&&browser('surface-state',id).committedColor===before.committedColor&&browser('status').calls.length===initialCalls);
     await clickUi('spatial-surface-dismiss');
     check('dismiss removes the native input targets',await waitUntil(()=>!shown('spatial-swatch-1')));
+    await clickUi('ai-pill-expand');
+    check('expanded chat restores transcript and composer',await waitUntil(()=>shown('ai-send')&&!shown('ai-pill-expand')));
     const reopen=targets().find(t=>t.name.startsWith('ai-surface-reopen-'));
     if(!reopen)throw Error('Missing chat recall card');
     await clickUi(reopen.name);
@@ -655,6 +658,17 @@ process.exit(failed() || process.exitCode ? 1 : 0);
     await clickUi('spatial-choice-4');
     check('agent choice sends one prompt and replaces the existing panel',await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Pick a favorite paint color'&&inspect(panel,'#spatial-surface-title')?.text==='Recommended color'&&!shown('spatial-swatch-1')));
     await clickUi('spatial-surface-dismiss');
+    await clickUi('ai-pill-done');
+    check('selected wall exposes contextual AI chips',await waitUntil(()=>shown('insp-ai-chip-0')&&shown('insp-speak')));
+    await clickUi('insp-ai-chip-0');
+    check('Inspector opens compact workspace with focused wall context and anchored swatches',await waitUntil(()=>shown('ai-pill-expand')&&shown('spatial-swatch-1'))&&browser('status').calls.at(-1)?.selected==='wall'&&browser('status').calls.at(-1)?.prompt.startsWith('Suggest 5 paint colors'));
+    await clickUi('spatial-swatch-1');
+    await clickUi('spatial-swatch-2');
+    await clickUi('spatial-surface-dismiss');
+    await clickUi('ai-pill-expand');
+    check('edited review exposes a refine action',await waitUntil(()=>shown('ai-refine')));
+    await clickUi('ai-refine');
+    check('refinement carries the manually adjusted preview',await waitUntil(()=>browser('status').calls.at(-1)?.prompt.startsWith('Refine around my edits'))&&browser('status').calls.at(-1)?.adjustedPreview===true);
   }
   if (part === 'walk-talk') {
     browser('camera-enable');
