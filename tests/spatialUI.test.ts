@@ -20,7 +20,7 @@ function surface(id:string):SpatialSurface {
 function sample(){
   const session=createPlanSession({storage:null});
   let id='';
-  session.store.edit('Wall',d=>{id=addWallBetween(d,{x:0,y:0},{x:120,y:0},{kind:'new'})!;});
+  session.store.edit('Wall',d=>{id=addWallBetween(d,{x:0,y:0},{x:120,y:0},{kind:'new',height:96,thickness:4.5})!;});
   return {session,id,target:new PlanEditTarget(session)};
 }
 describe('spatial surface contract',()=>{
