@@ -1,0 +1,18 @@
+<style>
+  .root { width: 400px; padding: 14px; flex-direction: column; gap: 9px; }
+  .header { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+  .title { font-size: 22px; font-weight: 600; color: #f4f4f5; flex-shrink: 1; }
+  .status { font-size: 15px; color: #b8bbc0; }
+  .pill { width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: .65; align-self: center; pointer-events: none; }
+  .tactile:hover { background-color: #465563; }
+  .tactile:active { background-color: #253f50; }
+</style>
+<Panel id="spatial-surface-root" class="root">
+  <div class="header">
+    <div id="spatial-surface-title" class="title">AI design options</div>
+    <Button id="spatial-surface-dismiss" class="tactile" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button>
+  </div>
+  <div id="spatial-surface-body" style="flex-direction: column; gap: 8px; width: 100%; max-height: 400px; overflow: scroll"></div>
+  <div id="spatial-surface-status" class="status">Choose an option.</div>
+  <div id="spatial-surface-grab-pill" class="pill"></div>
+</Panel>
