@@ -371,7 +371,7 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
           const cutout = draft.cutouts.find((item) => item.id === resolve('cutout', change.id));
           if (!cutout || cutout.locked) throw new Error('Choose a cutout that exists and is unlocked.');
           wallForEdit(cutout.wallId);
-          deleteCutout(draft, change.id);
+          deleteCutout(draft, cutout.id);
           break;
         }
         case 'deleteFixture': {
