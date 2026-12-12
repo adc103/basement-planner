@@ -10,7 +10,7 @@ import type { SpatialMark } from './marks.js';
 import { wallEnds, wallLength } from './ops.js';
 import type { Plan } from './plan.js';
 import { faceAt, findRoomFaces, openSpot, resolveRooms } from './rooms.js';
-import { materialTakeoff } from './takeoff.js';
+import { isConcreteBacked, materialTakeoff } from './takeoff.js';
 
 export interface AIViewer {
   position: number[];
@@ -112,26 +112,27 @@ export interface AISelection { kind: string; id: string }
 
 const sorted = <T extends { id: string }>(items: readonly T[]) =>
   [...items].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const EMPTY_IDS = new Set<string>();
 const inches = (value: number) => Math.round(value * 100) / 100;
 const xy = (p: { x: number; y: number }) => [inches(p.x), inches(p.y)];
 
 /** JSON-ready design context. All geometry, including clearance dimensions, is in plan inches. */
-export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null, detectedObjects: readonly AIDetectedObject[] = [], hasCapture=false) {
+export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], selection: AISelection | null, viewer: AIViewer | null = null, detectedObjects: readonly AIDetectedObject[] = [], hasCapture=false, requestedModels: ReadonlySet<string> = EMPTY_IDS) {
   const walls = sorted(plan.walls).map((w) => {
     const { a, b } = wallEnds(plan, w);
     return { id: w.id, a: xy(a), b: xy(b), thickness: inches(w.thickness), length: inches(wallLength(plan, w)), height: inches(w.height), kind: w.kind,
-      removed: w.demolish, locked: w.locked, paint: w.paint, materialId:w.materialId, studSize: w.framing.studSize };
+      removed: w.demolish, locked: w.locked, concreteBacked: isConcreteBacked(plan, w), source: w.source, paint: w.paint, materialId:w.materialId, studSize: w.framing.studSize };
   });
   const openings = sorted(plan.openings).map((o) => ({
     id: o.id, wall: o.wallId, type: o.type, kind: o.kind, offset: inches(o.offset), width: inches(o.width),
-    height: inches(o.height), sill: inches(o.sill), hinge: o.hinge, swing: o.swing, locked: o.locked,
+    height: inches(o.height), sill: inches(o.sill), scanned: o.fromScan, hinge: o.hinge, swing: o.swing, locked: o.locked,
   }));
   const fixtures = sorted(plan.fixtures).map((f) => {
     const poly = fixtureFootprint(plan, f);
     const xs = poly.length ? poly.map((p) => p.x) : [f.x];
     const ys = poly.length ? poly.map((p) => p.y) : [f.y];
     const top = fixtureTop(plan, f);
-    return { id: f.id, shape: f.shape, category: f.category, label: f.label, kind: f.kind, locked: f.locked,
+    return { id: f.id, shape: f.shape, category: f.category, label: f.label, kind: f.kind, locked: f.locked, source: f.source,
       attachment: f.attachment, yaw: f.shape === 'box' ? f.yaw : undefined, size: [f.width, f.depth, top - f.z].map(inches),
       bounds: [[Math.min(...xs), Math.min(...ys), f.z], [Math.max(...xs), Math.max(...ys), top]].map((p) => p.map(inches)),
       assetId: f.assetId, materialId: f.materialId, hiddenBy:plan.hiddenRegions.find(r=>r.fixtureId===f.id)?.id };
@@ -150,7 +151,9 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
   const models = sorted(Object.entries({ ...BUILTIN_MODELS, ...plan.models }).map(([id, model]) => ({
     id, bounds: model.bounds, partCount: isScriptModel(model) ? 0 : model.parts.length,
     ...(isScriptModel(model) ? { kind: 'script' } : {}),
-    ...(id === selectedAsset || recent.has(id) ? (isScriptModel(model) ? { code: model.code } : { materials: model.materials, parts: model.parts }) : {}),
+    ...(isScriptModel(model)
+      ? (id === selectedAsset || requestedModels.has(id) ? { code: model.code } : {})
+      : (id === selectedAsset || requestedModels.has(id) || recent.has(id) ? { materials: model.materials, parts: model.parts } : {})),
   })));
   const ceiling = {
     joistHeight: plan.settings.joistHeight,
@@ -163,12 +166,12 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
   const cutouts = sorted(plan.cutouts).map(({ id, wallId, points, color }) => {
     const u = points.map((p) => p.u), v = points.map((p) => p.v);
     const bottom = Math.min(...v), left = Math.min(...u);
-    return { id, wallId, color, offset: inches(left), width: inches(Math.max(...u) - left),
+    return { id, wallId, color, points: points.map(({ u, v }) => [inches(u), inches(v)]), offset: inches(left), width: inches(Math.max(...u) - left),
       height: inches(Math.max(...v) - bottom), bottom: inches(bottom) };
   });
   const rooms = resolved.map(({ room, face }) => ({
     id: room.id, label: room.name, finish: room.finish, floorMaterialId:room.floorMaterialId, ceilingMaterialId:room.ceilingMaterialId, seed: xy(room.seed), inner: face?.inner.map(xy) ?? null,
-    holes: face?.holes.map((hole) => hole.map(xy)) ?? [],
+    holes: face?.holes.map((hole) => hole.map(xy)) ?? [], areaSqFt: face ? inches(face.areaSqFt) : null,
   }));
   const toA = (o: Plan['openings'][number]) => o.offset - o.width / 2;
   const toB = (o: Plan['openings'][number]) => o.offset + o.width / 2;
@@ -186,7 +189,11 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     side: f.attachment.kind === 'wall' ? f.attachment.side : null,
     planningEnvelope: [Math.max(30, inches(f.width)), 36, Math.max(78, inches(fixtureTop(plan, f)))],
   }));
-  return { revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models, materials:sorted(Object.entries(plan.materials).map(([id,material])=>({id,...material}))),
+  const measures = sorted(plan.measures).map(({id,a,b,truth}) => ({
+    id, a:[a.x,a.y,a.z].map(inches), b:[b.x,b.y,b.z].map(inches),
+    distanceIn: inches(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)), measuredIn: truth === null ? null : inches(truth),
+  }));
+  return { measures, revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models, materials:sorted(Object.entries(plan.materials).map(([id,material])=>({id,...material}))),
     takeoff: { studs: takeoff.studs, plateFeet: inches(takeoff.plateFeet), drywallSheets: takeoff.drywallSheets,
       flooring: takeoff.flooring.map((entry) => ({ ...entry, areaSqFt: inches(entry.areaSqFt) })) },
     marks: marks.map((m) => m.kind === 'area'

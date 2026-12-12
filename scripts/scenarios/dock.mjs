@@ -217,6 +217,7 @@ check('View changes the planned-wall display without editing the plan', after.di
 await sleep(3800);
 check('transient display confirmation expires back to resting context', !/^Planned walls: /.test(dockLayout('#menu-status').elements[0]?.text ?? ''));
 check('View no longer duplicates the Sounds setting',!shown().has('sound-effects'));
+cli(['browser','run','scripts/seed-layout-variant.mjs']);
 await clickUi('open-settings');
 const settingsEntity=cli(['ecs','find'],{namePattern:'^Settings Panel$'}).result.entities[0].entityIndex;
 const settingsText=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-label'}).result.elements[0]?.text;
@@ -240,6 +241,16 @@ await clickUi('settings-floor-lvp');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
 check('manual whole floor finish works without named-room setup',floor.floorFinish==='lvp'&&state(app).showFloorFinishes);
 await clickUi('settings-floor-none');
+const activeLayout = settingsText('layout');
+const chooseLayout = async label => {
+  for (let step = 0; step < 20 && settingsText('layout') !== label; step++) await clickUi('settings-layout');
+  if (settingsText('layout') !== label) throw Error('Settings did not offer '+label);
+};
+await chooseLayout('Layout: Headset test layout');
+await clickUi('settings-layout-open');
+check('Settings opens the chosen layout', cli(['browser','run','scripts/seed-layout-variant.mjs']).result.name === 'Headset test layout');
+await chooseLayout(activeLayout);
+await clickUi('settings-layout-open');
 await clickUi('settings-done');
 check('Done restores wrist controls',!state(app).settingsOpen && shown().has('group-add'));
 await clickUi('group-add');

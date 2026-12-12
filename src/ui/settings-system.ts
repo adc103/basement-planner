@@ -1,10 +1,11 @@
 import { sharpTextLayersEnabled, setSharpTextLayers } from '../app/panel-layer-preference.js';
 import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
-import { AppState, Tool } from '../app-state-component.js';
-import { loadAIConfig, saveAIConfig, MODEL_PRESETS } from '../ai/config.js';
+import { AppState, Selection } from '../app-state-component.js';
+import { AI_CONFIG_KEY, loadAIConfig, saveAIConfig, MODEL_PRESETS, type AIConfig } from '../ai/config.js';
 import { VoicePlayback } from '../ai/voice.js';
 import { workspacePreferences, saveWorkspacePreferences } from '../app/workspace-preferences.js';
 import { feedback } from '../input/feedback.js';
+import { appContext } from '../app/context.js';
 import { editTarget } from '../app/edit-target.js';
 import { FINISHES } from '../core/plan.js';
 import { setWholeFloorFinish } from '../core/flooring.js';
@@ -21,10 +22,22 @@ export function formatModelSlug(model:string):string {
     return word.charAt(0).toUpperCase()+word.slice(1);
   }).join(' ')||model;
 }
+/** Keep the last custom model for this provider available after cycling presets. */
+export function nextSettingsModel(config: AIConfig, storage: Pick<Storage, 'getItem' | 'setItem'>): string | undefined {
+  const presets = MODEL_PRESETS[config.provider].map(preset => preset.id);
+  if (!presets.length) return undefined;
+  const key = AI_CONFIG_KEY + ':headset-model:' + config.provider;
+  if (!presets.includes(config.model)) storage.setItem(key, config.model);
+  const saved = storage.getItem(key);
+  if (saved && !presets.includes(saved)) presets.push(saved);
+  return presets[(presets.indexOf(config.model) + 1) % presets.length];
+}
+
 export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
   private panel?:Entity;
   private doc?:UIKitMLAsset;
   private shown=false;
+  private layoutChoice = '';
   private playback=new VoicePlayback(undefined, status => { if (this.shown) this.say(status.message,status.route==='error'); });
   private depth?:DepthSensingSystem;
   init():void{
@@ -40,10 +53,30 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     };
     on('settings-done',app=>app.setValue(AppState,'settingsOpen',false));
     on('settings-model',()=>{
-      const config=loadAIConfig(),presets=MODEL_PRESETS[config.provider];
-      if(!presets.length)return this.say('Choose a live provider in Companion > AI Setup first.');
-      const index=presets.findIndex(p=>p.id===config.model);
-      try{saveAIConfig({...config,model:presets[(index+1)%presets.length]!.id});this.say('Model saved.');}catch{this.say('Could not save model.');}
+      try {
+        const config = loadAIConfig();
+        const model = nextSettingsModel(config, localStorage);
+        if (!model) return this.say('Choose a live provider in Companion > AI Setup first.');
+        saveAIConfig({...config,model});
+        this.say('Model saved.');
+      } catch { this.say('Could not save model.', true); }
+    });
+    on('settings-layout', () => {
+      const {active,list} = appContext().session.readLayoutVariants();
+      const choices = list.filter(item => item.id === active || item.plan);
+      const at = choices.findIndex(item => item.id === (this.layoutChoice || active));
+      this.layoutChoice = choices[(at + 1) % choices.length]?.id ?? active;
+    });
+    on('settings-layout-open', app => {
+      if (!this.layoutChoice) return;
+      try {
+        const name = appContext().session.openLayoutVariant(this.layoutChoice);
+        app.setValue(AppState,'selectedKind',Selection.None);
+        app.setValue(AppState,'selectedId','');
+        this.say(`Opened ${name}.`);
+      } catch (error) {
+        this.say(error instanceof Error ? error.message : 'Could not open this layout.', true);
+      }
     });
     on('settings-voice',()=>{const value=!workspacePreferences().voiceReplies;saveWorkspacePreferences({voiceReplies:value});if(!value)this.stopVoice();});
     on('settings-camera',()=>saveWorkspacePreferences({camera:!workspacePreferences().camera}));
@@ -75,12 +108,17 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     const show=!!app.getValue(AppState,'settingsOpen')&&this.world.renderer.xr.getSession()!==null;
     if(show===this.shown)return;
     this.shown=show;setPanelActive(this.panel,show);
-    if(show){if(this.panel?.object3D)placePanelInFront(this.panel.object3D,this.player.head,PLACEMENT);this.refresh();}
+    if(show){this.layoutChoice='';if(this.panel?.object3D)placePanelInFront(this.panel.object3D,this.player.head,PLACEMENT);this.refresh();}
     else{app.setValue(AppState,'settingsOpen',false);this.stopVoice();}
   }
   private stopVoice():void{this.playback.stop();}
   private say(text:string,error=false):void{this.doc?.getElementById<UIKit.Text>('settings-status')?.setProperties({text,color:error?'#f87171':'#b8bbc0'});}
   private refresh():void{
+    const variants = appContext().session.readLayoutVariants();
+    const choice = variants.list.find(item => item.id === (this.layoutChoice || variants.active));
+    this.doc?.getElementById('settings-layout-row')?.setProperties({display:variants.list.length > 1 ? 'flex' : 'none'});
+    this.doc?.getElementById<UIKit.Text>('settings-layout-label')?.setProperties({text:'Layout: ' + (choice?.name ?? 'Current')});
+    this.doc?.getElementById('settings-layout-open')?.setProperties({disabled:!choice?.plan || choice.id === variants.active});
     const config=loadAIConfig(),prefs=workspacePreferences();
     this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({text:'Model: '+(config.provider==='demo'?'Local demo':MODEL_PRESETS[config.provider].find(p=>p.id===config.model)?.label??formatModelSlug(config.model))});
     const toggle=(id:string,label:string,value:boolean)=>{

@@ -1,3 +1,4 @@
+import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
 import {regionForFixture} from './core/hidden-regions.js';
 import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} from './plan/diminished-view.js';
@@ -43,7 +44,7 @@ import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Plan } from './core
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
 import { FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
-import { faceAt, findRoomFaces } from './core/rooms.js';
+import { availableRoomName, faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
 
 const ROOM_CHIPS = ROOM_NAMES.filter((n) => n !== 'Room');
@@ -73,6 +74,7 @@ export class InspectorSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private panel: Entity | undefined;
+  private closeRoomKeyboard?: () => void;
   private deleted: { plan: Plan; kind: string; id: string } | null = null;
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
@@ -119,6 +121,7 @@ export class InspectorSystem extends createSystem({
     this.leader.add(this.leaderDot, this.panelDot);
     this.world.createTransformEntity(this.leader);
     this.cleanupFuncs.push(() => {
+      this.closeRoomKeyboard?.();
       this.ribbon.dispose();
       dots.dispose();
       material.dispose();
@@ -292,10 +295,24 @@ export class InspectorSystem extends createSystem({
       });
     }));
     // Room name and floor are one tap each from a set of chips (no cycling).
+    on(this.doc, 'rn-custom', edit('Name room', id => {
+      const room = store().plan.rooms.find(item => item.id === id);
+      const anchor = this.panel?.object3D;
+      if (!room || !anchor || this.closeRoomKeyboard) return;
+      this.closeRoomKeyboard = openRoomKeyboard(anchor, room.name, value => {
+        const name = availableRoomName(store().plan.rooms, value, id);
+        if (!name) { this.say('Enter a room name before saving.'); return false; }
+        return store().edit('Rename room', draft => {
+          const item = draft.rooms.find(candidate => candidate.id === id);
+          if (!item || item.locked) return false;
+          item.name = name;
+          return true;
+        }) === true;
+      }, () => { this.closeRoomKeyboard = undefined; });
+    }));
     ROOM_CHIPS.forEach((name, i) => {
       on(this.doc, `rn-${i}`, edit('Rename room', (id) => {
-        const others = store().plan.rooms.filter((x) => x.id !== id && (x.name === name || x.name.startsWith(`${name} `)));
-        const label = others.length ? `${name} ${others.length + 1}` : name;
+        const label = availableRoomName(store().plan.rooms, name, id);
         store().edit('Rename room', (d) => {
           const room = d.rooms.find((x) => x.id === id);
           if (room) room.name = label;
@@ -490,6 +507,7 @@ export class InspectorSystem extends createSystem({
     if (this.deleted && (!available || exists || plan !== this.deleted.plan)) this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
+      this.closeRoomKeyboard?.();
       this.shownKey = key;
       this.materialCeiling=false;
       this.typing = false;

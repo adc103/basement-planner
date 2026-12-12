@@ -9,7 +9,7 @@ import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { PanelScreenBounds, type ScreenBounds } from '../ui/panel-screen-bounds.js';
 import { upsertRoom } from '../core/ops.js';
-import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
+import { availableRoomName, faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
@@ -118,7 +118,7 @@ export class RoomsToolSystem extends createSystem({
       return this.say(app, `${existing.room.name}: ${face.areaSqFt.toFixed(0)} sq ft.`);
     }
     const used = new Set(store.plan.rooms.map((r) => r.name));
-    const name = ROOM_NAMES.find((n) => !used.has(n)) ?? `Room ${store.plan.rooms.length + 1}`;
+    const name = ROOM_NAMES.find((n) => !used.has(n)) ?? availableRoomName(store.plan.rooms, 'Room');
     const id = store.edit('Name room', (d) => upsertRoom(d, p, { name }));
     this.selectRoom(app, id);
     this.say(app, `${name} added: ${face.areaSqFt.toFixed(0)} sq ft. Change the name or floor in the panel.`);

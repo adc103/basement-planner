@@ -69,8 +69,8 @@
     <Button id="key-right" class="wide tactile" variant="secondary"><ButtonLabel>Right</ButtonLabel></Button>
     <Button id="key-space" class="wide tactile" style="flex-grow: 2.5" variant="secondary"><ButtonLabel>Space</ButtonLabel></Button>
     <Button id="key-clear" class="wide tactile" variant="secondary"><ButtonLabel>Clear</ButtonLabel></Button>
-    <Button id="key-done" class="wide tactile" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
-    <Button id="key-send" class="wide tactile" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
+    <Button id="key-done" class="wide tactile" variant="secondary"><ButtonLabel id="key-done-label">Done</ButtonLabel></Button>
+    <Button id="key-send" class="wide tactile" variant="primary"><ButtonLabel id="key-send-label">Send</ButtonLabel></Button>
   </div>
     <div id="keyboard-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

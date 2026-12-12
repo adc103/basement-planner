@@ -200,3 +200,16 @@ export function nextRoomName(rooms:readonly Pick<Room,'name'>[]):string {
   }
   return 'Room '+(rooms.length+1);
 }
+
+/** Keep preset and custom names distinct regardless of case or gaps in numbering. */
+export function availableRoomName(rooms: readonly Pick<Room, 'id' | 'name'>[], label: string, currentId?: string): string {
+  const base = label.trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!base) return '';
+  const taken = new Set(rooms.filter(room => room.id !== currentId).map(room => room.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const suffix = ' ' + n;
+    const candidate = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}

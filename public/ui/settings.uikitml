@@ -12,6 +12,10 @@
 </style>
 <Panel id="settings-root" class="root">
   <div class="row header"><div class="title">Settings</div><Button class="tactile" id="settings-done" variant="primary"><ButtonLabel>Done</ButtonLabel></Button></div>
+  <div class="row" id="settings-layout-row" style="display: none">
+    <Button id="settings-layout" class="tactile" variant="secondary"><ButtonLabel id="settings-layout-label">Layout</ButtonLabel></Button>
+    <Button id="settings-layout-open" class="tactile" variant="primary"><ButtonLabel>Open layout</ButtonLabel></Button>
+  </div>
   <div class="heading">AI Settings</div>
   <Button class="tactile" id="settings-model" variant="secondary"><ButtonLabel id="settings-model-label">Model</ButtonLabel></Button>
   <div class="row">

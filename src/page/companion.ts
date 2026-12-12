@@ -2,7 +2,7 @@ import { testConnection } from '../ai/client.js';
 import { AIProviders, defaultAIConfig, isLiveAI, loadAIConfig, MODEL_PRESETS, normalizeAIConfig, saveAIConfig, voiceModels, type AIConfig } from '../ai/config.js';
 import { completeOpenRouterSignIn, openRouterSignInUrl } from '../ai/openrouter-auth.js';
 import type { PlanSession } from '../app/planSession.js';
-import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
+import { DRAFT_LIMIT, saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
 import { parkActiveVariant, VARIANT_LIMIT, variantName, type Variants } from '../app/plan-variants.js';
 
 export { parkActiveVariant, readLayoutVariants } from '../app/plan-variants.js';
@@ -48,7 +48,10 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
       }
     });
   }
-  if (draft) draft.value = prefs.draft;
+  if (draft) {
+    draft.maxLength = DRAFT_LIMIT;
+    draft.value = prefs.draft;
+  }
   doc.getElementById('ai-save-draft')?.addEventListener('click', () => {
     say(saveWorkspacePreferences({ draft: draft?.value.trim() ?? '' }) ? 'Draft is ready in Ask AI on this browser.' : 'This browser could not save the draft.');
   });
@@ -78,27 +81,9 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
     refresh();
   });
   picker?.addEventListener('change', () => {
-    const next = variants.list.find((item) => item.id === picker.value);
-    if (!next?.plan || next.id === variants.active) return;
-    const previous = variants;
-    const oldPlan = session.store.plan;
-    session.flush();
-    if (session.saveFailed) {
-      refresh();
-      return say('The current plan could not be saved. Export it before switching.');
-    }
-    const list = parkActiveVariant(variants, oldPlan).map((item) => item.id === next.id ? { ...item, plan: null } : item);
-    if (!save({ active: next.id, list })) return;
-    session.store.load(next.plan);
-    session.flush();
-    if (session.saveFailed) {
-      session.store.load(oldPlan);
-      session.flush();
-      save(previous);
-      return say('The new variant could not be saved. The previous plan is still open.');
-    }
-    session.review.discard();
-    say(`Opened ${next.name}.`);
+    if (picker.value === variants.active) return;
+    try { say(`Opened ${session.openLayoutVariant(picker.value)}.`); }
+    catch (error) { refresh(); say(error instanceof Error ? error.message : 'Could not switch layouts.'); }
   });
   doc.getElementById('variant-copy')?.addEventListener('click', () => {
     const title = variantName(name?.value ?? '');

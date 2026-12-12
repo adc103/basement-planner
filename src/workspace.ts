@@ -10,7 +10,7 @@ import { editTarget } from './app/edit-target.js';
 import { registerSpatialTool, type ToolContext } from './tools/tool-host.js';
 import { resolveFixtureModel } from './core/builtinModels.js';
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
-import { aiService, HISTORY_LIMIT, type AIProgress, type AITurn } from './ai/service.js';
+import { aiService, HISTORY_LIMIT, rememberOlderTurn, type AIProgress, type AITurn } from './ai/service.js';
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
@@ -129,6 +129,7 @@ export class WorkspaceSystem extends createSystem({
   private startedAt = 0;
   private elapsed = -1;
   private readonly history: AITurn[] = [];
+  private olderHistory = '';
   private readonly photos: WorkspacePhoto[] = [];
   private readonly files: AIFileAttachment[] = [];
   private attachRequest?: AbortController;
@@ -838,6 +839,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.history.length = 0;
+    this.olderHistory = '';
     this.retryDraft = null;
     this.cancelCamera();
     this.clearPhotos();
@@ -901,7 +903,7 @@ export class WorkspaceSystem extends createSystem({
     try {
       const result = await aiService.ask({
         config, voiceMode, plan: base, marks, selection: kind && kind !== 'none' && id ? { kind, id } : null,
-        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, activeProposal: proposal, previousProposalOutcome: review.outcome, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
+        prompt, viewer, hasCapture:!!captureService.current?.meta.hasSplat&&!!captureService.current?.meta.pose&&roomState.ready, detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform), history: this.history, olderHistory: this.olderHistory, activeProposal: proposal, previousProposalOutcome: review.outcome, adjustedPreviewPlan, photos: pending.photos, files:pending.files, signal: request.signal,
         onThought: (full, preview) => { if (this.aiRequest === request) this.chat?.updateThought(PROGRESS[this.progress ?? 'waiting'], this.elapsed, full, preview); },
         onProgress: (stage) => { if (this.aiRequest === request) { this.setProgress(stage);  } },
       });
@@ -919,7 +921,7 @@ export class WorkspaceSystem extends createSystem({
         : result.focus);
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
-      if (this.history.length > HISTORY_LIMIT) this.history.shift();
+      if (this.history.length > HISTORY_LIMIT) this.olderHistory = rememberOlderTurn(this.olderHistory, this.history.shift()!);
       this.chat?.finishAssistantTurn(result.issue ? `${result.reply}\n\n${result.issue}` : result.reply, (performance.now() - this.startedAt) / 1000, result.proposal ? review.activeProposal! : undefined, review.previewPlan?.materials);
       this.say(result.proposal?.changes.some(c=>c.kind==='hideRealRegion')?(!alignedCapture()?NO_SCAN_HINT:'Review visual removal. Physical objects remain.'):result.proposal ? 'Review the proposed changes below' : '');
       this.disposePendingDraft();
