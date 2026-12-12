@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting (no tool: a pinch selects). Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -18,6 +18,8 @@ const shown = () => new Set(cli(['xr', 'list-targets']).result.targets.map((t) =
 
 let t = shown();
 check('dock open with the wrist raised', t.has('group-room'));
+const menuHit=await aimPanelControl('group-add');
+check('SDK pointer resolves the nested wrist button, not just its background',menuHit.panel==='menu'&&menuHit.ancestors.includes('group-add')&&menuHit.point?.every(Number.isFinite),JSON.stringify(menuHit));
 const topRow = ['tool-select', 'ask-ai', 'undo', 'redo'];
 check('Setup, Add, Measure, View, and a single AI entry', [...topRow.filter(id=>id!=='undo'&&id!=='redo'), 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
 const menuEntity = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
@@ -120,6 +122,10 @@ const keysFit=['key-1','key-0','key-q','key-p','key-shift','key-backspace'].ever
   return !key.state.clipped&&Math.abs(cx-rx)+w/2<=rw/2+.5&&Math.abs(cy-ry)+h/2<=rh/2+.5;
 });
 check('edge keys and modifiers fit completely in keyboard root',keysFit);
+for(const key of ['key-q','key-space','key-backspace']){
+  const hit=await aimPanelControl(key);
+  check('unified native pointer targets '+key,hit.panel==='keyboard'&&hit.ancestors.includes(key)&&hit.point?.every(Number.isFinite),JSON.stringify(hit));
+}
 const shift=kbLayout('key-shift'),zKey=kbLayout('key-z'),mKey=kbLayout('key-m'),back=kbLayout('key-backspace');
 check('Shift and Backspace sit at opposite ends of the Z row',Math.abs(shift.relativeCenter[1]-zKey.relativeCenter[1])<2&&Math.abs(back.relativeCenter[1]-mKey.relativeCenter[1])<2&&shift.relativeCenter[0]<zKey.relativeCenter[0]&&back.relativeCenter[0]>mKey.relativeCenter[0]);
 await clickUi('key-shift');await clickUi('key-q');
@@ -209,6 +215,8 @@ const settingsEntity=cli(['ecs','find'],{namePattern:'^Settings Panel$'}).result
 const settingsText=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-label'}).result.elements[0]?.text;
 const switchX=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-thumb'}).result.elements[0]?.layout.relativeCenter?.[0];
 check('View opens an independent AR Settings panel',state(app).settingsOpen && shown().has('settings-done'));
+const switchHit=await aimPanelControl('settings-haptics');
+check('unified native pointer targets the Settings switch',switchHit.panel==='settings'&&switchHit.ancestors.includes('settings-haptics'),JSON.stringify(switchHit));
 check('settings supports direct finger touch',cli(['ecs','query'],{entityIndex:settingsEntity}).result.components.some(c=>c.componentId==='PokeInteractable'));
 for(const [id,label] of [['haptics','Haptics'],['sounds','Sounds'],['depth','Depth occlusion'],['voice','Voice replies'],['camera','Camera'],['sharp-text','Sharp text layers']]){
   const before=switchX(id);

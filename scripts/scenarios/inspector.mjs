@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { aim, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -31,6 +31,10 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 const undoBefore = state(app).canUndo;
 const t = cli(['xr', 'list-targets']).result.targets.find((x) => x.name === 'wall-lower');
 check('lower-height button is a target', !!t);
+if(t){
+  const hit=await aimPanelControl('wall-lower');
+  check('unified native pointer targets the Inspector button',hit.panel==='inspector'&&hit.ancestors.includes('wall-lower'),JSON.stringify(hit));
+}
 if (t) {
   await pinch(t.position, { after: 500 });
   const s = state(app);
@@ -38,6 +42,8 @@ if (t) {
 }
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('wall-height-val');
+const keypadHit=await aimPanelControl('k7');
+check('unified native pointer targets the keypad key',keypadHit.panel==='keypad'&&keypadHit.ancestors.includes('k7'),JSON.stringify(keypadHit));
 for(const key of ['k7','kft','k1','k1','kok'])await clickUi(key);
 const height=cli(['ui','inspect'],{entityIndex:panel,selector:'#wall-height-value'}).result.elements[0]?.text;
 check('wall height keypad supports feet and inches',height?.includes("7' 11"),height);

@@ -1,4 +1,5 @@
 import { Color, createSystem, Group, OrthographicCamera, Quaternion, Vector3, XRLayerState, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
+import { panelPointers,PANEL_IDS } from '../input/panel-pointer.js';
 import { PanelLayerCursors } from './panel-layer-cursors.js';
 import { loadSharpTextLayers, sharpTextLayersEnabled } from '../app/panel-layer-preference.js';
 
@@ -32,7 +33,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
     loadSharpTextLayers();
     const renderer=this.world.renderer;
     this.cursors=new PanelLayerCursors();
-    for(const id of ['workspace','keyboard','settings','inspector','keypad','menu','scan-panel']){
+    for(const id of PANEL_IDS){
       const panel=this.world.getSceneEntity(id);
       const asset=this.world.getSceneObject<UIKitMLAsset>(id);
       const root=asset?.getElementById(id+'-root');
@@ -67,7 +68,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
               // Hardware composition layers are drawn over the projection
               // layer, including the SDK's ordinary 3D ray cursor. Paint the
               // SDK's actual hit into the same quad texture, not a second ray.
-              if(this.cursors.sync(panel.object3D,camera,this.world.input?.xr?.multiPointers))
+              if(this.cursors.sync(panel.object3D,camera,panelPointers.hits))
                 renderer.render(this.cursors.scene,camera);
               entry.painted=true;
             }
