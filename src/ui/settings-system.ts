@@ -7,6 +7,7 @@ import { workspacePreferences, saveWorkspacePreferences } from '../app/workspace
 import { feedback } from '../input/feedback.js';
 import { editTarget } from '../app/edit-target.js';
 import { FINISHES } from '../core/plan.js';
+import { setWholeFloorFinish } from '../core/flooring.js';
 import { saveShowPrefs } from '../app/show-layers.js';
 import { setPanelActive } from './panel-active.js';
 import { placePanelInFront } from './spatial-panel.js';
@@ -63,7 +64,7 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
       this.say(enabled?'Sharp text layers enabled where supported.':'Standard text rendering restored.');
     });
     for(const finish of FINISHES)on('settings-floor-'+finish,app=>{
-      editTarget().edit('Whole-floor finish',d=>{d.settings.defaultFloorFinish=finish;delete d.settings.defaultFloorMaterialId;for(const room of d.rooms){room.finish=finish;if(!room.locked)delete room.floorMaterialId;}});
+      editTarget().edit('Whole-floor finish',d=>setWholeFloorFinish(d,finish));
       app.setValue(AppState,'showFloorFinishes',finish!=='none');saveShowPrefs(app);
       feedback.emit('commit');this.say('Floor finish saved. Undo restores the previous finish.');
     });

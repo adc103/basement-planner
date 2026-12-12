@@ -1,3 +1,4 @@
+import { editTarget } from '../app/edit-target.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
@@ -166,7 +167,7 @@ export class CutoutToolSystem extends createSystem({
       this.planned = null;
       return;
     }
-    const plan = appContext().session.store.plan;
+    const plan = editTarget().plan;
     if (!this.points.length) {
       const real = { ...plan, walls: plan.walls.filter((w) => w.kind === 'existing' && !w.demolish) } as Plan;
       const hit = pickWall(real, appContext().transform, this.ray, 15);
@@ -251,11 +252,13 @@ export class CutoutToolSystem extends createSystem({
   }
 
   private commit(app: Entity, points: FacePoint[]): void {
+    const { session } = appContext();
+    if (session.review.isCurrent(session.store.plan) && session.review.previewCompareMode === 'before') {
+      this.reset(app, 'Switch to Show after before editing a cut-out.');
+      return;
+    }
     const wallId = this.face!.wall.id;
-    let id: string | null = null;
-    appContext().session.store.edit('Cut-out', (d) => {
-      id = addCutout(d, wallId, points);
-    });
+    const id = editTarget().edit('Cut-out', d => addCutout(d, wallId, points));
     if(id) feedback.emit('commit');
     // Saved in the plan now; what it shows (or what is still needed for that) follows.
     this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Too small for a cut-out. Try again.');

@@ -532,8 +532,9 @@ export class MenuSystem extends createSystem({
     if (!this.wasXR) {
       // Entering AR: say how to start, once per session.
       this.wasXR = true;
-      app.setValue(AppState, 'message', WELCOME);
-
+      const warning = appContext().session.loadWarning;
+      app.setValue(AppState, 'message', warning ?? WELCOME);
+      if (warning) statusBus.error(warning, performance.now());
     }
     if (visible) this.place(this.panel.object3D, delta);
     // Shown again later: it appears where it belongs, not eased from where it was.

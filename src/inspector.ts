@@ -308,7 +308,8 @@ export class InspectorSystem extends createSystem({
       if (!r) return;
       const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
       if (c.height === null) return this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
-      const next = c.height + by;
+      if (by < 0 && c.height <= 60) return this.say('A ceiling cannot be lowered below 60 inches.');
+      const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
       const joists = plan.settings.joistHeight;
       if (joists !== null && next > joists) return this.say('A ceiling cannot go above the joists.');
       store().edit('Ceiling height', (d) => {

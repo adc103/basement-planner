@@ -20,6 +20,7 @@ import {
 import { AppState, Tool } from './app-state-component.js';
 import { layerShown } from './app/show-layers.js';
 import { appContext } from './app/context.js';
+import type { PlanSession } from './app/planSession.js';
 import { planSpace, roomState } from './app/plan-space.js';
 import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-preferences.js';
 import type { Fixture, Plan } from './core/plan.js';
@@ -120,6 +121,7 @@ export class WorkspaceSystem extends createSystem({
   private voiceReplies = false;
   private transcribing = false;
   private requestBase?: Plan;
+  private requestSession?: PlanSession;
   private aiRequest: AbortController | null = null;
   private pendingMessage?: ReturnType<WorkspaceChat['append']>;
   private chat?: WorkspaceChat;
@@ -745,6 +747,8 @@ export class WorkspaceSystem extends createSystem({
   private cancelAIRequest(): void {
     this.playback.stop();
     this.aiRequest?.abort();
+    if (this.requestSession) this.requestSession.aiRequestPending = false;
+    this.requestSession = undefined;
     this.chat?.popPendingTurn(this.pendingMessage);
     this.pendingMessage = undefined;
     this.aiRequest = null;
@@ -872,6 +876,8 @@ export class WorkspaceSystem extends createSystem({
     this.presence.think(anchor??{x:viewer.inFrontPoint[0],y:viewer.inFrontPoint[1],z:0});
     this.pendingMessage = userMessage;
     this.aiRequest = request;
+    this.requestSession = session;
+    session.aiRequestPending = true;
     const pending=this.takePendingDraft(draft);
     this.clearTranscript();
     this.requestBase = base;
@@ -918,6 +924,8 @@ export class WorkspaceSystem extends createSystem({
     } finally {
       if (this.aiRequest === request) {
         this.aiRequest = null;
+        session.aiRequestPending = false;
+        this.requestSession = undefined;
         this.requestBase = undefined;
         this.pendingMessage = undefined;
         this.progress = undefined;

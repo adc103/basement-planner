@@ -1,5 +1,5 @@
-import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
-import type { Plan } from './plan.js';
+import { applyPatches, enablePatches, produce, produceWithPatches, type Draft, type Patch } from 'immer';
+import type { Fixture, Plan } from './plan.js';
 import { EditBlocked } from './blocked.js';
 
 enablePatches();
@@ -86,6 +86,46 @@ export class PlanStore {
     }
     this.emit('edit');
     return out;
+  }
+
+  /**
+   * Refresh scan fixtures without a user history step. Reconcile each historical
+   * snapshot too, since positional array patches may point at different items
+   * after a scan changes the fixture list.
+   */
+  refreshScanFixtures(reconcile: (plan: Plan) => Fixture[]): boolean {
+    if (this.group) return false;
+    const previous = this._plan;
+    const refresh = (plan: Plan): Plan => {
+      const fixtures = reconcile(plan);
+      return fixtures === plan.fixtures ? plan : produce(plan, draft => { draft.fixtures = fixtures; });
+    };
+    const current = refresh(previous);
+    if (current === previous) return true;
+    const rebase = (entries: HistoryEntry[], undo: boolean): HistoryEntry[] => {
+      const next = entries.slice();
+      let original = previous;
+      let updated = current;
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i]!;
+        original = applyPatches(original, undo ? entry.inverse : entry.patches);
+        const adjacent = refresh(original);
+        next[i] = {
+          label: entry.label,
+          patches: [{ op: 'replace', path: [], value: undo ? updated : adjacent }],
+          inverse: [{ op: 'replace', path: [], value: undo ? adjacent : updated }],
+        };
+        updated = adjacent;
+      }
+      return next;
+    };
+    const undo = rebase(this.undoStack, true);
+    const redo = rebase(this.redoStack, false);
+    this.undoStack = undo;
+    this.redoStack = redo;
+    this._plan = current;
+    this.emit('edit');
+    return true;
   }
 
   /** Start grouping edits into one undo step. */

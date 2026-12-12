@@ -33,6 +33,7 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
   setupAIConnection(doc, () => activate('companion-ai'));
 
   const status = doc.getElementById('companion-feedback');
+  if (status && session.loadWarning) status.textContent = session.loadWarning;
   const say = (message: string) => { if (status) status.textContent = message; };
   const camera = doc.getElementById('ai-camera') as HTMLInputElement | null;
   const draft = doc.getElementById('ai-draft') as HTMLTextAreaElement | null;
