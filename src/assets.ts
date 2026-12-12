@@ -18,5 +18,6 @@ export default defineAssets({
   keyboard: uikitml('keyboard.uikitml', 'Workspace Keyboard'),
   settings: uikitml('settings.uikitml', 'Settings Panel'),
   workspace: uikitml('workspace.uikitml', 'AI Workspace'),
+  'spatial-surface': uikitml('spatial-surface.uikitml', 'Spatial AI Surface'),
   scan: uikitml('scan.uikitml', 'Scan Panel'),
 });
