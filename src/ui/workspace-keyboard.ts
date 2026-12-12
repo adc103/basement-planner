@@ -6,6 +6,7 @@ import { bindTypingKey } from './typing-key.js';
 import { headsetText } from './chat-format.js';
 
 const LIMIT=DRAFT_LIMIT;
+type TextEntry = { commit: (value: string) => boolean; close: () => void };
 const CHARACTERS='1234567890qwertyuiopasdfghjklzxcvbnm';
 const SHIFT_NUM='!@#$%^&*()';
 const PUNCT={comma:',',period:'.',question:'?',apostrophe:"'",hyphen:'-'};
@@ -52,6 +53,9 @@ export class DraftEditor {
 
 /** Only one manifest-backed keyboard. No DOM editing target, no OS IME. */
 let activeKeyboard:WorkspaceKeyboard|undefined;
+export function openRoomKeyboard(anchor: Object3D, text: string, commit: TextEntry['commit'], close: TextEntry['close']): (() => void) | undefined {
+  return activeKeyboard?.roomName(anchor, text, {commit, close});
+}
 export function keyboardSnapshot(){return {text:activeKeyboard?.editor.text??'',visible:activeKeyboard?.isVisible??false};}
 export class WorkspaceKeyboard {
   readonly editor:DraftEditor;
@@ -59,10 +63,12 @@ export class WorkspaceKeyboard {
   private readonly offset=new Vector3();
   private readonly rotation=new Quaternion();
   private visible=false;
+  private entry?: TextEntry;
+  private savedDraft = '';
   constructor(private readonly panel:Entity|undefined,private readonly doc:UIKitMLAsset|undefined,
     private readonly workspace:Object3D|undefined,change:(value:string)=>void,private readonly send:()=>void,private readonly win:Window=window){
     activeKeyboard=this;
-    this.editor=new DraftEditor(change);
+    this.editor=new DraftEditor(value => { if (!this.entry) change(value); });
     setPanelActive(panel,false);
     const enabled=()=>this.visible&&this.editor.active&&this.editor.enabled;
     const on=(id:string,fn:()=>void,commit=false)=>{
@@ -76,34 +82,71 @@ export class WorkspaceKeyboard {
     for(const [key,c] of Object.entries(PUNCT))on('key-'+key,()=>this.editor.virtual(c));
     for(const [id,key] of [['shift','Shift'],['space',' '],['left','ArrowLeft'],['right','ArrowRight'],['backspace','Backspace']])on('key-'+id,()=>this.editor.key(key));
     on('key-clear',()=>this.editor.key('Clear'),true);
-    on('key-done',()=>this.blur(),true);on('key-send',()=>{this.blur();this.send();},true);
+    on('key-done',()=>{if(this.entry)this.finishEntry();else this.blur();},true);
+    on('key-send',()=>this.submit(),true);
     win.addEventListener('keydown',this.keydown);
     this.cleanup.push(()=>win.removeEventListener('keydown',this.keydown));
   }
   get isVisible():boolean{return this.visible;}
   open(text:string):void{this.editor.active=true;this.editor.write(text);this.paint();}
   write(text:string):void{this.editor.write(text);this.paint();}
+  roomName(anchor: Object3D, text: string, entry: TextEntry): (() => void) | undefined {
+    if (!this.panel?.object3D || !this.doc || this.entry) return undefined;
+    this.savedDraft = this.editor.text;
+    this.entry = entry;
+    this.editor.enabled = this.editor.active = true;
+    this.editor.write(text);
+    this.editor.cursor = text.length;
+    this.renderEntryActions();
+    this.placeKeyboard(anchor, -.23);
+    return () => { if (this.entry === entry) this.finishEntry(); };
+  }
+  private renderEntryActions(): void {
+    this.doc?.getElementById<UIKit.Text>('key-done-label')?.setProperties({text:this.entry ? 'Cancel' : 'Done'});
+    this.doc?.getElementById<UIKit.Text>('key-send-label')?.setProperties({text:this.entry ? 'Save' : 'Send'});
+  }
+  private finishEntry(): void {
+    const entry = this.entry;
+    if (!entry) return;
+    this.entry = undefined;
+    this.editor.write(this.savedDraft);
+    this.savedDraft = '';
+    this.close();
+    this.renderEntryActions();
+    entry.close();
+  }
+  private submit(): void {
+    if (this.entry) {
+      if (this.entry.commit(this.editor.text)) this.finishEntry();
+      return;
+    }
+    this.blur();
+    this.send();
+  }
   focus(text:string):void{
     if(!this.editor.active||!this.editor.enabled)return;
     this.editor.write(text);this.editor.cursor=this.editor.text.length;
-    const obj=this.panel?.object3D,source=this.workspace;
+    this.placeKeyboard(this.workspace, workspacePreferences().compact ? -.43 : -.49);
+  }
+  private placeKeyboard(source: Object3D | undefined, height: number): void {
+    const obj=this.panel?.object3D;
     if(obj&&source){
       source.getWorldQuaternion(this.rotation);
       source.getWorldPosition(obj.position);
-      obj.position.add(this.offset.set(0,workspacePreferences().compact?-.43:-.49,.25).applyQuaternion(this.rotation));
+      obj.position.add(this.offset.set(0,height,.25).applyQuaternion(this.rotation));
       obj.parent?.worldToLocal(obj.position);
       obj.quaternion.copy(this.rotation);obj.rotateX(-.35);
     }
     this.visible=true;setPanelActive(this.panel,true);this.paint();
   }
   blur():void{this.visible=false;setPanelActive(this.panel,false);this.editor.shifted=false;}
-  close():void{this.blur();this.editor.active=false;}
+  close():void{if(this.entry)this.finishEntry();else{this.blur();this.editor.active=false;}}
   setEnabled(enabled:boolean):void{this.editor.enabled=enabled;if(!enabled)this.blur();}
   dispose():void{if(activeKeyboard===this)activeKeyboard=undefined;this.close();for(const fn of this.cleanup)fn();this.cleanup.length=0;}
   private keydown=(event:KeyboardEvent):void=>{
     if(!this.editor.active||!this.editor.enabled)return;
-    if(event.key==='Escape'&&this.visible){this.blur();event.preventDefault();return;}
-    if(event.key==='Enter'&&!event.shiftKey&&this.visible){this.blur();this.send();event.preventDefault();return;}
+    if(event.key==='Escape'&&this.visible){if(this.entry)this.finishEntry();else this.blur();event.preventDefault();return;}
+    if(event.key==='Enter'&&!event.shiftKey&&this.visible){this.submit();event.preventDefault();return;}
     if(this.editor.physical(event)){event.preventDefault();this.paint();}
   };
   private paintedShift?:boolean;

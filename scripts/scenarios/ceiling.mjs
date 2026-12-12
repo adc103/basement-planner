@@ -102,6 +102,11 @@ check('paint preview sheet is in place and depth-occluded', painted === 1, `${pa
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 check('open: the real joists, lowest point the duct', /^Open joists at .* under the duct/.test(textOf('#ceil-info')), textOf('#ceil-info'));
+await clickUi('rn-custom');
+await clickUi('key-clear');
+for (const letter of ['d','e','n']) await clickUi('key-'+letter);
+await clickUi('key-send');
+check('the shared keyboard saves a custom room name in the Inspector', /^den$/i.test(textOf('#insp-title')), textOf('#insp-title'));
 setState(app, 'display', 'ghost');
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

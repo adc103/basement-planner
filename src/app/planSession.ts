@@ -2,7 +2,7 @@ import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
-import { nextVariantName, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
+import { nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
@@ -27,6 +27,7 @@ export interface PlanSession {
   onStartOver(fn: () => void): () => void;
   readLayoutVariants(): Variants;
   saveLayoutVariants(state: Variants): boolean;
+  openLayoutVariant(id: string): string;
   savePlanAsVariant(plan: Plan, name: string): Variant;
   onVariantsChange(fn: (state: Variants) => void): () => void;
   /** Plans kept from before an import, a Start over or a restore, newest first. */
@@ -107,7 +108,9 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     write();
   };
 
+  let switchingLayout = false;
   const unsubscribe = store.subscribe(() => {
+    if (switchingLayout) return;
     if (pending !== null) clearTimer(pending);
     pending = setTimer(write, debounceMs);
   });
@@ -158,6 +161,26 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     },
     readLayoutVariants: readVariants,
     saveLayoutVariants: saveVariants,
+    openLayoutVariant(id) {
+      const previous = readVariants();
+      const next = previous.list.find(item => item.id === id);
+      if (!next?.plan || id === previous.active) throw new Error('That saved layout is unavailable.');
+      flush();
+      if (saveFailed) throw new Error('The current plan could not be saved. Export it before switching.');
+      const list = parkActiveVariant(previous, store.plan).map(item => item.id === id ? {...item, plan: null} : item);
+      if (!saveVariants({active: id, list})) throw new Error('The browser could not save this layout switch.');
+      const saved = storage === undefined ? savePlan(next.plan) : savePlan(next.plan, storage);
+      if (!saved) {
+        saveVariants(previous);
+        throw new Error('The selected layout could not be saved. The current plan is still open.');
+      }
+      switchingLayout = true;
+      try {
+        sessionReview.discard();
+        store.load(next.plan);
+      } finally { switchingLayout = false; }
+      return next.name;
+    },
     savePlanAsVariant(plan, name) {
       const state = readVariants();
       if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved variants.');

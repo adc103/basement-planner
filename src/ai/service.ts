@@ -25,6 +25,7 @@ export interface AIRequest {
   selection: AISelection | null;
   prompt: string;
   history?: readonly AITurn[];
+  olderHistory?: string;
   activeProposal?: Proposal | null;
   previousProposalOutcome?: ProposalOutcome;
   adjustedPreviewPlan?: Plan | null;
@@ -135,6 +136,34 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
   }
 }
 
+function brief(text: string, limit: number): string {
+  return redactAISecrets(text.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/\s+/g, ' ').trim()).slice(0, limit);
+}
+
+export function rememberOlderTurn(summary: string, turn: AITurn): string {
+  const note = `User asked ${brief(turn.prompt, 130)}. Assistant said ${brief(turn.reply, 180)}`;
+  const notes = summary ? summary.split('\n') : [];
+  notes.push(note);
+  while (notes.join('\n').length > 1600) notes.shift();
+  return notes.join('\n');
+}
+
+function omitModelSource(_key: string, value: unknown): unknown {
+  if (value && typeof value === 'object' && 'kind' in value && value.kind === 'script' && 'code' in value) {
+    const { code: _source, ...metadata } = value;
+    return metadata;
+  }
+  return value;
+}
+
+function repairContext(raw: string): string {
+  try {
+    return redactAISecrets(JSON.stringify(extractResponse(raw), omitModelSource)).slice(0, 6000);
+  } catch {
+    return 'The previous response did not contain a complete JSON object.';
+  }
+}
+
 export const aiService = {
   async ask(input: AIRequest, options?: ClientOptions): Promise<AIResult> {
     const { plan, marks, selection, activeProposal, photo, signal, history = [], onProgress } = input;
@@ -146,19 +175,44 @@ export const aiService = {
     if (files.length > MAX_FILES || files.some(f => f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES)) throw new Error('Attachment limit exceeded.');
     const voiceModel = voiceModelFor(input, photos.length, files.length);
     const client = createAIClient(voiceModel ? { ...input.config, model: voiceModel } : input.config, options);
+    const sourceIds = new Set<string>();
+    const prompt = input.prompt.toLowerCase();
+    if (/\b(edit|refine|change|revise|adjust|update|match|redesign)\b/.test(prompt)) {
+      for (const fixture of input.adjustedPreviewPlan?.fixtures ?? plan.fixtures)
+        if (fixture.assetId && (prompt.includes(fixture.assetId.toLowerCase()) ||
+          (fixture.label.length >= 3 && prompt.includes(fixture.label.toLowerCase())) ||
+          input.viewer?.lookingAt?.id === fixture.id)) sourceIds.add(fixture.assetId);
+      const model = input.activeProposal?.changes.find(change => change.kind === 'defineModel');
+      if (!sourceIds.size && model) sourceIds.add(model.id);
+    }
+    const currentContext = buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture,sourceIds);
+    const previewContext = input.adjustedPreviewPlan
+      ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture,sourceIds)
+      : undefined;
+    if (previewContext) {
+      const existing = new Map(currentContext.models.map(model => [model.id, 'code' in model ? model.code : undefined]));
+      previewContext.models = previewContext.models.map(model => {
+        if (!('code' in model) || existing.get(model.id) !== model.code) return model;
+        const {code: _source, ...summary} = model;
+        return summary;
+      });
+    }
+    let olderHistory = input.olderHistory ?? '';
+    for (const turn of history.slice(0, Math.max(0, history.length - HISTORY_LIMIT))) olderHistory = rememberOlderTurn(olderHistory, turn);
     const context = {
       files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
-      plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture),
-      activeProposal: activeProposal ?? undefined,
+      plan: currentContext,
+      activeProposal: activeProposal ? JSON.parse(JSON.stringify(activeProposal, omitModelSource)) : undefined,
+      olderConversation: olderHistory || undefined,
       previousProposalOutcome: input.previousProposalOutcome,
-      adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture) : undefined,
+      adjustedPreviewPlan: previewContext,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
     const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal, files);
     const messages: AIMessage[] = [{ role: 'system', content: input.voiceMode ? AI_SYSTEM_PROMPT + SPOKEN_REPLY_GUIDANCE : AI_SYSTEM_PROMPT }];
     for (const turn of history.slice(-HISTORY_LIMIT)) {
-      messages.push({ role: 'user', content: redactAISecrets(turn.prompt) }, { role: 'assistant', content: redactAISecrets(turn.reply) });
+      messages.push({ role: 'user', content: redactAISecrets(turn.prompt).slice(0, 8000) }, { role: 'assistant', content: redactAISecrets(turn.reply.replace(/```(?:js|javascript)[^\n]*\n[\s\S]{512,}?```/gi, '[Model source omitted]')).slice(0, 4000) });
     }
     messages.push(user);
     let lastReply: string | undefined, reason = 'The model did not return valid JSON.';
@@ -194,8 +248,8 @@ export const aiService = {
       lastReply = parsed.reply ?? lastReply;
       reason = parsed.reason ?? reason;
       if (attempt < 2) messages.push(
-        { role: 'assistant', content: redactAISecrets(raw) || '[Empty response]' },
-        { role: 'user', content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Exact error:\n${redactAISecrets(parsed.error)}` },
+        { role: 'assistant', content: repairContext(raw) },
+        { role: 'user', content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Re-emit complete code for any model you define. Exact error:\n${redactAISecrets(parsed.error)}` },
       );
     }
     if (!lastReply) throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');

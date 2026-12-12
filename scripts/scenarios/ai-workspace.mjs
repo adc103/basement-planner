@@ -294,6 +294,11 @@ try {
     check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
     check('pending request shows an in-world anchor',browser('presence').thinking);
     check('streaming thought shows a status dot before any reasoning tokens',layout(workspace,'.chat-thought-dot').elements.at(-1)?.state.visible===true);
+    await clickUi('ai-close');
+    check('closing chat keeps the request active and exposes wrist progress', await waitUntil(()=>shown('ai-background-stop')) &&
+      !browser('status').calls.find(call=>call.prompt==='Hold this request until Stop')?.canceled);
+    await clickUi('ask-ai');
+    check('reopening chat returns to the same pending turn', await waitUntil(()=>shown('ai-stop')));
     await clickUi('ai-stop');
     check('thinking beacon fades out on Stop',await waitUntil(()=>!browser('presence').thinking,2500));
     check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true

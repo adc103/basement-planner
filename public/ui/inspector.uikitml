@@ -161,6 +161,7 @@
     </div>
     <div id="room-name-head" class="section">Name</div>
     <div id="room-row" class="chips">
+      <Button class="tactile" id="rn-custom" variant="secondary"><ButtonLabel>Custom name</ButtonLabel></Button>
       <Button class="tactile" id="rn-0" variant="secondary">
         <ButtonLabel>Family room</ButtonLabel>
       </Button>
