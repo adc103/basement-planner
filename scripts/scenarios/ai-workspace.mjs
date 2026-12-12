@@ -106,6 +106,45 @@ try {
 
   if (part !== 'conversation' && browser('status').voiceReplies) await clickUi('ai-voice');
 
+  if (part === 'walk-talk') {
+    browser('camera-enable');
+    await send('Look at this wall');
+    await wrist();
+    check('AI camera action opens the viewfinder and exposes cancel', await waitUntil(() =>
+      state(app).activeToolMode === 'workspace-camera' && shown('ai-camera-cancel')));
+    await clickUi('ai-camera-cancel');
+    check('Cancelling the AI-opened camera returns to chat', await waitUntil(() => !state(app).workspaceCamera && shown('ai-send')));
+    await clickUi('ai-walk-talk');
+    await wrist();
+    check('Walk & Talk offers Camera and Mark', await waitUntil(() => shown('walk-camera') && shown('walk-mark')));
+    await clickUi('walk-camera');
+    check('Wrist Camera opens the shared viewfinder', await waitUntil(() =>
+      state(app).activeToolMode === 'workspace-camera' && shown('ai-camera-cancel') && !shown('walk-mark')));
+    cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.3, y: .9, z: -.1 } });
+    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
+    await wrist();
+    check('Shutter attaches a photo and returns to Walk & Talk', await waitUntil(() =>
+      state(app).workspaceWalkTalk && state(app).workspacePhotoCount === 1 && shown('walk-camera') && !shown('ai-send')));
+    await clickUi('walk-mark');
+    check('Wrist Mark enters surface marking', await waitUntil(() => state(app).activeToolMode === 'workspace-mark'));
+    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
+    await wrist();
+    await clickUi('ai-mark-done');
+    check('Done marking returns to Walk & Talk with a saved mark', await waitUntil(() =>
+      state(app).workspaceWalkTalk && state(app).workspaceMarkCount === 1 && shown('walk-mark') && !shown('ai-send')));
+    await clickUi('walk-open-chat');
+    await send('Make this wall 106 inches');
+    check('Voice replies send spoken guidance with the photo and mark', await waitUntil(() => {
+      const call = browser('status').calls.at(-1);
+      return call?.prompt === 'Make this wall 106 inches' && call.spoken && call.images.length === 1 && call.marks.length === 1;
+    }));
+    await clickUi('ai-walk-talk');
+    await wrist();
+    await clickUi('proposal-apply');
+    check('Wrist Apply clears the saved mark and keeps Walk & Talk active', await waitUntil(() =>
+      state(app).workspaceMarkCount === 0 && state(app).workspaceWalkTalk && state(app).message.startsWith('Proposal applied')) && !browser('marks').visible);
+  }
+
   if (part === 'conversation') {
     check('Follow is off by default', !hasFollower() && followLabel() === 'Follow off');
     await clickUi('ai-follow');
@@ -365,25 +404,26 @@ try {
     browser('seed-color-cutout');
     setState(app,'showRealWalls',false);setState(app,'showPlanWalls',false);
     await send('Paint the wall navy and the cutout magenta');
-    check('Workspace preview shows opaque navy wall and magenta cutout with wall layers off',await waitUntil(()=>{const c=browser('wall-colors');return c.wallOpaque&&c.realOpaque&&c.cutoutMagenta&&state(app).tool==='workspace';}));
+    check('Workspace preview shows opaque navy wall and magenta cutout with wall layers off',await waitUntil(()=>{const c=browser('wall-colors');return c.wallOpaque&&c.realOpaque&&c.cutoutMagenta&&c.trimMagenta&&state(app).tool==='workspace';}));
     await clickUi('ai-proposal-compare');
-    check('Before hides proposed wall and cutout colors',await waitUntil(()=>{const c=browser('wall-colors');return !c.wallOpaque&&!c.cutoutMagenta;}));
+    check('Before hides proposed wall and cutout colors',await waitUntil(()=>{const c=browser('wall-colors');return !c.wallOpaque&&!c.cutoutMagenta&&!c.trimMagenta;}));
     await clickUi('ai-proposal-compare');
     await clickUi('ai-proposal-apply');
-    check('Apply makes both affected wall layers visible',await waitUntil(()=>state(app).showRealWalls&&state(app).showPlanWalls&&browser('wall-colors').cutoutMagenta));
+    check('Apply makes both affected wall layers visible',await waitUntil(()=>state(app).showRealWalls&&state(app).showPlanWalls&&browser('wall-colors').trimMagenta));
   }
 
   if(part==='hidden'){
     browser('seed-hidden-finish');
+    setState(app, 'showFloorFinishes', false);
     await send('Hide the coffee table in this corner');
-    check('no-scan hide previews a planned-finish stencil portal with safety outline',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&h.border&&h.planes&&!h.committed;}));
+    check('no-scan hide previews a planned-finish stencil portal with safety outline',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&h.border&&h.planes&&!h.committed&&!state(app).showFloorFinishes;}));
     check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('No scan loaded')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
     await clickUi('ai-proposal-compare');
     check('Show before restores the physical view',await waitUntil(()=>!browser('hidden').mask&&!browser('hidden').region));
     await clickUi('ai-proposal-compare');
     check('Show after restores the portal',await waitUntil(()=>browser('hidden').mask));
     await clickUi('ai-proposal-apply');
-    check('Apply commits a single hidden region',await waitUntil(()=>browser('hidden').committed));
+    check('Apply commits a single hidden region',await waitUntil(()=>browser('hidden').committed&&!state(app).showFloorFinishes));
     // The normal wrist dock is intentionally hidden when composing in Ask AI.
     // Close chat to access the committed-plan Undo, not the preview history.
     await clickUi('ai-close');

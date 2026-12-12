@@ -113,6 +113,13 @@ check('real box fixture is selectable and Hide in AR appears',state(app).selecte
 await clickUi('insp-hide-real');await sleep(350);
 let region=hidden();
 check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
+// The couch front is at -108 in. Check just outside and just inside the six-inch footprint pad.
+cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-96*.0254}});
+check('Hide stays active 12 inches from the fixture',hidden().mask);
+cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-103*.0254}});
+check('Hide pauses five inches from the fixture',!hidden().mask&&hidden().border);
+cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+check('Hide resumes after stepping back',hidden().mask);
 check('Inpaint scan is unavailable without aligned capture/provider',cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hidden-inpaint'}).result.elements[0]?.state.displayed===false);
 await clickUi('insp-hidden-width-more');await sleep(200);check('hidden region width nudge regenerates bounds',hidden().width===42);
 await clickUi('insp-hidden-mode');await sleep(200);check('Fill cycles to Planned',hidden().mode==='planned'&&hidden().mask);

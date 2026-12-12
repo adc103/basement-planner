@@ -429,3 +429,28 @@ it('decodes OpenRouter chat audio as MP3 and routes it to the reusable audio ele
     expect(status).toHaveBeenLastCalledWith({route:'provider',message:'Playing via provider voice.'});
   }finally{playback.dispose();create.mockRestore();revoke.mockRestore();vi.unstubAllGlobals();}
 });
+
+describe('voice-aware chat', () => {
+  it('parses a camera action and rejects unknown actions', () => {
+    const plan = createEmptyPlan();
+    const reply = 'Aim at the wall and pinch to snap.';
+    expect(parseAIResponse(JSON.stringify({ reply, action: 'openCamera' }), plan))
+      .toEqual({ result: { reply, action: 'openCamera' } });
+    expect(parseAIResponse(JSON.stringify({ reply, action: 'snapPhoto' }), plan)).toHaveProperty('error');
+  });
+
+  it('adds spoken-reply guidance and routes simple voice conversations to the optional model', async () => {
+    const fast = normalizeAIConfig({ ...config, voiceModel: ' fast/chat ' });
+    expect(fast.voiceModel).toBe('fast/chat');
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => model({ reply: 'Ready.' }));
+    const input = { config: fast, plan: createEmptyPlan(), marks: [], selection: null, prompt: 'Hello!' };
+    await aiService.ask({ ...input, voiceMode: true }, { fetch });
+    await aiService.ask({ ...input, voiceMode: true, prompt: 'Paint this wall navy' }, { fetch });
+    await aiService.ask(input, { fetch });
+    await aiService.ask({ ...input, config, voiceMode: true }, { fetch });
+    const calls = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(calls.map(call => call.model)).toEqual(['fast/chat', config.model, config.model, config.model]);
+    expect(calls[0].messages[0].content).toMatch(/spoken aloud.*one or two short.*raw hex codes/);
+    expect(calls[2].messages[0].content).not.toContain('Voice mode:');
+  });
+});

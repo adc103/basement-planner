@@ -11,10 +11,11 @@ export interface SpatialTool {
   onExit?(ctx: ToolContext): void;
   onUpdate(ctx: ToolContext, dt: number): void;
 }
-export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean): ToolMode {
+export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean, walkTalk = false): ToolMode {
   if (!inXR || !ready) return 'inactive';
   if (tool === Tool.Workspace && camera) return 'workspace-camera';
   if (tool === Tool.Workspace && marking) return 'workspace-mark';
+  if (tool === Tool.Workspace && walkTalk) return 'inactive';
   switch (tool) {
     case Tool.Select: case Tool.Workspace: return 'select';
     case Tool.Delete: return 'delete';
@@ -97,7 +98,11 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     if (!app) { this.lifecycle?.stop(); return; }
     const tool = (app.getValue(AppState, 'tool') ?? Tool.None) as ToolId;
     const inXR = this.world.renderer.xr.getSession() !== null;
-    const mode = resolveToolMode(inXR, roomState.ready && !app.getValue(AppState,'settingsOpen'), app.getValue(AppState,'workspaceWalkTalk')&&tool===Tool.Workspace?Tool.None:tool, !!app.getValue(AppState,'workspaceMarking'), !!app.getValue(AppState,'workspaceCamera'));
+    const mode = resolveToolMode(
+      inXR, roomState.ready && !app.getValue(AppState, 'settingsOpen'), tool,
+      !!app.getValue(AppState, 'workspaceMarking'), !!app.getValue(AppState, 'workspaceCamera'),
+      !!app.getValue(AppState, 'workspaceWalkTalk'),
+    );
     const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
     this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);
     this.hud.updateScale(this.player.head);

@@ -11,6 +11,7 @@ const configSchema = z.object({
   provider: AIProviders,
   apiKey: z.string().trim().max(4096).optional(),
   model: z.string().trim().max(256),
+  voiceModel: z.string().trim().max(256).optional(),
   baseUrl: z.string().trim().max(2048),
   imageModel:z.string().trim().max(256).optional(),
   sttModel: z.string().trim().max(256).optional(),
@@ -56,8 +57,8 @@ function localHost(hostname: string): boolean {
 export function normalizeAIConfig(input: unknown): AIConfig {
   const parsed = configSchema.safeParse(input);
   if (!parsed.success) throw new Error('Enter a valid provider, model, and endpoint.');
-  const { provider, model, apiKey, baseUrl, sttModel, ttsModel, ttsVoice,imageModel } = parsed.data;
-  const voice = { ...(imageModel||provider==='openrouter'?{imageModel:imageModel||DEFAULT_IMAGE_MODEL}:{}), ...(sttModel ? { sttModel } : {}), ...(ttsModel && !(provider === 'openrouter' && ttsModel === 'openai/gpt-4o-mini-tts') ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
+  const { provider, model, voiceModel, apiKey, baseUrl, sttModel, ttsModel, ttsVoice,imageModel } = parsed.data;
+  const voice = { ...(voiceModel ? { voiceModel } : {}), ...(imageModel||provider==='openrouter'?{imageModel:imageModel||DEFAULT_IMAGE_MODEL}:{}), ...(sttModel ? { sttModel } : {}), ...(ttsModel && !(provider === 'openrouter' && ttsModel === 'openai/gpt-4o-mini-tts') ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
   if (provider === 'demo') return defaultAIConfig();
   if (!model) throw new Error('Enter the provider’s Model ID.');
   if (apiKey && /[^!-~]/.test(apiKey)) throw new Error('Enter the API key without spaces or line breaks.');

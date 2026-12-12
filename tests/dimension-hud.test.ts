@@ -60,3 +60,29 @@ it('rescales existing world-space labels as the viewer moves without repainting 
   expect(ctx.fillText).toHaveBeenCalledOnce();
   hud.dispose();
 });
+
+it('wraps the full Apply message in a padded, bounded high-resolution toast', () => {
+  const ctx = {
+    measureText: (text: string) => ({ width: text.length * 38 }),
+    clearRect: vi.fn(), beginPath: vi.fn(), roundRect: vi.fn(),
+    fill: vi.fn(), stroke: vi.fn(),
+    fillText: vi.fn((_line: string, _x: number, _y: number, _width: number) => {}),
+  };
+  const doc = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+  const hud = new DimensionHUD(1, doc as unknown as Document, 0);
+  const text = 'Proposal applied. Undo restores the previous plan.';
+  try {
+    hud.show(0, text, new Vector3(), .046, .64);
+    const calls = ctx.fillText.mock.calls;
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.map(([line]) => line).join(' ')).toBe(text);
+    for (const [line, padding, , width] of calls) {
+      expect(width).toBeGreaterThanOrEqual(ctx.measureText(line).width);
+      expect(padding).toBeGreaterThan(24);
+    }
+    const sprite = hud.root.children[0] as Sprite;
+    expect(sprite.scale.x).toBeLessThanOrEqual(.64);
+    expect(sprite.scale.y).toBeCloseTo(.046 * calls.length);
+    expect((sprite.material.map!.image as HTMLCanvasElement).width).toBe(2048);
+  } finally { hud.dispose(); }
+});

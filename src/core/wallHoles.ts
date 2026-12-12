@@ -4,7 +4,7 @@ import type { WallFootprint } from './wallGeometry.js';
 /** A point on a wall face: u along the wall from node a, v up from the floor (inches). */
 export type FacePoint = { u: number; v: number };
 /** One vertex of the output: a plan point and a height (inches). */
-export type HoleVertex = { p: Vec2; h: number };
+export type HoleVertex = { p: Vec2; h: number; holeIndex?: number };
 
 /**
  * Solid wall with holes of any shape through it (cut-outs, doors, windows),
@@ -20,7 +20,7 @@ export type HoleVertex = { p: Vec2; h: number };
 export function holedWallTriangles(fp: WallFootprint, height: number, holes: FacePoint[][]): HoleVertex[] {
   const L = fp.length;
   const H = height;
-  const clipped = holes.filter((h) => h.length >= 3).map((h) => h.map((q) => ({ u: clamp(q.u, 0, L), v: clamp(q.v, 0, H) })));
+  const clipped = holes.map((h) => h.length < 3 ? [] : h.map((q) => ({ u: clamp(q.u, 0, L), v: clamp(q.v, 0, H) })));
   const out: HoleVertex[] = [];
   const at = (side: 1 | -1, u: number): Vec2 => add(add(fp.a, scale(fp.dir, u)), scale(fp.normal, side * fp.half));
   const quad = (side: 1 | -1, a: FacePoint, b: FacePoint, c: FacePoint, d: FacePoint) => {
@@ -49,15 +49,16 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
     }
   }
   // The holes' sides, through the wall.
-  for (const h of clipped) {
+  for (let holeIndex = 0; holeIndex < clipped.length; holeIndex++) {
+    const h = clipped[holeIndex]!;
     const ccw = area(h) > 0;
     for (let i = 0; i < h.length; i++) {
       const p = h[ccw ? i : (i + 1) % h.length]!;
       const q = h[ccw ? (i + 1) % h.length : i]!;
-      const pl = { p: at(1, p.u), h: p.v };
-      const ql = { p: at(1, q.u), h: q.v };
-      const pr = { p: at(-1, p.u), h: p.v };
-      const qr = { p: at(-1, q.u), h: q.v };
+      const pl = { p: at(1, p.u), h: p.v, holeIndex };
+      const ql = { p: at(1, q.u), h: q.v, holeIndex };
+      const pr = { p: at(-1, p.u), h: p.v, holeIndex };
+      const qr = { p: at(-1, q.u), h: q.v, holeIndex };
       out.push(pl, qr, ql, pl, pr, qr);
     }
   }
