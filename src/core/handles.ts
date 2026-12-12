@@ -39,7 +39,12 @@ export function handlesFor(plan: Plan, kind: string, id: string): Handle[] {
     const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
     const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,x:a.x+(b.x-a.x)*u/len,y:a.y+(b.y-a.y)*u/len,z});
     const {u,v,width,height}=bounds;
-    if(c&&c.points.length>4)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,x:a.x+(b.x-a.x)*p.u/len,y:a.y+(b.y-a.y)*p.u/len,z:p.v}))];
+    const rectangle = c?.points.length === 4 && c.points.every((p, i, points) => {
+      const next = points[(i + 1) % points.length]!;
+      return (p.u === u || p.u === u + width) && (p.v === v || p.v === v + height) &&
+        ((p.u === next.u) !== (p.v === next.v));
+    });
+    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,x:a.x+(b.x-a.x)*p.u/len,y:a.y+(b.y-a.y)*p.u/len,z:p.v}))];
     const result=[at(u,v+height/2,'left'),at(u+width,v+height/2,'right'),at(u+width/2,v+height,'top')];
     if(c||o?.type!=='door') result.push(at(u+width/2,v,'bottom'));
     if(c) result.push(at(u,v,'left-bottom'),at(u+width,v,'right-bottom'),at(u,v+height,'left-top'),at(u+width,v+height,'right-top'));

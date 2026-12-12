@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
 const parts = ['editing', 'hidden', 'hidden-proximity', 'hidden-edit'];
@@ -27,6 +27,8 @@ if(part==='editing'){
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('wall selected', state(app).selectedKind === 'wall');
 await sleep(300);
+const wallTitle = cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-title' }).result.elements?.[0]?.text;
+check('stud size is offered only on planned walls', targets().some(t => t.name === 'wall-studs') === (wallTitle === 'Planned wall'), wallTitle);
 const pos = cli(['ecs', 'query'], { entityIndex: panel }).result.components.find((c) => c.componentId === 'Transform').values.position;
 const head = cli(['xr', 'get-transform'], { device: 'headset' }).result.position;
 const reach = Math.hypot(pos[0] - head.x, pos[2] - head.z);

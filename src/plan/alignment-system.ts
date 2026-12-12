@@ -14,7 +14,7 @@ import {
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
-import { poseFromTransform, solveTwoPoint, worldToPlan } from '../core/alignment.js';
+import { poseFromTransform, reversedReferenceCorners, solveTwoPoint, worldToPlan } from '../core/alignment.js';
 import { formatLength } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { debugLog } from '../app/debug-report.js';
@@ -620,6 +620,8 @@ export class AlignmentSystem extends createSystem({
       });
       return this.say(app, 'Reference corners saved. If the plan drifts, pinch the same two corners again with Align.');
     }
+    if (reversedReferenceCorners(t, ref.r1, ref.r2, w1, w2))
+      return this.say(app, 'These corners appear reversed. Start with the original first reference corner.');
     const sol = solveTwoPoint(ref.r1, ref.r2, w1, w2);
     if (!sol) return this.say(app, 'Those corners are too close together. Pick two corners at least a few feet apart.');
     t.theta = sol.transform.theta;

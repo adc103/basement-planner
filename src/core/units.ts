@@ -66,7 +66,9 @@ export function parseLength(text: string): number | null {
     rest = s.slice(feetIdx + 1);
     if (rest.includes("'")) return null;
   }
-  rest = rest.replace(/"/g, '').replace(/^\s*-\s*/, '').trim();
+  rest = rest.replace(/^\s*-\s*/, '').trim();
+  if (rest.endsWith('"')) rest = rest.slice(0, -1).trimEnd();
+  if (rest.includes('"')) return null;
   let inches = 0;
   if (rest) {
     const v = parseNumber(rest);

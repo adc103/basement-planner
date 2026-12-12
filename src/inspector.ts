@@ -236,7 +236,7 @@ export class InspectorSystem extends createSystem({
     }));
     on(this.doc, 'wall-studs', edit('Stud size', (id) => {
       const w = store().plan.walls.find((x) => x.id === id);
-      if (!w) return;
+      if (!w || w.kind === 'existing') return;
       const next = w.framing.studSize === '2x4' ? '2x6' : '2x4';
       store().edit(`Make ${next}`, (d) => setWallThickness(d, id, THICKNESS[next]));
     }));
@@ -259,7 +259,9 @@ export class InspectorSystem extends createSystem({
     on(this.doc, 'door-type', edit('Door type', (id) => {
       store().edit('Door type', (d) => {
         const o = d.openings.find((x) => x.id === id);
-        if (o) o.type = o.type === 'door' ? 'opening' : 'door';
+        if (!o) return;
+        o.type = o.type === 'door' ? 'opening' : 'door';
+        if (o.type === 'door') o.sill = 0;
       });
     }));
     // Room name and floor are one tap each from a set of chips (no cycling).
@@ -583,6 +585,7 @@ export class InspectorSystem extends createSystem({
       text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
       text('wall-height-value',formatLength(w.height));
       text('wall-thick-value',formatLength(w.thickness)+' thick');
+      show('wall-studs', w.kind === 'new');
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
       show('wall-cutout', w.kind === 'existing' && !w.demolish);

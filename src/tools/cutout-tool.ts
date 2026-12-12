@@ -261,7 +261,7 @@ export class CutoutToolSystem extends createSystem({
     const id = editTarget().edit('Cut-out', d => addCutout(d, wallId, points));
     if(id) feedback.emit('commit');
     // Saved in the plan now; what it shows (or what is still needed for that) follows.
-    this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Too small for a cut-out. Try again.');
+    this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Use a larger outline without crossing its edges.');
   }
 
   private reset(app?: Entity, message?: string): void {

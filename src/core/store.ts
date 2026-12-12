@@ -33,6 +33,8 @@ export class PlanStore {
     return this._plan;
   }
 
+  get editing(): boolean { return this.group !== null; }
+
   get canUndo(): boolean {
     return this.undoStack.length > 0;
   }
