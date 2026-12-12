@@ -174,7 +174,7 @@ export class WorkspaceSystem extends createSystem({
       },
     }));
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['workspace-camera'], {
-      id: 'workspace-camera', onUpdate: ctx => this.updateCamera(ctx), onExit: () => this.cancelCamera(),
+      id: 'workspace-camera', onUpdate: (ctx, dt) => this.updateCamera(ctx, dt), onExit: () => this.cancelCamera(),
     }));
 
     this.panel = this.world.getSceneEntity('workspace');
@@ -444,7 +444,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceClearMarks', false);
       this.clearMarks();
     }
-    this.viewfinder.update(this.player.head, false, false);
+    if (!camera || !show) this.viewfinder.update(this.player.head, false, false);
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.photos.length) app.setValue(AppState, 'workspacePhotoCount', this.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.marks.length) app.setValue(AppState, 'workspaceMarkCount', this.marks.length);
     this.overlay.visible = !camera && inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
@@ -488,8 +488,17 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private updateCamera({app}: ToolContext): void {
-    this.viewfinder.update(this.player.head, true, performance.now() < this.flashUntil);
+  private updateCamera({app}: ToolContext, delta: number): void {
+    const xr = this.world.renderer.xr;
+    const session = xr.getSession(), frame = xr.getFrame(), reference = xr.getReferenceSpace();
+    let tracked = false;
+    if (session?.visibilityState === 'visible' && frame && reference) for (const source of session.inputSources) {
+      if (source.handedness !== 'right') continue;
+      const space = source.gripSpace ?? source.hand?.get('wrist');
+      if (space && frame.getPose(space, reference)) tracked = true;
+      break;
+    }
+    this.viewfinder.update(this.player.head, true, performance.now() < this.flashUntil, tracked ? this.player.gripSpaces.right : undefined, delta);
     const event = this.cameraTracker.update(this.input.xr, this.world.renderer.xr.getSession());
     if (event && !event.pressedUi && !this.cameraRequest) void this.capturePhoto(app);
   }

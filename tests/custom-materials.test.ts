@@ -87,9 +87,10 @@ describe('procedural PBR atlases',()=>{
   models.dispose();
  });
 });
-it('sizes the uncropped camera frame at the specified angular field of view',()=>{
- const size=viewfinderSize(1920,1080,90,.85);expect(size.width).toBeCloseTo(1.7);expect(size.width/size.height).toBeCloseTo(16/9);
- expect(size.verticalFovDeg).toBeCloseTo(58.7155,3);expect(viewfinderSize(0,0).aspect).toBeCloseTo(16/9);
+it('fits the uncropped camera frame inside a fixed compact monitor',()=>{
+ const size=viewfinderSize(1920,1080);expect(size.width).toBeLessThanOrEqual(.24);expect(size.height).toBeLessThanOrEqual(.135);expect(size.width/size.height).toBeCloseTo(16/9);
+ const portrait=viewfinderSize(1080,1920);expect(portrait.width/portrait.height).toBeCloseTo(9/16);expect(portrait.height).toBeLessThanOrEqual(.135);
+ expect(viewfinderSize(0,0).aspect).toBeCloseTo(16/9);
  const frame=new CameraViewfinder(),plane=frame.mesh.children[0] as import('@iwsdk/core').Mesh;
  const uv=plane.geometry.getAttribute('uv');expect(Array.from(uv.array)).toEqual([0,1,1,1,0,0,1,0]);frame.dispose();
 });

@@ -82,7 +82,7 @@ export class WallsToolSystem extends createSystem({
 
 
   init(): void {
-    this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, transparent: true });
+    this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, depthWrite: false, toneMapped: false, transparent: true });
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
     this.cursor.renderOrder = RENDER_ORDER.wallCursor;

@@ -65,13 +65,23 @@ export function withoutBoundary(init: SessionInit | undefined, off: Set<string> 
   return out;
 }
 
+/** IWSDK's session offer and manual entry use the same optional feature path.
+ * Keep the existing diagnostic opt-out and never require light estimation. */
+export function withOptionalLightEstimation(mode: string, init: SessionInit | undefined, off: Set<string>): SessionInit | undefined {
+  const out=withoutBoundary(init,off);
+  if(mode!=='immersive-ar'||off.has('light-estimation'))return out;
+  const next=out??{};
+  if(!next.requiredFeatures?.includes('light-estimation')&&!next.optionalFeatures?.includes('light-estimation'))
+    next.optionalFeatures=[...(next.optionalFeatures??[]),'light-estimation'];
+  return next;
+}
 export function dropBoundaryRequests(): void {
   const xr = (navigator as unknown as { xr?: Record<string, unknown> }).xr;
   if (!xr || (xr as { __noBoundary?: boolean }).__noBoundary) return;
   for (const name of ['requestSession', 'offerSession'] as const) {
     const original = xr[name] as ((mode: string, init?: SessionInit) => Promise<unknown>) | undefined;
     if (typeof original !== 'function') continue;
-    xr[name] = (mode: string, init?: SessionInit) => original.call(xr, mode, withoutBoundary(init, xrOffFeatures())).then(session => {
+    xr[name] = (mode: string, init?: SessionInit) => original.call(xr, mode, withOptionalLightEstimation(mode, init, xrOffFeatures())).then(session => {
       if (session && typeof session === 'object') sessionModes.set(session, mode);
       return session;
     });
