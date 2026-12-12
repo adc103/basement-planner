@@ -1,6 +1,6 @@
 import {NO_SCAN_HINT,alignedCapture} from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
-import { applyProposal, type Proposal } from './core/proposal.js';
+import { type Proposal } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
 import { elementAnchor } from './core/aiSpatial.js';
@@ -46,7 +46,8 @@ import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { compressAttachmentImage, disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
-import { resolveSpatialSurface, materialProposal, type SpatialSurface, type SurfaceAction } from './core/spatialUI.js';
+import { resolveSpatialSurface, type SpatialSurface } from './core/spatialUI.js';
+import { previewSpatialMaterial } from './app/spatial-surface-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing context',
@@ -964,58 +965,42 @@ export class WorkspaceSystem extends createSystem({
       // Preserve the card even when concurrent edits invalidate its anchor.
       const surface=result.surface;
       let snapshot=surface;
+      const binding={owner:!warning&&review.isCurrent(store.plan)?review.activeProposal:null};
       try {
         snapshot=resolveSpatialSurface(surface,review.previewPlan??store.plan,(kind,id)=>review.resolveReference(kind,id));
-        if(!warning)this.showSurface(snapshot);
+        if(!warning)this.showSurface(snapshot,binding);
       } catch { warning ||= 'The spatial panel target changed. Re-open it or ask again.'; }
-      this.chat?.addSurfaceCard(snapshot,()=>this.showSurface(snapshot));
+      this.chat?.addSurfaceCard(snapshot,()=>this.showSurface(snapshot,binding));
     }
     this.say(warning || (result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
       ? (!alignedCapture() ? NO_SCAN_HINT : 'Review visual removal. Physical objects remain.')
       : result.proposal ? 'Review the proposed changes below' : ''));
   }
 
-  private showSurface(surface:SpatialSurface):void {
+  private showSurface(surface:SpatialSurface,binding:{owner:Proposal|null}):void {
     const system=this.world.getSystem(SpatialSurfaceSystem);
     if(!system)return;
     const {session}=appContext(),{store,review}=session;
     try{
       const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
       const resolved=resolveSpatialSurface(surface,plan);
-      let owner=review.isCurrent(store.plan)?review.activeProposal:null;
       system.show(resolved, action=>{
         const app=this.queries.app.entities.values().next().value;
         if(!app)return 'The planner is unavailable.';
         if(action.kind==='previewMaterial'){
           // A saved surface never silently edits a different active proposal.
-          if(review.activeProposal&&owner!==review.activeProposal)return 'A different preview is open. Re-open this panel after reviewing it.';
-          const current=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
-          const checked=resolveSpatialSurface({id:resolved.id,title:resolved.title,anchor:{kind:'viewer'},blocks:[{kind:'actions',items:[{label:'Preview',variant:'primary',action}]}]},current);
-          const block=checked.blocks[0];
-          if(block.kind!=='actions'||block.items[0].action.kind!=='previewMaterial')return 'Invalid material action.';
-          const local=block.items[0].action;
-          const proposal=materialProposal(current,local.target,local.material);
-          if(review.isCurrent(store.plan)){
-            review.previewCompareMode='after';
-            const next=applyProposal(current,proposal);
-            if(next!==current){
-              editTarget().edit('Preview '+local.material.label,d=>{Object.assign(d,next);});
-              if(review.previewPlan===current)return 'This material could not be previewed.';
-            }
-          }else{
-            if(applyProposal(store.plan,proposal)===store.plan)return 'Already selected.';
-            review.propose(store.plan,proposal);
-            owner=review.activeProposal;
-          }
-          if(local.target.kind==='room-floor'||local.target.kind==='default-floor')app.setValue(AppState,'showFloorFinishes',true);
-          if(local.target.kind==='room-ceiling')app.setValue(AppState,'showCeilings',true);
+          if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)return 'A different preview is open. Apply or discard it first.';
+          const message=previewSpatialMaterial(session,editTarget(),action);
+          binding.owner=review.activeProposal;
+          if(action.target.kind==='room-floor'||action.target.kind==='default-floor')app.setValue(AppState,'showFloorFinishes',true);
+          if(action.target.kind==='room-ceiling')app.setValue(AppState,'showCeilings',true);
           feedback.emit('commit');
-          return 'Preview: '+local.material.label+'. Apply to keep it.';
+          return message;
         }
         if(action.kind==='applyProposal'||action.kind==='discardProposal'){
-          if(!owner||review.activeProposal!==owner)return 'No matching active preview.';
+          if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active preview.';
           const message=runProposalAction(app,action.kind==='applyProposal'?'apply':'discard');
-          owner=null;
+          binding.owner=null;
           return message??undefined;
         }
         if(action.kind==='sendPrompt'){
