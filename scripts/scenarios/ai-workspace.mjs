@@ -294,11 +294,6 @@ try {
     check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
     check('pending request shows an in-world anchor',browser('presence').thinking);
     check('streaming thought shows a status dot before any reasoning tokens',layout(workspace,'.chat-thought-dot').elements.at(-1)?.state.visible===true);
-    await clickUi('ai-close');
-    check('closing chat keeps the request active and exposes wrist progress', await waitUntil(()=>shown('ai-background-stop')) &&
-      !browser('status').calls.find(call=>call.prompt==='Hold this request until Stop')?.canceled);
-    await clickUi('ask-ai');
-    check('reopening chat returns to the same pending turn', await waitUntil(()=>shown('ai-stop')));
     await clickUi('ai-stop');
     check('thinking beacon fades out on Stop',await waitUntil(()=>!browser('presence').thinking,2500));
     check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
@@ -346,19 +341,24 @@ try {
     check('inline Discard clears the review while keeping chat open', !shown('ai-proposal-apply') && shown('ai-send') && /discarded/i.test(status() ?? ''));
     await send('Hold this request until Close');
     await clickUi('ai-close');
-    check('Close still aborts the fetch', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
+    check('closing chat keeps the request active and exposes wrist progress', await waitUntil(()=>shown('ai-background-stop')) &&
+      !browser('status').calls.find(call=>call.prompt==='Hold this request until Close')?.canceled);
     await clickUi('ask-ai');
+    check('reopening chat returns to the same pending turn', await waitUntil(()=>shown('ai-stop')));
+    await clickUi('ai-stop');
+    check('explicit Stop cancels the same request after reopening', browser('status').calls.find((call) => call.prompt === 'Hold this request until Close')?.canceled === true);
     await send('Hold this request until XR ends');
     cli(['xr', 'exit'], {});
     await sleep(300);
-    check('leaving XR aborts the actual fetch signal', browser('status').calls.find((call) => call.prompt === 'Hold this request until XR ends')?.canceled === true);
+    check('leaving XR preserves the pending fetch', !browser('status').calls.find((call) => call.prompt === 'Hold this request until XR ends')?.canceled);
 
     await enterXR();
     await wrist();
     setState(app, 'startOverRequested', true);
     await sleep(450);
     await clickUi('ask-ai');
-    check('Start over clears chat history and the input', !shown('ai-new-chat') && browser('status').transcript === '');
+    check('confirmed Start over clears chat and cancels its pending turn', !shown('ai-new-chat') && browser('status').transcript === '' &&
+      browser('status').calls.find(call => call.prompt === 'Hold this request until XR ends')?.canceled === true);
     await clickUi('ai-start-takeoff');
     check('quick starter immediately sends its own prompt', browser('status').calls.some((call) => call.prompt === 'Material takeoff'));
     if (!await waitUntil(() => shown('ai-send'))) throw Error('Quick starter did not complete before the floor edit.');
