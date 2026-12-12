@@ -97,7 +97,7 @@ function extractResponse(text: string): unknown {
   throw new Error('The model did not return a complete JSON object.');
 }
 
-export function parseAIResponse(text: string, plan: Plan): Parsed {
+export function parseAIResponse(text: string, plan: Plan, preview?:Plan|null, activeProposal?:Proposal|null): Parsed {
   let json: unknown;
   try {
     json = extractResponse(text);
@@ -132,7 +132,7 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
     if (focus.length) result.focus = focus;
     if(rawSurface!==undefined){
       const parsed=SpatialSurfaceSchema.parse(rawSurface);
-      resolveSpatialSurface(parsed,target,(kind,id)=>resolveProposalReference(references,kind,id));
+      resolveSpatialSurface(parsed,result.proposal?target:preview??target,(kind,id)=>resolveProposalReference(references,kind,id),(result.proposal??activeProposal)?.changes.length??0);
       result.surface=parsed;
     }
     return { result };
@@ -232,7 +232,7 @@ export const aiService = {
         return { reply: lastReply, issue: 'The proposal could not be repaired because the provider did not complete the retry.' };
       }
       onProgress?.('checking');
-      let parsed = parseAIResponse(raw, plan);
+      let parsed = parseAIResponse(raw, plan,input.adjustedPreviewPlan,input.activeProposal);
       if (parsed.result) {
         const { result } = parsed;
         try {
