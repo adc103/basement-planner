@@ -224,10 +224,6 @@ export class MenuSystem extends createSystem({
       on(id, () =>
         this.withApp((app) => {
           if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.Select);
-          if (tool === Tool.Doors) {
-            app.setValue(AppState, 'doorWidth', 32);
-            app.setValue(AppState, 'doorIsDoor', true);
-          }
           this.setTool(app, tool);
           if (PLACE_TOOLS.has(tool)) this.setGroup(null);
         }),
@@ -590,10 +586,9 @@ export class MenuSystem extends createSystem({
     context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
     const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
-    const toast = statusBus.toast(now) ||
-      (!visible && walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
-    const status = statusBus.resolve(now);
-    const statusText = status === toast ? (context.toolHint === toast ? '' : context.toolHint) : status;
+    const toast = visible ? '' : statusBus.toast(now) ||
+      (walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
+    const statusText = statusBus.resolve(now);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
