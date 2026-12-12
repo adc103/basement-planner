@@ -142,6 +142,23 @@ try {
     check('edited review exposes a refine action',await waitUntil(()=>shown('ai-refine')));
     await clickUi('ai-refine');
     check('refinement carries the manually adjusted preview',await waitUntil(()=>browser('status').calls.at(-1)?.prompt.startsWith('Refine around my edits'))&&browser('status').calls.at(-1)?.adjustedPreview===true);
+    check('refinement finishes',await waitUntil(()=>shown('ai-send')));
+    await clickUi('ai-brief');
+    const brief='Warm oak, keep the sofa';
+    check('shared VR keyboard edits the design brief',browser('type',brief).typed===brief&&shown('key-send'));
+    await clickUi('key-send');
+    check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
+    await send('Review a layout with sliders');
+    check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
+    const calls=browser('status').calls.length;
+    await clickUi('spatial-slider-more-5');
+    check('local slider changes only preview width',await waitUntil(()=>browser('surface-state',id).previewWidth===36)&&browser('surface-state',id).committedWidth===undefined);
+    await clickUi('spatial-check-3');
+    check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
+    await clickUi('spatial-slider-less-6');
+    check('comparison slider updates ghost blend without a provider call',await waitUntil(()=>browser('surface-state',id).fade===.75)&&browser('status').calls.length===calls);
+    await clickUi('spatial-apply-8');
+    check('Apply commits only retained operations and manual size',await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active));
   }
   if (part === 'walk-talk') {
     browser('camera-enable');
