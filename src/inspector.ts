@@ -1,3 +1,4 @@
+import { bindTypingKey } from './ui/typing-key.js';
 import {regionForFixture} from './core/hidden-regions.js';
 import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} from './plan/diminished-view.js';
 import {canInpaint,loadAIConfig} from './ai/config.js';
@@ -403,13 +404,14 @@ export class InspectorSystem extends createSystem({
       ['k5', '5'], ['k6', '6'], ['k7', '7'], ['k8', '8'], ['k9', '9'],
       ['kft', "'"], ['kin', '"'], ['kslash', '/'], ['kspace', ' '], ['kdecimal','.'],
     ];
-    for (const [id, text] of keys) on(this.kpDoc, id, () => this.type(text));
-    on(this.kpDoc, 'kback', () => {
+    const key=(id:string,action:()=>void)=>this.cleanupFuncs.push(bindTypingKey(this.kpDoc?.getElementById(id),()=>this.typing,action));
+    for (const [id, text] of keys) key(id, () => this.type(text));
+    key('kback', () => {
       this.buffer = this.buffer.trimEnd().slice(0, -1);
       this.showBuffer();
     });
     on(this.kpDoc, 'kcancel', () => this.closeKeypad());
-    on(this.kpDoc, 'kflip', () => {
+    key('kflip', () => {
       this.moveToward = !this.moveToward;
       this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: this.moveToward ? 'Toward me' : 'Away from me' });
     });

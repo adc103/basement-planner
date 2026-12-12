@@ -84,141 +84,143 @@
   .status:dark {
     color: #dddfe3;
   }
+  .tactile:hover { background-color: #465563; }
+  .tactile:active { background-color: #253f50; }
 </style>
 <Panel id="menu-root" class="root">
   <div class="content">
     <div id="walk-talk-controls" class="groups" style="display: none">
       <div id="walk-mic-meter" style="display: none; flex-direction: row; align-items: center; gap: 2px; height: 26px"><div id="walk-mic-0" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div><div id="walk-mic-1" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div><div id="walk-mic-2" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div></div>
-      <Button id="walk-mic" size="sm" variant="primary"><ButtonLabel id="walk-mic-label">Speak</ButtonLabel></Button>
-      <Button id="walk-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
-      <Button id="walk-open-chat" size="sm" variant="secondary"><ButtonLabel>Open chat</ButtonLabel></Button>
+      <Button class="tactile" id="walk-mic" size="sm" variant="primary"><ButtonLabel id="walk-mic-label">Speak</ButtonLabel></Button>
+      <Button class="tactile" id="walk-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
+      <Button class="tactile" id="walk-open-chat" size="sm" variant="secondary"><ButtonLabel>Open chat</ButtonLabel></Button>
     </div>
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
-      <Button class="dock-button" id="tool-select" variant="primary"><ButtonLabel>Select</ButtonLabel></Button>
-      <Button class="dock-button" id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-      <Button class="dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
-      <Button class="dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
+      <Button class="tactile dock-button" id="tool-select" variant="primary"><ButtonLabel>Select</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
+      <Button class="tactile dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
     <div class="groups">
-      <Button id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
-      <Button id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
-      <Button id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
-      <Button id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
+      <Button class="tactile" id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
+      <Button class="tactile" id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
+      <Button class="tactile" id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
+      <Button class="tactile" id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
     </div>
     <div id="strip-room" class="strip">
-      <Button id="import-room" variant="secondary">
+      <Button class="tactile" id="import-room" variant="secondary">
         <ButtonIcon>
           <ScanLine></ScanLine>
         </ButtonIcon>
         <ButtonLabel>Import Space Setup</ButtonLabel>
       </Button>
-      <Button id="tool-ceiling" variant="secondary">
+      <Button class="tactile" id="tool-ceiling" variant="secondary">
         <ButtonLabel>Ceiling joists</ButtonLabel>
       </Button>
-      <Button id="realign" variant="secondary">
+      <Button class="tactile" id="realign" variant="secondary">
         <ButtonLabel>Realign to room</ButtonLabel>
       </Button>
-      <Button id="tool-align" variant="secondary">
+      <Button class="tactile" id="tool-align" variant="secondary">
         <ButtonLabel>Align with two corners</ButtonLabel>
       </Button>
-      <Button id="align-reset" variant="secondary" style="display: none">
+      <Button class="tactile" id="align-reset" variant="secondary" style="display: none">
         <ButtonLabel>Reset corners</ButtonLabel>
       </Button>
-      <Button id="tool-scan" variant="secondary">
+      <Button class="tactile" id="tool-scan" variant="secondary">
         <ButtonLabel>Align photo capture</ButtonLabel>
       </Button>
-      <Button id="start-over" variant="secondary">
+      <Button class="tactile" id="start-over" variant="secondary">
         <ButtonLabel id="start-over-label">Start over</ButtonLabel>
       </Button>
     </div>
     <div id="strip-add" class="strip" style="flex-wrap: no-wrap">
-      <Button class="dock-button" id="tool-walls" variant="secondary"><ButtonLabel>Wall</ButtonLabel></Button>
-      <Button class="dock-button" id="tool-doors" variant="secondary"><ButtonLabel>Door</ButtonLabel></Button>
-      <Button class="dock-button" id="tool-rooms" variant="secondary">
+      <Button class="tactile dock-button" id="tool-walls" variant="secondary"><ButtonLabel>Wall</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="tool-doors" variant="secondary"><ButtonLabel>Door</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="tool-rooms" variant="secondary">
         <ButtonLabel>Room name</ButtonLabel>
       </Button>
-      <Button class="dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
     <div id="object-presets" class="strip" style="display: none; flex-direction: column">
       <div id="object-groups" class="object-row">
-        <Button id="objects-electrical" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
-        <Button id="objects-mechanical" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>
-        <Button id="objects-structure" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Structure</ButtonLabel></Button>
-        <Button id="objects-furnishings" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Furnishings</ButtonLabel></Button>
+        <Button id="objects-electrical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
+        <Button id="objects-mechanical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>
+        <Button id="objects-structure" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Structure</ButtonLabel></Button>
+        <Button id="objects-furnishings" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Furnishings</ButtonLabel></Button>
       </div>
       <div id="object-options" class="object-row">
-        <Button id="pick-outlet" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Outlet</ButtonLabel></Button>
-        <Button id="pick-switch" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Switch</ButtonLabel></Button>
-        <Button id="pick-light" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Light</ButtonLabel></Button>
-        <Button id="pick-panel" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Panel</ButtonLabel></Button>
-        <Button id="pick-furnace" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Furnace</ButtonLabel></Button>
-        <Button id="pick-water-heater" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Water heater</ButtonLabel></Button>
-        <Button id="pick-drain" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Drain</ButtonLabel></Button>
-        <Button id="pick-pipe" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Pipe</ButtonLabel></Button>
-        <Button id="pick-post" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Post</ButtonLabel></Button>
-        <Button id="pick-soffit" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Soffit</ButtonLabel></Button>
-        <Button id="pick-wall-frame" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Wall frame / TV</ButtonLabel></Button>
-        <Button id="pick-couch" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Couch</ButtonLabel></Button>
-        <Button id="pick-table" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Table / Desk</ButtonLabel></Button>
-        <Button id="pick-storage" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Storage</ButtonLabel></Button>
-        <Button id="pick-custom-box" class="object-choice" variant="secondary"><ButtonLabel class="object-label">Custom box</ButtonLabel></Button>
+        <Button id="pick-outlet" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Outlet</ButtonLabel></Button>
+        <Button id="pick-switch" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Switch</ButtonLabel></Button>
+        <Button id="pick-light" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Light</ButtonLabel></Button>
+        <Button id="pick-panel" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Panel</ButtonLabel></Button>
+        <Button id="pick-furnace" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Furnace</ButtonLabel></Button>
+        <Button id="pick-water-heater" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Water heater</ButtonLabel></Button>
+        <Button id="pick-drain" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Drain</ButtonLabel></Button>
+        <Button id="pick-pipe" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Pipe</ButtonLabel></Button>
+        <Button id="pick-post" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Post</ButtonLabel></Button>
+        <Button id="pick-soffit" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Soffit</ButtonLabel></Button>
+        <Button id="pick-wall-frame" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Wall frame / TV</ButtonLabel></Button>
+        <Button id="pick-couch" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Couch</ButtonLabel></Button>
+        <Button id="pick-table" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Table / Desk</ButtonLabel></Button>
+        <Button id="pick-storage" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Storage</ButtonLabel></Button>
+        <Button id="pick-custom-box" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Custom box</ButtonLabel></Button>
       </div>
     </div>
     <div id="strip-view" class="strip">
-      <Button id="display" variant="secondary">
+      <Button class="tactile" id="display" variant="secondary">
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
       </Button>
-      <Button id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
+      <Button class="tactile" id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
       <div class="show-title">Show layers</div>
-      <Button id="view-scan" variant="primary" style="display: none">
+      <Button class="tactile" id="view-scan" variant="primary" style="display: none">
         <ButtonLabel>Alignment overlay</ButtonLabel>
       <div id="view-scan-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-pictures" variant="primary">
+      <Button class="tactile" id="show-pictures" variant="primary">
         <ButtonLabel>Pictures</ButtonLabel>
       <div id="show-pictures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-fixtures" variant="primary"><ButtonLabel>Fixtures</ButtonLabel><div id="show-fixtures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-realwalls" variant="primary">
+      <Button class="tactile" id="show-fixtures" variant="primary"><ButtonLabel>Fixtures</ButtonLabel><div id="show-fixtures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+      <Button class="tactile" id="show-realwalls" variant="primary">
         <ButtonLabel>Real walls</ButtonLabel>
       <div id="show-realwalls-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-planwalls" variant="primary">
+      <Button class="tactile" id="show-planwalls" variant="primary">
         <ButtonLabel>Planned walls</ButtonLabel>
       <div id="show-planwalls-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-hidden-regions" variant="primary" style="display: none"><ButtonLabel>Hidden objects</ButtonLabel><div id="show-hidden-regions-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #288c70; padding: 2px; justify-content: flex-end; align-items: center; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-floor-finishes" variant="secondary"><ButtonLabel>Floor finishes</ButtonLabel><div id="show-floor-finishes-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-ceilings" variant="primary">
+      <Button class="tactile" id="show-hidden-regions" variant="primary" style="display: none"><ButtonLabel>Hidden objects</ButtonLabel><div id="show-hidden-regions-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #288c70; padding: 2px; justify-content: flex-end; align-items: center; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+      <Button class="tactile" id="show-floor-finishes" variant="secondary"><ButtonLabel>Floor finishes</ButtonLabel><div id="show-floor-finishes-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+      <Button class="tactile" id="show-ceilings" variant="primary">
         <ButtonLabel>Ceilings</ButtonLabel>
       <div id="show-ceilings-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-measures" variant="primary">
+      <Button class="tactile" id="show-measures" variant="primary">
         <ButtonLabel>Measurements</ButtonLabel>
       <div id="show-measures-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-      <Button id="show-roomnames" variant="primary">
+      <Button class="tactile" id="show-roomnames" variant="primary">
         <ButtonLabel>Room names</ButtonLabel>
       <div id="show-roomnames-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
     </div>
     <div id="tool-controls" style="display: none; flex-direction: column; gap: 6px">
       <div id="wall-kind-controls" class="groups" style="display: none">
-        <Button id="wall-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
-        <Button id="tool-realwall" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
+        <Button class="tactile" id="wall-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
+        <Button class="tactile" id="tool-realwall" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
       </div>
       <div id="door-kind-controls" class="groups" style="display: none">
-        <Button class="dock-button" id="door-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
-        <Button class="dock-button" id="tool-realdoor" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="tool-realdoor" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
       </div>
       <div id="door-sizes" class="groups" style="display: none">
-        <Button class="dock-button" id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
-        <Button class="dock-button" id="door-32" variant="primary"><ButtonLabel>32 in</ButtonLabel></Button>
-        <Button class="dock-button" id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
-        <Button class="dock-button" id="door-open" variant="secondary"><ButtonLabel>Open</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-32" variant="primary"><ButtonLabel>32 in</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-open" variant="secondary"><ButtonLabel>Open</ButtonLabel></Button>
       </div>
       <div class="footer">
-      <Button id="finish" variant="primary" style="display: none">
+      <Button class="tactile" id="finish" variant="primary" style="display: none">
         <ButtonLabel>Finish wall run</ButtonLabel>
       </Button>
-      <Button id="cutout-shape" variant="secondary" style="display: none">
+      <Button class="tactile" id="cutout-shape" variant="secondary" style="display: none">
         <ButtonLabel id="cutout-shape-label">Shape: rectangle</ButtonLabel>
       </Button>
-      <Button id="tool-done" variant="secondary" style="display: none">
+      <Button class="tactile" id="tool-done" variant="secondary" style="display: none">
         <ButtonLabel id="tool-done-label">Done</ButtonLabel>
       </Button>
       </div>
@@ -226,24 +228,24 @@
     </div>
     <div id="dock-review" class="strip" style="display: none">
       <div class="groups" id="review-primary">
-        <Button class="dock-button" id="proposal-apply" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
-        <Button class="dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
-        <Button class="dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-secondary">
-        <Button class="dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
-        <Button class="dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-history">
-        <Button class="dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
-        <Button class="dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
       </div>
     </div>
     <div id="dock-marking" class="groups" style="display: none">
-      <Button class="dock-button" id="ai-mark-done" variant="primary"><ButtonLabel>Done marking</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ai-mark-done" variant="primary"><ButtonLabel>Done marking</ButtonLabel></Button>
     </div>
     <div id="dock-camera" class="groups" style="display: none">
-      <Button class="dock-button" id="ai-camera-cancel" variant="secondary"><ButtonLabel>Cancel camera</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ai-camera-cancel" variant="secondary"><ButtonLabel>Cancel camera</ButtonLabel></Button>
     </div>
     <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>

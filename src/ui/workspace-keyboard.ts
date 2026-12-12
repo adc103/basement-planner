@@ -2,6 +2,7 @@ import { workspacePreferences } from '../app/workspace-preferences.js';
 import { Quaternion, Vector3, type Entity, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { setPanelActive } from './panel-active.js';
 import { feedback } from '../input/feedback.js';
+import { bindTypingKey } from './typing-key.js';
 import { headsetText } from './chat-format.js';
 
 const LIMIT=500;
@@ -63,15 +64,19 @@ export class WorkspaceKeyboard {
     activeKeyboard=this;
     this.editor=new DraftEditor(change);
     setPanelActive(panel,false);
-    const on=(id:string,fn:()=>void,kind:'hover'|'detent'='hover')=>{
+    const enabled=()=>this.visible&&this.editor.active&&this.editor.enabled;
+    const on=(id:string,fn:()=>void,commit=false)=>{
       const el=doc?.getElementById(id);if(!el)return;el.name=id;
-      const handler=()=>{if(!this.visible||!this.editor.active||!this.editor.enabled)return;feedback.unlock();feedback.emit(kind);fn();this.paint();};
+      const action=()=>{fn();this.paint();};
+      if(!commit){this.cleanup.push(bindTypingKey(el,enabled,action));return;}
+      const handler=()=>{if(!enabled())return;feedback.unlock();feedback.emit('detent');action();};
       el.addEventListener('click',handler);this.cleanup.push(()=>el.removeEventListener('click',handler));
     };
     for(const c of CHARACTERS)on('key-'+c,()=>this.editor.virtual(c));
     for(const [key,c] of Object.entries(PUNCT))on('key-'+key,()=>this.editor.virtual(c));
-    for(const [id,key] of [['shift','Shift'],['space',' '],['left','ArrowLeft'],['right','ArrowRight'],['backspace','Backspace'],['clear','Clear']])on('key-'+id,()=>this.editor.key(key),id==='shift'||id==='backspace'||id==='clear'?'detent':'hover');
-    on('key-done',()=>this.blur(),'detent');on('key-send',()=>{this.blur();this.send();},'detent');
+    for(const [id,key] of [['shift','Shift'],['space',' '],['left','ArrowLeft'],['right','ArrowRight'],['backspace','Backspace']])on('key-'+id,()=>this.editor.key(key));
+    on('key-clear',()=>this.editor.key('Clear'),true);
+    on('key-done',()=>this.blur(),true);on('key-send',()=>{this.blur();this.send();},true);
     win.addEventListener('keydown',this.keydown);
     this.cleanup.push(()=>win.removeEventListener('keydown',this.keydown));
   }

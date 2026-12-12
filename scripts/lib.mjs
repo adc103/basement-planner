@@ -154,6 +154,17 @@ export async function aimPanelControl(name) {
   return cli(['browser','run','scripts/check-panel-pointer.mjs']).result;
 }
 
+// Deliberately release on the neighbouring key, reproducing the trigger
+// dip on physical controllers. Only the initial key may be typed.
+export async function pressKeyWithDrift(from,to) {
+  const controls=targets(),a=controls.find(x=>x.name===from),b=controls.find(x=>x.name===to);
+  if(!a||!b)throw Error('Missing typing drift targets '+from+' '+to);
+  await aim(a.position);
+  cli(['xr','set-select-value'],{device:RIGHT,value:1});
+  try{await sleep(200);await aim(b.position);await sleep(200);}
+  finally{cli(['xr','set-select-value'],{device:RIGHT,value:0});}
+  await sleep(300);
+}
 export async function clickUi(name) {
   // Panels can take a few frames to appear or re-lay out after a selection.
   let t;

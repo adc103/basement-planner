@@ -17,13 +17,13 @@ import { aiWorkspaceParts } from './ai-workspace-parts.mjs';
 const SECONDS = {
   'ai-setup.mjs': 53,
   'ai-workspace.mjs:conversation': 550, 'ai-workspace.mjs:reasoning': 400,
-  'ai-workspace.mjs:artifacts': 220, 'ai-workspace.mjs:materials': 240,
+  'ai-workspace.mjs:artifacts': 220, 'ai-workspace.mjs:materials': 150, 'ai-workspace.mjs:colors': 130, 'ai-workspace.mjs:hidden': 180,
   'ai-workspace.mjs:layout': 320, 'ai-workspace.mjs:camera': 500,
   'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
   'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
   'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
   'far-drag.mjs': 65, 'fixtures-and-review.mjs': 104, 'handles.mjs': 44,
-  'inspector.mjs': 38, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
+  'inspector.mjs:editing': 320, 'inspector.mjs:hidden': 260, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
   'menu-up-tools.mjs': 157, 'new-user-flow.mjs': 50, 'pin-drag.mjs': 44,
   'reentry.mjs': 86, 'room-flow.mjs': 58, 'see-through.mjs': 373,
   'see-through.mjs:geometry': 185, 'see-through.mjs:history': 215,
@@ -46,6 +46,7 @@ const files = readdirSync(new URL('./scenarios/', import.meta.url))
 
 let scenarios = files.flatMap(file => {
   const parts = file === 'ai-workspace.mjs' ? aiWorkspaceParts
+    : file === 'inspector.mjs' ? ['editing','hidden']
     : shardArg && file === 'see-through.mjs' ? ['geometry', 'history'] : [];
   return parts.length ? parts.map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
     : [{ file, label: file, args: [] }];
@@ -57,7 +58,7 @@ if (shardArg) {
   // Longest first, each onto the group with the least time so far.
   const groups = Array.from({ length: n }, () => ({ s: 0, files: [] }));
   const cost = (f) => SECONDS[f.label] ?? DEFAULT_S;
-  for (const f of [...scenarios].sort((a, b) => cost(b) - cost(a) || a.label.localeCompare(b.label))) {
+  for (const f of [...scenarios].sort((a, b) => Number(b.file==='ai-workspace.mjs')-Number(a.file==='ai-workspace.mjs') || cost(b) - cost(a) || a.label.localeCompare(b.label))) {
     const g = groups.reduce((best, x) => (x.s < best.s ? x : best));
     g.files.push(f);
     g.s += cost(f);

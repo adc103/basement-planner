@@ -1363,7 +1363,11 @@ export class EditToolsSystem extends createSystem({
     feedback.edge('hover',!drag&&id?id:null);
     this.hoverVisual.show(plan,t,kind,id,color);
     const selected=app.getValue(AppState,'selectedId')??'';
-    this.selectedVisual.show(plan,t,app.getValue(AppState,'selectedKind')??'',tool===Tool.Select&&selected!==id?selected:'',SELECTION_COLOR.selected);
+    const selectedKind=app.getValue(AppState,'selectedKind')??'';
+    const {session}=appContext(),review=session.review;
+    const reviewing=review.isEditingPreview(session.store.plan);
+    const changed=reviewing&&(selectedKind===Selection.Wall&&review.changedWalls.has(selected)||selectedKind===Selection.Cutout&&review.changedCutouts.has(selected));
+    this.selectedVisual.show(plan,t,selectedKind,tool===Tool.Select&&selected!==id&&!changed?selected:'',SELECTION_COLOR.selected);
   }
 
   private setHighlight(key: string, prisms: WallPrism[] | null, color = COLOR.select): void {

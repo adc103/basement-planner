@@ -1,7 +1,7 @@
 import { createSystem, Quaternion, Vector3 } from '@iwsdk/core';
 import { statusBus } from '../app/status-bus.js';
 
-export type FeedbackKind = 'hover'|'snap'|'detent'|'flush'|'commit'|'delete'|'shutter'|'error';
+export type FeedbackKind = 'tap'|'hover'|'snap'|'detent'|'flush'|'commit'|'delete'|'shutter'|'error';
 type Hand = 'left'|'right';
 type WorldPosition = { x: number; y: number; z: number };
 type Edge = string | number | boolean | null;
@@ -10,7 +10,7 @@ type HapticPad = {
   vibrationActuator?: { playEffect(type:string, params: { duration:number; strongMagnitude:number; weakMagnitude:number }): Promise<unknown> | void };
 };
 const patterns: Record<FeedbackKind, readonly [number,number,number,number]> = {
-  hover:[.35,18,950,3], snap:[.55,25,1250,5], detent:[.45,22,1050,4],
+  tap:[.4,18,1050,3], hover:[.35,18,950,3], snap:[.55,25,1250,5], detent:[.45,22,1050,4],
   flush:[.75,35,145,10], commit:[.65,30,210,9], delete:[.65,30,310,8],
   shutter:[.55,22,1800,7], error:[.85,40,380,10],
 };

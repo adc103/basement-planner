@@ -21,7 +21,7 @@ const { check, failed } = makeChecker();
 const browser = (action, prompt = '') => {
   process.env.BP_SCENARIO_AI_ACTION = action;
   process.env.BP_SCENARIO_AI_PROMPT = prompt;
-  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks','materials','hidden'].includes(action);
+  const retryable = ['install', 'phase-two', 'status', 'unnamed-floor', 'marks','materials','hidden','wall-colors'].includes(action);
   const budget = action === 'loading-fixture' ? 75000 : 35000;
   const args = ['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', String(budget)];
   try {
@@ -359,6 +359,22 @@ try {
     check('Show after restores the custom finish',await waitUntil(()=>browser('materials').wallRendered&&browser('materials').floorRendered));
     await clickUi('ai-proposal-apply');
     check('Apply commits the reusable material and both references',await waitUntil(()=>{const m=browser('materials');return m.committed&&m.wall&&m.room;}));
+  }
+
+  if(part==='colors'){
+    browser('seed-color-cutout');
+    setState(app,'showRealWalls',false);setState(app,'showPlanWalls',false);
+    await send('Paint the wall navy and the cutout magenta');
+    check('Workspace preview shows opaque navy wall and magenta cutout with wall layers off',await waitUntil(()=>{const c=browser('wall-colors');return c.wallOpaque&&c.realOpaque&&c.cutoutMagenta&&state(app).tool==='workspace';}));
+    await clickUi('ai-proposal-compare');
+    check('Before hides proposed wall and cutout colors',await waitUntil(()=>{const c=browser('wall-colors');return !c.wallOpaque&&!c.cutoutMagenta;}));
+    await clickUi('ai-proposal-compare');
+    await clickUi('ai-proposal-apply');
+    check('Apply makes both affected wall layers visible',await waitUntil(()=>state(app).showRealWalls&&state(app).showPlanWalls&&browser('wall-colors').cutoutMagenta));
+  }
+
+  if(part==='hidden'){
+    browser('seed-hidden-finish');
     await send('Hide the coffee table in this corner');
     check('no-scan hide previews a planned-finish stencil portal with safety outline',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&h.border&&h.planes&&!h.committed;}));
     check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('No scan loaded')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
@@ -489,6 +505,7 @@ try {
     await send('Hold this request with photos');
     if (!await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Hold this request with photos')) throw Error('Photo request never reached provider');
     const photoCall=browser('status').calls.at(-1);
+    check('in-flight photo request immediately clears the composer tray',state(app).workspacePhotoCount===0&&!shown('ai-photo-remove-0')&&inspect(workspace,'#ai-photos')?.state.displayed===false&&spatial().photoThumbnails.length===0);
     check('live request includes two distinct JPEGs and matching head-gaze metric contexts',
       photoCall.images.length===2 && photoCall.images[0]!==photoCall.images[1] && photoCall.images.every(i=>i.startsWith('data:image/jpeg;base64,')) &&
       photoCall.photos.length===2 && photoCall.photos.every((p,i)=>p.index===i && p.cameraPosition.length===3 && p.lookDirection.length===2) &&
@@ -518,6 +535,10 @@ try {
     check('file removal preserves the remaining file',await waitUntil(()=>!shown('ai-file-remove-1')&&inspect(workspace,'#ai-file-label-0')?.text.includes('takeoff.csv')));
     await clickUi('ai-photo-remove-0');
     check('uploaded image can be removed independently',state(app).workspacePhotoCount===0&&shown('ai-file-remove-0'));
+    await send('Hold this request with files');
+    check('in-flight file request hides the composer tray',await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Hold this request with files'&&!shown('ai-file-remove-0')&&!inspect(workspace,'#ai-photos')?.state.visible)&&browser('status').calls.at(-1).files[0].name==='takeoff.csv');
+    await clickUi('ai-stop');
+    check('Stop restores the exact file pill',await waitUntil(()=>shown('ai-file-remove-0')&&inspect(workspace,'#ai-file-label-0')?.text.includes('takeoff.csv')));
     await send('Read the attached takeoff');
     check('CSV reaches the provider, table renders, and file strip clears',await waitUntil(()=>!shown('ai-file-remove-0')&&layout(workspace,'.chat-markdown-table').elements.length>0)&&browser('status').calls.at(-1).files[0].name==='takeoff.csv');
     cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
