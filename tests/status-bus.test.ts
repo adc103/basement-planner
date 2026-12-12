@@ -28,3 +28,18 @@ it('emits only the highest-priority toast and drops it on expiry/context change'
   bus.confirm('Moved',5000);bus.observe('Review opened',5100,true);
   expect(bus.toast(5200)).toBe('');
 });
+
+it('hands feedback from raised wrist status to a bounded floating hint without reviving expired confirmations', () => {
+  const bus = new StatusBus();
+  bus.context.toolHint = 'Pinch two points';
+  bus.confirm('Done', 0);
+  expect(bus.resolve(100)).toBe('Done');
+  expect(bus.wristToast(100, true, false, true)).toBe('');
+  expect(bus.wristToast(200, false, false, true)).toBe('Done');
+  expect(bus.wristToast(3600, false, false, true)).toBe('Pinch two points');
+  expect(bus.wristToast(3601, false, false, false)).toBe('');
+  expect(bus.wristToast(3601, false, true, false)).toBe('Thinking...');
+  bus.error('Blocked', 3700);
+  expect(bus.wristToast(3800, false, true, true)).toBe('Blocked');
+  expect(bus.wristToast(3800, true, true, true)).toBe('');
+});

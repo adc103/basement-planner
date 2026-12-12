@@ -35,13 +35,13 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
       .map((t) => `<tr><td>${FINISH_NAMES[t.finish]}</td><td>${t.areaSqFt.toFixed(0)} sq ft</td><td>buy ${t.buySqFt} sq ft (+10%)</td></tr>`)
       .join('');
     const takeoffBox = doc.getElementById('plan-takeoff');
-    if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall assumes two faces and 4 × 8 ft sheets with 10% waste.</p>
+    if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall counts two faces (one on walls framed against concrete), using 4 × 8 ft sheets with 10% waste.</p>
       <dl class="takeoff"><div><dt>Studs</dt><dd>${takeoff.studs}</dd></div><div><dt>Plates</dt><dd>${Math.ceil(takeoff.plateFeet)} ft</dd></div><div><dt>Drywall</dt><dd>${takeoff.drywallSheets} sheets</dd></div></dl>
       ${takeoff.narrowHallways.length ? `<p><strong>Check hallway clearance</strong></p><ul>${takeoff.narrowHallways.map((hall) => `<li>${esc(hall.name)} · ${hall.clearIn.toFixed(1)} in between wall faces</li>`).join('')}</ul>` : ''}`;
     rooms.innerHTML = list.length
       ? `<table><thead><tr><th>Room</th><th>Area</th><th>Floor</th></tr></thead><tbody>${rows}</tbody></table>` +
         (totals.length ? `<table><thead><tr><th>Flooring</th><th>Area</th><th>To buy</th></tr></thead><tbody>${totalRows}</tbody></table>` : '')
-      : '<p class="empty">No rooms named yet. Use the Rooms tool in AR.</p>';
+      : '<p class="empty">No rooms named yet. Use Add &gt; Room name in AR.</p>';
   };
   const schedule = () => {
     if (timer) return;

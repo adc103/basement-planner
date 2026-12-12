@@ -14,10 +14,10 @@ const FLAT_BODY = 'Lay out new walls, doors and rooms in your real basement. Run
 /**
  * The welcome panel. On the flat page: the Enter AR button. In AR, while the
  * plan has no real walls, it becomes the start card, following the Space
- * Setup flow (SpaceSetupSystem): looking for the room Quest saved, then Use
- * this room (its walls drawn in the room meanwhile) or, with no room saved,
+ * Setup flow (SpaceSetupSystem): looking for the room Quest saved, then Import
+ * Space Setup (its walls drawn in the room meanwhile) or, with no room saved,
  * Scan room (Quest's own room scan) or the way there in Settings. It goes
- * away on Use this room, Not now, or once you pick a tool.
+ * away on Import Space Setup, Not now, or once you pick a tool.
  */
 export class WelcomePanelSystem extends createSystem({
   app: { required: [AppState] },
@@ -169,7 +169,7 @@ export class WelcomePanelSystem extends createSystem({
       ok = 'Skip';
     } else if (state === 'found') {
       heading = 'Found your room';
-      body = `Space Setup has ${info}. The lines show them. Use this room to start with them as real walls.`;
+      body = `Space Setup has ${info}. The lines show them. Import Space Setup to start with them as real walls.`;
       use = true;
       ok = 'Not now';
     } else if (state === 'none') {

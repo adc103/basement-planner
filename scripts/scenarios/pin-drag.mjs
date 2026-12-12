@@ -33,6 +33,9 @@ const pins = () => state(app).pinsInfo.split('|').filter(Boolean).map((s) => {
 let p = pins()[0];
 check('an outlet on the back wall at 12 in', !!p && p.on !== 'floor' && p.z === 12, state(app).pinsInfo);
 const back = p.on;
+const beforeRepeat = state(app).pinsInfo;
+await pinch({x:p.x*IN,y:p.z*IN,z:p.y*IN});
+check('pinching an existing pin in placement mode leaves it unchanged', state(app).pinsInfo === beforeRepeat, state(app).pinsInfo);
 setState(app, 'tool', 'select');
 await sleep(300);
 

@@ -57,6 +57,12 @@ export class StatusBus {
     const text=this.resolve(now);
     return text && (text===this.context.errorToast || text===this.context.transientToast) ? text : '';
   }
+  /** The wrist status and floating toast are mutually exclusive. On a
+   * bounded handoff, a resting contextual hint can also be shown. */
+  wristToast(now: number, visible: boolean, waiting: boolean, handoff: boolean): string {
+    if (visible) return '';
+    return this.toast(now) || (waiting ? 'Thinking...' : handoff ? this.resolve(now) : '');
+  }
   reset(): void {
     this.lastMessage = '';
     this.clearTransient();

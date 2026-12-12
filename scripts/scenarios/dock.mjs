@@ -62,9 +62,18 @@ check('with Done in the footer', t.has('tool-done'));
 await clickUi('tool-done');
 check('Done goes back to selecting', state(app).tool === 'select' && /select/i.test(state(app).message), `${state(app).tool}; ${state(app).message}`);
 await clickUi('group-add');
+await clickUi('tool-doors');
+check('reopening Door remembers the 30 in preset', state(app).tool === 'doors' && state(app).doorWidth === 30 && state(app).doorIsDoor);
+await clickUi('tool-done');
+await clickUi('group-add');
 await clickUi('tool-objects');
 const groups = ['objects-electrical', 'objects-mechanical', 'objects-structure', 'objects-furnishings'];
 check('all four Objects categories fit in the first row', groups.every((id) => shown().has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
+const hideArea = dockLayout('#hide-area').elements[0];
+const category = dockLayout('#objects-electrical').elements[0];
+check('Hide area is a normal-sized object button', hideArea?.state.displayed && !hideArea.state.clipped &&
+  Math.abs(hideArea.layout.size[1] - category.layout.size[1]) <= 2 &&
+  hideArea.layout.size[0] < dockLayout('#hide-area').panel.computedSize.width / 2);
 const choices = {
   electrical: ['outlet', 'switch', 'light', 'panel'],
   mechanical: ['furnace', 'water-heater', 'drain', 'pipe'],
@@ -214,6 +223,8 @@ const before = state(app);
 await clickUi('display');
 const after = state(app);
 check('View changes the planned-wall display without editing the plan', after.display !== before.display && after.walls === before.walls && /^Planned walls: /.test(after.message), after.message);
+check('raised View shows confirmation in the wrist status only', /^Planned walls: /.test(dockLayout('#menu-status').elements[0]?.text ?? '') &&
+  cli(['browser','run','scripts/check-spatial-polish.mjs']).result.hintToast?.visible === false);
 await sleep(3800);
 check('transient display confirmation expires back to resting context', !/^Planned walls: /.test(dockLayout('#menu-status').elements[0]?.text ?? ''));
 check('View no longer duplicates the Sounds setting',!shown().has('sound-effects'));
@@ -278,8 +289,11 @@ cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
 await sleep(500);
 setState(app, 'tool', 'measure');
 await sleep(300);
-const toast = cli(['ecs', 'find'], { namePattern: 'Hints' }).result.total;
-check('hints still reach you while it is closed', toast >= 1 && /Pinch two points/.test(state(app).message));
+check('the lowered wrist remains closed with the Measure tool', !shown().has('group-room') && /Pinch two points/.test(state(app).message));
+// Publish and sample the transient in the same browser command: starting a
+// second CLI process can take longer than the 3.5s confirmation lifetime.
+const toast = cli(['browser','run','scripts/check-hint-toast.mjs']).result;
+check('hints still reach you while it is closed', toast.visible === true, JSON.stringify(toast));
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

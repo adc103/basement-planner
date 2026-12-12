@@ -80,7 +80,7 @@
     <ButtonIcon>
       <House></House>
     </ButtonIcon>
-    <ButtonLabel class="button-label">Use this room</ButtonLabel>
+    <ButtonLabel class="button-label">Import Space Setup</ButtonLabel>
   </Button>
   <Button id="start-realign" class="button" style="display: none">
     <ButtonLabel class="button-label">Realign to room</ButtonLabel>
