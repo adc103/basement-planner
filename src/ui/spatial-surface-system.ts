@@ -27,7 +27,8 @@ export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,
   if(ray.lengthSq()<1e-6)ray.copy(forward);
   // A target behind the viewer opens in front instead of requiring a blind turn.
   if(ray.dot(forward)<.15)ray.copy(forward).multiplyScalar(.95).addScaledVector(right,-.32);
-  p.copy(viewer).addScaledVector(ray.normalize(),Math.max(.55,Math.min(1.8,p.distanceTo(viewer))));
+  const distance=Math.max(.55,Math.min(1.8,ray.length()));
+  p.copy(viewer).addScaledVector(ray.normalize(),distance);
   const dx=viewer.x-p.x,dz=viewer.z-p.z;
   const pitch=Math.max(-25*Math.PI/180,Math.min(25*Math.PI/180,Math.atan2(p.y-viewer.y,Math.hypot(dx,dz))));
   orientation.setFromEuler(angles.set(pitch,Math.atan2(dx,dz),0,'YXZ'));
