@@ -41,6 +41,7 @@ export const AppState = createComponent('AppState', {
   workspaceSummon: { type: Types.Int32, default: 0 },
   settingsOpen: {type:Types.Boolean,default:false},
   workspaceVoiceCommand: { type: Types.String, default: '' },
+  workspaceAIProgress: { type: Types.String, default: '' },
   workspaceVoiceState: { type: Types.String, default: '' },
   workspaceWalkTalk: { type: Types.Boolean, default: false },
   workspaceOpen: { type: Types.Boolean, default: false },

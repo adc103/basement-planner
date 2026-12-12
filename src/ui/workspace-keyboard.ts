@@ -1,11 +1,11 @@
-import { workspacePreferences } from '../app/workspace-preferences.js';
+import { DRAFT_LIMIT, workspacePreferences } from '../app/workspace-preferences.js';
 import { Quaternion, Vector3, type Entity, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { setPanelActive } from './panel-active.js';
 import { feedback } from '../input/feedback.js';
 import { bindTypingKey } from './typing-key.js';
 import { headsetText } from './chat-format.js';
 
-const LIMIT=500;
+const LIMIT=DRAFT_LIMIT;
 const CHARACTERS='1234567890qwertyuiopasdfghjklzxcvbnm';
 const SHIFT_NUM='!@#$%^&*()';
 const PUNCT={comma:',',period:'.',question:'?',apostrophe:"'",hyphen:'-'};

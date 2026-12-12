@@ -160,6 +160,7 @@ export class MenuSystem extends createSystem({
   private reviewKey = '';
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
+  private backgroundAI = '';
   private walkKey=false;
   private clearMarksVisible = false;
   private walkVoice='';
@@ -296,6 +297,7 @@ export class MenuSystem extends createSystem({
     on('ask-ai', openWorkspace);
     on('walk-open-chat',openWorkspace);
     on('walk-mic',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand',app.getValue(AppState,'workspaceVoiceState')==='recording'?'finish':'speak')));
+    on('ai-background-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
     on('walk-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
     on('walk-camera', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'camera')));
     on('walk-mark', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'mark')));
@@ -500,6 +502,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    const backgroundAI = app.getValue(AppState, 'workspaceAIProgress') ?? '';
+    if (backgroundAI !== this.backgroundAI) {
+      this.backgroundAI = backgroundAI;
+      this.doc?.getElementById('ai-background')?.setProperties({display: backgroundAI ? 'flex' : 'none'});
+      this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({text: backgroundAI});
+    }
     const walk=!!app.getValue(AppState,'workspaceWalkTalk')&&!!app.getValue(AppState,'workspaceOpen');
     const walkControls = walk && !camera && !marking;
     const voiceState=app.getValue(AppState,'workspaceVoiceState')??'';

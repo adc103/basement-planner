@@ -155,6 +155,15 @@ function completionText(body: unknown): string {
   return response.message.content ?? '';
 }
 
+function retryDelay(signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, 800);
+    signal.addEventListener('abort', abort, {once:true});
+  });
+}
+
 export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
   const config = normalizeAIConfig(input);
   const sdk = createProviderSDK(config, options);
@@ -165,8 +174,12 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
     sdk,
     async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate): Promise<string> {
       let partial = false;
+      let retried = false;
+      const timeout = AbortSignal.timeout(120_000);
+      const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
       while (true) {
         signal?.throwIfAborted();
+        if (timeout.aborted) throw new Error('The AI provider timed out. Retry your request.');
         const params = {
           model: config.model,
           messages: messages as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
@@ -174,14 +187,14 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
         };
         try {
-          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal }));
-          const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal }).withResponse();
+          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }));
+          const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal: lifetime }).withResponse();
           // Some compatible endpoints return JSON even when stream:true.
           if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json());
           let reply = '';
           const thoughts = onThought ? new ThoughtBuffer(onThought) : null;
           for await (const chunk of data) {
-            signal?.throwIfAborted();
+            lifetime.throwIfAborted();
             if ((chunk as unknown as {error?: unknown}).error) throw new Error('The provider interrupted the response. Try again.');
             const choice = chunk.choices?.[0];
             if (choice?.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
@@ -196,12 +209,18 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           return reply;
         } catch (error) {
           if (signal?.aborted) signal.throwIfAborted();
+          if (timeout.aborted) throw new Error('The AI provider timed out. Retry your request.');
           if (error instanceof Error && ['AbortError', 'APIUserAbortError'].includes(error.name)) throw new DOMException('Aborted','AbortError');
           const status = (error as { status?: number })?.status;
           const body = (error as { error?: unknown })?.error ?? (error instanceof Error ? error.message : String(error));
           if (!partial && status && jsonMode && responseFormatRejected(status, body)) { jsonMode = false; continue; }
           if (!partial && streaming && config.provider === 'custom' && status && [400, 405, 415, 422, 501].includes(status)
               && /stream/i.test(JSON.stringify(body))) { streaming = false; continue; }
+          if (!partial && !retried && status && (status === 429 || status >= 500)) {
+            retried = true;
+            await retryDelay(lifetime);
+            continue;
+          }
           if (status) throw requestError(status, body);
           if (error instanceof OpenAI.APIConnectionError) {
             if (config.provider === 'custom') throw new Error('This browser could not reach the custom endpoint. Check its URL, allow this site’s origin in CORS, and use HTTPS if the browser blocks HTTP.');
@@ -215,6 +234,6 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
 }
 
 export async function testConnection(config: AIConfig, signal?: AbortSignal, options?: ClientOptions): Promise<void> {
-  const reply = await createAIClient(config, options).complete([{ role: 'user', content: 'Reply with one JSON object: {"ok":true}' }], signal, 64);
+  const reply = await createAIClient(config, options).complete([{ role: 'user', content: 'Reply with one JSON object: {"ok":true}' }], signal, 384);
   if (!reply.trim()) throw new Error('The provider returned no text. Check the Model ID or try a different model.');
 }

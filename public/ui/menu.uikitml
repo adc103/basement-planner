@@ -89,6 +89,10 @@
 </style>
 <Panel id="menu-root" class="root">
   <div class="content">
+    <div id="ai-background" class="groups" style="display: none">
+      <div id="ai-background-status" class="status"></div>
+      <Button class="tactile" id="ai-background-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
+    </div>
     <div id="walk-talk-controls" class="groups" style="display: none">
       <div id="walk-mic-meter" style="display: none; flex-direction: row; align-items: center; gap: 2px; height: 26px"><div id="walk-mic-0" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div><div id="walk-mic-1" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div><div id="walk-mic-2" style="width: 4px; height: 6px; background-color: #46e2bc; border-radius: 2px"></div></div>
       <Button class="tactile" id="walk-mic" size="sm" variant="primary"><ButtonLabel id="walk-mic-label">Speak</ButtonLabel></Button>

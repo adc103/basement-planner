@@ -38,6 +38,8 @@ const wallPatch = z.strictObject({
   kind: z.enum(['new', 'existing']).optional(), demolish: z.boolean().optional(),
   paint: z.enum(PAINTS).nullable().optional(), studSize: z.enum(['2x4', '2x6']).optional(),
 }).refine(patch => Object.keys(patch).length > 0);
+const openingPatch = OpeningSchema.pick({ height: true, sill: true, type: true, kind: true }).partial()
+  .refine(patch => Object.keys(patch).length > 0);
 const cutoutPatch = z.strictObject({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), width: z.number().positive().optional(),
   height: z.number().positive().optional(), sill: z.number().min(0).optional(),
@@ -66,6 +68,7 @@ export const ProposalSchema = z.object({
     z.strictObject({ kind: z.literal('defineMaterial'), id: MaterialIdSchema, material: CustomMaterialSchema }),
     z.strictObject({ kind: z.literal('setSurfaceMaterial'), target: z.enum(['wall','room-floor','room-ceiling','default-floor','fixture']), id: z.string().optional(), materialId: MaterialIdSchema.nullable() }),
     z.strictObject({ kind: z.literal('patchWall'), id: z.string(), patch: wallPatch }),
+    z.strictObject({ kind: z.literal('patchOpening'), id: z.string(), patch: openingPatch }),
     z.strictObject({ kind: z.literal('patchCutout'), id: z.string(), patch: cutoutPatch }),
     z.strictObject({ kind: z.literal('patchFixture'), id: z.string(), patch: fixturePatch }),
     z.strictObject({ kind: z.literal('patchRoom'), id: z.string(), patch: roomPatch }),
@@ -75,7 +78,7 @@ export const ProposalSchema = z.object({
     z.object({ kind: z.literal('floorFinish'), id: z.string(), finish: z.enum(FINISHES) }),
     // The optional ref can be used as a wallId later in this proposal.
     z.object({ kind: z.literal('addWall'), ref: z.string().min(1).optional(), a: point, b: point, height: z.number().min(24).max(240).optional(), thickness: z.number().min(0.5).max(36).optional() }),
-    z.object({ kind: z.literal('addOpening'), opening: OpeningSchema.pick({ type: true, wallId: true, offset: true, width: true, height: true, sill: true, hinge: true, swing: true }) }),
+    z.object({ kind: z.literal('addOpening'), ref: z.string().min(1).optional(), opening: OpeningSchema.pick({ type: true, wallId: true, offset: true, width: true, height: true, sill: true, hinge: true, swing: true, kind: true }) }),
     z.object({ kind: z.literal('markWallForRemoval'), id: z.string() }),
     z.object({ kind: z.literal('setWallPaint'), id: z.string(), paint: z.enum(PAINTS).nullable() }),
     z.object({ kind: z.literal('moveWall'), id: z.string(), dx: coordinate, dy: coordinate }),
@@ -90,7 +93,7 @@ export const ProposalSchema = z.object({
       name: z.string().trim().min(1).max(80), finish: z.enum(FINISHES).optional() }),
     z.object({ kind: z.literal('setCeiling'), roomId: z.string(), ceilingType: z.enum(CEILING_TYPES),
       ceilingHeight: z.number().positive().max(240).optional(), ceilingPaint: z.enum(PAINTS).nullable().optional() }),
-    z.object({ kind: z.literal('addCutout'), wallId: z.string(), points: z.array(z.object({ u: z.number(), v: z.number() })).min(3).max(24) }),
+    z.object({ kind: z.literal('addCutout'), ref: z.string().min(1).optional(), wallId: z.string(), points: z.array(z.object({ u: z.number(), v: z.number() })).min(3).max(24) }),
     z.object({ kind: z.literal('deleteCutout'), id: z.string() }),
     z.object({ kind: z.literal('deleteFixture'), id: z.string() }),
     z.object({ kind: z.literal('updateFixture'), id: z.string(), category: z.string().trim().min(1).max(80).optional(),
@@ -104,26 +107,39 @@ export const ProposalSchema = z.object({
 });
 export type Proposal = z.infer<typeof ProposalSchema>;
 
-export function applyProposal(plan: Plan, input: unknown): Plan {
+export type ProposalTarget = 'wall' | 'door' | 'cutout' | 'fixture' | 'room';
+export type ProposalReferences = Map<string, string>;
+export function resolveProposalReference(refs: ProposalReferences, kind: ProposalTarget, id: string): string {
+  return refs.get(kind + ':' + id) ?? id;
+}
+export type ProposalOutcome = 'applied' | 'discarded' | 'edited';
+
+export function applyProposal(plan: Plan, input: unknown, references?: ProposalReferences): Plan {
   const proposal = ProposalSchema.parse(input);
   const touchedRooms = new Set<string>();
   const result = produce(plan, (draft) => {
-    const roomRefs = new Map<string, string>();
-    const walls = new Map<string, string>();
-    const wallId = (id: string) => walls.get(id) ?? id;
+    const refs = new Map<string, string>();
+    const resolve = (kind: ProposalTarget, id: string) => resolveProposalReference(refs, kind, id);
+    const defineRef = (kind: ProposalTarget, ref: string | undefined, id: string, items: { id: string }[]) => {
+      if (ref === undefined) return;
+      const key = kind + ':' + ref;
+      if (refs.has(key) || items.some(item => item.id === ref)) throw new Error('Proposal references must be unique for each item type.');
+      refs.set(key, id);
+    };
+    const wallId = (id: string) => resolve('wall', id);
     const wallForEdit = (id: string) => {
       const wall = draft.walls.find((item) => item.id === wallId(id));
       if (!wall || wall.locked || wall.demolish) throw new Error('Choose a wall that is staying and unlocked.');
       return wall;
     };
     const openingForEdit = (id: string) => {
-      const opening = draft.openings.find((item) => item.id === id);
+      const opening = draft.openings.find((item) => item.id === resolve('door', id));
       if (!opening || opening.locked) throw new Error('Choose an opening that exists and is unlocked.');
       wallForEdit(opening.wallId);
       return opening;
     };
     const roomForEdit = (id: string) => {
-      const room = draft.rooms.find((item) => item.id === (roomRefs.get(id) ?? id));
+      const room = draft.rooms.find((item) => item.id === resolve('room', id));
       if (!room || room.locked) throw new Error('This room is no longer in the plan or is locked.');
       return room;
     };
@@ -192,8 +208,20 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           if (p.demolish !== undefined) setWallRemoved(draft, wall.id, p.demolish);
           break;
         }
+        case 'patchOpening': {
+          const opening = openingForEdit(change.id);
+          const wall = wallForEdit(opening.wallId);
+          const patch = change.patch;
+          const type = patch.type ?? opening.type;
+          const sill = patch.sill ?? (patch.type === 'door' ? 0 : opening.sill);
+          const height = patch.height ?? opening.height;
+          if ((type === 'door' && sill !== 0) || height + sill > wall.height)
+            throw new Error('Doors need a zero sill and every opening must fit its wall height.');
+          Object.assign(opening, patch, {sill});
+          break;
+        }
         case 'patchCutout': {
-          const cut = draft.cutouts.find(c => c.id === change.id);
+          const cut = draft.cutouts.find(c => c.id === resolve('cutout', change.id));
           if (!cut || cut.locked) throw new Error('Choose a cutout that exists and is unlocked.');
           wallForEdit(cut.wallId);
           const { color, ...bounds } = change.patch;
@@ -252,17 +280,18 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'addWall': {
-          if (change.ref && (walls.has(change.ref) || draft.walls.some((w) => w.id === change.ref))) throw new Error('Wall references must be unique.');
           const id = addWallBetween(draft, change.a, change.b, {
             height: change.height ?? draft.settings.wallHeight, thickness: change.thickness ?? draft.settings.wallThickness,
           });
           if (!id) throw new Error('The planned wall overlaps an existing segment or is too short.');
-          if (change.ref) walls.set(change.ref, id);
+          defineRef('wall', change.ref, id, draft.walls);
           break;
         }
         case 'addOpening': {
           const wall = wallForEdit(change.opening.wallId);
-          if (!addOpening(draft, { ...change.opening, wallId: wall.id })) throw new Error('That opening does not fit.');
+          const id = addOpening(draft, { ...change.opening, wallId: wall.id }, false);
+          if (!id) throw new Error('That opening does not fit at the requested offset and height. Doors require a zero sill.');
+          defineRef('door', change.ref, id, draft.openings);
           break;
         }
         case 'markWallForRemoval': {
@@ -290,20 +319,16 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           break;
         }
         case 'moveOpening':
-          openingForEdit(change.id);
-          if (!moveOpening(draft, change.id, change.offset, false)) throw new Error('That opening offset is outside the wall or overlaps another opening.');
+          if (!moveOpening(draft, openingForEdit(change.id).id, change.offset, false)) throw new Error('That opening offset is outside the wall or overlaps another opening.');
           break;
         case 'setOpeningWidth':
-          openingForEdit(change.id);
-          if (!setOpeningWidth(draft, change.id, change.width)) throw new Error('That opening width does not fit.');
+          if (!setOpeningWidth(draft, openingForEdit(change.id).id, change.width)) throw new Error('That opening width does not fit.');
           break;
         case 'flipOpening':
-          openingForEdit(change.id);
-          flipOpening(draft, change.id);
+          flipOpening(draft, openingForEdit(change.id).id);
           break;
         case 'deleteOpening':
-          openingForEdit(change.id);
-          deleteOpening(draft, change.id);
+          deleteOpening(draft, openingForEdit(change.id).id);
           break;
         case 'upsertRoom': {
           const faces = roomFaces();
@@ -318,10 +343,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
             name: change.name, ...(change.finish === undefined ? {} : { finish: change.finish }),
           }, existingId);
           touchedRooms.add(id);
-          if (change.ref) {
-            if (roomRefs.has(change.ref) || draft.rooms.some((room) => room.id === change.ref)) throw new Error('Room references must be unique.');
-            roomRefs.set(change.ref, id);
-          }
+          defineRef('room', change.ref, id, draft.rooms);
           break;
         }
         case 'setCeiling': {
@@ -337,13 +359,16 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
           const points = change.points;
           const rounded = points.map(({ u, v }) => [Math.min(length, Math.round(u * 4) / 4), Math.min(wall.height, Math.round(v * 4) / 4)] as const);
           if (points.some(({ u, v }) => u < 0 || u > length || v < 0 || v > wall.height) ||
-              !isSimplePolygon(rounded) || !addCutout(draft, wall.id, points)) {
+              !isSimplePolygon(rounded)) {
             throw new Error('Choose a simple cutout at least 3 inches wide and high, inside a real wall.');
           }
+          const id = addCutout(draft, wall.id, points);
+          if (!id) throw new Error('Choose a simple cutout at least 3 inches wide and high, inside a real wall.');
+          defineRef('cutout', change.ref, id, draft.cutouts);
           break;
         }
         case 'deleteCutout': {
-          const cutout = draft.cutouts.find((item) => item.id === change.id);
+          const cutout = draft.cutouts.find((item) => item.id === resolve('cutout', change.id));
           if (!cutout || cutout.locked) throw new Error('Choose a cutout that exists and is unlocked.');
           wallForEdit(cutout.wallId);
           deleteCutout(draft, change.id);
@@ -400,6 +425,7 @@ export function applyProposal(plan: Plan, input: unknown): Plan {
         throw new Error('Keep each new or renamed room enclosed at the end of the proposal.');
       }
     }
+    if (references) for (const [key, id] of refs) references.set(key, id);
   });
   validatePreviewGeometry(plan, result);
   return result;
@@ -468,6 +494,12 @@ export function changedIds<T extends { id: string }>(before: readonly T[], after
 export class ProposalReview {
   activeProposal: Proposal | null = null;
   lastAppliedProposal: Proposal | null = null;
+  outcome?: ProposalOutcome;
+  private references: ProposalReferences = new Map();
+
+  resolveReference(kind: ProposalTarget, id: string): string {
+    return resolveProposalReference(this.references, kind, id);
+  }
   previewCompareMode: 'after' | 'before' = 'after';
   private base: Plan | null = null;
   private after: Plan | null = null;
@@ -484,11 +516,13 @@ export class ProposalReview {
 
   propose(plan: Plan, input: unknown): void {
     const next = ProposalSchema.parse(input);
-    const after = applyProposal(plan, next);
+    const refs: ProposalReferences = new Map();
+    const after = applyProposal(plan, next, refs);
     if (after === plan) throw new Error('This proposal would make no changes.');
     this.base = plan;
     this.after = after;
     this.activeProposal = next;
+    this.references = refs;
     this.previewCompareMode = 'after';
     this.refreshDiff(plan, after);
   }
@@ -542,6 +576,7 @@ export class ProposalReview {
       validatePreviewGeometry(base, next);
       this.after = produce(next, d => { d.updatedAt = new Date().toISOString(); });
       this.refreshDiff(base, this.after);
+      this.outcome = 'edited';
       return true;
     } catch { return false; }
   }
@@ -558,11 +593,14 @@ export class ProposalReview {
     const next = this.after;
     this.lastAppliedProposal = this.activeProposal;
     this.discard();
+    this.outcome = 'applied';
     store.replace('Apply design proposal', { ...next, updatedAt: new Date().toISOString() });
     return true;
   }
 
   discard(): void {
+    if (this.activeProposal) this.outcome = 'discarded';
+    this.references.clear();
     this.base = this.after = this.activeProposal = null;
     this.changedWalls.clear();
     this.changedRooms.clear();

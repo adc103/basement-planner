@@ -257,7 +257,9 @@ try {
     check('applying proposal hides spatial delta badges',!browser('presence').diff);
     check('inline Apply keeps the chat available', shown('ai-new-chat') && !shown('ai-proposal-apply'));
     await clickUi('ai-new-chat');
-    check('New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
+    check('New chat asks before clearing', shown('ai-new-chat') && replies().length > 0);
+    await clickUi('ai-new-chat');
+    check('Confirming New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
     await send('How tall is the wall now?');
     ({ calls, transcript } = browser('status'));
     check('a fresh question reads the committed height and produces only a reply',

@@ -88,9 +88,9 @@ export function commandGeometry(c: ModelCommand): BufferGeometry {
 
 // The iframe is opaque-origin; the model itself runs in a killable worker.
 // Neither CSP nor sandbox grants same-origin, navigation, network or storage.
-export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs = 2500): Promise<ModelCommand[]> {
+export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs = 5000): Promise<ModelCommand[]> {
   signal?.throwIfAborted();
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2500) throw new Error('Invalid model compilation timeout.');
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 5000) throw new Error('Invalid model compilation timeout.');
   const timeoutError = `Model compilation timed out (${timeoutMs / 1000} seconds).`;
   return new Promise((resolve,reject)=>{
     const frame=document.createElement('iframe');
@@ -131,12 +131,17 @@ export async function prepareModelScript(model: ScriptModel, signal?: AbortSigna
   let commands=preparedCommands(model);
   if(!commands) commands=await executeModelScript(model.code,signal);
   signal?.throwIfAborted();
-  validateGeometryBudget(commands);
+  validateGeometryBudget(commands, model.bounds);
   if(prepared.size>=32)prepared.delete(prepared.keys().next().value!);
   prepared.set(key(model),commands);preparedByModel.set(model,commands);preparedModelRevision++;return commands;
 }
-export function validateGeometryBudget(commands: readonly ModelCommand[]): void {
+export function validateGeometryBudget(commands: readonly ModelCommand[], bounds?: ScriptModel['bounds']): void {
   let triangles=0;
+  let outsideBounds = false;
+  const tolerance = 0.05;
+  const xLimit = (bounds?.[0] ?? Infinity) / 2 + tolerance;
+  const yLimit = (bounds?.[1] ?? Infinity) / 2 + tolerance;
+  const zLimit = (bounds?.[2] ?? Infinity) + tolerance;
   for(const c of commands){
     const g=commandGeometry(c);
     try{
@@ -144,7 +149,12 @@ export function validateGeometryBudget(commands: readonly ModelCommand[]): void 
       if(triangles>SCRIPT_TRIANGLE_LIMIT)throw new Error('Model exceeds 25,000 triangles. Reduce segments or parts.');
       const matrix=new Matrix4().fromArray(c.matrix);g.applyMatrix4(matrix);g.computeBoundingBox();
       for (const name of ['position','normal','uv']) if(!g.getAttribute(name)?.array.every(Number.isFinite))throw new Error('Model geometry contains invalid vertices.');
-      if(!g.boundingBox||[...g.boundingBox.min.toArray(),...g.boundingBox.max.toArray()].some(n=>!Number.isFinite(n)||Math.abs(n)>2400))throw new Error('Model geometry has non-finite or excessive bounds.');
+      const box = g.boundingBox;
+      if (!box || [...box.min.toArray(), ...box.max.toArray()].some(n => !Number.isFinite(n) || Math.abs(n) > 2400))
+        throw new Error('Model geometry has non-finite or excessive bounds.');
+      if (bounds && (box.min.x < -xLimit || box.max.x > xLimit || box.min.y < -yLimit || box.max.y > yLimit ||
+        box.min.z < -tolerance || box.max.z > zLimit)) outsideBounds = true;
     }finally{g.dispose();}
   }
+  if (outsideBounds) throw new Error('Model geometry exceeds its declared width, depth, or height. Center X/Y and place the bottom at Z = 0.');
 }

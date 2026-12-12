@@ -347,7 +347,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
             yaw:context.plan.viewer.facingViewerYaw,attachment:{kind:'floor'}}
         }]}})}}]});
       }
-      if(prompt==='Describe attached photo' && calls.filter(c=>c.prompt===prompt).length===1)
+      if(prompt==='Describe attached photo' && calls.filter(c=>c.prompt===prompt).length<=2)
         return Response.json({error:{message:'Temporary provider failure'}},{status:503});
       if(prompt==='Describe attached photo')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I received your photo.'})}}]});
       if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});

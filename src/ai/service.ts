@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
-import { applyProposal, ProposalSchema, type Proposal } from '../core/proposal.js';
+import { applyProposal, ProposalSchema, resolveProposalReference, type Proposal, type ProposalReferences, type ProposalOutcome } from '../core/proposal.js';
 import { AI_TOKEN_BUDGET, createAIClient, jpegMessage, type AIMessage, type ClientOptions, type ThoughtUpdate } from './client.js';
 import { redactAISecrets, registerAISecret, type AIConfig } from './config.js';
 import { isScriptModel } from '../core/proceduralModel.js';
@@ -26,6 +26,7 @@ export interface AIRequest {
   prompt: string;
   history?: readonly AITurn[];
   activeProposal?: Proposal | null;
+  previousProposalOutcome?: ProposalOutcome;
   adjustedPreviewPlan?: Plan | null;
   photo?: Blob | null;
   photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
@@ -105,20 +106,29 @@ export function parseAIResponse(text: string, plan: Plan): Parsed {
   if (!response.success) return { error: response.error.message };
   const { reply, action } = response.data;
   const { proposal, focus:rawFocus } = proposalField.parse(json);
-  const focus:AIFocus[]=[];
-  if(Array.isArray(rawFocus))for(const entry of rawFocus){
-    const parsed=focusSchema.safeParse(entry);if(!parsed.success)continue;
-    const f=parsed.data,items=f.kind==='wall'?plan.walls:f.kind==='door'?plan.openings:f.kind==='cutout'?plan.cutouts:f.kind==='fixture'?plan.fixtures:plan.rooms;
-    if(items.some(x=>x.id===f.id)&&!focus.some(x=>x.kind===f.kind&&x.id===f.id))focus.push(f);
-    if(focus.length===4)break;
-  }
-  const result:AIResult={reply,...(action?{action}:{}),...(focus.length?{focus}:{})};
-  if (proposal === undefined) return { result };
-  const parsed = ProposalSchema.safeParse(proposal);
-  if (!parsed.success) return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
+  const result: AIResult = { reply, ...(action ? { action } : {}) };
+  const references: ProposalReferences = new Map();
+  let target = plan;
   try {
-    if (applyProposal(plan, parsed.data) === plan) throw new Error('This proposal would make no changes.');
-    return { result: { ...result, proposal: parsed.data } };
+    if (proposal !== undefined) {
+      const parsed = ProposalSchema.safeParse(proposal);
+      if (!parsed.success) return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
+      target = applyProposal(plan, parsed.data, references);
+      if (target === plan) throw new Error('This proposal would make no changes.');
+      result.proposal = parsed.data;
+    }
+    const focus: AIFocus[] = [];
+    if (Array.isArray(rawFocus)) for (const entry of rawFocus) {
+      const parsed = focusSchema.safeParse(entry);
+      if (!parsed.success) continue;
+      const f = parsed.data;
+      const id = resolveProposalReference(references, f.kind, f.id);
+      const items = f.kind === 'wall' ? target.walls : f.kind === 'door' ? target.openings : f.kind === 'cutout' ? target.cutouts : f.kind === 'fixture' ? target.fixtures : target.rooms;
+      if (items.some(item => item.id === id) && !focus.some(item => item.kind === f.kind && item.id === f.id)) focus.push(f);
+      if (focus.length === 4) break;
+    }
+    if (focus.length) result.focus = focus;
+    return { result };
   } catch (error) {
     const message = error instanceof Error ? redactAISecrets(error.message) : 'The proposal cannot be applied to the plan.';
     return { reply, error: message, reason: message.split('\n')[0]?.slice(0, 180) };
@@ -140,6 +150,7 @@ export const aiService = {
       files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
       plan: buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture),
       activeProposal: activeProposal ?? undefined,
+      previousProposalOutcome: input.previousProposalOutcome,
       adjustedPreviewPlan: input.adjustedPreviewPlan ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture) : undefined,
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
