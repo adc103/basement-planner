@@ -22,6 +22,6 @@ export default async function checkSpatialPolish({ page, frame }) {
     });
     const handles=root.getObjectByName('SelectionHandles');
     return { sceneBrightness:readSceneBrightness(), handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), liveCamera:read('AI live full camera frame'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
-      hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot'), hintToast: read('HintToast') };
+      hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot'), hintToast: read('HintToast'), wallCursor: read('WallsCursor') };
   });
 }
