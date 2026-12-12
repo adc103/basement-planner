@@ -1,6 +1,6 @@
 import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
-import { statusBus } from './app/status-bus.js';
+import { CONFIRM_MS, statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
@@ -127,6 +127,7 @@ export class MenuSystem extends createSystem({
   private restingHeight = 0;
   private askAIActive = false;
   private holdUntil = 0;
+  private hintUntil = 0;
   private statusText = '';
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
@@ -527,6 +528,7 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('walk-clear-marks')?.setProperties({ display: clearMarksVisible ? 'flex' : 'none' });
     }
     const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
+    const wristLowered = this.shown === true && !visible;
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);
@@ -535,6 +537,7 @@ export class MenuSystem extends createSystem({
       this.wasXR = false;
       this.placed = false;
       this.holdUntil = 0;
+      this.hintUntil = 0;
       return this.hints.clearFrom(0);
     }
     if (!this.wasXR) {
@@ -586,9 +589,12 @@ export class MenuSystem extends createSystem({
     context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
     const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
-    const toast = visible ? '' : statusBus.toast(now) ||
-      (walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
+    // Give the current contextual hint a fresh, bounded handoff when the
+    // wrist lowers or the active tool changes while the menu is closed.
+    if (visible) this.hintUntil = 0;
+    else if (wristLowered || changingTool) this.hintUntil = now + CONFIRM_MS;
     const statusText = statusBus.resolve(now);
+    const toast = statusBus.wristToast(now, visible, walkControls && voiceState === 'waiting', now < this.hintUntil);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
