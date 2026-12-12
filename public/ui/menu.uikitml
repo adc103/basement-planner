@@ -238,7 +238,7 @@
     </div>
     <div id="dock-review" class="strip" style="display: none">
       <div class="groups" id="review-primary">
-        <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel>Apply</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
         <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
         <Button class="tactile dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
       </div>
