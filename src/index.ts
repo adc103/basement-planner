@@ -66,6 +66,7 @@ import { CutoutToolSystem } from './tools/cutout-tool.js';
 import { installErrorLog, debugLog } from './app/debug-report.js';
 import { dropBoundaryRequests, installARResumeNudge, sessionMode, xrOffFeatures } from './app/no-boundary.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
+import { LightEstimationSystem } from './plan/light-estimation.js';
 
 /** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
 const SYSTEM_NAMES = new Map<unknown, string>(
@@ -112,6 +113,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     Level: LevelSystem,
     Camera: CameraSystem,
     Light: LightSystem,
+    LightEstimation: LightEstimationSystem,
     Audio: AudioSystem,
     EnvironmentRaycast: EnvironmentRaycastSystem,
     ScreenSpaceUI: ScreenSpaceUISystem,
@@ -244,6 +246,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
   });
   world.registerSystem(SettingsSystem);
+  world.registerSystem(LightEstimationSystem);
   world.registerSystem(CeilingViewSystem);
   world.registerSystem(LabelScaleSystem);
   world.registerSystem(CaptureSystem);
