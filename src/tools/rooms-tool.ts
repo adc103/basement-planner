@@ -40,7 +40,7 @@ export class RoomsToolSystem extends createSystem({
     this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
-    for (const id of ['menu','inspector','keypad','workspace']) {
+    for (const id of ['menu','inspector','keypad','workspace','keyboard','settings','scan-panel']) {
       const panel = this.world.getSceneEntity(id);
       const root = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById(id + '-root');
       if (panel && root) this.cover.push({panel,root,bounds:{left:0,right:0,bottom:0,top:0,near:0},active:false});
