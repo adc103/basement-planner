@@ -1,8 +1,10 @@
+import { WorkspaceSystem } from './workspace.js';
+import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
 import {regionForFixture} from './core/hidden-regions.js';
 import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} from './plan/diminished-view.js';
-import {canInpaint,loadAIConfig} from './ai/config.js';
+import {canInpaint,loadAIConfig,isLiveAI} from './ai/config.js';
 import {saveShowPrefs} from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
 import { clampRegionBrightness, CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
@@ -208,10 +210,12 @@ export class InspectorSystem extends createSystem({
         feedback.emit('commit','right');this.say('Centered on wall.');
       }else this.say('Cannot center this item.');
     });
-    on(this.doc,'insp-ask-ai',()=>{
-      const app=this.app();if(!app)return;
-      app.setValue(AppState,'workspaceWalkTalk',false);app.setValue(AppState,'workspaceOpen',true);
-      app.setValue(AppState,'tool',Tool.Workspace);app.setValue(AppState,'workspaceSummon',(app.getValue(AppState,'workspaceSummon')??0)+1);
+    on(this.doc,'insp-ask-ai',()=>{const app=this.app();if(app)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'ask');});
+    on(this.doc,'insp-speak',()=>{const app=this.app();if(app)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'speak');});
+    for(const index of [0,1])on(this.doc,'insp-ai-chip-'+index,()=>{
+      const app=this.app();if(!app||!isLiveAI(loadAIConfig()))return;
+      const chip=inspectorAIChips(app.getValue(AppState,'selectedKind')??'')[index];
+      if(chip)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'prompt',chip.prompt);
     });
     on(this.doc,'wall-space',()=>this.openDimension('wall-space'));
 
@@ -600,6 +604,11 @@ export class InspectorSystem extends createSystem({
     show('insp-duplicate',editable);show('insp-center-wall',center);show('wall-space',spacing);
     show('insp-actions-row',editable||center||spacing);
     show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit','hidden-region'].includes(kind));
+    const config=loadAIConfig(),live=isLiveAI(config),chips=inspectorAIChips(kind);
+    const canSpeak=live&&(config.provider!=='custom'||!!config.sttModel);
+    show('insp-ai-row',live&&(canSpeak||chips.length>0));
+    show('insp-speak',canSpeak);
+    for(let i=0;i<2;i++){show('insp-ai-chip-'+i,live&&!!chips[i]);if(chips[i])text('insp-ai-chip-'+i+'-label',chips[i].label);}
     if (fixture) {
       show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
