@@ -65,8 +65,9 @@ export class CameraViewfinder {
   private resize(width:number,height:number):void {
     this.width=width; this.height=height;
     // This runs only when video metadata changes, never for ordinary frames.
-    const size=viewfinderSize(width,height);
-    this.videoMesh.scale.set(size.width,size.height,1);
+    const aspect=width>0&&height>0&&Number.isFinite(width/height)?width/height:16/9;
+    const w=Math.min(VIEWFINDER_WIDTH-2*BORDER,(VIEWFINDER_HEIGHT-2*BORDER)*aspect);
+    this.videoMesh.scale.set(w,w/aspect,1);
   }
   setVideo(video?:HTMLVideoElement):void {
     this.texture?.dispose();this.texture=undefined;this.video=video;
