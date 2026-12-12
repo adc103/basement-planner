@@ -106,6 +106,29 @@ try {
 
   if (part !== 'conversation' && browser('status').voiceReplies) await clickUi('ai-voice');
 
+  if (part === 'surfaces') {
+    const id=state(app).selectedId;
+    await send('Explore paint colors');
+    const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
+    check('assistant spawns one native spatial panel with color options',await waitUntil(()=>shown('spatial-swatch-1')&&shown('spatial-surface-dismiss')));
+    const initialCalls=browser('status').calls.length;
+    const before=browser('surface-state',id);
+    await clickUi('spatial-swatch-1');
+    check('first swatch opens local preview without a network call',await waitUntil(()=>browser('surface-state',id).previewColor==='#718477')&&browser('status').calls.length===initialCalls);
+    await clickUi('spatial-swatch-2');
+    check('second swatch updates only preview',await waitUntil(()=>browser('surface-state',id).previewColor==='#223366')&&browser('surface-state',id).committedColor===before.committedColor&&browser('status').calls.length===initialCalls);
+    await clickUi('spatial-surface-dismiss');
+    check('dismiss removes the native input targets',await waitUntil(()=>!shown('spatial-swatch-1')));
+    const reopen=targets().find(t=>t.name.startsWith('ai-surface-reopen-'));
+    if(!reopen)throw Error('Missing chat recall card');
+    await clickUi(reopen.name);
+    check('chat card recalls the widget without sending a request',await waitUntil(()=>shown('spatial-swatch-2'))&&browser('status').calls.length===initialCalls);
+    await clickUi('spatial-apply-6');
+    check('explicit Apply commits the selected color',await waitUntil(()=>browser('surface-state',id).committedColor==='#223366'&&!browser('surface-state',id).active));
+    await clickUi('spatial-choice-4');
+    check('agent choice sends one prompt and replaces the existing panel',await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Pick a favorite paint color'&&inspect(panel,'#spatial-surface-title')?.text==='Recommended color'&&!shown('spatial-swatch-1')));
+    await clickUi('spatial-surface-dismiss');
+  }
   if (part === 'walk-talk') {
     browser('camera-enable');
     await send('Look at this wall');

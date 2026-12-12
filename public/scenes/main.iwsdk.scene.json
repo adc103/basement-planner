@@ -307,6 +307,34 @@
           "scale": false
         }
       }
+    },
+    {
+      "id": "spatial-surface",
+      "name": "Spatial AI Surface",
+      "content": {
+        "type": "asset",
+        "asset": "spatial-surface"
+      },
+      "transform": {
+        "position": [
+          -0.38,
+          1.4,
+          -0.95
+        ],
+        "scale": 0.085
+      },
+      "components": {
+        "PokeInteractable": {},
+        "RayInteractable": {},
+        "DistanceGrabbable": {
+          "movementMode": "MoveFromTarget",
+          "returnToOrigin": false,
+          "detachOnGrab": false,
+          "translate": true,
+          "rotate": false,
+          "scale": false
+        }
+      }
     }
   ]
 }

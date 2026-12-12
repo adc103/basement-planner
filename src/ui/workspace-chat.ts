@@ -2,6 +2,7 @@ import type { Plan } from '../core/plan.js';
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { artifactChips, artifactFixture } from '../core/chat-artifacts.js';
 import type { Proposal } from '../core/proposal.js';
+import type { SpatialSurface } from '../core/spatialUI.js';
 import { chatBlocks, headsetText, reasoningSteps, type InlineRun, type ThinkingStep } from './chat-format.js';
 
 type Role = 'user' | 'assistant';
@@ -181,6 +182,16 @@ export class WorkspaceChat {
     row.add(this.button('ai-replay-' + serial, 'Replay', () => this.actions?.replay(entry.text)).button);
     if (hasProposal) row.add(this.button('ai-revise-' + serial, 'Revise', () => this.actions?.revise(entry.text)).button);
     entry.bubble.add(row);
+  }
+  addSurfaceCard(surface:SpatialSurface,reopen:()=>void):void {
+    const entry=this.entries.at(-1);
+    if(!entry||entry.role!=='assistant')return;
+    const card=new UIKit.Container({width:'100%',flexDirection:'column',gap:6,padding:9,borderRadius:8,borderWidth:1,borderColor:'#46e2bc',backgroundColor:'#232a33'});
+    card.add(new UIKit.Text({text:surface.title,fontSize:19,fontWeight:700,color:'#f4f4f5'}),
+      new UIKit.Text({text:'Spatial panel · '+surface.blocks.map(b=>b.kind).join(', '),fontSize:14,color:'#b8bbc0'}));
+    card.add(this.button('ai-surface-reopen-'+(++this.serial),'Re-open panel',reopen).button);
+    entry.bubble.add(card);
+    this.scrollTo=entry;this.scrollTarget=-1;this.scrollFrames=2;
   }
   private addArtifact(entry:Message,proposal:Proposal,materials?:Plan['materials']):void{
     if(!this.actions)return;

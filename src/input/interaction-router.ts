@@ -5,7 +5,7 @@ import { OneEuroFilter } from '../ui/one-euro.js';
 import { panelPointers, PANEL_HANDS, PANEL_IDS, type PanelHand as Hand } from './panel-pointer.js';
 
 type Priority = 'panel-grip' | 'ui' | 'object-drag' | 'room-tool';
-const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel']);
+const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel', 'spatial-surface']);
 export function nativePanelGripPriority(held: boolean, routed: boolean): boolean { return held || routed; }
 const origin = new Vector3(), direction = new Vector3(0, 0, -1);
 export const interaction = {

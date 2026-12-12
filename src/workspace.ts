@@ -45,6 +45,9 @@ import { CameraViewfinder } from './ui/camera-viewfinder.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { compressAttachmentImage, disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, paintWorkspacePhotos, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
+import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
+import { resolveSpatialSurface, type SpatialSurface } from './core/spatialUI.js';
+import { previewSpatialMaterial } from './app/spatial-surface-actions.js';
 
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing context',
@@ -843,6 +846,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private resetConversation(): void {
+    this.world.getSystem(SpatialSurfaceSystem)?.dismiss();
     this.resetNewChatButton();
     this.presence.clearFocus();
     this.cancelAIRequest();
@@ -966,9 +970,65 @@ export class WorkspaceSystem extends createSystem({
     const reply = result.issue ? `${result.reply}\n\n${result.issue}` : result.reply;
     this.chat?.finishAssistantTurn(reply, (performance.now() - this.startedAt) / 1000,
       artifact, !warning && result.proposal ? review.previewPlan?.materials : store.plan.materials);
+    if(result.surface){
+      // Preserve the card even when concurrent edits invalidate its anchor.
+      const surface=result.surface;
+      let snapshot=surface;
+      const binding={owner:!warning&&review.isCurrent(store.plan)?review.activeProposal:null};
+      try {
+        snapshot=resolveSpatialSurface(surface,review.previewPlan??store.plan,(kind,id)=>review.resolveReference(kind,id));
+        if(!warning)this.showSurface(snapshot,binding);
+      } catch { warning ||= 'The spatial panel target changed. Re-open it or ask again.'; }
+      this.chat?.addSurfaceCard(snapshot,()=>this.showSurface(snapshot,binding));
+    }
     this.say(warning || (result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
       ? (!alignedCapture() ? NO_SCAN_HINT : 'Review visual removal. Physical objects remain.')
       : result.proposal ? 'Review the proposed changes below' : ''));
+  }
+
+  private showSurface(surface:SpatialSurface,binding:{owner:Proposal|null}):void {
+    const system=this.world.getSystem(SpatialSurfaceSystem);
+    if(!system)return;
+    const {session}=appContext(),{store,review}=session;
+    try{
+      const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
+      const resolved=resolveSpatialSurface(surface,plan);
+      system.show(resolved, action=>{
+        const app=this.queries.app.entities.values().next().value;
+        if(!app)return 'The planner is unavailable.';
+        if(action.kind==='previewMaterial'){
+          // A saved surface never silently edits a different active proposal.
+          if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)return 'A different preview is open. Apply or discard it first.';
+          const message=previewSpatialMaterial(session,editTarget(),action);
+          binding.owner=review.activeProposal;
+          if(action.target.kind==='room-floor'||action.target.kind==='default-floor')app.setValue(AppState,'showFloorFinishes',true);
+          if(action.target.kind==='room-ceiling')app.setValue(AppState,'showCeilings',true);
+          feedback.emit('commit');
+          return message;
+        }
+        if(action.kind==='applyProposal'||action.kind==='discardProposal'){
+          if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active preview.';
+          const message=runProposalAction(app,action.kind==='applyProposal'?'apply':'discard');
+          binding.owner=null;
+          return message??undefined;
+        }
+        if(action.kind==='sendPrompt'){
+          if(this.aiRequest||this.voiceRequest||this.cameraRequest||this.attachRequest)return 'Finish the current request first.';
+          void this.send(app,action.prompt);
+          return 'Thinking...';
+        }
+        if(action.kind==='openCamera'){
+          if(!workspacePreferences().camera)return 'Enable Camera in headset Settings first.';
+          if(this.aiRequest||this.voiceRequest||this.cameraRequest||app.getValue(AppState,'workspaceMarking'))return 'Finish the current request first.';
+          app.setValue(AppState,'workspaceOpen',true);
+          app.setValue(AppState,'tool',Tool.Workspace);
+          this.look(app);
+          if(app.getValue(AppState,'workspaceCamera'))system.dismiss();
+          return;
+        }
+        return 'This control is not available yet.';
+      });
+    }catch(error){this.say('Cannot open panel: '+redactAISecrets(error instanceof Error?error.message:String(error)));}
   }
 
   private hideInput(): void {

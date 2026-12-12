@@ -2,7 +2,7 @@ import { Vector3, type Entity, type Object3D } from '@iwsdk/core';
 
 export type PanelHand = 'left' | 'right';
 export const PANEL_HANDS: readonly PanelHand[] = ['right','left'];
-export const PANEL_IDS = ['workspace','keyboard','settings','inspector','keypad','menu','scan-panel','welcome-panel'] as const;
+export const PANEL_IDS = ['workspace','keyboard','settings','inspector','keypad','menu','scan-panel','spatial-surface','welcome-panel'] as const;
 export type PanelId = typeof PANEL_IDS[number];
 
 interface NativeHit { object: Object3D; pointOnFace: Vector3; distance: number; }

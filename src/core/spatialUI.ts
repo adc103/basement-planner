@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import { FINISHES, type Plan } from './plan.js';
+import { MaterialIdSchema, CustomMaterialSchema } from './materials.js';
+import { elementAnchor } from './aiSpatial.js';
+import type { Proposal, ProposalTarget } from './proposal.js';
+
+const id = z.string().trim().min(1).max(120);
+const label = z.string().trim().min(1).max(48);
+const value = z.string().trim().min(1).max(100);
+const coordinate = z.number().finite().min(-24000).max(24000);
+export const SurfaceTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('default-floor')}),
+  z.strictObject({kind:z.literal('wall'),id}),
+  z.strictObject({kind:z.literal('room-floor'),id}),
+  z.strictObject({kind:z.literal('room-ceiling'),id}),
+  z.strictObject({kind:z.literal('fixture'),id}),
+]);
+export const SurfaceMaterialSchema = z.strictObject({label,hex:z.string().regex(/^#[0-9a-fA-F]{6}$/),materialId:MaterialIdSchema.optional(),finish:z.enum(FINISHES).optional()});
+export const SurfaceBindSchema = z.union([
+  z.strictObject({kind:z.literal('fixture'),id,property:z.enum(['width','depth','height','yaw'])}),
+  z.strictObject({kind:z.literal('hidden-region'),id,property:z.literal('brightness')}),
+  z.strictObject({kind:z.literal('proposal'),property:z.literal('fade')}),
+]);
+export const SurfaceActionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({kind:z.literal('previewMaterial'),target:SurfaceTargetSchema,material:SurfaceMaterialSchema}),
+  z.strictObject({kind:z.literal('setParam'),bind:SurfaceBindSchema,value:z.number().finite()}),
+  z.strictObject({kind:z.literal('toggleProposalChange'),changeIndex:z.number().int().min(0).max(199),checked:z.boolean()}),
+  z.strictObject({kind:z.literal('applyProposal')}),
+  z.strictObject({kind:z.literal('discardProposal')}),
+  z.strictObject({kind:z.literal('openCamera')}),
+  z.strictObject({kind:z.literal('dismiss')}),
+  z.strictObject({kind:z.literal('sendPrompt'),prompt:z.string().trim().min(1).max(1200)}),
+]);
+export const SpatialSurfaceSchema = z.strictObject({
+  id,title:label,
+  anchor:z.discriminatedUnion('kind',[
+    z.strictObject({kind:z.literal('element'),targetKind:z.enum(['wall','door','cutout','fixture','room']),id}),
+    z.strictObject({kind:z.literal('point'),x:coordinate,y:coordinate,z:coordinate.min(0)}),
+    z.strictObject({kind:z.literal('viewer')}),
+  ]),
+  blocks:z.array(z.discriminatedUnion('kind',[
+    z.strictObject({kind:z.literal('stats'),items:z.array(z.strictObject({label,value})).min(1).max(3)}),
+    z.strictObject({kind:z.literal('swatches'),label:label.optional(),target:SurfaceTargetSchema,items:z.array(SurfaceMaterialSchema).min(3).max(6)}),
+    z.strictObject({kind:z.literal('choices'),prompt:value.optional(),items:z.array(z.strictObject({label,subtitle:value.optional(),action:SurfaceActionSchema})).min(2).max(5)}),
+    z.strictObject({kind:z.literal('slider'),label,min:z.number().finite(),max:z.number().finite(),step:z.number().positive().finite(),unit:z.string().max(12),value:z.number().finite(),bind:SurfaceBindSchema}),
+    z.strictObject({kind:z.literal('checklist'),items:z.array(z.strictObject({label,changeIndex:z.number().int().min(0).max(199),checked:z.boolean()})).min(1).max(20)}),
+    z.strictObject({kind:z.literal('actions'),items:z.array(z.strictObject({label,variant:z.enum(['primary','secondary']),action:SurfaceActionSchema})).min(1).max(3)}),
+  ])).min(1).max(4),
+}).superRefine((surface,ctx)=>{
+  for(const [i,b] of surface.blocks.entries())if(b.kind==='slider'&&(b.min>=b.max||b.value<b.min||b.value>b.max||b.step>b.max-b.min))ctx.addIssue({code:z.ZodIssueCode.custom,path:['blocks',i],message:'Invalid slider range'});
+});
+export type SpatialSurface=z.infer<typeof SpatialSurfaceSchema>;
+export type SurfaceAction=z.infer<typeof SurfaceActionSchema>;
+export type SurfaceTarget=z.infer<typeof SurfaceTargetSchema>;
+export type SurfaceMaterial=z.infer<typeof SurfaceMaterialSchema>;
+
+// Validate against the effective plan without replacing the original ref IDs
+// in the AI response: proposals generate fresh IDs each time they are replayed.
+export function resolveSpatialSurface(surface:SpatialSurface,plan:Plan,resolve:(kind:ProposalTarget,id:string)=>string=(kind,id)=>id):SpatialSurface {
+  const next=structuredClone(surface);
+  const anchor=next.anchor;
+  if(anchor.kind==='element'){
+    anchor.id=resolve(anchor.targetKind,anchor.id);
+    if(!elementAnchor(plan,anchor.targetKind,anchor.id))throw Error('Spatial surface anchor no longer exists.');
+  }
+  const target=(t:SurfaceTarget)=>{
+    if(t.kind==='default-floor')return;
+    const kind=t.kind==='room-floor'||t.kind==='room-ceiling'?'room':t.kind;
+    t.id=resolve(kind,t.id);
+    const item=kind==='wall'?plan.walls.find(w=>w.id===t.id&&!w.demolish):kind==='fixture'?plan.fixtures.find(f=>f.id===t.id):plan.rooms.find(r=>r.id===t.id);
+    if(!item||item.locked)throw Error('Choose an existing unlocked material target.');
+  };
+  const material=(t:SurfaceTarget,m:SurfaceMaterial)=>{
+    if(m.materialId&&!Object.hasOwn(plan.materials,m.materialId))throw Error('Choose a defined material.');
+    if(m.finish&&t.kind!=='room-floor'&&t.kind!=='default-floor')throw Error('Built-in finishes are for floors only.');
+    if(m.materialId&&m.finish)throw Error('Choose either a material or a built-in finish.');
+  };
+  const action=(a:SurfaceAction)=>{
+    if(a.kind==='previewMaterial'){target(a.target);material(a.target,a.material);}
+    if(a.kind==='setParam'||a.kind==='toggleProposalChange')throw Error('Advanced review controls are not available yet.');
+  };
+  for(const b of next.blocks){
+    if(b.kind==='swatches'){target(b.target);for(const m of b.items)material(b.target,m);}
+    if(b.kind==='choices'||b.kind==='actions')for(const item of b.items)action(item.action);
+    if(b.kind==='slider'||b.kind==='checklist')throw Error('Advanced review controls are not available yet.');
+  }
+  return next;
+}
+
+/** Use normal proposal operations, never raw model-supplied code or geometry. */
+export function materialProposal(plan:Plan,target:SurfaceTarget,material:SurfaceMaterial):Proposal {
+  const summary='Preview '+material.label;
+  if(material.finish){
+    if(target.kind==='default-floor')return {summary,changes:[{kind:'setDefaultFloorFinish',finish:material.finish,applyToRooms:false}]};
+    if(target.kind==='room-floor')return {summary,changes:[{kind:'floorFinish',id:target.id,finish:material.finish}]};
+    throw Error('Choose a floor for this finish.');
+  }
+  const changes:Proposal['changes']=[];
+  let materialId=material.materialId;
+  if(!materialId){
+    const hex=material.hex.toLowerCase();
+    const prefix='swatch-'+hex.slice(1);
+    materialId=prefix;
+    // Never change a shared or locked material definition.
+    let i=1;while(Object.hasOwn(plan.materials,materialId)&&(plan.materials[materialId].baseColor!==hex||plan.materials[materialId].pattern!=='solid'))materialId=prefix+'-'+i++;
+    if(!Object.hasOwn(plan.materials,materialId))changes.push({kind:'defineMaterial',id:materialId,material:CustomMaterialSchema.parse({name:material.label,pattern:'solid',baseColor:hex,bumpStrength:0})});
+  }
+  changes.push({kind:'setSurfaceMaterial',target:target.kind,id:target.kind==='default-floor'?undefined:target.id,materialId});
+  return {summary,changes};
+}

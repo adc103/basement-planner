@@ -4,6 +4,12 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
   const action = process.env.BP_SCENARIO_AI_ACTION;
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
   return (frame ?? page).evaluate(async ({ action, prompt }) => {
+    if (action === 'surface-state') {
+      const {appContext}=await import('/src/app/context.ts');
+      const {store,review}=appContext().session;
+      const color=plan=>plan?.materials[plan.walls.find(w=>w.id===prompt)?.materialId]?.baseColor??null;
+      return {active:!!review.activeProposal,committedColor:color(store.plan),previewColor:color(review.previewPlan)};
+    }
     if (action === 'type' || action === 'status') {
       const {keyboardSnapshot}=await import('/src/ui/workspace-keyboard.ts');
       if(action==='type'){
@@ -301,6 +307,16 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           reject(options.signal.reason);
         }, { once: true }));
       }
+      if(prompt==='Explore paint colors'){
+        const target=wall??context.plan.walls.find(w=>w.kind==='new');
+        const surface={id:'wall-colors',title:'Wall colors',anchor:{kind:'element',targetKind:'wall',id:target.id},blocks:[
+          {kind:'stats',items:[{label:'Options',value:'3 colors'}]},
+          {kind:'swatches',target:{kind:'wall',id:target.id},items:[{label:'Sage',hex:'#718477'},{label:'Navy',hex:'#223366'},{label:'Cream',hex:'#ede2d0'}]},
+          {kind:'choices',prompt:'Want a recommendation?',items:[{label:'Just pick for me',action:{kind:'sendPrompt',prompt:'Pick a favorite paint color'}},{label:'Keep exploring',action:{kind:'dismiss'}}]}
+        ]};
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Three colors to try.',surface})}}]});
+      }
+      if(prompt==='Pick a favorite paint color')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I would pick sage.',surface:{id:'recommendation',title:'Recommended color',anchor:{kind:'viewer'},blocks:[{kind:'stats',items:[{label:'Pick',value:'Sage'}]}]}})}}]});
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
       if (prompt === 'Look at this wall') {
         return Response.json({ choices: [{ message: { content: JSON.stringify({
