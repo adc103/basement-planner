@@ -39,7 +39,7 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
 export class FloatingPanelMotionSystem extends createSystem({}){
   private readonly panels:{object:Object3D;scale:Vector3;visible:boolean;elapsed:number}[]=[];
   init():void{
-    for(const id of ['workspace','keyboard','settings','inspector','keypad','scan-panel']){
+    for(const id of ['workspace','keyboard','settings','inspector','keypad','scan-panel','spatial-surface']){
       const object=this.world.getSceneEntity(id)?.object3D;
       if(object)this.panels.push({object,scale:object.scale.clone(),visible:object.visible,elapsed:.16});
     }
