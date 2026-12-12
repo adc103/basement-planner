@@ -40,15 +40,16 @@ export interface AIRequest {
 const cameraAction = z.enum(['openCamera']);
 const replySchema = z.object({ reply: z.string().trim().min(1), action: cameraAction.optional() });
 
+const EDIT_VERB = /^(?:add|build|change|create|delete|design|duplicate|edit|extend|furnish|generate|hide|install|lengthen|make|model|move|paint|place|rearrange|recolor|remove|replace|resize|restore|rotate|shift|shorten|slide|swap|turn|update|widen)\b/i;
+
 function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number): string | undefined {
   if (!input.voiceMode || !input.config.voiceModel || photoCount || fileCount || input.activeProposal || input.marks.length) return;
-  // Only clear conversational intents use the fast model. Edits and attached references use the main model.
-  const prompt = input.prompt.trim();
-  if (/^(?:hi|hey|hello|thanks|thank you|good morning|good evening|okay|ok)[.!?]*$/i.test(prompt) ||
-      /^(?:how (?:tall|high|wide|long|deep) is|what is the (?:height|width|length|depth|finish) of) (?:this|that|the selected) (?:wall|door|window|fixture|room)\??$/i.test(prompt) ||
-      /^(?:what can you (?:do|help (?:me )?with)|how (?:do i|can i) (?:open|use) (?:the )?(?:camera|menu|inspector|keyboard))\??$/i.test(prompt)) {
-    return input.config.voiceModel;
-  }
+  const request = input.prompt.trim()
+    .replace(/^(?:please\s+)?(?:(?:can|could|would|will) you\s+|i (?:want|need|would like) you to\s+|let['’]s\s+)?(?:please\s+)?/i, '');
+  if (EDIT_VERB.test(request) ||
+      /\b(?:design|create|generate|propose|model|build|furnish) (?:me )?(?:a|an|the|this|my|our) (?:new |different )?(?:3d |floor )?(?:model|layout|plan|room|basement|furniture)\b/i.test(request) ||
+      /\b(?:should|needs? to|must) (?:be )?(?:moved|removed|added|painted|resized|replaced)\b/i.test(request)) return;
+  return input.config.voiceModel;
 }
 const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional() });
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };

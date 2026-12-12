@@ -1,6 +1,6 @@
 import { HiddenRegionSchema,newId,type Fixture,type HiddenRegion,type Plan } from './plan.js';
 import { fixtureTop } from './fixtures.js';
-import { worldToPlan,type PlanTransform } from './alignment.js';
+import type { PlanTransform } from './alignment.js';
 import type { Ray3 } from './pick.js';
 import { INCH_M } from './units.js';
 
@@ -19,17 +19,50 @@ export function coveredByHiddenRegion(r:HiddenRegion,center:readonly number[],si
  }
  return true;
 }
-/** Ray-box slab intersection, in plan inches; distance returned in world metres. */
-export function pickHiddenRegion(plan:Plan,t:PlanTransform,ray:Ray3,maxDistance=15):{region:HiddenRegion;distance:number}|null{
- const o=worldToPlan(t,ray.origin),f=worldToPlan(t,{x:ray.origin.x+ray.dir.x,z:ray.origin.z+ray.dir.z});
- const dx=f.x-o.x,dy=f.y-o.y;let best:ReturnType<typeof pickHiddenRegion>=null;
- for(const r of plan.hiddenRegions){
-  const c=Math.cos(r.yaw),s=Math.sin(r.yaw),x=o.x-r.x,y=o.y-r.y;
-  const a=[x*c+y*s,-x*s+y*c,ray.origin.y/INCH_M-r.z],d=[dx*c+dy*s,-dx*s+dy*c,ray.dir.y/INCH_M];
-  const low=[-r.width/2,-r.depth/2,0],high=[r.width/2,r.depth/2,r.height];let near=0,far=best?.distance??maxDistance;
-  for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-9){if(a[k]<low[k]||a[k]>high[k]){near=Infinity;break;}continue;}const u=(low[k]-a[k])/d[k],v=(high[k]-a[k])/d[k];near=Math.max(near,Math.min(u,v));far=Math.min(far,Math.max(u,v));}
-  if(near<=far)best={region:r,distance:near};
- }
- return best;
+export interface HiddenRegionHit { region: HiddenRegion; distance: number }
+
+/** Ray-box slab intersection in plan inches, with distance in world meters.
+ * Callers that pick every frame can reuse the output. */
+export function pickHiddenRegion(
+  plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 15, output?: HiddenRegionHit,
+): HiddenRegionHit | null {
+  const c = Math.cos(t.theta) / INCH_M, s = Math.sin(t.theta) / INCH_M;
+  const wx = ray.origin.x - t.tx, wz = ray.origin.z - t.tz;
+  const x = c * wx + s * wz, y = -s * wx + c * wz, z = ray.origin.y / INCH_M;
+  const dx = c * ray.dir.x + s * ray.dir.z, dy = -s * ray.dir.x + c * ray.dir.z;
+  const dz = ray.dir.y / INCH_M;
+  let closest: HiddenRegion | undefined;
+  let distance = maxDistance;
+  for (const region of plan.hiddenRegions) {
+    const cos = Math.cos(region.yaw), sin = Math.sin(region.yaw);
+    const rx = x - region.x, ry = y - region.y;
+    let near = 0, far = distance;
+    for (let axis = 0; axis < 3; axis++) {
+      const origin = axis === 0 ? rx * cos + ry * sin : axis === 1 ? -rx * sin + ry * cos : z - region.z;
+      const direction = axis === 0 ? dx * cos + dy * sin : axis === 1 ? -dx * sin + dy * cos : dz;
+      const half = axis === 0 ? region.width / 2 : region.depth / 2;
+      const low = axis === 2 ? 0 : -half, high = axis === 2 ? region.height : half;
+      if (Math.abs(direction) < 1e-9) {
+        if (origin < low || origin > high) { near = Infinity; break; }
+      } else {
+        const a = (low - origin) / direction, b = (high - origin) / direction;
+        near = Math.max(near, Math.min(a, b));
+        far = Math.min(far, Math.max(a, b));
+        if (near > far) break;
+      }
+    }
+    if (near <= far) { closest = region; distance = near; }
+  }
+  if (!closest) return null;
+  if (!output) return { region: closest, distance };
+  output.region = closest;
+  output.distance = distance;
+  return output;
 }
+
 export function hiddenBoundsSignature(r:HiddenRegion):string{return [r.x,r.y,r.z,r.width,r.depth,r.height,r.yaw].join('|');}
+
+export function sameHiddenBounds(a: HiddenRegion, b: HiddenRegion): boolean {
+ return a.x === b.x && a.y === b.y && a.z === b.z && a.width === b.width &&
+   a.depth === b.depth && a.height === b.height && a.yaw === b.yaw;
+}

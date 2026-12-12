@@ -384,11 +384,15 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const PLAN_VERSION = 3;
 
 const regionDimension=z.number().positive().transform(n=>Math.max(6,Math.min(240,n)));
+export function clampRegionBrightness(value: number): number {
+  return Math.max(0.2, Math.min(1.8, value));
+}
 export const HiddenRegionSchema=z.object({
   id:z.string().trim().min(1).max(120),label:z.string().trim().min(1).max(120),
   x:z.number().min(-24000).max(24000),y:z.number().min(-24000).max(24000),z:z.number().min(0).max(24000),
   width:regionDimension,depth:regionDimension,height:regionDimension,yaw:z.number().finite().default(0),
   fixtureId:z.string().optional(),mode:z.enum(['auto','planned','ghost']).default('auto'),locked:z.boolean().default(false),
+  brightness: z.number().transform(clampRegionBrightness).default(1),
 });
 export type HiddenRegion=z.infer<typeof HiddenRegionSchema>;
 

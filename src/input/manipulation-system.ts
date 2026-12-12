@@ -1,4 +1,4 @@
-import { createSystem, InputComponent, Quaternion, Vector3, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { createSystem, Euler, InputComponent, Quaternion, Vector3, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { interaction } from './interaction-router.js';
 
 export function stickAxis(value: number, deadzone = 0.18): number {
@@ -14,11 +14,12 @@ export class PanelGripPose {
   private readonly applied = new Vector3();
   private readonly axis = new Vector3();
   private readonly local = new Vector3();
-  private readonly up = new Vector3(0,1,0);
+  private readonly angles = new Euler(0, 0, 0, 'YXZ');
   private readonly orientation = new Quaternion();
   private readonly parentRotation = new Quaternion();
   private offset = 0;
   private yaw = 0;
+  private pitch = 0;
 
   move(panel:Object3D,head:Vector3,stick:number,delta:number):void {
     panel.getWorldPosition(this.current);
@@ -38,11 +39,13 @@ export class PanelGripPose {
     this.place(panel);
     const dx=head.x-this.applied.x,dz=head.z-this.applied.z;
     if(dx*dx+dz*dz>1e-10)this.yaw=Math.atan2(dx,dz);
+    const limit = Math.PI * 25 / 180;
+    this.pitch = Math.max(-limit, Math.min(limit, Math.atan2(this.applied.y - head.y, Math.hypot(dx, dz))));
     this.face(panel);
     panel.updateMatrixWorld(true);
   }
   private face(panel:Object3D):void{
-    this.orientation.setFromAxisAngle(this.up,this.yaw);
+    this.orientation.setFromEuler(this.angles.set(this.pitch, this.yaw, 0));
     if(panel.parent)this.orientation.premultiply(panel.parent.getWorldQuaternion(this.parentRotation).invert());
     panel.quaternion.copy(this.orientation);
   }
@@ -53,7 +56,7 @@ export class PanelGripPose {
   }
   finish():void{
     // The SDK may write one final raw pose as the squeeze ends. Retain the
-    // last depth-adjusted position AND upright yaw rather than jumping back
+    // last depth-adjusted position and upright yaw and pitch rather than jumping back
     // to the SDK's original rotation on release. Recompute the local pose
     // against the current parent in case the SDK reparented the panel.
     if(this.panel?.visible){this.place(this.panel);this.face(this.panel);this.panel.updateMatrixWorld(true);}

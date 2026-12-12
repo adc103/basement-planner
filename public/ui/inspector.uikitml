@@ -70,6 +70,11 @@
       <div class="row"> <Button id="insp-hidden-depth-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-depth-value" class="info" style="flex-grow: 1">Depth</div><Button id="insp-hidden-depth-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
       <div class="row"> <Button id="insp-hidden-height-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-height-value" class="info" style="flex-grow: 1">Height</div><Button id="insp-hidden-height-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
       <div class="row"> <Button id="insp-hidden-z-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-z-value" class="info" style="flex-grow: 1">Elevation</div><Button id="insp-hidden-z-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
+      <div class="row">
+        <Button id="insp-hidden-brightness-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-15%</ButtonLabel></Button>
+        <div id="insp-hidden-brightness-value" class="info" style="flex-grow: 1">Brightness</div>
+        <Button id="insp-hidden-brightness-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+15%</ButtonLabel></Button>
+      </div>
       <div class="row"><Button id="insp-hidden-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 45 degrees</ButtonLabel></Button><Button id="insp-hidden-mode" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-hidden-mode-label">Fill: Auto</ButtonLabel></Button></div>
       <div class="row"><Button id="insp-hidden-inpaint" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Inpaint scan</ButtonLabel></Button><Button id="insp-hidden-restore" class="tactile" variant="primary"><ButtonLabel>Restore</ButtonLabel></Button></div>
     </div>

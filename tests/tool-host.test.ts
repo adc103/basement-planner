@@ -23,6 +23,10 @@ describe('ToolHost lifecycle', () => {
     expect(resolveToolMode(true,true,Tool.Workspace,true,true)).toBe('workspace-camera');
     expect(resolveToolMode(true,true,Tool.Workspace,true,false)).toBe('workspace-mark');
     expect(resolveToolMode(true,true,Tool.Workspace,false,false)).toBe('select');
+    expect(resolveToolMode(true,true,Tool.Workspace,false,false,true)).toBe('select');
+    expect(resolveToolMode(true,true,Tool.Workspace,true,false,true)).toBe('workspace-mark');
+    expect(resolveToolMode(true,true,Tool.Workspace,false,true,true)).toBe('workspace-camera');
+    expect(resolveToolMode(true,true,Tool.HideArea,false,false)).toBe('hide-area');
     expect(resolveToolMode(true,false,Tool.Walls,false,false)).toBe('inactive');
     expect(resolveToolMode(false,true,Tool.Walls,false,false)).toBe('inactive');
     expect(resolveToolMode(true,true,Tool.FixtureBox,false,false)).toBe('real-surface');

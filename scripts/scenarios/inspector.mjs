@@ -3,7 +3,7 @@
 import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
-const parts = ['editing', 'hidden', 'hidden-proximity'];
+const parts = ['editing', 'hidden', 'hidden-proximity', 'hidden-edit'];
 const part=process.argv.find(arg=>arg.startsWith('--part='))?.slice(7);
 if(!part){
   let failures=0;
@@ -18,7 +18,7 @@ const { check, failed } = makeChecker();
 await ensureSession();
 if(cli(['xr','status']).result.sessionActive)cli(['xr','exit'],{});
 const app = await freshApp();
-setState(app, 'demoRequested', true);
+if (part !== 'hidden-edit') setState(app, 'demoRequested', true);
 await sleep(500);
 await enterXR();
 setState(app, 'tool', 'select');
@@ -103,7 +103,7 @@ const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-ro
 check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
 await clickUi('insp-close');
 }
-if(part!=='editing'){
+if (part === 'hidden' || part === 'hidden-proximity') {
   cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
   cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
   await sleep(300);
@@ -147,6 +147,48 @@ if(part!=='editing'){
     check('Restore removes the portal but preserves the real fixture', !region.id && region.fixture);
     check('Hidden objects disappears after restoring the last region',hiddenToggle()?.state.displayed===false);
   }
+}
+if (part === 'hidden-edit') {
+  setState(app, 'roomSetup', 'done');
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.1, y: 1.3, z: -.45 } });
+  await sleep(400);
+  await clickUi('group-add');
+  await clickUi('tool-objects');
+  await clickUi('hide-area');
+  check('Hide area arms the floor placement tool', state(app).activeToolMode === 'hide-area');
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.35, y: .85, z: -.15 } });
+  const start = { x: 1.35, y: 0, z: -2.1 };
+  await pinch(start);
+  process.env.BP_HIDDEN_ACTION = 'manual';
+  const read = () => cli(['browser', 'run', 'scripts/check-hidden-region.mjs']).result;
+  const initial = read();
+  check('floor placement creates and selects a 36 x 24 x 24 area', initial.width === 36 &&
+    initial.depth === 24 && initial.height === 24 && initial.brightness === 1 &&
+    state(app).selectedKind === 'hidden-region', JSON.stringify(initial));
+  await aim(start);
+  if (hands) cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  else cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value: 1 }] });
+  try {
+    await sleep(450);
+    await aim({ ...start, x: start.x - .45 });
+    await sleep(650);
+    check('holding the hidden region engages object drag', state(app).interactionPriority === 'object-drag');
+  } finally {
+    if (hands) cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+    else cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value: 0 }] });
+  }
+  await sleep(450);
+  const moved = read();
+  check('hidden region moves on the floor plane', moved.x < initial.x - 8 && moved.z === initial.z, JSON.stringify({ initial, moved }));
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.1, y: 1.3, z: -.45 } });
+  await sleep(350);
+  await clickUi('undo');
+  const undone = read();
+  check('one Undo restores the region position', undone.x === initial.x && undone.y === initial.y);
+  await clickUi('insp-hidden-brightness-less');
+  check('brightness nudge dims the region by 0.15', read().brightness === .85);
+  await clickUi('insp-hidden-brightness-more');
+  check('brightness nudge restores the baseline', read().brightness === 1);
 }
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

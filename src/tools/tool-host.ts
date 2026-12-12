@@ -3,7 +3,7 @@ import { AppState, Tool, type ToolId } from '../app-state-component.js';
 import { roomState } from '../app/plan-space.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 
-export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'real-surface';
+export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'hide-area'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'real-surface';
 export interface ToolContext { app: Entity; tool: ToolId; mode: ToolMode; dimensionHud: DimensionHUD }
 export interface SpatialTool {
   readonly id: string;
@@ -11,13 +11,13 @@ export interface SpatialTool {
   onExit?(ctx: ToolContext): void;
   onUpdate(ctx: ToolContext, dt: number): void;
 }
-export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean, walkTalk = false): ToolMode {
+export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean, _walkTalk = false): ToolMode {
   if (!inXR || !ready) return 'inactive';
   if (tool === Tool.Workspace && camera) return 'workspace-camera';
   if (tool === Tool.Workspace && marking) return 'workspace-mark';
-  if (tool === Tool.Workspace && walkTalk) return 'inactive';
   switch (tool) {
     case Tool.Select: case Tool.Workspace: return 'select';
+    case Tool.HideArea: return 'hide-area';
     case Tool.Delete: return 'delete';
     case Tool.Walls: return 'walls';
     case Tool.Doors: return 'doors';

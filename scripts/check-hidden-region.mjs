@@ -8,7 +8,7 @@ export default async function checkHiddenRegion({page,frame}){
   const {FixtureSchema}=await import('/src/core/plan.ts');
   const {store}=appContext().session;
   if(action==='seed')store.edit('Seed real couch',d=>d.fixtures.push(FixtureSchema.parse({id:'hidden-test-couch',label:'Couch',kind:'real',shape:'box',category:'couch',x:60,y:-120,z:0,width:36,depth:24,height:30,yaw:0,attachment:{kind:'floor'}})));
-  const r=store.plan.hiddenRegions.find(r=>r.fixtureId==='hidden-test-couch');
+  const r = store.plan.hiddenRegions.find(r => action === 'manual' ? !r.fixtureId : r.fixtureId === 'hidden-test-couch');
   const mask=r&&planSpace.getObjectByName('HiddenRegionMask:'+r.id),border=r&&planSpace.getObjectByName('HiddenRegionSafety:'+r.id);
   return {...r,mask:!!mask?.visible,border:!!border?.visible,fixture:store.plan.fixtures.some(f=>f.id==='hidden-test-couch')};
  },action);

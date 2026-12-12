@@ -1,4 +1,5 @@
-import {pickHiddenRegion} from '../core/hidden-regions.js';
+import type { Draft } from 'immer';
+import { pickHiddenRegion, type HiddenRegionHit } from '../core/hidden-regions.js';
 import { dragClearanceWarning } from '../core/takeoff.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
@@ -7,7 +8,7 @@ import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
 import { editTarget } from '../app/edit-target.js';
-import { layerShown } from '../app/show-layers.js';
+import { layerShown, saveShowPrefs } from '../app/show-layers.js';
 import { moveCutoutVertex, upsertRoom, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
@@ -29,7 +30,7 @@ import {
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
-import type { Fixture, Plan } from '../core/plan.js';
+import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Plan } from '../core/plan.js';
 import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import { detentYaw, snapBoxToWall, surfaceSnap, wallFaces, type Surface, type BoxWallSnap } from '../core/surfaceSnap.js';
@@ -103,7 +104,9 @@ type FixtureDrag = DragBase & {
 
 type ApertureDrag = DragBase & {kind:'aperture';id:string; wallId:string;cutout:boolean;edge:string;plane:NonNullable<FixtureDrag['plane']>;
   startU:number;startV:number;bounds:{u:number;v:number;width:number;height:number};pointerZ:number;pointerU:number;grabU:number;grabV:number};
+type HiddenRegionDrag = DragBase & { kind: 'hidden-region'; id: string; offsetX: number; offsetY: number; x: number; y: number };
 type Drag =
+  | HiddenRegionDrag
   | ApertureDrag
   | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
   | (DragBase & { kind: 'wall'; wallId: string; start: Vec2; ends: { a: Vec2; b: Vec2; thickness: number }; across: number; fine: number })
@@ -117,6 +120,7 @@ interface ArmedPick {
   pin: { id: string; reach: number } | null;
   fixture: FixturePick | null;
   measure: ReturnType<typeof pickMeasure>;
+  hiddenRegionId: string;
 }
 
 /**
@@ -141,6 +145,22 @@ export class EditToolsSystem extends createSystem({
   private hoverApp?: Entity;
   private readonly acceptsHoverFixture = (f: Fixture) => !!this.hoverApp && this.fixtureVisible(this.hoverApp, f);
   private fixtureHit: FixturePick | null = null;
+  private hiddenHit: HiddenRegionHit | null = null;
+  private readonly hiddenHitBuffer: HiddenRegionHit = { region: undefined as unknown as HiddenRegion, distance: 0 };
+  private readonly floorWorld = { x: 0, z: 0 };
+  private readonly floorPlan = { x: 0, y: 0 };
+  private readonly regionDrag: HiddenRegionDrag = {
+    kind: 'hidden-region', id: '', moved: false, reach: 0, extra: 0, grab: { x: 0, y: 0 }, grabZ: 0,
+    offsetX: 0, offsetY: 0, x: 0, y: 0,
+  };
+  private readonly moveRegion = (draft: Draft<Plan>) => {
+    for (const region of draft.hiddenRegions) {
+      if (region.id !== this.regionDrag.id || region.locked) continue;
+      region.x = this.regionDrag.x;
+      region.y = this.regionDrag.y;
+      break;
+    }
+  };
   private readonly hoverVisual = new SelectionVisuals('FixtureHoverOutline');
   private readonly selectedVisual = new SelectionVisuals('FixtureSelectionOutline');
   private measureHit: ReturnType<typeof pickMeasure> = null;
@@ -203,7 +223,7 @@ export class EditToolsSystem extends createSystem({
       const mesh = new Mesh(this.handleGeo,this.handleMat);
       mesh.renderOrder=RENDER_ORDER.selection;this.handleMeshes.push(mesh);
     }
-    this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox], {
+    this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox,Tool.HideArea], {
       id: 'edit', onUpdate: (ctx, dt) => this.onUpdate(ctx, dt), onExit: () => this.onExit(),
     }));
     this.cleanupFuncs.push(() => {
@@ -222,6 +242,8 @@ export class EditToolsSystem extends createSystem({
     feedback.edge('hover',null);feedback.edge('snap',null);feedback.edge('flush',null);feedback.edge('detent',null);
     this.armed = null; this.held = 0; this.pressUi = false;
     this.wallHit = null; this.pinHit = null; this.fixtureHit = null; this.measureHit = null;
+    this.hiddenHit = null;
+    interaction.hoveredHiddenRegion = '';
     this.setHover(null);
     this.snapVis.hide();
     this.setHighlight('', null);
@@ -255,6 +277,13 @@ export class EditToolsSystem extends createSystem({
       this.measureHit = interaction.roomPointerActive && !this.hoverHandle && !this.pinHit && (tool===Tool.Select||tool===Tool.Delete) && layerShown(app,'measures')
         ? pickMeasure(plan,transform,this.ray,this.fixtureHit?.distance??((this.wallHit?.distance??15)+.04)) : null;
       if(this.measureHit) this.fixtureHit=null;
+      this.hiddenHit = tool === Tool.Select && interaction.roomPointerActive && !this.hoverHandle && !this.pinHit &&
+        app.getValue(AppState, 'showHiddenRegions')
+        ? pickHiddenRegion(plan, transform, this.ray,
+          Math.min(this.fixtureHit?.distance ?? 15, this.measureHit?.distance ?? 15, this.wallHit?.distance ?? 15) + .04,
+          this.hiddenHitBuffer)
+        : null;
+      interaction.hoveredHiddenRegion = this.hiddenHit?.region.id ?? '';
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
@@ -274,7 +303,6 @@ export class EditToolsSystem extends createSystem({
       this.held = 0;
       this.dragSnapped=false;
       const picking = !this.pressUi && (tool === Tool.Select || tool === Tool.Delete);
-      const maxDistance = this.wallHit ? this.wallHit.distance + 0.04 : 15;
       const fixture = picking ? this.fixtureHit : null;
       const measure = picking ? this.measureHit : null;
       this.armed = {
@@ -283,6 +311,7 @@ export class EditToolsSystem extends createSystem({
         pin: this.pinHit,
         fixture: measure && fixture && measure.distance < fixture.distance ? null : fixture,
         measure,
+        hiddenRegionId: picking ? this.hiddenHit?.region.id ?? '' : '',
       };
     }
     if (!this.gripDragging && (sel.active || sel.end)) {
@@ -295,6 +324,8 @@ export class EditToolsSystem extends createSystem({
       } else if (this.armed?.pin && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         this.beginPinDrag(this.armed.pin.id, this.armed.pin.reach);
         this.armed = null;
+      } else if (this.armed?.hiddenRegionId && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
+        if (this.beginHiddenRegionDrag(this.armed.hiddenRegionId, this.hiddenHit?.distance ?? 1)) this.armed = null;
       } else if (this.armed?.fixture && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         if (this.beginFixtureDrag(this.armed.fixture)) {
           const f = this.armed.fixture.fixture;
@@ -313,7 +344,7 @@ export class EditToolsSystem extends createSystem({
     }
     interaction.objectDrag = this.drag !== null;
     if (this.drag && (sel.active||gripHeld) && interaction.roomPointerActive) {
-      if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':'Sliding door';
+      if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':this.drag.kind==='hidden-region'?'Moving hidden area':'Sliding door';
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -353,6 +384,7 @@ export class EditToolsSystem extends createSystem({
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
     else if (this.pinHit) reach = this.pinHit.reach;
+    else if (this.hiddenHit) reach = this.hiddenHit.distance;
     else if (this.measureHit) reach = this.measureHit.distance;
     else if (this.fixtureHit) reach = this.fixtureHit.distance;
     else if (this.wallHit) reach = this.wallHit.distance;
@@ -397,6 +429,7 @@ export class EditToolsSystem extends createSystem({
   /** Where the grabbed handle is now (plan inches). */
   private heldHandle(drag: Drag): Vec2 | null {
     const plan = editTarget().plan;
+    if (drag.kind === 'hidden-region') return drag.grab;
     if (drag.kind === 'node') {
       const n = plan.nodes.find((x) => x.id === drag.nodeId);
       return n ? { x: n.x, y: n.y } : null;
@@ -434,6 +467,7 @@ export class EditToolsSystem extends createSystem({
    * can move along, toward that side of your view.
    */
   private dragStick(drag: Drag): void {
+    if (drag.kind === 'hidden-region') return;
     const pad = this.input.gamepads?.right;
     if (!pad) return;
     const axes = pad.getAxesValues('xr-standard-thumbstick') as { x: number; y: number } | undefined;
@@ -538,14 +572,13 @@ export class EditToolsSystem extends createSystem({
   }
 
   /** Where the ray meets the floor, in plan inches. */
-  private floorPoint(): Vec2 | null {
+  private floorPoint(out?: Vec2): Vec2 | null {
     if (this.ray.dir.y > -0.02) return null;
     const t = -this.ray.origin.y / this.ray.dir.y;
     if (t <= 0 || t > 15) return null;
-    return worldToPlan(appContext().transform, {
-      x: this.ray.origin.x + this.ray.dir.x * t,
-      z: this.ray.origin.z + this.ray.dir.z * t,
-    });
+    this.floorWorld.x = this.ray.origin.x + this.ray.dir.x * t;
+    this.floorWorld.z = this.ray.origin.z + this.ray.dir.z * t;
+    return worldToPlan(appContext().transform, this.floorWorld, out);
   }
 
   // --- Clicks ----------------------------------------------------------------
@@ -566,6 +599,22 @@ export class EditToolsSystem extends createSystem({
     const hit = at.wall;
     const distance = Math.min(at.fixture?.distance ?? Infinity, at.measure?.distance ?? Infinity, hit?.distance ?? Infinity);
     const sound = Number.isFinite(distance) ? this.soundAtDistance(distance) : undefined;
+    if (tool === Tool.HideArea) {
+      const floor = this.floorPoint(this.floorPlan);
+      if (!floor) return this.say(app, 'Point at the floor.');
+      const region = HiddenRegionSchema.safeParse({
+        ...floor, id: newId('hide'), label: 'Hidden area', z: 0, width: 36, depth: 24, height: 24,
+      });
+      if (!region.success) return this.say(app, 'That location is outside the plan limits.');
+      store.edit('Place hidden area', draft => { draft.hiddenRegions.push(region.data); });
+      if (!store.plan.hiddenRegions.some(item => item.id === region.data.id)) return;
+      app.setValue(AppState, 'showHiddenRegions', true);
+      saveShowPrefs(app);
+      app.setValue(AppState, 'tool', Tool.Select);
+      this.selectItem(app, Selection.HiddenRegion, region.data.id);
+      feedback.emit('commit', 'right');
+      return this.say(app, 'Visual hide only. Physical objects remain.');
+    }
     if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
       const shape = tool === Tool.FixtureRect ? 'rect' : 'box';
       const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
@@ -600,10 +649,7 @@ export class EditToolsSystem extends createSystem({
       return;
     }
     if (tool === Tool.Select || tool === Tool.Delete) {
-      if(tool===Tool.Select&&app.getValue(AppState,'showHiddenRegions')){
-        const region=pickHiddenRegion(plan,appContext().transform,this.ray,Math.min(at.fixture?.distance??15,hit?.distance??15)+.08);
-        if(region)return this.selectItem(app,Selection.HiddenRegion,region.region.id);
-      }
+      if (tool === Tool.Select && at.hiddenRegionId) return this.selectItem(app, Selection.HiddenRegion, at.hiddenRegionId);
       const { fixture, measure } = at;
       if (measure && (!fixture || measure.distance < fixture.distance)) {
         const id = measure.measure.id;
@@ -828,6 +874,10 @@ export class EditToolsSystem extends createSystem({
   private beginGripDrag():void{
     if(this.hoverHandle){this.beginDrag(this.hoverHandle);return;}
     if(this.pinHit){this.beginPinDrag(this.pinHit.id,this.pinHit.reach);return;}
+    if (this.hiddenHit) {
+      this.beginHiddenRegionDrag(this.hiddenHit.region.id, this.hiddenHit.distance);
+      return;
+    }
     if(this.fixtureHit){this.beginFixtureDrag(this.fixtureHit);return;}
     const hit=this.wallHit;
     if(!hit||this.measureHit)return;
@@ -837,6 +887,26 @@ export class EditToolsSystem extends createSystem({
     const {a,b}=wallEnds(plan,hit.wall);
     const t=hit.along/(hit.length||1);
     this.beginDrag({kind:'wall',wallId:hit.wall.id,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:hit.height});
+  }
+
+  private beginHiddenRegionDrag(id: string, reach: number): boolean {
+    const target = editTarget();
+    const region = target.plan.hiddenRegions.find(item => item.id === id);
+    const floor = this.floorPoint(this.floorPlan);
+    if (!region || region.locked || !floor) return false;
+    const drag = this.regionDrag;
+    drag.id = id;
+    drag.reach = reach;
+    drag.moved = false;
+    drag.grabZ = region.z + region.height / 2;
+    drag.offsetX = region.x - floor.x;
+    drag.offsetY = region.y - floor.y;
+    drag.grab.x = region.x;
+    drag.grab.y = region.y;
+    this.drag = drag;
+    interaction.draggedHiddenRegion = id;
+    target.begin('Move hidden area');
+    return true;
   }
 
   private beginDrag(h: Handle): void {
@@ -936,6 +1006,21 @@ export class EditToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const store = editTarget();
     const plan = store.plan;
+    if (drag.kind === 'hidden-region') {
+      const floor = this.floorPoint(this.floorPlan);
+      if (!floor) return;
+      drag.x = Math.max(-24000, Math.min(24000, Math.round(floor.x + drag.offsetX)));
+      drag.y = Math.max(-24000, Math.min(24000, Math.round(floor.y + drag.offsetY)));
+      if (drag.x === drag.grab.x && drag.y === drag.grab.y) return;
+      store.edit('Move hidden area', this.moveRegion);
+      if (store.plan !== plan) {
+        drag.moved = true;
+        drag.grab.x = drag.x;
+        drag.grab.y = drag.y;
+        this.held3.set(this.floorWorld.x, 0, this.floorWorld.z);
+      }
+      return;
+    }
     if (drag.kind === 'aperture') return this.continueAperture(drag);
     if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
     if (drag.kind === 'fixture') return this.continueFixtureDrag(app, drag);
@@ -1250,6 +1335,7 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    interaction.draggedHiddenRegion = '';
     this.clearancePlan=undefined;this.clearance='';feedback.edge('error',null);
     statusBus.context.activeDragText='';
     feedback.edge('snap',null);feedback.edge('flush',null);
@@ -1260,6 +1346,7 @@ export class EditToolsSystem extends createSystem({
       const f = store.plan.fixtures.find((item) => item.id === drag.id);
       if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
     }
+    if (drag.kind === 'hidden-region') this.selectItem(app, Selection.HiddenRegion, drag.id);
     if (drag.kind==='aperture') this.selectItem(app,drag.cutout?Selection.Cutout:Selection.Door,drag.id);
     if (drag.kind==='wall') this.selectItem(app,Selection.Wall,drag.wallId);
     if (!drag.moved) {
@@ -1281,6 +1368,7 @@ export class EditToolsSystem extends createSystem({
     if (!this.drag) return;
     editTarget().end();
     this.drag = null;
+    interaction.draggedHiddenRegion = '';
     this.clearancePlan=undefined;this.clearance='';feedback.edge('error',null);
     statusBus.context.activeDragText='';
     feedback.edge('snap',null);feedback.edge('flush',null);
@@ -1348,6 +1436,7 @@ export class EditToolsSystem extends createSystem({
         else if(h.kind==='wall'){kind='wall';id=h.wallId;}
         else {kind='wall';id=plan.walls.find(w=>w.a===h.nodeId||w.b===h.nodeId)?.id??'';}
       }else if(this.pinHit){kind='pin';id=this.pinHit.id;}
+      else if(this.hiddenHit){kind=Selection.HiddenRegion;id=this.hiddenHit.region.id;}
       else if(this.measureHit){kind='measure';id=this.measureHit.measure.id;}
       else if(this.fixtureHit){kind='fixture';id=this.fixtureHit.fixture.id;}
       else if(this.wallHit){

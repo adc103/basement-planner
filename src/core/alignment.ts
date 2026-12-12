@@ -21,12 +21,14 @@ export function planToWorld(t: PlanTransform, p: Vec2): { x: number; z: number }
   return { x: c * x - s * y + t.tx, z: s * x + c * y + t.tz };
 }
 
-export function worldToPlan(t: PlanTransform, w: { x: number; z: number }): Vec2 {
+export function worldToPlan(t: PlanTransform, w: { x: number; z: number }, out: Vec2 = { x: 0, y: 0 }): Vec2 {
   const c = Math.cos(t.theta);
   const s = Math.sin(t.theta);
   const dx = w.x - t.tx;
   const dz = w.z - t.tz;
-  return { x: (c * dx + s * dz) / INCH_M, y: (-s * dx + c * dz) / INCH_M };
+  out.x = (c * dx + s * dz) / INCH_M;
+  out.y = (-s * dx + c * dz) / INCH_M;
+  return out;
 }
 
 export interface AlignmentSolution {

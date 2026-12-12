@@ -95,6 +95,7 @@
       <Button class="tactile" id="walk-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
       <Button class="tactile" id="walk-camera" size="sm" variant="secondary"><ButtonLabel>Camera</ButtonLabel></Button>
       <Button class="tactile" id="walk-mark" size="sm" variant="secondary"><ButtonLabel>Mark</ButtonLabel></Button>
+      <Button class="tactile" id="walk-clear-marks" size="sm" style="display: none" variant="secondary"><ButtonLabel>Clear marks</ButtonLabel></Button>
       <Button class="tactile" id="walk-open-chat" size="sm" variant="secondary"><ButtonLabel>Open chat</ButtonLabel></Button>
     </div>
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
@@ -145,6 +146,7 @@
       <Button class="tactile dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
     <div id="object-presets" class="strip" style="display: none; flex-direction: column">
+      <Button id="hide-area" class="tactile" size="sm" variant="secondary"><ButtonLabel>Hide area</ButtonLabel></Button>
       <div id="object-groups" class="object-row">
         <Button id="objects-electrical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
         <Button id="objects-mechanical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>

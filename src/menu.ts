@@ -2,7 +2,6 @@ import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
-import { isPanelOutOfRange } from './ui/spatial-panel.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
@@ -33,7 +32,7 @@ type GroupId = 'room' | 'add' | 'view';
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit, Tool.FixtureRect, Tool.FixtureBox],
+  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit, Tool.FixtureRect, Tool.FixtureBox, Tool.HideArea],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -87,6 +86,7 @@ function toolHint(app: Entity, tool: string): string | undefined {
   return preset ? `${preset.label}. ${OBJECT_HINTS[preset.shape]}` : HINTS.get(tool);
 }
 const TOOL_NAMES: Record<string, string> = {
+  [Tool.HideArea]: 'Hide area',
   walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
   measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out', 'fixture-rect': 'Wall fixture', 'fixture-box': 'Box fixture',
 };
@@ -160,8 +160,8 @@ export class MenuSystem extends createSystem({
   private reviewKey = '';
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
-  private workspace?: Entity;
   private walkKey=false;
+  private clearMarksVisible = false;
   private walkVoice='';
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
@@ -175,7 +175,6 @@ export class MenuSystem extends createSystem({
     const hintEntity=this.world.createTransformEntity(this.hints.root);
     this.cleanupFuncs.push(()=>{this.hints.dispose();hintEntity.dispose();});
     this.panel = this.world.getSceneEntity('menu');
-    this.workspace = this.world.getSceneEntity('workspace');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
@@ -300,6 +299,12 @@ export class MenuSystem extends createSystem({
     on('walk-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
     on('walk-camera', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'camera')));
     on('walk-mark', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'mark')));
+    on('walk-clear-marks', () => this.withApp(app => app.setValue(AppState, 'workspaceClearMarks', true)));
+    on('hide-area', () => this.withApp(app => {
+      this.setTool(app, Tool.HideArea);
+      this.setGroup(null);
+      if (app.getValue(AppState, 'tool') === Tool.HideArea) app.setValue(AppState, 'message', 'Point at the floor and pinch to place a hidden area.');
+    }));
     on('ai-mark-done', () => this.withApp(app => app.setValue(AppState, 'workspaceMarking', false)));
     on('ai-camera-cancel', () => this.withApp(app => app.setValue(AppState, 'workspaceCamera', false)));
     on('proposal-revise', openWorkspace);
@@ -495,16 +500,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    // Keep the regular dock from intercepting rays to the centered Ask AI card.
-    // A proposal still exposes its review controls on the wrist.
-    const workspace = this.workspace?.object3D;
     const walk=!!app.getValue(AppState,'workspaceWalkTalk')&&!!app.getValue(AppState,'workspaceOpen');
     const walkControls = walk && !camera && !marking;
     const voiceState=app.getValue(AppState,'workspaceVoiceState')??'';
     if(this.walkKey!==walkControls||this.walkVoice!==voiceState||reviewChanged){
       this.walkKey=walkControls;this.walkVoice=voiceState;
       this.doc?.getElementById('walk-talk-controls')?.setProperties({display:walkControls?'flex':'none'});
-      this.doc?.getElementById('dock-normal')?.setProperties({display:key==='normal'&&!walk?'flex':'none'});
       const busy = voiceState === 'waiting' || voiceState === 'recording';
       this.doc?.getElementById('walk-camera')?.setProperties({ disabled: busy });
       this.doc?.getElementById('walk-mark')?.setProperties({ disabled: busy });
@@ -512,14 +513,15 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById<UIKit.Text>('walk-mic-label')?.setProperties({text:voiceState==='recording'?'Send now':'Speak'});
       this.doc?.getElementById('walk-stop')?.setProperties({display:voiceState?'flex':'none'});
     }
-    const composing = !walk && !camera && !marking && !!app.getValue(AppState, 'workspaceOpen') && !!workspace && !isPanelOutOfRange(workspace, this.player.head);
-    const visible = inXR && !composing && !app.getValue(AppState,'settingsOpen') && this.wristInView();
+    const clearMarksVisible = walkControls && (app.getValue(AppState, 'workspaceMarkCount') ?? 0) > 0;
+    if (clearMarksVisible !== this.clearMarksVisible) {
+      this.clearMarksVisible = clearMarksVisible;
+      this.doc?.getElementById('walk-clear-marks')?.setProperties({ display: clearMarksVisible ? 'flex' : 'none' });
+    }
+    const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);
-      if (visible) {
-        this.hints.hide(1);
-      }
     }
     if (!inXR) {
       this.wasXR = false;
@@ -545,7 +547,7 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible || composing ? '' : camera ? 'Camera - raise wrist to cancel' : marking ? 'Marking - raise wrist for Done' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
+    const chip = visible ? '' : camera ? 'Camera - raise wrist to cancel' : marking ? 'Marking - raise wrist for Done' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
@@ -575,14 +577,15 @@ export class MenuSystem extends createSystem({
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
     }
-    const toast = visible ? '' : statusBus.toast(now) ||
-      (walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
+    const toast = statusBus.toast(now) ||
+      (!visible && walkControls && voiceState === 'waiting' ? 'Thinking...' : '');
     if(toast){
       this.player.head.getWorldPosition(this.head);
       this.player.head.getWorldQuaternion(this.headQuat);
       this.hintPos.set(0,-.235,-.9).applyQuaternion(this.headQuat).add(this.head);
       this.hints.show(1,toast,this.hintPos,.046,.64);
     }else this.hints.hide(1);
+    this.hints.updateScale(this.player.head);
     // Scan tools appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
     if (hasScan !== this.hasScan) {
