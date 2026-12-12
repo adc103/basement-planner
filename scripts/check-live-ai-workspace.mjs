@@ -228,7 +228,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           return false;
         };
         return {wallOpaque:!!mesh?.visible&&mesh.material.opacity===1&&mesh.material.depthWrite,realOpaque:!!real?.visible&&real.material.opacity===1,
-          cutoutMagenta:magenta('CutoutEdges'), trimMagenta:magenta('CutoutTrim')};
+          cutoutVisible: !!planSpace.getObjectByName('CutoutEdges')?.visible, trimMagenta: magenta('CutoutTrim')};
       },
       materials(){
         const {session}=appContext(),plan=session.review.effectivePlan(session.store.plan),definition=plan.materials['phase-three-oak'];

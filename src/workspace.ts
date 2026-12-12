@@ -697,7 +697,7 @@ export class WorkspaceSystem extends createSystem({
 
   private say(text: string): void {
     this.setText('ai-status', text);
-    if (/^(Could not|The plan changed|The plan or preview changed|Microphone permission denied|The browser could not|No speech was detected)/i.test(text)) {feedback.emit('error');statusBus.error(text,performance.now());}
+    if (/^(Could not|The plan changed|The plan or preview changed|Microphone permission denied|The browser could not|Didn't catch that)/i.test(text)) {feedback.emit('error');statusBus.error(text,performance.now());}
   }
 
   private setText(id: string, text: string): void {
@@ -971,7 +971,7 @@ export class WorkspaceSystem extends createSystem({
       this.transcribing=false;
       this.refreshChatControls(true);
       if(text)await this.send(app,text);
-      else this.say('No speech was detected. Try Speak again.');
+      else this.say("Didn't catch that - try speaking again.");
     }catch(error){
       if(!controller.signal.aborted&&this.voiceRequest===controller) {
         this.say(error instanceof Error && error.name==='NotAllowedError' ? 'Microphone permission denied. Enable it or type your request.' : 'Could not record or transcribe. Check microphone permission and the speech model in AI Setup.');

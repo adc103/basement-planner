@@ -64,15 +64,34 @@ describe('native voice',()=>{
   it('routes OpenRouter WAV input through chat completions and returns only trimmed transcript',async()=>{
     const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({choices:[{message:{content:'  Place a chair.  \n'}}]}))
       .mockResolvedValueOnce(Response.json({choices:[]}));
-    const wav=encodeWav([new Float32Array(160)],16000);
+    const wav=encodeWav([new Float32Array(160).fill(.1)],16000);
     const r={...defaultAIConfig('openrouter'),apiKey:'voice-test-key',sttModel:'custom/stt'};
     expect(await transcribe(r,wav,undefined,{fetch})).toBe('Place a chair.');
     expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/chat/completions');
     const body=JSON.parse(String(fetch.mock.calls[0][1]?.body));
-    expect(body).toMatchObject({model:'custom/stt',stream:false,messages:[{role:'system',content:expect.stringMatching(/verbatim.*without answering/)},{role:'user',content:[{type:'input_audio',input_audio:{format:'wav',data:expect.stringMatching(/^UklGR/)}}]}]});
+    expect(body).toMatchObject({model:'custom/stt',stream:false,temperature:0,messages:[{role:'system',content:expect.stringMatching(/verbatim.*Never answer.*empty string/)},{role:'user',content:[{type:'input_audio',input_audio:{format:'wav',data:expect.stringMatching(/^UklGR/)}}]}]});
     const decoded=Uint8Array.from(atob(body.messages[1].content[0].input_audio.data),c=>c.charCodeAt(0));
     expect(decoded).toEqual(new Uint8Array(wav));
     expect(await transcribe(r,wav,undefined,{fetch})).toBe('');
+  });
+  it('filters empty markers and stock chat replies while preserving real speech', async () => {
+    const config = { ...defaultAIConfig('openrouter'), apiKey: 'voice-test-key' };
+    const wav = encodeWav([new Float32Array(160).fill(.1)], 16000);
+    let content = '';
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({ choices: [{ message: { content } }] }));
+    for (content of ['""', '[silence]', '[inaudible]', 'No speech detected.', 'I cannot hear',
+      "I'm sorry, but I can't hear the audio.", 'Hello! How can I help you today?']) {
+      expect(await transcribe(config, wav, undefined, { fetch })).toBe('');
+    }
+    content = 'Can you paint the wall navy?';
+    expect(await transcribe(config, wav, undefined, { fetch })).toBe(content);
+  });
+  it('skips the OpenRouter request for a digitally silent recording', async () => {
+    const config = { ...defaultAIConfig('openrouter'), apiKey: 'voice-test-key' };
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    expect(await transcribe(config, encodeWav([new Float32Array(160)], 16000), undefined, { fetch })).toBe('');
+    expect(fetch).not.toHaveBeenCalled();
   });
   it.each(['openai','custom'] as const)('keeps multipart audio transcriptions for %s',async provider=>{
     const fetch=vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>Response.json({text:'  Place a chair  '}));

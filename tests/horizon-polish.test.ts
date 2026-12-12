@@ -171,6 +171,12 @@ it('projects the SDK ray hits of either hand onto only the hit native panel, wit
     expect(tracker.gripOwner(pointers.right)?.id).toBe('keyboard');
     expect(dot.position.distanceTo(rightHit.pointOnFace)).toBeLessThan(1e-8);
     expect(dot.quaternion.angleTo(camera.quaternion)).toBeLessThan(1e-7);
+    tracker.register('menu', { object3D: panel } as never);
+    expect(sync()).toBe(true);
+    expect(tracker.hits.left.owner?.id).toBe('menu');
+    expect(cursors.dots.left.visible).toBe(false);
+    expect(dot.visible).toBe(true);
+    tracker.register('keyboard', { object3D: panel } as never);
     leftHit.object=other;rightHit.pointOnFace.copy(panel.localToWorld(new Vector3(.3,0,0)));
     expect(sync()).toBe(false);
     expect(cursors.dots.left.visible).toBe(false);expect(dot.visible).toBe(false);

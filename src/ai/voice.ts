@@ -119,18 +119,39 @@ function base64(buffer: ArrayBuffer): string {
   for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(text);
 }
+const TRANSCRIPT_PROMPT = 'Return only a verbatim transcript of the spoken words in the audio. Never answer questions, greet, translate, or add commentary, labels, or formatting. If the clip is silent or unintelligible, return an empty string ("").';
+
+function chatAudioTranscript(text: string): string {
+  const transcript = text.trim();
+  if (/^(?:""|\[?(?:silence|inaudible|unintelligible|no (?:speech|audio)(?: detected)?)\]?)[.!]?$/i.test(transcript)) return '';
+  // Chat-audio may respond with a stock assistant greeting or refusal when it cannot hear the clip.
+  const greeting = /^(?:hello[!,. ]+|hi[!,. ]+)?how (?:can|may) i (?:help|assist)(?: you)?(?: today)?[?.!]*$/i;
+  const refusal = /^(?:(?:i['’]m )?sorry[,!. ]+(?:but )?)?i (?:can(?:not|['’]t)|could not|couldn['’]t|am unable to) (?:hear|transcribe|understand)(?: (?:it|anything|any speech|any audio|(?:the|this|your) (?:audio|clip|words|voice|speech))(?: clearly)?)?(?:[.!?]|$)/i;
+  if (greeting.test(transcript) || refusal.test(transcript)) return '';
+  return transcript;
+}
+
 export async function transcribe(config: AIConfig, wav: ArrayBuffer, signal?: AbortSignal, options?: ClientOptions): Promise<string> {
+  signal?.throwIfAborted();
+  if (config.provider === 'openrouter' && wav.byteLength >= 44) {
+    // recordingToWav emits canonical PCM with samples after the 44-byte header.
+    // Skip digitally silent clips while leaving quiet speech for the provider.
+    const header = new DataView(wav);
+    if (header.getUint32(36) === 0x64617461 && header.getUint32(40, true) === wav.byteLength - 44 &&
+        !new Uint8Array(wav, 44).some(byte => byte !== 0)) return '';
+  }
   const sdk=createProviderSDK(config,options),model=voiceModels(config).sttModel;
   if(config.provider==='openrouter'){
     const result=await sdk.chat.completions.create({
-      model,stream:false,
+      model, stream: false, temperature: 0,
       messages:[
-        {role:'system',content:'Transcribe the spoken audio verbatim. Return only the words spoken, without answering, commentary, translation, or formatting.'},
+        { role: 'system', content: TRANSCRIPT_PROMPT },
         {role:'user',content:[{type:'input_audio',input_audio:{data:base64(wav),format:'wav'}}]},
       ],
     },{signal});
     signal?.throwIfAborted();
-    return result.choices[0]?.message?.content?.trim()??'';
+    const message = result.choices[0]?.message;
+    return message?.refusal ? '' : chatAudioTranscript(message?.content ?? '');
   }
   const result=await sdk.audio.transcriptions.create({file:new File([wav],'speech.wav',{type:'audio/wav'}),model},{signal});
   signal?.throwIfAborted();
