@@ -39,11 +39,12 @@ export function disposeWorkspacePhoto(photo: WorkspacePhoto): void {
   photo.texture.dispose();
 }
 
-export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean, filesPresent=false): void {
+export function paintWorkspacePhotos(doc: UIKitMLAsset | undefined, photos: readonly WorkspacePhoto[], busy: boolean, filesPresent=false, cameraEnabled=true): void {
   if (!doc) return;
   doc.getElementById('ai-photos')?.setProperties({ display: photos.length || filesPresent ? 'flex' : 'none' });
-  doc.getElementById('ai-photo-add')?.setProperties({ display: photos.length && photos.length < MAX_PHOTOS ? 'flex' : 'none', disabled: busy });
-  doc.getElementById('ai-look')?.setProperties({ disabled: busy || photos.length >= MAX_PHOTOS });
+  const cameraDisabled = !cameraEnabled || busy || photos.length >= MAX_PHOTOS;
+  doc.getElementById('ai-photo-add')?.setProperties({ display: photos.length && photos.length < MAX_PHOTOS ? 'flex' : 'none', disabled: cameraDisabled });
+  doc.getElementById('ai-look')?.setProperties({ disabled: cameraDisabled });
   doc.getElementById<UIKit.Text>('ai-look-label')?.setProperties({ text: photos.length ? `Camera (${photos.length}/4)` : 'Camera' });
   for (let i = 0; i < MAX_PHOTOS; i++) {
     const photo = photos[i];

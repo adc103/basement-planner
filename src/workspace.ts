@@ -719,9 +719,6 @@ export class WorkspaceSystem extends createSystem({
     const config = loadAIConfig();
     const canSpeak = config.provider !== 'custom' || !!config.sttModel;
     this.doc?.getElementById('ai-speak')?.setProperties({display:live&&canSpeak&&!recording&&!busy?'flex':'none'});
-    const cameraDisabled = !workspacePreferences().camera || busy || recording;
-    this.doc?.getElementById('ai-look')?.setProperties({disabled: cameraDisabled});
-    this.doc?.getElementById('ai-photo-add')?.setProperties({disabled: cameraDisabled});
     this.doc?.getElementById('ai-voice-send')?.setProperties({display:recording&&!this.transcribing?'flex':'none'});
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({display:recording?'flex':'none'});
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
@@ -1061,7 +1058,7 @@ export class WorkspaceSystem extends createSystem({
 
   private paintPhotos(): void {
     const busy=!!this.aiRequest||!!this.voiceRequest||!!this.cameraRequest||!!this.attachRequest;
-    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0);
+    paintWorkspacePhotos(this.doc, this.photos, busy,this.files.length>0,workspacePreferences().camera);
     this.doc?.getElementById('ai-attach')?.setProperties({disabled:busy||(this.files.length>=MAX_FILES&&this.photos.length>=MAX_PHOTOS)});
     for(let i=0;i<MAX_FILES;i++){const f=this.files[i];this.doc?.getElementById('ai-file-slot-'+i)?.setProperties({display:f?'flex':'none'});this.doc?.getElementById('ai-file-remove-'+i)?.setProperties({disabled:busy});this.setText('ai-file-label-'+i, f?f.name.slice(0,32)+' · '+Math.ceil(f.size/1024)+' KB'+(f.kind==='text'&&f.truncated?' (trimmed)':''):'');}
   }
