@@ -214,7 +214,7 @@ export class InspectorSystem extends createSystem({
     on(this.doc,'insp-speak',()=>{const app=this.app();if(app)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'speak');});
     for(const index of [0,1])on(this.doc,'insp-ai-chip-'+index,()=>{
       const app=this.app();if(!app||!isLiveAI(loadAIConfig()))return;
-      const chip=inspectorAIChips(app.getValue(AppState,'selectedKind'))[index];
+      const chip=inspectorAIChips(app.getValue(AppState,'selectedKind')??'')[index];
       if(chip)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'prompt',chip.prompt);
     });
     on(this.doc,'wall-space',()=>this.openDimension('wall-space'));
