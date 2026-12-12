@@ -2,6 +2,7 @@
 export default async function checkSpatialPolish({ page, frame }) {
   return (frame ?? page).evaluate(async () => {
     const {appContext}=await import('/src/app/context.ts');
+    const {readSceneBrightness}=await import('/src/app/workspace-preferences.ts');
     const { planSpace } = await import('/src/app/plan-space.ts');
     let root = planSpace;
     while (root.parent) root = root.parent;
@@ -20,7 +21,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (node.name === 'AI photo thumbnail') photoThumbnails.push({ size:node.size?.peek(), texture:!!props?.src?.isTexture });
     });
     const handles=root.getObjectByName('SelectionHandles');
-    return { handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), liveCamera:read('AI live full camera frame'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
-      hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot'), hintToast: read('HintToast') };
+    return { sceneBrightness:readSceneBrightness(), handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), liveCamera:read('AI live full camera frame'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
+      hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot'), hintToast: read('HintToast'), wallCursor: read('WallsCursor') };
   });
 }

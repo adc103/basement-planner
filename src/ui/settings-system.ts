@@ -3,7 +3,7 @@ import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type E
 import { AppState, Selection } from '../app-state-component.js';
 import { AI_CONFIG_KEY, loadAIConfig, saveAIConfig, MODEL_PRESETS, type AIConfig } from '../ai/config.js';
 import { VoicePlayback } from '../ai/voice.js';
-import { workspacePreferences, saveWorkspacePreferences } from '../app/workspace-preferences.js';
+import { workspacePreferences, saveWorkspacePreferences, sceneBrightness, saveSceneBrightness, SCENE_BRIGHTNESS_STEP } from '../app/workspace-preferences.js';
 import { feedback } from '../input/feedback.js';
 import { appContext } from '../app/context.js';
 import { editTarget } from '../app/edit-target.js';
@@ -96,6 +96,8 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
       const enabled=!sharpTextLayersEnabled();setSharpTextLayers(enabled);
       this.say(enabled?'Sharp text layers enabled where supported.':'Standard text rendering restored.');
     });
+    on('settings-brightness-less',()=>this.adjustBrightness(-SCENE_BRIGHTNESS_STEP));
+    on('settings-brightness-more',()=>this.adjustBrightness(SCENE_BRIGHTNESS_STEP));
     for(const finish of FINISHES)on('settings-floor-'+finish,app=>{
       editTarget().edit('Whole-floor finish',d=>setWholeFloorFinish(d,finish));
       app.setValue(AppState,'showFloorFinishes',finish!=='none');saveShowPrefs(app);
@@ -110,6 +112,10 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     this.shown=show;setPanelActive(this.panel,show);
     if(show){this.layoutChoice='';if(this.panel?.object3D)placePanelInFront(this.panel.object3D,this.player.head,PLACEMENT);this.refresh();}
     else{app.setValue(AppState,'settingsOpen',false);this.stopVoice();}
+  }
+  private adjustBrightness(delta:number):void {
+    const saved=saveSceneBrightness(sceneBrightness()+delta);
+    this.say(saved?'Scene brightness saved.':'Brightness changed, but storage is unavailable.',!saved);
   }
   private stopVoice():void{this.playback.stop();}
   private say(text:string,error=false):void{this.doc?.getElementById<UIKit.Text>('settings-status')?.setProperties({text,color:error?'#f87171':'#b8bbc0'});}
@@ -130,6 +136,10 @@ export class SettingsSystem extends createSystem({app:{required:[AppState]}}){
     toggle('sounds','Sounds',feedback.soundEffects);toggle('haptics','Haptics',feedback.haptics);
     toggle('depth','Depth occlusion',this.depth?.config.enableOcclusion.peek()??false);
     toggle('sharp-text','Sharp text layers',sharpTextLayersEnabled());
+    const brightness=sceneBrightness();
+    this.doc?.getElementById<UIKit.Text>('settings-brightness-label')?.setProperties({text:'Scene brightness: '+Math.round(brightness*100)+'%'});
+    this.doc?.getElementById('settings-brightness-less')?.setProperties({disabled:brightness<=.5});
+    this.doc?.getElementById('settings-brightness-more')?.setProperties({disabled:brightness>=1.5});
     const finish=editTarget().plan.settings.defaultFloorFinish;
     for(const value of FINISHES)this.doc?.getElementById('settings-floor-'+value)?.setProperties({variant:value===finish?'primary':'secondary'});
   }

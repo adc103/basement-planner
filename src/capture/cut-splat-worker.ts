@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../core/hyperscapeSpz.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
-import { buildCutData, buildHiddenData, FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+import { buildCutData, buildHiddenData, FLOATS_PER_SPLAT, HIDDEN_SH_DEGREE } from '../core/cutSplatData.js';
 import { applyPruneMask, Pruner } from '../core/cutPrune.js';
 import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
 
@@ -17,6 +17,8 @@ import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
  */
 let splats: DecodedSplats | null = null;
 let captureKey = '';
+let deferredSH:Uint8Array|null=null;
+let cutDegree=0;
 
 interface PruneJob {
   id: number;
@@ -35,10 +37,14 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   if (msg.type === 'load') {
     const t0 = performance.now();
     pruneQueue.length = 0;
+    deferredSH=null; splats=null;
     try {
       const raw = await gunzip(msg.bytes);
       if (!isHyperscapeSpz(raw)) throw new Error('not a Hyperscape SPZ');
-      splats = decodeHyperscapeSpz(raw, msg.maxDegree);
+      cutDegree=msg.maxDegree;
+      splats = decodeHyperscapeSpz(raw, HIDDEN_SH_DEGREE);
+      // Hidden portals need only DC. Decode view-dependent bands lazily if a cut needs them.
+      deferredSH=cutDegree>0?raw:null;
       captureKey = `${msg.key}|${msg.maxDegree}`;
       postMessage({ type: 'loaded', ok: true, count: splats.count, ms: performance.now() - t0 } satisfies CutWorkerReply);
     } catch (err) {
@@ -51,6 +57,7 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
     // Sets for another placement or other cuts won't be shown: don't spend time pruning them.
     for (let i = pruneQueue.length - 1; i >= 0; i--) if (pruneQueue[i]!.base !== msg.base) pruneQueue.splice(i, 1);
     const t0 = performance.now();
+    if(deferredSH){splats=decodeHyperscapeSpz(deferredSH,cutDegree);deferredSH=null;}
     const data = buildCutData(splats, msg.toPlan, msg.windows, msg.region);
     const n = data.length / FLOATS_PER_SPLAT;
     const key = msg.prune ? pruneKey(captureKey, msg.toPlan, msg.windows, msg.region) : '';
