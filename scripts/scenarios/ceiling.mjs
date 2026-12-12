@@ -74,6 +74,14 @@ check('drop ceiling clears the duct and hides it', /^Drop ceiling at .*ducts hid
 console.log('drop screenshot', cli(['browser', 'screenshot']).screenshotPath);
 await clickUi('rc-lower');
 check('drop ceiling height adjusts by an inch', textOf('#ceil-info') !== drop, textOf('#ceil-info'));
+await clickUi('ceiling-height-val');
+await clickUi('k6');
+await clickUi('k0');
+await clickUi('kok');
+const minimum = textOf('#ceiling-height-value');
+check('ceiling keypad accepts the 60-inch floor', /5'\s*0"/.test(minimum), minimum);
+await clickUi('rc-lower');
+check('Lower cannot move the ceiling below 60 inches', textOf('#ceiling-height-value') === minimum, textOf('#ceiling-height-value'));
 if (process.env.SHOTS) {
   const pos = cli(['ecs', 'query'], { entityIndex: panel }).result.components.find((c) => c.componentId === 'Transform').values.position;
   cli(['xr', 'look-at'], { device: 'headset', target: { x: pos[0], y: pos[1], z: pos[2] } });

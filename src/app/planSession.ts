@@ -10,6 +10,8 @@ export interface PlanSession {
   readonly review: ProposalReview;
   /** True when the plan came from a previous visit. */
   readonly restored: boolean;
+  readonly loadWarning?: string;
+  aiRequestPending: boolean;
   /** Write any pending change right away (page hide, before export). */
   flush(): void;
   /** Pretty JSON of the current plan, for a backup file. */
@@ -115,6 +117,8 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     store,
     review: sessionReview,
     restored: loaded.restored,
+    loadWarning: loaded.warning,
+    aiRequestPending: false,
     flush,
     exportJson() {
       flush();

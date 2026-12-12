@@ -252,27 +252,18 @@ export class PlanViewSystem extends createSystem({
     return { mesh, edges };
   }
 
-  private startOverMessage = '';
-  private startOverWait = 0;
-
   update(delta:number): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     if (app.getValue(AppState, 'startOverRequested')) {
       app.setValue(AppState, 'startOverRequested', false);
       const { saved, variantsReset } = appContext().session.startOver();
-      void captureService.remove();
+      const status = !saved ? 'Started over, but your plan is not being saved.' : variantsReset ? 'Started over. Undo restores the previous active plan.' : 'Plan cleared. This browser could not reset saved variants.';
+      void captureService.remove(status);
       app.setValue(AppState, 'tool', Tool.Select);
       app.setValue(AppState, 'selectedKind', 'none');
       app.setValue(AppState, 'selectedId', '');
       app.setValue(AppState, 'scanShown', false);
-      // Said once the scan is gone, after its own "Capture removed".
-      this.startOverMessage = !saved ? 'Started over, but your plan is not being saved.' : variantsReset ? 'Started over. Undo restores the previous active plan.' : 'Plan cleared. This browser could not reset saved variants.';
-      this.startOverWait = 10;
-    }
-    if (this.startOverMessage && --this.startOverWait <= 0 && !captureService.current) {
-      app.setValue(AppState, 'message', this.startOverMessage);
-      this.startOverMessage = '';
     }
     if (app.getValue(AppState, 'resetRequested')) {
       app.setValue(AppState, 'resetRequested', false);

@@ -9,13 +9,27 @@ export function readLayoutVariants(raw: string | null): Variants {
   const initial = { active: 'original', list: [{ id: 'original', name: 'Original', plan: null }] };
   try {
     const saved = JSON.parse(raw ?? 'null') as Variants | null;
-    if (!saved || !Array.isArray(saved.list) || saved.list.length > VARIANT_LIMIT) return initial;
-    const list = saved.list
-      .filter((entry) => typeof entry?.id === 'string' && typeof entry.name === 'string')
-      // The active plan lives in bp:plan:v2. Older variant records may carry a stale copy.
-      .map((entry) => ({ id: entry.id, name: variantName(entry.name), plan: entry.id === saved.active ? null : parsePlan(entry.plan) }));
-    if (new Set(list.map((item) => item.id)).size !== list.length) return initial;
-    return list.some((item) => item.id === saved.active) ? { active: saved.active, list } : initial;
+    if (!saved || !Array.isArray(saved.list)) return initial;
+    const list: Variant[] = [];
+    const ids = new Set<string>();
+    for (const entry of saved.list) {
+      if (typeof entry?.id !== 'string' || !entry.id || typeof entry.name !== 'string' || ids.has(entry.id)) continue;
+      try {
+        // The active layout always lives in the main plan slot.
+        const plan = entry.id === saved.active ? null : parsePlan(entry.plan);
+        list.push({ id: entry.id, name: variantName(entry.name), plan });
+        ids.add(entry.id);
+      } catch {
+        // A bad layout must not hide intact siblings.
+      }
+    }
+    if (ids.has(saved.active)) return { active: saved.active, list };
+    const active = typeof saved.active === 'string' && saved.active ? saved.active : 'original';
+    // Without trusted metadata, keep the main plan slot active and retain readable variants.
+    const index = list.findIndex(entry => entry.id === active);
+    if (index >= 0) list[index] = { ...list[index]!, plan: null };
+    else list.unshift({ id: active, name: active === 'original' ? 'Original' : 'Current layout', plan: null });
+    return { active, list };
   } catch {
     return initial;
   }

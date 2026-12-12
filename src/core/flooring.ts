@@ -49,3 +49,14 @@ export function floorRegions(plan: Plan, faces: RoomFace[] = findRoomFaces(plan)
   }
   return regions;
 }
+
+/** Apply the Settings whole-floor choice without replacing protected room finishes. */
+export function setWholeFloorFinish(plan: Plan, finish: Finish): void {
+  plan.settings.defaultFloorFinish = finish;
+  delete plan.settings.defaultFloorMaterialId;
+  for (const room of plan.rooms) {
+    if (room.locked) continue;
+    room.finish = finish;
+    delete room.floorMaterialId;
+  }
+}

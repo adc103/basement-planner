@@ -77,17 +77,18 @@ export class SplatSystem extends createSystem({
     const capture = captureService.current;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const pose = capture?.meta.pose ?? null;
+    const captureKey = capture?.meta.storageId ?? capture?.meta.importedAt ?? '';
     // Nothing in room coordinates while the plan's place is restoring or lost.
     const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (hiddenPortalState.regions.length>0 || this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
     if (!capture?.meta.hasSplat) {
       if (this.cutsFor) this.cuts.unload();
       this.cutsFor = '';
       this.failed = false;
-    } else if (wanted && this.cutsFor !== capture.meta.importedAt) {
-      this.cutsFor = capture.meta.importedAt;
+    } else if (wanted && this.cutsFor !== captureKey) {
+      this.cutsFor = captureKey;
       this.failed = false;
       const key = this.cutsFor;
-      void this.cuts.load(key, () => loadCaptureSplat(), SH_DEGREE).then((ok) => {
+      void this.cuts.load(key, () => loadCaptureSplat(capture.meta), SH_DEGREE).then((ok) => {
         if (this.cutsFor !== key) return;
         if (ok) {
           this.setUpright(capture);

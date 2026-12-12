@@ -66,6 +66,8 @@ export class RoomImportSystem extends createSystem({
     }
     this.syncFixtures(app);
     if (!requested && !settled) return;
+    const { session } = appContext();
+    if (!requested && (session.aiRequestPending || session.review.activeProposal)) return;
     if (requested) app.setValue(AppState, 'importRequested', false);
     if (settled) this.changedAt = -1;
     this.importRoom(app, requested);
@@ -76,6 +78,7 @@ export class RoomImportSystem extends createSystem({
     if (this.elapsed < this.fixturesAt) return;
     this.fixturesAt = this.elapsed + PICTURES_EVERY_S;
     const { session } = appContext();
+    if (session.aiRequestPending || session.review.activeProposal) return;
     const { store } = session;
     const plan = store.plan;
     if (!plan.walls.some((w) => w.kind === 'existing' && w.source === 'scan')) return;
@@ -91,11 +94,17 @@ export class RoomImportSystem extends createSystem({
     const wallsKey = plan.walls.map((w) => w.id).join(',');
     if (key === this.fixturesKey && wallsKey === this.fixturesWalls) return;
     const first = this.fixturesKey === null;
+    if (!store.refreshScanFixtures(snapshot => {
+      if (snapshot.createdAt !== plan.createdAt || snapshot.settings.scanSignature !== plan.settings.scanSignature) return snapshot.fixtures;
+      const fixtures = reconcileScanFixtures(snapshot, detected.filter(fixture => {
+        const attachment = fixture.attachment;
+        return attachment.kind !== 'wall' || snapshot.walls.some(wall => wall.id === attachment.wallId);
+      }));
+      return JSON.stringify(fixtures) === JSON.stringify(snapshot.fixtures) ? snapshot.fixtures : fixtures;
+    })) return;
     this.fixturesKey = key;
     this.fixturesWalls = wallsKey;
-    const fixtures = reconcileScanFixtures(plan, detected);
-    if (JSON.stringify(fixtures) === JSON.stringify(plan.fixtures)) return;
-    store.edit('Fixtures from Space Setup', (d) => { d.fixtures = fixtures; });
+    if (store.plan === plan) return;
     const items = fixtureWallItems(store.plan);
     app.setValue(AppState, 'wallItems', items.length);
     if (!first) app.setValue(AppState, 'message', `Space Setup's wall fixtures updated: ${items.length} on the real walls.`);

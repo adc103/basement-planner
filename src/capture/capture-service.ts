@@ -78,39 +78,50 @@ class CaptureService {
     }
   }
 
+  private captureRevision = 0;
+
   /** Import an export ZIP (from the file picker, or a URL in tests). */
   async importZip(bytes: Uint8Array, fileName: string): Promise<void> {
+    const revision = ++this.captureRevision;
     this.emit(`Reading ${fileName}...`);
     let entries: Record<string, Uint8Array>;
     try {
       entries = await new Promise((resolve, reject) => unzip(bytes, (err, out) => (err ? reject(err) : resolve(out))));
     } catch {
-      return this.emit('That file is not a ZIP. Use the export ZIP from hyperscape-spz-tools.');
+      if (revision === this.captureRevision) this.emit('That file is not a ZIP. Use the export ZIP from hyperscape-spz-tools.');
+      return;
     }
+    if (revision !== this.captureRevision) return;
     const files = pickCaptureFiles(entries);
     if ('error' in files) return this.emit(files.error);
     let scene: Object3D;
     let measured: MeshResult;
     try {
       const loaded = await loadMesh(files.mesh);
+      if (revision !== this.captureRevision) return;
       scene = loaded.scene;
       this.emit(`Measuring the room in ${fileName}...`);
       // Meshes come Y-up or Z-up (Hyperscape's is Z-up): found in the worker, then measured Y-up.
       measured = await measureMesh(loaded.parts, null, cameraPositions(files.cameras));
     } catch {
-      return this.emit('The room mesh in that ZIP could not be read.');
+      if (revision === this.captureRevision) this.emit('The room mesh in that ZIP could not be read.');
+      return;
     }
+    if (revision !== this.captureRevision) return;
     if (measured.triangles < 12) return this.emit('The room mesh in that ZIP is nearly empty.');
     const { up, analysis, walls } = measured;
     scene = upright(scene, up);
     const { wallSlice: _slice, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
-    const meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null };
+    let meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null };
     try {
-      await saveCapture(meta, files.mesh, files.spz);
+      if (revision !== this.captureRevision) return;
+      meta = await saveCapture(meta, files.mesh, files.spz);
     } catch {
-      return this.emit('Not enough storage on this device to keep the capture.');
+      if (revision === this.captureRevision) this.emit('Not enough storage on this device to keep the capture.');
+      return;
     }
+    if (revision !== this.captureRevision) return;
     this.current = { meta, scene, analysis, walls };
     this.candidate = null;
     this.emit(describe(meta));
@@ -118,9 +129,11 @@ class CaptureService {
 
   /** On start: bring back a capture imported earlier. */
   async restore(): Promise<void> {
+    const revision = this.captureRevision;
     const meta = loadCaptureMeta();
     if (!meta) return;
-    const mesh = await loadCaptureMesh();
+    const mesh = await loadCaptureMesh(meta);
+    if (revision !== this.captureRevision) return;
     if (!mesh) return this.emit('The saved capture is missing; import it again.');
     try {
       const t0 = performance.now();
@@ -131,11 +144,12 @@ class CaptureService {
       const { analysis, walls, ms } = await measureMesh(parts, up, null);
       debugLog.live.captureRestore = `mesh loaded in ${Math.round(loaded)} ms, measured in ${Math.round(ms)} ms (worker, off the main thread), ${analysis.triangles.toLocaleString()} triangles`;
       console.info(`[capture] restore: ${debugLog.live.captureRestore}`);
+      if (revision !== this.captureRevision) return;
       this.current = { meta, scene: upright(scene, up), analysis, walls };
       this.candidate = null;
       this.emit(describe(meta));
     } catch {
-      this.emit('The saved capture could not be read; import it again.');
+      if (revision === this.captureRevision) this.emit('The saved capture could not be read; import it again.');
     }
   }
 
@@ -153,7 +167,7 @@ class CaptureService {
     pose = { ...pose, yaw };
     this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null };
     this.candidate = null;
-    saveCaptureMeta(this.current.meta);
+    if (!saveCaptureMeta(this.current.meta)) this.emit('Capture placement could not be saved on this device.');
   }
 
   /** Show a placement to consider, leaving the accepted one as it is. */
@@ -175,10 +189,12 @@ class CaptureService {
     return this.candidate?.pose ?? this.current?.meta.pose ?? null;
   }
 
-  async remove(): Promise<void> {
-    await clearCapture();
+  async remove(status = 'Capture removed.'): Promise<void> {
+    const revision = ++this.captureRevision;
     this.current = null;
-    this.emit('Capture removed.');
+    this.candidate = null;
+    await clearCapture();
+    if (revision === this.captureRevision) this.emit(status);
   }
 }
 

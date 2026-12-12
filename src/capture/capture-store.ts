@@ -4,6 +4,8 @@ import type { Pose2 } from '../core/scanFit.js';
 /** What we remember about the imported capture (small; the files live in OPFS). */
 export interface CaptureMeta {
   name: string;
+  /** Committed OPFS generation. Older captures store files directly in capture/. */
+  storageId?: string;
   importedAt: string;
   bytes: number;
   hasSplat: boolean;
@@ -24,12 +26,41 @@ const DIR = 'capture';
  * (OPFS), which holds tens of MB fine and survives reloads; a small summary
  * sits in localStorage so the app knows what it has without reading them.
  */
-export async function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint8Array | null): Promise<void> {
-  const dir = await captureDir(true);
-  await write(dir, 'mesh.glb', mesh);
-  if (spz) await write(dir, 'splat.spz', spz);
-  else await dir.removeEntry('splat.spz').catch(() => undefined);
-  localStorage.setItem(META_KEY, JSON.stringify(meta));
+// A metadata pointer commits both files together. Serialize writers so cleanup
+// from a save or a remove cannot delete another writer's generation.
+let writes: Promise<unknown> = Promise.resolve();
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writes.then(async (): Promise<T> => {
+    // Also serialize writes from multiple tabs where the browser supports Web Locks.
+    const locks = globalThis.navigator?.locks;
+    return locks ? await locks.request(META_KEY, operation) : operation();
+  });
+  writes = result.catch(() => undefined);
+  return result;
+}
+
+export function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint8Array | null): Promise<CaptureMeta> {
+  return enqueue(async () => {
+    const previous = loadCaptureMeta();
+    const base = await captureDir(true);
+    const storageId = 'generation-' + crypto.randomUUID();
+    const next = { ...meta, storageId };
+    try {
+      const dir = await base.getDirectoryHandle(storageId, { create: true });
+      await write(dir, 'mesh.glb', mesh);
+      if (spz) await write(dir, 'splat.spz', spz);
+      localStorage.setItem(META_KEY, JSON.stringify(next));
+    } catch (error) {
+      await base.removeEntry(storageId, { recursive: true }).catch(() => undefined);
+      throw error;
+    }
+    if (previous?.storageId) await base.removeEntry(previous.storageId, { recursive: true }).catch(() => undefined);
+    else {
+      await base.removeEntry('mesh.glb').catch(() => undefined);
+      await base.removeEntry('splat.spz').catch(() => undefined);
+    }
+    return next;
+  });
 }
 
 /** The saved capture's summary, or null. One saved by an older version of the app is forgotten (import it again). */
@@ -46,46 +77,57 @@ export function loadCaptureMeta(): CaptureMeta | null {
       !!meta.up &&
       (meta.up.axis === 0 || meta.up.axis === 1 || meta.up.axis === 2) &&
       (meta.up.sign === 1 || meta.up.sign === -1) &&
+      (meta.storageId === undefined || (typeof meta.storageId === 'string' && /^generation-[0-9a-f-]{36}$/i.test(meta.storageId))) &&
       'pose' in meta &&
       !('confirmed' in meta);
-    if (!current) {
-      void clearCapture();
-      return null;
-    }
+    if (!current) return null;
     return meta as CaptureMeta;
   } catch {
     return null;
   }
 }
 
-export function saveCaptureMeta(meta: CaptureMeta): void {
-  localStorage.setItem(META_KEY, JSON.stringify(meta));
+export function saveCaptureMeta(meta: CaptureMeta): boolean {
+  try {
+    const saved = loadCaptureMeta();
+    if (!saved || saved.storageId !== meta.storageId || saved.importedAt !== meta.importedAt) return false;
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export async function loadCaptureMesh(): Promise<Uint8Array | null> {
+async function loadFile(name: string, meta: CaptureMeta | null): Promise<Uint8Array | null> {
+  if (!meta) return null;
   try {
-    const dir = await captureDir(false);
-    const file = await (await dir.getFileHandle('mesh.glb')).getFile();
+    const base = await captureDir(false);
+    const dir = meta.storageId ? await base.getDirectoryHandle(meta.storageId) : base;
+    const file = await (await dir.getFileHandle(name)).getFile();
     return new Uint8Array(await file.arrayBuffer());
   } catch {
     return null;
   }
 }
 
-export async function loadCaptureSplat(): Promise<Uint8Array | null> {
-  try {
-    const dir = await captureDir(false);
-    const file = await (await dir.getFileHandle('splat.spz')).getFile();
-    return new Uint8Array(await file.arrayBuffer());
-  } catch {
-    return null;
-  }
+export function loadCaptureMesh(meta = loadCaptureMeta()): Promise<Uint8Array | null> {
+  return loadFile('mesh.glb', meta);
 }
 
-export async function clearCapture(): Promise<void> {
-  localStorage.removeItem(META_KEY);
-  const root = await navigator.storage.getDirectory();
-  await root.removeEntry(DIR, { recursive: true }).catch(() => undefined);
+export function loadCaptureSplat(meta = loadCaptureMeta()): Promise<Uint8Array | null> {
+  return loadFile('splat.spz', meta?.hasSplat ? meta : null);
+}
+
+export function clearCapture(): Promise<void> {
+  return enqueue(async () => {
+    try { localStorage.removeItem(META_KEY); } catch { /* localStorage unavailable */ }
+    try {
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(DIR, { recursive: true });
+    } catch {
+      // OPFS can be unavailable in private browsing, or already empty.
+    }
+  });
 }
 
 async function captureDir(create: boolean): Promise<FileSystemDirectoryHandle> {
@@ -96,6 +138,11 @@ async function captureDir(create: boolean): Promise<FileSystemDirectoryHandle> {
 async function write(dir: FileSystemDirectoryHandle, name: string, data: Uint8Array): Promise<void> {
   const handle = await dir.getFileHandle(name, { create: true });
   const w = await handle.createWritable();
-  await w.write(data as unknown as BufferSource);
-  await w.close();
+  try {
+    await w.write(data as unknown as BufferSource);
+    await w.close();
+  } catch (error) {
+    await w.abort().catch(() => undefined);
+    throw error;
+  }
 }
