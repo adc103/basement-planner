@@ -200,7 +200,7 @@ export interface NewWallProps {
 }
 
 /** Add a wall between two points. Returns the wall id, or null if degenerate/duplicate. */
-export function addWallBetween(d: Draft<Plan>, p1: Vec2, p2: Vec2, props: NewWallProps): string | null {
+export function addWallBetween(d: Draft<Plan>, p1: Vec2, p2: Vec2, props: NewWallProps, preferredId?:string): string | null {
   if (dist(p1, p2) < 0.5) return null;
   const aId = ensureNode(d, p1);
   const bId = ensureNode(d, p2);
@@ -209,7 +209,7 @@ export function addWallBetween(d: Draft<Plan>, p1: Vec2, p2: Vec2, props: NewWal
   if (dup) return null;
   const source = props.source ?? (props.kind === 'existing' ? 'scan' : 'draw');
   const wall: Wall = WallSchema.parse({
-    id: newId('w'),
+    id: preferredId??newId('w'),
     a: aId,
     b: bId,
     height: props.height,
@@ -381,7 +381,7 @@ export function openingOverlaps(plan: AnyPlan, wallId: string, offset: number, w
   );
 }
 
-export function addOpening(d: Draft<Plan>, input: OpeningInput, clamp = true): string | null {
+export function addOpening(d: Draft<Plan>, input: OpeningInput, clamp = true, preferredId?:string): string | null {
   const o = OpeningSchema.parse({ ...input, id: 'tmp' });
   const w = d.walls.find((x) => x.id === o.wallId);
   if (!w || (o.type === 'door' && o.sill !== 0)) return null;
@@ -392,7 +392,7 @@ export function addOpening(d: Draft<Plan>, input: OpeningInput, clamp = true): s
   const height = clamp ? Math.min(o.height, w.height - o.sill - 1) : o.height;
   if (height + o.sill > w.height) return null;
   if (height <= 0) return null;
-  const id = newId('o');
+  const id = preferredId??newId('o');
   d.openings.push({ ...o, id, offset, height });
   return id;
 }
@@ -743,13 +743,13 @@ export function deleteFixture(d: Draft<Plan>, id: string): void {
   d.fixtures = d.fixtures.filter((item) => item.id !== id);
 }
 
-export function upsertRoom(d: Draft<Plan>, seed: Vec2, patch: Partial<Omit<Room, 'id' | 'seed'>>, existingId?: string): string {
+export function upsertRoom(d: Draft<Plan>, seed: Vec2, patch: Partial<Omit<Room, 'id' | 'seed'>>, existingId?: string, preferredId?:string): string {
   const r = existingId ? d.rooms.find((x) => x.id === existingId) : undefined;
   if (r) {
     Object.assign(r, patch);
     return r.id;
   }
-  const id = newId('r');
+  const id = preferredId??newId('r');
   d.rooms.push(RoomSchema.parse({ ...patch, id, seed: { ...seed }, name: patch.name ?? 'Room' }));
   return id;
 }
@@ -1047,7 +1047,7 @@ export const CUTOUT_MIN_IN = 3;
  * wall from node a, v up from the floor); they are kept inside the wall.
  * Returns its id, or null when the wall isn't real or the shape is too small.
  */
-export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v: number }[]): string | null {
+export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v: number }[], preferredId?:string): string | null {
   const w = d.walls.find((x) => x.id === wallId);
   if (!w || w.kind !== 'existing' || points.length < 3) return null;
   const len = wallLength(d, w as Wall);
@@ -1056,7 +1056,7 @@ export function addCutout(d: Draft<Plan>, wallId: string, points: { u: number; v
   const vs = pts.map((p) => p.v);
   if (Math.max(...us) - Math.min(...us) < CUTOUT_MIN_IN || Math.max(...vs) - Math.min(...vs) < CUTOUT_MIN_IN) return null;
   if (Math.abs(polygonArea(pts)) < CUTOUT_MIN_IN * CUTOUT_MIN_IN || !isSimplePolygon(pts.map(({u, v}) => [u, v]))) return null;
-  const id = newId('c');
+  const id = preferredId??newId('c');
   d.cutouts.push({ id, wallId, points: pts, color: '#f59e0b', evidence: 'manual', confidence: null, locked: false } as Cutout);
   return id;
 }
