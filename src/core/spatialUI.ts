@@ -102,7 +102,7 @@ export function materialProposal(plan:Plan,target:SurfaceTarget,material:Surface
     const prefix='swatch-'+hex.slice(1);
     materialId=prefix;
     // Never change a shared or locked material definition.
-    let i=1;while(Object.hasOwn(plan.materials,materialId)&&plan.materials[materialId].baseColor!==hex)materialId=prefix+'-'+i++;
+    let i=1;while(Object.hasOwn(plan.materials,materialId)&&(plan.materials[materialId].baseColor!==hex||plan.materials[materialId].pattern!=='solid'))materialId=prefix+'-'+i++;
     if(!Object.hasOwn(plan.materials,materialId))changes.push({kind:'defineMaterial',id:materialId,material:CustomMaterialSchema.parse({name:material.label,pattern:'solid',baseColor:hex,bumpStrength:0})});
   }
   changes.push({kind:'setSurfaceMaterial',target:target.kind,id:target.kind==='default-floor'?undefined:target.id,materialId});
