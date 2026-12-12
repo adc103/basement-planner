@@ -484,7 +484,7 @@ export class WorkspaceSystem extends createSystem({
       this.doc?.getElementById('ai-proposal-apply')?.setProperties({disabled:!kept});
     }
     if(this.shownBrief!==current.designBrief){
-      this.shownBrief=current.designBrief;this.setText('ai-brief-label',current.designBrief?headsetText(current.designBrief).replace(/\s+/g,' ').slice(0,80):'Style, budget, must-keep items...');
+      this.shownBrief=current.designBrief;this.setText('ai-brief-label','Brief: '+(current.designBrief?headsetText(current.designBrief).replace(/\s+/g,' ').slice(0,80):'Style, budget, must-keep items...'));
     }
     const refine=!!reviewKey&&session.review.outcome==='edited';
     if(refine!==this.refineVisible){this.refineVisible=refine;this.doc?.getElementById('ai-refine')?.setProperties({display:refine?'flex':'none'});}
