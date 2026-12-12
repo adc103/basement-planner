@@ -2,7 +2,7 @@ import { testConnection } from '../ai/client.js';
 import { AIProviders, defaultAIConfig, isLiveAI, loadAIConfig, MODEL_PRESETS, normalizeAIConfig, saveAIConfig, voiceModels, type AIConfig } from '../ai/config.js';
 import { completeOpenRouterSignIn, openRouterSignInUrl } from '../ai/openrouter-auth.js';
 import type { PlanSession } from '../app/planSession.js';
-import { saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
+import { DRAFT_LIMIT, saveWorkspacePreferences, workspacePreferences } from '../app/workspace-preferences.js';
 import { parkActiveVariant, VARIANT_LIMIT, variantName, type Variants } from '../app/plan-variants.js';
 
 export { parkActiveVariant, readLayoutVariants } from '../app/plan-variants.js';
@@ -48,7 +48,10 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
       }
     });
   }
-  if (draft) draft.value = prefs.draft;
+  if (draft) {
+    draft.maxLength = DRAFT_LIMIT;
+    draft.value = prefs.draft;
+  }
   doc.getElementById('ai-save-draft')?.addEventListener('click', () => {
     say(saveWorkspacePreferences({ draft: draft?.value.trim() ?? '' }) ? 'Draft is ready in Ask AI on this browser.' : 'This browser could not save the draft.');
   });
