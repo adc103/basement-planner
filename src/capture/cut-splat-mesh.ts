@@ -110,7 +110,7 @@ void main() {
     vec3 whitened = p / f;
     float c = max(length(whitened), 1e-6);
     float splatOpacity = alpha * length(p * s.yzx * s.zxy) / (f.x * f.y * f.z * c);
-    keep = keep && c > 0.00001 && splatOpacity >= 0.0625;
+    keep = keep && c > 0.00001 && splatOpacity >= 0.05;
     vec3 normal = whitened / c;
     float signZ = normal.z > 0.0 ? 1.0 : -1.0;
     vec3 v = normal + vec3(0.0, 0.0, signZ);
@@ -124,7 +124,16 @@ void main() {
     keep = keep && k > 0.0 && c * c > k;
     float extent = sqrt(max(k * c * c / max(c * c - k, 1e-6), 0.0));
     if (splatOpacity < 0.20) splatOpacity *= 1.0 - clamp((-viewCenter.z - 5.0) / 4.0, 0.0, 1.0);
-    keep = keep && splatOpacity >= 0.0625;
+    keep = keep && splatOpacity >= 0.05;
+    // Radius in eye pixels, using the projected footprint's two axes.
+    // The larger axis is conservative for thin, long splats.
+    vec2 ndc = clipCenter.xy / max(clipCenter.w, 1e-6);
+    vec3 radiusA = qa * extent, radiusB = qb * extent;
+    vec4 clipA = projectionMatrix * vec4(viewCenter + radiusA, 1.0);
+    vec4 clipB = projectionMatrix * vec4(viewCenter + radiusB, 1.0);
+    float radiusPx = max(length((clipA.xy / max(clipA.w, 1e-6) - ndc) * renderSize * 0.5),
+                         length((clipB.xy / max(clipB.w, 1e-6) - ndc) * renderSize * 0.5));
+    keep = keep && radiusPx >= 0.5;
     vRgba = vec4(t3.rgb, splatOpacity);
     vCenterLength = c;
     vSplatUv = extent * position.xy;

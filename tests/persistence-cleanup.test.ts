@@ -10,6 +10,7 @@ describe('storage left by older versions of the app', () => {
       ['bp:plan-anchor:2026', 'uuid'],
       ['bp:plan-roomfit:2026', '{}'],
       ['bp:dev', '1'],
+      ['bp:scene-brightness', '1.15'],
       ['bp:plan', 'old'],
       ['bp:lab:anchor', 'old'],
       ['other:thing', 'keep'],
@@ -24,6 +25,6 @@ describe('storage left by older versions of the app', () => {
       removeItem: (k: string) => void m.delete(k),
     };
     expect(dropOldStorage(storage).sort()).toEqual(['bp:lab:anchor', 'bp:plan']);
-    expect([...m.keys()]).toEqual(['bp:plan:v2', 'bp:plan:v2:before-import', 'bp:capture:v1', 'bp:plan-anchor:2026', 'bp:plan-roomfit:2026', 'bp:dev', 'other:thing']);
+    expect([...m.keys()]).toEqual(['bp:plan:v2', 'bp:plan:v2:before-import', 'bp:capture:v1', 'bp:plan-anchor:2026', 'bp:plan-roomfit:2026', 'bp:dev', 'bp:scene-brightness', 'other:thing']);
   });
 });

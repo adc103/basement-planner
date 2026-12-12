@@ -104,20 +104,30 @@ import {containsRegionPoint} from './hidden-regions.js';
 import {INCH_M} from './units.js';
 /** A bounded, fixed-order scan set with the hidden volumes removed. The shader
  * subsequently accepts only rays passing through a portal to a point behind it. */
+export const HIDDEN_RADIUS_IN=200;
+export const HIDDEN_SPLAT_CAP=150_000;
+export const HIDDEN_SH_DEGREE=0;
 export function buildHiddenData(s:DecodedSplats,m:number[],regions:readonly HiddenRegion[]):Float32Array{
- const kept:number[]=[],dist:number[]=[];
- // Bound GPU memory to 64 MB per hidden set. Sample uniformly only if necessary.
- const stride=Math.max(1,Math.ceil(s.count/1_000_000));
- for(let i=0;i<s.count;i+=stride){
+ const kept:number[]=[],dist:number[]=[],importance:number[]=[];
+ for(let i=0;i<s.count;i++){
   if(s.opacity[i]<.035)continue;
   const k=i*3,x=s.centers[k],y=s.centers[k+1],z=s.centers[k+2];
   const px=(m[0]*x+m[4]*y+m[8]*z+m[12])/INCH_M,py=(m[2]*x+m[6]*y+m[10]*z+m[14])/INCH_M,pz=(m[1]*x+m[5]*y+m[9]*z+m[13])/INCH_M;
   if(regions.some(r=>containsRegionPoint(r,px,py,pz)))continue;
   let d=Infinity;for(const r of regions)d=Math.min(d,(px-r.x)**2+(py-r.y)**2+(pz-r.z-r.height/2)**2);
-  if(d>600**2)continue;
-  kept.push(i);dist.push(d);
+  if(d>HIDDEN_RADIUS_IN**2)continue;
+  // Approximate projected coverage (largest ellipse area) times opacity.
+  // Prefer visible, nearby splats rather than uniformly skipping source indices.
+  const a=s.scales[k],b=s.scales[k+1],c=s.scales[k+2];
+  kept.push(i);dist.push(d);importance.push(s.opacity[i]*Math.max(a*b,a*c,b*c)/Math.max(d,1));
  }
- const order=kept.map((_,i)=>i).sort((a,b)=>dist[b]-dist[a]),out=new Float32Array(order.length*FLOATS_PER_SPLAT);
+ const order=kept.map((_,i)=>i);
+ if(order.length>HIDDEN_SPLAT_CAP){
+  order.sort((a,b)=>importance[b]-importance[a]||a-b);
+  order.length=HIDDEN_SPLAT_CAP;
+ }
+ order.sort((a,b)=>dist[b]-dist[a]);
+ const out=new Float32Array(order.length*FLOATS_PER_SPLAT);
  for(let k=0;k<order.length;k++){
   const i=kept[order[k]],c=i*3,q=i*4,o=k*16;
   out[o]=s.centers[c];out[o+1]=s.centers[c+1];out[o+2]=s.centers[c+2];out[o+3]=s.opacity[i];

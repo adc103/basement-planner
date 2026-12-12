@@ -246,6 +246,13 @@ for(const [id,label] of [['haptics','Haptics'],['sounds','Sounds'],['depth','Dep
   await clickUi('settings-'+id);
   check('Settings '+id+' restores the previous switch state',Math.abs(switchX(id)-before)<1);
 }
+const brightnessBefore=cli(['browser','run','scripts/check-spatial-polish.mjs']).result.sceneBrightness;
+const brightnessStep=brightnessBefore<=1.35?1:-1;
+await clickUi(brightnessStep===1?'settings-brightness-more':'settings-brightness-less');
+const brightnessAfter=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
+check('brightness updates and persists immediately',Math.abs(brightnessAfter.sceneBrightness-(brightnessBefore+brightnessStep*.15))<.001&&settingsText('brightness')==='Scene brightness: '+Math.round(brightnessAfter.sceneBrightness*100)+'%');
+await clickUi(brightnessStep===1?'settings-brightness-less':'settings-brightness-more');
+check('brightness returns to the saved original',cli(['browser','run','scripts/check-spatial-polish.mjs']).result.sceneBrightness===brightnessBefore);
 const floorKeys=['none','lvp','tile','carpet','concrete','epoxy'].map(id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-floor-'+id}).result.elements[0]);
 check('all six floor finishes share a clean row',floorKeys.every(key=>!key.state.clipped&&Math.abs(key.layout.relativeCenter[1]-floorKeys[0].layout.relativeCenter[1])<2));
 await clickUi('settings-floor-lvp');

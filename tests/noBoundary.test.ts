@@ -107,7 +107,7 @@ describe('AR resume boundary nudge', () => {
       expect(requested).toBe(ar);
       expect(sessionMode(requested)).toBe('immersive-ar');
       expect(sessionMode(offered)).toBe('immersive-vr');
-      expect(request).toHaveBeenCalledExactlyOnceWith('immersive-ar', { requiredFeatures: ['unbounded'], optionalFeatures: undefined });
+      expect(request).toHaveBeenCalledExactlyOnceWith('immersive-ar', { requiredFeatures: ['unbounded'], optionalFeatures: ['light-estimation'] });
     } finally {
       vi.unstubAllGlobals();
     }
