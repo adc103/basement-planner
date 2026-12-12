@@ -44,10 +44,10 @@ await pickObject('electrical', 'panel');
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('Panel places a wall rectangle with its category and dimensions', state(app).selectedKind === 'fixture'
   && inspect('#fixture-category-label')?.text === 'Category: Panel'
-  && inspect('#fixture-width-value')?.text === '1\' 4"'
-  && inspect('#fixture-depth-value')?.text === '1"'
-  && inspect('#fixture-height-value')?.text === '2\' 6"'
-  && inspect('#fixture-z-value')?.text === '3\' 6"');
+  && inspect('#fixture-width-value')?.text === 'Width 1\' 4"'
+  && inspect('#fixture-depth-value')?.text === 'Depth 1"'
+  && inspect('#fixture-height-value')?.text === 'Height 2\' 6"'
+  && inspect('#fixture-z-value')?.text === 'Elevation 3\' 6"');
 await clickUi('insp-delete');
 
 await pickObject('furnishings', 'wall-frame');
