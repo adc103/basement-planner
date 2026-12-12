@@ -1,9 +1,9 @@
 import { ThoughtBuffer } from '../src/ai/client';
 import { describe, expect, it, vi } from 'vitest';
-import { CanvasTexture, Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
+import { CanvasTexture, Euler, Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { createPlanSession } from '../src/app/planSession';
 import { VARIANTS_KEY } from '../src/core/persistence';
-import { CameraViewfinder } from '../src/ui/camera-viewfinder';
+import { CameraViewfinder, viewfinderSize } from '../src/ui/camera-viewfinder';
 import { HeadGazeSurfaces } from '../src/capture/head-gaze';
 import { roomState } from '../src/app/plan-space';
 import { spaceSetupView } from '../src/plan/space-setup';
@@ -331,14 +331,28 @@ describe('shared XR ribbons and inline assistant turn', () => {
 });
 
 describe('camera viewfinder and environment grounding', () => {
-  it('locks the frame to the head, with preallocated geometry and no depth occlusion', () => {
+  it('anchors a compact zero-roll monitor to the right grip with a head fallback', () => {
     const frame = new CameraViewfinder();
     const head = new Group();
     head.position.set(1, 1.6, 2);
-    head.rotation.y = Math.PI / 2;
+    head.rotation.set(.12,Math.PI/2,.25,'YXZ');
+    const grip=new Group();grip.position.set(1.25,1.05,1.4);
     const geo = frame.mesh.geometry;
-    frame.update(head, true, false);
-    expect(frame.mesh.position.toArray()).toEqual([expect.closeTo(.15),expect.closeTo(1.6),expect.closeTo(2)]);
+    geo.computeBoundingBox();
+    const size=geo.boundingBox!.getSize(new Vector3());
+    expect(size.x).toBeCloseTo(.24);
+    expect(size.y).toBeCloseTo(.135);
+    expect(viewfinderSize(168,104).width/viewfinderSize(168,104).height).toBeCloseTo(168/104);
+    frame.update(head, true, false,grip);
+    expect(frame.mesh.position.toArray()).toEqual([expect.closeTo(1.25),expect.closeTo(1.15),expect.closeTo(1.4)]);
+    expect(new Euler().setFromQuaternion(frame.mesh.quaternion,'YXZ').z).toBeCloseTo(0);
+    grip.position.x+=.04;
+    frame.update(head,true,false,grip,1/72);
+    expect(frame.mesh.position.x).toBeGreaterThan(1.25);
+    expect(frame.mesh.position.x).toBeLessThan(1.29);
+    frame.update(head,true,false);
+    expect(frame.mesh.position.toArray()).toEqual([expect.closeTo(.45),expect.closeTo(1.33),expect.closeTo(1.77)]);
+    expect(new Euler().setFromQuaternion(frame.mesh.quaternion,'YXZ').z).toBeCloseTo(0);
     expect(frame.mesh.material.depthTest).toBe(false);
     expect(frame.mesh.frustumCulled).toBe(false);
     frame.update(head,true,true);
