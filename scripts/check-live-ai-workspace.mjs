@@ -107,7 +107,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       return blob;
     };
     const calls = [];
-    localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision' }));
+    localStorage.setItem(key, JSON.stringify({ provider: 'custom', apiKey: 'mock-scenario-key', baseUrl, model: 'mock-vision', sttModel: 'mock-transcription' }));
     window.plannerAIScenario = {
       calls,
       presence(){
