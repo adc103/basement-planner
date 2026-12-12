@@ -293,6 +293,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         height: wall?.height,
         marks: context.plan.marks.map((mark) => mark.kind),
         priorSummary: context.activeProposal?.summary,
+        adjustedPreview: !!context.adjustedPreviewPlan,
         history: request.messages.slice(1, -1),
         jsonMode: request.response_format?.type === 'json_object',
         authenticated: new Headers(options.headers).get('authorization') === 'Bearer mock-scenario-key',
@@ -307,7 +308,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           reject(options.signal.reason);
         }, { once: true }));
       }
-      if(prompt==='Explore paint colors'){
+      if(prompt==='Explore paint colors'||prompt.startsWith('Suggest 5 paint colors')){
         const target=wall??context.plan.walls.find(w=>w.kind==='new');
         const surface={id:'wall-colors',title:'Wall colors',anchor:{kind:'element',targetKind:'wall',id:target.id},blocks:[
           {kind:'stats',items:[{label:'Options',value:'3 colors'}]},
@@ -316,6 +317,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         ]};
         return Response.json({choices:[{message:{content:JSON.stringify({reply:'Three colors to try.',surface})}}]});
       }
+      if(prompt.startsWith('Refine around my edits'))return Response.json({choices:[{message:{content:JSON.stringify({reply:'I will preserve your color and improve the surrounding layout.'})}}]});
       if(prompt==='Pick a favorite paint color')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I would pick sage.',surface:{id:'recommendation',title:'Recommended color',anchor:{kind:'viewer'},blocks:[{kind:'stats',items:[{label:'Pick',value:'Sage'}]}]}})}}]});
       if(prompt==='Read the attached takeoff')return Response.json({choices:[{message:{content:JSON.stringify({reply:'## Material takeoff\n| Item | Quantity |\n| --- | --- |\n| Wall | `96 in` |\n> Check the opening.'})}}]});
       if (prompt === 'Look at this wall') {
