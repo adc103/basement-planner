@@ -401,6 +401,7 @@ export const PlanSchema = z.object({
   /** 1 = first release; 2 = building model; 3 = unified fixtures. */
   version: z.literal(PLAN_VERSION),
   name: z.string().default('Basement'),
+  designBrief:z.string().max(600).default(''),
   createdAt: z.string(),
   updatedAt: z.string(),
   settings: SettingsSchema,
