@@ -507,6 +507,8 @@ export class ProposalReview {
   private creationIds=new Map<number,string>();
   private requested:boolean[]=[];
   private included:boolean[]=[];
+  private kept=0;
+  private readonly listeners=new Set<()=>void>();
   private dependencies:number[][]=[];
   private unadjusted:Plan|null=null;
   previewRevision=0;
@@ -530,7 +532,9 @@ export class ProposalReview {
 
   get previewPlan(): Plan | null { return this.after; }
   get changeCount():number{return this.included.length;}
-  get keptCount():number{return this.included.reduce((n,v)=>n+(v?1:0),0);}
+  get keptCount():number{return this.kept;}
+  subscribe(fn:()=>void):()=>void{this.listeners.add(fn);return()=>this.listeners.delete(fn);}
+  private notify():void{for(const fn of this.listeners)fn();}
   includesChange(index:number):boolean{return this.included[index]===true;}
   get selectedProposal():Proposal|null{
     return this.activeProposal&&this.keptCount?{summary:this.activeProposal.summary,changes:this.activeProposal.changes.filter((_,i)=>this.included[i])}:null;
@@ -539,6 +543,7 @@ export class ProposalReview {
     if(!Number.isFinite(value))throw Error('Invalid comparison value.');
     this.comparisonFade=Math.max(0,Math.min(1,value));
     this.previewCompareMode=this.comparisonFade===0?'before':'after';
+    this.notify();
   }
   clearComparisonFade():void{this.comparisonFade=null;}
 
@@ -554,14 +559,14 @@ export class ProposalReview {
     this.references = refs;
     this.creationIds=ids;
     this.requested=next.changes.map(()=>true);
-    this.included=this.requested.slice();
+    this.included=this.requested.slice();this.kept=this.included.length;
     this.dependencies=proposalDependencies(next.changes);
     this.unadjusted=after;
     this.previewRevision++;
     this.comparisonFade=null;
     this.previewCompareMode = 'after';
     if(this.outcome==='edited')this.outcome=undefined;
-    this.refreshDiff(plan, after);
+    this.refreshDiff(plan, after);this.notify();
   }
 
   /** Selection is transactional. An invalid filtered plan or a conflict with
@@ -576,10 +581,19 @@ export class ProposalReview {
     const next=indices.length?applyProposal(plan,{summary:this.activeProposal.summary,changes:indices.map(i=>this.activeProposal!.changes[i])},refs,ids,indices):plan;
     const adjusted=this.after===this.unadjusted?next:rebaseManualPreview(this.unadjusted,this.after,next);
     validatePreviewGeometry(plan,adjusted);
-    this.requested=requested;this.included=included;this.references=refs;this.creationIds=ids;
+    this.requested=requested;this.included=included;this.kept=indices.length;this.references=refs;this.creationIds=ids;
     this.unadjusted=next;this.after=adjusted;
     this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';this.outcome='edited';
-    this.refreshDiff(plan,adjusted);
+    this.refreshDiff(plan,adjusted);this.notify();
+  }
+
+  /** A committed metadata-only brief edit need not invalidate a geometry preview. */
+  rebaseDesignBrief(previous:Plan,next:Plan):void{
+    if(!this.isCurrent(previous)||!this.after||!this.unadjusted)return;
+    this.base=next;
+    this.after={...this.after,designBrief:next.designBrief};
+    this.unadjusted={...this.unadjusted,designBrief:next.designBrief};
+    this.previewRevision++;this.notify();
   }
 
   private refreshDiff(plan: Plan, after: Plan): void {
@@ -632,6 +646,7 @@ export class ProposalReview {
       this.after = produce(next, d => { d.updatedAt = new Date().toISOString(); });
       this.refreshDiff(base, this.after);
       this.outcome = 'edited';
+      this.notify();
       return true;
     } catch { return false; }
   }
@@ -657,7 +672,7 @@ export class ProposalReview {
   discard(): void {
     if (this.activeProposal) this.outcome = 'discarded';
     this.references.clear();
-    this.creationIds.clear();this.requested=[];this.included=[];this.dependencies=[];this.unadjusted=null;
+    this.creationIds.clear();this.requested=[];this.included=[];this.kept=0;this.dependencies=[];this.unadjusted=null;
     this.comparisonFade=null;this.previewRevision++;
     this.base = this.after = this.activeProposal = null;
     this.changedWalls.clear();
@@ -669,5 +684,6 @@ export class ProposalReview {
     this.changedCutouts.clear();
     this.changedCeilings.clear();
     this.previewCompareMode = 'after';
+    this.notify();
   }
 }
