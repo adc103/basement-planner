@@ -144,6 +144,16 @@ export function targets() {
   return cli(['xr', 'list-targets']).result.targets;
 }
 
+// Verify the exact SDK hit on a real UIKit control, including renderless
+// labels and nested key children. The production router and cursor share it.
+export async function aimPanelControl(name) {
+  const target=targets().find(x=>x.name===name);
+  if(!target)throw Error('No UI target '+name);
+  await aim(target.position);
+  await sleep(150);
+  return cli(['browser','run','scripts/check-panel-pointer.mjs']).result;
+}
+
 export async function clickUi(name) {
   // Panels can take a few frames to appear or re-lay out after a selection.
   let t;
