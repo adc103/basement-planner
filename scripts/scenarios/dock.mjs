@@ -241,11 +241,15 @@ await clickUi('settings-floor-lvp');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
 check('manual whole floor finish works without named-room setup',floor.floorFinish==='lvp'&&state(app).showFloorFinishes);
 await clickUi('settings-floor-none');
-await clickUi('settings-layout');
-check('Settings can choose a saved layout', settingsText('layout')?.includes('Headset test layout'));
+const activeLayout = settingsText('layout');
+const chooseLayout = async label => {
+  for (let step = 0; step < 20 && settingsText('layout') !== label; step++) await clickUi('settings-layout');
+  if (settingsText('layout') !== label) throw Error('Settings did not offer '+label);
+};
+await chooseLayout('Layout: Headset test layout');
 await clickUi('settings-layout-open');
 check('Settings opens the chosen layout', cli(['browser','run','scripts/seed-layout-variant.mjs']).result.name === 'Headset test layout');
-await clickUi('settings-layout');
+await chooseLayout(activeLayout);
 await clickUi('settings-layout-open');
 await clickUi('settings-done');
 check('Done restores wrist controls',!state(app).settingsOpen && shown().has('group-add'));
