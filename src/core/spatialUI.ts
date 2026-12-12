@@ -57,22 +57,25 @@ export type SurfaceBind=z.infer<typeof SurfaceBindSchema>;
 
 // Validate against the effective plan without replacing the original ref IDs
 // in the AI response: proposals generate fresh IDs each time they are replayed.
-export function resolveSpatialSurface(surface:SpatialSurface,plan:Plan,resolve:(kind:ProposalTarget,id:string)=>string=(kind,id)=>id,changeCount=0):SpatialSurface {
+export function resolveSpatialSurface(surface:SpatialSurface,plan:Plan,resolve:(kind:ProposalTarget,id:string)=>string=(kind,id)=>id,changeCount=0,allowMissingReviewTargets=false):SpatialSurface {
   const next=structuredClone(surface);
   const anchor=next.anchor;
   if(anchor.kind==='element'){
     anchor.id=resolve(anchor.targetKind,anchor.id);
-    if(!elementAnchor(plan,anchor.targetKind,anchor.id))throw Error('Spatial surface anchor no longer exists.');
+    if(!elementAnchor(plan,anchor.targetKind,anchor.id)){
+      if(allowMissingReviewTargets)next.anchor={kind:'viewer'};else throw Error('Spatial surface anchor no longer exists.');
+    }
   }
   const target=(t:SurfaceTarget)=>{
     if(t.kind==='default-floor')return;
     const kind=t.kind==='room-floor'||t.kind==='room-ceiling'?'room':t.kind;
     t.id=resolve(kind,t.id);
     const item=kind==='wall'?plan.walls.find(w=>w.id===t.id&&!w.demolish):kind==='fixture'?plan.fixtures.find(f=>f.id===t.id):plan.rooms.find(r=>r.id===t.id);
+    if(!item&&allowMissingReviewTargets)return;
     if(!item||item.locked)throw Error('Choose an existing unlocked material target.');
   };
   const material=(t:SurfaceTarget,m:SurfaceMaterial)=>{
-    if(m.materialId&&!Object.hasOwn(plan.materials,m.materialId))throw Error('Choose a defined material.');
+    if(m.materialId&&!Object.hasOwn(plan.materials,m.materialId)&&!allowMissingReviewTargets)throw Error('Choose a defined material.');
     if(m.finish&&t.kind!=='room-floor'&&t.kind!=='default-floor')throw Error('Built-in finishes are for floors only.');
     if(m.materialId&&m.finish)throw Error('Choose either a material or a built-in finish.');
   };
@@ -82,9 +85,11 @@ export function resolveSpatialSurface(surface:SpatialSurface,plan:Plan,resolve:(
     if(b.kind==='fixture'){
       b.id=resolve('fixture',b.id);
       const f=plan.fixtures.find(f=>f.id===b.id);
+      if(!f&&allowMissingReviewTargets)return;
       if(!f||f.locked||f.shape==='point'||b.property==='yaw'&&f.shape!=='box')throw Error('Choose an unlocked fixture with that property.');
     }else{
       const region=plan.hiddenRegions.find(r=>r.id===b.id);
+      if(!region&&allowMissingReviewTargets)return;
       if(!region||region.locked)throw Error('Choose an unlocked hidden region.');
     }
   };
