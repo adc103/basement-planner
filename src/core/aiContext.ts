@@ -193,7 +193,7 @@ export function buildAIContext(plan: Plan, marks: readonly SpatialMark[], select
     id, a:[a.x,a.y,a.z].map(inches), b:[b.x,b.y,b.z].map(inches),
     distanceIn: inches(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)), measuredIn: truth === null ? null : inches(truth),
   }));
-  return { measures, revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models, materials:sorted(Object.entries(plan.materials).map(([id,material])=>({id,...material}))),
+  return { designBrief:plan.designBrief, measures, revision: [plan.createdAt, plan.updatedAt], units: 'in', rooms: sorted(rooms), unnamedRooms, walls, openings, fixtures, cutouts, ceiling, models, materials:sorted(Object.entries(plan.materials).map(([id,material])=>({id,...material}))),
     takeoff: { studs: takeoff.studs, plateFeet: inches(takeoff.plateFeet), drywallSheets: takeoff.drywallSheets,
       flooring: takeoff.flooring.map((entry) => ({ ...entry, areaSqFt: inches(entry.areaSqFt) })) },
     marks: marks.map((m) => m.kind === 'area'
