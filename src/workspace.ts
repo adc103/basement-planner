@@ -746,7 +746,7 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy || recording });
     this.updateDraftClear();
     this.doc?.getElementById('ai-mark')?.setProperties({ disabled: busy || recording });
-    this.keyboard?.setEnabled(!busy && !recording && !this.marking && !this.cameraMode && !this.walkTalk);
+    this.keyboard?.setEnabled(!busy && !recording && !this.marking && !this.cameraMode && !this.walkTalk&&!this.commandPill);
     this.paintPhotos();
     this.doc?.getElementById<UIKit.Text>('ai-transcript-label')?.setProperties({
       text: recording ? (this.transcribing ? 'Transcribing...' : 'Listening...') : busy ? 'Waiting for reply...' : headsetText(this.transcript) || 'Type or dictate a request',
@@ -1057,6 +1057,7 @@ export class WorkspaceSystem extends createSystem({
     this.voiceRequest?.abort();
     this.voiceRequest = null;
     this.transcribing = false;
+    this.inspectorSelection=undefined;
     this.playback.stop();
     this.refreshChatControls(isLiveAI(loadAIConfig()));
   }
@@ -1131,6 +1132,7 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-command-pill')?.setProperties({display:on?'flex':'none'});
     this.doc?.getElementById('workspace-root')?.setProperties({width:on?420:this.compact?700:920});
     if(on){this.setFollowing(false);this.keyboard?.blur();}
+    this.keyboard?.setEnabled(!on&&!this.aiRequest&&!this.voiceRequest&&!this.marking&&!this.cameraMode&&!this.walkTalk);
     this.place();
   }
 
