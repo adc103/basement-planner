@@ -1,7 +1,7 @@
 import type { PlanSession } from './planSession.js';
 import { PlanEditTarget } from './edit-target.js';
 import { applyProposal } from '../core/proposal.js';
-import { materialProposal, resolveSpatialSurface, type SurfaceAction } from '../core/spatialUI.js';
+import { materialProposal, resolveSpatialSurface, validateParam, type SurfaceAction } from '../core/spatialUI.js';
 
 type MaterialAction=Extract<SurfaceAction,{kind:'previewMaterial'}>;
 
@@ -18,7 +18,7 @@ export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'
   const proposal=materialProposal(current,local.target,local.material);
   const next=applyProposal(current,proposal);
   if(review.isCurrent(store.plan)){
-    review.previewCompareMode='after';
+    review.clearComparisonFade();review.previewCompareMode='after';
     if(next!==current){
       target.edit('Preview '+local.material.label,d=>{Object.assign(d,next);});
       if(review.previewPlan===current)throw Error('This material could not be previewed.');
@@ -28,4 +28,28 @@ export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'
     review.propose(store.plan,proposal);
   }
   return 'Preview: '+local.material.label+'. Apply to keep it.';
+}
+
+/** Numeric edits share the validator and the preview edit/undo transaction. */
+export function setSpatialParam(session:Pick<PlanSession,'store'|'review'>,target:PlanEditTarget,action:Extract<SurfaceAction,{kind:'setParam'}>):string{
+  const {store,review}=session,{bind,value}=action;
+  validateParam(bind,value);
+  if(bind.kind==='proposal'){
+    if(!review.isCurrent(store.plan))throw Error('No current proposal to compare.');
+    review.setComparisonFade(value);
+    return 'Compare before / after: '+Math.round(value*100)+'%';
+  }
+  const current=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
+  const proposal=bind.kind==='fixture'
+    ? {summary:'Adjust '+bind.property,changes:[{kind:'patchFixture' as const,id:bind.id,patch:{[bind.property]:value}}]}
+    : (()=>{const region=current.hiddenRegions.find(r=>r.id===bind.id&&!r.locked);if(!region)throw Error('That hidden region is missing or locked.');return {summary:'Adjust brightness',changes:[{kind:'hideRealRegion' as const,region:{...region,brightness:value}}]};})();
+  const next=applyProposal(current,proposal);
+  if(review.isCurrent(store.plan)){
+    review.clearComparisonFade();review.previewCompareMode='after';
+    if(next!==current){
+      target.edit(proposal.summary,d=>{Object.assign(d,next);});
+      if(review.previewPlan===current)throw Error('That adjustment could not be previewed.');
+    }
+  }else if(next!==current)review.propose(store.plan,proposal);
+  return proposal.summary+' previewed. Apply to keep it.';
 }
