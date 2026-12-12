@@ -40,6 +40,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     }
     if (action === 'marks') return window.plannerAIScenario.markStatus();
     if(action==='hidden')return window.plannerAIScenario.hidden();
+    if(action==='seed-hidden-finish')return window.plannerAIScenario.seedHiddenFinish();
     if(action==='seed-color-cutout')return window.plannerAIScenario.seedColorCutout();
     if(action==='wall-colors')return window.plannerAIScenario.wallColors();
     if(action==='materials')return window.plannerAIScenario.materials();
@@ -199,6 +200,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
        const {session}=appContext(),p=session.review.effectivePlan(session.store.plan),region=p.hiddenRegions.find(r=>r.id==='phase-four-area');
        const mask=planSpace.getObjectByName('HiddenRegionMask:phase-four-area'),border=planSpace.getObjectByName('HiddenRegionSafety:phase-four-area'),planes=planSpace.getObjectByName('HiddenPortalPlannedSurfaces');
        return {region,committed:session.store.plan.hiddenRegions.some(r=>r.id==='phase-four-area'),mask:!!mask?.visible,border:!!border?.visible,planes:!!planes?.visible};
+      },
+      seedHiddenFinish(){
+        const {session}=appContext();session.store.edit('Seed planned finish',d=>{d.settings.defaultFloorFinish='lvp';});return true;
       },
       seedColorCutout(){
         const {session}=appContext();

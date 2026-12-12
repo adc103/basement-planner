@@ -2,17 +2,30 @@
 // the wall still in view; its buttons still work. Saves a screenshot.
 import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
+import { execFileSync } from 'node:child_process';
+const part=process.argv.find(arg=>arg.startsWith('--part='))?.slice(7);
+if(!part){
+  let failures=0;
+  for(const name of ['editing','hidden']){
+    try{execFileSync(process.execPath,[new URL(import.meta.url).pathname,'--part='+name],{stdio:'inherit',timeout:10*60_000});}
+    catch(error){failures++;console.error('Inspector '+name+':',error.message);}
+  }
+  process.exit(failures?1:0);
+}
+if(!['editing','hidden'].includes(part))throw Error('Invalid Inspector part: '+part);
 const { check, failed } = makeChecker();
 await ensureSession();
+if(cli(['xr','status']).result.sessionActive)cli(['xr','exit'],{});
 const app = await freshApp();
 setState(app, 'demoRequested', true);
 await sleep(500);
 await enterXR();
 setState(app, 'tool', 'select');
+const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
+if(part==='editing'){
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('wall selected', state(app).selectedKind === 'wall');
 await sleep(300);
-const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const pos = cli(['ecs', 'query'], { entityIndex: panel }).result.components.find((c) => c.componentId === 'Transform').values.position;
 const head = cli(['xr', 'get-transform'], { device: 'headset' }).result.position;
 const reach = Math.hypot(pos[0] - head.x, pos[2] - head.z);
@@ -88,6 +101,11 @@ check('tapping an enclosed room floor selects its room',state(app).selectedKind=
 const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-row'}).result.elements[0];
 check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
 await clickUi('insp-close');
+}
+if(part==='hidden'){
+cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
+await sleep(300);
 const hidden=(action='read')=>{process.env.BP_HIDDEN_ACTION=action;return cli(['browser','run','scripts/check-hidden-region.mjs']).result;};
 hidden('seed');await sleep(350);
 await pinch({x:1.524,y:.45,z:-3.048});
@@ -112,6 +130,7 @@ check('global Hidden objects toggle restores visual portal',hidden().mask);
 await clickUi('insp-hidden-restore');await sleep(200);
 check('Restore removes the portal but preserves the real fixture',!hidden().id&&hidden().fixture);
 check('Hidden objects disappears after restoring the last region',hiddenToggle()?.state.displayed===false);
+}
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);
