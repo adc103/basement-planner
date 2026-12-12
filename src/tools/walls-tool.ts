@@ -332,8 +332,7 @@ export class WallsToolSystem extends createSystem({
 
   private showLabel(at: { x: number; z: number } | null, lengthIn: number): void {
     if (!at) { this.hud?.clearFrom(0); return; }
-    const angle = this.last && this.current ? Math.round(Math.atan2(this.current.point.y - this.last.y, this.current.point.x - this.last.x) * 180 / Math.PI) : 0;
-    this.hud.show(0, `${formatLength(lengthIn)} | ${(angle + 360) % 360}°`, this.labelPos.set(at.x, LABEL_HEIGHT_M, at.z));
+    this.hud.show(0, formatLength(lengthIn), this.labelPos.set(at.x, LABEL_HEIGHT_M, at.z));
     this.hud.clearFrom(1);
   }
 
