@@ -13,11 +13,13 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
   const { review, store } = session;
   if (!review.activeProposal || !review.isCurrent(store.plan)) return 'The plan changed. Create a new proposal.';
   if (action === 'compare') {
+    review.clearComparisonFade();
     review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
     return null;
   }
   let status: string;
   if (action === 'apply') {
+    if(!review.keptCount)return 'Select at least one proposal change to apply.';
     const floors = review.changedRooms.size > 0 || review.changedDefaultFloor;
     const hidden=review.changedHiddenRegions.size>0;
     const ceilings=review.changedCeilings.size>0;
@@ -40,6 +42,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
     if(applied&&hidden){app.setValue(AppState,'showHiddenRegions',true);saveShowPrefs(app);}
     status = applied ? (hidden?'Proposal applied. Visual removal only; physical objects remain.':'Proposal applied. Undo restores the previous plan.') : 'The plan changed. Create a new proposal.';
   } else if (action === 'save-variant') {
+    if(!review.keptCount)return 'Select at least one proposal change to save.';
     try {
       const saved = session.savePlanAsVariant(review.previewPlan!, review.activeProposal.summary);
       review.discard();
