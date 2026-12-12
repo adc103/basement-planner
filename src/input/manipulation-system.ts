@@ -38,10 +38,13 @@ export class PanelGripPose {
     this.place(panel);
     const dx=head.x-this.applied.x,dz=head.z-this.applied.z;
     if(dx*dx+dz*dz>1e-10)this.yaw=Math.atan2(dx,dz);
+    this.face(panel);
+    panel.updateMatrixWorld(true);
+  }
+  private face(panel:Object3D):void{
     this.orientation.setFromAxisAngle(this.up,this.yaw);
     if(panel.parent)this.orientation.premultiply(panel.parent.getWorldQuaternion(this.parentRotation).invert());
     panel.quaternion.copy(this.orientation);
-    panel.updateMatrixWorld(true);
   }
   private place(panel:Object3D):void{
     this.local.copy(this.applied);
@@ -50,8 +53,10 @@ export class PanelGripPose {
   }
   finish():void{
     // The SDK may write one final raw pose as the squeeze ends. Retain the
-    // last depth-adjusted position rather than jumping back on release.
-    if(this.panel?.visible){this.place(this.panel);this.panel.updateMatrixWorld(true);}
+    // last depth-adjusted position AND upright yaw rather than jumping back
+    // to the SDK's original rotation on release. Recompute the local pose
+    // against the current parent in case the SDK reparented the panel.
+    if(this.panel?.visible){this.place(this.panel);this.face(this.panel);this.panel.updateMatrixWorld(true);}
     this.panel=null;this.offset=0;
   }
 }

@@ -1,4 +1,5 @@
 import { Color, createSystem, Group, OrthographicCamera, Quaternion, Vector3, XRLayerState, XRQuadLayer, type Entity, type UIKitMLAsset, type UIKit } from '@iwsdk/core';
+import { PanelLayerCursors } from './panel-layer-cursors.js';
 import { loadSharpTextLayers, sharpTextLayersEnabled } from '../app/panel-layer-preference.js';
 
 /** Require an actual projection-layer session, not just the presence of a global XR class. */
@@ -26,9 +27,11 @@ export class NativePanelLayersSystem extends createSystem({}) {
   private failedSession:XRSession|null=null;
   private referenceSpace:XRReferenceSpace|null=null;
   private layerSession:XRSession|null=null;
+  private cursors!:PanelLayerCursors;
   init():void{
     loadSharpTextLayers();
     const renderer=this.world.renderer;
+    this.cursors=new PanelLayerCursors();
     for(const id of ['workspace','keyboard','settings','inspector','keypad','menu','scan-panel']){
       const panel=this.world.getSceneEntity(id);
       const asset=this.world.getSceneObject<UIKitMLAsset>(id);
@@ -61,6 +64,11 @@ export class NativePanelLayersSystem extends createSystem({}) {
             if(fallback)(fallback as {visible:boolean}).visible=false;
             if(active){
               renderer.render(panel.object3D,camera);
+              // Hardware composition layers are drawn over the projection
+              // layer, including the SDK's ordinary 3D ray cursor. Paint the
+              // SDK's actual hit into the same quad texture, not a second ray.
+              if(this.cursors.sync(panel.object3D,camera,this.world.input?.xr?.multiPointers))
+                renderer.render(this.cursors.scene,camera);
               entry.painted=true;
             }
           }
@@ -103,6 +111,7 @@ export class NativePanelLayersSystem extends createSystem({}) {
       if(scene.onAfterRender===restore)scene.onAfterRender=after;
       for(const entry of this.entries){if(entry.layer.hasComponent(XRQuadLayer))entry.layer.removeComponent(XRQuadLayer);entry.layer.dispose();}
       this.entries.length=0;
+      this.cursors.dispose();
     });
   }
   private restoreEyePanels():void{

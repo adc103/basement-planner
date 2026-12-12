@@ -60,6 +60,27 @@ it('keeps a grabbed panel upright and retains bounded depth across SDK translati
   expect(panel.position.distanceTo(head)).toBeCloseTo(2.5);
   for(let i=0;i<30;i++)grip.move(panel,head,1,.1);
   expect(panel.position.distanceTo(head)).toBeCloseTo(.45);
-  panel.position.set(0,1.6,-1);grip.finish();
   expect(panel.position.distanceTo(head)).toBeCloseTo(.45);
+  // Simulate the SDK writing the original pose one final time at release.
+  panel.position.x=.2;panel.position.z=-.6;grip.move(panel,head,0,.1);
+  const heldPosition=panel.position.clone(),heldRotation=panel.quaternion.clone();
+  panel.position.set(0,1.6,-1);panel.rotation.set(.8,.1,.4);grip.finish();
+  expect(panel.position.distanceTo(heldPosition)).toBeLessThan(1e-8);
+  expect(panel.quaternion.angleTo(heldRotation)).toBeLessThan(1e-7);
+  expect(panel.position.distanceTo(head)).toBeGreaterThanOrEqual(.45-1e-7);
+});
+
+
+it('preserves the last world-facing pose on release even under a transformed parent',()=>{
+  const parent=new Group(),panel=new Group(),head=new Vector3(0,1.6,0),grip=new PanelGripPose();
+  parent.position.set(.1,.2,.3);parent.rotation.y=.4;parent.add(panel);
+  panel.position.set(.5,1.1,-1.1);grip.move(panel,head,0,.016);
+  const position=panel.getWorldPosition(new Vector3()),rotation=panel.getWorldQuaternion(panel.quaternion.clone());
+  expect(Math.abs(rotation.y)).toBeGreaterThan(.01);
+  // Final SDK write and a changed parent transform must not change the last held world pose.
+  panel.position.set(0,0,0);panel.rotation.set(.7,-.6,.3);parent.rotation.y=-.4;
+  grip.finish();
+  expect(panel.getWorldPosition(new Vector3()).distanceTo(position)).toBeLessThan(1e-7);
+  expect(panel.getWorldQuaternion(panel.quaternion.clone()).angleTo(rotation)).toBeLessThan(1e-7);
+  grip.finish();expect(panel.getWorldQuaternion(panel.quaternion.clone()).angleTo(rotation)).toBeLessThan(1e-7);
 });
