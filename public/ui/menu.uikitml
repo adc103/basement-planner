@@ -105,7 +105,7 @@
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
       <Button class="tactile dock-button" id="tool-select" variant="primary"><ButtonLabel>Select</ButtonLabel></Button>
-      <Button class="tactile dock-button" id="ask-ai" variant="primary"><ButtonLabel>Ask AI</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ask-ai" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       <Button class="tactile dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button class="tactile dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
@@ -150,7 +150,7 @@
       <Button class="tactile dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
     <div id="object-presets" class="strip" style="display: none; flex-direction: column">
-      <Button id="hide-area" class="tactile" size="sm" variant="secondary"><ButtonLabel>Hide area</ButtonLabel></Button>
+      <Button id="hide-area" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Hide area</ButtonLabel></Button>
       <div id="object-groups" class="object-row">
         <Button id="objects-electrical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
         <Button id="objects-mechanical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>

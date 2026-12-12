@@ -60,11 +60,20 @@ const HEIGHT_STEP = 6;
  * Inspector for the selected wall or door, plus the length keypad. Both
  * appear in front of you, slightly right, when something is selected.
  */
+/** Resolve only the selected kind; IDs from different collections can overlap. */
+export function inspectorLockable(plan: Plan, kind: string | null | undefined, id: string): { locked: boolean } | undefined {
+  if (kind === Selection.Wall) return plan.walls.find(item => item.id === id);
+  if (kind === Selection.Room) return plan.rooms.find(item => item.id === id);
+  if (kind === Selection.HiddenRegion) return plan.hiddenRegions.find(item => item.id === id);
+  if (kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit) return plan.fixtures.find(item => item.id === id);
+  return undefined;
+}
+
 export class InspectorSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private panel: Entity | undefined;
-  private deleted: { until: number; plan: Plan; kind: string; id: string } | null = null;
+  private deleted: { plan: Plan; kind: string; id: string } | null = null;
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
@@ -130,11 +139,29 @@ export class InspectorSystem extends createSystem({
     const edit = (label: string, fn: (id: string) => void) => () => {
       const app = this.app();
       const id = app?.getValue(AppState, 'selectedId');
-      if (app && id) fn(id);
+      if (app && id) {
+        if (inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), id)?.locked) return this.say('Unlock the selected item first.');
+        fn(id);
+      }
       this.planVersion = '';
       this.lastLeaderPlan = undefined;
     };
     const store = editTarget;
+    on(this.doc, 'insp-lock', () => {
+      const app = this.app(), id = app?.getValue(AppState, 'selectedId');
+      if (!app || !id) return;
+      const kind = app.getValue(AppState, 'selectedKind');
+      const locked = inspectorLockable(store().plan, kind, id)?.locked;
+      if (locked === undefined) return;
+      const changed = store().edit(locked ? 'Unlock item' : 'Lock item', draft => {
+        const item = inspectorLockable(draft, kind, id);
+        if (!item) return false;
+        item.locked = !locked;
+        return true;
+      });
+      this.say(changed ? (locked ? 'Item unlocked.' : 'Item locked.') : 'Apply or discard the preview before changing this lock.');
+      if (changed) this.planVersion = '';
+    });
     on(this.doc,'insp-hide-real',()=>{
       const app=this.app(),id=app?.getValue(AppState,'selectedId');if(!app||!id)return;
       const plan=store().plan,fixture=plan.fixtures.find(f=>f.id===id);
@@ -291,7 +318,7 @@ export class InspectorSystem extends createSystem({
           room.ceilingType = t;
           room.ceilingHeight = null; // back to the height worked out from the joists and ducts
         });
-        if (store().plan.settings.joistHeight === null && t !== 'open') this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
+        if (store().plan.settings.joistHeight === null && t !== 'open') this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
       }));
     }
     for (const p of ['none', ...PAINTS] as const) {
@@ -309,7 +336,7 @@ export class InspectorSystem extends createSystem({
       const r = plan.rooms.find((x) => x.id === id);
       if (!r) return;
       const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
-      if (c.height === null) return this.say('Measure the ceiling first: Real, then Ceiling, and point at a joist.');
+      if (c.height === null) return this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
       if (by < 0 && c.height <= 60) return this.say('A ceiling cannot be lowered below 60 inches.');
       const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
       const joists = plan.settings.joistHeight;
@@ -327,6 +354,11 @@ export class InspectorSystem extends createSystem({
       const id = app.getValue(AppState, 'selectedId') ?? '';
       const kind = app.getValue(AppState, 'selectedKind');
       const before = store().plan;
+      if (inspectorLockable(before, kind, id)?.locked) return this.say('Unlock the selected item first.');
+      const opening = before.openings.find(item => kind === Selection.Door && item.id === id);
+      const cutout = before.cutouts.find(item => kind === Selection.Cutout && item.id === id);
+      if (opening?.locked || cutout?.locked || before.walls.some(wall => wall.locked && wall.id === (opening?.wallId ?? cutout?.wallId)))
+        return this.say('Unlock the wall or opening before deleting it.');
       if (kind === Selection.Measure) store().edit('Delete measurement', (d) => deleteMeasure(d, id));
       if (kind === Selection.Fixture) store().edit('Delete fixture', (d) => deleteFixture(d, id));
       if (kind === Selection.Pin) store().edit('Delete pin', (d) => deleteMarker(d, id));
@@ -336,7 +368,7 @@ export class InspectorSystem extends createSystem({
       if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
       if (before === store().plan || !kind) return;
-      this.deleted = { until: performance.now() + 4500, plan: store().plan, kind, id };
+      this.deleted = { plan: store().plan, kind, id };
       this.select(app, Selection.None, '');
       feedback.emit('delete');
       this.say('Deleted.');
@@ -345,7 +377,7 @@ export class InspectorSystem extends createSystem({
       const app = this.app();
       const deleted = this.deleted;
       this.deleted = null;
-      if (!app || !deleted || deleted.plan !== store().plan || performance.now() >= deleted.until) return;
+      if (!app || !deleted || deleted.plan !== store().plan) return;
       store().undo();
       this.select(app, deleted.kind as (typeof Selection)[keyof typeof Selection], deleted.id);
       this.say('Restored.');
@@ -455,7 +487,7 @@ export class InspectorSystem extends createSystem({
       return;
     }
     const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState,'settingsOpen');
-    if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now() > this.deleted.until)) this.deleted = null;
+    if (this.deleted && (!available || exists || plan !== this.deleted.plan)) this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
       this.shownKey = key;
@@ -535,7 +567,10 @@ export class InspectorSystem extends createSystem({
     }
     const fixture = plan.fixtures.find((item) => item.id === id);
     show('insp-hide-real',kind===Selection.Fixture&&fixture?.shape==='box'&&fixture.kind==='real');
-    show('insp-delete',kind!==Selection.HiddenRegion);
+    const lockable = inspectorLockable(plan, kind, id);
+    show('insp-lock', !!lockable);
+    text('insp-lock-label', lockable?.locked ? 'Unlock' : 'Lock');
+    show('insp-delete',kind!==Selection.HiddenRegion && !lockable?.locked);
 
     const opening=plan.openings.find(x=>x.id===id),cutout=plan.cutouts.find(x=>x.id===id),wall=plan.walls.find(x=>x.id===id);
     const item=fixture??opening??cutout;
@@ -559,7 +594,7 @@ export class InspectorSystem extends createSystem({
       text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
       const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {
-        text(`fixture-${field}-value`, formatLength(dimensions[field]));
+        text(`fixture-${field}-value`, (field === 'z' ? 'Elevation' : field[0]!.toUpperCase() + field.slice(1)) + ' ' + formatLength(dimensions[field]));
       }
     }
     if(kind===Selection.HiddenRegion){
@@ -583,8 +618,9 @@ export class InspectorSystem extends createSystem({
       const lengthText = Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
       const from = w.thicknessFrom === 'faces' ? ', measured from both faces' : w.thicknessFrom === 'default' ? ', assumed: only one face seen' : w.thicknessFrom === 'manual' ? ', set by you' : '';
       text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
-      text('wall-height-value',formatLength(w.height));
-      text('wall-thick-value',formatLength(w.thickness)+' thick');
+      text('wall-length-value','Length '+formatLength(clear));
+      text('wall-height-value','Height '+formatLength(w.height));
+      text('wall-thick-value','Thickness '+formatLength(w.thickness));
       show('wall-studs', w.kind === 'new');
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
@@ -622,7 +658,7 @@ export class InspectorSystem extends createSystem({
       for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
-      text('ceiling-height-value',c.height===null?'Height':formatLength(c.height));
+      text('ceiling-height-value',c.height===null?'Height':'Height '+formatLength(c.height));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []), 'ceil-info');
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
@@ -868,6 +904,8 @@ export class InspectorSystem extends createSystem({
   private openKeypad(mode: 'length' | 'thickness' | 'move' | NonNullable<InspectorSystem['dimension']>): void {
     const app = this.app();
     const id = app?.getValue(AppState, 'selectedId');
+    if (app && inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), app.getValue(AppState, 'selectedId') ?? '')?.locked)
+      return this.say('Unlock the selected item first.');
     const plan = editTarget().plan;
     const wall = plan.walls.find((w) => w.id === id);
     if (typeof mode==='string'&&!wall) return;
@@ -883,6 +921,7 @@ export class InspectorSystem extends createSystem({
           ? `Thickness (now ${formatLength(wall!.thickness)}${wall!.knownFace ? '; the seen face stays put' : ''})`
           : 'Move the wall by';
     this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: label });
+    this.keypadError('');
     this.kpDoc?.getElementById('kflip')?.setProperties({ display: mode === 'move' ? 'flex' : 'none' });
     this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: 'Away from me' });
     this.showBuffer();
@@ -900,6 +939,7 @@ export class InspectorSystem extends createSystem({
   private type(text: string): void {
     if (this.buffer.length > 16) return;
     this.buffer += text;
+    this.keypadError('');
     this.showBuffer();
   }
 
@@ -909,18 +949,22 @@ export class InspectorSystem extends createSystem({
     this.kpDoc?.getElementById<UIKit.Text>('kp-preview')?.setProperties({text:inches===null?'':formatLength(inches)});
   }
 
+  private keypadError(text: string): void {
+    this.kpDoc?.getElementById<UIKit.Text>('kp-error')?.setProperties({ text, display: text ? 'flex' : 'none' });
+  }
+
   private commitKeypad(): void {
     if(this.dimension){
       const entry=this.dimension,value=parseLength(this.buffer);
       if(value===null||value<entry.min||value>entry.max||(!entry.allowFeetInches&&this.buffer.includes("'"))||!entry.apply(value)){
-        this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({text:'Dimension does not fit. Check the value and available space.'});return;
+        this.keypadError('Dimension does not fit. Check the value and available space.');return;
       }
       this.say(`${entry.label}: ${formatLength(value)}`);this.closeKeypad();return;
     }
     if (this.kpMode !== 'length') return this.commitWallEdit();
     const length = parseLength(this.buffer);
     if (length === null || length < 1) {
-      this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: "Can't read that. Try 10' 6 1/2\"" });
+      this.keypadError("Can't read that. Try 10' 6 1/2\"");
       return;
     }
     const id = this.app()?.getValue(AppState, 'selectedId');
@@ -946,7 +990,7 @@ export class InspectorSystem extends createSystem({
     if (!ok) {
       // Keep what you typed and say why, so you can fix it.
       const why = store.blocked.count !== refused ? store.blocked.message : 'That length does not work for this wall (both ends are joined to walls that cannot move).';
-      this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: why });
+      this.keypadError(why);
       this.say(why);
       return;
     }
@@ -957,7 +1001,7 @@ export class InspectorSystem extends createSystem({
   /** Thickness or move from the keypad, refused with the reason shown. */
   private commitWallEdit(): void {
     const value = parseLength(this.buffer);
-    const label = (t: string) => this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: t });
+    const label = (t: string) => this.keypadError(t);
     if (value === null || (this.kpMode === 'thickness' ? value < 0.5 || value > 36 : value <= 0)) {
       label(this.kpMode === 'thickness' ? 'Thickness between 1/2" and 36", e.g. 5 1/2' : "Can't read that. Try 1 1/4\" or 2' 3\"");
       return;
