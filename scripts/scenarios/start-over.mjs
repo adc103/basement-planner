@@ -2,7 +2,7 @@
 // confirming second press; Undo brings the plan back. Also: a wall drawn into
 // a doorway is refused with a reason, and the page's import buttons are real
 // buttons (reachable with the keyboard).
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, pinch, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+import { cli, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -53,17 +53,25 @@ pose(LEFT, { x: -0.1, y: 1.3, z: -0.4 });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
 pose(RIGHT, { x: 0.2, y: 1.1, z: -0.25 });
 await sleep(500);
-const open = (name) => targets().find((t) => t.name === name);
-await pinch(open('group-room').position, { after: 500 });
+const waitFor = async (predicate) => {
+  const deadline=Date.now()+15000;
+  do { if(predicate())return true; await sleep(250); }while(Date.now()<deadline);
+  return false;
+};
+await clickWristControl('group-room');
 const before = st().walls;
-await pinch(open('start-over').position, { after: 500 });
+if(before<=0)throw Error('Start over requires a nonempty plan');
+await clickWristControl('start-over');
 check('first press of Start over only asks', st().walls === before && /Press Start over again/.test(st().message), st().message);
-await pinch(open('start-over').position, { after: 1200 });
+await clickWristControl('start-over');
+await waitFor(()=>st().walls===0&&!st().captureLoaded&&/Undo restores the previous active plan/.test(st().message));
 check('second press clears the plan', st().walls === 0, `${st().walls} walls`);
 check('and the scan', !st().captureLoaded, String(st().captureLoaded));
 check('and says Undo brings the plan back', /Undo restores the previous active plan/.test(st().message), st().message);
-await pinch(open('undo').position, { after: 500 });
-check('Undo brings the plan back', st().walls === before, `${st().walls} walls`);
+await clickWristControl('undo');
+const restored=await waitFor(()=>st().walls===before);
+check('Undo brings the plan back', restored, `${st().walls} walls; ${st().message}`);
+if(!restored)throw Error('Cannot test restoring the original nonempty plan after failed Undo');
 
 // After a reload Undo is gone: Restore previous plan on the page brings it back.
 const kept = st().walls;

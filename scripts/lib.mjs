@@ -168,6 +168,33 @@ export async function pressKeyWithDrift(from,to) {
   finally{cli(['xr','set-select-value'],{device:RIGHT,value:0});}
   await sleep(300);
 }
+// Moving wrist controls must be aimed at their current native hit, not a stale
+// layout coordinate. Wait for the SDK to accept the intended target before
+// pressing exactly once. A genuine occlusion or missed action still fails.
+export async function clickWristControl(name) {
+  let hit;
+  const deadline=Date.now()+15000;
+  do {
+    const target=targets().find(t=>t.name===name);
+    if(target){
+      await aim(target.position);
+      await sleep(150);
+      hit=cli(['browser','run','scripts/check-panel-pointer.mjs']).result;
+      if(hit.panel==='menu'&&hit.ancestors.includes(name)){
+        // Keep the trigger down across slow software-rendered frames, then
+        // release once; never retry a click that could have toggled state.
+        cli(['xr','set-select-value'],{device:RIGHT,value:1});
+        try{await sleep(300);}
+        finally{cli(['xr','set-select-value'],{device:RIGHT,value:0});}
+        await sleep(400);
+        return;
+      }
+    }
+    await sleep(150);
+  }while(Date.now()<deadline);
+  throw Error('Wrist control '+name+' did not receive a native hit: '+JSON.stringify(hit??null));
+}
+
 export async function clickUi(name) {
   // Panels can take a few frames to appear or re-lay out after a selection.
   let t;
