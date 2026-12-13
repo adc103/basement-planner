@@ -99,11 +99,9 @@ check('Clear finish restores built-in wall and hides the row',!material().materi
 
 await clickUi('insp-ask-ai');
 check('Ask AI opens with the inspected wall still attached',state(app).workspaceOpen&&state(app).selectedId===selectedWall&&state(app).selectedKind==='wall');
-check('Inspector opens the compact AI pill',targets().some(t=>t.name==='ai-pill-expand')&&!targets().some(t=>t.name==='ai-close'));
-await clickUi('ai-pill-expand');
-check('Expanding the pill restores the full chat',targets().some(t=>t.name==='ai-close'));
+check('Inspector opens the same full AI workspace',targets().some(t=>t.name==='ai-close')&&!targets().some(t=>t.name==='ai-pill-expand'));
 await clickUi('ai-close');
-check('Closing expanded chat returns to the selected Inspector',!state(app).workspaceOpen&&state(app).selectedId===selectedWall);
+check('Closing chat returns to the selected Inspector',!state(app).workspaceOpen&&state(app).selectedId===selectedWall);
 await clickUi('insp-close');
 cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
 cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});

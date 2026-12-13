@@ -26,26 +26,14 @@
   .tactile:active { background-color: #253f50; }
 </style>
 <Panel id="workspace-root" class="root">
-  <div id="ai-command-pill" class="body" style="display: none; gap: 6px">
-    <div id="ai-pill-status" class="muted" style="max-height: 30px; overflow: hidden">Ready</div>
-    <div class="row">
-      <Button id="ai-pill-speak" class="tactile" size="sm" variant="primary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Speak</ButtonLabel></Button>
-      <Button id="ai-pill-voice-send" class="tactile" size="sm" variant="primary" style="display: none"><ButtonLabel>Send now</ButtonLabel></Button>
-      <Button id="ai-pill-stop" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
-      <Button id="ai-pill-expand" class="tactile" size="sm" variant="secondary"><ButtonLabel>Expand chat</ButtonLabel></Button>
-      <Button id="ai-pill-done" class="tactile" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
-    </div>
-  </div>
   <div id="ai-body" class="body">
     <div id="ai-header" class="row header">
       <div style="flex-grow: 1; flex-shrink: 0; min-width: 0px; gap: 2px">
         <div id="ai-title" class="title">Ask AI</div>
       </div>
       <div id="ai-header-actions" class="header-actions">
-        <Button id="ai-walk-talk" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel>Walk &amp; Talk</ButtonLabel></Button>
         <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
         <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Voice off</ButtonLabel></Button>
-        <Button id="ai-tuck" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel>Tuck</ButtonLabel></Button>
          <Button id="ai-size-toggle" class="header-button tactile" size="sm" variant="tertiary"><ButtonLabel id="ai-size-label">Compact</ButtonLabel></Button>
         <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonLabel id="ai-new-chat-label">New chat</ButtonLabel></Button>
         <Button id="ai-close" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
