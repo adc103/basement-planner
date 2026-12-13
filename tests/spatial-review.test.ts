@@ -161,3 +161,19 @@ describe('proposal replay regression coverage',()=>{
     expect(Object.keys(store.plan.materials)).toEqual(['swatch-0000ff']);
   });
 });
+
+it('invalidates an in-flight AI request when a preview is edited, undone, replaced or filtered',()=>{
+  const store=new PlanStore(createEmptyPlan()),review=new ProposalReview(),base=store.plan;
+  review.propose(base,{summary:'Layout',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}},{kind:'setDefaultFloorFinish',finish:'tile'}]});
+  const state=review.requestState(base),undo=review.captureEditState()!;
+  expect(review.matchesRequest(base,state)).toBe(true);
+  expect(review.editPreview(base,d=>{d.walls[0].height=90;})).toBe(true);
+  expect(review.matchesRequest(base,state)).toBe(false);
+  expect(review.restoreEditState(base,undo)).toBe(true);
+  expect(review.matchesRequest(base,state)).toBe(false);
+  const beforeToggle=review.requestState(base);
+  review.toggleChange(base,1,false);
+  expect(review.matchesRequest(base,beforeToggle)).toBe(false);
+  const beforeDiscard=review.requestState(base);
+  review.discard();expect(review.matchesRequest(base,beforeDiscard)).toBe(false);
+});

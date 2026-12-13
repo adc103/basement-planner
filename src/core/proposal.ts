@@ -524,6 +524,9 @@ export function changedIds<T extends { id: string }>(before: readonly T[], after
   return new Set([...old.keys(), ...added.keys()].filter((id) => old.get(id) !== added.get(id)));
 }
 
+export type PreviewEditState={after:Plan;unadjusted:Plan;swatches:Map<string,{target:SurfaceTarget;material:SurfaceMaterial}>;swatchIds:Set<string>;outcome:ProposalOutcome|undefined};
+export type ProposalRequestState={base:Plan;preview:Plan|null;revision:number;editRevision:number};
+
 export class ProposalReview {
   activeProposal: Proposal | null = null;
   lastAppliedProposal: Proposal | null = null;
@@ -541,6 +544,20 @@ export class ProposalReview {
   private dependencies:number[][]=[];
   private unadjusted:Plan|null=null;
   previewRevision=0;
+  private editRevision=0;
+  requestState(base:Plan):ProposalRequestState{return {base,preview:this.after,revision:this.previewRevision,editRevision:this.editRevision};}
+  matchesRequest(base:Plan,state:ProposalRequestState):boolean{return base===state.base&&this.after===state.preview&&this.previewRevision===state.revision&&this.editRevision===state.editRevision;}
+  captureEditState():PreviewEditState|null{
+    return this.after&&this.unadjusted?{after:this.after,unadjusted:this.unadjusted,swatches:new Map(this.swatches),swatchIds:new Set(this.swatchIds),outcome:this.outcome}:null;
+  }
+  restoreEditState(base:Plan,state:PreviewEditState):boolean{
+    if(!this.isCurrent(base))return false;
+    try{validatePreviewGeometry(base,state.after);}catch{return false;}
+    this.after=state.after;this.unadjusted=state.unadjusted;
+    this.swatches=new Map(state.swatches);this.swatchIds=new Set(state.swatchIds);this.outcome=state.outcome;
+    this.editRevision++;this.comparisonFade=null;this.previewCompareMode='after';
+    this.refreshDiff(base,state.after);this.notify();return true;
+  }
   /** Null is the ordinary binary compare; a slider opts into ghost blending. */
   comparisonFade:number|null=null;
 
@@ -650,7 +667,7 @@ export class ProposalReview {
     validatePreviewGeometry(base,next);
     this.swatches.set(JSON.stringify(target),{target,material});this.swatchIds=ids;
     this.after=next;this.unadjusted=baseline;
-    this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';
+    this.editRevision++;this.comparisonFade=null;this.previewCompareMode='after';
     this.refreshDiff(base,next);this.notify();
   }
 
@@ -713,6 +730,7 @@ export class ProposalReview {
       this.after = produce(next, d => { d.updatedAt = new Date().toISOString(); });
       this.refreshDiff(base, this.after);
       this.outcome = 'edited';
+      this.editRevision++;
       this.notify();
       return true;
     } catch { return false; }

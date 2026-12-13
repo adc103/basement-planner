@@ -7,7 +7,7 @@ type MaterialAction=Extract<SurfaceAction,{kind:'previewMaterial'}>;
 
 /** A swatch never writes to the committed store, even while comparing Before.
  * Use the ordinary proposal validator for both new and existing previews. */
-export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'>,_target:PlanEditTarget,action:MaterialAction):string {
+export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'>,target:PlanEditTarget,action:MaterialAction):string {
   const {store,review}=session;
   const current=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
   const checked=resolveSpatialSurface({id:'local-material',title:'Preview material',anchor:{kind:'viewer'},
@@ -15,7 +15,7 @@ export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'
   const block=checked.blocks[0];
   if(block.kind!=='actions'||block.items[0].action.kind!=='previewMaterial')throw Error('Invalid material action.');
   const local=block.items[0].action;
-  review.previewMaterial(store.plan,local.target,local.material);
+  target.previewMaterial(local.target,local.material);
   return 'Preview: '+local.material.label+'. Apply to keep it.';
 }
 

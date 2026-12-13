@@ -1,5 +1,7 @@
 import type { Draft } from 'immer';
 import type { Plan } from '../core/plan.js';
+import type { PreviewEditState } from '../core/proposal.js';
+import type { SurfaceTarget, SurfaceMaterial } from '../core/spatialUI.js';
 import { appContext } from './context.js';
 import type { PlanSession } from './planSession.js';
 
@@ -8,8 +10,8 @@ export class PlanEditTarget {
   private group: 'preview' | 'base' | null = null;
   private groupRecorded = false;
   private groupOwner: unknown;
-  private previewUndo: Plan[] = [];
-  private previewRedo: Plan[] = [];
+  private previewUndo: PreviewEditState[] = [];
+  private previewRedo: PreviewEditState[] = [];
   private previewOwner: unknown;
   private previewRevision=-1;
   constructor(private readonly session: PlanSession) {}
@@ -30,7 +32,7 @@ export class PlanEditTarget {
     }
     return owner !== null;
   }
-  private push(stack: Plan[], plan: Plan): void {
+  private push(stack: PreviewEditState[], plan: PreviewEditState): void {
     if (stack.length >= HISTORY_LIMIT) stack.shift();
     stack.push(plan);
   }
@@ -42,9 +44,9 @@ export class PlanEditTarget {
     if (review.isEditingPreview(store.plan)) {
       if (this.group === 'base' || (this.group === 'preview' && this.groupOwner !== review.activeProposal)) return undefined as T;
       let result: T = undefined as T;
-      const previous = review.previewPlan!;
+      const previous = review.captureEditState()!;
       if (!review.editPreview(store.plan, d => { result = recipe(d); })) return undefined as T;
-      if (previous !== review.previewPlan && (!this.group || !this.groupRecorded)) {
+      if (previous.after !== review.previewPlan && (!this.group || !this.groupRecorded)) {
         this.push(this.previewUndo, previous);
         this.previewRedo.length = 0;
         this.groupRecorded = !!this.group;
@@ -53,6 +55,13 @@ export class PlanEditTarget {
     }
     if (this.group === 'preview') return undefined as T;
     return store.edit(label, recipe);
+  }
+  previewMaterial(target:SurfaceTarget,material:SurfaceMaterial):void{
+    const {store,review}=this.session;
+    this.syncOwner();
+    const previous=review.isCurrent(store.plan)?review.captureEditState():null;
+    review.previewMaterial(store.plan,target,material);
+    if(previous&&previous.after!==review.previewPlan){this.push(this.previewUndo,previous);this.previewRedo.length=0;}
   }
   begin(label: string): void {
     this.end();
@@ -67,13 +76,13 @@ export class PlanEditTarget {
     this.group = null;
     this.groupOwner = null;
   }
-  private step(from: Plan[], to: Plan[]): string | null {
+  private step(from: PreviewEditState[], to: PreviewEditState[]): string | null {
     const {store, review} = this.session;
-    const previous = from.at(-1), current = review.previewPlan;
+    const previous = from.at(-1), current = review.captureEditState();
     if (!previous || !current) return null;
     const mode = review.previewCompareMode;
     review.previewCompareMode = 'after';
-    if (!review.editPreview(store.plan, d => { Object.assign(d, previous); })) {
+    if (!review.restoreEditState(store.plan, previous)) {
       review.previewCompareMode = mode;
       return null;
     }

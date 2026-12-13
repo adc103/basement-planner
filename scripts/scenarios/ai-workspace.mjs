@@ -139,10 +139,8 @@ try {
     await clickUi('spatial-swatch-3');
     await clickUi('spatial-surface-dismiss');
     await clickUi('ai-pill-expand');
-    check('edited review exposes a refine action',await waitUntil(()=>shown('ai-refine')));
-    await clickUi('ai-refine');
-    check('refinement carries the manually adjusted preview',await waitUntil(()=>browser('status').calls.at(-1)?.prompt.startsWith('Refine around my edits'))&&browser('status').calls.at(-1)?.adjustedPreview===true);
-    check('refinement finishes',await waitUntil(()=>shown('ai-send')));
+    check('swatch selection does not expose manual refinement',await waitUntil(()=>!shown('ai-refine')));
+    check('swatch preview can still be undone',await waitUntil(()=>shown('ai-proposal-undo')));
     await clickUi('ai-brief');
     const brief='Warm oak, keep the sofa';
     check('shared VR keyboard edits the design brief',browser('type',brief).typed===brief&&shown('key-send'));

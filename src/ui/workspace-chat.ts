@@ -220,7 +220,7 @@ export class WorkspaceChat {
       const artifact = entry.artifact;
       if (!artifact) continue;
       const current = artifact.instance === active;
-      if (artifact.instance === applied && selection && !artifact.applied) {
+      if (artifact.instance === applied && selection) {
         artifact.applied = true;
         artifact.snapshot=structuredClone(selection);
         for(const child of [...artifact.chips.children]){child.removeFromParent();if(child instanceof UIKit.Component)this.disposeComponent(child);}

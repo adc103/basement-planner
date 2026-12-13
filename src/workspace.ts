@@ -1,6 +1,6 @@
 import {NO_SCAN_HINT,alignedCapture} from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
-import { type Proposal } from './core/proposal.js';
+import { type Proposal, type ProposalRequestState } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
 import { elementAnchor } from './core/aiSpatial.js';
@@ -915,7 +915,7 @@ export class WorkspaceSystem extends createSystem({
     const review = session.review;
     const proposal = review.isCurrent(base) ? review.selectedProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
-    const requestPreview=review.previewPlan,requestRevision=review.previewRevision;
+    const requestState=review.requestState(base);
     const kind = this.inspectorSelection?.kind??app.getValue(AppState, 'selectedKind');
     const id = this.inspectorSelection?.id??app.getValue(AppState, 'selectedId');
     this.inspectorSelection=undefined;
@@ -953,7 +953,7 @@ export class WorkspaceSystem extends createSystem({
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.olderHistory = rememberOlderTurn(this.olderHistory, this.history.shift()!);
-      this.finishAIReply(session, result, base, requestPreview, requestRevision);
+      this.finishAIReply(session, result, requestState);
       this.disposePendingDraft();
       this.paintPhotos();
       openCamera = result.action === 'openCamera';
@@ -981,13 +981,13 @@ export class WorkspaceSystem extends createSystem({
 
   // Requests may finish after committed edits. Keep the answer and its saved
   // artifact even if the proposal no longer fits the latest plan.
-  private finishAIReply(session: Pick<PlanSession, 'store' | 'review'>, result: AIResult, requestBase:typeof session.store.plan, requestPreview:typeof session.review.previewPlan, requestRevision:number): void {
+  private finishAIReply(session: Pick<PlanSession, 'store' | 'review'>, result: AIResult, requestState:ProposalRequestState): void {
     const { store, review } = session;
     let artifact = result.proposal;
     let warning = '';
     if (result.proposal) {
       try {
-        if(store.plan!==requestBase||review.previewPlan!==requestPreview||review.previewRevision!==requestRevision)throw Error('The plan or preview changed.');
+        if(!review.matchesRequest(store.plan,requestState))throw Error('The plan or preview changed.');
         review.propose(store.plan, result.proposal);
         artifact = review.activeProposal!;
       } catch {
@@ -1047,8 +1047,10 @@ export class WorkspaceSystem extends createSystem({
         }
         if(action.kind==='toggleProposalChange'){
           if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active proposal.';
+          const before=review.keptCount;
           review.toggleChange(store.plan,action.changeIndex,action.checked);
-          return review.keptCount+' of '+review.changeCount+' changes kept.';
+          const dependentDrops=before-review.keptCount-1;
+          return review.keptCount+' of '+review.changeCount+' changes kept.'+(dependentDrops>0?' '+dependentDrops+' dependent '+(dependentDrops===1?'change also dropped.':'changes also dropped.'):'');
         }
         if(action.kind==='applyProposal'||action.kind==='discardProposal'){
           if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active preview.';
