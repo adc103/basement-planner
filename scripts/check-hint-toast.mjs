@@ -12,12 +12,13 @@ export default async function checkHintToast({page, frame}) {
       for (let node = toast; node; node = node.parent) if (!node.visible) return false;
       return true;
     };
+    const beforeVisible=isVisible();
     const message = 'Measure hint confirmation';
     statusBus.confirm(message, performance.now());
     const end = performance.now() + 2500;
     do {
       const status = statusBus.resolve(performance.now());
-      if (isVisible() && status === message) return {visible: true, status};
+      if (isVisible() && status === message) return {visible: true, status,beforeVisible};
       await new Promise(resolve => setTimeout(resolve, 20));
     } while (performance.now() < end);
     return {visible: false, status:statusBus.resolve(performance.now()), meshVisible:isVisible()};

@@ -1,3 +1,8 @@
+import { Vector3 } from '@iwsdk/core';
+import { EditToolsSystem } from '../src/tools/edit-tools';
+import { createPlanSession } from '../src/app/planSession';
+import { createAppContext } from '../src/app/context';
+import { INCH_M } from '../src/core/units';
 import { describe, expect, it } from 'vitest';
 import { doorClearances, handlesFor, resizeVolume, volumeBounds } from '../src/core/handles';
 import { addOpening, addWallBetween } from '../src/core/ops';
@@ -48,4 +53,30 @@ it('provides eight rotated edge/corner handles and a top handle for unlocked box
  }
  plan.fixtures[0].locked=true;plan.hiddenRegions[0].locked=true;
  expect(handlesFor(plan,'fixture','box')).toEqual([]);expect(handlesFor(plan,'hidden-region','region')).toEqual([]);
+});
+
+it('commits fixture width and hidden-region height drags through EditToolsSystem',()=>{
+ const session=createPlanSession({storage:null});createAppContext(session);
+ try{
+  session.store.edit('seed',d=>{
+   d.fixtures.push(FixtureSchema.parse({id:'box',kind:'real',category:'table',shape:'box',source:'scan',x:10,y:20,z:0,yaw:0,width:40,depth:20,height:30,attachment:{kind:'floor'}}));
+   d.hiddenRegions.push(HiddenRegionSchema.parse({id:'region',label:'Hide',x:10,y:20,z:0,width:40,depth:20,height:30}));
+  });
+  // Drive the actual drag handlers with deterministic controller samples.
+  const system=Object.create(EditToolsSystem.prototype) as any;
+  system.held3=new Vector3();system.reachTo=()=>1;
+  const app={setValue:()=>{}};
+  const drag=(kind:string,id:string,top:boolean,dx:number,dz:number)=>{
+   const h=handlesFor(session.store.plan,kind,id).find(v=>v.kind==='volume-resize'&&(top?v.top:v.sx===1&&v.sy===0))!;
+   system.heldPoint=()=>{system.held3.y=h.z*INCH_M;return {x:h.x,y:h.y};};
+   system.beginDrag(h);
+   system.heldPoint=()=>{system.held3.y=(h.z+dz)*INCH_M;return {x:h.x+dx,y:h.y};};
+   system.continueVolumeResize(app,system.drag);
+   session.store.end();
+  };
+  drag('fixture','box',false,12,0);
+  expect(session.store.plan.fixtures[0]).toMatchObject({width:52,x:16,depth:20,height:30});
+  drag('hidden-region','region',true,0,10);
+  expect(session.store.plan.hiddenRegions[0]).toMatchObject({height:40,z:0,width:40});
+ }finally{session.dispose();}
 });

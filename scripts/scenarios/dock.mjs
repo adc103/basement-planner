@@ -281,7 +281,7 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.35, z: -0.6 
 await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
-// Lower the wrist: the dock closes, so the right ray can't hit it; a hint appears as a toast instead.
+// Lower the wrist: the dock closes without a resting-hint toast.
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(500);
 check('lowering the wrist closes the dock', !shown().has('group-room'));
@@ -300,7 +300,7 @@ check('the lowered wrist remains closed with the Measure tool', !shown().has('gr
 // Publish and sample the transient in the same browser command: starting a
 // second CLI process can take longer than the 3.5s confirmation lifetime.
 const toast = cli(['browser','run','scripts/check-hint-toast.mjs']).result;
-check('hints still reach you while it is closed', toast.visible === true, JSON.stringify(toast));
+check('resting hints stay hidden, but a real confirmation still reaches you', toast.beforeVisible === false && toast.visible === true, JSON.stringify(toast));
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

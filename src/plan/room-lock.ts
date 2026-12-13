@@ -33,7 +33,7 @@ export interface LockSession {
 }
 export interface LockDeps {
   readHandle(key: string): string | null;
-  writeHandle(key: string, handle: string): void;
+  writeHandle(key: string, handle: string | null): void;
   log(message: string): void;
   say(message: string): void;
   now(): number;
@@ -245,10 +245,14 @@ export class RoomLock {
       const anchor = made = await pending;
       if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
       old=this.deps.readHandle(this.key);
-      const remove=async (id:string)=>{try{await session?.deletePersistentAnchor?.(id);}catch{/* Already gone or unavailable. */}};
+      const remove=async (id:string):Promise<boolean>=>{
+        if(!session?.deletePersistentAnchor)return false;
+        try{await session.deletePersistentAnchor(id);return true;}catch{return false;}
+      };
       if(anchor.requestPersistentHandle){
-        if(old)await remove(old);
+        const removed=old?await remove(old):false;
         if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+        if(removed&&this.deps.readHandle(this.key)===old)this.deps.writeHandle(this.key,null);
         try{handle=await anchor.requestPersistentHandle();}
         catch(err){
           if(!(err&&typeof err==='object'&&'name' in err&&err.name==='InvalidStateError'))throw err;
@@ -288,7 +292,7 @@ export class RoomLock {
           this.deps.say(`Could not save the room position: ${why}. The plan stays put this visit, but won't be restored next time.`);
           this.reason = why;
         }
-        // The old anchor (if any) and its handle stay.
+        // A live old anchor (if any) stays; a deleted persistent handle is not restored.
         if (!this.anchor) this.status = 'unanchored';
       }
       return false;

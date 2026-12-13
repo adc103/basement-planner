@@ -16,7 +16,7 @@ function setup(handles: Record<string, string> = { plan: 'h-old' }, protectedHan
   const logs: string[] = [];
   const lock = new RoomLock({
     readHandle: (k) => store[k] ?? null,
-    writeHandle: (k, h) => (store[k] = h),
+    writeHandle: (k, h) => {if(h===null)delete store[k];else store[k]=h;},
     log: (m) => logs.push(m),
     say: (m) => said.push(m),
     now: () => now,
@@ -300,4 +300,12 @@ it('does not loop on a persistent quota error or delete protected variants',asyn
  const make=async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{calls++;throw Object.assign(new Error('quota'),{name:'InvalidStateError'});}});
  expect(await lock.save(make,null)).toBe(false);advance(10000);lock.frame(()=>null,make);await tick();
  expect(deleted).not.toContain('variant');expect(calls).toBe(2);
+});
+
+it('does not retain a deleted handle when replacement persistence fails',async()=>{
+ const {lock,store}=setup();
+ lock.sessionStarted({restorePersistentAnchor:async()=>anchor('a'),deletePersistentAnchor:async()=>{}});
+ lock.floorSpaceReady();await tick();lock.placedByHand();
+ expect(await lock.save(async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{throw Error('unavailable');}}),null)).toBe(false);
+ expect(store.plan).toBeUndefined();
 });
