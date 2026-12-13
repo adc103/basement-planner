@@ -14,8 +14,8 @@
  *
  * Every async step is tied to the epoch it started in (session, plan,
  * reference-space reset): a result from an older epoch is dropped (and an
- * anchor it made, deleted). A saved handle is only replaced once a new one is
- * saved, and never cleared because a restore failed.
+ * anchor it made, deleted). A saved handle is retained on restore failure; a
+ * deliberate replacement releases its previous persistent slot before saving.
  */
 
 export type LockStatus = 'off' | 'waiting-floor' | 'restoring' | 'placed' | 'lost' | 'unanchored';
@@ -29,6 +29,7 @@ export interface LockAnchor {
 export interface LockSession {
   restorePersistentAnchor?: (handle: string) => Promise<LockAnchor>;
   deletePersistentAnchor?: (handle: string) => Promise<void>;
+  persistentAnchors?: Iterable<string>;
 }
 export interface LockDeps {
   readHandle(key: string): string | null;
@@ -36,6 +37,7 @@ export interface LockDeps {
   log(message: string): void;
   say(message: string): void;
   now(): number;
+  protectedHandles?(): ReadonlySet<string>;
 }
 /** A pose read from an anchor this frame: the plan transform it gives, or null when not tracked. */
 export type PoseReader = (anchor: LockAnchor) => { theta: number; tx: number; tz: number } | null;
@@ -237,16 +239,34 @@ export class RoomLock {
     const session = this.session;
     let old: string | null = null;
     let handle: string | undefined;
+    let made:LockAnchor|undefined;
     try {
-      const anchor = await pending;
-      handle = await anchor.requestPersistentHandle?.();
-      if (epoch !== this.epoch) {
+      const anchor = made = await pending;
+      if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+      old=this.deps.readHandle(this.key);
+      const remove=async (id:string)=>{try{await session?.deletePersistentAnchor?.(id);}catch{/* Already gone or unavailable. */}};
+      if(anchor.requestPersistentHandle){
+        if(old)await remove(old);
+        if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+        try{handle=await anchor.requestPersistentHandle();}
+        catch(err){
+          if(!(err&&typeof err==='object'&&'name' in err&&err.name==='InvalidStateError'))throw err;
+          const protectedIds=this.deps.protectedHandles?.()??new Set<string>();
+          for(const id of session?.persistentAnchors??[]){
+            if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+            if(id!==old&&!protectedIds.has(id))await remove(id);
+          }
+          if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+          handle=await anchor.requestPersistentHandle();
+        }
+      }
+      if (epoch !== this.epoch||this.saveToken!==token) {
         anchor.delete?.();
+        if(handle)await remove(handle);
         return false;
       }
       // Everything about the active lock is settled here, synchronously, before
       // any further await: leaving AR during the cleanup below can't undo it.
-      old = this.deps.readHandle(this.key);
       if (handle) this.deps.writeHandle(this.key, handle);
       this.anchor?.delete?.();
       this.anchor = anchor;
@@ -255,11 +275,12 @@ export class RoomLock {
       if (done) this.deps.say(done);
       this.deps.log(handle ? 'room position saved' : 'anchor made but not saved: placement kept for this visit only');
     } catch (err) {
+      made?.delete?.();
       const why = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       // Always in the debug report, whatever happens next.
       this.deps.log(`room position save failed (try ${attempt + 1}): ${why}`);
       if (epoch === this.epoch) {
-        if (attempt < SAVE_RETRIES) {
+        if (attempt < SAVE_RETRIES && !(err&&typeof err==='object'&&'name' in err&&err.name==='InvalidStateError')) {
           // Often transient on a headset (tracking still settling just after entering): try again shortly.
           this.retry = { at: this.deps.now() + SAVE_RETRY_MS, done, attempt: attempt + 1 };
         } else {
@@ -273,8 +294,6 @@ export class RoomLock {
     } finally {
       if (this.saveToken === token) this.saveToken = null;
     }
-    // Only now let the old one go: cleanup only, it touches no lock state.
-    if (old && handle && old !== handle) await session?.deletePersistentAnchor?.(old).catch(() => undefined);
     return true;
   }
 

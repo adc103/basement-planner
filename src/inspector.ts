@@ -77,7 +77,7 @@ export class InspectorSystem extends createSystem({
 }) {
   private panel: Entity | undefined;
   private closeRoomKeyboard?: () => void;
-  private deleted: { plan: Plan; kind: string; id: string } | null = null;
+  private deleted: { plan: Plan; kind: string; id: string; expires:number } | null = null;
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
@@ -389,11 +389,12 @@ export class InspectorSystem extends createSystem({
       if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
       if (before === store().plan || !kind) return;
-      this.deleted = { plan: store().plan, kind, id };
+      this.deleted = { plan: store().plan, kind, id, expires:performance.now()+6000 };
       this.select(app, Selection.None, '');
       feedback.emit('delete');
       this.say('Deleted.');
     });
+    on(this.doc,'insp-dismiss-delete',()=>{this.deleted=null;});
     on(this.doc, 'insp-undo-delete', () => {
       const app = this.app();
       const deleted = this.deleted;
@@ -508,7 +509,7 @@ export class InspectorSystem extends createSystem({
       return;
     }
     const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState,'settingsOpen');
-    if (this.deleted && (!available || exists || plan !== this.deleted.plan)) this.deleted = null;
+    if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now()>=this.deleted.expires)) this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
       this.closeRoomKeyboard?.();

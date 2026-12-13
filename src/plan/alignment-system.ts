@@ -123,6 +123,15 @@ export class AlignmentSystem extends createSystem({
     },
     say: (m) => this.withApp((app) => this.say(app, m)),
     now: () => performance.now(),
+    protectedHandles: () => {
+      const session=appContext().session;
+      const ids=new Set<string>();
+      const protect=(createdAt:string)=>{const handle=readHandle(KEY_PREFIX+createdAt);if(handle)ids.add(handle);};
+      protect(session.store.plan.createdAt);
+      for(const variant of session.readLayoutVariants().list)if(variant.plan)protect(variant.plan.createdAt);
+      for(const backup of session.backups())if(backup.plan)protect(backup.plan.createdAt);
+      return ids;
+    },
   });
   private seenResets = 0;
   private lockChanges = 0;

@@ -1,5 +1,5 @@
 import { RENDER_ORDER } from '../plan/surface-style.js';
-import { CanvasTexture, DoubleSide, Euler, Group, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
+import { CanvasTexture, DoubleSide, Euler, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
 
 const WIDTH = 2048, HEIGHT = 112;
 const MAX_PITCH = Math.PI * 25 / 180;
@@ -40,8 +40,9 @@ export class DimensionHUD {
       canvas.height = i === wrappedSlot ? 480 : HEIGHT;
       const ctx = canvas.getContext('2d')!;
       const texture = new CanvasTexture(canvas);
-      texture.minFilter = LinearFilter;
-      texture.generateMipmaps = false;
+      texture.minFilter = LinearMipmapLinearFilter;
+      texture.generateMipmaps = true;
+      texture.anisotropy = 4;
       const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
         map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, side: DoubleSide,
       }));

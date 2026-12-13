@@ -499,8 +499,10 @@ export class WorkspaceSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
     if (id !== this.selectedId || kind !== this.selectedKind || this.paintedMarks !== this.marks.length || this.paintedPhotoCount !== this.photos.length || this.paintedFileCount!==this.files.length) {
+      const selectionChanged=id!==this.selectedId||kind!==this.selectedKind;
       this.selectedId = id;
       this.selectedKind = kind;
+      if(selectionChanged)this.setText('ai-pill-status',id&&kind!=='none'?'Selected '+kind:'Ready');
       this.paintedMarks = this.marks.length;
       this.paintedPhotoCount = this.photos.length;
       this.paintedFileCount=this.files.length;
@@ -1187,9 +1189,8 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-body')?.setProperties({display:on?'none':'flex'});
     this.doc?.getElementById('ai-command-pill')?.setProperties({display:on?'flex':'none'});
     this.doc?.getElementById('workspace-root')?.setProperties({width:on?420:this.compact?700:920});
-    if(on){this.setFollowing(false);this.keyboard?.blur();}
+    if(on)this.keyboard?.blur();
     this.keyboard?.setEnabled(!on&&!this.aiRequest&&!this.voiceRequest&&!this.marking&&!this.cameraMode&&!this.walkTalk);
-    this.place();
   }
 
   private editBrief():void{

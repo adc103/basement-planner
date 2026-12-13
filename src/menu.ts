@@ -1,6 +1,6 @@
 import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
-import { CONFIRM_MS, statusBus } from './app/status-bus.js';
+import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
@@ -18,7 +18,7 @@ import { OneEuroFilter } from './ui/one-euro.js';
 
 const ABOVE_WRIST_M = 0.14;
 /** The wrist menu holds still this long after a press ends, ms. */
-const PRESS_HOLD_MS = 250;
+const PRESS_HOLD_MS = 200;
 /** The wrist menu faces this far below the middle of the eyes, meters. */
 const AIM_BELOW_EYES_M = 0.15;
 
@@ -124,10 +124,9 @@ export class MenuSystem extends createSystem({
   private readonly filterZ = new OneEuroFilter();
   private placed = false;
   private readonly dockAnchor = new Vector3();
-  private restingHeight = 0;
   private askAIActive = false;
   private holdUntil = 0;
-  private hintUntil = 0;
+  private wasPressed = false;
   private statusText = '';
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
@@ -195,7 +194,7 @@ export class MenuSystem extends createSystem({
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
-      const click=()=>{feedback.unlock();fn();};
+      const click=()=>{this.holdUntil=performance.now()+PRESS_HOLD_MS;feedback.unlock();fn();};
       el?.addEventListener('click', click);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
@@ -532,7 +531,6 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('walk-clear-marks')?.setProperties({ display: clearMarksVisible ? 'flex' : 'none' });
     }
     const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
-    const wristLowered = this.shown === true && !visible;
     if (visible !== this.shown) {
       this.shown = visible;
       setPanelActive(this.panel, visible);
@@ -541,7 +539,7 @@ export class MenuSystem extends createSystem({
       this.wasXR = false;
       this.placed = false;
       this.holdUntil = 0;
-      this.hintUntil = 0;
+      this.wasPressed = false;
       return this.hints.clearFrom(0);
     }
     if (!this.wasXR) {
@@ -593,12 +591,8 @@ export class MenuSystem extends createSystem({
     context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
     const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
-    // Give the current contextual hint a fresh, bounded handoff when the
-    // wrist lowers or the active tool changes while the menu is closed.
-    if (visible) this.hintUntil = 0;
-    else if (wristLowered || changingTool) this.hintUntil = now + CONFIRM_MS;
     const statusText = statusBus.resolve(now);
-    const toast = statusBus.wristToast(now, visible, walkControls && voiceState === 'waiting', now < this.hintUntil);
+    const toast = statusBus.wristToast(now, visible, walkControls && voiceState === 'waiting', false);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
@@ -704,9 +698,11 @@ export class MenuSystem extends createSystem({
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
     const now = performance.now();
-    if (this.panel?.hasComponent(Pressed)) this.holdUntil = now + PRESS_HOLD_MS;
+    const pressed=!!this.panel?.hasComponent(Pressed);
+    if(pressed&&!this.wasPressed)this.holdUntil=now+PRESS_HOLD_MS;
+    this.wasPressed=pressed;
     if (this.grip.y > TRACKED_MIN_Y) {
-      this.target.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z);
+      this.target.set(this.grip.x, this.grip.y + .035, this.grip.z);
     } else {
       this.player.head.getWorldQuaternion(this.headQuat);
       this.fwd.set(-0.25, -0.35, -0.6).applyQuaternion(this.headQuat);
@@ -725,10 +721,9 @@ export class MenuSystem extends createSystem({
     // Centred on the headset left to right (no lean towards one eye); aimed a little below the eyes,
     // so a right hand resting low is in front of the panel and its ray can press it.
     obj.position.copy(this.dockAnchor);
-    if (!this.placed || now >= this.holdUntil) obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
+    obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
     const height = this.doc?.getElementById('menu-root')?.size.peek()?.[1] ?? 0;
-    if (height && !this.restingHeight) this.restingHeight = height;
-    if (height) obj.translateY((this.restingHeight - height) * .005 * obj.scale.y);
+    if (height) obj.translateY(height * .005 * obj.scale.y);
     this.placed = true;
   }
 
