@@ -11,7 +11,7 @@ export interface SpatialTool {
   onExit?(ctx: ToolContext): void;
   onUpdate(ctx: ToolContext, dt: number): void;
 }
-export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean, _walkTalk = false): ToolMode {
+export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, marking: boolean, camera: boolean): ToolMode {
   if (!inXR || !ready) return 'inactive';
   if (tool === Tool.Workspace && camera) return 'workspace-camera';
   if (tool === Tool.Workspace && marking) return 'workspace-mark';
