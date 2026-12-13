@@ -220,11 +220,12 @@ export class WorkspaceChat {
       const artifact = entry.artifact;
       if (!artifact) continue;
       const current = artifact.instance === active;
-      if (artifact.instance === applied && selection) {
+      if (artifact.instance === applied && applied) {
         artifact.applied = true;
-        artifact.snapshot=structuredClone(selection);
+        const keptProposal=selection??applied;
+        artifact.snapshot=structuredClone(keptProposal);
         for(const child of [...artifact.chips.children]){child.removeFromParent();if(child instanceof UIKit.Component)this.disposeComponent(child);}
-        for(const chip of artifactChips(selection,artifact.materials))artifact.chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));
+        for(const chip of artifactChips(keptProposal,artifact.materials))artifact.chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));
       }
       const total=artifact.instance.changes.length,kept=artifact.snapshot.changes.length;
       artifact.status.setProperties({ text: current ? 'Active preview' : artifact.applied ? (kept<total?'Applied '+kept+' of '+total:'Applied') : 'Saved in chat' });

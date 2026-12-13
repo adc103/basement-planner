@@ -546,7 +546,7 @@ describe('in-flight AI proposal completion', () => {
       chat, say, startedAt:performance.now(), presence:{setFocus:vi.fn()},
     });
     const proposal = {summary:'Lower the wall',changes:[{kind:'wallHeight' as const,id:wall,height:90}]};
-    const base = store.plan;
+    const base = store.plan,requestState=review.requestState(store.plan);
     chat.append('user', 'Lower the wall');
     chat.beginAssistantTurn();
     const pending = Promise.resolve({reply:'Here is the wall update.',proposal});
@@ -558,7 +558,7 @@ describe('in-flight AI proposal completion', () => {
     expect(latest).not.toBe(base);
     try {
       const result = await pending;
-      expect(() => system.finishAIReply({store,review}, result)).not.toThrow();
+      expect(() => system.finishAIReply({store,review}, result,requestState)).not.toThrow();
       expect(store.plan).toBe(latest);
       expect(finish).toHaveBeenCalledWith(result.reply, expect.any(Number), expect.objectContaining(proposal), expect.any(Object));
       expect(messages.children).toHaveLength(2);
@@ -578,4 +578,41 @@ describe('in-flight AI proposal completion', () => {
       }
     } finally { chat.clear(); messages.dispose(); }
   });
+});
+
+it('shows only retained chips and the partial apply count on the assistant card',()=>{
+  const messages=new UIKit.Container(),chat=new WorkspaceChat({getElementById:(id:string)=>id==='ai-messages'?messages:undefined} as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview:vi.fn(),copy:vi.fn()});
+  const review=new ProposalReview(),{store}=sample();
+  review.propose(store.plan,{summary:'Floor and partition',changes:[
+    {kind:'setDefaultFloorFinish',finish:'tile'},
+    {kind:'addWall',a:{x:1000,y:1000},b:{x:1120,y:1000}}
+  ]});
+  const full=review.activeProposal!;
+  try{
+    chat.beginAssistantTurn();chat.finishAssistantTurn('Ready',1,full);
+    chat.syncArtifacts(full,null);
+    review.toggleChange(store.plan,1,false);review.apply(store);
+    chat.syncArtifacts(null,review.lastAppliedProposal,review.lastAppliedSelection);
+    const card=(messages.children[0] as UIKit.Container).children.at(-1) as UIKit.Container;
+    expect((card.children[1] as UIKit.Text).properties.peek().text).toBe('Applied 1 of 2');
+    const chips=card.children[2] as UIKit.Container;
+    expect(chips.children.map(c=>(c as UIKit.Text).properties.peek().text)).toEqual(['Tile floor']);
+  }finally{chat.clear();messages.dispose();}
+});
+
+it('keeps a manually edited preview and does not resolve or open a stale reply panel',()=>{
+  const {store,wall}=sample(),review=new ProposalReview();
+  review.propose(store.plan,{summary:'Current',changes:[{kind:'wallHeight',id:wall,height:90}]});
+  const requestState=review.requestState(store.plan);
+  expect(review.editPreview(store.plan,d=>{d.walls.find(w=>w.id===wall)!.height=88;})).toBe(true);
+  const edited=review.previewPlan,owner=review.activeProposal;
+  const say=vi.fn(),showSurface=vi.fn(),addSurfaceCard=vi.fn();
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{chat:{finishAssistantTurn:vi.fn(),addSurfaceCard},say,showSurface,startedAt:performance.now(),presence:{setFocus:vi.fn()}});
+  const proposal={summary:'Late',changes:[{kind:'wallHeight',id:wall,height:80}]};
+  const surface={id:'late',title:'Late',anchor:{kind:'viewer'},blocks:[{kind:'checklist',items:[{label:'Wall',changeIndex:0,checked:true}]}]};
+  system.finishAIReply({store,review},{reply:'Late response',proposal,surface},requestState);
+  expect(review.previewPlan).toBe(edited);expect(review.activeProposal).toBe(owner);
+  expect(showSurface).not.toHaveBeenCalled();expect(say).toHaveBeenCalledWith(expect.stringContaining('preview changed'));
+  expect(addSurfaceCard).toHaveBeenCalledWith(surface,expect.any(Function));
+  addSurfaceCard.mock.calls[0][1]();expect(showSurface).not.toHaveBeenCalled();
 });

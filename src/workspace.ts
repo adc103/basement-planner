@@ -985,13 +985,15 @@ export class WorkspaceSystem extends createSystem({
     const { store, review } = session;
     let artifact = result.proposal;
     let warning = '';
-    if (result.proposal) {
+    if((result.proposal||result.surface)&&!review.matchesRequest(store.plan,requestState)){
+      warning='The preview changed while AI was thinking. Your edits are preserved; apply or discard the preview before trying the saved reply.';
+    }
+    if (result.proposal && !warning) {
       try {
-        if(!review.matchesRequest(store.plan,requestState))throw Error('The plan or preview changed.');
         review.propose(store.plan, result.proposal);
         artifact = review.activeProposal!;
       } catch {
-        warning = 'The plan or preview changed while AI was thinking. Your edits are preserved; apply or discard the preview before trying the saved reply.';
+        warning = 'The plan changed while AI was thinking; tap Preview in room or ask again.';
       }
     }
     if (result.focus && !warning) this.presence.setFocus(result.proposal
@@ -1010,7 +1012,7 @@ export class WorkspaceSystem extends createSystem({
         snapshot=resolveSpatialSurface(surface,review.isCurrent(store.plan)?review.previewPlan!:store.plan,(kind,id)=>review.resolveReference(kind,id),review.changeCount);
         this.showSurface(snapshot,binding);
       } catch { warning = 'The spatial panel target changed. Re-open it or ask again.'; }
-      const failedProposal=!!result.proposal&&!!warning;
+      const failedProposal=!!warning;
       this.chat?.addSurfaceCard(snapshot,()=>{if(failedProposal){this.say('This panel belongs to a proposal that could not be previewed. Ask again for a new panel.');return;}this.showSurface(snapshot,binding);});
     }
     this.say(warning || (result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
@@ -1023,6 +1025,8 @@ export class WorkspaceSystem extends createSystem({
     if(!system)return;
     const {session}=appContext(),{store,review}=session;
     try{
+      if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)throw Error('A different preview is open. Apply or discard it first.');
+      if(binding.owner&&binding.owner!==review.activeProposal)throw Error('This panel belongs to a different preview.');
       const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
       const resolved=resolveSpatialSurface(surface,plan,undefined,review.changeCount,binding.owner===review.activeProposal&&!!binding.owner);
       const shown=system.show(resolved, action=>{

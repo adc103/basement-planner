@@ -546,7 +546,7 @@ export class ProposalReview {
   previewRevision=0;
   private editRevision=0;
   requestState(base:Plan):ProposalRequestState{return {base,preview:this.after,revision:this.previewRevision,editRevision:this.editRevision};}
-  matchesRequest(base:Plan,state:ProposalRequestState):boolean{return base===state.base&&this.after===state.preview&&this.previewRevision===state.revision&&this.editRevision===state.editRevision;}
+  matchesRequest(base:Plan,state:ProposalRequestState):boolean{return (base===state.base||!state.preview&&!this.after)&&this.after===state.preview&&this.previewRevision===state.revision&&this.editRevision===state.editRevision;}
   captureEditState():PreviewEditState|null{
     return this.after&&this.unadjusted?{after:this.after,unadjusted:this.unadjusted,swatches:new Map(this.swatches),swatchIds:new Set(this.swatchIds),outcome:this.outcome}:null;
   }
