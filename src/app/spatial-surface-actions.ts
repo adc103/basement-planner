@@ -1,7 +1,7 @@
 import type { PlanSession } from './planSession.js';
 import { PlanEditTarget } from './edit-target.js';
 import { applyProposal } from '../core/proposal.js';
-import { materialProposal, resolveSpatialSurface, validateParam, type SurfaceAction } from '../core/spatialUI.js';
+import { resolveSpatialSurface, validateParam, type SurfaceAction } from '../core/spatialUI.js';
 
 type MaterialAction=Extract<SurfaceAction,{kind:'previewMaterial'}>;
 
@@ -15,18 +15,7 @@ export function previewSpatialMaterial(session:Pick<PlanSession,'store'|'review'
   const block=checked.blocks[0];
   if(block.kind!=='actions'||block.items[0].action.kind!=='previewMaterial')throw Error('Invalid material action.');
   const local=block.items[0].action;
-  const proposal=materialProposal(current,local.target,local.material);
-  const next=applyProposal(current,proposal);
-  if(review.isCurrent(store.plan)){
-    review.clearComparisonFade();review.previewCompareMode='after';
-    if(next!==current){
-      target.edit('Preview '+local.material.label,d=>{Object.assign(d,next);});
-      if(review.previewPlan===current)throw Error('This material could not be previewed.');
-    }
-  }else{
-    if(next===current)return 'Already selected.';
-    review.propose(store.plan,proposal);
-  }
+  target.previewMaterial(local.target,local.material);
   return 'Preview: '+local.material.label+'. Apply to keep it.';
 }
 

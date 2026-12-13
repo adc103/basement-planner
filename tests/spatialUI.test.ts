@@ -73,11 +73,15 @@ describe('spatial surface contract',()=>{
       expect(session.review.activeProposal).toBe(owner);
       expect(session.review.previewCompareMode).toBe('after');
       expect(session.review.previewPlan!.walls[0].materialId).toBe('swatch-223366');
+      expect(session.review.outcome).not.toBe('edited');
+      expect(Object.keys(session.review.previewPlan!.materials)).toEqual(['swatch-223366']);
       expect(target.undo()).toBe('Preview edit');
       expect(session.review.previewPlan!.walls[0].materialId).toBe('swatch-718477');
+      expect(session.review.outcome).not.toBe('edited');
       expect(target.redo()).toBe('Preview edit');
       expect(session.review.apply(session.store)).toBe(true);
       expect(session.store.plan.walls[0].materialId).toBe('swatch-223366');
+      expect(Object.keys(session.store.plan.materials)).toEqual(['swatch-223366']);
     }finally{session.dispose();}
   });
   it('places a reachable upright surface without inheriting headset roll',()=>{

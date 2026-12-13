@@ -1,6 +1,6 @@
 import {NO_SCAN_HINT,alignedCapture} from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
-import { type Proposal } from './core/proposal.js';
+import { type Proposal, type ProposalRequestState } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
 import { elementAnchor } from './core/aiSpatial.js';
@@ -194,7 +194,7 @@ export class WorkspaceSystem extends createSystem({
     if (this.doc) this.chat = new WorkspaceChat(this.doc, (text) => this.editMessage(text), {
       replay: text => { this.playback.unlock(); void this.playback.play(loadAIConfig(),text); },
       revise: text => this.editMessage('Revise this reply: '+text.slice(0,400)),
-      preview: snapshot => { try { const {session}=appContext(); session.review.propose(session.store.plan,snapshot); this.say('Review the saved proposal'); return session.review.activeProposal!; } catch(error) { this.say('Cannot preview: '+redactAISecrets(String(error))); } },
+      preview: snapshot => { try { const {session}=appContext(); if(session.review.isCurrent(session.store.plan)){this.say('Apply or discard the current preview first.');return;} session.review.propose(session.store.plan,snapshot); this.say('Review the saved proposal'); return session.review.activeProposal!; } catch(error) { this.say('Cannot preview: '+redactAISecrets(String(error))); } },
       copy: snapshot => this.placeArtifactCopy(snapshot),
     });
     setPanelActive(this.panel, false);
@@ -493,7 +493,7 @@ export class WorkspaceSystem extends createSystem({
     if(undo!==this.undoAvailable){this.undoAvailable=undo;this.doc?.getElementById('ai-proposal-undo')?.setProperties({disabled:!undo});}
     if(redo!==this.redoAvailable){this.redoAvailable=redo;this.doc?.getElementById('ai-proposal-redo')?.setProperties({disabled:!redo});}
 
-    this.chat?.syncArtifacts(session.review.activeProposal,session.review.lastAppliedProposal);
+    this.chat?.syncArtifacts(session.review.activeProposal,session.review.lastAppliedProposal,session.review.lastAppliedSelection);
     this.chat?.update(performance.now());
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
@@ -915,6 +915,7 @@ export class WorkspaceSystem extends createSystem({
     const review = session.review;
     const proposal = review.isCurrent(base) ? review.selectedProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
+    const requestState=review.requestState(base);
     const kind = this.inspectorSelection?.kind??app.getValue(AppState, 'selectedKind');
     const id = this.inspectorSelection?.id??app.getValue(AppState, 'selectedId');
     this.inspectorSelection=undefined;
@@ -952,7 +953,7 @@ export class WorkspaceSystem extends createSystem({
       const reply = result.issue ? `${result.reply} ${result.issue}` : result.reply;
       this.history.push({ prompt, reply });
       if (this.history.length > HISTORY_LIMIT) this.olderHistory = rememberOlderTurn(this.olderHistory, this.history.shift()!);
-      this.finishAIReply(session, result);
+      this.finishAIReply(session, result, requestState);
       this.disposePendingDraft();
       this.paintPhotos();
       openCamera = result.action === 'openCamera';
@@ -980,11 +981,14 @@ export class WorkspaceSystem extends createSystem({
 
   // Requests may finish after committed edits. Keep the answer and its saved
   // artifact even if the proposal no longer fits the latest plan.
-  private finishAIReply(session: Pick<PlanSession, 'store' | 'review'>, result: AIResult): void {
+  private finishAIReply(session: Pick<PlanSession, 'store' | 'review'>, result: AIResult, requestState:ProposalRequestState): void {
     const { store, review } = session;
     let artifact = result.proposal;
     let warning = '';
-    if (result.proposal) {
+    if((result.proposal||result.surface)&&!review.matchesRequest(store.plan,requestState)){
+      warning='The preview changed while AI was thinking. Your edits are preserved; apply or discard the preview before trying the saved reply.';
+    }
+    if (result.proposal && !warning) {
       try {
         review.propose(store.plan, result.proposal);
         artifact = review.activeProposal!;
@@ -1004,11 +1008,12 @@ export class WorkspaceSystem extends createSystem({
       const surface=result.surface;
       let snapshot=surface;
       const binding={owner:!warning&&review.isCurrent(store.plan)?review.activeProposal:null};
-      try {
-        snapshot=resolveSpatialSurface(surface,review.previewPlan??store.plan,(kind,id)=>review.resolveReference(kind,id),review.changeCount);
-        if(!warning)this.showSurface(snapshot,binding);
-      } catch { warning ||= 'The spatial panel target changed. Re-open it or ask again.'; }
-      this.chat?.addSurfaceCard(snapshot,()=>this.showSurface(snapshot,binding));
+      if(!warning)try {
+        snapshot=resolveSpatialSurface(surface,review.isCurrent(store.plan)?review.previewPlan!:store.plan,(kind,id)=>review.resolveReference(kind,id),review.changeCount);
+        this.showSurface(snapshot,binding);
+      } catch { warning = 'The spatial panel target changed. Re-open it or ask again.'; }
+      const failedProposal=!!warning;
+      this.chat?.addSurfaceCard(snapshot,()=>{if(failedProposal){this.say('This panel belongs to a proposal that could not be previewed. Ask again for a new panel.');return;}this.showSurface(snapshot,binding);});
     }
     this.say(warning || (result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
       ? (!alignedCapture() ? NO_SCAN_HINT : 'Review visual removal. Physical objects remain.')
@@ -1020,6 +1025,8 @@ export class WorkspaceSystem extends createSystem({
     if(!system)return;
     const {session}=appContext(),{store,review}=session;
     try{
+      if(review.isCurrent(store.plan)&&binding.owner!==review.activeProposal)throw Error('A different preview is open. Apply or discard it first.');
+      if(binding.owner&&binding.owner!==review.activeProposal)throw Error('This panel belongs to a different preview.');
       const plan=review.isCurrent(store.plan)?review.previewPlan!:store.plan;
       const resolved=resolveSpatialSurface(surface,plan,undefined,review.changeCount,binding.owner===review.activeProposal&&!!binding.owner);
       const shown=system.show(resolved, action=>{
@@ -1044,8 +1051,10 @@ export class WorkspaceSystem extends createSystem({
         }
         if(action.kind==='toggleProposalChange'){
           if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active proposal.';
+          const before=review.keptCount;
           review.toggleChange(store.plan,action.changeIndex,action.checked);
-          return review.keptCount+' of '+review.changeCount+' changes kept.';
+          const dependentDrops=before-review.keptCount-1;
+          return review.keptCount+' of '+review.changeCount+' changes kept.'+(dependentDrops>0?' '+dependentDrops+' dependent '+(dependentDrops===1?'change also dropped.':'changes also dropped.'):'');
         }
         if(action.kind==='applyProposal'||action.kind==='discardProposal'){
           if(!binding.owner||review.activeProposal!==binding.owner)return 'No matching active preview.';

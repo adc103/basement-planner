@@ -107,3 +107,73 @@ describe('persistent design brief',()=>{
     }finally{session.dispose();}
   });
 });
+
+
+describe('proposal replay regression coverage',()=>{
+  it('preserves nodes and split wall IDs across unrelated toggles',()=>{
+    const store=new PlanStore(createEmptyPlan()),review=new ProposalReview();
+    store.edit('Base',d=>{addWallBetween(d,{x:0,y:0},{x:120,y:0},{height:96,thickness:4.5});});
+    const base=store.plan,original=base.walls[0].id;
+    review.propose(base,{summary:'Partition',changes:[
+      {kind:'addWall',ref:'partition',a:{x:60,y:0},b:{x:60,y:100}},
+      {kind:'setDefaultFloorFinish',finish:'tile'}
+    ]});
+    const wall=review.resolveReference('wall','partition');
+    const split=review.previewPlan!.walls.find(w=>w.id!==wall&&w.id!==original)!;
+    const endpoint=review.previewPlan!.walls.find(w=>w.id===wall)!.b;
+    expect(review.editPreview(base,d=>{d.nodes.find(n=>n.id===endpoint)!.y=110;d.walls.find(w=>w.id===split.id)!.height=90;})).toBe(true);
+    review.toggleChange(base,1,false);
+    expect(review.previewPlan!.nodes.find(n=>n.id===endpoint)!.y).toBe(110);
+    expect(review.previewPlan!.walls.find(w=>w.id===split.id)!.height).toBe(90);
+    review.toggleChange(base,1,true);
+    expect(review.previewPlan!.nodes.find(n=>n.id===endpoint)!.y).toBe(110);
+  });
+  it('drops a named room when its enclosing partition is dropped',()=>{
+    const store=new PlanStore(createEmptyPlan()),review=new ProposalReview();
+    store.edit('Outer room',d=>{
+      const points=[{x:0,y:0},{x:200,y:0},{x:200,y:200},{x:0,y:200}];
+      for(let i=0;i<4;i++)addWallBetween(d,points[i],points[(i+1)%4],{height:96,thickness:4.5});
+    });
+    const base=store.plan;
+    review.propose(base,{summary:'Bedroom',changes:[
+      {kind:'addWall',a:{x:100,y:0},b:{x:100,y:200}},
+      {kind:'upsertRoom',seed:{x:50,y:100},name:'Bedroom'},
+      {kind:'setDefaultFloorFinish',finish:'tile'}
+    ]});
+    review.toggleChange(base,0,false);
+    expect(review.includesChange(1)).toBe(false);
+    expect(review.previewPlan!.rooms).toHaveLength(0);
+    review.toggleChange(base,1,true);
+    expect(review.includesChange(0)).toBe(true);
+    expect(review.previewPlan!.rooms).toHaveLength(1);
+  });
+  it('keeps only the latest unused swatch and records the selected operations',()=>{
+    const store=new PlanStore(createEmptyPlan()),review=new ProposalReview(),base=store.plan;
+    review.propose(base,{summary:'Floor and wall',changes:[{kind:'setDefaultFloorFinish',finish:'tile'},{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}}]});
+    review.previewMaterial(base,{kind:'default-floor'},{label:'Red',hex:'#ff0000'});
+    review.previewMaterial(base,{kind:'default-floor'},{label:'Blue',hex:'#0000ff'});
+    expect(review.outcome).not.toBe('edited');
+    expect(Object.keys(review.previewPlan!.materials)).toEqual(['swatch-0000ff']);
+    review.toggleChange(base,1,false);
+    expect(review.previewPlan!.settings.defaultFloorMaterialId).toBe('swatch-0000ff');
+    expect(review.apply(store)).toBe(true);
+    expect(review.lastAppliedSelection!.changes).toHaveLength(1);
+    expect(Object.keys(store.plan.materials)).toEqual(['swatch-0000ff']);
+  });
+});
+
+it('invalidates an in-flight AI request when a preview is edited, undone, replaced or filtered',()=>{
+  const store=new PlanStore(createEmptyPlan()),review=new ProposalReview(),base=store.plan;
+  review.propose(base,{summary:'Layout',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}},{kind:'setDefaultFloorFinish',finish:'tile'}]});
+  const state=review.requestState(base),undo=review.captureEditState()!;
+  expect(review.matchesRequest(base,state)).toBe(true);
+  expect(review.editPreview(base,d=>{d.walls[0].height=90;})).toBe(true);
+  expect(review.matchesRequest(base,state)).toBe(false);
+  expect(review.restoreEditState(base,undo)).toBe(true);
+  expect(review.matchesRequest(base,state)).toBe(false);
+  const beforeToggle=review.requestState(base);
+  review.toggleChange(base,1,false);
+  expect(review.matchesRequest(base,beforeToggle)).toBe(false);
+  const beforeDiscard=review.requestState(base);
+  review.discard();expect(review.matchesRequest(base,beforeDiscard)).toBe(false);
+});

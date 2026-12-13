@@ -132,7 +132,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
         for(const item of block.items){
           const row=new UIKit.Container({flexDirection:'row',alignItems:'center',gap:6,width:'100%'});
           const label=this.text(item.label,16);label.setProperties({flexGrow:1});row.add(label);
-          const button=this.button('check','Keep',()=>({kind:'toggleProposalChange',changeIndex:item.changeIndex,checked:!this.read?.included(item.changeIndex)}));
+          const button=this.button('check','Drop',()=>({kind:'toggleProposalChange',changeIndex:item.changeIndex,checked:!this.read?.included(item.changeIndex)}));
           this.checkRows.push({index:item.changeIndex,label:button.children[0] as UIKit.Text});
           row.add(button);group.add(row);
         }
@@ -190,7 +190,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
       const percent=v===undefined?0:Math.max(0,Math.min(100,100*(v-block.min)/(block.max-block.min)));
       bar.setProperties({width:(percent+'%') as `${number}%`});
     }
-    for(const {index,label} of this.checkRows)label.setProperties({text:this.read.included(index)?'Keep':'Drop',color:this.read.included(index)?'#9ef3d7':'#ffb4a8'});
+    for(const {index,label} of this.checkRows)label.setProperties({text:this.read.included(index)?'Drop':'Keep',color:this.read.included(index)?'#9ef3d7':'#ffb4a8'});
     const count=this.read.count(),kept=this.read.kept();
     for(const label of this.applyLabels)label.setProperties({text:count?'Apply '+kept+' of '+count:'Apply preview'});
   }

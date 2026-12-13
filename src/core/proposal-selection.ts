@@ -42,13 +42,17 @@ export function proposalDependencies(changes:readonly Change[]): number[][] {
 
 export function effectiveSelection(requested:readonly boolean[],deps:readonly number[][]):boolean[]{
   const result:boolean[]=[];
-  for(let i=0;i<requested.length;i++)result.push(requested[i]&&deps[i].every(d=>result[d]));
+  result.push(...requested);
+  // Room enclosure may depend on a wall added later in the same proposal.
+  let changed=true;
+  while(changed){changed=false;for(let i=0;i<result.length;i++)if(result[i]&&!deps[i].every(d=>result[d])){result[i]=false;changed=true;}}
   return result;
 }
 export function requestedSelection(requested:readonly boolean[],deps:readonly number[][],index:number,checked:boolean):boolean[]{
   if(!Number.isInteger(index)||index<0||index>=requested.length)throw Error('That proposal change is unavailable.');
   const next=requested.slice();
-  const include=(i:number)=>{next[i]=true;for(const d of deps[i])include(d);};
+  const visited=new Set<number>();
+  const include=(i:number)=>{if(visited.has(i))return;visited.add(i);next[i]=true;for(const d of deps[i])include(d);};
   if(checked)include(index);else next[index]=false;
   return next;
 }
