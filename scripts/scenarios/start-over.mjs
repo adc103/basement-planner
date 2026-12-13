@@ -64,12 +64,13 @@ if(before<=0)throw Error('Start over requires a nonempty plan');
 await clickWristControl('start-over');
 check('first press of Start over only asks', st().walls === before && /Press Start over again/.test(st().message), st().message);
 await clickWristControl('start-over');
-await waitFor(()=>st().walls===0&&!st().captureLoaded&&/Undo restores the previous active plan/.test(st().message));
+const cleared=await waitFor(()=>st().walls===0&&!st().captureLoaded&&/Undo restores the previous active plan/.test(st().message));
 check('second press clears the plan', st().walls === 0, `${st().walls} walls`);
 check('and the scan', !st().captureLoaded, String(st().captureLoaded));
 check('and says Undo brings the plan back', /Undo restores the previous active plan/.test(st().message), st().message);
+if(!cleared)throw Error('Start over did not clear the plan and scan; refusing to test Undo on an unchanged plan');
 await clickWristControl('undo');
-const restored=await waitFor(()=>st().walls===before);
+const restored=await waitFor(()=>st().walls===before&&/Undid: Start over/.test(st().message));
 check('Undo brings the plan back', restored, `${st().walls} walls; ${st().message}`);
 if(!restored)throw Error('Cannot test restoring the original nonempty plan after failed Undo');
 
