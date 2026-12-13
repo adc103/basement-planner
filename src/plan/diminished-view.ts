@@ -125,20 +125,25 @@ export function specForFloor(r:HiddenRegion):PatchSpec{
  const maskWidth=(r.width+2*HIDDEN_EXCLUSION_PAD_IN)*INCH_M,maskHeight=(r.depth+2*HIDDEN_EXCLUSION_PAD_IN)*INCH_M;
  return {surface:'floor',center:new Vector3(r.x*INCH_M,.008,r.y*INCH_M),normal:new Vector3(0,1,0),up:new Vector3(Math.sin(r.yaw),0,-Math.cos(r.yaw)),width:maskWidth*HIDDEN_CONTEXT_SCALE,height:maskHeight*HIDDEN_CONTEXT_SCALE,maskWidth,maskHeight,offsetX:0,offsetY:0,yaw:r.yaw,floor:true};
 }
-export function specForWall(plan:Plan,r:HiddenRegion):PatchSpec|undefined{
- let best:Wall|undefined,dist=Infinity,along=0,dx=0,dz=0,nx=0,nz=0;
+/** Build a separate aligned patch for each nearby physical wall face. */
+export function specsForWalls(plan:Plan,r:HiddenRegion):PatchSpec[]{
+ const result:PatchSpec[]=[];
  for(const wall of plan.walls){
   if(wall.kind!=='existing'||wall.demolish)continue;
-  const {a,b}=wallEnds(plan,wall),len=Math.hypot(b.x-a.x,b.y-a.y);if(len<1)continue;
-  const ux=(b.x-a.x)/len,uz=(b.y-a.y)/len,u=(r.x-a.x)*ux+(r.y-a.y)*uz,v=(r.x-a.x)*-uz+(r.y-a.y)*ux;
-  const c=Math.cos(r.yaw),s=Math.sin(r.yaw),radius=Math.abs(-uz*c+ux*s)*r.width/2+Math.abs(uz*s+ux*c)*r.depth/2;
-  const gap=Math.max(0,Math.abs(v)-wall.thickness/2-radius);
-  if(u<0||u>len||gap>18||gap>=dist)continue;
-  dist=gap;best=wall;along=u;dx=ux;dz=uz;nx=-uz*Math.sign(v||1);nz=ux*Math.sign(v||1);
+  const spec=specForWall(plan,r,wall);
+  if(spec)result.push(spec);
  }
- if(!best)return;
- const {a,b}=wallEnds(plan,best),len=Math.hypot(b.x-a.x,b.y-a.y),c=Math.cos(r.yaw),s=Math.sin(r.yaw);
+ return result;
+}
+function specForWall(plan:Plan,r:HiddenRegion,best:Wall):PatchSpec|undefined{
+ const {a,b}=wallEnds(plan,best),len=Math.hypot(b.x-a.x,b.y-a.y);if(len<1)return;
+ const dx=(b.x-a.x)/len,dz=(b.y-a.y)/len,along=(r.x-a.x)*dx+(r.y-a.y)*dz,v=(r.x-a.x)*-dz+(r.y-a.y)*dx;
+ const c=Math.cos(r.yaw),s=Math.sin(r.yaw),radius=Math.abs(-dz*c+dx*s)*r.width/2+Math.abs(dz*s+dx*c)*r.depth/2;
+ const gap=Math.max(0,Math.abs(v)-best.thickness/2-radius);
+ const nx=-dz*Math.sign(v||1),nz=dx*Math.sign(v||1);
+ if(gap>18)return;
  const projected=Math.abs(dx*c+dz*s)*r.width+Math.abs(-dx*s+dz*c)*r.depth;
+ if(along+projected/2<0||along-projected/2>len)return;
  const pad=HIDDEN_EXCLUSION_PAD_IN,half=(projected+2*pad)*HIDDEN_CONTEXT_SCALE/2;
  const vertical=(r.height+pad)*(HIDDEN_CONTEXT_SCALE-1)/2;
  const u0=Math.max(0,along-half),u1=Math.min(len,along+half),v0=Math.max(0,r.z-vertical),v1=Math.min(best.height,r.z+r.height+pad+vertical);
@@ -309,8 +314,8 @@ export class DiminishedView{
   if(e.attempted||e.request)return;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}e.attempted=true;
   const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');
   try{
-   const floor=specForFloor(e.region),wall=specForWall(plan,e.region);let succeeded=0;
-   for(const spec of wall?[floor,wall]:[floor]){
+   const specs=[specForFloor(e.region),...specsForWalls(plan,e.region)];let succeeded=0;
+   for(const spec of specs){
     signal.throwIfAborted();const canvas=this.snapshot.snapshot(this.world.renderer,scan,spec),ctx=canvas.getContext('2d')!;
     const {mw,mh,x,y}=hiddenSnapshotMask(spec);
     // Keep scan context unmodified and pass a separate binary edit mask.

@@ -1,3 +1,4 @@
+import { addWallBetween } from '../src/core/ops';
 import {describe,it,expect,vi} from 'vitest';
 import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,VisibilityState,type World} from '@iwsdk/core';
 import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
@@ -12,7 +13,7 @@ import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
 import {inpaintSurface} from '../src/ai/inpaint';
 import {buildHiddenData} from '../src/core/cutSplatData';
 import type {DecodedSplats} from '../src/core/hyperscapeSpz';
-import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus,hiddenMaskPixels,featherPatchAlpha,specForFloor,HIDDEN_CONTEXT_SCALE} from '../src/plan/diminished-view';
+import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus,hiddenMaskPixels,featherPatchAlpha,specForFloor,specsForWalls,HIDDEN_CONTEXT_SCALE} from '../src/plan/diminished-view';
 import {roomState} from '../src/app/plan-space';
 import { setAppContext } from '../src/app/context';
 import { statusBus } from '../src/app/status-bus';
@@ -177,4 +178,15 @@ it('renders a 2.5x context with a binary mask and smooth alpha feather',()=>{
  const mask=hiddenMaskPixels(spec);expect(mask[0]).toBe(0);expect(mask[(256*512+256)*4]).toBe(255);expect(mask[3]).toBe(255);
  const rgba=new Uint8ClampedArray(20*20*4).fill(255);featherPatchAlpha(rgba,20,20,5,5);
  expect(rgba[3]).toBe(0);expect(rgba[(10*20+10)*4+3]).toBe(255);expect(rgba[(10*20+2)*4+3]).toBeGreaterThan(0);expect(rgba[(10*20+2)*4+3]).toBeLessThan(255);
+});
+
+it('includes both adjacent physical walls for a corner hide',()=>{
+ const store=new PlanStore(createEmptyPlan());
+ store.edit('corner',d=>{
+  addWallBetween(d,{x:28,y:-138},{x:28,y:0},{kind:'existing',height:96,thickness:4});
+  addWallBetween(d,{x:28,y:-138},{x:180,y:-138},{kind:'existing',height:96,thickness:4});
+ });
+ const specs=specsForWalls(store.plan,r);
+ expect(specs).toHaveLength(2);
+ expect(specs.every(s=>s.width>=s.maskWidth&&s.height>=s.maskHeight)).toBe(true);
 });
