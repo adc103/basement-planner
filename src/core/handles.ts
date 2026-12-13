@@ -1,7 +1,7 @@
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
 import { fixtureTop } from './fixtures.js';
-import { wallFacePoint } from './wallFace.js';
+import { footprintFacePoint, wallFootprints } from './wallGeometry.js';
 
 /** Height of grab handles above the floor, inches: about waist height. */
 export const HANDLE_HEIGHT_IN = 36;
@@ -30,7 +30,7 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide:1|-1=1
     if(!volume)return [];
     const result:VolumeHandle[]=[];
     for(const sx of [-1,0,1] as const)for(const sy of [-1,0,1] as const){
-      if(sx||sy)result.push({kind:'volume-resize',id,region,sx,sy,top:false,...volumeHandlePoint(volume,{sx,sy,top:false})});
+      if(Math.abs(sx)+Math.abs(sy)===1)result.push({kind:'volume-resize',id,region,sx,sy,top:false,...volumeHandlePoint(volume,{sx,sy,top:false})});
     }
     result.push({kind:'volume-resize',id,region,sx:0,sy:0,top:true,...volumeHandlePoint(volume,{sx:0,sy:0,top:true})});
     return result;
@@ -51,17 +51,17 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide:1|-1=1
     const c = kind === 'cutout' ? plan.cutouts.find(x=>x.id===id) : undefined;
     const w = plan.walls.find(x=>x.id===(o?.wallId ?? c?.wallId));
     if (!w || w.locked || o?.locked || c?.locked || (!o && !c)) return [];
-    const {a,b} = wallEnds(plan,w);
-    const half=c?w.thickness/2:0;
+    const fp=wallFootprints(plan).get(w.id);if(!fp)return [];
+    const side=c?faceSide:0;
     const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
-    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,faceSide:c?faceSide:undefined,...wallFacePoint(a,b,half,u,faceSide),z});
+    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,faceSide:c?faceSide:undefined,...footprintFacePoint(fp,u,side),z});
     const {u,v,width,height}=bounds;
     const rectangle = c?.points.length === 4 && c.points.every((p, i, points) => {
       const next = points[(i + 1) % points.length]!;
       return (p.u === u || p.u === u + width) && (p.v === v || p.v === v + height) &&
         ((p.u === next.u) !== (p.v === next.v));
     });
-    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,faceSide,...wallFacePoint(a,b,half,p.u,faceSide),z:p.v}))];
+    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,faceSide,...footprintFacePoint(fp,p.u,side),z:p.v}))];
     const result=[at(u,v+height/2,'left'),at(u+width,v+height/2,'right'),at(u+width/2,v+height,'top')];
     if(c||o?.type!=='door') result.push(at(u+width/2,v,'bottom'));
     if(c) result.push(at(u,v,'left-bottom'),at(u+width,v,'right-bottom'),at(u,v+height,'left-top'),at(u+width,v+height,'right-top'));

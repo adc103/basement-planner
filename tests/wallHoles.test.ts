@@ -1,3 +1,8 @@
+import { createEmptyPlan } from '../src/core/plan';
+import { addWallBetween,addCutout } from '../src/core/ops';
+import { PlanStore } from '../src/core/store';
+import { handlesFor } from '../src/core/handles';
+import { wallFootprints,footprintFacePoint } from '../src/core/wallGeometry';
 import { describe, expect, it } from 'vitest';
 import { holedWallTriangles } from '../src/core/wallHoles';
 import type { WallFootprint } from '../src/core/wallGeometry';
@@ -34,4 +39,10 @@ describe('a wall with holes through it', () => {
     const b = [{ u: 30, v: 10 }, { u: 70, v: 10 }, { u: 70, v: 50 }, { u: 30, v: 50 }];
     expect(leftFaceArea(holedWallTriangles(fp, 96, [a, b]))).toBeCloseTo(100 * 96 - 60 * 40, 4);
   });
+});
+
+it('uses the footprint face line for all cutout jamb vertices and handles',()=>{
+ const s=new PlanStore(createEmptyPlan());let id='',wid='';s.edit('seed',d=>{wid=addWallBetween(d,{x:10,y:10},{x:130,y:80},{kind:'existing',height:96,thickness:8})!;addWallBetween(d,{x:130,y:80},{x:130,y:180},{height:96,thickness:6});id=addCutout(d,wid,[{u:20,v:20},{u:60,v:20},{u:60,v:50},{u:20,v:50}])!;});
+ const fp=wallFootprints(s.plan).get(wid)!,cut=s.plan.cutouts.find(c=>c.id===id)!;const vertices=holedWallTriangles(fp,96,[cut.points]).filter(v=>v.holeIndex===0);
+ for(const side of [-1,1] as const){for(const q of cut.points){const p=footprintFacePoint(fp,q.u,side);expect(vertices.some(v=>Math.hypot(v.p.x-p.x,v.p.y-p.y,v.h-q.v)<1e-4)).toBe(true);expect(handlesFor(s.plan,'cutout',id,side).some(h=>Math.hypot(h.x-p.x,h.y-p.y,h.z-q.v)<1e-4)).toBe(true);}}
 });
