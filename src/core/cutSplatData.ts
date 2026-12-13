@@ -100,7 +100,7 @@ export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWin
 }
 
 import type {HiddenRegion} from './plan.js';
-import {containsRegionPoint} from './hidden-regions.js';
+import {containsHiddenObjectSplat} from './hidden-regions.js';
 import {INCH_M} from './units.js';
 /** A bounded, fixed-order scan set with the hidden volumes removed. The shader
  * subsequently accepts only rays passing through a portal to a point behind it. */
@@ -113,7 +113,7 @@ export function buildHiddenData(s:DecodedSplats,m:number[],regions:readonly Hidd
   if(s.opacity[i]<.035)continue;
   const k=i*3,x=s.centers[k],y=s.centers[k+1],z=s.centers[k+2];
   const px=(m[0]*x+m[4]*y+m[8]*z+m[12])/INCH_M,py=(m[2]*x+m[6]*y+m[10]*z+m[14])/INCH_M,pz=(m[1]*x+m[5]*y+m[9]*z+m[13])/INCH_M;
-  if(regions.some(r=>containsRegionPoint(r,px,py,pz)))continue;
+  if(regions.some(r=>containsHiddenObjectSplat(r,px,py,pz)))continue;
   let d=Infinity;for(const r of regions)d=Math.min(d,(px-r.x)**2+(py-r.y)**2+(pz-r.z-r.height/2)**2);
   if(d>HIDDEN_RADIUS_IN**2)continue;
   // Approximate projected coverage (largest ellipse area) times opacity.

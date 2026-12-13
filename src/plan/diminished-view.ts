@@ -1,5 +1,5 @@
 import {
- AlwaysDepth,BackSide,BoxGeometry,BufferAttribute,BufferGeometry,CanvasTexture,Color,DoubleSide,EdgesGeometry,FrontSide,
+ AlwaysDepth,BackSide,BoxGeometry,BufferAttribute,BufferGeometry,CanvasTexture,Color,CustomBlending,DoubleSide,EdgesGeometry,FrontSide,OneMinusSrcAlphaFactor,SrcAlphaFactor,
  GLSL3,Group,LineBasicMaterial,LineSegments,Mesh,MeshBasicMaterial,MeshStandardMaterial,OrthographicCamera,PlaneGeometry,Scene,ShaderMaterial,
  ShapeUtils,SRGBColorSpace,Vector2,Vector3,Vector4,VisibilityState,WebGLRenderTarget,createSystem,
  type Entity,type World,type WebGLRenderer,
@@ -17,7 +17,7 @@ import {SplatSystem} from '../capture/splat-system.js';
 import type {CutSplatMesh} from '../capture/cut-splat-mesh.js';
 import {HIDDEN_ORDER,writeHiddenStencil,testHiddenStencil} from '../capture/reveal-pass.js';
 import {hiddenPortalState,writeHiddenClip,MAX_HIDDEN_SCAN_REGIONS} from '../capture/hidden-portals.js';
-import {containsRegionPoint,hiddenBoundsSignature, sameHiddenBounds} from '../core/hidden-regions.js';
+import {containsRegionPoint,hiddenBoundsSignature, sameHiddenBounds,HIDDEN_EXCLUSION_PAD_IN} from '../core/hidden-regions.js';
 import {worldToPlan,planToWorld} from '../core/alignment.js';
 import {floorRegions} from '../core/flooring.js';
 import {wallEnds} from '../core/ops.js';
@@ -31,9 +31,11 @@ import {floorTexture} from './floor-texture.js';
 import {applyPhysicalUV,ProceduralMaterialCache} from './procedural-materials.js';
 
 export const NO_SCAN_HINT='No scan loaded - showing planned room clear-out. Enable a floor/wall finish or load a Hyperscape scan for realistic fill. Physical objects remain.';
-export const NO_IMAGE_HINT='Connect OpenRouter in AI Setup to inpaint scan blind spots. Physical objects remain.';
+export const NO_IMAGE_HINT='Connect an image-capable provider in AI Setup to inpaint scan blind spots. Physical objects remain.';
 const SAFE_HINT='Visual removal only. Real objects are still present; do not walk through them.';
 const SIZE=512;
+export const HIDDEN_CONTEXT_SCALE=2.5;
+export const HIDDEN_FEATHER_IN=3;
 const SNAPSHOT_DISTANCE=12,SNAPSHOT_HALF_SLAB=.35;
 const safetyStatus=new Map<string,string>();
 const nearbyRegions=new Set<string>();
@@ -63,6 +65,25 @@ export function hiddenSnapshotMask(spec:Pick<PatchSpec,'width'|'height'|'maskWid
  const span=Math.max(spec.width,spec.height),scale=SIZE/span;
  const mw=spec.maskWidth*scale,mh=spec.maskHeight*scale;
  return {mw,mh,x:(SIZE-mw)/2+spec.offsetX*scale,y:(SIZE-mh)/2-spec.offsetY*scale};
+}
+
+/** Binary mask in the same pixel coordinates as the scan: every pixel inside
+ * the padded footprint, including unobserved/white scan voids, is regenerated. */
+export function hiddenMaskPixels(spec:Pick<PatchSpec,'width'|'height'|'maskWidth'|'maskHeight'|'offsetX'|'offsetY'>):Uint8ClampedArray{
+ const {x,y,mw,mh}=hiddenSnapshotMask(spec),data=new Uint8ClampedArray(SIZE*SIZE*4);
+ for(let row=0;row<SIZE;row++)for(let col=0;col<SIZE;col++){
+  const i=(row*SIZE+col)*4,value=col+.5>=x&&col+.5<x+mw&&row+.5>=y&&row+.5<y+mh?255:0;
+  data[i]=data[i+1]=data[i+2]=value;data[i+3]=255;
+ }
+ return data;
+}
+
+/** Smooth physical-width feather, independent of snapshot pixel density. */
+export function featherPatchAlpha(data:Uint8ClampedArray,width:number,height:number,featherX:number,featherY:number):void{
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const d=Math.max(0,Math.min(1,Math.min(x,width-1-x)/Math.max(1,featherX),Math.min(y,height-1-y)/Math.max(1,featherY)));
+  const a=d*d*(3-2*d);const i=(y*width+x)*4+3;data[i]=Math.round(data[i]*a);
+ }
 }
 
 /** Reusable offscreen orthographic renderer. A temporary proxy shares only the
@@ -100,11 +121,11 @@ export class HiddenSnapshotRenderer{
  dispose():void{this.target.dispose();}
 }
 
-function specForFloor(r:HiddenRegion):PatchSpec{
- const w=(r.width+24)*INCH_M,h=(r.depth+24)*INCH_M;
- return {surface:'floor',center:new Vector3(r.x*INCH_M,.008,r.y*INCH_M),normal:new Vector3(0,1,0),up:new Vector3(Math.sin(r.yaw),0,-Math.cos(r.yaw)),width:w,height:h,maskWidth:r.width*INCH_M,maskHeight:r.depth*INCH_M,offsetX:0,offsetY:0,yaw:r.yaw,floor:true};
+export function specForFloor(r:HiddenRegion):PatchSpec{
+ const maskWidth=(r.width+2*HIDDEN_EXCLUSION_PAD_IN)*INCH_M,maskHeight=(r.depth+2*HIDDEN_EXCLUSION_PAD_IN)*INCH_M;
+ return {surface:'floor',center:new Vector3(r.x*INCH_M,.008,r.y*INCH_M),normal:new Vector3(0,1,0),up:new Vector3(Math.sin(r.yaw),0,-Math.cos(r.yaw)),width:maskWidth*HIDDEN_CONTEXT_SCALE,height:maskHeight*HIDDEN_CONTEXT_SCALE,maskWidth,maskHeight,offsetX:0,offsetY:0,yaw:r.yaw,floor:true};
 }
-function specForWall(plan:Plan,r:HiddenRegion):PatchSpec|undefined{
+export function specForWall(plan:Plan,r:HiddenRegion):PatchSpec|undefined{
  let best:Wall|undefined,dist=Infinity,along=0,dx=0,dz=0,nx=0,nz=0;
  for(const wall of plan.walls){
   if(wall.kind!=='existing'||wall.demolish)continue;
@@ -118,9 +139,11 @@ function specForWall(plan:Plan,r:HiddenRegion):PatchSpec|undefined{
  if(!best)return;
  const {a,b}=wallEnds(plan,best),len=Math.hypot(b.x-a.x,b.y-a.y),c=Math.cos(r.yaw),s=Math.sin(r.yaw);
  const projected=Math.abs(dx*c+dz*s)*r.width+Math.abs(-dx*s+dz*c)*r.depth;
- const u0=Math.max(0,along-projected/2-12),u1=Math.min(len,along+projected/2+12),v0=Math.max(0,r.z-12),v1=Math.min(best.height,r.z+r.height+12);
+ const pad=HIDDEN_EXCLUSION_PAD_IN,half=(projected+2*pad)*HIDDEN_CONTEXT_SCALE/2;
+ const vertical=(r.height+pad)*(HIDDEN_CONTEXT_SCALE-1)/2;
+ const u0=Math.max(0,along-half),u1=Math.min(len,along+half),v0=Math.max(0,r.z-vertical),v1=Math.min(best.height,r.z+r.height+pad+vertical);
  if(u1-u0<2||v1-v0<2)return;
- const mu0=Math.max(0,along-projected/2),mu1=Math.min(len,along+projected/2),mv0=Math.max(0,r.z),mv1=Math.min(best.height,r.z+r.height);
+ const mu0=Math.max(0,along-projected/2-pad),mu1=Math.min(len,along+projected/2+pad),mv0=Math.max(0,r.z),mv1=Math.min(best.height,r.z+r.height+pad);
  if(mu1-mu0<1||mv1-mv0<1)return;
  const overlaps=(a:number,b:number,c:number,d:number)=>a<d&&b>c;
  if(plan.openings.some(o=>o.wallId===best!.id&&overlaps(mu0,mu1,o.offset-o.width/2,o.offset+o.width/2)&&overlaps(mv0,mv1,o.sill,o.sill+o.height)))return;
@@ -137,7 +160,7 @@ export class DiminishedView{
  private readonly box=new BoxGeometry(1,1,1);
  private readonly borderGeometry=new EdgesGeometry(this.box);
  private readonly maskMat=new MeshBasicMaterial({...writeHiddenStencil,colorWrite:false,depthWrite:true,side:FrontSide});
- private readonly backgroundMat=new MeshBasicMaterial({...testHiddenStencil,color:0xbcb6ab,side:BackSide,depthWrite:false});
+ private readonly backgroundMat=new MeshBasicMaterial({...testHiddenStencil,color:0x77736c,side:BackSide,depthWrite:false});
  private readonly reset=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({...testHiddenStencil,colorWrite:false,depthWrite:true,depthFunc:AlwaysDepth,glslVersion:GLSL3,vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:'precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.);}' }));
  private readonly surfaces=new Group();
  private readonly cache=new ProceduralMaterialCache();
@@ -229,14 +252,14 @@ export class DiminishedView{
   for(const mesh of this.surfaces.children)if(mesh instanceof Mesh)mesh.geometry.dispose();this.surfaces.clear();this.cache.sync(plan.materials);
   if(!this.entries.size)return;
   // Neutral floor catches gaps in an unclosed plan; finished face meshes sit slightly above it.
-  const floor=new PlaneGeometry(100,100);floor.rotateX(-Math.PI/2);floor.translate(0,-.003,0);this.addSurface(floor,this.built('neutral-floor',0xbdb7ac));
+  const floor=new PlaneGeometry(100,100);floor.rotateX(-Math.PI/2);floor.translate(0,-.003,0);this.addSurface(floor,this.built('neutral-floor',0x88847c));
   for(const r of floorRegions(plan)){
    const outline=r.outline.map(p=>new Vector2(p.x,p.y)),holes=r.holes.map(h=>h.map(p=>new Vector2(p.x,p.y))),pts=outline.concat(...holes),p:number[]=[],uv:number[]=[];
    for(const tri of ShapeUtils.triangulateShape(outline,holes))for(const i of tri){const at=pts[i];p.push(at.x*INCH_M,.004,at.y*INCH_M);uv.push(at.x/24,at.y/24);}
    const g=new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(p),3)).setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));g.computeVertexNormals();
    const d=r.materialId?plan.materials[r.materialId]:undefined;
    if(d&&r.materialId){applyPhysicalUV(g,d);this.addSurface(g,this.cache.get(r.materialId,d,'hidden-floor',testHiddenStencil));}
-   else this.addSurface(g,this.built('floor:'+r.finish,FINISH_COLORS[r.finish]??0xbdb7ac,r.finish));
+   else this.addSurface(g,this.built('floor:'+r.finish,r.finish==='none'?0x88847c:FINISH_COLORS[r.finish]??0x88847c,r.finish));
   }
   const footprints=computeFootprints(plan);
   for(const w of plan.walls){
@@ -250,7 +273,7 @@ export class DiminishedView{
    const g=new BufferGeometry().setAttribute('position',new BufferAttribute(p,3));g.computeVertexNormals();
    const d=w.materialId?plan.materials[w.materialId]:undefined;
    if(d&&w.materialId){const {a,b}=wallEnds(plan,w),l=Math.hypot(b.x-a.x,b.y-a.y)||1;applyPhysicalUV(g,d,'wall',(b.x-a.x)/l,(b.y-a.y)/l);this.addSurface(g,this.cache.get(w.materialId,d,'hidden-wall',testHiddenStencil));}
-   else this.addSurface(g,this.built('wall:'+(w.paint??'neutral'),w.paint==='black'?0x252626:w.paint==='gray'?0x86878a:0xe8e4db));
+   else this.addSurface(g,this.built('wall:'+(w.paint??'neutral'),w.paint==='black'?0x252626:w.paint==='gray'?0x86878a:w.paint==='white'?0xe8e4db:0x99948a));
   }
  }
  /** Visibility and safety distance use reusable transforms, not geometry allocations. */
@@ -283,16 +306,17 @@ export class DiminishedView{
  }
  private release(e:Entry):void{this.clearPatches(e);if(e.entity.active)e.entity.dispose({disposeResources:false});e.backdrop.removeFromParent();e.backdrop.material.dispose();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
  async inpaint(e:Entry,scan:CutSplatMesh,plan:Plan,onStatus:(text:string)=>void):Promise<void>{
-  if(e.attempted||e.request)return;e.attempted=true;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}
+  if(e.attempted||e.request)return;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}e.attempted=true;
   const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');
   try{
    const floor=specForFloor(e.region),wall=specForWall(plan,e.region);let succeeded=0;
    for(const spec of wall?[floor,wall]:[floor]){
     signal.throwIfAborted();const canvas=this.snapshot.snapshot(this.world.renderer,scan,spec),ctx=canvas.getContext('2d')!;
     const {mw,mh,x,y}=hiddenSnapshotMask(spec);
-    // A separate image preserves the exact mask; only generated pixels under the mask are used.
-    ctx.fillStyle='#ff00ff';ctx.fillRect(x,y,mw,mh);
-    const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),spec.surface,signal);
+    // Keep scan context unmodified and pass a separate binary edit mask.
+    const mask=document.createElement('canvas');mask.width=mask.height=SIZE;
+    const mc=mask.getContext('2d')!,pixels=mc.createImageData(SIZE,SIZE);pixels.data.set(hiddenMaskPixels(spec));mc.putImageData(pixels,0,0);
+    const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),mask.toDataURL('image/png'),spec.surface,signal);
     if(!blob)continue;const bitmap=await createImageBitmap(blob);
     try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height)continue;ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
     signal.throwIfAborted();
@@ -300,16 +324,21 @@ export class DiminishedView{
     // the padded surrounding scan stays visible through the clipped splat.
     const cropped=document.createElement('canvas');cropped.width=Math.max(1,Math.round(mw));cropped.height=Math.max(1,Math.round(mh));
     const c=cropped.getContext('2d')!;c.drawImage(canvas,x,y,mw,mh,0,0,cropped.width,cropped.height);
+    const rgba=c.getImageData(0,0,cropped.width,cropped.height);
+    const feather=HIDDEN_FEATHER_IN*INCH_M;
+    featherPatchAlpha(rgba.data,cropped.width,cropped.height,Math.min(cropped.width/4,feather/spec.maskWidth*cropped.width),Math.min(cropped.height/4,feather/spec.maskHeight*cropped.height));
+    c.putImageData(rgba,0,0);
     const texture=new CanvasTexture(cropped);texture.colorSpace=SRGBColorSpace;
     const g=new PlaneGeometry(spec.maskWidth,spec.maskHeight);if(spec.floor)g.rotateX(-Math.PI/2);
-    const mat=new MeshBasicMaterial({...testHiddenStencil,map:texture,side:DoubleSide,depthWrite:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
+    // Stay in the ordered portal pass, blending over the scan and planned fill.
+    const mat=new MeshBasicMaterial({...testHiddenStencil,map:texture,side:DoubleSide,depthWrite:false,blending:CustomBlending,blendSrc:SrcAlphaFactor,blendDst:OneMinusSrcAlphaFactor,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
     mat.color.setScalar(e.region.brightness ?? 1);
-    const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.patches;mesh.visible=false;planSpace.add(mesh);
+    const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.splats+.01;mesh.visible=false;planSpace.add(mesh);
     e.patches.push({mesh,texture});succeeded++;
    }
-   if(!signal.aborted)onStatus(succeeded?'Scan patch ready. Physical objects remain.':'Inpaint unavailable. Planned fill remains; tap Inpaint scan to retry.');
-  }catch{if(!signal.aborted)onStatus('Inpaint failed. Planned fill remains; tap Inpaint scan to retry.');}
-  finally{clearTimeout(timeout);if(e.request===request){e.request=undefined;if(signal.aborted&&signal.reason instanceof Error&&signal.reason.message==='Image request timed out')onStatus('Inpaint timed out. Planned fill remains; tap Inpaint scan to retry.');}}
+   if(!signal.aborted)onStatus(succeeded?'Scan patch ready. Physical objects remain.':'Inpaint unavailable. Planned fill remains; tap Regenerate fill to retry.');
+  }catch{if(!signal.aborted)onStatus('Inpaint failed. Planned fill remains; tap Regenerate fill to retry.');}
+  finally{clearTimeout(timeout);if(e.request===request){e.request=undefined;if(signal.aborted&&signal.reason instanceof Error&&signal.reason.message==='Image request timed out')onStatus('Inpaint timed out. Planned fill remains; tap Regenerate fill to retry.');}}
  }
  dispose():void{
   for(const e of this.entries.values())this.release(e);this.entries.clear();for(const m of this.surfaces.children)if(m instanceof Mesh)m.geometry.dispose();this.surfaces.removeFromParent();this.surfaces.clear();
@@ -322,6 +351,7 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
  private view!:DiminishedView;
  private head=new Vector3();private scanKey='';private previousPlan?:Plan;private previousEnabled=false;private captureKey='';private previousDrag = '';
  private readonly visibleScanRegions:HiddenRegion[]=[];private scanVisibleKey=0;
+ private imageAvailable=false;private nextImageCheck=0;
  private priorX=NaN;private priorZ=NaN;private priorTheta=NaN;private statusKey='';
  init():void{this.view=new DiminishedView(this.world);this.cleanupFuncs.push(()=>{this.view.dispose();hiddenPortalState.regions.length=0;hiddenPortalState.key='';hiddenClipClear();});}
  retry(id:string):void{this.view.retry(id);}
@@ -354,6 +384,8 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
   for(let i=0;i<hiddenPortalState.regions.length;i++){const r=hiddenPortalState.regions[i];if(!this.view.entries.get(r.id)?.safe){visible.push(r);bits|=1<<i;}}
   if(bits!==this.scanVisibleKey||transform.theta!==this.priorTheta||transform.tx!==this.priorX||transform.tz!==this.priorZ){this.scanVisibleKey=bits;this.priorTheta=transform.theta;this.priorX=transform.tx;this.priorZ=transform.tz;writeHiddenClip(visible,transform);}
   if(!enabled||!scan||moving)return;
+  const now=performance.now();if(now>=this.nextImageCheck){this.nextImageCheck=now+1000;this.imageAvailable=canInpaint(loadAIConfig());}
+  if(!this.imageAvailable)return;
   const splat=this.world.getSystem(SplatSystem)?.hiddenScan;
   if(!splat||!splat.count)return;
   for(const e of this.view.entries.values())if(e.request)return;
