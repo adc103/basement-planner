@@ -217,10 +217,11 @@ export class RoomLock {
 
   /**
    * Anchor the plan where it is now (after Align or Realign, or the first
-   * time), replacing the saved handle only once the new one is saved.
+   * time), releasing the previous persistent slot before requesting its replacement.
    */
   async save(make: AnchorMaker, done: string | null, after: 'placed' = 'placed', attempt = 0): Promise<boolean> {
     if (attempt === 0) this.retry = null;
+    this.wantCreate = false;
     const epoch = this.epoch;
     let pending: Promise<LockAnchor> | null;
     try {
@@ -279,7 +280,7 @@ export class RoomLock {
       const why = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       // Always in the debug report, whatever happens next.
       this.deps.log(`room position save failed (try ${attempt + 1}): ${why}`);
-      if (epoch === this.epoch) {
+      if (epoch === this.epoch && this.saveToken === token) {
         if (attempt < SAVE_RETRIES && !(err&&typeof err==='object'&&'name' in err&&err.name==='InvalidStateError')) {
           // Often transient on a headset (tracking still settling just after entering): try again shortly.
           this.retry = { at: this.deps.now() + SAVE_RETRY_MS, done, attempt: attempt + 1 };

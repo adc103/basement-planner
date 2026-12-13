@@ -180,7 +180,6 @@ export class EditToolsSystem extends createSystem({
   private armed: ArmedPick | null = null;
   private handles: Handle[] = [];
   private handlesKey = '';
-  private handleFaceSide:1|-1=1;
   private handlesPlan?: Plan;
   private handleGroup!: Group;
   private handleGeo!: SphereGeometry;
@@ -764,7 +763,6 @@ export class EditToolsSystem extends createSystem({
     if (key === this.handlesKey && this.handlesPlan === plan) return;
     this.handlesPlan = plan;
     this.handlesKey = key;
-    this.handleFaceSide=side;
     this.setHandles(handlesFor(plan, kind, id,side));
     let info = '';
     let yaw = 0;

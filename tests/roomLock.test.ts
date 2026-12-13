@@ -299,6 +299,5 @@ it('does not loop on a persistent quota error or delete protected variants',asyn
  lock.floorSpaceReady();
  const make=async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{calls++;throw Object.assign(new Error('quota'),{name:'InvalidStateError'});}});
  expect(await lock.save(make,null)).toBe(false);advance(10000);lock.frame(()=>null,make);await tick();
- // The first-placement flag may still be pending if a caller invokes save directly.
  expect(deleted).not.toContain('variant');expect(calls).toBe(2);
 });
