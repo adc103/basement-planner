@@ -84,6 +84,16 @@ describe('spatial surface contract',()=>{
       expect(Object.keys(session.store.plan.materials)).toEqual(['swatch-223366']);
     }finally{session.dispose();}
   });
+  it('keeps a visible workspace fixed and separates the surface sightline',()=>{
+    const panel=new Group(),head=new Group(),chat=new Group();
+    head.position.set(0,1.6,0);chat.position.set(.42,1.4,-.92);
+    const before=chat.position.clone();
+    placeSpatialSurface(panel,head,undefined,undefined,chat);
+    expect(chat.position.equals(before)).toBe(true);
+    expect(panel.position.x).toBeGreaterThan(chat.position.x);
+    expect(panel.position.distanceTo(head.position)).toBeLessThanOrEqual(1.8);
+    expect(Math.atan2(panel.position.x,-panel.position.z)-Math.atan2(chat.position.x,-chat.position.z)).toBeGreaterThan(.4);
+  });
   it('places a reachable upright surface without inheriting headset roll',()=>{
     const panel=new Group(),head=new Group(),space=new Group();
     head.position.set(0,1.6,0);head.rotation.set(0,0,.4);
