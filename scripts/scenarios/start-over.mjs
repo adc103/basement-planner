@@ -61,6 +61,8 @@ const waitFor = async (predicate) => {
 await clickWristControl('group-room');
 const before = st().walls;
 if(before<=0)throw Error('Start over requires a nonempty plan');
+const readGeometry=()=>cli(['browser','run','scripts/check-start-over-plan.mjs']).result;
+const originalGeometry=JSON.stringify(readGeometry());
 await clickWristControl('start-over');
 check('first press of Start over only asks', st().walls === before && /Press Start over again/.test(st().message), st().message);
 await clickWristControl('start-over');
@@ -70,8 +72,8 @@ check('and the scan', !st().captureLoaded, String(st().captureLoaded));
 check('and says Undo brings the plan back', /Undo restores the previous active plan/.test(st().message), st().message);
 if(!cleared)throw Error('Start over did not clear the plan and scan; refusing to test Undo on an unchanged plan');
 await clickWristControl('undo');
-const restored=await waitFor(()=>st().walls===before&&/Undid: Start over/.test(st().message));
-check('Undo brings the plan back', restored, `${st().walls} walls; ${st().message}`);
+const restored=await waitFor(()=>st().walls===before&&JSON.stringify(readGeometry())===originalGeometry);
+check('Undo restores the original wall and opening geometry', restored, `${st().walls} walls; ${st().message}`);
 if(!restored)throw Error('Cannot test restoring the original nonempty plan after failed Undo');
 
 // After a reload Undo is gone: Restore previous plan on the page brings it back.
@@ -93,7 +95,7 @@ const option = els.find((e) => e.role === 'button' && /^Before Start over/.test(
 check('it lists the plan from before Start over, with its walls', !!option && new RegExp(`${kept} walls`).test(option.name), option?.name);
 cli(['browser', 'interact'], { steps: [{ action: 'click', ref: option.ref }] });
 await sleep(800);
-check('choosing it brings the plan back', state(app2).walls === kept, `${state(app2).walls} walls`);
+check('choosing it brings the plan back', state(app2).walls === kept && JSON.stringify(readGeometry())===originalGeometry, `${state(app2).walls} walls`);
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

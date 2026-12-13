@@ -1,5 +1,5 @@
 /** Two distinct presses are required; zero means disarmed, even at startup. */
-export const START_OVER_CONFIRM_MS = 15000;
+export const START_OVER_CONFIRM_MS = 60000;
 
 /** A nonzero deadline arms the first press; zero confirms a live second press. */
 export function nextStartOverDeadline(deadline: number, now: number): number {

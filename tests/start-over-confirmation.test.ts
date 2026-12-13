@@ -8,7 +8,7 @@ describe('Start over confirmation', () => {
   });
   it('accepts a deliberate second press even on a slow device', () => {
     const deadline = nextStartOverDeadline(0, 100);
-    expect(nextStartOverDeadline(deadline, 10100)).toBe(0);
+    expect(nextStartOverDeadline(deadline, 45100)).toBe(0);
   });
   it('requires a new confirmation after expiration or cancellation', () => {
     const deadline = nextStartOverDeadline(0, 100);
