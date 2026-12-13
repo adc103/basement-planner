@@ -110,13 +110,14 @@ const workspaceEntity = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).
 check('wrist dock and scan panel have dedicated sharp-text compositor entities',['menu','scan-panel'].every(id=>cli(['ecs','find'],{namePattern:'^'+id+' compositor$'}).result.entities.length===1));
 const transform = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values;
 const [x, y, z] = transform.position;
-const lateral = Math.abs(look.z * x - look.x * z) / Math.hypot(look.x, look.z);
+// Signed viewer-right displacement, not just the distance from the heading.
+const lateral = (-look.z * (x-head.x) + look.x * (z-head.z)) / Math.hypot(look.x, look.z);
 const toHead = [head.x - x, head.y - y, head.z - z];
 const [qx, qy, qz, qw] = transform.orientation;
 const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
 const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
-check('the card opens centered on the head heading and faces the viewer while looking down',
-  lateral < 0.04 && Math.abs(y - (head.y + 0.04)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+check('the card opens to the right of the wrist dock and faces the viewer while looking down',
+  Math.abs(lateral - .42) < 0.04 && Math.abs(y - (head.y + 0.04)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 check('single 3D keyboard opens with real QWERTY keys',shown().has('key-q')&&shown().has('key-send'));
@@ -172,7 +173,7 @@ await sleep(600);
 check('walking three meters away restores the wrist dock', shown().has('ask-ai'));
 await clickUi('ask-ai');
 const summoned = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values.position;
-check('Ask AI summons the already-open card at the new head position', Math.abs(summoned[0] - 3) < 0.15 && Math.abs(summoned[2] + 0.92) < 0.1, summoned.join(','));
+check('Ask AI summons the already-open card at the new head position', Math.abs(summoned[0] - 3.42) < 0.06 && Math.abs(summoned[2] + 0.92) < 0.1, summoned.join(','));
 await clickUi('ai-close');
 cli(['xr', 'set-transform'], { device: 'headset', position: head });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
@@ -281,7 +282,7 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.35, z: -0.6 
 await sleep(500);
 console.log('screenshot', cli(['browser', 'screenshot']).screenshotPath);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
-// Lower the wrist: the dock closes, so the right ray can't hit it; a hint appears as a toast instead.
+// Lower the wrist: the dock closes without a resting-hint toast.
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(500);
 check('lowering the wrist closes the dock', !shown().has('group-room'));
@@ -300,7 +301,7 @@ check('the lowered wrist remains closed with the Measure tool', !shown().has('gr
 // Publish and sample the transient in the same browser command: starting a
 // second CLI process can take longer than the 3.5s confirmation lifetime.
 const toast = cli(['browser','run','scripts/check-hint-toast.mjs']).result;
-check('hints still reach you while it is closed', toast.visible === true, JSON.stringify(toast));
+check('resting hints stay hidden, but a real confirmation still reaches you', toast.beforeVisible === false && toast.visible === true, JSON.stringify(toast));
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

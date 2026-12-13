@@ -95,6 +95,6 @@ describe('spatial surface contract',()=>{
     placeSpatialSurface(panel,head,undefined,space);
     expect(panel.position.distanceTo(head.position)).toBeGreaterThan(.55);
     expect(panel.position.distanceTo(head.position)).toBeLessThan(1.8);
-    expect(panel.position.x).toBeLessThan(0);
+    expect(panel.position.x).toBeGreaterThan(0);
   });
 });

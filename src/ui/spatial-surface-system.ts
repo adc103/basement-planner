@@ -21,12 +21,12 @@ export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,
     if(toward.lengthSq()<1e-6)toward.copy(forward).negate();
     p.addScaledVector(toward.normalize(),.26);
   }
-  p.addScaledVector(right,-.32);
+  p.addScaledVector(right,anchor?-.32:.24);
   p.y=Math.max(viewer.y-.38,Math.min(viewer.y+.24,p.y+.18));
   const ray=p.clone().sub(viewer);
   if(ray.lengthSq()<1e-6)ray.copy(forward);
   // A target behind the viewer opens in front instead of requiring a blind turn.
-  if(ray.dot(forward)<.15)ray.copy(forward).multiplyScalar(.95).addScaledVector(right,-.32);
+  if(ray.dot(forward)<.15)ray.copy(forward).multiplyScalar(.95).addScaledVector(right,.24);
   const distance=Math.max(.55,Math.min(1.8,ray.length()));
   p.copy(viewer).addScaledVector(ray.normalize(),distance);
   const dx=viewer.x-p.x,dz=viewer.z-p.z;

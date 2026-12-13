@@ -616,3 +616,10 @@ it('keeps a manually edited preview and does not resolve or open a stale reply p
   expect(addSurfaceCard).toHaveBeenCalledWith(surface,expect.any(Function));
   addSurfaceCard.mock.calls[0][1]();expect(showSurface).not.toHaveBeenCalled();
 });
+
+it('tucks and expands the AI pill in place while retaining Follow',()=>{
+ const place=vi.fn(),setFollowing=vi.fn(),blur=vi.fn(),setEnabled=vi.fn();
+ const system=Object.assign(Object.create(WorkspaceSystem.prototype),{following:true,place,setFollowing,keyboard:{blur,setEnabled},doc:{getElementById:()=>({setProperties:vi.fn()})}});
+ system.setCommandPill(true);system.setCommandPill(false);
+ expect(system.following).toBe(true);expect(place).not.toHaveBeenCalled();expect(setFollowing).not.toHaveBeenCalled();expect(blur).toHaveBeenCalledOnce();expect(setEnabled).toHaveBeenLastCalledWith(true);
+});

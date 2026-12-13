@@ -1,6 +1,6 @@
 import { Group, Vector3 } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
-import { FloatingPanelMotionSystem, isPanelOutOfRange, placePanelInFront } from '../src/ui/spatial-panel';
+import { FloatingPanelMotionSystem, isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from '../src/ui/spatial-panel';
 
 describe('shared spatial panel placement', () => {
   it('centers an upright panel on head yaw even when the user looks down', () => {
@@ -39,4 +39,12 @@ it('eases the authored panel scale on open and restores it when hidden',()=>{
  system.update(.14);expect(object.scale.x).toBeCloseTo(.085);
  object.visible=false;system.update(.01);expect(object.scale.x).toBeCloseTo(.085);
  object.visible=true;system.update(0);expect(object.scale.x).toBeCloseTo(.085);
+});
+
+it('summons chat to the right of the raised left wrist while facing the viewer',()=>{
+ const head=new Group(),panel=new Group();head.position.set(0,1.6,0);
+ placePanelInFront(panel,head,WORKSPACE_PLACEMENT);
+ expect(panel.position.x).toBeCloseTo(.42);expect(panel.position.z).toBeCloseTo(-.92);
+ expect(panel.getWorldDirection(new Vector3()).x).toBeLessThan(0);
+ expect(isPanelOutOfRange(panel,head)).toBe(false);
 });

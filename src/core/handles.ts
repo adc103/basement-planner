@@ -1,14 +1,20 @@
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
+import { fixtureTop } from './fixtures.js';
+import { wallFacePoint } from './wallFace.js';
 
 /** Height of grab handles above the floor, inches: about waist height. */
 export const HANDLE_HEIGHT_IN = 36;
 
+export type VolumeBounds={x:number;y:number;z:number;yaw:number;width:number;depth:number;height:number};
+export type ResizeAxes={sx:-1|0|1;sy:-1|0|1;top:boolean};
+export type VolumeHandle=ResizeAxes&{kind:'volume-resize';id:string;region:boolean;x:number;y:number;z:number};
 export type Handle =
+  | VolumeHandle
   | { kind: 'node'; nodeId: string; x: number; y: number; z: number }
   | { kind: 'wall'; wallId: string; x: number; y: number; z: number }
-  | { kind: 'cutout-vertex'; id: string; wallId: string; vertexIndex: number; x: number; y: number; z: number }
-  | { kind: 'aperture'; id: string; wallId: string; cutout: boolean; edge: string; x:number;y:number;z:number }
+  | { kind: 'cutout-vertex'; id: string; wallId: string; vertexIndex: number; faceSide?:1|-1; x: number; y: number; z: number }
+  | { kind: 'aperture'; id: string; wallId: string; cutout: boolean; edge: string; faceSide?:1|-1; x:number;y:number;z:number }
   | { kind: 'door'; openingId: string; wallId: string; x: number; y: number; z: number };
 
 /**
@@ -17,10 +23,21 @@ export type Handle =
  * wall); a selected door gets one at its center (slide it along the wall).
  * Nothing else can be dragged, so a stray pinch never moves the plan.
  */
-export function handlesFor(plan: Plan, kind: string, id: string): Handle[] {
+export function handlesFor(plan: Plan, kind: string, id: string, faceSide:1|-1=1): Handle[] {
+  if(kind==='fixture'||kind==='soffit'||kind==='hidden-region'){
+    const region=kind==='hidden-region';
+    const volume=volumeBounds(plan,id,region);
+    if(!volume)return [];
+    const result:VolumeHandle[]=[];
+    for(const sx of [-1,0,1] as const)for(const sy of [-1,0,1] as const){
+      if(sx||sy)result.push({kind:'volume-resize',id,region,sx,sy,top:false,...volumeHandlePoint(volume,{sx,sy,top:false})});
+    }
+    result.push({kind:'volume-resize',id,region,sx:0,sy:0,top:true,...volumeHandlePoint(volume,{sx:0,sy:0,top:true})});
+    return result;
+  }
   if (kind === 'wall') {
     const w = plan.walls.find((x) => x.id === id);
-    if (!w) return [];
+    if (!w||w.locked) return [];
     const { a, b } = wallEnds(plan, w);
     const z = Math.min(HANDLE_HEIGHT_IN, w.height - 6);
     return [
@@ -33,18 +50,18 @@ export function handlesFor(plan: Plan, kind: string, id: string): Handle[] {
     const o = kind === 'door' ? plan.openings.find(x=>x.id===id) : undefined;
     const c = kind === 'cutout' ? plan.cutouts.find(x=>x.id===id) : undefined;
     const w = plan.walls.find(x=>x.id===(o?.wallId ?? c?.wallId));
-    if (!w || (!o && !c)) return [];
+    if (!w || w.locked || o?.locked || c?.locked || (!o && !c)) return [];
     const {a,b} = wallEnds(plan,w);
-    const len=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    const half=c?w.thickness/2:0;
     const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
-    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,x:a.x+(b.x-a.x)*u/len,y:a.y+(b.y-a.y)*u/len,z});
+    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,faceSide:c?faceSide:undefined,...wallFacePoint(a,b,half,u,faceSide),z});
     const {u,v,width,height}=bounds;
     const rectangle = c?.points.length === 4 && c.points.every((p, i, points) => {
       const next = points[(i + 1) % points.length]!;
       return (p.u === u || p.u === u + width) && (p.v === v || p.v === v + height) &&
         ((p.u === next.u) !== (p.v === next.v));
     });
-    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,x:a.x+(b.x-a.x)*p.u/len,y:a.y+(b.y-a.y)*p.u/len,z:p.v}))];
+    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,faceSide,...wallFacePoint(a,b,half,p.u,faceSide),z:p.v}))];
     const result=[at(u,v+height/2,'left'),at(u+width,v+height/2,'right'),at(u+width/2,v+height,'top')];
     if(c||o?.type!=='door') result.push(at(u+width/2,v,'bottom'));
     if(c) result.push(at(u,v,'left-bottom'),at(u+width,v,'right-bottom'),at(u,v+height,'left-top'),at(u+width,v+height,'right-top'));
@@ -62,4 +79,24 @@ export function doorClearances(plan: Plan, openingId: string): { fromA: number; 
   const { a, b } = wallEnds(plan, w);
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   return { fromA: o.offset - o.width / 2, fromB: len - o.offset - o.width / 2 };
+}
+
+/** The editable bounds of a box or hidden region; measured outlines scale with their box. */
+export function volumeBounds(plan:Plan,id:string,region:boolean):VolumeBounds|undefined{
+  if(region){const r=plan.hiddenRegions.find(x=>x.id===id);return r&&!r.locked?r:undefined;}
+  const f=plan.fixtures.find(x=>x.id===id);return f?.shape==='box'&&!f.locked?{...f,height:fixtureTop(plan,f)-f.z}:undefined;
+}
+export function volumeHandlePoint(v:VolumeBounds,h:ResizeAxes):{x:number;y:number;z:number}{
+  const c=Math.cos(v.yaw),s=Math.sin(v.yaw),u=h.sx*v.width/2,w=h.sy*v.depth/2;
+  return {x:v.x+c*u-s*w,y:v.y+s*u+c*w,z:v.z+v.height*(h.top?1:.5)};
+}
+/** Local-axis resize: the opposite side and the bottom remain fixed. */
+export function resizeVolume(v:VolumeBounds,h:ResizeAxes,dx:number,dy:number,dz:number,region:boolean):VolumeBounds{
+  const c=Math.cos(v.yaw),s=Math.sin(v.yaw),min=region?6:.25,max=region?240:2400;
+  const clamp=(n:number)=>Math.max(min,Math.min(max,Math.round(n*4)/4));
+  const width=h.sx?clamp(v.width+h.sx*(dx*c+dy*s)):v.width;
+  const depth=h.sy?clamp(v.depth+h.sy*(-dx*s+dy*c)):v.depth;
+  const height=h.top?clamp(v.height+dz):v.height;
+  const u=h.sx*(width-v.width)/2,w=h.sy*(depth-v.depth)/2;
+  return {...v,x:v.x+c*u-s*w,y:v.y+s*u+c*w,width,depth,height};
 }

@@ -225,3 +225,14 @@ describe('chained T-junctions through the importer', () => {
     });
   }
 });
+
+ it('pairs opposing oriented wall planes even without a floor scan', () => {
+  const result=wallsFromScan([
+    {...wall(3,0,3,3),normal:{x:-1,y:0,z:0}},
+    {...wall(3.13,3,3.13,0),normal:{x:1,y:0,z:0}},
+  ],toPlan,8);
+  expect(result.walls).toHaveLength(1);
+  expect(result.walls[0].thickness).toBeCloseTo(0.13/0.0254,0);
+  expect(result.walls[0].a.x).toBeCloseTo(3.065/0.0254,0);
+  expect(result.walls[0].bothFaces).toBe(true);
+});

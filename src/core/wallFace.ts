@@ -42,3 +42,12 @@ export function insideOutline(p: FacePoint, outline: FacePoint[]): boolean {
   }
   return inside;
 }
+
+/** Shared wall-face coordinates for trim, outline, and editing handles (inches). */
+export function wallFacePoint(a:{x:number;y:number},b:{x:number;y:number},half:number,u:number,side:number):{x:number;y:number}{
+  const len=Math.hypot(b.x-a.x,b.y-a.y)||1,dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
+  return {x:a.x+dx*u-dy*half*side,y:a.y+dy*u+dx*half*side};
+}
+export function wallFaceSide(a:{x:number;y:number},b:{x:number;y:number},p:{x:number;y:number}):1|-1{
+  return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>=0?1:-1;
+}

@@ -9,17 +9,18 @@ function deferred<T>() {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(handles: Record<string, string> = { plan: 'h-old' }) {
+function setup(handles: Record<string, string> = { plan: 'h-old' }, protectedHandles?:()=>ReadonlySet<string>) {
   const store = { ...handles };
   let now = 0;
   const said: string[] = [];
   const logs: string[] = [];
   const lock = new RoomLock({
     readHandle: (k) => store[k] ?? null,
-    writeHandle: (k, h) => (store[k] = h),
+    writeHandle: (k, h) => {if(h===null)delete store[k];else store[k]=h;},
     log: (m) => logs.push(m),
     say: (m) => said.push(m),
     now: () => now,
+    protectedHandles,
   });
   lock.planChanged('plan');
   return { lock, store, said, logs, advance: (ms: number) => (now += ms) };
@@ -196,7 +197,8 @@ describe('saving the room position', () => {
     const saving = lock.save(async () => anchor('b'), null);
     await tick();
     await tick();
-    expect(store.plan).toBe('h-b');
+    // Releasing the old persistent slot happens before requesting a new one.
+    expect(store.plan).toBe('h-old');
     lock.sessionEnded();
     expect(lock.status).toBe('off');
     cleanup.resolve();
@@ -280,4 +282,30 @@ describe('saving the room position', () => {
     await tick();
     expect(logs.some((l) => /save failed.*frame not active/.test(l))).toBe(true);
   });
+});
+
+it('releases the previous handle, prunes only stale handles on quota, and retries once',async()=>{
+ const {lock,store}=setup({plan:'h-old'},()=>new Set(['variant','backup']));
+ const events:string[]=[];
+ lock.sessionStarted({persistentAnchors:['h-old','stale','variant','backup'],restorePersistentAnchor:async()=>anchor('a'),deletePersistentAnchor:async id=>{events.push('delete '+id);}});
+ lock.floorSpaceReady();await tick();lock.placedByHand();
+ let calls=0;
+ const ok=await lock.save(async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{events.push('request');if(++calls===1)throw Object.assign(new Error('quota'),{name:'InvalidStateError'});return 'h-new';}}),null);
+ expect(ok).toBe(true);expect(store.plan).toBe('h-new');expect(events).toEqual(['delete h-old','request','delete stale','request']);
+});
+it('does not loop on a persistent quota error or delete protected variants',async()=>{
+ const {lock,advance}=setup({},()=>new Set(['variant']));let calls=0;const deleted:string[]=[];
+ lock.sessionStarted({persistentAnchors:['variant','stale'],deletePersistentAnchor:async id=>{deleted.push(id);}});
+ lock.floorSpaceReady();
+ const make=async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{calls++;throw Object.assign(new Error('quota'),{name:'InvalidStateError'});}});
+ expect(await lock.save(make,null)).toBe(false);advance(10000);lock.frame(()=>null,make);await tick();
+ expect(deleted).not.toContain('variant');expect(calls).toBe(2);
+});
+
+it('does not retain a deleted handle when replacement persistence fails',async()=>{
+ const {lock,store}=setup();
+ lock.sessionStarted({restorePersistentAnchor:async()=>anchor('a'),deletePersistentAnchor:async()=>{}});
+ lock.floorSpaceReady();await tick();lock.placedByHand();
+ expect(await lock.save(async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{throw Error('unavailable');}}),null)).toBe(false);
+ expect(store.plan).toBeUndefined();
 });

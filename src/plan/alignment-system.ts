@@ -34,6 +34,7 @@ type PersistableAnchor = XRAnchor & { requestPersistentHandle?: () => Promise<st
 type PersistSession = XRSession & {
   restorePersistentAnchor?: (uuid: string) => Promise<XRAnchor>;
   deletePersistentAnchor?: (uuid: string) => Promise<void>;
+  persistentAnchors?: Iterable<string>;
 };
 type AnchorFrame = XRFrame & { createAnchor?: (pose: XRRigidTransform, space: XRSpace) => Promise<XRAnchor> };
 
@@ -123,6 +124,15 @@ export class AlignmentSystem extends createSystem({
     },
     say: (m) => this.withApp((app) => this.say(app, m)),
     now: () => performance.now(),
+    protectedHandles: () => {
+      const session=appContext().session;
+      const ids=new Set<string>();
+      const protect=(createdAt:string)=>{const handle=readHandle(KEY_PREFIX+createdAt);if(handle)ids.add(handle);};
+      protect(session.store.plan.createdAt);
+      for(const variant of session.readLayoutVariants().list)if(variant.plan)protect(variant.plan.createdAt);
+      for(const backup of session.backups())if(backup.plan)protect(backup.plan.createdAt);
+      return ids;
+    },
   });
   private seenResets = 0;
   private lockChanges = 0;
@@ -400,7 +410,7 @@ export class AlignmentSystem extends createSystem({
         marks.push(first.faces, far.faces);
       }
     }
-    const room = roomCorners(spaceSetupSegments(this.queries.planes.entities).filter((w) => w.label === 'wall'));
+    const room = roomCorners(spaceSetupSegments(this.queries.planes.entities).filter((w) => w.label === 'wall').flatMap(w=>w.faces??[w]));
     if (marks.length < 2 || !room.length) {
       debugLog.live.roomLandmarks = marks.length < 2 ? 'no landmarks in the plan yet' : 'no Space Setup corners to compare';
       return;
@@ -482,7 +492,7 @@ export class AlignmentSystem extends createSystem({
     if (real.length < 2) return { error: 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.' };
     if (room.length < 2) return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
     const source = wallFaceTargets(real);
-    const features = { corners: roomCorners(room), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
+    const features = { corners: roomCorners(room.flatMap(w=>w.faces??[w])), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
     const t = appContext().transform;
     const was = { theta: t.theta, tx: t.tx, tz: t.tz };
     const { result: r } = await globalAlignAsync(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });

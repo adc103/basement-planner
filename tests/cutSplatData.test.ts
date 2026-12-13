@@ -86,3 +86,11 @@ describe('bounded hidden portal data',()=>{
     expect(data[0]).toBeGreaterThan(data[data.length-FLOATS_PER_SPLAT]);
   });
 });
+
+it('filters giant stretched background Gaussians before the hidden portal cap',()=>{
+ const n=HIDDEN_SPLAT_CAP+1,s:DecodedSplats={count:n,degree:0,centers:new Float32Array(n*3),scales:new Float32Array(n*3).fill(.8),quats:new Float32Array(n*4),opacity:new Float32Array(n).fill(.9),rgb:new Float32Array(n*3).fill(1),sh:[],shMax:[]};
+ for(let i=0;i<n;i++){s.centers[i*3]=.8;s.centers[i*3+1]=.1;s.quats[i*4+3]=1;}
+ s.scales.set([.01,.02,.03],(n-1)*3);s.rgb.set([.2,.3,.4],(n-1)*3);
+ const region=HiddenRegionSchema.parse({id:'portal',label:'Hide',x:0,y:0,z:0,width:10,depth:10,height:10});
+ const data=buildHiddenData(s,identity,[region]);expect(data.length).toBe(FLOATS_PER_SPLAT);expect(data[8]).toBeCloseTo(.01);expect(data[12]).toBeCloseTo(.2);
+});

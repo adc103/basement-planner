@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { CanvasTexture, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from '@iwsdk/core';
+import { CanvasTexture, LinearMipmapLinearFilter, Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from '@iwsdk/core';
 import { DimensionHUD, dimensionHUDScale } from '../src/ui/dimension-hud';
 
 it('keeps the exact same 8 canvases, textures, materials and geometries across 50 changing drag frames', () => {
@@ -8,6 +8,7 @@ it('keeps the exact same 8 canvases, textures, materials and geometries across 5
   const hud=new DimensionHUD(8,doc as unknown as Document);
   const sprites=hud.root.children as Mesh<import('@iwsdk/core').PlaneGeometry, MeshBasicMaterial>[];
   const textures=sprites.map(s=>s.material.map as CanvasTexture);
+  for(const texture of textures){expect(texture.generateMipmaps).toBe(true);expect(texture.minFilter).toBe(LinearMipmapLinearFilter);expect(texture.anisotropy).toBe(4);}
   const materials=sprites.map(s=>s.material);
   const geometries=sprites.map(s=>s.geometry);
   const pos=new Vector3();

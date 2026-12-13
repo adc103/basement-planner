@@ -29,6 +29,7 @@ import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, type Plan } from '../core/plan.j
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
+import { wallFacePoint } from '../core/wallFace.js';
 import { FINISH_COLORS } from '../core/plan2d.js';
 import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
@@ -785,13 +786,9 @@ export function cutoutEdges(plan: Plan, t: PlanTransform, only: string | Readonl
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
     const { a, b } = wallEnds(plan, w);
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const dx = (b.x - a.x) / len;
-    const dy = (b.y - a.y) / len;
     for (const side of [-1, 1]) {
-      const off = side * (w.thickness / 2 + 0.25);
       const at = (p: { u: number; v: number }) => {
-        const q = planToWorld(t, { x: a.x + dx * p.u - dy * off, y: a.y + dy * p.u + dx * off });
+        const q = planToWorld(t, wallFacePoint(a,b,w.thickness/2,p.u,side));
         return [q.x, p.v * INCH_M, q.z];
       };
       for (let i = 0; i < c.points.length; i++) out.push(...at(c.points[i]!), ...at(c.points[(i + 1) % c.points.length]!));

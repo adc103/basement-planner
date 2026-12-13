@@ -119,7 +119,8 @@ export function buildHiddenData(s:DecodedSplats,m:number[],regions:readonly Hidd
   // Approximate projected coverage (largest ellipse area) times opacity.
   // Prefer visible, nearby splats rather than uniformly skipping source indices.
   const a=s.scales[k],b=s.scales[k+1],c=s.scales[k+2];
-  kept.push(i);dist.push(d);importance.push(s.opacity[i]*Math.max(a*b,a*c,b*c)/Math.max(d,1));
+  if(Math.max(a,b,c)>.6)continue;
+  kept.push(i);dist.push(d);importance.push(s.opacity[i]*Math.min(.04,Math.max(a*b,a*c,b*c))/Math.max(d,1));
  }
  const order=kept.map((_,i)=>i);
  if(order.length>HIDDEN_SPLAT_CAP){

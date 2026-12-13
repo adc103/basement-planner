@@ -3,6 +3,7 @@ import { RENDER_ORDER } from '../plan/surface-style.js';
 import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
 import { RibbonStroke } from './ribbon-stroke.js';
 import { fixtureFootprint, fixtureTop } from '../core/fixtures.js';
+import { wallFacePoint } from '../core/wallFace.js';
 import { wallEnds, wallLength } from '../core/ops.js';
 import type { Plan } from '../core/plan.js';
 import type { PlanTransform } from '../core/alignment.js';
@@ -60,13 +61,19 @@ export class SelectionVisuals {
         const r=2;this.prism(t,[{x:f.x-r,y:f.y-r},{x:f.x+r,y:f.y-r},{x:f.x+r,y:f.y+r},{x:f.x-r,y:f.y+r}],f.z-r,f.z+r);
       }else this.prism(t,fixtureFootprint(plan,f),f.z,fixtureTop(plan,f));return;
     }
+    if(kind==='hidden-region'){
+      const r=plan.hiddenRegions.find(x=>x.id===id);if(!r)return;
+      const c=Math.cos(r.yaw),s=Math.sin(r.yaw);
+      const poly=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>({x:r.x+c*u*r.width/2-s*v*r.depth/2,y:r.y+s*u*r.width/2+c*v*r.depth/2}));
+      this.prism(t,poly,r.z,r.z+r.height);return;
+    }
     const opening=kind==='door'?plan.openings.find(x=>x.id===id):undefined;
     const cut=kind==='cutout'?plan.cutouts.find(x=>x.id===id):undefined;
     const wall=plan.walls.find(x=>x.id===(opening?.wallId??cut?.wallId??id));
     if(!wall)return;
     const {a,b}=wallEnds(plan,wall),len=wallLength(plan,wall)||1,dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
     const half=wall.thickness/2;
-    const coords=(u:number,side:number)=>({x:a.x+dx*u-dy*side,y:a.y+dy*u+dx*side});
+    const coords=(u:number,side:number)=>wallFacePoint(a,b,half,u,side<0?-1:1);
     if(cut){
       for(let i=0;i<cut.points.length;i++){
         const p=cut.points[i]!,q=cut.points[(i+1)%cut.points.length]!;

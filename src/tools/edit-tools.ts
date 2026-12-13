@@ -9,7 +9,7 @@ import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from '../ui/selection-visuals.js';
 import { editTarget } from '../app/edit-target.js';
 import { layerShown, saveShowPrefs } from '../app/show-layers.js';
-import { moveCutoutVertex, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture } from '../core/ops.js';
+import { moveCutoutVertex, CUTOUT_MIN_IN, OPENING_END_CLEARANCE, cutoutBounds, moveCutout, setCutoutBounds, slideOpening, setOpeningSill, setOpeningBounds, deleteFixture, deleteMeasure, locateOnWall, moveFixtureOnSurface, placeFixture, updateFixture } from '../core/ops.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureFootprint, fixtureTop, fixtureMarkers, objectPreset, objectPresetDimensions } from '../core/fixtures.js';
 import { faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
@@ -31,7 +31,7 @@ import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Plan } from '../core/plan.js';
-import { doorClearances, handlesFor, type Handle } from '../core/handles.js';
+import { doorClearances, handlesFor, volumeBounds, volumeHandlePoint, resizeVolume, type VolumeHandle, type VolumeBounds, type Handle } from '../core/handles.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import { detentYaw, snapBoxToWall, surfaceSnap, wallFaces, type Surface, type BoxWallSnap } from '../core/surfaceSnap.js';
 import { FINE_STEP_IN, planeDistance, REACH_MAX_M, REACH_MIN_M, smoothFactor, softReach, stickReach } from '../core/dragReach.js';
@@ -60,7 +60,7 @@ import { prismPositions } from '../core/prismMesh.js';
 import { slideWallTo } from '../core/slide.js';
 import { defaultSnapOptions, primaryAxis, slideSnap, snap } from '../core/snapping.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
-import { insideOutline } from '../core/wallFace.js';
+import { insideOutline, wallFacePoint, wallFaceSide } from '../core/wallFace.js';
 import { interaction } from '../input/interaction-router.js';
 import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
@@ -103,9 +103,11 @@ type FixtureDrag = DragBase & {
 };
 
 type ApertureDrag = DragBase & {kind:'aperture';id:string; wallId:string;cutout:boolean;edge:string;plane:NonNullable<FixtureDrag['plane']>;
-  startU:number;startV:number;bounds:{u:number;v:number;width:number;height:number};pointerZ:number;pointerU:number;grabU:number;grabV:number};
+  startU:number;startV:number;bounds:{u:number;v:number;width:number;height:number};pointerZ:number;pointerU:number;grabU:number;grabV:number;faceSide:1|-1};
 type HiddenRegionDrag = DragBase & { kind: 'hidden-region'; id: string; offsetX: number; offsetY: number; x: number; y: number };
+type VolumeDrag=DragBase&{kind:'volume-resize';handle:VolumeHandle;start:VolumeBounds;startPoint:Vec2;startZ:number;pointerZ:number};
 type Drag =
+  | VolumeDrag
   | HiddenRegionDrag
   | ApertureDrag
   | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
@@ -217,11 +219,11 @@ export class EditToolsSystem extends createSystem({
     this.world.createTransformEntity(this.handleGroup);
     this.handleGeo = new SphereGeometry(HANDLE_R_M, 20, 14);
     // Freehand cutouts support up to 256 vertices plus the move handle.
-    this.handleMat=new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,transparent:true,opacity:.9});
-    this.handleHoverMat=new MeshBasicMaterial({color:HANDLE_HOVER,depthTest:false,transparent:true,opacity:.9});
+    this.handleMat=new MeshBasicMaterial({color:HANDLE_COLOR,depthTest:false,depthWrite:false,transparent:true,opacity:1});
+    this.handleHoverMat=new MeshBasicMaterial({color:HANDLE_HOVER,depthTest:false,depthWrite:false,transparent:true,opacity:1});
     for (let i = 0; i < 257; i++) {
       const mesh = new Mesh(this.handleGeo,this.handleMat);
-      mesh.renderOrder=RENDER_ORDER.selection;this.handleMeshes.push(mesh);
+      mesh.renderOrder=RENDER_ORDER.selection+1;this.handleMeshes.push(mesh);
     }
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['select','delete','doors',Tool.FixtureRect,Tool.FixtureBox,Tool.HideArea], {
       id: 'edit', onUpdate: (ctx, dt) => this.onUpdate(ctx, dt), onExit: () => this.onExit(),
@@ -345,7 +347,7 @@ export class EditToolsSystem extends createSystem({
     }
     interaction.objectDrag = this.drag !== null;
     if (this.drag && (sel.active||gripHeld) && interaction.roomPointerActive) {
-      if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':this.drag.kind==='hidden-region'?'Moving hidden area':'Sliding door';
+      if(!statusBus.context.activeDragText)statusBus.context.activeDragText=this.drag.kind==='volume-resize'?'Resizing volume':this.drag.kind==='fixture'?'Moving fixture':this.drag.kind==='aperture'?(this.drag.cutout?'Moving cut-out':'Sliding door'):this.drag.kind==='wall'?'Sliding wall':this.drag.kind==='node'?'Moving corner':this.drag.kind==='pin'?'Moving pin':this.drag.kind==='hidden-region'?'Moving hidden area':'Sliding door';
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -422,7 +424,7 @@ export class EditToolsSystem extends createSystem({
     if (!p) return;
     const w = planToWorld(appContext().transform, p);
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
-    this.pHeld.set(w.x, (drag.kind === 'pin' ? drag.z : drag.kind === 'fixture' || drag.kind==='aperture' ? drag.pointerZ : drag.grabZ) * INCH_M, w.z);
+    this.pHeld.set(w.x, (drag.kind === 'pin' ? drag.z : drag.kind === 'fixture' || drag.kind==='aperture' || drag.kind==='volume-resize' ? drag.pointerZ : drag.grabZ) * INCH_M, w.z);
     this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
     this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
   }
@@ -430,6 +432,9 @@ export class EditToolsSystem extends createSystem({
   /** Where the grabbed handle is now (plan inches). */
   private heldHandle(drag: Drag): Vec2 | null {
     const plan = editTarget().plan;
+    if(drag.kind==='volume-resize'){
+      const v=volumeBounds(plan,drag.handle.id,drag.handle.region);return v?volumeHandlePoint(v,drag.handle):null;
+    }
     if (drag.kind === 'hidden-region') return drag.grab;
     if (drag.kind === 'node') {
       const n = plan.nodes.find((x) => x.id === drag.nodeId);
@@ -451,7 +456,7 @@ export class EditToolsSystem extends createSystem({
     if(drag.kind==='aperture') {
       const w=plan.walls.find(x=>x.id===drag.wallId);if(!w)return null;
       const {a,b}=wallEnds(plan,w),len=wallLength(plan,w)||1;
-      return {x:a.x+(b.x-a.x)*drag.pointerU/len,y:a.y+(b.y-a.y)*drag.pointerU/len};
+      return wallFacePoint(a,b,drag.cutout?w.thickness/2:0,drag.pointerU,drag.faceSide);
     }
     const door = plan.openings.find((o) => o.id === drag.openingId);
     const wall = plan.walls.find((w) => w.id === drag.wallId);
@@ -491,7 +496,7 @@ export class EditToolsSystem extends createSystem({
     const step = (right ? 1 : -1) * FINE_STEP_IN;
     const rv = this.viewRight();
     const plan = editTarget().plan;
-    if (drag.kind === 'pin' || drag.kind === 'fixture' || drag.kind === 'aperture') return;
+    if (drag.kind === 'pin' || drag.kind === 'fixture' || drag.kind === 'aperture' || drag.kind==='volume-resize') return;
     if (drag.kind === 'node') {
       // Along the room axis nearest your view's right.
       const ax = { x: Math.cos(drag.axis), y: Math.sin(drag.axis) };
@@ -545,7 +550,7 @@ export class EditToolsSystem extends createSystem({
     const planeY = (this.drag?.grabZ ?? this.grabZ) * INCH_M;
     const soft = Math.max(SOFT_REACH_M, reach * 1.5);
     // A pin moves up and down a wall too: held on the end of the ray (a stick), not on a level.
-    const along = this.drag?.kind === 'pin' ? reach : softReach(planeDistance(o.y, d.y, planeY), soft);
+    const along = this.drag?.kind === 'pin' || this.drag?.kind==='volume-resize' ? reach : softReach(planeDistance(o.y, d.y, planeY), soft);
     const t = Math.max(REACH_MIN_M, along + (this.drag?.extra ?? 0));
     const tx = o.x + d.x * t, ty = o.y + d.y * t, tz = o.z + d.z * t;
     if (!this.drag || !this.smoothOn) {
@@ -748,11 +753,17 @@ export class EditToolsSystem extends createSystem({
     const plan = editTarget().plan;
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
-    const key = `${kind}:${id}:${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}`;
+    let side:1|-1=1;
+    if(kind===Selection.Cutout){
+      const cut=plan.cutouts.find(c=>c.id===id),wall=plan.walls.find(w=>w.id===cut?.wallId);
+      if(wall){const {a,b}=wallEnds(plan,wall);side=wallFaceSide(a,b,worldToPlan(transform,{x:this.ray.origin.x,z:this.ray.origin.z}));}
+      if(this.drag?.kind==='aperture')side=this.drag.faceSide;
+    }
+    const key = `${kind}:${id}:${plan.updatedAt}:${transform.theta},${transform.tx},${transform.tz}:${side}`;
     if (key === this.handlesKey && this.handlesPlan === plan) return;
     this.handlesPlan = plan;
     this.handlesKey = key;
-    this.setHandles(handlesFor(plan, kind, id));
+    this.setHandles(handlesFor(plan, kind, id,side));
     let info = '';
     let yaw = 0;
     const w = kind === Selection.Wall ? plan.walls.find((x) => x.id === id) : undefined;
@@ -813,7 +824,7 @@ export class EditToolsSystem extends createSystem({
       const m = this.handleGroup.children[i] as Mesh | undefined;
       if (!m) return;
       m.material=x===h?this.handleHoverMat:this.handleMat;
-      const s = x === h ? 1.35 : 1;
+      const s = (x.kind==='node'?1.2:1)*(x === h ? 1.35 : 1);
       m.scale.set(s, (x.kind === 'wall' ? 0.6 : 1) * s, s);
     });
   }
@@ -920,11 +931,21 @@ export class EditToolsSystem extends createSystem({
   }
 
   private beginDrag(h: Handle): void {
+    if(h.kind==='volume-resize'){
+      const store=editTarget(),start=volumeBounds(store.plan,h.id,h.region);if(!start)return;
+      this.smoothOn=false;
+      const reach=this.reachTo(h);
+      const drag:VolumeDrag={kind:'volume-resize',handle:h,start:{...start},startPoint:{x:0,y:0},startZ:0,pointerZ:h.z,grab:{x:h.x,y:h.y},grabZ:h.z,reach,extra:0,moved:false};
+      this.drag=drag;
+      drag.startPoint=this.heldPoint(reach);drag.startZ=this.held3.y/INCH_M;
+      if(h.region)interaction.draggedHiddenRegion=h.id;
+      store.begin(h.region?'Resize hidden area':'Resize fixture');return;
+    }
     if(h.kind==='cutout-vertex') {
-      this.beginAperture(h.wallId,h.id,true,'vertex-'+h.vertexIndex,this.alongWall(h.wallId,h),h.z,this.reachTo(h));return;
+      this.beginAperture(h.wallId,h.id,true,'vertex-'+h.vertexIndex,this.alongWall(h.wallId,h),h.z,this.reachTo(h),h.faceSide);return;
     }
     if(h.kind==='aperture') {
-      this.beginAperture(h.wallId,h.id,h.cutout,h.edge,this.alongWall(h.wallId,h),h.z,this.reachTo(h));return;
+      this.beginAperture(h.wallId,h.id,h.cutout,h.edge,this.alongWall(h.wallId,h),h.z,this.reachTo(h),h.faceSide);return;
     }
     this.smoothOn = false;
     this.grabZ = h.z;
@@ -991,6 +1012,9 @@ export class EditToolsSystem extends createSystem({
       const c = doorClearances(plan, drag.openingId);
       const h = handlesFor(plan, 'door', drag.openingId)[0];
       if (c && h) this.showDimension(`${formatLength(c.fromA)} | ${formatLength(c.fromB)}`,h,90);
+    } else if(drag.kind==='volume-resize'){
+      const v=volumeBounds(plan,drag.handle.id,drag.handle.region);
+      if(v)this.showDimension(`${formatLength(v.width)} x ${formatLength(v.depth)} x ${formatLength(v.height)}`,v,v.z+v.height+6);
     } else if (drag.kind === 'fixture' || drag.kind === 'pin') {
       const f = plan.fixtures.find(x => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
       if (f) this.showDimension(f.attachment.kind === 'wall' ? `${formatLength(f.attachment.offset)} along | ${formatLength(f.z)} up` : `${formatLength(f.x)} / ${formatLength(f.y)}${drag.kind==='fixture' && drag.flush ? ' | Flush against wall' : ''}`,f,f.z + Math.max(f.height,4)+6);
@@ -1031,6 +1055,7 @@ export class EditToolsSystem extends createSystem({
       }
       return;
     }
+    if(drag.kind==='volume-resize')return this.continueVolumeResize(app,drag);
     if (drag.kind === 'aperture') return this.continueAperture(drag);
     if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
     if (drag.kind === 'fixture') return this.continueFixtureDrag(app, drag);
@@ -1202,16 +1227,31 @@ export class EditToolsSystem extends createSystem({
     return { ...p, z: (origin.y + dir.y * reach) / INCH_M };
   }
 
-  private beginAperture(wallId:string,id:string,cutout:boolean,edge:string,u:number,v:number,reach:number):boolean {
+  private continueVolumeResize(app:Entity,drag:VolumeDrag):void{
+    const store=editTarget(),plan=store.plan,h=drag.handle,current=volumeBounds(plan,h.id,h.region);if(!current)return this.cancelDrag();
+    const p=this.heldPoint(drag.reach),dx=p.x-drag.startPoint.x,dy=p.y-drag.startPoint.y,dz=this.held3.y/INCH_M-drag.startZ;
+    if(!drag.moved&&Math.hypot(dx,dy,dz)<DRAG_START_IN)return;
+    const next=resizeVolume(drag.start,h,dx,dy,dz,h.region);
+    if(next.width===current.width&&next.depth===current.depth&&next.height===current.height&&next.x===current.x&&next.y===current.y)return;
+    store.edit(h.region?'Resize hidden area':'Resize fixture',d=>{
+      if(h.region){const r=d.hiddenRegions.find(r=>r.id===h.id);if(r&&!r.locked)Object.assign(r,HiddenRegionSchema.parse({...r,...next}));}
+      else updateFixture(d,h.id,{x:next.x,y:next.y,width:next.width,depth:next.depth,...(h.top?{height:next.height}:{})});
+    });
+    if(store.plan!==plan){drag.moved=true;const v=volumeBounds(store.plan,h.id,h.region);if(v)drag.pointerZ=volumeHandlePoint(v,h).z;this.dragStatus(app,'Resizing volume.');}
+  }
+
+  private beginAperture(wallId:string,id:string,cutout:boolean,edge:string,u:number,v:number,reach:number,side?:1|-1):boolean {
     const store=editTarget(),plan=store.plan,w=plan.walls.find(x=>x.id===wallId);
     const c=cutout?plan.cutouts.find(x=>x.id===id):undefined,o=!cutout?plan.openings.find(x=>x.id===id):undefined;
     if(!w||w.locked||(!c&&!o)||c?.locked||o?.locked) return false;
-    const {a,b}=wallEnds(plan,w),aw=planToWorld(appContext().transform,a),bw=planToWorld(appContext().transform,b);
-    const plane={point:new Vector3(aw.x,0,aw.z),normal:new Vector3(aw.z-bw.z,0,bw.x-aw.x).normalize()};
+    const {a,b}=wallEnds(plan,w),t=appContext().transform,aw=planToWorld(t,a),bw=planToWorld(t,b);
+    const faceSide=side??wallFaceSide(a,b,worldToPlan(t,{x:this.ray.origin.x,z:this.ray.origin.z}));
+    const face=planToWorld(t,wallFacePoint(a,b,cutout?w.thickness/2:0,0,faceSide));
+    const plane={point:new Vector3(face.x,0,face.z),normal:new Vector3(aw.z-bw.z,0,bw.x-aw.x).normalize()};
     const hit=this.rectHeldPoint(plane);
     if(!hit)return false;
     const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
-    this.drag={kind:'aperture',wallId,id,cutout,edge,plane,bounds,startU:this.alongWall(wallId,hit),startV:hit.z,
+    this.drag={kind:'aperture',wallId,id,cutout,edge,plane,faceSide,bounds,startU:this.alongWall(wallId,hit),startV:hit.z,
       pointerU:u,pointerZ:v,grabU:u-bounds.u,grabV:v-bounds.v,reach,extra:0,moved:false,grab:{x:hit.x,y:hit.y},grabZ:v};
     store.begin(cutout?'Adjust cutout':'Adjust opening');return true;
   }
@@ -1357,6 +1397,7 @@ export class EditToolsSystem extends createSystem({
       if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
     }
     if (drag.kind === 'hidden-region') this.selectItem(app, Selection.HiddenRegion, drag.id);
+    if(drag.kind==='volume-resize')this.selectItem(app,drag.handle.region?Selection.HiddenRegion:store.plan.fixtures.find(f=>f.id===drag.handle.id)?.category==='soffit'?Selection.Soffit:Selection.Fixture,drag.handle.id);
     if (drag.kind==='aperture') this.selectItem(app,drag.cutout?Selection.Cutout:Selection.Door,drag.id);
     if (drag.kind==='wall') this.selectItem(app,Selection.Wall,drag.wallId);
     if (!drag.moved) {
@@ -1368,7 +1409,7 @@ export class EditToolsSystem extends createSystem({
       const summary =
         drag.kind === 'pin' ? (drag.on?.kind === 'wall' ? ' On the wall.' : drag.on ? ' On the floor.' : '') : drag.kind === 'door' ? '' : drag.kind === 'wall' ? ` ${this.wallSummary(drag.wallId)}` : '';
       feedback.emit('commit','right',this.held3);
-      app.setValue(AppState, 'message', `Moved.${summary} Undo puts it back.`);
+      app.setValue(AppState, 'message', `${drag.kind==='volume-resize'?'Resized.':'Moved.'}${summary} Undo puts it back.`);
     }
   }
 
@@ -1434,7 +1475,8 @@ export class EditToolsSystem extends createSystem({
     if(interaction.roomPointerActive&&(tool===Tool.Select||tool===Tool.Delete)){
       if(drag){
         color=(drag.kind==='fixture'&&drag.flush)||(drag.kind==='pin'&&drag.on)||this.dragSnapped?SELECTION_COLOR.snapped:SELECTION_COLOR.grabbed;
-        if(drag.kind==='fixture'){kind='fixture';id=drag.id;}
+        if(drag.kind==='volume-resize'){kind=drag.handle.region?Selection.HiddenRegion:Selection.Fixture;id=drag.handle.id;}
+        else if(drag.kind==='fixture'){kind='fixture';id=drag.id;}
         else if(drag.kind==='pin'){kind='pin';id=drag.markerId;}
         else if(drag.kind==='aperture'){kind=drag.cutout?'cutout':'door';id=drag.id;}
         else if(drag.kind==='door'){kind='door';id=drag.openingId;}
@@ -1442,7 +1484,8 @@ export class EditToolsSystem extends createSystem({
         else if(drag.kind==='node'){kind='wall';id=plan.walls.find(w=>w.a===drag.nodeId||w.b===drag.nodeId)?.id??'';}
       }else if(this.hoverHandle){
         const h=this.hoverHandle;
-        if(h.kind==='cutout-vertex'){kind='cutout';id=h.id;}
+        if(h.kind==='volume-resize'){kind=h.region?Selection.HiddenRegion:Selection.Fixture;id=h.id;}
+        else if(h.kind==='cutout-vertex'){kind='cutout';id=h.id;}
         else if(h.kind==='aperture'){kind=h.cutout?'cutout':'door';id=h.id;}
         else if(h.kind==='door'){kind='door';id=h.openingId;}
         else if(h.kind==='wall'){kind='wall';id=h.wallId;}
