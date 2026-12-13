@@ -171,10 +171,12 @@ cli(['xr', 'set-transform'], { device: LEFT, position: { x: 2.9, y: 1.3, z: -0.4
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 3.2, y: 1.2, z: -0.1 } });
 await sleep(600);
 check('walking three meters away restores the wrist dock', shown().has('ask-ai'));
+const previousPose=cli(['ecs','query'],{entityIndex:workspaceEntity.entityIndex}).result.components.find(c=>c.componentId==='Transform').values.position;
+await clickUi('ask-ai');check('Ask AI toggles the open panel closed',!state(app).workspaceOpen);
 await clickUi('ask-ai');
-const summoned = cli(['ecs', 'query'], { entityIndex: workspaceEntity.entityIndex }).result.components.find((c) => c.componentId === 'Transform').values.position;
-check('Ask AI summons the already-open card at the new head position', Math.abs(summoned[0] - 3.42) < 0.06 && Math.abs(summoned[2] + 0.92) < 0.1, summoned.join(','));
-await clickUi('ai-close');
+const reopened=cli(['ecs','query'],{entityIndex:workspaceEntity.entityIndex}).result.components.find(c=>c.componentId==='Transform').values.position;
+check('Ask AI reopens at its previous world position',state(app).workspaceOpen&&Math.hypot(...reopened.map((v,i)=>v-previousPose[i]))<.01,reopened.join(','));
+await clickUi('ask-ai');
 cli(['xr', 'set-transform'], { device: 'headset', position: head });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
@@ -186,13 +188,7 @@ await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('selecting a demo wall makes a review available', state(app).selectedKind === 'wall');
 await clickUi('ask-ai');
 await clickUi('ai-demo');
-await clickUi('ai-walk-talk');
-const walkButtons = ['walk-mic', 'walk-camera', 'walk-mark', 'walk-open-chat'];
-check('Walk & Talk controls fit the wrist dock', fits({
-  panel: dockLayout('#walk-talk-controls').panel,
-  elements: walkButtons.map(id => dockLayout('#' + id).elements[0]).filter(Boolean),
-}, walkButtons));
-await clickUi('walk-open-chat');
+check('only the full AI panel is available, with no alternate wrist voice controls',shown().has('ai-transcript')&&!shown().has('walk-mic')&&!shown().has('ai-tuck'));
 await clickUi('ai-close');
 const reviewRows = [
   ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],

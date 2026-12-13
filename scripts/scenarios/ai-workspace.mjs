@@ -109,10 +109,13 @@ try {
 
   if (part === 'surfaces') {
     const id=state(app).selectedId;
+    const chatPose=()=>state(workspace,'Transform').position;
+    const poseBefore=chatPose();
     await send('Explore paint colors');
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
     check('assistant spawns one native spatial panel with color options',await waitUntil(()=>shown('spatial-swatch-1')&&shown('spatial-surface-dismiss')));
-    check('spatial reply tucks expanded chat into the command pill',await waitUntil(()=>shown('ai-pill-expand')&&!shown('ai-send')));
+    check('spatial reply keeps the single chat and its world pose',await waitUntil(()=>shown('ai-send')&&shown('spatial-swatch-1'))&&Math.hypot(...chatPose().map((v,i)=>v-poseBefore[i]))<.01);
+    check('no alternate AI modes are present',!shown('ai-tuck')&&!shown('ai-pill-expand')&&!shown('ai-walk-talk'));
     const initialCalls=browser('status').calls.length;
     const before=browser('surface-state',id);
     await clickUi('spatial-swatch-1');
@@ -121,8 +124,7 @@ try {
     check('second swatch updates only preview',await waitUntil(()=>browser('surface-state',id).previewColor==='#223366')&&browser('surface-state',id).committedColor===before.committedColor&&browser('status').calls.length===initialCalls);
     await clickUi('spatial-surface-dismiss');
     check('dismiss removes the native input targets',await waitUntil(()=>!shown('spatial-swatch-1')));
-    await clickUi('ai-pill-expand');
-    check('expanded chat restores transcript and composer',await waitUntil(()=>shown('ai-send')&&!shown('ai-pill-expand')));
+    check('dismiss leaves chat composer visible',await waitUntil(()=>shown('ai-send')));
     const reopen=targets().find(t=>t.name.startsWith('ai-surface-reopen-'));
     if(!reopen)throw Error('Missing chat recall card');
     await clickUi(reopen.name);
@@ -132,14 +134,13 @@ try {
     await clickUi('spatial-choice-4');
     check('agent choice sends one prompt and replaces the existing panel',await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Pick a favorite paint color'&&inspect(panel,'#spatial-surface-title')?.text==='Recommended color'&&!shown('spatial-swatch-1')));
     await clickUi('spatial-surface-dismiss');
-    await clickUi('ai-pill-done');
+    await clickUi('ai-close');
     check('selected wall exposes contextual AI chips',await waitUntil(()=>shown('insp-ai-chip-0')&&shown('insp-speak')));
     await clickUi('insp-ai-chip-0');
-    check('Inspector opens compact workspace with focused wall context and anchored swatches',await waitUntil(()=>shown('ai-pill-expand')&&shown('spatial-swatch-1'))&&browser('status').calls.at(-1)?.selected==='wall'&&browser('status').calls.at(-1)?.prompt.startsWith('Suggest 5 paint colors'));
+    check('Inspector opens the same workspace with focused wall context and anchored swatches',await waitUntil(()=>shown('ai-send')&&shown('spatial-swatch-1'))&&browser('status').calls.at(-1)?.selected==='wall'&&browser('status').calls.at(-1)?.prompt.startsWith('Suggest 5 paint colors'));
     await clickUi('spatial-swatch-1');
     await clickUi('spatial-swatch-3');
     await clickUi('spatial-surface-dismiss');
-    await clickUi('ai-pill-expand');
     check('swatch selection does not expose manual refinement',await waitUntil(()=>!shown('ai-refine')));
     check('swatch preview can still be undone',await waitUntil(()=>shown('ai-proposal-undo')));
     await clickUi('ai-brief');
@@ -172,51 +173,26 @@ try {
     check('Apply commits only retained operations and manual size',applyHit.panel==='spatial-surface'&&applyHit.ancestors.includes('spatial-apply-8')&&applied,
       JSON.stringify({hit:applyHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
   }
-  if (part === 'walk-talk') {
+  if(part==='voice-camera'){
     browser('camera-enable');
     await send('Look at this wall');
     await wrist();
-    check('AI camera action opens the viewfinder and exposes cancel', await waitUntil(() =>
-      state(app).activeToolMode === 'workspace-camera' && shown('ai-camera-cancel')));
+    check('AI camera action opens the viewfinder and exposes cancel',await waitUntil(()=>state(app).activeToolMode==='workspace-camera'&&shown('ai-camera-cancel')));
     await clickUi('ai-camera-cancel');
-    check('Cancelling the AI-opened camera returns to chat', await waitUntil(() => !state(app).workspaceCamera && shown('ai-send')));
-    await clickUi('ai-walk-talk');
-    await wrist();
-    check('Walk & Talk offers Camera and Mark', await waitUntil(() => shown('walk-camera') && shown('walk-mark')));
-    await clickUi('walk-camera');
-    check('Wrist Camera opens the shared viewfinder', await waitUntil(() =>
-      state(app).activeToolMode === 'workspace-camera' && shown('ai-camera-cancel') && !shown('walk-mark')));
-    cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.3, y: .9, z: -.1 } });
-    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
-    await wrist();
-    check('Shutter attaches a photo and returns to Walk & Talk', await waitUntil(() =>
-      state(app).workspaceWalkTalk && state(app).workspacePhotoCount === 1 && shown('walk-camera') && !shown('ai-send')));
-    await clickUi('walk-mark');
-    check('Wrist Mark enters surface marking', await waitUntil(() => state(app).activeToolMode === 'workspace-mark'));
-    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
-    await wrist();
-    await clickUi('ai-mark-done');
-    check('Done marking returns to Walk & Talk with a saved mark', await waitUntil(() =>
-      state(app).workspaceWalkTalk && state(app).workspaceMarkCount === 1 && shown('walk-mark') && !shown('ai-send')));
-    check('Walk & Talk still allows selection and offers Clear marks', state(app).activeToolMode === 'select' && shown('walk-clear-marks'));
-    await clickUi('walk-clear-marks');
-    check('Clear marks removes the saved mark without opening chat', await waitUntil(() =>
-      state(app).workspaceWalkTalk && state(app).workspaceMarkCount === 0 && !shown('walk-clear-marks')));
-    await clickUi('walk-mark');
-    await pinch({ x: 0.55, y: 1.4, z: -1.02 });
-    await wrist();
-    await clickUi('ai-mark-done');
-    await clickUi('walk-open-chat');
+    check('Cancelling the AI-opened camera returns to chat',await waitUntil(()=>!state(app).workspaceCamera&&shown('ai-send')));
+    await clickUi('ai-look');
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-.3,y:.9,z:-.1}});
+    await pinch({x:.55,y:1.4,z:-1.02});
+    check('Shutter attaches a photo and returns to the single panel',await waitUntil(()=>state(app).workspacePhotoCount===1&&shown('ai-send')));
+    await clickUi('ai-mark');
+    await pinch({x:.55,y:1.4,z:-1.02});
+    await wrist();await clickUi('ai-mark-done');
+    check('Done marking restores the single panel with a saved mark',await waitUntil(()=>state(app).workspaceMarkCount===1&&shown('ai-send')));
+    if(!browser('status').voiceReplies)await clickUi('ai-voice');
     await send('Make this wall 106 inches');
-    check('Voice replies send spoken guidance with the photo and mark', await waitUntil(() => {
-      const call = browser('status').calls.at(-1);
-      return call?.prompt === 'Make this wall 106 inches' && call.spoken && call.images.length === 1 && call.marks.length === 1;
-    }));
-    await clickUi('ai-walk-talk');
-    await wrist();
-    await clickUi('proposal-apply');
-    check('Wrist Apply clears the saved mark and keeps Walk & Talk active', await waitUntil(() =>
-      state(app).workspaceMarkCount === 0 && state(app).workspaceWalkTalk && state(app).message.startsWith('Proposal applied')) && !browser('marks').visible);
+    check('Voice replies retain photo and mark context',await waitUntil(()=>{const call=browser('status').calls.at(-1);return call?.prompt==='Make this wall 106 inches'&&call.spoken&&call.images.length===1&&call.marks.length===1;}));
+    await clickUi('ai-proposal-apply');
+    check('Apply clears saved marks and leaves chat open',await waitUntil(()=>state(app).workspaceMarkCount===0&&shown('ai-send'))&&!browser('marks').visible);
   }
 
   if (part === 'conversation') {
@@ -226,6 +202,8 @@ try {
       cli(['ecs','query'],{entityIndex:workspace}).result.components.find(c=>c.componentId==='Follower')?.values.behavior === 'pivot-y');
     await clickUi('ai-follow');
     check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Follow off');
+    await clickUi('ai-follow');await clickUi('ai-close');await wrist();await clickUi('ask-ai');
+    check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Follow on'));await clickUi('ai-follow');
     const panel = layout(workspace, '#ai-body').panel.computedSize;
     const body = inspect(workspace, '#ai-body');
     const thread = inspect(workspace, '#ai-thread');
@@ -277,16 +255,12 @@ try {
     check('after preview shows spatial delta badges',browser('presence').diff);
     check('Send shows the reply, clears the input and opens proposal review',
       replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
-    await clickUi('ai-walk-talk');
-    await wrist();
-    check('Walk & Talk hides chat, enables voice and exposes wrist review',state(app).workspaceWalkTalk&&!shown('ai-send')&&shown('walk-mic')&&shown('walk-open-chat')&&shown('proposal-apply')&&shown('proposal-discard')&&browser('status').voiceReplies);
-    await clickUi('walk-open-chat');
-    check('Open chat restores composer and review',!state(app).workspaceWalkTalk&&shown('ai-send')&&shown('ai-proposal-apply'));
+    check('single workspace remains open with review controls',shown('ai-send')&&shown('ai-proposal-apply')&&!shown('walk-mic')&&!shown('ai-tuck'));
     if(browser('status').voiceReplies)await clickUi('ai-voice');
-    const headerActions=['ai-walk-talk','ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
+    const headerActions=['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
     check('Ask AI action row fits without wrapping or clipping',headerActions.every(el=>el?.state.visible&&!el.state.clipped&&Math.abs(el.layout.relativeCenter[1]-headerActions[0].layout.relativeCenter[1])<2)&&!inspect(workspace,'#ai-title').state.clipped);
     await clickUi('ai-size-toggle');
-    check('compact header actions remain within the panel',await waitUntil(()=>['ai-walk-talk','ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
+    check('compact header actions remain within the panel',await waitUntil(()=>['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
     await clickUi('ai-size-toggle');
     const userBubble = inspect(workspace, '.chat-user-bubble');
     check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&

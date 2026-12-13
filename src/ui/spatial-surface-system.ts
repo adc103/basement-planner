@@ -8,7 +8,7 @@ import { setPanelActive } from './panel-active.js';
 import { feedback } from '../input/feedback.js';
 
 /** A single panel pose: offset toward viewer and sideways, reachable, no roll. */
-export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,space?:Object3D):void {
+export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,space?:Object3D,workspace?:Object3D):void {
   const viewer=head.getWorldPosition(new Vector3());
   const orientation=head.getWorldQuaternion(new Quaternion());
   const angles=new Euler().setFromQuaternion(orientation,'YXZ');
@@ -29,6 +29,25 @@ export function placeSpatialSurface(panel:Object3D,head:Object3D,anchor?:Anchor,
   if(ray.dot(forward)<.15)ray.copy(forward).multiplyScalar(.95).addScaledVector(right,.24);
   const distance=Math.max(.55,Math.min(1.8,ray.length()));
   p.copy(viewer).addScaledVector(ray.normalize(),distance);
+  // Reserve separate sightlines for the full chat and its spatial controls.
+  // This is a spawn-time decision; never move the user's chat or track the head each frame.
+  if(workspace?.visible){
+    const chat=workspace.getWorldPosition(new Vector3()).sub(viewer);
+    const target=p.clone().sub(viewer);
+    const chatDepth=chat.dot(forward),targetDepth=target.dot(forward);
+    if(chatDepth>.15&&targetDepth>.15){
+      const chatAngle=Math.atan2(chat.dot(right),chatDepth);
+      const targetAngle=Math.atan2(target.dot(right),targetDepth);
+      // Wide chat (920 px) and 400 px surface at the scene's authored scale.
+      const gap=Math.atan2(.40,Math.hypot(chat.x,chat.z))+Math.atan2(.18,Math.hypot(target.x,target.z))+.06;
+      if(Math.abs(targetAngle-chatAngle)<gap){
+        const angle=chatAngle+gap<1.30?chatAngle+gap:chatAngle-gap;
+        const radius=Math.hypot(target.x,target.z);
+        p.copy(viewer).addScaledVector(forward,Math.cos(angle)*radius).addScaledVector(right,Math.sin(angle)*radius);
+        p.y=viewer.y+target.y;
+      }
+    }
+  }
   const dx=viewer.x-p.x,dz=viewer.z-p.z;
   const pitch=Math.max(-25*Math.PI/180,Math.min(25*Math.PI/180,Math.atan2(p.y-viewer.y,Math.hypot(dx,dz))));
   orientation.setFromEuler(angles.set(pitch,Math.atan2(dx,dz),0,'YXZ'));
@@ -153,7 +172,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
       this.footer.add(row);
     }
     this.footer.setProperties({display:this.footer.children.length?'flex':'none'});
-    placeSpatialSurface(this.panel.object3D,this.player.head,anchor,planSpace);
+    placeSpatialSurface(this.panel.object3D,this.player.head,anchor,planSpace,this.world.getSceneEntity('workspace')?.object3D);
     setPanelActive(this.panel,true);
     this.refreshControls();
     this.unsubscribe=read?.subscribe(()=>this.refreshControls());
