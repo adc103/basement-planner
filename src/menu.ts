@@ -589,7 +589,7 @@ export class MenuSystem extends createSystem({
     context.toolHint=toolHint(app,toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
     const selection=app.getValue(AppState,'selectedKind');
     context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
-    const contextual=!!review.activeProposal&&(reviewChanged||changingTool||message===context.toolHint);
+    const contextual=changingTool||message===context.toolHint||/^(Nothing selected|Pinch (an object|two points)|Point at .*select|Walk around|Add: pick)/i.test(message)||!!review.activeProposal&&(reviewChanged||message===context.reviewSummary);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
     const statusText = statusBus.resolve(now);
     const toast = statusBus.wristToast(now, visible, walkControls && voiceState === 'waiting', false);

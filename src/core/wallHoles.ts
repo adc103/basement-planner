@@ -1,3 +1,4 @@
+import { wallFacePoint } from './wallFace.js';
 import { add, scale, type Vec2 } from './geom2d.js';
 import type { WallFootprint } from './wallGeometry.js';
 
@@ -22,7 +23,7 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
   const H = height;
   const clipped = holes.map((h) => h.length < 3 ? [] : h.map((q) => ({ u: clamp(q.u, 0, L), v: clamp(q.v, 0, H) })));
   const out: HoleVertex[] = [];
-  const at = (side: 1 | -1, u: number): Vec2 => add(add(fp.a, scale(fp.dir, u)), scale(fp.normal, side * fp.half));
+  const at = (side: 1 | -1, u: number): Vec2 => wallFacePoint(fp.a,fp.b,fp.half,u,side);
   const quad = (side: 1 | -1, a: FacePoint, b: FacePoint, c: FacePoint, d: FacePoint) => {
     // a b c d counter-clockwise seen from that face's outside.
     const v = (q: FacePoint) => ({ p: at(side, q.u), h: q.v });

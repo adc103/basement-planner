@@ -14,6 +14,8 @@ export interface ScanPlane {
   label: string;
   /** Polygon points (any 3D space; `toPlan` maps them). */
   points: P3[];
+  /** Optional inward normal from the XR plane pose. */
+  normal?: P3;
 }
 
 export interface ScanOpening {
@@ -59,7 +61,7 @@ export function wallsFromScan(
 ): ScanResult {
   let floorY: number | null = null;
   let ceilingY: number | null = null;
-  const faces: Array<{ a: Vec2; b: Vec2 }> = [];
+  const faces: Array<{ a: Vec2; b: Vec2; normal?:Vec2 }> = [];
   const floors: Vec2[][] = [];
   const frames: Array<{ door: boolean; a: Vec2; b: Vec2; lo: number; hi: number }> = [];
 
@@ -88,7 +90,10 @@ export function wallsFromScan(
     } else if (label === 'wall') {
       // Horizontal extent of the wall: the furthest pair of points in plan.
       const f = farthest(pts);
-      if (f.len >= 12) faces.push({ a: f.a, b: f.b });
+      if (f.len >= 12) {
+        const normal=pl.normal?norm(sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p)):undefined;
+        faces.push({ a:f.a,b:f.b,normal });
+      }
     } else if (label.startsWith('door') || label.startsWith('window')) {
       const f = farthest(pts);
       const ys = pts.map((q) => q.y);
@@ -137,7 +142,10 @@ export function wallsFromScan(
     const front = room ? inside(add(mid, scale(n, 18)), room) : floors.some((p) => inside(add(mid, scale(n, 18)), p));
     const back = room ? inside(add(mid, scale(n, -18)), room) : floors.some((p) => inside(add(mid, scale(n, -18)), p));
     if (back && !front) n = scale(n, -1);
-    else if (front === back && (center.x - mid.x) * n.x + (center.y - mid.y) * n.y < 0) n = scale(n, -1);
+    else if(front===back){
+      const toward=f.normal&&Math.hypot(f.normal.x,f.normal.y)>.5?f.normal:sub(center,mid);
+      if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);
+    }
     return { ...f, d, n, mid };
   });
 

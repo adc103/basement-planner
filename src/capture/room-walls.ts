@@ -1,10 +1,11 @@
 import { Vector3, XRPlane, type Entity } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { applyPose } from '../core/scanFit.js';
+import { wallsFromScan } from '../core/roomScan.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { captureService } from './capture-service.js';
-import { spaceSetupView } from '../plan/space-setup.js';
+import { spaceSetupView, collectPlanes } from '../plan/space-setup.js';
 
 /**
  * The real room as the app knows it without anyone tracing: Space Setup's
@@ -19,6 +20,11 @@ export interface RoomSegment {
   /** Bottom and top above the floor, meters. */
   y0: number;
   y1: number;
+  /** Measured centerline thickness (meters) for opposing room faces. */
+  thickness?:number;
+  bothFaces?:boolean;
+  /** Actual seen faces for registration; retain the observed extents. */
+  faces?:readonly RoomSegment[];
 }
 
 const tmp = new Vector3();
@@ -32,7 +38,8 @@ function toPlanM(x: number, z: number): { x: number; y: number } {
 export function spaceSetupSegments(planes: Iterable<Entity>): RoomSegment[] {
   const out: RoomSegment[] = [];
   if (spaceSetupView.hidden) return out;
-  for (const entity of planes) {
+  const entities=Array.from(planes);
+  for (const entity of entities) {
     const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as
       | { polygon?: DOMPointReadOnly[]; semanticLabel?: string }
       | undefined;
@@ -64,13 +71,32 @@ export function spaceSetupSegments(planes: Iterable<Entity>): RoomSegment[] {
     if (bestD < 0.2) continue;
     out.push({ label: label as RoomSegment['label'], a, b, y0, y1 });
   }
-  return out;
+  // Use the same room-side inference and measured-wall pairing as import.
+  const paired=wallsFromScan(collectPlanes(entities),w=>({p:worldToPlan(appContext().transform,{x:w.x,z:w.z}),y:w.y}),appContext().session.store.plan.settings.foundationThickness).walls.filter(w=>w.bothFaces);
+  const used=new Set<RoomSegment>();
+  const result:RoomSegment[]=[];
+  for(const w of paired){
+    const a={x:w.a.x*INCH_M,y:w.a.y*INCH_M},b={x:w.b.x*INCH_M,y:w.b.y*INCH_M},thickness=w.thickness!*INCH_M;
+    const len=Math.hypot(b.x-a.x,b.y-a.y);if(len<.2)continue;
+    const dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
+    const match=out.filter(s=>{
+      if(s.label!=='wall'||used.has(s))return false;
+      const sl=Math.hypot(s.b.x-s.a.x,s.b.y-s.a.y);if(sl<.2||Math.abs(dx*(s.b.y-s.a.y)-dy*(s.b.x-s.a.x))/sl>.1)return false;
+      const midX=(s.a.x+s.b.x)/2-a.x,midY=(s.a.y+s.b.y)/2-a.y;
+      const gap=Math.abs(midX*(-dy)+midY*dx),along=midX*dx+midY*dy;
+      return Math.abs(gap-thickness/2)<.035&&along>=-sl/2&&along<=len+sl/2;
+    });
+    if(match.length<2)continue;
+    match.forEach(s=>used.add(s));
+    result.push({label:'wall',a,b,thickness,bothFaces:true,y0:Math.min(...match.map(s=>s.y0)),y1:Math.max(...match.map(s=>s.y1)),faces:match});
+  }
+  return [...out.filter(s=>!used.has(s)),...result];
 }
 
 /** Points with normals (x, y, nx, ny) every 5 cm along segments, both faces. */
 export function segmentPoints(segs: RoomSegment[], step = 0.05): Float32Array {
   const out: number[] = [];
-  for (const s of segs) {
+  for (const s of segs.flatMap(s=>s.faces??[s])) {
     const len = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
     const ux = (s.b.x - s.a.x) / len;
     const uy = (s.b.y - s.a.y) / len;

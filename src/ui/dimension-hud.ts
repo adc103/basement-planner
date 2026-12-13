@@ -1,5 +1,5 @@
 import { RENDER_ORDER } from '../plan/surface-style.js';
-import { CanvasTexture, DoubleSide, Euler, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
+import { CanvasTexture, DoubleSide, Euler, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
 
 const WIDTH = 2048, HEIGHT = 112;
 const MAX_PITCH = Math.PI * 25 / 180;

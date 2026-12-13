@@ -60,7 +60,10 @@ export function collectPlanes(entities: Iterable<Entity>): ScanPlane[] {
       v.set(p.x, p.y, p.z).applyMatrix4(obj.matrixWorld);
       return { x: v.x, y: v.y, z: v.z };
     });
-    planes.push({ label: (raw.semanticLabel ?? '').toLowerCase(), points });
+    const label=(raw.semanticLabel??'').toLowerCase();
+    // WebXR plane polygons are on local XZ; local +Y is the oriented normal.
+    const n=label==='wall'?v.set(0,1,0).transformDirection(obj.matrixWorld):undefined;
+    planes.push({label,points,...(n?{normal:{x:n.x,y:n.y,z:n.z}}:{})});
   }
   return planes;
 }
