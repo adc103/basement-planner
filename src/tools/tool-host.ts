@@ -101,7 +101,6 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     const mode = resolveToolMode(
       inXR, roomState.ready && !app.getValue(AppState, 'settingsOpen'), tool,
       !!app.getValue(AppState, 'workspaceMarking'), !!app.getValue(AppState, 'workspaceCamera'),
-      !!app.getValue(AppState, 'workspaceWalkTalk'),
     );
     const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
     this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);

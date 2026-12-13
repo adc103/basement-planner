@@ -166,9 +166,6 @@ export class MenuSystem extends createSystem({
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
   private backgroundAI = '';
-  private walkKey=false;
-  private clearMarksVisible = false;
-  private walkVoice='';
   private objectPicker = false;
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
@@ -288,21 +285,16 @@ export class MenuSystem extends createSystem({
     const openWorkspace = () => this.withApp((app) => {
       app.setValue(AppState,'settingsOpen',false);
       app.setValue(AppState, 'tool', Tool.Workspace);
-      app.setValue(AppState, 'workspaceWalkTalk', false);
       app.setValue(AppState, 'workspaceOpen', true);
       app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'workspaceCamera', false);
-      app.setValue(AppState, 'workspaceSummon', (app.getValue(AppState, 'workspaceSummon') ?? 0) + 1);
       this.setGroup(null);
     });
-    on('ask-ai', openWorkspace);
-    on('walk-open-chat',openWorkspace);
-    on('walk-mic',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand',app.getValue(AppState,'workspaceVoiceState')==='recording'?'finish':'speak')));
+    on('ask-ai',()=>this.withApp(app=>{
+      if(app.getValue(AppState,'workspaceOpen')&&app.getValue(AppState,'tool')===Tool.Workspace){this.setTool(app,Tool.Select);return;}
+      openWorkspace();
+    }));
     on('ai-background-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
-    on('walk-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
-    on('walk-camera', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'camera')));
-    on('walk-mark', () => this.withApp(app => app.setValue(AppState, 'workspaceVoiceCommand', 'mark')));
-    on('walk-clear-marks', () => this.withApp(app => app.setValue(AppState, 'workspaceClearMarks', true)));
     on('hide-area', () => this.withApp(app => {
       this.setTool(app, Tool.HideArea);
       this.setGroup(null);
@@ -384,7 +376,6 @@ export class MenuSystem extends createSystem({
     }
     app.setValue(AppState, 'settingsOpen', false);
     app.setValue(AppState, 'tool', tool);
-    app.setValue(AppState, 'workspaceWalkTalk', false);
     if(tool===Tool.None){app.setValue(AppState,'selectedKind',Selection.None);app.setValue(AppState,'selectedId','');}
     app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'workspaceMarking', false);
@@ -512,24 +503,6 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('ai-background')?.setProperties({display: backgroundAI ? 'flex' : 'none'});
       this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({text: backgroundAI});
     }
-    const walk=!!app.getValue(AppState,'workspaceWalkTalk')&&!!app.getValue(AppState,'workspaceOpen');
-    const walkControls = walk && !camera && !marking;
-    const voiceState=app.getValue(AppState,'workspaceVoiceState')??'';
-    if(this.walkKey!==walkControls||this.walkVoice!==voiceState||reviewChanged){
-      this.walkKey=walkControls;this.walkVoice=voiceState;
-      this.doc?.getElementById('walk-talk-controls')?.setProperties({display:walkControls?'flex':'none'});
-      const busy = voiceState === 'waiting' || voiceState === 'recording';
-      this.doc?.getElementById('walk-camera')?.setProperties({ disabled: busy });
-      this.doc?.getElementById('walk-mark')?.setProperties({ disabled: busy });
-      this.doc?.getElementById('walk-mic')?.setProperties({disabled:voiceState==='waiting'});
-      this.doc?.getElementById<UIKit.Text>('walk-mic-label')?.setProperties({text:voiceState==='recording'?'Send now':'Speak'});
-      this.doc?.getElementById('walk-stop')?.setProperties({display:voiceState?'flex':'none'});
-    }
-    const clearMarksVisible = walkControls && (app.getValue(AppState, 'workspaceMarkCount') ?? 0) > 0;
-    if (clearMarksVisible !== this.clearMarksVisible) {
-      this.clearMarksVisible = clearMarksVisible;
-      this.doc?.getElementById('walk-clear-marks')?.setProperties({ display: clearMarksVisible ? 'flex' : 'none' });
-    }
     const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
@@ -592,7 +565,7 @@ export class MenuSystem extends createSystem({
     const contextual=changingTool||message===context.toolHint||/^(Nothing selected|Pinch (an object|two points)|Point at .*select|Walk around|Add: pick)/i.test(message)||!!review.activeProposal&&(reviewChanged||message===context.reviewSummary);
     if(!context.activeDragText) statusBus.observe(message,now,contextual);
     const statusText = statusBus.resolve(now);
-    const toast = statusBus.wristToast(now, visible, walkControls && voiceState === 'waiting', false);
+    const toast = statusBus.wristToast(now,visible,false,false);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
