@@ -12,6 +12,7 @@ import { isSimplePolygon, ModelIdSchema, ProceduralModelSchema } from './procedu
 import { pointInPolygon } from './poly.js';
 import { faceAt, findRoomFaces, type RoomFace } from './rooms.js';
 import type { PlanStore } from './store.js';
+import { materialProposal, type SurfaceTarget, type SurfaceMaterial } from './spatialUI.js';
 import { proposalDependencies, effectiveSelection, requestedSelection, rebaseManualPreview } from './proposal-selection.js';
 
 const coordinate = z.number().min(-24000).max(24000);
@@ -115,9 +116,11 @@ export function resolveProposalReference(refs: ProposalReferences, kind: Proposa
 }
 export type ProposalOutcome = 'applied' | 'discarded' | 'edited';
 
-export function applyProposal(plan: Plan, input: unknown, references?: ProposalReferences, creationIds?:Map<number,string>, sourceIndices?:readonly number[]): Plan {
+export function applyProposal(plan: Plan, input: unknown, references?: ProposalReferences, creationIds?:Map<number,string>, sourceIndices?:readonly number[], geometryIds?:Map<string,string>, roomDependencies?:number[][]): Plan {
   const proposal = ProposalSchema.parse(input);
   const touchedRooms = new Set<string>();
+  const roomCreators=new Map<number,string>();
+  const wallCreators=new Map<string,number>();
   const result = produce(plan, (draft) => {
     const refs = new Map<string, string>();
     const resolve = (kind: ProposalTarget, id: string) => resolveProposalReference(refs, kind, id);
@@ -157,6 +160,15 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
         const key=sourceIndices?.[index]??index;
         let id=creationIds.get(key);
         if(!id){id=newId(prefix);creationIds.set(key,id);}
+        return id;
+      };
+      const sourceIndex=sourceIndices?.[index]??index;
+      const allocateGeometry=(prefix:string,key:string)=>{
+        const scoped=sourceIndex+':'+key;
+        let id=geometryIds?.get(scoped);
+        if(!id){id=newId(prefix);geometryIds?.set(scoped,id);}
+        const split=key.indexOf('split-wall:');
+        if(split>=0){const creator=wallCreators.get(key.slice(split+'split-wall:'.length));if(creator!==undefined)wallCreators.set(id,creator);}
         return id;
       };
       switch (change.kind) {
@@ -290,8 +302,9 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
         case 'addWall': {
           const id = addWallBetween(draft, change.a, change.b, {
             height: change.height ?? draft.settings.wallHeight, thickness: change.thickness ?? draft.settings.wallThickness,
-          },stableId('w'));
+          },stableId('w'),allocateGeometry);
           if (!id) throw new Error('The planned wall overlaps an existing segment or is too short.');
+          wallCreators.set(id,sourceIndex);
           defineRef('wall', change.ref, id, draft.walls);
           break;
         }
@@ -351,6 +364,7 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
             name: change.name, ...(change.finish === undefined ? {} : { finish: change.finish }),
           }, existingId,stableId('r'));
           touchedRooms.add(id);
+          roomCreators.set(sourceIndex,id);
           defineRef('room', change.ref, id, draft.rooms);
           break;
         }
@@ -429,6 +443,17 @@ export function applyProposal(plan: Plan, input: unknown, references?: ProposalR
     }
     if (touchedRooms.size) {
       const faces = roomFaces();
+      if(roomDependencies)for(const [index,id] of roomCreators){
+        const room=draft.rooms.find(r=>r.id===id);
+        const face=room&&enclosedFace(faces,room.seed);
+        if(!face)continue;
+        const boundary=new Set(face.nodeIds.map((a,i)=>[a,face.nodeIds[(i+1)%face.nodeIds.length]].sort().join('|')));
+        for(const wall of draft.walls){
+          if(wall.demolish||!boundary.has([wall.a,wall.b].sort().join('|')))continue;
+          const creator=wallCreators.get(wall.id);
+          if(creator!==undefined&&!roomDependencies[index].includes(creator))roomDependencies[index].push(creator);
+        }
+      }
       if (draft.rooms.some((room) => touchedRooms.has(room.id) && !enclosedFace(faces, room.seed))) {
         throw new Error('Keep each new or renamed room enclosed at the end of the proposal.');
       }
@@ -502,9 +527,13 @@ export function changedIds<T extends { id: string }>(before: readonly T[], after
 export class ProposalReview {
   activeProposal: Proposal | null = null;
   lastAppliedProposal: Proposal | null = null;
+  lastAppliedSelection: Proposal | null = null;
   outcome?: ProposalOutcome;
   private references: ProposalReferences = new Map();
   private creationIds=new Map<number,string>();
+  private geometryIds=new Map<string,string>();
+  private swatches=new Map<string,{target:SurfaceTarget;material:SurfaceMaterial}>();
+  private swatchIds=new Set<string>();
   private requested:boolean[]=[];
   private included:boolean[]=[];
   private kept=0;
@@ -551,16 +580,18 @@ export class ProposalReview {
     const next = ProposalSchema.parse(input);
     const refs: ProposalReferences = new Map();
     const ids=new Map<number,string>();
-    const after = applyProposal(plan, next, refs,ids);
+    const geometry=new Map<string,string>(),dependencies=proposalDependencies(next.changes);
+    const after = applyProposal(plan, next, refs,ids,undefined,geometry,dependencies);
     if (after === plan) throw new Error('This proposal would make no changes.');
     this.base = plan;
     this.after = after;
     this.activeProposal = next;
     this.references = refs;
-    this.creationIds=ids;
+    this.creationIds=ids;this.geometryIds=geometry;
+    this.swatches.clear();this.swatchIds.clear();
     this.requested=next.changes.map(()=>true);
     this.included=this.requested.slice();this.kept=this.included.length;
-    this.dependencies=proposalDependencies(next.changes);
+    this.dependencies=dependencies;
     this.unadjusted=after;
     this.previewRevision++;
     this.comparisonFade=null;
@@ -577,14 +608,50 @@ export class ProposalReview {
     const included=effectiveSelection(requested,this.dependencies);
     if(included.every((v,i)=>v===this.included[i])){this.requested=requested;return;}
     const indices=this.activeProposal.changes.flatMap((_,i)=>included[i]?[i]:[]);
-    const refs:ProposalReferences=new Map(),ids=new Map(this.creationIds);
-    const next=indices.length?applyProposal(plan,{summary:this.activeProposal.summary,changes:indices.map(i=>this.activeProposal!.changes[i])},refs,ids,indices):plan;
+    const refs:ProposalReferences=new Map(),ids=new Map(this.creationIds),geometry=new Map(this.geometryIds),swatchIds=new Set(this.swatchIds);
+    let next=indices.length?applyProposal(plan,{summary:this.activeProposal.summary,changes:indices.map(i=>this.activeProposal!.changes[i])},refs,ids,indices,geometry):plan;
+    if(indices.length)for(const {target,material} of this.swatches.values()){
+      const id='id' in target?target.id:undefined;
+      if(target.kind==='wall'&&!next.walls.some(w=>w.id===id)||target.kind==='fixture'&&!next.fixtures.some(f=>f.id===id)||(target.kind==='room-floor'||target.kind==='room-ceiling')&&!next.rooms.some(r=>r.id===id))continue;
+      next=this.applySwatch(next,target,material,swatchIds);
+    }
+    next=this.pruneSwatches(next,swatchIds);
     const adjusted=this.after===this.unadjusted?next:rebaseManualPreview(this.unadjusted,this.after,next);
     validatePreviewGeometry(plan,adjusted);
-    this.requested=requested;this.included=included;this.kept=indices.length;this.references=refs;this.creationIds=ids;
+    this.requested=requested;this.included=included;this.kept=indices.length;this.references=refs;this.creationIds=ids;this.geometryIds=geometry;this.swatchIds=swatchIds;
     this.unadjusted=next;this.after=adjusted;
-    this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';this.outcome='edited';
+    this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';
     this.refreshDiff(plan,adjusted);this.notify();
+  }
+
+  /** Local color choices belong to the replay baseline, not manual geometry edits. */
+  private applySwatch(plan:Plan,target:SurfaceTarget,material:SurfaceMaterial,ids:Set<string>):Plan{
+    const proposal=materialProposal(plan,target,material);
+    for(const c of proposal.changes)if(c.kind==='defineMaterial')ids.add(c.id);
+    return applyProposal(plan,proposal);
+  }
+  private pruneSwatches(plan:Plan,ids:Set<string>):Plan{
+    return produce(plan,d=>{
+      const used=new Set([d.settings.defaultFloorMaterialId,...d.walls.map(w=>w.materialId),...d.rooms.flatMap(r=>[r.floorMaterialId,r.ceilingMaterialId]),...d.fixtures.map(f=>f.materialId)]);
+      for(const id of ids)if(!used.has(id)&&!this.base?.materials[id])delete d.materials[id];
+    });
+  }
+  previewMaterial(base:Plan,target:SurfaceTarget,material:SurfaceMaterial):void{
+    if(!this.isCurrent(base)){
+      const proposal=materialProposal(base,target,material);
+      if(applyProposal(base,proposal)===base)return;
+      this.propose(base,proposal);
+      for(const c of proposal.changes)if(c.kind==='defineMaterial')this.swatchIds.add(c.id);
+      return;
+    }
+    const ids=new Set(this.swatchIds);
+    const next=this.pruneSwatches(this.applySwatch(this.after!,target,material,ids),ids);
+    const baseline=this.pruneSwatches(this.applySwatch(this.unadjusted!,target,material,ids),ids);
+    validatePreviewGeometry(base,next);
+    this.swatches.set(JSON.stringify(target),{target,material});this.swatchIds=ids;
+    this.after=next;this.unadjusted=baseline;
+    this.previewRevision++;this.comparisonFade=null;this.previewCompareMode='after';
+    this.refreshDiff(base,next);this.notify();
   }
 
   /** A committed metadata-only brief edit need not invalidate a geometry preview. */
@@ -663,6 +730,7 @@ export class ProposalReview {
     }
     const next = this.after;
     this.lastAppliedProposal = this.activeProposal;
+    this.lastAppliedSelection = this.selectedProposal;
     this.discard();
     this.outcome = 'applied';
     store.replace('Apply design proposal', { ...next, updatedAt: new Date().toISOString() });
@@ -672,7 +740,7 @@ export class ProposalReview {
   discard(): void {
     if (this.activeProposal) this.outcome = 'discarded';
     this.references.clear();
-    this.creationIds.clear();this.requested=[];this.included=[];this.kept=0;this.dependencies=[];this.unadjusted=null;
+    this.creationIds.clear();this.geometryIds.clear();this.swatches.clear();this.swatchIds.clear();this.requested=[];this.included=[];this.kept=0;this.dependencies=[];this.unadjusted=null;
     this.comparisonFade=null;this.previewRevision++;
     this.base = this.after = this.activeProposal = null;
     this.changedWalls.clear();

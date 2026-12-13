@@ -112,12 +112,15 @@ export function findWallThrough(
  * Split a wall at parameter t (0..1). Openings move to whichever half holds
  * their center. Returns the new node id.
  */
-export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
+type WallIdAllocator = (prefix: string, key: string) => string;
+const freshWallId: WallIdAllocator = prefix => newId(prefix);
+
+export function splitWall(d: Draft<Plan>, wallId: string, t: number, allocate:WallIdAllocator=freshWallId): string {
   const w = d.walls.find((x) => x.id === wallId);
   if (!w) throw new Error(`no wall ${wallId}`);
   const { a, b } = wallEnds(d, w as Wall);
   const p = add(a, scale(sub(b, a), t));
-  const node = { id: newId('n'), x: p.x, y: p.y };
+  const node = { id: allocate('n','split-node:'+wallId), x: p.x, y: p.y };
   const total = dist(a, b);
   const cut = total * t;
   // A wall cannot meet another in the middle of a door or window.
@@ -135,7 +138,7 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
   d.nodes.push(node);
   const second = {
     ...JSON.parse(JSON.stringify(w)),
-    id: newId('w'),
+    id: allocate('w','split-wall:'+wallId),
     a: node.id,
     b: w.b,
   } as Wall;
@@ -144,8 +147,8 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
   // Locks on the wall carry over to both halves; a kept length no longer applies.
   d.constraints = d.constraints.filter((c) => !(c.type === 'length' && c.a === w.id));
   for (const c of [...d.constraints]) {
-    if (c.a === w.id) d.constraints.push({ ...c, id: newId('k'), a: second.id });
-    else if (c.b === w.id) d.constraints.push({ ...c, id: newId('k'), b: second.id });
+    if (c.a === w.id) d.constraints.push({ ...c, id: allocate('k','split-constraint:'+wallId+':'+c.id+':a'), a: second.id });
+    else if (c.b === w.id) d.constraints.push({ ...c, id: allocate('k','split-constraint:'+wallId+':'+c.id+':b'), b: second.id });
   }
   for (const o of d.openings) {
     if (o.wallId !== w.id) continue;
@@ -179,12 +182,12 @@ export function splitWall(d: Draft<Plan>, wallId: string, t: number): string {
  * Return the node at p, reusing an existing node or splitting a wall the
  * point lies on. Creates a fresh node otherwise.
  */
-export function ensureNode(d: Draft<Plan>, p: Vec2): string {
+export function ensureNode(d: Draft<Plan>, p: Vec2, allocate:WallIdAllocator=freshWallId): string {
   const existing = findNodeNear(d, p);
   if (existing) return existing.id;
   const through = findWallThrough(d, p);
-  if (through) return splitWall(d, through.wall.id, through.t);
-  const node = { id: newId('n'), x: p.x, y: p.y };
+  if (through) return splitWall(d, through.wall.id, through.t, allocate);
+  const node = { id: allocate('n','endpoint'), x: p.x, y: p.y };
   d.nodes.push(node);
   return node.id;
 }
@@ -200,10 +203,10 @@ export interface NewWallProps {
 }
 
 /** Add a wall between two points. Returns the wall id, or null if degenerate/duplicate. */
-export function addWallBetween(d: Draft<Plan>, p1: Vec2, p2: Vec2, props: NewWallProps, preferredId?:string): string | null {
+export function addWallBetween(d: Draft<Plan>, p1: Vec2, p2: Vec2, props: NewWallProps, preferredId?:string, allocate:WallIdAllocator=freshWallId): string | null {
   if (dist(p1, p2) < 0.5) return null;
-  const aId = ensureNode(d, p1);
-  const bId = ensureNode(d, p2);
+  const aId = ensureNode(d, p1, (prefix,key)=>allocate(prefix,'a:'+key));
+  const bId = ensureNode(d, p2, (prefix,key)=>allocate(prefix,'b:'+key));
   if (aId === bId) return null;
   const dup = d.walls.find((w) => (w.a === aId && w.b === bId) || (w.a === bId && w.b === aId));
   if (dup) return null;

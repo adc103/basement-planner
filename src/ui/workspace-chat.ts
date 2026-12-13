@@ -8,7 +8,7 @@ import { chatBlocks, headsetText, reasoningSteps, type InlineRun, type ThinkingS
 type Role = 'user' | 'assistant';
 type StepRow = { root:UIKit.Container; label:UIKit.Text; detail:UIKit.Text; expanded:boolean; step:ThinkingStep; born?:number };
 type Thought = { timeline:UIKit.Container; rows:StepRow[]; stages:ThinkingStep[]; lastFull:string; lastStage:string; activeTitle:string; section: UIKit.Container; pill: UIKit.Container; label: UIKit.Text; toggle: UIKit.Text; dot:UIKit.Container; body: UIKit.Text; expanded: boolean; full: string; excerpt: string; paintedLabel?: string; paintedText?: string; paintedExpanded?: boolean; stage: string; seconds: number; done: boolean };
-type Artifact = { snapshot:Proposal; instance:Proposal; status:UIKit.Text; buttons:UIKit.Container; applied:boolean };
+type Artifact = { snapshot:Proposal; instance:Proposal; status:UIKit.Text; buttons:UIKit.Container; chips:UIKit.Container; materials?:Plan['materials']; applied:boolean };
 type Message = { artifact?:Artifact; born?:number; role: Role; text: string; bubble: UIKit.Container; thought?: Thought };
 type ChatActions = { replay:(text:string)=>void; revise:(text:string)=>void; preview:(snapshot:Proposal)=>Proposal|undefined; copy:(snapshot:Proposal)=>void };
 const MESSAGE_LIMIT = 40;
@@ -203,16 +203,16 @@ export class WorkspaceChat {
     const chips=new UIKit.Container({flexDirection:'row',flexWrap:'wrap',gap:4});
     for(const chip of artifactChips(snapshot,materials))chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));card.add(chips);
     const buttons = new UIKit.Container({ flexDirection: 'row', flexWrap: 'wrap', gap: 6, display: current ? 'none' : 'flex' });
-    const preview=this.button('ai-artifact-preview-'+serial,'Preview in room',()=>{const instance=this.actions?.preview(snapshot);if(instance){artifact.instance=instance;this.activeArtifact=null;}});
+    const preview=this.button('ai-artifact-preview-'+serial,'Preview in room',()=>{const instance=this.actions?.preview(artifact.snapshot);if(instance){artifact.instance=instance;this.activeArtifact=null;}});
     buttons.add(preview.button);
-    if(artifactFixture(snapshot))buttons.add(this.button('ai-artifact-copy-'+serial,'Place copy',()=>this.actions?.copy(snapshot)).button);
-    const artifact: Artifact = { snapshot, instance: proposal, status, buttons, applied };
+    if(artifactFixture(snapshot))buttons.add(this.button('ai-artifact-copy-'+serial,'Place copy',()=>this.actions?.copy(artifact.snapshot)).button);
+    const artifact: Artifact = { snapshot, instance: proposal, status, buttons, chips, materials, applied };
     entry.artifact = artifact;
     card.add(buttons);
     entry.bubble.add(card);
   }
 
-  syncArtifacts(active: Proposal | null, applied: Proposal | null): void {
+  syncArtifacts(active: Proposal | null, applied: Proposal | null, selection:Proposal|null=null): void {
     if (active === this.activeArtifact && applied === this.appliedArtifact) return;
     this.activeArtifact = active;
     this.appliedArtifact = applied;
@@ -220,8 +220,14 @@ export class WorkspaceChat {
       const artifact = entry.artifact;
       if (!artifact) continue;
       const current = artifact.instance === active;
-      if (artifact.instance === applied) artifact.applied = true;
-      artifact.status.setProperties({ text: current ? 'Active preview' : artifact.applied ? 'Applied' : 'Saved in chat' });
+      if (artifact.instance === applied && selection && !artifact.applied) {
+        artifact.applied = true;
+        artifact.snapshot=structuredClone(selection);
+        for(const child of [...artifact.chips.children]){child.removeFromParent();if(child instanceof UIKit.Component)this.disposeComponent(child);}
+        for(const chip of artifactChips(selection,artifact.materials))artifact.chips.add(new UIKit.Text({text:headsetText(chip),fontSize:14,backgroundColor:'#35434b',borderRadius:5,padding:5,color:'#e2e8f0'},['chat-artifact-chip']));
+      }
+      const total=artifact.instance.changes.length,kept=artifact.snapshot.changes.length;
+      artifact.status.setProperties({ text: current ? 'Active preview' : artifact.applied ? (kept<total?'Applied '+kept+' of '+total:'Applied') : 'Saved in chat' });
       artifact.buttons.setProperties({ display: current ? 'none' : 'flex' });
     }
   }
