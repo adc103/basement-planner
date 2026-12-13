@@ -724,6 +724,9 @@ export class MenuSystem extends createSystem({
     obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
     const height = this.doc?.getElementById('menu-root')?.size.peek()?.[1] ?? 0;
     if (height) obj.translateY(height * .005 * obj.scale.y);
+    // Aim from the panel's center, rather than leaving the expanded dock
+    // pointing at the head from the bottom-edge pivot.
+    obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
     this.placed = true;
   }
 

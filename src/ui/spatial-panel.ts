@@ -2,7 +2,9 @@ import { createSystem, Euler, Quaternion, Vector3, type Object3D } from '@iwsdk/
 
 const position = new Vector3(), viewer = new Vector3(), forward = new Vector3(), offset = new Vector3();
 const rotation = new Quaternion(), yaw = new Euler(0, 0, 0, 'YXZ');
-export const WORKSPACE_PLACEMENT = { distance: 0.92, elevation: 0.04 };
+// The bottom-anchored left wrist dock is closer to the viewer than chat.
+// Summon chat on the right to keep its composer and review controls reachable.
+export const WORKSPACE_PLACEMENT = { distance: 0.92, elevation: 0.04, lateral: .42 };
 
 function heading(head: Object3D): void {
   head.getWorldQuaternion(rotation);

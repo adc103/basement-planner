@@ -155,7 +155,7 @@ export class WorkspaceSystem extends createSystem({
   private keyboard?: WorkspaceKeyboard;
   private pendingDraft: {text:string;photos:WorkspacePhoto[];files:AIFileAttachment[]} | null = null;
   private retryDraft: string | null = null;
-  private seenSummon = -1;
+  private seenSummon = 0;
   private reviewKey = '';
   private selectedKind = '';
   private selectedId = '';
@@ -398,6 +398,9 @@ export class WorkspaceSystem extends createSystem({
       this.audioForward.set(0,0,-1).applyQuaternion(this.audioOrientation);this.audioUp.set(0,1,0).applyQuaternion(this.audioOrientation);
       this.playback.spatialPose(this.audioSource,this.audioListener,this.audioForward,this.audioUp);
     }
+    const summon=app.getValue(AppState,'workspaceSummon')??0;
+    const explicitlySummoned=show&&summon!==this.seenSummon;
+    if(explicitlySummoned){this.seenSummon=summon;this.setCommandPill(false);}
     const camera = show && !!app.getValue(AppState, 'workspaceCamera');
     const marking = show && !camera && !!app.getValue(AppState, 'workspaceMarking');
     if (!show && app.getValue(AppState, 'workspaceCamera')) app.setValue(AppState, 'workspaceCamera', false);
@@ -410,7 +413,6 @@ export class WorkspaceSystem extends createSystem({
       setPanelActive(this.panel, show && !marking && !camera && !walk);
       if (show) {
         this.place();
-        this.seenSummon = app.getValue(AppState, 'workspaceSummon') ?? 0;
         const preferences = workspacePreferences();
         this.voiceReplies = preferences.voiceReplies;
         this.setCompact(preferences.compact);
@@ -469,8 +471,7 @@ export class WorkspaceSystem extends createSystem({
     if(mic) for(let i=0;i<3;i++){const p=this.micProps[i];p.height=8+Math.min(22,this.recorder.level*180*(i===1?1:.65));this.micBars[i]?.setProperties(p);this.wristBars[i]?.setProperties(p);}
     if (!show) return;
     if (camera) return;
-    const summon = app.getValue(AppState, 'workspaceSummon') ?? 0;
-    if (summon !== this.seenSummon) { this.seenSummon = summon; this.setCommandPill(false); this.place(); }
+    if(explicitlySummoned)this.place();
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
     if (reviewKey !== this.reviewKey) {
       this.reviewKey = reviewKey;
@@ -528,7 +529,9 @@ export class WorkspaceSystem extends createSystem({
     }
     this.viewfinder.update(this.player.head, true, performance.now() < this.flashUntil, tracked ? this.player.gripSpaces.right : undefined, delta);
     const event = this.cameraTracker.update(this.input.xr, this.world.renderer.xr.getSession());
-    if (event && !event.pressedUi && !this.cameraRequest) void this.capturePhoto(app);
+    // Cancel may run in the same release frame as the camera tool. Never
+    // interpret that release as a new shutter after the camera was closed.
+    if (event && !event.pressedUi && !this.cameraRequest && app.getValue(AppState,'workspaceCamera')) void this.capturePhoto(app);
   }
 
   private updateMark({app}: ToolContext): void {
@@ -729,7 +732,7 @@ export class WorkspaceSystem extends createSystem({
     if (!panel || panel.hasComponent(Follower) === enabled) return;
     if (enabled) {
       panel.addComponent(Follower, { target: this.player.head, behavior: FollowBehavior.PivotY,
-        offsetPosition: [0, WORKSPACE_PLACEMENT.elevation, -WORKSPACE_PLACEMENT.distance],
+        offsetPosition: [WORKSPACE_PLACEMENT.lateral, WORKSPACE_PLACEMENT.elevation, -WORKSPACE_PLACEMENT.distance],
         tolerance: 0.35, maxAngle: 32, speed: 2.5 });
     } else panel.removeComponent(Follower);
   }

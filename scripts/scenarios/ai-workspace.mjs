@@ -94,6 +94,7 @@ try {
   }
   await wrist();
   await clickUi('ask-ai');
+  if(!await waitUntil(()=>state(app).workspaceOpen&&shown('ai-send')))throw Error('Ask AI did not open the full workspace');
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
   const hasFollower = () => cli(['ecs', 'query'], { entityIndex: workspace }).result.components.some(c => c.componentId === 'Follower');
   const followLabel = () => inspect(workspace, '#ai-follow-label')?.text;
@@ -465,8 +466,10 @@ try {
     check('artifact offers Preview in room',!!previewButton);
     if(previewButton){
       for(let i=0;i<4&&!shown(previewButton.id);i++)await clickUi('ai-later');
+      const artifactHit=await aimPanelControl(previewButton.id);
+      check('saved artifact Preview receives a native workspace hit',artifactHit.panel==='workspace'&&artifactHit.ancestors.includes(previewButton.id),JSON.stringify(artifactHit));
       await clickUi(previewButton.id);
-      check('saved artifact reopens its proposal',await waitUntil(()=>shown('ai-proposal-apply')));
+      check('saved artifact reopens its proposal',await waitUntil(()=>shown('ai-proposal-apply')),status());
       await clickUi('ai-proposal-discard');
     }
   }
@@ -572,9 +575,8 @@ try {
       redone.preview.x===adjustedPreview.preview.x && redone.preview.y===adjustedPreview.preview.y &&
       historyDisabled('undo')===false && historyDisabled('redo')===true && shown('ai-proposal-apply'));
     await clickUi('ai-proposal-apply');
-    const committedPreview=browser('preview-fixture');
-    check('Apply commits the manually dragged preview location', committedPreview.committed?.x===adjustedPreview.preview?.x &&
-      committedPreview.committed?.y===adjustedPreview.preview?.y && !committedPreview.active);
+    const applied=await waitUntil(()=>{const p=browser('preview-fixture');return p.committed?.x===adjustedPreview.preview?.x&&p.committed?.y===adjustedPreview.preview?.y&&!p.active;});
+    check('Apply commits the manually dragged preview location',applied,JSON.stringify({expected:adjustedPreview.preview,actual:browser('preview-fixture'),status:status()}));
   }
 
   if (part === 'camera') {
@@ -601,6 +603,13 @@ try {
     const oldMonitor=spatial().viewfinder.position;
     cli(['xr','set-transform'],{device:RIGHT,position:{x:.4,y:1.1,z:-.5}});
     check('monitor follows the right grip',await waitUntil(()=>{const p=spatial().viewfinder.position;return Math.hypot(p[0]-oldMonitor[0],p[1]-oldMonitor[1],p[2]-oldMonitor[2])>.08;}));
+    // The viewfinder movement above deliberately put the right controller
+    // behind the wrist panel. Return it to the normal front-facing interaction
+    // position before testing a native UI click (not a back-face shutter).
+    cli(['xr','set-transform'],{device:RIGHT,position:{x:.2,y:1.2,z:-.1}});
+    await sleep(300);
+    const cancelHit=await aimPanelControl('ai-camera-cancel');
+    check('camera Cancel is an accepted native wrist hit',cancelHit.panel==='menu'&&cancelHit.ancestors.includes('ai-camera-cancel'),JSON.stringify(cancelHit));
     await clickUi('ai-camera-cancel');
     check('Cancel returns to chat without taking a photo', await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send')) && state(app).workspacePhotoCount===0);
 
