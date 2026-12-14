@@ -1,3 +1,4 @@
+import { Placing } from '../app/active-tool.js';
 import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { registerSpatialTool, registerSurfaceProbe, type ToolContext } from './tool-host.js';
@@ -211,7 +212,7 @@ export class RealToolsSystem extends createSystem({
       this.world.renderer.xr.getSession() !== null && (ctx.tool === Tool.Scan || ctx.mode === 'workspace-mark');
     const active =
       ctx.mode === 'measure' ||
-      (ctx.mode === 'real-surface' && ctx.tool !== Tool.FixtureRect && ctx.tool !== Tool.FixtureBox);
+      (ctx.mode === 'real-surface' && ctx.tool !== Placing.rect && ctx.tool !== Placing.box);
     this.setTargeting(active || probing);
     if (!probing) return;
     this.reticleMat.visible = false;
@@ -232,7 +233,7 @@ export class RealToolsSystem extends createSystem({
     // Planned and traced walls count as surfaces too (not for Real wall,
     // which traces the real room).
     this.wallPoint =
-      tool === Tool.RealWall || tool === Tool.Ceiling || tool === Tool.Soffit ? null : this.planWallHit(envHit);
+      tool === Tool.RealWall || tool === Tool.Ceiling || tool === Placing.soffit ? null : this.planWallHit(envHit);
     // Pointing at a panel: hide the dots and previews (the hit-test still runs).
     const onPanel = !interaction.roomPointerActive;
     this.reticleMat.visible = !onPanel;
@@ -321,12 +322,12 @@ export class RealToolsSystem extends createSystem({
       return;
     }
     if (!hit) return say(app, 'Aim at a real surface: the dot shows where the ray lands.');
-    if (tool === Tool.Pins) return this.placePin(app, hit);
+    if (tool === Placing.point) return this.placePin(app, hit);
     if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
-    if (tool === Tool.Soffit && hit.n.y > -0.5)
+    if (tool === Placing.soffit && hit.n.y > -0.5)
       return say(app, 'Aim at the underside of the duct or beam (the dot should be on its bottom face).');
     const vertical = Math.abs(hit.n.y) < 0.5;
-    if (tool !== Tool.Measure && tool !== Tool.Soffit && !vertical)
+    if (tool !== Tool.Measure && tool !== Placing.soffit && !vertical)
       return say(app, 'That is a floor or ceiling. Aim at the wall itself.');
     // Real wall: one pinch finds the whole wall from Space Setup or the scan.
     if (tool === Tool.RealWall && this.picks.length <= 1 && this.autoWall(app, hit)) {
@@ -349,15 +350,15 @@ export class RealToolsSystem extends createSystem({
           ? 'No doorway found there. To add it by hand, pinch the wall just past the other side of it.'
           : 'Now pinch the wall just past the other side of the doorway.',
         [Tool.Measure]: 'Now pinch the second point.',
-        [Tool.Soffit]: 'Now pinch its underside near the other end.',
-      }[tool as 'realwall' | 'realdoor' | 'measure' | 'soffit'];
+        [Placing.soffit]: 'Now pinch its underside near the other end.',
+      }[tool as 'realwall' | 'realdoor' | 'measure' | 'place:soffit'];
       return say(app, next);
     }
     const [a, b] = this.picks;
     this.clearPicks();
     if (tool === Tool.RealWall) this.addRealWall(app, a, b);
     else if (tool === Tool.RealDoor) this.addRealDoor(app, a, b);
-    else if (tool === Tool.Soffit) this.addSoffit(app, a, b);
+    else if (tool === Placing.soffit) this.addSoffit(app, a, b);
     else this.addMeasureLine(app, a, b);
   }
 
@@ -739,7 +740,7 @@ export class RealToolsSystem extends createSystem({
 
   /** Line and length from the first pick to the reticle while choosing the second. */
   private drawLive(hitting: boolean, tool = ''): void {
-    if (!this.picks.length && hitting && (tool === Tool.Ceiling || tool === Tool.Soffit)) {
+    if (!this.picks.length && hitting && (tool === Tool.Ceiling || tool === Placing.soffit)) {
       // Height readout at the dot, so you can see what you are about to measure.
       this.live.visible = false;
       this.reticle.object3D!.getWorldPosition(this.tmp);
@@ -758,7 +759,7 @@ export class RealToolsSystem extends createSystem({
     if (this.wallPoint) this.tmp.copy(this.wallPoint.p);
     else this.reticle.object3D!.getWorldPosition(this.tmp);
     let pts = [a.x, a.y, a.z, this.tmp.x, this.tmp.y, this.tmp.z];
-    if (tool === Tool.Soffit) {
+    if (tool === Placing.soffit) {
       // Preview the box outline the soffit will get, at the first point's height.
       const dx = this.tmp.x - a.x;
       const dz = this.tmp.z - a.z;

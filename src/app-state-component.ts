@@ -11,14 +11,12 @@ export const Tool = {
   RealDoor: 'realdoor',
   Measure: 'measure',
   Rooms: 'rooms',
-  Pins: 'pins',
   Ceiling: 'ceiling',
-  Soffit: 'soffit',
   Scan: 'scan',
   Cutout: 'cutout',
   Workspace: 'workspace',
-  FixtureRect: 'fixture-rect',
-  FixtureBox: 'fixture-box',
+  /** Puts down the chosen object preset (see Placing in app/active-tool.ts). */
+  Place: 'place',
   HideArea: 'hide-area',
 } as const;
 export type ToolId = (typeof Tool)[keyof typeof Tool];

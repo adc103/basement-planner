@@ -1,10 +1,11 @@
+import { activeTool, Placing, type ActiveTool } from '../app/active-tool.js';
 import { createSystem, type Entity, type World } from '@iwsdk/core';
 import { AppState, Tool, type ToolId } from '../app-state-component.js';
 import { roomState } from '../app/plan-space.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 
 export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'hide-area'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'real-surface';
-export interface ToolContext { app: Entity; tool: ToolId; mode: ToolMode; dimensionHud: DimensionHUD }
+export interface ToolContext { app: Entity; tool: ActiveTool; mode: ToolMode; dimensionHud: DimensionHUD }
 export interface SpatialTool {
   readonly id: string;
   onEnter?(ctx: ToolContext): void;
@@ -24,7 +25,7 @@ export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, mar
     case Tool.Cutout: return 'cutout';
     case Tool.Rooms: return 'rooms';
     case Tool.Measure: return 'measure';
-    case Tool.RealWall: case Tool.RealDoor: case Tool.Ceiling: case Tool.Soffit: case Tool.Pins: case Tool.FixtureRect: case Tool.FixtureBox: return 'real-surface';
+    case Tool.RealWall: case Tool.RealDoor: case Tool.Ceiling: case Tool.Place: return 'real-surface';
     default: return 'inactive';
   }
 }
@@ -33,9 +34,9 @@ export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, mar
 export class ToolLifecycle {
   private active?: SpatialTool;
   private mode: ToolMode = 'inactive';
-  private tool: ToolId = Tool.None;
+  private tool: ActiveTool = Tool.None;
   constructor(private readonly ctx: ToolContext) {}
-  step(app: Entity, mode: ToolMode, tool: ToolId, next: SpatialTool | undefined, dt: number, beforeUpdate?: (ctx: ToolContext) => void): void {
+  step(app: Entity, mode: ToolMode, tool: ActiveTool, next: SpatialTool | undefined, dt: number, beforeUpdate?: (ctx: ToolContext) => void): void {
     if (mode !== this.mode || (mode === 'real-surface' && tool !== this.tool) || next !== this.active) {
       this.active?.onExit?.(this.ctx);
       this.ctx.dimensionHud.clearFrom(0);
@@ -102,8 +103,10 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
       inXR, roomState.ready && !app.getValue(AppState, 'settingsOpen'), tool,
       !!app.getValue(AppState, 'workspaceMarking'), !!app.getValue(AppState, 'workspaceCamera'),
     );
-    const route = mode === 'real-surface' && (tool === Tool.FixtureBox || tool === Tool.FixtureRect) ? tool : mode;
-    this.lifecycle!.step(app, mode, tool, this.routes.tools.get(route), dt, this.routes.probe);
+    // Wall pictures and boxes are placed by the edit tools; pins and soffits by the surface tools.
+    const active = activeTool(tool, app.getValue(AppState, 'objectPreset'));
+    const route = mode === 'real-surface' && (active === Placing.box || active === Placing.rect) ? active : mode;
+    this.lifecycle!.step(app, mode, active, this.routes.tools.get(route), dt, this.routes.probe);
     this.hud.updateScale(this.player.head);
     app.setValue(AppState,'activeToolMode',mode);
     app.setValue(AppState,'dimensionHudCount',this.hud.visibleCount);

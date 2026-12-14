@@ -50,10 +50,7 @@ const GROUPS: Record<GroupId, ToolId[]> = {
     Tool.Doors,
     Tool.RealDoor,
     Tool.Rooms,
-    Tool.Pins,
-    Tool.Soffit,
-    Tool.FixtureRect,
-    Tool.FixtureBox,
+    Tool.Place,
     Tool.HideArea,
   ],
   view: [],
@@ -85,12 +82,6 @@ const GROUP_HINTS: Record<GroupId, string> = {
   view: 'View: how walls and the scan show. Nothing here changes the plan.',
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
-const OBJECT_TOOLS: Record<ObjectPreset['shape'], ToolId> = {
-  point: Tool.Pins,
-  rect: Tool.FixtureRect,
-  box: Tool.FixtureBox,
-  soffit: Tool.Soffit,
-};
 const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
   point: 'Point at the matching surface and pinch.',
   rect: 'Point at a wall and pinch.',
@@ -100,11 +91,9 @@ const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
 
 function activeObject(app: Entity, tool: string): ObjectPreset | undefined {
   const preset = objectPreset(app.getValue(AppState, 'objectPreset'));
-  return preset && OBJECT_TOOLS[preset.shape] === tool ? preset : undefined;
+  return tool === Tool.Place ? preset : undefined;
 }
 
-for (const shape of Object.keys(OBJECT_TOOLS) as ObjectPreset['shape'][])
-  HINTS.set(OBJECT_TOOLS[shape], OBJECT_HINTS[shape]);
 
 function toolHint(app: Entity, tool: string): string | undefined {
   const preset = activeObject(app, tool);
@@ -121,13 +110,10 @@ const TOOL_NAMES: Record<string, string> = {
   measure: 'Measure',
   align: 'Align plan',
   rooms: 'Room name',
-  pins: 'Pins',
   ceiling: 'Ceiling',
-  soffit: 'Soffit',
   scan: 'Align scan',
   cutout: 'Cut-out',
-  'fixture-rect': 'Wall fixture',
-  'fixture-box': 'Box fixture',
+  place: 'Place',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Raise your left wrist for the menu.';
@@ -371,7 +357,7 @@ export class MenuSystem extends createSystem({
       on(`pick-${preset.id}`, () =>
         this.withApp((app) => {
           app.setValue(AppState, 'objectPreset', preset.id);
-          this.setTool(app, OBJECT_TOOLS[preset.shape]);
+          this.setTool(app, Tool.Place);
           this.setGroup(null);
         }),
       );

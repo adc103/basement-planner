@@ -26,7 +26,7 @@ await sleep(350);
 await clickUi('group-add');
 await clickUi('tool-objects');
 await clickUi('pick-outlet');
-check('Objects > Outlet starts point placement', state(app).tool === 'pins' && state(app).objectPreset === 'outlet');
+check('Objects > Outlet starts point placement', state(app).tool === 'place' && state(app).objectPreset === 'outlet');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(350);
 await pinch({ x: -1.0, y: 1.0, z: -3.4 });
