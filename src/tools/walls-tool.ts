@@ -14,7 +14,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   RingGeometry,
-  UIKitMLAsset,
   Vector3,
   type Entity,
   type Object3D,
@@ -116,9 +115,6 @@ export class WallsToolSystem extends createSystem({
     this.cleanupFuncs.push(registerSpatialTool(this.world, ['walls'], {
       id: 'walls', onUpdate: (ctx) => this.onUpdate(ctx), onExit: (ctx) => this.onExit(ctx),
     }));
-    // Retire the legacy scene-authored length label in favor of the shared HUD.
-    const legacy = this.world.getSceneObject<UIKitMLAsset>('length-label');
-    if (legacy) legacy.visible = false;
     this.cleanupFuncs.push(() => {
       for (const o of [this.cursor, this.band, this.outline, this.guides]) {
         o.geometry.dispose();
