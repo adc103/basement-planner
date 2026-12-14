@@ -62,7 +62,7 @@ export class RoomImportSystem extends createSystem({
     if (!roomState.ready) {
       if (requested) {
         app.setValue(AppState, 'importRequested', false);
-        say(app, 'Put the plan back in place first (Realign to room), then import.', 'error');
+        say(app, 'Put the plan back in place first (Room > Align), then import.', 'error');
       }
       return;
     }

@@ -30,7 +30,6 @@ export class WelcomePanelSystem extends createSystem({
   private room: UIKit.Component | null | undefined;
   private importBtn: UIKit.Component | null | undefined;
   private scanBtn: UIKit.Component | null | undefined;
-  private realignBtn: UIKit.Component | null | undefined;
   private alignBtn: UIKit.Component | null | undefined;
   private okLabel: UIKit.Text | null | undefined;
   /** Last start-card state drawn ("found:4 walls" ...). */
@@ -58,22 +57,12 @@ export class WelcomePanelSystem extends createSystem({
     this.importBtn = panel?.getElementById('start-import');
     this.okBtn = panel?.getElementById('start-ok');
     this.scanBtn = panel?.getElementById('start-scan');
-    this.realignBtn = panel?.getElementById('start-realign');
     this.alignBtn = panel?.getElementById('start-align');
-    if (this.realignBtn) this.realignBtn.name = 'start-realign';
     if (this.alignBtn) this.alignBtn.name = 'start-align';
-    const onRealign = () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true));
-    const onAlign = () =>
-      this.withApp((app) => {
-        app.setValue(AppState, 'tool', Tool.Align);
-        say(app, 'Aim at the floor in a real corner and pinch, then a second corner.');
-      });
-    this.realignBtn?.addEventListener('click', onRealign);
+    // Align fits the plan to Space Setup, and asks for two corners if that cannot settle it.
+    const onAlign = () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true));
     this.alignBtn?.addEventListener('click', onAlign);
-    this.cleanupFuncs.push(
-      () => this.realignBtn?.removeEventListener('click', onRealign),
-      () => this.alignBtn?.removeEventListener('click', onAlign),
-    );
+    this.cleanupFuncs.push(() => this.alignBtn?.removeEventListener('click', onAlign));
     this.okLabel = panel?.getElementById<UIKit.Text>('start-ok-label');
     for (const [el, id] of [
       [this.importBtn, 'start-import'],
@@ -132,15 +121,7 @@ export class WelcomePanelSystem extends createSystem({
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
-    for (const el of [
-      this.room,
-      this.importBtn,
-      this.okBtn,
-      this.scanBtn,
-      this.realignBtn,
-      this.alignBtn,
-      this.exitButton,
-    ])
+    for (const el of [this.room, this.importBtn, this.okBtn, this.scanBtn, this.alignBtn, this.exitButton])
       el?.setProperties({ display: 'none' });
     this.xrButton?.setProperties({ display: 'flex' });
     this.drawn = '';
@@ -245,7 +226,6 @@ export class WelcomePanelSystem extends createSystem({
       // Placed again (or you are aligning): back to the normal start flow.
       this.lockCard = false;
       this.drawn = '';
-      this.realignBtn?.setProperties({ display: 'none' });
       this.alignBtn?.setProperties({ display: 'none' });
       if (holding || appContext().session.store.plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
     }
@@ -276,14 +256,13 @@ export class WelcomePanelSystem extends createSystem({
     this.heading?.setProperties({ text: lost ? "Couldn't find where your plan was" : 'Restoring your room position' });
     this.body?.setProperties({
       text: lost
-        ? `${reason} Realign to room fits the whole plan onto Space Setup's walls; nothing in the plan changes. Or align it with two corners you know.`
+        ? `${reason} Align fits the whole plan onto Space Setup's walls, or asks for two corners you know; nothing in the plan changes.`
         : 'Finding where your plan sits in this room. One moment.',
     });
     this.room?.setProperties({ display: 'none' });
     this.importBtn?.setProperties({ display: 'none' });
     this.scanBtn?.setProperties({ display: 'none' });
     this.okBtn?.setProperties({ display: 'none' });
-    this.realignBtn?.setProperties({ display: lost ? 'flex' : 'none' });
     this.alignBtn?.setProperties({ display: lost ? 'flex' : 'none' });
   }
 

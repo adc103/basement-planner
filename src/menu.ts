@@ -44,15 +44,7 @@ type GroupId = 'room' | 'add' | 'view';
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [
-    Tool.Walls,
-    Tool.RealWall,
-    Tool.Doors,
-    Tool.RealDoor,
-    Tool.Rooms,
-    Tool.Place,
-    Tool.HideArea,
-  ],
+  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Place, Tool.HideArea],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -66,14 +58,14 @@ function groupOf(tool: string): GroupId | null {
 const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch corners on the floor; pinch twice to finish.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
-  ['tool-align', Tool.Align, 'Pinch the floor in two real corners, far apart.'],
+  ['tool-align', Tool.Align, 'Fitting to Space Setup; if it cannot, pinch two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
   ['tool-cutout', Tool.Cutout, 'Pinch two corners of the hole on a real wall.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside walls to name the room.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
-  ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
+  ['tool-scan', Tool.Scan, 'Line the photo capture up with the real walls.'],
 ];
 
 const GROUP_HINTS: Record<GroupId, string> = {
@@ -93,7 +85,6 @@ function activeObject(app: Entity, tool: string): ObjectPreset | undefined {
   const preset = objectPreset(app.getValue(AppState, 'objectPreset'));
   return tool === Tool.Place ? preset : undefined;
 }
-
 
 function toolHint(app: Entity, tool: string): string | undefined {
   const preset = activeObject(app, tool);
@@ -160,6 +151,7 @@ export class MenuSystem extends createSystem({
   private group: GroupId | null = null;
   private stripsHidden = false;
   private hasScan: boolean | null = null;
+  private scanStep: boolean | null = null;
   private hasHiddenRegions: boolean | null = null;
   private lastDoorPreset = -1;
   private shown: boolean | null = null;
@@ -222,7 +214,6 @@ export class MenuSystem extends createSystem({
       'tool-measure',
       'tool-ceiling',
       'tool-align',
-      'realign',
       'align-reset',
       'start-over',
       'import-room',
@@ -285,9 +276,11 @@ export class MenuSystem extends createSystem({
       // picker: you are placing it.
       on(id, () =>
         this.withApp((app) => {
-          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure)
-            return this.setTool(app, Tool.Select);
+          const now = app.getValue(AppState, 'tool');
+          if (tool === Tool.Measure && now === Tool.Measure) return this.setTool(app, Tool.Select);
           this.setTool(app, tool);
+          // Align starts by fitting the plan to Space Setup (see AlignmentSystem).
+          if (tool === Tool.Align && now !== Tool.Align) app.setValue(AppState, 'realignRequested', true);
           if (PLACE_TOOLS.has(tool)) this.setGroup(null);
         }),
       );
@@ -303,7 +296,6 @@ export class MenuSystem extends createSystem({
     );
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
     // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
-    on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
     on('view-scan', () =>
       this.withApp((app) => {
         const shown = !app.getValue(AppState, 'scanShown');
@@ -495,7 +487,7 @@ export class MenuSystem extends createSystem({
       say(
         app,
         roomState.status === 'lost'
-          ? 'First put the plan back in place: Realign to room, or Align with two corners.'
+          ? 'First put the plan back in place: Room > Align.'
           : 'One moment: finding where your plan is in this room.',
       );
       return;
@@ -740,7 +732,7 @@ export class MenuSystem extends createSystem({
       ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
       : marking
         ? !roomState.ready
-          ? 'Realign to the room before marking.'
+          ? 'Put the plan back in place (Room > Align) before marking.'
           : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`
         : toolNow === Tool.Align || toolNow === Tool.Scan
           ? message || toolHint(app, toolNow)
@@ -774,20 +766,27 @@ export class MenuSystem extends createSystem({
       this.hints.show(1, toast, this.hintPos, 0.046, 0.64);
     } else this.hints.hide(1);
     this.hints.updateScale(this.player.head);
-    // Scan tools appear only once a capture is imported (no disabled clutter).
+    // Scan controls appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
     if (hasScan !== this.hasScan) {
       this.hasScan = hasScan;
-      this.doc?.getElementById('tool-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
       this.doc?.getElementById('view-scan')?.setProperties({ display: hasScan ? 'flex' : 'none' });
+    }
+    // Lining up the capture is Align's last step: offered (to skip to) while aligning.
+    const scanStep = hasScan && (toolNow === Tool.Align || toolNow === Tool.Scan);
+    if (scanStep !== this.scanStep) {
+      this.scanStep = scanStep;
+      this.doc?.getElementById('tool-scan')?.setProperties({ display: scanStep ? 'flex' : 'none' });
     }
     const tool = toolNow;
     if (tool !== this.lastTool || preset !== this.lastPreset) {
+      const from = this.lastTool;
       this.lastTool = tool;
       this.lastPreset = preset;
-      // Follow tool changes from anywhere (keys, tests, other systems).
+      // Follow tool changes from anywhere (keys, tests, other systems). Align
+      // ends itself with a message that says what comes next: keep that.
       const hint = toolHint(app, tool);
-      if (hint && app.getValue(AppState, 'message') !== hint) say(app, hint);
+      if (hint && from !== Tool.Align && app.getValue(AppState, 'message') !== hint) say(app, hint);
       // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
       if (g && g !== 'add' && g !== this.group) this.setGroup(g);

@@ -295,8 +295,10 @@ export class AlignmentSystem extends createSystem({
       () => this.makeAnchor(frame, refSpace),
     );
     if (pose) this.apply(pose);
+    // Align: fit to Space Setup first; the two-corner pick stays on if that cannot settle it.
     if (app.getValue(AppState, 'realignRequested')) {
       app.setValue(AppState, 'realignRequested', false);
+      app.setValue(AppState, 'tool', Tool.Align);
       void this.realign(app);
     }
 
@@ -510,7 +512,7 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
-    if (status === 'lost') say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
+    if (status === 'lost') say(app, `${this.lock.reason} Use Align (Room menu) to put it back.`);
   }
 
   /**
@@ -584,22 +586,20 @@ export class AlignmentSystem extends createSystem({
   }
 
   private finishRealign(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>): void {
-    if ('was' in fit && movedSince(fit.was)) return say(app, 'The plan moved while fitting. Try Realign again.');
-    if ('error' in fit)
-      return say(app, fit.error === 'moved' ? 'The plan moved while fitting. Try Realign again.' : fit.error);
     const plan = appContext().session.store.plan;
+    const corners = plan.reference
+      ? 'Pinch your two reference corners, 1 then 2.'
+      : 'Pinch two real corners you know, far apart.';
+    if (('was' in fit && movedSince(fit.was)) || ('error' in fit && fit.error === 'moved'))
+      return say(app, `The plan moved while fitting. ${corners}`);
+    if ('error' in fit) return say(app, `${fit.error} ${corners}`);
     if (fit.close.length) {
       console.info(`[room] realign: ${fit.close.length + 1} fits about as good; asking for corners`);
-      return say(
-        app,
-        plan.reference
-          ? 'Your room fits more than one way round. Use Align (Room menu) and pinch your two reference corners.'
-          : 'Your room fits more than one way round. Use Align (Room menu) and pinch two corners you know.',
-      );
+      return say(app, `Your room fits more than one way round. ${corners}`);
     }
     this.applyFit(
       fit.best,
-      `Realigned to your Space Setup room (${fit.pct}% of walls match). Nothing in the plan changed.`,
+      `Aligned to your Space Setup room (${fit.pct}% of walls match). Nothing in the plan changed.${this.afterAlign(app)}`,
       'realigned',
     );
   }
@@ -615,7 +615,7 @@ export class AlignmentSystem extends createSystem({
       return await this.roomFitNow();
     } catch (err) {
       return {
-        error: `The room fit failed (${err instanceof Error ? err.message : String(err)}). Use Align (Room menu) and pinch two corners.`,
+        error: `The room fit failed (${err instanceof Error ? err.message : String(err)}).`,
       };
     } finally {
       this.fitting = false;
@@ -647,10 +647,8 @@ export class AlignmentSystem extends createSystem({
       });
     const segs = spaceSetupSegments(this.queries.planes.entities);
     const room = segs.filter((w) => w.label === 'wall');
-    if (real.length < 2)
-      return { error: 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.' };
-    if (room.length < 2)
-      return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
+    if (real.length < 2) return { error: 'There are no real walls in the plan to fit.' };
+    if (room.length < 2) return { error: 'No Space Setup room here to fit to.' };
     const source = wallFaceTargets(real);
     const features = {
       corners: roomCorners(room.flatMap((w) => w.faces ?? [w])),
@@ -824,7 +822,10 @@ export class AlignmentSystem extends createSystem({
       store.edit('Set reference corners', (d) => {
         d.reference = { r1, r2 };
       });
-      return say(app, 'Reference corners saved. If the plan drifts, pinch the same two corners again with Align.');
+      return say(
+        app,
+        `Reference corners saved. If the plan drifts, Align asks for the same two corners.${this.afterAlign(app)}`,
+      );
     }
     if (reversedReferenceCorners(t, ref.r1, ref.r2, w1, w2))
       return say(app, 'These corners appear reversed. Start with the original first reference corner.');
@@ -847,6 +848,20 @@ export class AlignmentSystem extends createSystem({
       Math.abs(sol.spanError) >= 0.5
         ? ` The corners were ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer'} than recorded.`
         : '';
-    void this.lock.save(() => this.makeAnchor(frame, refSpace), `Plan realigned.${off}`);
+    void this.lock.save(() => this.makeAnchor(frame, refSpace), `Plan aligned.${off}${this.afterAlign(app)}`);
+  }
+
+  /**
+   * The plan is in place: Align is done. With a photo capture loaded, line
+   * that up next; otherwise back to Select. Returns what to add to the message.
+   */
+  private afterAlign(app: Entity): string {
+    this.picks.length = 0;
+    if (app.getValue(AppState, 'captureLoaded')) {
+      app.setValue(AppState, 'tool', Tool.Scan);
+      return ' Next: line up the photo capture with the walls, or Done if it already fits.';
+    }
+    app.setValue(AppState, 'tool', Tool.Select);
+    return '';
   }
 }
