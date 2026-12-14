@@ -190,3 +190,25 @@ it('includes both adjacent physical walls for a corner hide',()=>{
  expect(specs).toHaveLength(2);
  expect(specs.every(s=>s.width>=s.maskWidth&&s.height>=s.maskHeight)).toBe(true);
 });
+
+
+it('prepares snapshot candidates but exposes scan portals only after a patch is ready',async()=>{
+ const {syncReadyHiddenRegions}=await import('../src/capture/hidden-portals');
+ const {HIDDEN_SNAPSHOT_BACKGROUND}=await import('../src/plan/diminished-view');
+ const world={createTransformEntity:(object3D:Mesh)=>({object3D,active:true,dispose:()=>object3D.removeFromParent()})} as unknown as World;
+ const view=new DiminishedView(world),plan=applyProposal(createEmptyPlan(),wrap(hide));view.sync(plan);
+ const entry=view.entries.get(r.id)!,head=new Vector3((r.x+r.width/2+12)*INCH_M,1.6,r.y*INCH_M);
+ const state={regions:[] as typeof plan.hiddenRegions,candidates:[entry.region],key:'',candidateKey:r.id};
+ const ready=(id:string)=>(view.entries.get(id)?.patches.length??0)>0;
+ view.paint(true,head,true,'capture',0);
+ expect(entry.mask.visible&&entry.backdrop.visible).toBe(true);
+ expect(syncReadyHiddenRegions(state,ready)).toBe(false);expect(state.regions).toEqual([]);
+ const texture=new CanvasTexture({} as HTMLCanvasElement),mesh=new Mesh(new PlaneGeometry(),new MeshBasicMaterial({map:texture}));
+ entry.patches.push({mesh,texture});
+ view.paint(true,head,true,'capture',1);
+ expect(mesh.visible).toBe(true);expect(syncReadyHiddenRegions(state,ready)).toBe(true);expect(state.regions).toEqual([r]);
+ view.retry(r.id);view.paint(true,head,true,'capture',2);
+ expect(syncReadyHiddenRegions(state,ready)).toBe(true);expect(state.regions).toEqual([]);expect(entry.backdrop.visible).toBe(true);
+ expect(HIDDEN_SNAPSHOT_BACKGROUND).toBe(0x55524e);
+ view.dispose();
+});

@@ -46,3 +46,24 @@ it('uses the footprint face line for all cutout jamb vertices and handles',()=>{
  const fp=wallFootprints(s.plan).get(wid)!,cut=s.plan.cutouts.find(c=>c.id===id)!;const vertices=holedWallTriangles(fp,96,[cut.points]).filter(v=>v.holeIndex===0);
  for(const side of [-1,1] as const){for(const q of cut.points){const p=footprintFacePoint(fp,q.u,side);expect(vertices.some(v=>Math.hypot(v.p.x-p.x,v.p.y-p.y,v.h-q.v)<1e-4)).toBe(true);expect(handlesFor(s.plan,'cutout',id,side).some(h=>Math.hypot(h.x-p.x,h.y-p.y,h.z-q.v)<1e-4)).toBe(true);}}
 });
+
+
+it('shares exact sloped jamb vertices with rendered cutout edges and selection segments',async()=>{
+ const {holeOutlineSegments}=await import('../src/core/wallHoles');
+ const {cutoutEdges}=await import('../src/plan/plan-view');
+ const {IDENTITY,planToWorld}=await import('../src/core/alignment');
+ const {INCH_M}=await import('../src/core/units');
+ const store=new PlanStore(createEmptyPlan());let id='',wid='';
+ store.edit('wall',d=>{wid=addWallBetween(d,{x:10,y:10},{x:150,y:70},{kind:'existing',height:96,thickness:8})!;id=addCutout(d,wid,[{u:20,v:15},{u:70,v:20},{u:50,v:65}])!;});
+ const plan=store.plan,fp=wallFootprints(plan).get(wid)!,cut=plan.cutouts.find(c=>c.id===id)!;
+ const jamb=holedWallTriangles(fp,96,[cut.points]).filter(v=>v.holeIndex===0);
+ const edges=cutoutEdges(plan,IDENTITY,id),selection=holeOutlineSegments(fp,cut.points,true).flat();
+ const has=(v:{p:{x:number;y:number};h:number})=>jamb.some(q=>Math.hypot(q.p.x-v.p.x,q.p.y-v.p.y,q.h-v.h)<1e-4);
+ expect(selection.every(has)).toBe(true);
+ for(const v of selection){
+   const p=planToWorld(IDENTITY,v.p);
+   let match=false;for(let i=0;i<edges.length;i+=3)if(Math.hypot(edges[i]-p.x,edges[i+1]-v.h*INCH_M,edges[i+2]-p.z)<1e-4*INCH_M)match=true;
+   expect(match).toBe(true);
+ }
+ for(const side of [-1,1] as const)for(const h of handlesFor(plan,'cutout',id,side))if(h.kind==='cutout-vertex')expect(has({p:h,h:h.z})).toBe(true);
+});
