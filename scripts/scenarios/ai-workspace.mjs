@@ -154,7 +154,8 @@ try {
     await clickUi('key-send');
     check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
     await send('Review a layout with sliders');
-    const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
+    check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
+    const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
     const calls=browser('status').calls.length;
     await clickUi('spatial-slider-more-5');
     check('local slider changes only preview width',await waitUntil(()=>browser('surface-state',id).previewWidth===36)&&browser('surface-state',id).committedWidth===undefined);

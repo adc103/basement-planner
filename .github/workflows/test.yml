@@ -45,6 +45,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check scenario script syntax
+        run: find scripts -name '*.mjs' -print0 | xargs -0 -n1 node --check
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

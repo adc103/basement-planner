@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { emulatorShards } from '../scripts/ci-reuse.mjs';
 
 describe('CI scenario coverage',()=>{
+  it('parses all executable scenario scripts',()=>{
+    for(const file of readdirSync('scripts/scenarios').filter(file=>file.endsWith('.mjs')))
+      execFileSync(process.execPath,['--check','scripts/scenarios/'+file],{stdio:'pipe'});
+  });
   it('runs every scenario exactly once across the matrix, with all independent see-through and AI workspace parts',()=>{
     const files = readdirSync('scripts/scenarios').filter(file=>file.endsWith('.mjs'));
     const expected = files.flatMap(file=>file==='see-through.mjs'
