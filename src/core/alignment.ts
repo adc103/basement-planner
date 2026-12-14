@@ -113,3 +113,35 @@ export function transformFromPose(pose: FloorPose): PlanTransform {
   const phi = Math.atan2(-az, ax);
   return { theta: -phi, tx: pose.position.x, tz: pose.position.z };
 }
+
+/** A corner pick lands on a real room corner (Space Setup's) within this distance, meters. */
+export const CORNER_SNAP_M = 0.25;
+
+/**
+ * The nearest real corner within `radius` of where you pointed on the floor
+ * (room meters, x/z), or the point itself. Real corners only: snapping to
+ * the plan's own corners would just repeat the error Align is fixing.
+ */
+export function snapToCorner(
+  p: { x: number; z: number },
+  corners: readonly { x: number; z: number }[],
+  radius = CORNER_SNAP_M,
+): { x: number; z: number; snapped: boolean } {
+  let best: { x: number; z: number } | null = null;
+  let bestD = radius;
+  for (const c of corners) {
+    const d = Math.hypot(c.x - p.x, c.z - p.z);
+    if (d <= bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best ? { x: best.x, z: best.z, snapped: true } : { x: p.x, z: p.z, snapped: false };
+}
+
+/**
+ * The two corners you pinched disagree with the recorded pair by more than
+ * this (inches): almost certainly not the same two corners, so the realign
+ * is refused rather than splitting a large error between them.
+ */
+export const MAX_SPAN_ERROR_IN = 4;
