@@ -66,3 +66,10 @@ export function sameHiddenBounds(a: HiddenRegion, b: HiddenRegion): boolean {
  return a.x === b.x && a.y === b.y && a.z === b.z && a.width === b.width &&
    a.depth === b.depth && a.height === b.height && a.yaw === b.yaw;
 }
+
+/** Pad sides and tabletop but retain the lower surface for reconstruction. */
+export const HIDDEN_EXCLUSION_PAD_IN=2.5;
+export function containsHiddenObjectSplat(r:HiddenRegion,x:number,y:number,z:number):boolean{
+ const dx=x-r.x,dy=y-r.y,c=Math.cos(r.yaw),s=Math.sin(r.yaw),pad=HIDDEN_EXCLUSION_PAD_IN;
+ return Math.abs(dx*c+dy*s)<=r.width/2+pad&&Math.abs(-dx*s+dy*c)<=r.depth/2+pad&&z>=r.z&&z<=r.z+r.height+pad;
+}

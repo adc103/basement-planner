@@ -1,16 +1,17 @@
 import { canInpaint,imageModelFor,normalizeAIConfig,type AIConfig } from './config.js';
 export type InpaintSurface='floor'|'wall';
 const DATA_URL=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
-/** Send only the masked orthographic scan image to the explicitly configured provider.
+/** Send the orthographic context and separate binary mask to the configured provider.
  * A rejected/malformed response is not an instruction to show a broken texture. */
-export async function inpaintSurface(config:AIConfig,maskedDataUrl:string,surface:InpaintSurface,signal?:AbortSignal,fetcher:typeof fetch=fetch):Promise<Blob|null>{
+export async function inpaintSurface(config:AIConfig,contextDataUrl:string,maskDataUrl:string,surface:InpaintSurface,signal?:AbortSignal,fetcher:typeof fetch=fetch):Promise<Blob|null>{
  signal?.throwIfAborted();
  try{
-  const cfg=normalizeAIConfig(config);if(!canInpaint(cfg)||maskedDataUrl.length>8_000_000||!DATA_URL.test(maskedDataUrl))return null;
+  const cfg=normalizeAIConfig(config);if(!canInpaint(cfg)||contextDataUrl.length>8_000_000||maskDataUrl.length>8_000_000||!DATA_URL.test(contextDataUrl)||!DATA_URL.test(maskDataUrl))return null;
   const res=await fetcher(cfg.baseUrl+'/chat/completions',{method:'POST',signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json',...(cfg.apiKey?{Authorization:'Bearer '+cfg.apiKey}:{})},body:JSON.stringify({
    model:imageModelFor(cfg),modalities:['image','text'],stream:false,messages:[{role:'user',content:[
-    {type:'text',text:`This is a square orthographic scan of a ${surface}. Replace only the bright magenta mask with seamless matching ${surface} texture, grain, grout, baseboards and lighting. Keep the unmasked pixels, perspective, framing and aspect ratio unchanged. Return the edited image, without furniture or text.`},
-    {type:'image_url',image_url:{url:maskedDataUrl}}
+    {type:'text',text:`The first image is a wide orthographic architectural scan of the ${surface}. The second image is its binary edit mask: white pixels are the region to reconstruct; black pixels must remain unchanged. Seamlessly continue the surrounding floor, rug pattern, and wall surfaces across the masked region, matching exact color, lighting, shadow direction, and texture grain. Do not place any furniture or objects in the masked area. Preserve framing, orientation, scale and aspect ratio. Return the edited first image, not the mask, without text.`},
+    {type:'image_url',image_url:{url:contextDataUrl}},
+    {type:'image_url',image_url:{url:maskDataUrl}}
    ]}]
   })});
   signal?.throwIfAborted();if(!res.ok)return null;

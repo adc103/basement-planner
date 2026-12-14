@@ -81,7 +81,7 @@
         <Button id="insp-hidden-brightness-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+15%</ButtonLabel></Button>
       </div>
       <div class="row"><Button id="insp-hidden-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 45 degrees</ButtonLabel></Button><Button id="insp-hidden-mode" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-hidden-mode-label">Fill: Auto</ButtonLabel></Button></div>
-      <div class="row"><Button id="insp-hidden-inpaint" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Inpaint scan</ButtonLabel></Button><Button id="insp-hidden-restore" class="tactile" variant="primary"><ButtonLabel>Restore</ButtonLabel></Button></div>
+      <div class="row"><Button id="insp-hidden-inpaint" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Regenerate fill</ButtonLabel></Button><Button id="insp-hidden-restore" class="tactile" variant="primary"><ButtonLabel>Restore</ButtonLabel></Button></div>
     </div>
     <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
       <div id="insp-material-name" class="info">Custom finish</div>

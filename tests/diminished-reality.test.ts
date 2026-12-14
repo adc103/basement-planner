@@ -1,3 +1,4 @@
+import { addWallBetween } from '../src/core/ops';
 import {describe,it,expect,vi} from 'vitest';
 import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,VisibilityState,type World} from '@iwsdk/core';
 import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
@@ -12,7 +13,7 @@ import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
 import {inpaintSurface} from '../src/ai/inpaint';
 import {buildHiddenData} from '../src/core/cutSplatData';
 import type {DecodedSplats} from '../src/core/hyperscapeSpz';
-import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus} from '../src/plan/diminished-view';
+import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus,hiddenMaskPixels,featherPatchAlpha,specForFloor,specsForWalls,HIDDEN_CONTEXT_SCALE} from '../src/plan/diminished-view';
 import {roomState} from '../src/app/plan-space';
 import { setAppContext } from '../src/app/context';
 import { statusBus } from '../src/app/status-bus';
@@ -84,16 +85,16 @@ describe('inpainting',()=>{
  const config={...defaultAIConfig('openrouter'),apiKey:'mock-token'},url='data:image/png;base64,AQIDBA==';
  it('posts multimodal masked input to OpenRouter and decodes the returned data URL',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockResolvedValue(Response.json({choices:[{message:{images:[{image_url:{url}}]}}]}));
-  const result=await inpaintSurface(config,url,'floor',undefined,fetcher);
+  const result=await inpaintSurface(config,url,url,'floor',undefined,fetcher);
   expect(result?.type).toBe('image/png');expect(Array.from(new Uint8Array(await result!.arrayBuffer()))).toEqual([1,2,3,4]);
   const [endpoint,init]=fetcher.mock.calls[0];expect(endpoint).toBe('https://openrouter.ai/api/v1/chat/completions');
-  expect(JSON.parse(String(init?.body))).toMatchObject({model:'google/gemini-3.1-flash-image-preview',modalities:['image','text'],messages:[{role:'user',content:[{type:'text'},{type:'image_url',image_url:{url}}]}]});
+  expect(JSON.parse(String(init?.body))).toMatchObject({model:'google/gemini-3.1-flash-image-preview',modalities:['image','text'],messages:[{role:'user',content:[{type:'text'},{type:'image_url',image_url:{url}},{type:'image_url',image_url:{url}}]}]});
   expect(normalizeAIConfig({...config,imageModel:'custom/image'}).imageModel).toBe('custom/image');
  });
  it('returns neutral-fallback signals on HTTP, JSON, invalid image, and no provider',async()=>{
-  for(const result of [new Response('failed',{status:503}),new Response('invalid'),Response.json({choices:[]})])expect(await inpaintSurface(config,url,'wall',undefined,vi.fn<typeof fetch>().mockResolvedValue(result))).toBeNull();
-  const fetcher=vi.fn<typeof fetch>();expect(await inpaintSurface(defaultAIConfig(),url,'floor',undefined,fetcher)).toBeNull();expect(fetcher).not.toHaveBeenCalled();
-  const abort=new AbortController();abort.abort();await expect(inpaintSurface(config,url,'floor',abort.signal,fetcher)).rejects.toMatchObject({name:'AbortError'});
+  for(const result of [new Response('failed',{status:503}),new Response('invalid'),Response.json({choices:[]})])expect(await inpaintSurface(config,url,url,'wall',undefined,vi.fn<typeof fetch>().mockResolvedValue(result))).toBeNull();
+  const fetcher=vi.fn<typeof fetch>();expect(await inpaintSurface(defaultAIConfig(),url,url,'floor',undefined,fetcher)).toBeNull();expect(fetcher).not.toHaveBeenCalled();
+  const abort=new AbortController();abort.abort();await expect(inpaintSurface(config,url,url,'floor',abort.signal,fetcher)).rejects.toMatchObject({name:'AbortError'});
  });
 });
 it('keeps stencil bits independent, reuses the region cache and disposes render targets, patch textures and geometry',()=>{
@@ -106,6 +107,7 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  const head = new Vector3((r.x + r.width / 2 + 12) * INCH_M, 1.6, r.y * INCH_M);
  view.paint(true, head, false, '', 0);
  expect(entry.mask.visible).toBe(true);
+ expect(entry.backdrop.material.color.r).toBeLessThan(.5);
  expect(entry.border.visible).toBe(false);
  view.paint(true, head, false, '', 0, '', r.id);
  expect(entry.border.visible).toBe(true);
@@ -164,4 +166,27 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
    expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number), '', '');
    expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
  } finally { roomState.ready = ready; }
+});
+
+it('removes side and top fringe splats while retaining floor context',()=>{
+ const points=[[r.x+r.width/2+2,r.z+12,r.y],[r.x,r.z+r.height+2,r.y],[r.x+r.width/2+4,r.z+12,r.y],[r.x,r.z-1,r.y]];
+ const s:DecodedSplats={count:points.length,degree:0,centers:new Float32Array(points.flatMap(p=>p.map(v=>v*INCH_M))),scales:new Float32Array(12).fill(.01),quats:new Float32Array(points.flatMap(()=>[0,0,0,1])),opacity:new Float32Array(4).fill(.9),rgb:new Float32Array(12).fill(.5),sh:[],shMax:[]};
+ const data=buildHiddenData(s,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],[r]);expect(data.length).toBe(32);expect(data[0]).toBeCloseTo((r.x+r.width/2+4)*INCH_M);expect(data[17]).toBeCloseTo(-INCH_M);
+});
+it('renders a 2.5x context with a binary mask and smooth alpha feather',()=>{
+ const spec=specForFloor(r);expect(spec.width/spec.maskWidth).toBeCloseTo(HIDDEN_CONTEXT_SCALE);expect(spec.height/spec.maskHeight).toBeCloseTo(2.5);
+ const mask=hiddenMaskPixels(spec);expect(mask[0]).toBe(0);expect(mask[(256*512+256)*4]).toBe(255);expect(mask[3]).toBe(255);
+ const rgba=new Uint8ClampedArray(20*20*4).fill(255);featherPatchAlpha(rgba,20,20,5,5);
+ expect(rgba[3]).toBe(0);expect(rgba[(10*20+10)*4+3]).toBe(255);expect(rgba[(10*20+2)*4+3]).toBeGreaterThan(0);expect(rgba[(10*20+2)*4+3]).toBeLessThan(255);
+});
+
+it('includes both adjacent physical walls for a corner hide',()=>{
+ const store=new PlanStore(createEmptyPlan());
+ store.edit('corner',d=>{
+  addWallBetween(d,{x:28,y:-138},{x:28,y:0},{kind:'existing',height:96,thickness:4});
+  addWallBetween(d,{x:28,y:-138},{x:180,y:-138},{kind:'existing',height:96,thickness:4});
+ });
+ const specs=specsForWalls(store.plan,r);
+ expect(specs).toHaveLength(2);
+ expect(specs.every(s=>s.width>=s.maskWidth&&s.height>=s.maskHeight)).toBe(true);
 });
