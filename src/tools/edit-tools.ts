@@ -51,7 +51,7 @@ import {
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
-import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Plan } from '../core/plan.js';
+import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Measure, type Plan } from '../core/plan.js';
 import {
   angleAround,
   doorClearances,
@@ -220,13 +220,48 @@ type Drag =
       z: number;
     });
 
+/**
+ * What a pinch with Select or Delete acts on: the one nearest thing under
+ * the ray, typed. Pins come first because they draw on top of what is
+ * behind them; a measurement wins over a fixture it lies on; walls carry
+ * the door or cut-out the ray meets on them. kind '' is nothing.
+ */
+export interface Aim {
+  kind: '' | 'pin' | 'hidden-region' | 'measure' | 'fixture' | 'cutout' | 'door' | 'wall';
+  id: string;
+  distance: number;
+  /** The measurement aimed at, so the pointer can land on its line. */
+  measure: Measure | null;
+  locked: boolean;
+}
+
+const NO_AIM: Readonly<Aim> = { kind: '', id: '', distance: 0, measure: null, locked: false };
+
+/** The selection an aim makes. */
+const AIM_SELECTS: Record<Exclude<Aim['kind'], ''>, (typeof Selection)[keyof typeof Selection]> = {
+  pin: Selection.Fixture,
+  fixture: Selection.Fixture,
+  'hidden-region': Selection.HiddenRegion,
+  measure: Selection.Measure,
+  cutout: Selection.Cutout,
+  door: Selection.Door,
+  wall: Selection.Wall,
+};
+
+const DELETED_NAMES: Record<Exclude<Aim['kind'], ''>, string> = {
+  pin: 'Pin',
+  fixture: 'Fixture',
+  'hidden-region': 'Hidden area',
+  measure: 'Measurement',
+  cutout: 'Cut-out',
+  door: 'Door',
+  wall: 'Wall',
+};
+
 interface ArmedPick {
   wall: WallPick | null;
   handle: Handle | null;
-  pin: { id: string; reach: number } | null;
-  fixture: FixturePick | null;
-  measure: ReturnType<typeof pickMeasure>;
-  hiddenRegionId: string;
+  aim: Aim;
 }
 
 /**
@@ -255,14 +290,13 @@ export class EditToolsSystem extends createSystem({
   private hoverKey = '';
   private hoverApp?: Entity;
   private readonly acceptsHoverFixture = (f: Fixture) => !!this.hoverApp && this.fixtureVisible(this.hoverApp, f);
-  private fixtureHit: FixturePick | null = null;
-  private hiddenHit: HiddenRegionHit | null = null;
+  /** Rewritten in place every frame (see aimAt); copied when a pinch starts. */
+  private readonly aim: Aim = { ...NO_AIM };
   private readonly hiddenHitBuffer: HiddenRegionHit = { region: undefined as unknown as HiddenRegion, distance: 0 };
   private readonly floorWorld = { x: 0, z: 0 };
   private readonly floorPlan = { x: 0, y: 0 };
   private readonly hoverVisual = new SelectionVisuals('FixtureHoverOutline');
   private readonly selectedVisual = new SelectionVisuals('FixtureSelectionOutline');
-  private measureHit: ReturnType<typeof pickMeasure> = null;
   private dragSnapped = false;
   private gripDragging = false;
   private wallHit: WallPick | null = null;
@@ -369,10 +403,7 @@ export class EditToolsSystem extends createSystem({
     this.held = 0;
     this.pressUi = false;
     this.wallHit = null;
-    this.pinHit = null;
-    this.fixtureHit = null;
-    this.measureHit = null;
-    this.hiddenHit = null;
+    Object.assign(this.aim, NO_AIM);
     interaction.hoveredHiddenRegion = '';
     this.setHover(null);
     this.snapVis.hide();
@@ -402,46 +433,11 @@ export class EditToolsSystem extends createSystem({
         ? null
         : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
       this.setHover(tool === Tool.Select && interaction.roomPointerActive ? this.handleUnderRay() : null);
-      // Handles and point pins are explicit visible grab targets (drawn on
-      // top of surfaces). Keep them accessible even when a scanned box spans
-      // the ray in front; otherwise pick the nearest fixture/wall surface.
-      this.pinHit =
-        (tool === Tool.Select || tool === Tool.Delete) && interaction.roomPointerActive && !this.hoverHandle
-          ? this.pinUnderRay()
-          : null;
       this.hoverApp = app;
-      this.fixtureHit =
-        interaction.roomPointerActive &&
-        !this.hoverHandle &&
-        !this.pinHit &&
-        (tool === Tool.Select || tool === Tool.Delete)
-          ? pickFixture(plan, transform, this.ray, (this.wallHit?.distance ?? 15) + 0.04, this.acceptsHoverFixture)
-          : null;
-      this.measureHit =
-        interaction.roomPointerActive &&
-        !this.hoverHandle &&
-        !this.pinHit &&
-        (tool === Tool.Select || tool === Tool.Delete) &&
-        layerShown(app, 'measures')
-          ? pickMeasure(plan, transform, this.ray, this.fixtureHit?.distance ?? (this.wallHit?.distance ?? 15) + 0.04)
-          : null;
-      if (this.measureHit) this.fixtureHit = null;
-      this.hiddenHit =
-        tool === Tool.Select &&
-        interaction.roomPointerActive &&
-        !this.hoverHandle &&
-        !this.pinHit &&
-        app.getValue(AppState, 'showHiddenRegions')
-          ? pickHiddenRegion(
-              plan,
-              transform,
-              this.ray,
-              Math.min(this.fixtureHit?.distance ?? 15, this.measureHit?.distance ?? 15, this.wallHit?.distance ?? 15) +
-                0.04,
-              this.hiddenHitBuffer,
-            )
-          : null;
-      interaction.hoveredHiddenRegion = this.hiddenHit?.region.id ?? '';
+      if ((tool === Tool.Select || tool === Tool.Delete) && interaction.roomPointerActive && !this.hoverHandle)
+        this.aimAt(app, tool, plan);
+      else Object.assign(this.aim, NO_AIM);
+      interaction.hoveredHiddenRegion = this.aim.kind === 'hidden-region' ? this.aim.id : '';
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
@@ -473,16 +469,10 @@ export class EditToolsSystem extends createSystem({
       this.pressUi = pressed || !interaction.roomPointerActive;
       this.held = 0;
       this.dragSnapped = false;
-      const picking = !this.pressUi && (tool === Tool.Select || tool === Tool.Delete);
-      const fixture = picking ? this.fixtureHit : null;
-      const measure = picking ? this.measureHit : null;
       this.armed = {
         wall: this.wallHit,
         handle: this.hoverHandle,
-        pin: this.pinHit,
-        fixture: measure && fixture && measure.distance < fixture.distance ? null : fixture,
-        measure,
-        hiddenRegionId: picking ? (this.hiddenHit?.region.id ?? '') : '',
+        aim: this.pressUi ? { ...NO_AIM } : { ...this.aim },
       };
     }
     if (!this.gripDragging && (sel.active || sel.end)) {
@@ -529,19 +519,7 @@ export class EditToolsSystem extends createSystem({
     if (!this.gripDragging && sel.end) {
       if (this.drag) this.rewindForRelease(app);
       if (this.drag) this.endDrag(app);
-      else if (this.armed && !this.pressUi && !this.armed.handle) {
-        if (this.armed.pin) {
-          if (tool === Tool.Delete) {
-            const target = editTarget(),
-              before = target.plan;
-            target.edit('Delete pin', (d) => deleteFixture(d, this.armed!.pin!.id));
-            if (target.plan !== before) {
-              feedback.emit('delete', 'right', this.soundAtDistance(this.armed.pin.reach));
-              this.clearSelection(app, this.armed.pin.id);
-            }
-          } else this.selectItem(app, Selection.Fixture, this.armed.pin.id);
-        } else this.click(app, tool, this.armed);
-      }
+      else if (this.armed && !this.pressUi && !this.armed.handle) this.click(app, tool, this.armed);
       this.armed = null;
     }
 
@@ -567,10 +545,7 @@ export class EditToolsSystem extends createSystem({
     if (!interaction.roomPointerActive) return this.snapVis.hideHeld();
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
-    else if (this.pinHit) reach = this.pinHit.reach;
-    else if (this.hiddenHit) reach = this.hiddenHit.distance;
-    else if (this.measureHit) reach = this.measureHit.distance;
-    else if (this.fixtureHit) reach = this.fixtureHit.distance;
+    else if (this.aim.kind) reach = this.aim.distance;
     else if (this.wallHit) reach = this.wallHit.distance;
     if (reach <= 0) return this.snapVis.hideHeld();
     this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
@@ -584,9 +559,9 @@ export class EditToolsSystem extends createSystem({
         this.ray.origin.y + this.ray.dir.y * reach,
         this.ray.origin.z + this.ray.dir.z * reach,
       );
-    if (!this.hoverHandle && this.pinHit) this.pHeld.copy(this.pinSurface);
-    else if (!this.hoverHandle && this.measureHit) {
-      const m = this.measureHit.measure,
+    if (!this.hoverHandle && this.aim.kind === 'pin') this.pHeld.copy(this.pinSurface);
+    else if (!this.hoverHandle && this.aim.measure) {
+      const m = this.aim.measure,
         t = appContext().transform;
       const a = planToWorld(t, m.a),
         b = planToWorld(t, m.b);
@@ -833,11 +808,7 @@ export class EditToolsSystem extends createSystem({
     const store = editTarget();
     const plan = store.plan;
     const hit = at.wall;
-    const distance = Math.min(
-      at.fixture?.distance ?? Infinity,
-      at.measure?.distance ?? Infinity,
-      hit?.distance ?? Infinity,
-    );
+    const distance = at.aim.kind ? at.aim.distance : (hit?.distance ?? Infinity);
     const sound = Number.isFinite(distance) ? this.soundAtDistance(distance) : undefined;
     if (tool === Tool.HideArea) {
       const floor = this.floorPoint(this.floorPlan);
@@ -918,58 +889,20 @@ export class EditToolsSystem extends createSystem({
       return;
     }
     if (tool === Tool.Select || tool === Tool.Delete) {
-      if (tool === Tool.Select && at.hiddenRegionId)
-        return this.selectItem(app, Selection.HiddenRegion, at.hiddenRegionId);
-      const { fixture, measure } = at;
-      if (measure && (!fixture || measure.distance < fixture.distance)) {
-        const id = measure.measure.id;
-        if (tool === Tool.Select) return this.selectItem(app, Selection.Measure, id);
-        store.edit('Delete measurement', (d) => deleteMeasure(d, id));
-        if (store.plan === plan) return;
-        feedback.emit('delete', 'right', sound);
-        return this.clearSelection(app, id);
+      const aim = at.aim;
+      if (aim.kind && tool === Tool.Select) return this.selectItem(app, AIM_SELECTS[aim.kind], aim.id);
+      if (aim.kind) return this.deleteAimed(app, aim);
+      if (tool === Tool.Delete) return this.say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
+      // Nothing aimed at: the room the floor under the ray is in.
+      const floor = this.floorPoint();
+      if (floor) {
+        const faces = findRoomFaces(plan);
+        const face = faceAt(faces, floor);
+        const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
+        if (named) return this.selectItem(app, Selection.Room, named.room.id);
+        if (face) this.say(app, 'To name this room, choose Add > Room name.');
       }
-      if (fixture) {
-        const id = fixture.fixture.id;
-        if (tool === Tool.Select) return this.selectItem(app, Selection.Fixture, id);
-        if (fixture.fixture.locked) return this.say(app, 'Unlock this fixture in the Inspector first.');
-        store.edit('Delete fixture', (d) => deleteFixture(d, id));
-        if (store.plan === plan) return;
-        this.clearSelection(app, id);
-        return this.say(app, 'Fixture deleted.', sound);
-      }
-    }
-    // A cut-out under the ray in a real wall comes before the wall itself.
-    const cut =
-      hit && (tool === Tool.Select || tool === Tool.Delete)
-        ? plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points))
-        : undefined;
-    if (cut) {
-      const id = cut.id;
-      if (tool === Tool.Delete) {
-        if (cut.locked || hit?.wall.locked) return this.say(app, 'Unlock the wall or cut-out before deleting it.');
-        store.edit('Delete cut-out', (d) => deleteCutout(d, id));
-        if (store.plan === plan) return;
-        this.clearSelection(app, id);
-        return this.say(app, 'Cut-out deleted.', sound);
-      }
-      return this.selectItem(app, Selection.Cutout, id);
-    }
-    if (tool === Tool.Delete) {
-      if (!hit) return this.say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
-      if (hit.wall.locked || hit.opening?.locked)
-        return this.say(app, 'Unlock the wall or opening before deleting it.');
-      if (hit.opening) {
-        const id = hit.opening.id;
-        store.edit('Delete door', (d) => deleteOpening(d, id));
-        if (store.plan === plan) return;
-        return this.say(app, 'Door deleted.', sound);
-      }
-      const id = hit.wall.id;
-      store.edit('Delete wall', (d) => deleteWall(d, id));
-      if (store.plan === plan) return;
-      this.clearSelection(app, id);
-      return this.say(app, 'Wall deleted.', sound);
+      return this.selectItem(app, Selection.None, '');
     }
     if (tool === Tool.Doors) {
       if (!hit) return this.say(app, 'Point at a wall to add a door.');
@@ -986,19 +919,91 @@ export class EditToolsSystem extends createSystem({
         sound,
       );
     }
-    if (tool === Tool.Select) {
-      if (hit?.opening) return this.selectItem(app, Selection.Door, hit.opening.id);
-      if (hit) return this.selectItem(app, Selection.Wall, hit.wall.id);
-      const floor = this.floorPoint();
-      if (floor) {
-        const faces = findRoomFaces(plan);
-        const face = faceAt(faces, floor);
-        const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
-        if (named) return this.selectItem(app, Selection.Room, named.room.id);
-        if (face) this.say(app, 'To name this room, choose Add > Room name.');
-      }
-      this.selectItem(app, Selection.None, '');
+  }
+
+  /**
+   * The one picker for Select and Delete: writes the nearest thing under the
+   * ray into this.aim. Pins first (they draw on top); then the nearest of a
+   * fixture or measurement in front of the wall the ray meets; a hidden area
+   * (Select only, when shown) in front of those; then that wall, or the door
+   * or cut-out on it.
+   */
+  private aimAt(app: Entity, tool: string, plan: Plan): void {
+    const { transform } = appContext();
+    const aim = Object.assign(this.aim, NO_AIM);
+    const wall = this.wallHit;
+    const pin = this.pinUnderRay();
+    if (pin) {
+      const f = plan.fixtures.find((x) => x.id === pin.id);
+      return void Object.assign(aim, { kind: 'pin', id: pin.id, distance: pin.reach, locked: !!f?.locked });
     }
+    const fixture = pickFixture(plan, transform, this.ray, (wall?.distance ?? 15) + 0.04, this.acceptsHoverFixture);
+    if (fixture)
+      Object.assign(aim, {
+        kind: 'fixture',
+        id: fixture.fixture.id,
+        distance: fixture.distance,
+        locked: fixture.fixture.locked,
+      });
+    const measure = layerShown(app, 'measures')
+      ? pickMeasure(plan, transform, this.ray, fixture?.distance ?? (wall?.distance ?? 15) + 0.04)
+      : null;
+    if (measure)
+      Object.assign(aim, {
+        kind: 'measure',
+        id: measure.measure.id,
+        distance: measure.distance,
+        measure: measure.measure,
+        locked: false,
+      });
+    if (tool === Tool.Select && app.getValue(AppState, 'showHiddenRegions')) {
+      const limit = Math.min(aim.kind ? aim.distance : 15, wall?.distance ?? 15) + 0.04;
+      const hidden = pickHiddenRegion(plan, transform, this.ray, limit, this.hiddenHitBuffer);
+      if (hidden)
+        return void Object.assign(aim, {
+          kind: 'hidden-region',
+          id: hidden.region.id,
+          distance: hidden.distance,
+          measure: null,
+          locked: hidden.region.locked,
+        });
+    }
+    if (aim.kind || !wall) return;
+    const cut = wall.opening
+      ? undefined
+      : plan.cutouts.find(
+          (c) => c.wallId === wall.wall.id && insideOutline({ u: wall.along, v: wall.height }, c.points),
+        );
+    Object.assign(aim, {
+      kind: wall.opening ? 'door' : cut ? 'cutout' : 'wall',
+      id: wall.opening?.id ?? cut?.id ?? wall.wall.id,
+      distance: wall.distance,
+      locked: wall.wall.locked || !!wall.opening?.locked || !!cut?.locked,
+    });
+  }
+
+  /** Delete tool: removes what was aimed at, unless it (or the wall it is on) is locked. */
+  private deleteAimed(app: Entity, aim: Aim): void {
+    const fixture = aim.kind === 'pin' || aim.kind === 'fixture';
+    if (aim.locked)
+      return this.say(
+        app,
+        fixture ? 'Unlock this fixture in the Inspector first.' : 'Unlock the wall or opening before deleting it.',
+      );
+    const name = DELETED_NAMES[aim.kind as Exclude<Aim['kind'], ''>];
+    const store = editTarget(),
+      before = store.plan,
+      id = aim.id;
+    store.edit(`Delete ${name.toLowerCase()}`, (d) => {
+      if (fixture) deleteFixture(d, id);
+      else if (aim.kind === 'measure') deleteMeasure(d, id);
+      else if (aim.kind === 'cutout') deleteCutout(d, id);
+      else if (aim.kind === 'door') deleteOpening(d, id);
+      else if (aim.kind === 'wall') deleteWall(d, id);
+    });
+    if (store.plan === before) return;
+    this.clearSelection(app, id);
+    this.say(app, `${name} deleted.`, this.soundAtDistance(aim.distance));
   }
 
   private selectItem(app: Entity, kind: (typeof Selection)[keyof typeof Selection], id: string): void {
@@ -1609,7 +1614,6 @@ export class EditToolsSystem extends createSystem({
     }
     return best ? { id: best.id, reach: best.reach } : null;
   }
-  private pinHit: { id: string; reach: number } | null = null;
 
   /** Hold a pin and move it: its back snaps onto a wall face or its bottom onto the floor (see surfaceSnap). */
   private beginPinDrag(id: string, reach: number): void {
@@ -2149,7 +2153,7 @@ export class EditToolsSystem extends createSystem({
     const plan = editTarget().plan;
     const app = this.queries.app.entities.values().next().value;
     const hit = this.wallHit;
-    if (this.fixtureHit || this.drag?.kind === 'fixture') return this.setHighlight('', null);
+    if (this.drag?.kind === 'fixture') return this.setHighlight('', null);
     if (tool === Tool.Doors && hit && !this.drag) {
       const width = app?.getValue(AppState, 'doorWidth') ?? 32;
       const offset = clampOpeningOffset(hit.length, width, hit.along);
@@ -2240,25 +2244,9 @@ export class EditToolsSystem extends createSystem({
           kind = 'wall';
           id = plan.walls.find((w) => w.a === h.nodeId || w.b === h.nodeId)?.id ?? '';
         }
-      } else if (this.pinHit) {
-        kind = Selection.Fixture;
-        id = this.pinHit.id;
-      } else if (this.hiddenHit) {
-        kind = Selection.HiddenRegion;
-        id = this.hiddenHit.region.id;
-      } else if (this.measureHit) {
-        kind = 'measure';
-        id = this.measureHit.measure.id;
-      } else if (this.fixtureHit) {
-        kind = 'fixture';
-        id = this.fixtureHit.fixture.id;
-      } else if (this.wallHit) {
-        const h = this.wallHit,
-          cut =
-            !h.opening &&
-            plan.cutouts.find((c) => c.wallId === h.wall.id && insideOutline({ u: h.along, v: h.height }, c.points));
-        kind = h.opening ? 'door' : cut ? 'cutout' : 'wall';
-        id = h.opening?.id || (cut ? cut.id : h.wall.id);
+      } else if (this.aim.kind) {
+        kind = AIM_SELECTS[this.aim.kind];
+        id = this.aim.id;
       }
     }
     if (drag && id && (kind === 'wall' || kind === 'door' || kind === 'fixture')) {
