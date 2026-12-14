@@ -140,9 +140,11 @@ if (!hands) {
 {
   const turn = cli(['browser', 'run', 'scripts/check-turn-handle.mjs']).result;
   setState(app, 'tool', 'select');
-  setState(app, 'selectedKind', 'fixture');
-  setState(app, 'selectedId', turn.id);
+  await sleep(300);
+  // Select it the way you would: pinch the top of the box.
+  await pinch({ x: turn.center.x, y: turn.handle.y - 0.02, z: turn.center.z });
   await sleep(400);
+  check('pinching the box selects it (its handles show)', state(app).selectedKind === 'fixture' && state(app).selectedId === turn.id, `${state(app).selectedKind} ${state(app).selectedId}`);
   const r = Math.hypot(turn.handle.x - turn.center.x, turn.handle.z - turn.center.z);
   const a0 = Math.atan2(turn.handle.z - turn.center.z, turn.handle.x - turn.center.x);
   const at = (deg) => ({ x: turn.center.x + r * Math.cos(a0 + (deg * Math.PI) / 180), y: turn.handle.y, z: turn.center.z + r * Math.sin(a0 + (deg * Math.PI) / 180) });
