@@ -19,10 +19,26 @@ describe('reuse only a successful emulator-tested exact merge tree',()=>{
     expect(api.mock.calls[0][0]).toContain('head_sha='+head);
     expect(api.mock.calls[1][0]).toContain('/runs/1234/artifacts');
   });
-  it('does not reuse a directly pushed, squash-merged, or rebased commit',async()=>{
+  it('does not reuse a directly pushed commit without verified PR association',async()=>{
     const api=lookup();
     expect(await findTestedTree({...options,parents:[first],api})).toBeNull();
     expect(api).not.toHaveBeenCalled();
+  });
+  it('reuses a squash merge only when GitHub associates the exact merged commit with its green PR', async()=>{
+    const commit = 'd'.repeat(40);
+    const pr = { state:'closed', merged_at:'2026-12-14', merge_commit_sha:commit,
+      base:{ref:'main',repo:{full_name:repo}}, head:{sha:head,repo:{full_name:repo}} };
+    const rest = lookup();
+    const api = vi.fn(async (url:string)=>url.includes('/commits/') ? [pr] : rest(url));
+    expect(await findTestedTree({...options,parents:[first],commit,api})).toBe(1234);
+    expect(api.mock.calls[0][0]).toContain('/commits/'+commit+'/pulls');
+    for (const invalid of [[], [{...pr,merge_commit_sha:first}], [{...pr,merged_at:null}],
+      [{...pr,base:{...pr.base,ref:'other'}}], [{...pr,head:{...pr.head,repo:{full_name:'fork/repo'}}}], [pr,pr]]) {
+      const invalidApi = vi.fn(async (url:string)=>url.includes('/commits/') ? invalid : rest(url));
+      expect(await findTestedTree({...options,parents:[first],commit,api:invalidApi})).toBeNull();
+    }
+    const wrongTreeApi = vi.fn(async (url:string)=>url.includes('/commits/') ? [pr] : lookup([run],[])(url));
+    expect(await findTestedTree({...options,parents:[first],commit,api:wrongTreeApi})).toBeNull();
   });
   it('does not reuse different trees, missing/expired proof, or unsuccessful runs',async()=>{
     for(const artifacts of [[],[{...proof,expired:true}],[{...proof,name:artifactName('d'.repeat(40))}]]){

@@ -3,7 +3,7 @@
 import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
-const parts = ['editing', 'hidden', 'hidden-proximity', 'hidden-edit'];
+const parts = ['editing', 'hidden', 'hidden-edit'];
 const part=process.argv.find(arg=>arg.startsWith('--part='))?.slice(7);
 if(!part){
   let failures=0;
@@ -112,7 +112,7 @@ const actions=cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-actions-ro
 check('room Inspector hides the whole empty action row',actions?.state.displayed===false);
 await clickUi('insp-close');
 }
-if (part === 'hidden' || part === 'hidden-proximity') {
+if (part === 'hidden') {
   cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
   cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
   await sleep(300);
@@ -123,7 +123,7 @@ if (part === 'hidden' || part === 'hidden-proximity') {
   await clickUi('insp-hide-real');await sleep(350);
   let region=hidden();
   check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
-  if (part === 'hidden-proximity') {
+  {
     // The couch front is at -108 in. Check just outside and just inside the six-inch footprint pad.
     cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-96*.0254}});
     check('Hide stays active 12 inches from the fixture',hidden().mask);
@@ -132,7 +132,8 @@ if (part === 'hidden' || part === 'hidden-proximity') {
     check('Hide pauses five inches from the fixture', !region.mask && region.border);
     cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
     check('Hide resumes after stepping back',hidden().mask);
-  } else {
+  }
+  {
     check('Inpaint scan is unavailable without aligned capture/provider',cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-hidden-inpaint'}).result.elements[0]?.state.displayed===false);
     await clickUi('insp-hidden-width-more');await sleep(200);check('hidden region width nudge regenerates bounds',hidden().width===42);
     await clickUi('insp-hidden-mode');await sleep(200);region = hidden();
