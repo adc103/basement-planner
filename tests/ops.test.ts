@@ -193,8 +193,9 @@ describe('parsePlan', () => {
     expect(() => parsePlan({ hello: 1 })).toThrow(/Not a valid plan file/);
   });
 
-  it('migrates v1 plans and rejects unknown formats', () => {
-    expect(parsePlan({ ...createEmptyPlan(), version: 1 }).version).toBe(3);
+  it('opens only the current format', () => {
+    expect(() => parsePlan({ ...createEmptyPlan(), version: 1 })).toThrow(/unsupported Basement Planner format \(1\)/);
+    expect(() => parsePlan({ ...createEmptyPlan(), version: 2 })).toThrow(/unsupported Basement Planner format \(2\)/);
     expect(() => parsePlan({ ...createEmptyPlan(), version: 99 })).toThrow(/unsupported Basement Planner format/);
   });
 

@@ -3,16 +3,13 @@ import { defaultAIConfig, normalizeAIConfig, voiceModels } from '../src/ai/confi
 import { encodeWav, wrapPcmAsWav, SilenceDetector, spokenText, transcribe, VoicePlayback } from '../src/ai/voice';
 
 describe('native voice',()=>{
-  it('uses provider-specific defaults, migrates the old OpenRouter default, and preserves custom voices', () => {
+  it('uses provider-specific defaults and keeps any chosen model or voice', () => {
     const router = defaultAIConfig('openrouter');
     expect(voiceModels(router)).toEqual({sttModel:'openai/gpt-audio-mini',ttsModel:'google/gemini-3.8-flash-lite-tts',ttsVoice:'Zephyr'});
-    for(const sttModel of ['openai/gpt-4o-mini-transcribe','gpt-4o-mini-transcribe','whisper-1'])expect(voiceModels({...router,sttModel}).sttModel).toBe('openai/gpt-audio-mini');
     expect(voiceModels({...router,sttModel:'custom/stt'}).sttModel).toBe('custom/stt');
     expect(voiceModels(defaultAIConfig('openai')).sttModel).toBe('gpt-4o-mini-transcribe');
     expect(voiceModels(defaultAIConfig('custom')).sttModel).toBe('gpt-4o-mini-transcribe');
-    expect(voiceModels(normalizeAIConfig({...router,ttsModel:'openai/gpt-4o-mini-tts'}))).toEqual(voiceModels(router));
-    expect(voiceModels({...router,ttsModel:'tts-1'})).toEqual(voiceModels(router));
-    expect(voiceModels({...router,ttsModel:'google/gemini-2.5-flash-tts',ttsVoice:'Zephyr'})).toEqual(voiceModels(router));
+    expect(voiceModels(normalizeAIConfig({...router,ttsModel:'openai/gpt-4o-mini-tts'})).ttsModel).toBe('openai/gpt-4o-mini-tts');
     expect(voiceModels(defaultAIConfig('openai'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
     expect(voiceModels(defaultAIConfig('custom'))).toMatchObject({ttsModel:'gpt-4o-mini-tts',ttsVoice:'alloy'});
     expect(voiceModels(normalizeAIConfig({...router,ttsModel:'google/custom-tts',ttsVoice:'  Kore  '}))).toMatchObject({ttsModel:'google/custom-tts',ttsVoice:'Kore'});

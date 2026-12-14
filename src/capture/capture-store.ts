@@ -4,8 +4,8 @@ import type { Pose2 } from '../core/scanFit.js';
 /** What we remember about the imported capture (small; the files live in OPFS). */
 export interface CaptureMeta {
   name: string;
-  /** Committed OPFS generation. Older captures store files directly in capture/. */
-  storageId?: string;
+  /** Committed OPFS generation folder under capture/. */
+  storageId: string;
   importedAt: string;
   bytes: number;
   hasSplat: boolean;
@@ -39,7 +39,7 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
-export function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint8Array | null): Promise<CaptureMeta> {
+export function saveCapture(meta: Omit<CaptureMeta, 'storageId'>, mesh: Uint8Array, spz: Uint8Array | null): Promise<CaptureMeta> {
   return enqueue(async () => {
     const previous = loadCaptureMeta();
     const base = await captureDir(true);
@@ -54,7 +54,7 @@ export function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint8Array
       await base.removeEntry(storageId, { recursive: true }).catch(() => undefined);
       throw error;
     }
-    if (previous?.storageId) await base.removeEntry(previous.storageId, { recursive: true }).catch(() => undefined);
+    if (previous) await base.removeEntry(previous.storageId, { recursive: true }).catch(() => undefined);
     else {
       await base.removeEntry('mesh.glb').catch(() => undefined);
       await base.removeEntry('splat.spz').catch(() => undefined);
@@ -63,7 +63,7 @@ export function saveCapture(meta: CaptureMeta, mesh: Uint8Array, spz: Uint8Array
   });
 }
 
-/** The saved capture's summary, or null. One saved by an older version of the app is forgotten (import it again). */
+/** The saved capture's summary, or null. */
 export function loadCaptureMeta(): CaptureMeta | null {
   try {
     const raw = localStorage.getItem(META_KEY);
@@ -77,9 +77,9 @@ export function loadCaptureMeta(): CaptureMeta | null {
       !!meta.up &&
       (meta.up.axis === 0 || meta.up.axis === 1 || meta.up.axis === 2) &&
       (meta.up.sign === 1 || meta.up.sign === -1) &&
-      (meta.storageId === undefined || (typeof meta.storageId === 'string' && /^generation-[0-9a-f-]{36}$/i.test(meta.storageId))) &&
-      'pose' in meta &&
-      !('confirmed' in meta);
+      typeof meta.storageId === 'string' &&
+      /^generation-[0-9a-f-]{36}$/i.test(meta.storageId) &&
+      'pose' in meta;
     if (!current) return null;
     return meta as CaptureMeta;
   } catch {
@@ -102,7 +102,7 @@ async function loadFile(name: string, meta: CaptureMeta | null): Promise<Uint8Ar
   if (!meta) return null;
   try {
     const base = await captureDir(false);
-    const dir = meta.storageId ? await base.getDirectoryHandle(meta.storageId) : base;
+    const dir = await base.getDirectoryHandle(meta.storageId);
     const file = await (await dir.getFileHandle(name)).getFile();
     return new Uint8Array(await file.arrayBuffer());
   } catch {

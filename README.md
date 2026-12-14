@@ -1,47 +1,103 @@
 # Basement Planner
 
-Lay out new walls and doors in your real basement with a Meta Quest 3 or 3S.
-It runs in the Quest Browser (WebXR) on Meta's
-[Immersive Web SDK](https://iwsdk.dev). No PC is needed to use it.
+Plan a basement finish in the room itself with a Meta Quest 3 or 3S. Draw new
+walls, doors, ceilings and fixtures over passthrough, see through real walls you
+plan to cut, and ask an assistant for layout and finish ideas. It runs in the
+Quest Browser (WebXR) on Meta's [Immersive Web SDK](https://iwsdk.dev). **No PC
+is needed to use it**: everything runs on the headset, plus the cloud model you
+choose to connect.
 
-The original app is kept on the `archive/v0` branch. The current plan format is v3. Recognized v1 and v2 plans are migrated on load or import. Older photo captures may need to be imported again.
+The site is `main`, deployed to GitHub Pages at the root URL. The original app
+lives on the `archive/v0` branch.
 
 ## Using it
 
-Open the site in the Quest Browser and select **Enter AR**. The menu floats
-above your left hand or controller; point and pinch (or pull the trigger)
-with your right.
+Open the site in the Quest Browser and select **Enter mixed reality**.
 
-| Tool | What it does |
+### The wrist dock
+
+Raise your left wrist to open the dock; point and pinch (or pull the trigger)
+with your right hand. Pinching something with no tool on selects it. The dock
+always has **Select**, **Ask AI**, **Undo**, **Redo** and **Measure**, plus
+three groups:
+
+| Group | What's in it |
 | --- | --- |
-| **Walls** | Pinch corners on the floor. Snaps to corners, 90 degree guides and whole inches; shows a live length. Pinch the same spot twice, close the loop, press B or Finish to stop. |
-| **Doors** | Point at a wall and pinch to add a door. The size button cycles 30, 32, 36 in doors and a 36 in opening. |
-| **Inspect** | With no placement tool active, pinch a wall or door for its panel (exact length on a keypad, height, 2x4 or 2x6, real or planned; door width, flip, type). Hold and move to drag a corner, wall or door. |
-| **Delete** | Pinch a wall or door to remove it. |
-| **Real wall** | Pinch a real wall near each end to add it to the plan as a real wall. |
-| **Real door** | Pinch the wall just left and right of a real doorway to add it. |
-| **Measure** | Pinch two points; the distance is saved in the plan. |
-| **Rooms** | Pinch the floor inside an area closed in by walls to name it; set its name and floor in the panel. |
-| **Pins** | Mark outlets, switches, the panel, lights, water heater, furnace, drains, pipes and posts. Press Pins again for the next type; pinch a pin to remove it. Wall outlets, switches and panels snap to standard heights. |
-| **Import room** | Bring in your Space Setup walls (automatic refresh is opt-in). |
-| **Align** | Pinch two real corners: the first time records them, later it snaps the plan back to them. |
+| **Room** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align with two corners** / **Realign to room** / **Reset corners**, **Align photo capture** (line up an imported scan), **Start over**. |
+| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; pinch twice to finish), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (electrical, mechanical, structure and furnishing presets: outlets, panel, furnace, drains, posts, soffits, wall frames/TVs, couches, tables, storage, custom boxes), **Hide area**. |
+| **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 
-Undo, Redo and Ghost/Solid are in the menu. On the flat page, **2D Plan & Takeoff** shows a dimensioned floor plan with a room list, flooring totals, and material estimates,
-ready to print, save as PDF or download as SVG. Your plan saves automatically on
-the headset and stays anchored to your room between visits. On the flat page,
-**Export plan** downloads a backup file and **Import plan** restores one.
+### Editing what you select
 
-Add `?dev` to the URL to show a performance readout (fps, frame time, draw
-calls, triangles).
+The **Inspector** panel shows whatever you selected. A wall offers exact length
+and height on a keypad, **Move by…**, **Thickness…**, **Make 2x6**,
+**Mark as real**, **Add door**, **Cut out** and **Remove wall**. A door or
+opening offers width, height, sill, **Flip** and **Make opening**. A room offers
+its name, floor finish and ceiling (open joists, drywall or drop, painted or as
+is, raised or lowered an inch at a time). A fixture offers its size, elevation
+and clearance. Every item can be locked against edits, and you can drag handles
+to move corners, walls, doors and fixtures.
+
+### Seeing through real walls
+
+Import a Hyperscape capture (the ZIP from `hyperscape-spz-tools`) on the flat
+page with **Import capture**, then line it up with **Align photo capture**
+(Auto-align, Use this fit, or Other fit when rooms look alike). From then on:
+
+- **Cut-outs, new doors and walls marked for removal** in real walls show the
+  photo scan of what is behind them.
+- **Hide area** masks a real object (a couch, a water heater) and fills the
+  space with the scan, or with the planned finishes if there is no scan. With
+  an image model connected, gaps the scan never saw can be filled in.
+
+The scan is optional. Everything else works without one.
+
+### Ask AI
+
+**Ask AI** opens a chat panel in the room. Type or speak a request; attach up to
+four camera photos, files, or marks you draw on surfaces. The assistant sees the
+plan, your selection and where you are looking. Changes come back as a
+**proposal**: preview it, switch individual changes on or off, compare with
+**Show before**, adjust sliders and swatches, then **Apply** (one undo step),
+**Save variant** or **Discard**. It can also define finishes and simple 3D
+furniture models.
+
+Connect a model in **AI Setup** on the flat page: OpenRouter (sign in or paste a
+key), OpenAI, or any OpenAI-compatible endpoint, including a local one such as
+Ollama. With no provider connected, **Local demo** shows how a proposal works (**Preview demo**). Keys stay in this browser's storage.
+
+### On the flat page
+
+- **2D Plan & Takeoff**: a dimensioned floor plan with a room list, flooring
+  totals, stud, plate and drywall estimates, and narrow-hallway warnings. Print,
+  save as PDF or download as SVG.
+- **Plans & Variants**: export and import plan files, save and switch between
+  layout variants, restore a previous plan, start over.
+- **Diagnostics**: **Copy debug report** and **Show frame rate**.
+
+Your plan saves automatically on the headset and stays anchored to your room
+between visits (a persistent Quest anchor). The plan file format is version 3;
+files from older versions of the app are not opened.
+
+### Page address switches
+
+| Add to the URL | Effect |
+| --- | --- |
+| `?dev` | Performance readout (fps, frame time, draw calls, triangles). |
+| `?splat=…` | Scan rendering overrides for headset comparisons (see `src/capture/splat-settings.ts`). |
+| `?sysoff=Name,…` | Skip systems by name, to bisect a headset problem. |
+| `?xroff=feature,…` | Leave out XR features from the session request. |
+| `?near=metres` | Override the camera's near plane. |
 
 ## Development
 
 ```sh
 npm install
 npm run dev          # IWSDK dev server + IWER emulator (https://localhost:8081)
-npm test             # unit tests for src/core and the plan session
 npm run typecheck
+npm test             # Vitest unit tests
 npm run smoke        # headless emulator: boots the app and enters an AR session
+npm run scenarios    # emulator scenarios in scripts/scenarios (or name some)
 npm run build        # static site in dist/
 ```
 
@@ -56,25 +112,39 @@ See `AGENTS.md` for the IWSDK conventions this project follows.
 ### Layout
 
 ```
-src/core/        plan model and pure logic (no three.js), unit tested
-  plan.ts          zod schema; everything stored in inches
-  ops.ts           add, split and delete walls and openings
-  store.ts         undo/redo via Immer patches
-  wallGeometry.ts  mitered wall footprints (L, T, X joins)
-  snapping.ts      snapping engine
-  alignment.ts     two-point plan <-> room transform
-  roomScan.ts      Quest Space Setup -> walls
-src/app/         plan session: load, autosave, export/import
-src/*.ts         IWSDK entry point, systems and components
-public/ui/       UIKitML panels
-public/scenes/   scene composition
-tests/           Vitest unit tests
-scripts/         emulator smoke test
+src/index.ts        World.create() and system registration (order matters)
+src/core/           plan model and pure logic, no three.js; unit tested
+  plan.ts             zod schema; everything stored in inches, in plan space
+  store.ts            undo/redo via Immer patches; EditBlocked cancels an edit
+  ops.ts              walls, openings, fixtures, rooms as draft edits
+  proposal.ts         assistant proposals: typed changes, preview and review
+  roomScan.ts         Quest Space Setup -> walls, doors and fixtures
+  scanFit.ts          placing an imported capture against known walls
+  splatVisibility.ts  cutPrune.ts  cutSplatData.ts   see-through splat prep
+src/app/            plan session (load, autosave, variants), floor space, debug report
+src/input/          pointer routing, panel hits, dragging, haptics and sounds
+src/tools/          room tools: walls, real walls and doors, cut-outs, rooms, editing
+src/plan/           plan drawing in AR, alignment, room lock, ceilings, hidden areas
+src/capture/        capture import (OPFS), scan alignment, cut-out splat renderer, workers
+src/ai/             provider config, client, prompt, voice, image fill
+src/ui/             panels, chat, keyboard, labels, HUD, spatial surfaces
+src/page/           flat-page companion and 2D plan
+src/workspace.ts    the in-room assistant panel
+src/inspector.ts    the selection panel
+src/menu.ts         the wrist dock
+public/ui/          UIKitML panels
+public/scenes/      scene composition
+tests/              Vitest unit tests
+scripts/            smoke test, emulator scenarios, CI helpers
 ```
 
-CI runs typecheck, tests, build, the smoke test and the emulator scenarios on
-every push to `main`. When they pass, that commit deploys to GitHub Pages as
-the site.
+### CI and deploy
+
+`Test` runs typecheck, unit tests, a production build, the smoke test and the
+emulator scenarios, split into time-balanced shards, on pull requests and pushes
+to `main`. A push to `main` whose tree already passed on a PR reuses that
+evidence. When `Test` passes on `main`, `Deploy to GitHub Pages` publishes that
+exact build.
 
 ## License
 

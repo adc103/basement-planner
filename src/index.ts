@@ -26,7 +26,6 @@ import {
 import projectOptions from 'virtual:iwsdk-project';
 import { createAppContext } from './app/context.js';
 import { createPlanSession, requestPersistentStorage } from './app/planSession.js';
-import { dropOldStorage } from './core/persistence.js';
 import { AppState } from './app-state-component.js';
 import { DevStats } from './dev-stats-component.js';
 import { DevStatsSystem, devOverlayRequested } from './dev-stats.js';
@@ -129,9 +128,6 @@ const SYSTEM_NAMES = new Map<unknown, string>(
 installErrorLog();
 // Before World.create, which offers the session: no boundary prompt on Quest.
 dropBoundaryRequests();
-// Storage left by older versions of the app goes before anything reads its own.
-const dropped = dropOldStorage();
-if (dropped.length) console.info(`[planner] removed old storage: ${dropped.join(', ')}`);
 const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();

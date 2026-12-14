@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyPlan, parsePlan } from '../src/core/plan';
+import { createEmptyPlan, parsePlan, rectFixture } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
 import { addWallBetween } from '../src/core/ops';
 import { attachWallItems, isWallArtLabel } from '../src/core/wallItems';
@@ -39,8 +39,7 @@ describe('wall art from Space Setup', () => {
   });
   it('items on a wall that is gone are dropped when a plan loads', () => {
     const raw = JSON.parse(JSON.stringify(plan()));
-    raw.version = 2;
-    raw.wallItems = [{ id: 'x', wallId: 'missing', label: 'wall art', u0: 0, u1: 1, v0: 0, v1: 1, side: 1, source: 'scan' }];
+    raw.fixtures = [rectFixture({ id: 'x', wallId: 'missing', label: 'wall art', u0: 0, u1: 1, v0: 0, v1: 1, side: 1, source: 'scan' })];
     expect(parsePlan(raw).fixtures).toHaveLength(0);
   });
 });

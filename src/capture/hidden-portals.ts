@@ -1,32 +1,57 @@
-import {Vector4} from '@iwsdk/core';
-import type {HiddenRegion} from '../core/plan.js';
-import {INCH_M} from '../core/units.js';
-import type {PlanTransform} from '../core/alignment.js';
-export const MAX_HIDDEN_SCAN_REGIONS=8;
+import { Vector4 } from '@iwsdk/core';
+import type { HiddenRegion } from '../core/plan.js';
+import { INCH_M } from '../core/units.js';
+import type { PlanTransform } from '../core/alignment.js';
+export const MAX_HIDDEN_SCAN_REGIONS = 8;
 /** Prepare offscreen candidates independently of visible scan portals. */
-export const hiddenPortalState={regions:[] as HiddenRegion[],key:'',candidates:[] as HiddenRegion[],candidateKey:''};
-export function syncReadyHiddenRegions(state:typeof hiddenPortalState,ready:(id:string)=>boolean):boolean{
- let n=0,changed=false;
- for(const r of state.candidates){if(!ready(r.id))continue;if(state.regions[n]!==r){state.regions[n]=r;changed=true;}n++;}
- if(state.regions.length!==n){state.regions.length=n;changed=true;}
- if(changed)state.key=state.regions.map(r=>r.id).join('|');
- return changed;
-}
-export const hiddenClip={
- hiddenCount:{value:0},
- hiddenCenters:{value:Array.from({length:MAX_HIDDEN_SCAN_REGIONS},()=>new Vector4())},
- hiddenExtents:{value:Array.from({length:MAX_HIDDEN_SCAN_REGIONS},()=>new Vector4())},
+export const hiddenPortalState = {
+  regions: [] as HiddenRegion[],
+  key: '',
+  candidates: [] as HiddenRegion[],
+  candidateKey: '',
 };
-export function writeHiddenClip(regions:readonly HiddenRegion[],t:PlanTransform):void{
- const c=Math.cos(t.theta),s=Math.sin(t.theta);
- const n=Math.min(regions.length,MAX_HIDDEN_SCAN_REGIONS);
- for(let i=0;i<n;i++){const r=regions[i],x=r.x*INCH_M,z=r.y*INCH_M;
-  hiddenClip.hiddenCenters.value[i].set(c*x-s*z+t.tx,(r.z+r.height/2)*INCH_M,s*x+c*z+t.tz,r.yaw+t.theta);
-  hiddenClip.hiddenExtents.value[i].set(r.width/2*INCH_M,r.height/2*INCH_M,r.depth/2*INCH_M,0);
- }
- hiddenClip.hiddenCount.value=n;
+export function syncReadyHiddenRegions(state: typeof hiddenPortalState, ready: (id: string) => boolean): boolean {
+  let n = 0,
+    changed = false;
+  for (const r of state.candidates) {
+    if (!ready(r.id)) continue;
+    if (state.regions[n] !== r) {
+      state.regions[n] = r;
+      changed = true;
+    }
+    n++;
+  }
+  if (state.regions.length !== n) {
+    state.regions.length = n;
+    changed = true;
+  }
+  if (changed) state.key = state.regions.map((r) => r.id).join('|');
+  return changed;
 }
-export const HIDDEN_CLIP_GLSL=`
+export const hiddenClip = {
+  hiddenCount: { value: 0 },
+  hiddenCenters: { value: Array.from({ length: MAX_HIDDEN_SCAN_REGIONS }, () => new Vector4()) },
+  hiddenExtents: { value: Array.from({ length: MAX_HIDDEN_SCAN_REGIONS }, () => new Vector4()) },
+};
+export function writeHiddenClip(regions: readonly HiddenRegion[], t: PlanTransform): void {
+  const c = Math.cos(t.theta),
+    s = Math.sin(t.theta);
+  const n = Math.min(regions.length, MAX_HIDDEN_SCAN_REGIONS);
+  for (let i = 0; i < n; i++) {
+    const r = regions[i],
+      x = r.x * INCH_M,
+      z = r.y * INCH_M;
+    hiddenClip.hiddenCenters.value[i].set(
+      c * x - s * z + t.tx,
+      (r.z + r.height / 2) * INCH_M,
+      s * x + c * z + t.tz,
+      r.yaw + t.theta,
+    );
+    hiddenClip.hiddenExtents.value[i].set((r.width / 2) * INCH_M, (r.height / 2) * INCH_M, (r.depth / 2) * INCH_M, 0);
+  }
+  hiddenClip.hiddenCount.value = n;
+}
+export const HIDDEN_CLIP_GLSL = `
 uniform int hiddenCount;
 uniform vec4 hiddenCenters[${MAX_HIDDEN_SCAN_REGIONS}];
 uniform vec4 hiddenExtents[${MAX_HIDDEN_SCAN_REGIONS}];

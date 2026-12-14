@@ -1,11 +1,31 @@
 import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
 import { z } from 'zod';
 import { SpatialSurfaceSchema, resolveSpatialSurface, type SpatialSurface } from '../core/spatialUI.js';
-import { buildAIContext, type AISelection, type AIDetectedObject, type AIViewer, type AIPhotoContext } from '../core/aiContext.js';
+import {
+  buildAIContext,
+  type AISelection,
+  type AIDetectedObject,
+  type AIViewer,
+  type AIPhotoContext,
+} from '../core/aiContext.js';
 import type { SpatialMark } from '../core/marks.js';
 import type { Plan } from '../core/plan.js';
-import { applyProposal, ProposalSchema, resolveProposalReference, type Proposal, type ProposalReferences, type ProposalOutcome } from '../core/proposal.js';
-import { AI_TOKEN_BUDGET, createAIClient, jpegMessage, type AIMessage, type ClientOptions, type ThoughtUpdate } from './client.js';
+import {
+  applyProposal,
+  ProposalSchema,
+  resolveProposalReference,
+  type Proposal,
+  type ProposalReferences,
+  type ProposalOutcome,
+} from '../core/proposal.js';
+import {
+  AI_TOKEN_BUDGET,
+  createAIClient,
+  jpegMessage,
+  type AIMessage,
+  type ClientOptions,
+  type ThoughtUpdate,
+} from './client.js';
 import { redactAISecrets, registerAISecret, type AIConfig } from './config.js';
 import { isScriptModel } from '../core/proceduralModel.js';
 import { prepareModelScript } from '../plan/model-sandbox.js';
@@ -14,11 +34,22 @@ import { AI_SYSTEM_PROMPT, SPOKEN_REPLY_GUIDANCE } from './prompt.js';
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
 export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
-const focusSchema=z.object({kind:z.enum(['wall','door','cutout','fixture','room']),id:z.string(),label:z.string().trim().max(48).optional()});
-export type AIFocus=z.infer<typeof focusSchema>;
-export type AIResult = { reply: string; action?: z.infer<typeof cameraAction>; focus?: AIFocus[]; proposal?: Proposal; surface?: SpatialSurface; issue?: string };
+const focusSchema = z.object({
+  kind: z.enum(['wall', 'door', 'cutout', 'fixture', 'room']),
+  id: z.string(),
+  label: z.string().trim().max(48).optional(),
+});
+export type AIFocus = z.infer<typeof focusSchema>;
+export type AIResult = {
+  reply: string;
+  action?: z.infer<typeof cameraAction>;
+  focus?: AIFocus[];
+  proposal?: Proposal;
+  surface?: SpatialSurface;
+  issue?: string;
+};
 export interface AIRequest {
-  hasCapture?:boolean;
+  hasCapture?: boolean;
   voiceMode?: boolean;
   config: AIConfig;
   plan: Plan;
@@ -43,28 +74,57 @@ export interface AIRequest {
 const cameraAction = z.enum(['openCamera']);
 const replySchema = z.object({ reply: z.string().trim().min(1), action: cameraAction.optional() });
 
-const EDIT_VERB = /^(?:add|build|change|create|delete|design|duplicate|edit|extend|furnish|generate|hide|install|lengthen|make|model|move|paint|place|rearrange|recolor|remove|replace|resize|restore|rotate|shift|shorten|slide|swap|turn|update|widen)\b/i;
+const EDIT_VERB =
+  /^(?:add|build|change|create|delete|design|duplicate|edit|extend|furnish|generate|hide|install|lengthen|make|model|move|paint|place|rearrange|recolor|remove|replace|resize|restore|rotate|shift|shorten|slide|swap|turn|update|widen)\b/i;
 
 function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number): string | undefined {
-  if (!input.voiceMode || !input.config.voiceModel || photoCount || fileCount || input.activeProposal || input.marks.length) return;
-  const request = input.prompt.trim()
-    .replace(/^(?:please\s+)?(?:(?:can|could|would|will) you\s+|i (?:want|need|would like) you to\s+|let['’]s\s+)?(?:please\s+)?/i, '');
-  if (EDIT_VERB.test(request) ||
-      /\b(?:design|create|generate|propose|model|build|furnish) (?:me )?(?:a|an|the|this|my|our) (?:new |different )?(?:3d |floor )?(?:model|layout|plan|room|basement|furniture)\b/i.test(request) ||
-      /\b(?:should|needs? to|must) (?:be )?(?:moved|removed|added|painted|resized|replaced)\b/i.test(request)) return;
+  if (
+    !input.voiceMode ||
+    !input.config.voiceModel ||
+    photoCount ||
+    fileCount ||
+    input.activeProposal ||
+    input.marks.length
+  )
+    return;
+  const request = input.prompt
+    .trim()
+    .replace(
+      /^(?:please\s+)?(?:(?:can|could|would|will) you\s+|i (?:want|need|would like) you to\s+|let['’]s\s+)?(?:please\s+)?/i,
+      '',
+    );
+  if (
+    EDIT_VERB.test(request) ||
+    /\b(?:design|create|generate|propose|model|build|furnish) (?:me )?(?:a|an|the|this|my|our) (?:new |different )?(?:3d |floor )?(?:model|layout|plan|room|basement|furniture)\b/i.test(
+      request,
+    ) ||
+    /\b(?:should|needs? to|must) (?:be )?(?:moved|removed|added|painted|resized|replaced)\b/i.test(request)
+  )
+    return;
   return input.config.voiceModel;
 }
-const proposalField = z.object({ proposal: z.unknown().optional(), focus:z.unknown().optional(), surface:z.unknown().optional() });
+const proposalField = z.object({
+  proposal: z.unknown().optional(),
+  focus: z.unknown().optional(),
+  surface: z.unknown().optional(),
+});
 type Parsed = { result: AIResult; error?: never } | { result?: never; error: string; reply?: string; reason?: string };
 
 /** Prefer the entire JSON, otherwise scan balanced top-level objects while
  * respecting quoted strings and escaping (including embedded model scripts).
  * Never promote nested objects from an unfinished outer response. */
 function extractResponse(text: string): unknown {
-  const parse = (source: string): unknown => JSON.parse(source, (_key, value: unknown) =>
-    typeof value === 'string' ? redactAISecrets(value) : value);
-  try { return parse(text.trim()); } catch { /* optional prose / code fences */ }
-  let start = -1, depth = 0, quoted = false, escaped = false;
+  const parse = (source: string): unknown =>
+    JSON.parse(source, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value));
+  try {
+    return parse(text.trim());
+  } catch {
+    /* optional prose / code fences */
+  }
+  let start = -1,
+    depth = 0,
+    quoted = false,
+    escaped = false;
   let first: unknown;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
@@ -73,7 +133,11 @@ function extractResponse(text: string): unknown {
         // Ignore prose braces unless the next token could begin a JSON object.
         let next = i + 1;
         while (next < text.length && /\s/.test(text[next])) next++;
-        if (text[next] === '"' || text[next] === '}') { start = i; depth = 1; quoted = escaped = false; }
+        if (text[next] === '"' || text[next] === '}') {
+          start = i;
+          depth = 1;
+          quoted = escaped = false;
+        }
       }
       continue;
     }
@@ -90,14 +154,21 @@ function extractResponse(text: string): unknown {
         const candidate = parse(text.slice(start, i + 1));
         first ??= candidate;
         if (candidate && typeof candidate === 'object' && 'reply' in candidate) return candidate;
-      } catch { /* not a JSON object; continue past this balanced segment */ }
+      } catch {
+        /* not a JSON object; continue past this balanced segment */
+      }
     }
   }
   if (first !== undefined) return first;
   throw new Error('The model did not return a complete JSON object.');
 }
 
-export function parseAIResponse(text: string, plan: Plan, preview?:Plan|null, activeProposal?:Proposal|null): Parsed {
+export function parseAIResponse(
+  text: string,
+  plan: Plan,
+  preview?: Plan | null,
+  activeProposal?: Proposal | null,
+): Parsed {
   let json: unknown;
   try {
     json = extractResponse(text);
@@ -107,43 +178,66 @@ export function parseAIResponse(text: string, plan: Plan, preview?:Plan|null, ac
   const response = replySchema.safeParse(json);
   if (!response.success) return { error: response.error.message };
   const { reply, action } = response.data;
-  const { proposal, focus:rawFocus, surface:rawSurface } = proposalField.parse(json);
+  const { proposal, focus: rawFocus, surface: rawSurface } = proposalField.parse(json);
   const result: AIResult = { reply, ...(action ? { action } : {}) };
   const references: ProposalReferences = new Map();
   let target = plan;
   try {
     if (proposal !== undefined) {
       const parsed = ProposalSchema.safeParse(proposal);
-      if (!parsed.success) return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
+      if (!parsed.success)
+        return { reply, error: parsed.error.message, reason: 'The model returned invalid proposal fields.' };
       target = applyProposal(plan, parsed.data, references);
       if (target === plan) throw new Error('This proposal would make no changes.');
       result.proposal = parsed.data;
     }
     const focus: AIFocus[] = [];
-    if (Array.isArray(rawFocus)) for (const entry of rawFocus) {
-      const parsed = focusSchema.safeParse(entry);
-      if (!parsed.success) continue;
-      const f = parsed.data;
-      const id = resolveProposalReference(references, f.kind, f.id);
-      const items = f.kind === 'wall' ? target.walls : f.kind === 'door' ? target.openings : f.kind === 'cutout' ? target.cutouts : f.kind === 'fixture' ? target.fixtures : target.rooms;
-      if (items.some(item => item.id === id) && !focus.some(item => item.kind === f.kind && item.id === f.id)) focus.push(f);
-      if (focus.length === 4) break;
-    }
+    if (Array.isArray(rawFocus))
+      for (const entry of rawFocus) {
+        const parsed = focusSchema.safeParse(entry);
+        if (!parsed.success) continue;
+        const f = parsed.data;
+        const id = resolveProposalReference(references, f.kind, f.id);
+        const items =
+          f.kind === 'wall'
+            ? target.walls
+            : f.kind === 'door'
+              ? target.openings
+              : f.kind === 'cutout'
+                ? target.cutouts
+                : f.kind === 'fixture'
+                  ? target.fixtures
+                  : target.rooms;
+        if (items.some((item) => item.id === id) && !focus.some((item) => item.kind === f.kind && item.id === f.id))
+          focus.push(f);
+        if (focus.length === 4) break;
+      }
     if (focus.length) result.focus = focus;
-    if(rawSurface!==undefined){
-      const parsed=SpatialSurfaceSchema.parse(rawSurface);
-      resolveSpatialSurface(parsed,result.proposal?target:preview??target,(kind,id)=>resolveProposalReference(references,kind,id),(result.proposal??activeProposal)?.changes.length??0);
-      result.surface=parsed;
+    if (rawSurface !== undefined) {
+      const parsed = SpatialSurfaceSchema.parse(rawSurface);
+      resolveSpatialSurface(
+        parsed,
+        result.proposal ? target : (preview ?? target),
+        (kind, id) => resolveProposalReference(references, kind, id),
+        (result.proposal ?? activeProposal)?.changes.length ?? 0,
+      );
+      result.surface = parsed;
     }
     return { result };
   } catch (error) {
-    const message = error instanceof Error ? redactAISecrets(error.message) : 'The proposal cannot be applied to the plan.';
+    const message =
+      error instanceof Error ? redactAISecrets(error.message) : 'The proposal cannot be applied to the plan.';
     return { reply, error: message, reason: message.split('\n')[0]?.slice(0, 180) };
   }
 }
 
 function brief(text: string, limit: number): string {
-  return redactAISecrets(text.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/\s+/g, ' ').trim()).slice(0, limit);
+  return redactAISecrets(
+    text
+      .replace(/```[\s\S]*?(?:```|$)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  ).slice(0, limit);
 }
 
 export function rememberOlderTurn(summary: string, turn: AITurn): string {
@@ -178,35 +272,64 @@ export const aiService = {
     const photos = input.photos ?? (photo ? [{ blob: photo }] : []);
     if (photos.length > 4) throw new Error('Attach up to four camera photos.');
     const files = input.files ?? [];
-    if (files.length > MAX_FILES || files.some(f => f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES)) throw new Error('Attachment limit exceeded.');
+    if (
+      files.length > MAX_FILES ||
+      files.some((f) =>
+        f.kind === 'pdf' ? f.blob.size > MAX_PDF_BYTES : new TextEncoder().encode(f.text).length > MAX_TEXT_BYTES,
+      )
+    )
+      throw new Error('Attachment limit exceeded.');
     const voiceModel = voiceModelFor(input, photos.length, files.length);
     const client = createAIClient(voiceModel ? { ...input.config, model: voiceModel } : input.config, options);
     const sourceIds = new Set<string>();
     const prompt = input.prompt.toLowerCase();
     if (/\b(edit|refine|change|revise|adjust|update|match|redesign)\b/.test(prompt)) {
       for (const fixture of input.adjustedPreviewPlan?.fixtures ?? plan.fixtures)
-        if (fixture.assetId && (prompt.includes(fixture.assetId.toLowerCase()) ||
-          (fixture.label.length >= 3 && prompt.includes(fixture.label.toLowerCase())) ||
-          input.viewer?.lookingAt?.id === fixture.id)) sourceIds.add(fixture.assetId);
-      const model = input.activeProposal?.changes.find(change => change.kind === 'defineModel');
+        if (
+          fixture.assetId &&
+          (prompt.includes(fixture.assetId.toLowerCase()) ||
+            (fixture.label.length >= 3 && prompt.includes(fixture.label.toLowerCase())) ||
+            input.viewer?.lookingAt?.id === fixture.id)
+        )
+          sourceIds.add(fixture.assetId);
+      const model = input.activeProposal?.changes.find((change) => change.kind === 'defineModel');
       if (!sourceIds.size && model) sourceIds.add(model.id);
     }
-    const currentContext = buildAIContext(plan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture,sourceIds);
+    const currentContext = buildAIContext(
+      plan,
+      marks,
+      selection,
+      input.viewer,
+      input.detectedObjects,
+      input.hasCapture,
+      sourceIds,
+    );
     const previewContext = input.adjustedPreviewPlan
-      ? buildAIContext(input.adjustedPreviewPlan, marks, selection, input.viewer, input.detectedObjects,input.hasCapture,sourceIds)
+      ? buildAIContext(
+          input.adjustedPreviewPlan,
+          marks,
+          selection,
+          input.viewer,
+          input.detectedObjects,
+          input.hasCapture,
+          sourceIds,
+        )
       : undefined;
     if (previewContext) {
-      const existing = new Map(currentContext.models.map(model => [model.id, 'code' in model ? model.code : undefined]));
-      previewContext.models = previewContext.models.map(model => {
+      const existing = new Map(
+        currentContext.models.map((model) => [model.id, 'code' in model ? model.code : undefined]),
+      );
+      previewContext.models = previewContext.models.map((model) => {
         if (!('code' in model) || existing.get(model.id) !== model.code) return model;
-        const {code: _source, ...summary} = model;
+        const { code: _source, ...summary } = model;
         return summary;
       });
     }
     let olderHistory = input.olderHistory ?? '';
-    for (const turn of history.slice(0, Math.max(0, history.length - HISTORY_LIMIT))) olderHistory = rememberOlderTurn(olderHistory, turn);
+    for (const turn of history.slice(0, Math.max(0, history.length - HISTORY_LIMIT)))
+      olderHistory = rememberOlderTurn(olderHistory, turn);
     const context = {
-      files: files.map(f => f.kind === 'text' ? f : {kind:f.kind,name:f.name,size:f.size}),
+      files: files.map((f) => (f.kind === 'text' ? f : { kind: f.kind, name: f.name, size: f.size })),
       plan: currentContext,
       activeProposal: activeProposal ? JSON.parse(JSON.stringify(activeProposal, omitModelSource)) : undefined,
       olderConversation: olderHistory || undefined,
@@ -215,13 +338,29 @@ export const aiService = {
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
-    const user = await jpegMessage(`Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => typeof value === 'string' ? redactAISecrets(value) : value)}\n\nUser request:\n${redactAISecrets(input.prompt)}`, photos.map(entry => entry.blob), signal, files);
-    const messages: AIMessage[] = [{ role: 'system', content: input.voiceMode ? AI_SYSTEM_PROMPT + SPOKEN_REPLY_GUIDANCE : AI_SYSTEM_PROMPT }];
+    const user = await jpegMessage(
+      `Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value))}\n\nUser request:\n${redactAISecrets(input.prompt)}`,
+      photos.map((entry) => entry.blob),
+      signal,
+      files,
+    );
+    const messages: AIMessage[] = [
+      { role: 'system', content: input.voiceMode ? AI_SYSTEM_PROMPT + SPOKEN_REPLY_GUIDANCE : AI_SYSTEM_PROMPT },
+    ];
     for (const turn of history.slice(-HISTORY_LIMIT)) {
-      messages.push({ role: 'user', content: redactAISecrets(turn.prompt).slice(0, 8000) }, { role: 'assistant', content: redactAISecrets(turn.reply.replace(/```(?:js|javascript)[^\n]*\n[\s\S]{512,}?```/gi, '[Model source omitted]')).slice(0, 4000) });
+      messages.push(
+        { role: 'user', content: redactAISecrets(turn.prompt).slice(0, 8000) },
+        {
+          role: 'assistant',
+          content: redactAISecrets(
+            turn.reply.replace(/```(?:js|javascript)[^\n]*\n[\s\S]{512,}?```/gi, '[Model source omitted]'),
+          ).slice(0, 4000),
+        },
+      );
     }
     messages.push(user);
-    let lastReply: string | undefined, reason = 'The model did not return valid JSON.';
+    let lastReply: string | undefined,
+      reason = 'The model did not return valid JSON.';
     for (let attempt = 0; attempt <= 2; attempt++) {
       onProgress?.(attempt ? 'repairing' : 'waiting');
       let raw: string;
@@ -229,18 +368,24 @@ export const aiService = {
         raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought);
       } catch (error) {
         if (signal?.aborted || !lastReply) throw error;
-        return { reply: lastReply, issue: 'The proposal could not be repaired because the provider did not complete the retry.' };
+        return {
+          reply: lastReply,
+          issue: 'The proposal could not be repaired because the provider did not complete the retry.',
+        };
       }
       onProgress?.('checking');
-      let parsed = parseAIResponse(raw, plan,input.adjustedPreviewPlan,input.activeProposal);
+      let parsed = parseAIResponse(raw, plan, input.adjustedPreviewPlan, input.activeProposal);
       if (parsed.result) {
         const { result } = parsed;
         try {
           for (const change of result.proposal?.changes ?? []) {
             if (change.kind === 'defineModel' && isScriptModel(change.model)) {
               onProgress?.('compiling');
-              try { await prepareModelScript(change.model, signal); }
-              catch (error) { throw new Error(`Model ${change.id}: ${error instanceof Error ? error.message : 'Invalid script.'}`); }
+              try {
+                await prepareModelScript(change.model, signal);
+              } catch (error) {
+                throw new Error(`Model ${change.id}: ${error instanceof Error ? error.message : 'Invalid script.'}`);
+              }
             }
           }
           signal?.throwIfAborted();
@@ -248,18 +393,22 @@ export const aiService = {
         } catch (error) {
           signal?.throwIfAborted();
           const message = redactAISecrets(error instanceof Error ? error.message : 'Invalid model.');
-          parsed = { reply: result.reply, error: message.slice(0, 1500), reason: message.split('\n')[0].slice(0,180) };
+          parsed = { reply: result.reply, error: message.slice(0, 1500), reason: message.split('\n')[0].slice(0, 180) };
         }
       }
       lastReply = parsed.reply ?? lastReply;
       reason = parsed.reason ?? reason;
-      if (attempt < 2) messages.push(
-        { role: 'assistant', content: repairContext(raw) },
-        { role: 'user', content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Re-emit complete code for any model you define. Exact error:\n${redactAISecrets(parsed.error)}` },
-      );
+      if (attempt < 2)
+        messages.push(
+          { role: 'assistant', content: repairContext(raw) },
+          {
+            role: 'user',
+            content: `Your previous JSON or proposal failed validation. Correct the response and return only the JSON object. Re-emit complete code for any model you define. Exact error:\n${redactAISecrets(parsed.error)}`,
+          },
+        );
     }
-    if (!lastReply) throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');
-    return { reply: lastReply,
-      issue: `The proposal could not be applied after two repair attempts. ${reason}` };
+    if (!lastReply)
+      throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');
+    return { reply: lastReply, issue: `The proposal could not be applied after two repair attempts. ${reason}` };
   },
 };

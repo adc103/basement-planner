@@ -6,13 +6,21 @@ export function convexHull(points: Vec2[]): Vec2[] {
   if (pts.length < 3) return pts;
   const lower: Vec2[] = [];
   for (const p of pts) {
-    while (lower.length >= 2 && cross(sub(lower[lower.length - 1], lower[lower.length - 2]), sub(p, lower[lower.length - 2])) <= 1e-9) lower.pop();
+    while (
+      lower.length >= 2 &&
+      cross(sub(lower[lower.length - 1], lower[lower.length - 2]), sub(p, lower[lower.length - 2])) <= 1e-9
+    )
+      lower.pop();
     lower.push(p);
   }
   const upper: Vec2[] = [];
   for (let i = pts.length - 1; i >= 0; i--) {
     const p = pts[i];
-    while (upper.length >= 2 && cross(sub(upper[upper.length - 1], upper[upper.length - 2]), sub(p, upper[upper.length - 2])) <= 1e-9) upper.pop();
+    while (
+      upper.length >= 2 &&
+      cross(sub(upper[upper.length - 1], upper[upper.length - 2]), sub(p, upper[upper.length - 2])) <= 1e-9
+    )
+      upper.pop();
     upper.push(p);
   }
   upper.pop();
@@ -68,16 +76,37 @@ export function centroid(poly: Vec2[]): Vec2 {
 }
 
 /** Minimum-area rectangle of a convex hull; prefer the long axis and canonical yaw. */
-export function minimumAreaRectangleYaw(hull: readonly Vec2[]):number {
-  let bestArea=Infinity,bestYaw=0;
-  for(let i=0;i<hull.length;i++){
-    const a=hull[i],b=hull[(i+1)%hull.length];if(Math.hypot(b.x-a.x,b.y-a.y)<1e-8)continue;
-    const angle=Math.atan2(b.y-a.y,b.x-a.x),c=Math.cos(angle),s=Math.sin(angle);
-    let loX=Infinity,hiX=-Infinity,loY=Infinity,hiY=-Infinity;
-    for(const p of hull){const x=p.x*c+p.y*s,y=-p.x*s+p.y*c;loX=Math.min(loX,x);hiX=Math.max(hiX,x);loY=Math.min(loY,y);hiY=Math.max(hiY,y);}
-    const w=hiX-loX,d=hiY-loY,area=w*d;
-    const axis=angle+(d>w?Math.PI/2:0),yaw=((axis+Math.PI/2)%Math.PI+Math.PI)%Math.PI-Math.PI/2;
-    if(area<bestArea-1e-7||(Math.abs(area-bestArea)<=1e-7&&Math.abs(yaw)<Math.abs(bestYaw))){bestArea=area;bestYaw=yaw;}
+export function minimumAreaRectangleYaw(hull: readonly Vec2[]): number {
+  let bestArea = Infinity,
+    bestYaw = 0;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i],
+      b = hull[(i + 1) % hull.length];
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-8) continue;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x),
+      c = Math.cos(angle),
+      s = Math.sin(angle);
+    let loX = Infinity,
+      hiX = -Infinity,
+      loY = Infinity,
+      hiY = -Infinity;
+    for (const p of hull) {
+      const x = p.x * c + p.y * s,
+        y = -p.x * s + p.y * c;
+      loX = Math.min(loX, x);
+      hiX = Math.max(hiX, x);
+      loY = Math.min(loY, y);
+      hiY = Math.max(hiY, y);
+    }
+    const w = hiX - loX,
+      d = hiY - loY,
+      area = w * d;
+    const axis = angle + (d > w ? Math.PI / 2 : 0),
+      yaw = ((((axis + Math.PI / 2) % Math.PI) + Math.PI) % Math.PI) - Math.PI / 2;
+    if (area < bestArea - 1e-7 || (Math.abs(area - bestArea) <= 1e-7 && Math.abs(yaw) < Math.abs(bestYaw))) {
+      bestArea = area;
+      bestYaw = yaw;
+    }
   }
   return bestYaw;
 }

@@ -9,7 +9,6 @@ import { buildReport, debugLog } from '../src/app/debug-report';
 import { createPlanSession } from '../src/app/planSession';
 import { saveWorkspacePreferences } from '../src/app/workspace-preferences';
 import { addWallBetween } from '../src/core/ops';
-import { dropOldStorage } from '../src/core/persistence';
 import { createEmptyPlan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
 
@@ -313,8 +312,6 @@ describe('credential storage', () => {
     const db = storage();
     vi.stubGlobal('localStorage', db);
     saveAIConfig(config);
-    db.setItem('bp:retired-key', 'old');
-    expect(dropOldStorage(db)).toEqual(['bp:retired-key']);
     expect(loadAIConfig().apiKey).toBe(KEY);
     const session = createPlanSession({ storage: db });
     session.startOver();

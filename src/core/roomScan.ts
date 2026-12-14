@@ -61,7 +61,7 @@ export function wallsFromScan(
 ): ScanResult {
   let floorY: number | null = null;
   let ceilingY: number | null = null;
-  const faces: Array<{ a: Vec2; b: Vec2; normal?:Vec2 }> = [];
+  const faces: Array<{ a: Vec2; b: Vec2; normal?: Vec2 }> = [];
   const floors: Vec2[][] = [];
   const frames: Array<{ door: boolean; a: Vec2; b: Vec2; lo: number; hi: number }> = [];
 
@@ -91,28 +91,32 @@ export function wallsFromScan(
       // Horizontal extent of the wall: the furthest pair of points in plan.
       const f = farthest(pts);
       if (f.len >= 12) {
-        const projected=pl.normal?sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p):undefined;
-        const normal=projected&&Math.hypot(projected.x,projected.y)>1e-6?norm(projected):undefined;
-        if(normal){
+        const projected = pl.normal ? sub(toPlan(pl.normal).p, toPlan({ x: 0, y: 0, z: 0 }).p) : undefined;
+        const normal = projected && Math.hypot(projected.x, projected.y) > 1e-6 ? norm(projected) : undefined;
+        if (normal) {
           // The pose defines the plane orientation. Project its measured extent
           // onto the horizontal tangent instead of inferring direction from a
           // potentially tilted polygon's diagonal. Translation cancels above.
-          const tangent={x:-normal.y,y:normal.x};
-          let lo=Infinity,hi=-Infinity,offset=0;
-          for(const q of pts){
-            const u=q.p.x*tangent.x+q.p.y*tangent.y;
-            lo=Math.min(lo,u);hi=Math.max(hi,u);
-            offset+=q.p.x*normal.x+q.p.y*normal.y;
+          const tangent = { x: -normal.y, y: normal.x };
+          let lo = Infinity,
+            hi = -Infinity,
+            offset = 0;
+          for (const q of pts) {
+            const u = q.p.x * tangent.x + q.p.y * tangent.y;
+            lo = Math.min(lo, u);
+            hi = Math.max(hi, u);
+            offset += q.p.x * normal.x + q.p.y * normal.y;
           }
-          offset/=pts.length;
-          const point=(u:number)=>add(scale(tangent,u),scale(normal,offset));
-          if(hi-lo>=12)faces.push({a:point(lo),b:point(hi),normal});
-        }else faces.push({ a:f.a,b:f.b });
+          offset /= pts.length;
+          const point = (u: number) => add(scale(tangent, u), scale(normal, offset));
+          if (hi - lo >= 12) faces.push({ a: point(lo), b: point(hi), normal });
+        } else faces.push({ a: f.a, b: f.b });
       }
     } else if (label.startsWith('door') || label.startsWith('window')) {
       const f = farthest(pts);
       const ys = pts.map((q) => q.y);
-      if (f.len >= 12) frames.push({ door: label.startsWith('door'), a: f.a, b: f.b, lo: Math.min(...ys), hi: Math.max(...ys) });
+      if (f.len >= 12)
+        frames.push({ door: label.startsWith('door'), a: f.a, b: f.b, lo: Math.min(...ys), hi: Math.max(...ys) });
     }
   }
 
@@ -157,10 +161,14 @@ export function wallsFromScan(
     const front = room ? inside(add(mid, scale(n, 18)), room) : floors.some((p) => inside(add(mid, scale(n, 18)), p));
     const back = room ? inside(add(mid, scale(n, -18)), room) : floors.some((p) => inside(add(mid, scale(n, -18)), p));
     // An oriented WebXR normal is authoritative, even when the floor overlaps both sides.
-    const orientation=f.normal?f.normal.x*n.x+f.normal.y*n.y:0;
-    if(Math.abs(orientation)>.5){if(orientation<0)n=scale(n,-1);}
-    else if(back&&!front)n=scale(n,-1);
-    else if(front===back){const toward=sub(center,mid);if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);}
+    const orientation = f.normal ? f.normal.x * n.x + f.normal.y * n.y : 0;
+    if (Math.abs(orientation) > 0.5) {
+      if (orientation < 0) n = scale(n, -1);
+    } else if (back && !front) n = scale(n, -1);
+    else if (front === back) {
+      const toward = sub(center, mid);
+      if (toward.x * n.x + toward.y * n.y < 0) n = scale(n, -1);
+    }
     return { ...f, d, n, mid };
   });
 
@@ -196,14 +204,26 @@ export function wallsFromScan(
       const t0 = Math.min(0, ta, tb);
       const t1 = Math.max(dist(f.a, f.b), ta, tb);
       const base = add(f.a, scale(f.n, -gapBest / 2));
-      lines.push({ a: add(base, scale(f.d, t0)), b: add(base, scale(f.d, t1)), d: f.d, thickness: Math.round(gapBest * 4) / 4, bothFaces: true });
+      lines.push({
+        a: add(base, scale(f.d, t0)),
+        b: add(base, scale(f.d, t1)),
+        d: f.d,
+        thickness: Math.round(gapBest * 4) / 4,
+        bothFaces: true,
+      });
     }
   }
   // Single faces: push back by half the foundation thickness, away from the room,
   // so the wall's inside face stays where the headset saw the real wall.
   sides.forEach((f, i) => {
     if (used.has(i)) return;
-    lines.push({ a: add(f.a, scale(f.n, -half)), b: add(f.b, scale(f.n, -half)), d: f.d, thickness: foundationThickness, seenNormal: f.n });
+    lines.push({
+      a: add(f.a, scale(f.n, -half)),
+      b: add(f.b, scale(f.n, -half)),
+      d: f.d,
+      thickness: foundationThickness,
+      seenNormal: f.n,
+    });
   });
 
   // Join neighbouring walls at their true corner (line intersection).
@@ -220,7 +240,7 @@ export function wallsFromScan(
             lines[i][endI] = x;
             lines[j][endJ] = x;
             joined.add(`${i}${endI}`).add(`${j}${endJ}`);
-          } else if (!x && Math.abs((pj.x-pi.x)*-lines[i].d.y+(pj.y-pi.y)*lines[i].d.x)<.05) {
+          } else if (!x && Math.abs((pj.x - pi.x) * -lines[i].d.y + (pj.y - pi.y) * lines[i].d.x) < 0.05) {
             // Parallel faces on different lines must not move sideways: doing
             // so displaces the measured room-facing surface. Only collinear
             // segments can share a midpoint.
@@ -315,11 +335,12 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
         // A short overshoot inside the host thickness is a T. If an arm
         // continues past the host's far face, it is a genuine crossing; keep
         // it for the crossing pass instead of erasing that fourth segment.
-        const fromEnd=sub(x,p),towardOther=sub(other,p);
-        const advance=fromEnd.x*towardOther.x+fromEnd.y*towardOther.y;
-        if(advance>0&&gap>L.thickness/2+1e-6)continue;
+        const fromEnd = sub(x, p),
+          towardOther = sub(other, p);
+        const advance = fromEnd.x * towardOther.x + fromEnd.y * towardOther.y;
+        if (advance > 0 && gap > L.thickness / 2 + 1e-6) continue;
         // The end moves along its own wall, never past the other end.
-        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2 || advance>dist(p,other)**2) continue;
+        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2 || advance > dist(p, other) ** 2) continue;
         if (!best || gap < best.gap) best = { j, x, t, gap };
       }
       if (!best) continue;
@@ -328,21 +349,27 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
     }
   }
   // Split both hosts at an interior crossing, sharing the exact same point.
-  for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){
-    const a=lines[i],b=lines[j];
-    const x=intersectLines({p:a.a,d:a.d},{p:b.a,d:b.d});if(!x)continue;
-    const ta=(x.x-a.a.x)*a.d.x+(x.y-a.a.y)*a.d.y;
-    const tb=(x.x-b.a.x)*b.d.x+(x.y-b.a.y)*b.d.y;
-    if(ta<=1||ta>=dist(a.a,a.b)-1||tb<=1||tb>=dist(b.a,b.b)-1)continue;
-    cuts.set(i,[...(cuts.get(i)??[]),x]);cuts.set(j,[...(cuts.get(j)??[]),x]);
-  }
+  for (let i = 0; i < lines.length; i++)
+    for (let j = i + 1; j < lines.length; j++) {
+      const a = lines[i],
+        b = lines[j];
+      const x = intersectLines({ p: a.a, d: a.d }, { p: b.a, d: b.d });
+      if (!x) continue;
+      const ta = (x.x - a.a.x) * a.d.x + (x.y - a.a.y) * a.d.y;
+      const tb = (x.x - b.a.x) * b.d.x + (x.y - b.a.y) * b.d.y;
+      if (ta <= 1 || ta >= dist(a.a, a.b) - 1 || tb <= 1 || tb >= dist(b.a, b.b) - 1) continue;
+      cuts.set(i, [...(cuts.get(i) ?? []), x]);
+      cuts.set(j, [...(cuts.get(j) ?? []), x]);
+    }
   const out: Line[] = [];
   lines.forEach((l, j) => {
     // Split at each joint, ordered along the host as it now is; the joint
     // point itself is the shared end (the branch already ends exactly there).
     const along = (x: Vec2) => (x.x - l.a.x) * l.d.x + (x.y - l.a.y) * l.d.y;
     const len = along(l.b);
-    const xs = (cuts.get(j) ?? []).filter((x) => along(x) > 1 && along(x) < len - 1).sort((p, q) => along(p) - along(q));
+    const xs = (cuts.get(j) ?? [])
+      .filter((x) => along(x) > 1 && along(x) < len - 1)
+      .sort((p, q) => along(p) - along(q));
     let start = l.a;
     for (const x of xs) {
       if (dist(x, start) < 1) continue;
@@ -360,7 +387,17 @@ export interface ScanBox {
   corners: P3[];
 }
 
-const NOT_OBSTACLES = new Set(['', 'global mesh', 'wall', 'floor', 'ceiling', 'door frame', 'window frame', 'wall art', 'invisible wall face']);
+const NOT_OBSTACLES = new Set([
+  '',
+  'global mesh',
+  'wall',
+  'floor',
+  'ceiling',
+  'door frame',
+  'window frame',
+  'wall art',
+  'invisible wall face',
+]);
 
 /** Space Setup objects (storage, tables, "other"...) -> obstacle footprints in plan inches. */
 export function obstaclesFromScan(
@@ -401,10 +438,16 @@ export function scanSignature(walls: Array<{ a: Vec2; b: Vec2 }>, obstacles: Arr
 
 /** Space Setup labels for fixtures. Room boundaries and openings are handled separately. */
 export function fixtureCategory(label: string): string | null {
-  const category = label.trim().toLowerCase().replace(/[_ -]+/g, ' ');
+  const category = label
+    .trim()
+    .toLowerCase()
+    .replace(/[_ -]+/g, ' ');
   if (isWallArtLabel(category) || category === 'screen') return category === 'screen' ? 'screen' : 'wall art';
-  return /^(storage|couch|sofa|table|chair|desk|bed|shelf|cabinet|furniture|other furniture|other|lamp|plant|wall mounted appliance|door frame|stairs|column)$/.test(category)
-    && category !== 'door frame' ? category : null;
+  return /^(storage|couch|sofa|table|chair|desk|bed|shelf|cabinet|furniture|other furniture|other|lamp|plant|wall mounted appliance|door frame|stairs|column)$/.test(
+    category,
+  ) && category !== 'door frame'
+    ? category
+    : null;
 }
 
 export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
@@ -412,10 +455,15 @@ export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
   for (const item of items) {
     const category = fixtureCategory(item.label);
     if (!category || item.corners.length < 3) continue;
-    const xs = item.corners.map((c) => c.p.x), ys = item.corners.map((c) => c.p.y), zs = item.corners.map((c) => c.z);
+    const xs = item.corners.map((c) => c.p.x),
+      ys = item.corners.map((c) => c.p.y),
+      zs = item.corners.map((c) => c.z);
     const z = Math.max(0, Math.min(...zs));
     const height = Math.max(...zs) - z;
-    const key = [category, ...[Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), z, height].map((v) => Math.round(v))].join(':');
+    const key = [
+      category,
+      ...[Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), z, height].map((v) => Math.round(v)),
+    ].join(':');
     const id = 'scan-fixture:' + key;
     const wallItem = category === 'wall art' || category === 'screen' ? attachWallItems(plan, [item])[0] : undefined;
     let fixture: Fixture;
@@ -424,11 +472,17 @@ export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
     } else {
       const poly = convexHull(item.corners.map((c) => c.p));
       if (poly.length < 3 || height < 1) continue;
-      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height, minimumAreaRectangleYaw(poly));
+      fixture = boxFixture(
+        { id, category, label: category, kind: 'real', source: 'scan', locked: false },
+        poly,
+        z,
+        height,
+        minimumAreaRectangleYaw(poly),
+      );
     }
     fixtures.set(key, { ...fixture, scanKey: key });
   }
-  return [...fixtures.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return [...fixtures.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export function reconcileScanFixtures(plan: Plan, detected: Fixture[]): Fixture[] {

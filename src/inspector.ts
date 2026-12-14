@@ -2,20 +2,40 @@ import { WorkspaceSystem } from './workspace.js';
 import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
-import {regionForFixture} from './core/hidden-regions.js';
-import {alignedCapture,DiminishedViewSystem,hiddenRegionStatus,NO_SCAN_HINT} from './plan/diminished-view.js';
-import {canInpaint,loadAIConfig,isLiveAI} from './ai/config.js';
-import {saveShowPrefs} from './app/show-layers.js';
+import { regionForFixture } from './core/hidden-regions.js';
+import { alignedCapture, DiminishedViewSystem, hiddenRegionStatus, NO_SCAN_HINT } from './plan/diminished-view.js';
+import { canInpaint, loadAIConfig, isLiveAI } from './ai/config.js';
+import { saveShowPrefs } from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
 import { clampRegionBrightness, CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
 import { feedback } from './input/feedback.js';
 import { RENDER_ORDER } from './plan/surface-style.js';
-import { duplicateItem, centerItemOnWall, nearestParallelWall, cutoutBounds, setCutoutBounds, setOpeningHeight, setOpeningSill } from './core/ops.js';
+import {
+  duplicateItem,
+  centerItemOnWall,
+  nearestParallelWall,
+  cutoutBounds,
+  setCutoutBounds,
+  setOpeningHeight,
+  setOpeningSill,
+} from './core/ops.js';
 import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
 import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
-import { createSystem, DoubleSide, Mesh, MeshBasicMaterial, SphereGeometry, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import {
+  createSystem,
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  Quaternion,
+  UIKit,
+  UIKitMLAsset,
+  Vector3,
+  VisibilityState,
+  type Entity,
+} from '@iwsdk/core';
 import { RibbonStroke } from './ui/ribbon-stroke.js';
 import { planToWorld, worldToPlan } from './core/alignment.js';
 import { handlesFor } from './core/handles.js';
@@ -64,11 +84,16 @@ const HEIGHT_STEP = 6;
  * appear in front of you, slightly right, when something is selected.
  */
 /** Resolve only the selected kind; IDs from different collections can overlap. */
-export function inspectorLockable(plan: Plan, kind: string | null | undefined, id: string): { locked: boolean } | undefined {
-  if (kind === Selection.Wall) return plan.walls.find(item => item.id === id);
-  if (kind === Selection.Room) return plan.rooms.find(item => item.id === id);
-  if (kind === Selection.HiddenRegion) return plan.hiddenRegions.find(item => item.id === id);
-  if (kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit) return plan.fixtures.find(item => item.id === id);
+export function inspectorLockable(
+  plan: Plan,
+  kind: string | null | undefined,
+  id: string,
+): { locked: boolean } | undefined {
+  if (kind === Selection.Wall) return plan.walls.find((item) => item.id === id);
+  if (kind === Selection.Room) return plan.rooms.find((item) => item.id === id);
+  if (kind === Selection.HiddenRegion) return plan.hiddenRegions.find((item) => item.id === id);
+  if (kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit)
+    return plan.fixtures.find((item) => item.id === id);
   return undefined;
 }
 
@@ -77,7 +102,7 @@ export class InspectorSystem extends createSystem({
 }) {
   private panel: Entity | undefined;
   private closeRoomKeyboard?: () => void;
-  private deleted: { plan: Plan; kind: string; id: string; expires:number } | null = null;
+  private deleted: { plan: Plan; kind: string; id: string; expires: number } | null = null;
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
@@ -87,7 +112,7 @@ export class InspectorSystem extends createSystem({
   /** The selected cut's preview line as last shown. */
   private statusShown = '';
   private typing = false;
-  private materialCeiling=false;
+  private materialCeiling = false;
   private buffer = '';
   private head = new Vector3();
   private quat = new Quaternion();
@@ -137,7 +162,10 @@ export class InspectorSystem extends createSystem({
 
     const on = (doc: UIKitMLAsset | undefined, id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
-      const click=()=>{feedback.unlock();fn();};
+      const click = () => {
+        feedback.unlock();
+        fn();
+      };
       el?.addEventListener('click', click);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
@@ -145,7 +173,8 @@ export class InspectorSystem extends createSystem({
       const app = this.app();
       const id = app?.getValue(AppState, 'selectedId');
       if (app && id) {
-        if (inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), id)?.locked) return this.say('Unlock the selected item first.');
+        if (inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), id)?.locked)
+          return this.say('Unlock the selected item first.');
         fn(id);
       }
       this.planVersion = '';
@@ -153,79 +182,177 @@ export class InspectorSystem extends createSystem({
     };
     const store = editTarget;
     on(this.doc, 'insp-lock', () => {
-      const app = this.app(), id = app?.getValue(AppState, 'selectedId');
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId');
       if (!app || !id) return;
       const kind = app.getValue(AppState, 'selectedKind');
       const locked = inspectorLockable(store().plan, kind, id)?.locked;
       if (locked === undefined) return;
-      const changed = store().edit(locked ? 'Unlock item' : 'Lock item', draft => {
+      const changed = store().edit(locked ? 'Unlock item' : 'Lock item', (draft) => {
         const item = inspectorLockable(draft, kind, id);
         if (!item) return false;
         item.locked = !locked;
         return true;
       });
-      this.say(changed ? (locked ? 'Item unlocked.' : 'Item locked.') : 'Apply or discard the preview before changing this lock.');
+      this.say(
+        changed
+          ? locked
+            ? 'Item unlocked.'
+            : 'Item locked.'
+          : 'Apply or discard the preview before changing this lock.',
+      );
       if (changed) this.planVersion = '';
     });
-    on(this.doc,'insp-hide-real',()=>{
-      const app=this.app(),id=app?.getValue(AppState,'selectedId');if(!app||!id)return;
-      const plan=store().plan,fixture=plan.fixtures.find(f=>f.id===id);
-      if(!fixture)return;
-      const region=plan.hiddenRegions.find(r=>r.fixtureId===id)??regionForFixture(plan,fixture);if(!region)return;
-      if(!plan.hiddenRegions.some(r=>r.id===region.id))store().edit('Hide real object',d=>{d.hiddenRegions.push(region);});
-      app.setValue(AppState,'showHiddenRegions',true);saveShowPrefs(app);
-      this.select(app,Selection.HiddenRegion,region.id);feedback.emit('commit','right');this.say(alignedCapture()?'Visual hide only. Physical object remains.':NO_SCAN_HINT);
+    on(this.doc, 'insp-hide-real', () => {
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId');
+      if (!app || !id) return;
+      const plan = store().plan,
+        fixture = plan.fixtures.find((f) => f.id === id);
+      if (!fixture) return;
+      const region = plan.hiddenRegions.find((r) => r.fixtureId === id) ?? regionForFixture(plan, fixture);
+      if (!region) return;
+      if (!plan.hiddenRegions.some((r) => r.id === region.id))
+        store().edit('Hide real object', (d) => {
+          d.hiddenRegions.push(region);
+        });
+      app.setValue(AppState, 'showHiddenRegions', true);
+      saveShowPrefs(app);
+      this.select(app, Selection.HiddenRegion, region.id);
+      feedback.emit('commit', 'right');
+      this.say(alignedCapture() ? 'Visual hide only. Physical object remains.' : NO_SCAN_HINT);
     });
-    for(const field of ['width','depth','height','z'] as const)for(const step of [-6,6])on(this.doc,'insp-hidden-'+field+(step<0?'-less':'-more'),()=>{
-      const id=this.app()?.getValue(AppState,'selectedId');if(!id)return;
-      store().edit('Resize hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(!r||r.locked)return;r[field]=field==='z'?Math.max(0,Math.min(24000,r[field]+step)):Math.max(6,Math.min(240,r[field]+step));});
-    });
-    for (const delta of [-0.15, 0.15]) on(this.doc, 'insp-hidden-brightness-' + (delta < 0 ? 'less' : 'more'), () => {
+    for (const field of ['width', 'depth', 'height', 'z'] as const)
+      for (const step of [-6, 6])
+        on(this.doc, 'insp-hidden-' + field + (step < 0 ? '-less' : '-more'), () => {
+          const id = this.app()?.getValue(AppState, 'selectedId');
+          if (!id) return;
+          store().edit('Resize hidden region', (d) => {
+            const r = d.hiddenRegions.find((r) => r.id === id);
+            if (!r || r.locked) return;
+            r[field] =
+              field === 'z'
+                ? Math.max(0, Math.min(24000, r[field] + step))
+                : Math.max(6, Math.min(240, r[field] + step));
+          });
+        });
+    for (const delta of [-0.15, 0.15])
+      on(this.doc, 'insp-hidden-brightness-' + (delta < 0 ? 'less' : 'more'), () => {
+        const id = this.app()?.getValue(AppState, 'selectedId');
+        if (!id) return;
+        store().edit('Adjust hidden area brightness', (draft) => {
+          const region = draft.hiddenRegions.find((item) => item.id === id);
+          if (region && !region.locked)
+            region.brightness = clampRegionBrightness(Math.round((region.brightness + delta) * 100) / 100);
+        });
+      });
+    on(this.doc, 'insp-hidden-rotate', () => {
       const id = this.app()?.getValue(AppState, 'selectedId');
-      if (!id) return;
-      store().edit('Adjust hidden area brightness', draft => {
-        const region = draft.hiddenRegions.find(item => item.id === id);
-        if (region && !region.locked) region.brightness = clampRegionBrightness(Math.round((region.brightness + delta) * 100) / 100);
+      if (id)
+        store().edit('Rotate hidden region', (d) => {
+          const r = d.hiddenRegions.find((r) => r.id === id);
+          if (r && !r.locked) r.yaw = (r.yaw + Math.PI / 4) % (2 * Math.PI);
+        });
+    });
+    on(this.doc, 'insp-hidden-mode', () => {
+      const id = this.app()?.getValue(AppState, 'selectedId');
+      if (id)
+        store().edit('Change hidden fill', (d) => {
+          const r = d.hiddenRegions.find((r) => r.id === id);
+          if (r && !r.locked) r.mode = r.mode === 'auto' ? 'planned' : r.mode === 'planned' ? 'ghost' : 'auto';
+        });
+    });
+    on(this.doc, 'insp-hidden-inpaint', () => {
+      const id = this.app()?.getValue(AppState, 'selectedId');
+      if (id && alignedCapture() && canInpaint(loadAIConfig())) {
+        const r = store().plan.hiddenRegions.find((r) => r.id === id);
+        if (!r || r.locked) return;
+        if (r.mode !== 'auto')
+          store().edit('Use scan fill', (d) => {
+            const region = d.hiddenRegions.find((r) => r.id === id);
+            if (region) region.mode = 'auto';
+          });
+        this.world.getSystem(DiminishedViewSystem)?.retry(id);
+      }
+    });
+    on(this.doc, 'insp-hidden-restore', () => {
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId');
+      if (!app || !id) return;
+      const region = store().plan.hiddenRegions.find((r) => r.id === id);
+      if (!region || region.locked) return;
+      store().edit('Restore real object', (d) => {
+        const index = d.hiddenRegions.findIndex((r) => r.id === id && !r.locked);
+        if (index >= 0) d.hiddenRegions.splice(index, 1);
       });
+      const fixture = region.fixtureId && store().plan.fixtures.find((f) => f.id === region.fixtureId);
+      this.select(app, fixture ? Selection.Fixture : Selection.None, fixture ? fixture.id : '');
+      feedback.emit('commit', 'right');
+      this.say('Real object restored.');
     });
-    on(this.doc,'insp-hidden-rotate',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Rotate hidden region',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.yaw=(r.yaw+Math.PI/4)%(2*Math.PI);});});
-    on(this.doc,'insp-hidden-mode',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id)store().edit('Change hidden fill',d=>{const r=d.hiddenRegions.find(r=>r.id===id);if(r&&!r.locked)r.mode=r.mode==='auto'?'planned':r.mode==='planned'?'ghost':'auto';});});
-    on(this.doc,'insp-hidden-inpaint',()=>{const id=this.app()?.getValue(AppState,'selectedId');if(id&&alignedCapture()&&canInpaint(loadAIConfig())){const r=store().plan.hiddenRegions.find(r=>r.id===id);if(!r||r.locked)return;if(r.mode!=='auto')store().edit('Use scan fill',d=>{const region=d.hiddenRegions.find(r=>r.id===id);if(region)region.mode='auto';});this.world.getSystem(DiminishedViewSystem)?.retry(id);}});
-    on(this.doc,'insp-hidden-restore',()=>{const app=this.app(),id=app?.getValue(AppState,'selectedId');if(!app||!id)return;const region=store().plan.hiddenRegions.find(r=>r.id===id);if(!region||region.locked)return;
-      store().edit('Restore real object',d=>{const index=d.hiddenRegions.findIndex(r=>r.id===id&&!r.locked);if(index>=0)d.hiddenRegions.splice(index,1);});const fixture=region.fixtureId&&store().plan.fixtures.find(f=>f.id===region.fixtureId);this.select(app,fixture?Selection.Fixture:Selection.None,fixture?fixture.id:'');feedback.emit('commit','right');this.say('Real object restored.');
+    on(this.doc, 'insp-material-target', () => {
+      this.materialCeiling = !this.materialCeiling;
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId'),
+        kind = app?.getValue(AppState, 'selectedKind');
+      if (id && kind) this.refresh(kind, id);
     });
-    on(this.doc,'insp-material-target',()=>{this.materialCeiling=!this.materialCeiling;const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');if(id&&kind)this.refresh(kind,id);});
-    on(this.doc,'insp-material-rotate',()=>this.editMaterial(false));
-    on(this.doc,'insp-material-clear',()=>this.editMaterial(true));
-    on(this.doc,'insp-duplicate',()=>{
-      const app=this.app(), id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');
-      if(!app||!id||!kind||!['door','cutout','fixture','pin','soffit'].includes(kind))return;
-      const copy=store().edit('Duplicate',d=>duplicateItem(d,kind as Parameters<typeof duplicateItem>[1],id));
-      if(typeof copy==='string'){this.select(app,kind as (typeof Selection)[keyof typeof Selection],copy);feedback.emit('commit','right');this.say('Duplicated.');}
-      else this.say('No free space for a duplicate.');
+    on(this.doc, 'insp-material-rotate', () => this.editMaterial(false));
+    on(this.doc, 'insp-material-clear', () => this.editMaterial(true));
+    on(this.doc, 'insp-duplicate', () => {
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId'),
+        kind = app?.getValue(AppState, 'selectedKind');
+      if (!app || !id || !kind || !['door', 'cutout', 'fixture', 'pin', 'soffit'].includes(kind)) return;
+      const copy = store().edit('Duplicate', (d) => duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id));
+      if (typeof copy === 'string') {
+        this.select(app, kind as (typeof Selection)[keyof typeof Selection], copy);
+        feedback.emit('commit', 'right');
+        this.say('Duplicated.');
+      } else this.say('No free space for a duplicate.');
     });
-    on(this.doc,'insp-center-wall',()=>{
-      const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');
-      if(id&&kind&&store().edit('Center on wall',d=>centerItemOnWall(d,kind as Parameters<typeof centerItemOnWall>[1],id))){
-        feedback.emit('commit','right');this.say('Centered on wall.');
-      }else this.say('Cannot center this item.');
+    on(this.doc, 'insp-center-wall', () => {
+      const app = this.app(),
+        id = app?.getValue(AppState, 'selectedId'),
+        kind = app?.getValue(AppState, 'selectedKind');
+      if (
+        id &&
+        kind &&
+        store().edit('Center on wall', (d) => centerItemOnWall(d, kind as Parameters<typeof centerItemOnWall>[1], id))
+      ) {
+        feedback.emit('commit', 'right');
+        this.say('Centered on wall.');
+      } else this.say('Cannot center this item.');
     });
-    on(this.doc,'insp-ask-ai',()=>{const app=this.app();if(app)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'ask');});
-    on(this.doc,'insp-speak',()=>{const app=this.app();if(app)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'speak');});
-    for(const index of [0,1])on(this.doc,'insp-ai-chip-'+index,()=>{
-      const app=this.app();if(!app||!isLiveAI(loadAIConfig()))return;
-      const chip=inspectorAIChips(app.getValue(AppState,'selectedKind')??'')[index];
-      if(chip)this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,'prompt',chip.prompt);
+    on(this.doc, 'insp-ask-ai', () => {
+      const app = this.app();
+      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'ask');
     });
-    on(this.doc,'wall-space',()=>this.openDimension('wall-space'));
+    on(this.doc, 'insp-speak', () => {
+      const app = this.app();
+      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'speak');
+    });
+    for (const index of [0, 1])
+      on(this.doc, 'insp-ai-chip-' + index, () => {
+        const app = this.app();
+        if (!app || !isLiveAI(loadAIConfig())) return;
+        const chip = inspectorAIChips(app.getValue(AppState, 'selectedKind') ?? '')[index];
+        if (chip) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'prompt', chip.prompt);
+      });
+    on(this.doc, 'wall-space', () => this.openDimension('wall-space'));
 
-    on(this.doc,'cutout-color',edit('Cutout color',id=>{
-      store().edit('Cutout color',d=>{
-        const c=d.cutouts.find(x=>x.id===id);if(!c||c.locked)return;
-        const index=CUTOUT_COLORS.findIndex(color=>color===(c.color??CUTOUT_DEFAULT_COLOR));
-        c.color=CUTOUT_COLORS[(index+1)%CUTOUT_COLORS.length];
-      });
-    }));
+    on(
+      this.doc,
+      'cutout-color',
+      edit('Cutout color', (id) => {
+        store().edit('Cutout color', (d) => {
+          const c = d.cutouts.find((x) => x.id === id);
+          if (!c || c.locked) return;
+          const index = CUTOUT_COLORS.findIndex((color) => color === (c.color ?? CUTOUT_DEFAULT_COLOR));
+          c.color = CUTOUT_COLORS[(index + 1) % CUTOUT_COLORS.length];
+        });
+      }),
+    );
     on(this.doc, 'wall-length', () => this.openKeypad('length'));
     on(this.doc, 'wall-thick', () => this.openKeypad('thickness'));
     on(this.doc, 'wall-move', () => this.openKeypad('move'));
@@ -237,136 +364,227 @@ export class InspectorSystem extends createSystem({
       app.setValue(AppState, 'tool', tool);
       this.say(hint);
     };
-    on(this.doc, 'wall-add-door', placeOn(Tool.Doors, 'Point at the spot on the wall and pinch to add the door. Done (on the menu) when finished.'));
-    const startCutout = placeOn(Tool.Cutout, 'Pinch two corners of the hole on the wall. Done (on the menu) when finished.');
+    on(
+      this.doc,
+      'wall-add-door',
+      placeOn(Tool.Doors, 'Point at the spot on the wall and pinch to add the door. Done (on the menu) when finished.'),
+    );
+    const startCutout = placeOn(
+      Tool.Cutout,
+      'Pinch two corners of the hole on the wall. Done (on the menu) when finished.',
+    );
     on(this.doc, 'wall-cutout', () => {
       const app = this.app();
       if (app?.getValue(AppState, 'selectedKind') !== Selection.Wall) return;
       const wall = store().plan.walls.find((w) => w.id === app.getValue(AppState, 'selectedId'));
       if (wall?.kind === 'existing' && !wall.demolish) startCutout();
     });
-    on(this.doc, 'wall-lower', edit('Lower wall', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (w && w.height - HEIGHT_STEP >= 24) store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
-    }));
-    on(this.doc, 'wall-higher', edit('Raise wall', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
-    }));
-    on(this.doc, 'wall-remove', edit('Remove wall', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (!w) return;
-      store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
-      this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.', w.id));
-    }));
-    on(this.doc, 'door-kind', edit('Door kind', (id) => {
-      const o = store().plan.openings.find((x) => x.id === id);
-      if (!o) return;
-      store().edit('Door kind', (d) => {
-        const x = d.openings.find((y) => y.id === id);
-        if (x) x.kind = x.kind === 'new' ? 'existing' : 'new';
-      });
-      this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.', o.id));
-    }));
-    on(this.doc, 'wall-studs', edit('Stud size', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (!w || w.kind === 'existing') return;
-      const next = w.framing.studSize === '2x4' ? '2x6' : '2x4';
-      store().edit(`Make ${next}`, (d) => setWallThickness(d, id, THICKNESS[next]));
-    }));
-    on(this.doc, 'wall-kind', edit('Wall kind', (id) => {
-      const w = store().plan.walls.find((x) => x.id === id);
-      if (w) store().edit(w.kind === 'new' ? 'Mark wall real' : 'Mark wall planned', (d) => setWallKind(d, id, w.kind === 'new' ? 'existing' : 'new'));
-    }));
-    on(this.doc,'door-width',()=>this.openDimension('door-width'));
-    on(this.doc,'door-height-val',()=>this.openDimension('door-height'));
-    on(this.doc,'door-sill-val',()=>this.openDimension('door-sill'));
-    for(const step of [-2,2])on(this.doc,step<0?'door-width-less':'door-width-more',edit('Door width',id=>{
-      const o=store().plan.openings.find(x=>x.id===id);
-      if(o&&!store().edit('Door width',d=>setOpeningWidth(d,id,o.width+step)))this.say("That width doesn't fit.");
-    }));
-    on(this.doc,'wall-height-val',()=>this.openDimension('wall-height'));
-    for(const field of ['width','height','sill'])on(this.doc,'cut-'+field+'-val',()=>this.openDimension('cut-'+field));
-    on(this.doc,'ceiling-height-val',()=>this.openDimension('ceiling'));
-    on(this.doc,'pin-elev-val',()=>this.openDimension('fixture-z'));
-    on(this.doc, 'door-flip', edit('Flip door', (id) => store().edit('Flip door', (d) => flipOpening(d, id))));
-    on(this.doc, 'door-type', edit('Door type', (id) => {
-      store().edit('Door type', (d) => {
-        const o = d.openings.find((x) => x.id === id);
+    on(
+      this.doc,
+      'wall-lower',
+      edit('Lower wall', (id) => {
+        const w = store().plan.walls.find((x) => x.id === id);
+        if (w && w.height - HEIGHT_STEP >= 24)
+          store().edit('Wall height', (d) => setWallHeight(d, id, w.height - HEIGHT_STEP));
+      }),
+    );
+    on(
+      this.doc,
+      'wall-higher',
+      edit('Raise wall', (id) => {
+        const w = store().plan.walls.find((x) => x.id === id);
+        if (w) store().edit('Wall height', (d) => setWallHeight(d, id, w.height + HEIGHT_STEP));
+      }),
+    );
+    on(
+      this.doc,
+      'wall-remove',
+      edit('Remove wall', (id) => {
+        const w = store().plan.walls.find((x) => x.id === id);
+        if (!w) return;
+        store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
+        this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.', w.id));
+      }),
+    );
+    on(
+      this.doc,
+      'door-kind',
+      edit('Door kind', (id) => {
+        const o = store().plan.openings.find((x) => x.id === id);
         if (!o) return;
-        o.type = o.type === 'door' ? 'opening' : 'door';
-        if (o.type === 'door') o.sill = 0;
-      });
-    }));
-    // Room name and floor are one tap each from a set of chips (no cycling).
-    on(this.doc, 'rn-custom', edit('Name room', id => {
-      const room = store().plan.rooms.find(item => item.id === id);
-      const anchor = this.panel?.object3D;
-      if (!room || !anchor || this.closeRoomKeyboard) return;
-      this.closeRoomKeyboard = openRoomKeyboard(anchor, room.name, value => {
-        const name = availableRoomName(store().plan.rooms, value, id);
-        if (!name) { this.say('Enter a room name before saving.'); return false; }
-        return store().edit('Rename room', draft => {
-          const item = draft.rooms.find(candidate => candidate.id === id);
-          if (!item || item.locked) return false;
-          item.name = name;
-          return true;
-        }) === true;
-      }, () => { this.closeRoomKeyboard = undefined; });
-    }));
-    ROOM_CHIPS.forEach((name, i) => {
-      on(this.doc, `rn-${i}`, edit('Rename room', (id) => {
-        const label = availableRoomName(store().plan.rooms, name, id);
-        store().edit('Rename room', (d) => {
-          const room = d.rooms.find((x) => x.id === id);
-          if (room) room.name = label;
+        store().edit('Door kind', (d) => {
+          const x = d.openings.find((y) => y.id === id);
+          if (x) x.kind = x.kind === 'new' ? 'existing' : 'new';
         });
-      }));
+        this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.', o.id));
+      }),
+    );
+    on(
+      this.doc,
+      'wall-studs',
+      edit('Stud size', (id) => {
+        const w = store().plan.walls.find((x) => x.id === id);
+        if (!w || w.kind === 'existing') return;
+        const next = w.framing.studSize === '2x4' ? '2x6' : '2x4';
+        store().edit(`Make ${next}`, (d) => setWallThickness(d, id, THICKNESS[next]));
+      }),
+    );
+    on(
+      this.doc,
+      'wall-kind',
+      edit('Wall kind', (id) => {
+        const w = store().plan.walls.find((x) => x.id === id);
+        if (w)
+          store().edit(w.kind === 'new' ? 'Mark wall real' : 'Mark wall planned', (d) =>
+            setWallKind(d, id, w.kind === 'new' ? 'existing' : 'new'),
+          );
+      }),
+    );
+    on(this.doc, 'door-width', () => this.openDimension('door-width'));
+    on(this.doc, 'door-height-val', () => this.openDimension('door-height'));
+    on(this.doc, 'door-sill-val', () => this.openDimension('door-sill'));
+    for (const step of [-2, 2])
+      on(
+        this.doc,
+        step < 0 ? 'door-width-less' : 'door-width-more',
+        edit('Door width', (id) => {
+          const o = store().plan.openings.find((x) => x.id === id);
+          if (o && !store().edit('Door width', (d) => setOpeningWidth(d, id, o.width + step)))
+            this.say("That width doesn't fit.");
+        }),
+      );
+    on(this.doc, 'wall-height-val', () => this.openDimension('wall-height'));
+    for (const field of ['width', 'height', 'sill'])
+      on(this.doc, 'cut-' + field + '-val', () => this.openDimension('cut-' + field));
+    on(this.doc, 'ceiling-height-val', () => this.openDimension('ceiling'));
+    on(this.doc, 'pin-elev-val', () => this.openDimension('fixture-z'));
+    on(
+      this.doc,
+      'door-flip',
+      edit('Flip door', (id) => store().edit('Flip door', (d) => flipOpening(d, id))),
+    );
+    on(
+      this.doc,
+      'door-type',
+      edit('Door type', (id) => {
+        store().edit('Door type', (d) => {
+          const o = d.openings.find((x) => x.id === id);
+          if (!o) return;
+          o.type = o.type === 'door' ? 'opening' : 'door';
+          if (o.type === 'door') o.sill = 0;
+        });
+      }),
+    );
+    // Room name and floor are one tap each from a set of chips (no cycling).
+    on(
+      this.doc,
+      'rn-custom',
+      edit('Name room', (id) => {
+        const room = store().plan.rooms.find((item) => item.id === id);
+        const anchor = this.panel?.object3D;
+        if (!room || !anchor || this.closeRoomKeyboard) return;
+        this.closeRoomKeyboard = openRoomKeyboard(
+          anchor,
+          room.name,
+          (value) => {
+            const name = availableRoomName(store().plan.rooms, value, id);
+            if (!name) {
+              this.say('Enter a room name before saving.');
+              return false;
+            }
+            return (
+              store().edit('Rename room', (draft) => {
+                const item = draft.rooms.find((candidate) => candidate.id === id);
+                if (!item || item.locked) return false;
+                item.name = name;
+                return true;
+              }) === true
+            );
+          },
+          () => {
+            this.closeRoomKeyboard = undefined;
+          },
+        );
+      }),
+    );
+    ROOM_CHIPS.forEach((name, i) => {
+      on(
+        this.doc,
+        `rn-${i}`,
+        edit('Rename room', (id) => {
+          const label = availableRoomName(store().plan.rooms, name, id);
+          store().edit('Rename room', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (room) room.name = label;
+          });
+        }),
+      );
     });
     for (const f of FINISHES) {
-      on(this.doc, `rf-${f}`, edit('Room floor', (id) => {
-        store().edit('Room floor', (d) => {
-          const room = d.rooms.find((x) => x.id === id);
-          if (room){room.finish = f;delete room.floorMaterialId;}
-        });
-      }));
+      on(
+        this.doc,
+        `rf-${f}`,
+        edit('Room floor', (id) => {
+          store().edit('Room floor', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (room) {
+              room.finish = f;
+              delete room.floorMaterialId;
+            }
+          });
+        }),
+      );
     }
     for (const t of CEILING_TYPES) {
-      on(this.doc, `rc-${t}`, edit('Room ceiling', (id) => {
-        store().edit('Room ceiling', (d) => {
-          const room = d.rooms.find((x) => x.id === id);
-          if (!room) return;
-          room.ceilingType = t;
-          room.ceilingHeight = null; // back to the height worked out from the joists and ducts
-        });
-        if (store().plan.settings.joistHeight === null && t !== 'open') this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
-      }));
+      on(
+        this.doc,
+        `rc-${t}`,
+        edit('Room ceiling', (id) => {
+          store().edit('Room ceiling', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (!room) return;
+            room.ceilingType = t;
+            room.ceilingHeight = null; // back to the height worked out from the joists and ducts
+          });
+          if (store().plan.settings.joistHeight === null && t !== 'open')
+            this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+        }),
+      );
     }
     for (const p of ['none', ...PAINTS] as const) {
-      on(this.doc, `rp-${p}`, edit('Paint preview', (id) => {
-        store().edit('Paint preview', (d) => {
-          const room = d.rooms.find((x) => x.id === id);
-          if (room){room.ceilingPaint = p === 'none' ? null : p;delete room.ceilingMaterialId;}
-        });
-        if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
-          this.say('This headset session has no depth data, so the paint preview cannot show.');
-      }));
+      on(
+        this.doc,
+        `rp-${p}`,
+        edit('Paint preview', (id) => {
+          store().edit('Paint preview', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (room) {
+              room.ceilingPaint = p === 'none' ? null : p;
+              delete room.ceilingMaterialId;
+            }
+          });
+          if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
+            this.say('This headset session has no depth data, so the paint preview cannot show.');
+        }),
+      );
     }
-    const nudgeCeiling = (by: number) => edit('Ceiling height', (id) => {
-      const plan = store().plan;
-      const r = plan.rooms.find((x) => x.id === id);
-      if (!r) return;
-      const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
-      if (c.height === null) return this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
-      if (by < 0 && c.height <= 60) return this.say('A ceiling cannot be lowered below 60 inches.');
-      const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
-      const joists = plan.settings.joistHeight;
-      if (joists !== null && next > joists) return this.say('A ceiling cannot go above the joists.');
-      store().edit('Ceiling height', (d) => {
-        const room = d.rooms.find((x) => x.id === id);
-        if (room) room.ceilingHeight = next;
+    const nudgeCeiling = (by: number) =>
+      edit('Ceiling height', (id) => {
+        const plan = store().plan;
+        const r = plan.rooms.find((x) => x.id === id);
+        if (!r) return;
+        const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
+        if (c.height === null)
+          return this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+        if (by < 0 && c.height <= 60) return this.say('A ceiling cannot be lowered below 60 inches.');
+        const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
+        const joists = plan.settings.joistHeight;
+        if (joists !== null && next > joists) return this.say('A ceiling cannot go above the joists.');
+        store().edit('Ceiling height', (d) => {
+          const room = d.rooms.find((x) => x.id === id);
+          if (room) room.ceilingHeight = next;
+        });
       });
-    });
     on(this.doc, 'rc-lower', nudgeCeiling(-1));
     on(this.doc, 'rc-higher', nudgeCeiling(1));
     on(this.doc, 'insp-delete', () => {
@@ -376,9 +594,13 @@ export class InspectorSystem extends createSystem({
       const kind = app.getValue(AppState, 'selectedKind');
       const before = store().plan;
       if (inspectorLockable(before, kind, id)?.locked) return this.say('Unlock the selected item first.');
-      const opening = before.openings.find(item => kind === Selection.Door && item.id === id);
-      const cutout = before.cutouts.find(item => kind === Selection.Cutout && item.id === id);
-      if (opening?.locked || cutout?.locked || before.walls.some(wall => wall.locked && wall.id === (opening?.wallId ?? cutout?.wallId)))
+      const opening = before.openings.find((item) => kind === Selection.Door && item.id === id);
+      const cutout = before.cutouts.find((item) => kind === Selection.Cutout && item.id === id);
+      if (
+        opening?.locked ||
+        cutout?.locked ||
+        before.walls.some((wall) => wall.locked && wall.id === (opening?.wallId ?? cutout?.wallId))
+      )
         return this.say('Unlock the wall or opening before deleting it.');
       if (kind === Selection.Measure) store().edit('Delete measurement', (d) => deleteMeasure(d, id));
       if (kind === Selection.Fixture) store().edit('Delete fixture', (d) => deleteFixture(d, id));
@@ -389,12 +611,14 @@ export class InspectorSystem extends createSystem({
       if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
       if (before === store().plan || !kind) return;
-      this.deleted = { plan: store().plan, kind, id, expires:performance.now()+6000 };
+      this.deleted = { plan: store().plan, kind, id, expires: performance.now() + 6000 };
       this.select(app, Selection.None, '');
       feedback.emit('delete');
       this.say('Deleted.');
     });
-    on(this.doc,'insp-dismiss-delete',()=>{this.deleted=null;});
+    on(this.doc, 'insp-dismiss-delete', () => {
+      this.deleted = null;
+    });
     on(this.doc, 'insp-undo-delete', () => {
       const app = this.app();
       const deleted = this.deleted;
@@ -409,54 +633,97 @@ export class InspectorSystem extends createSystem({
       if (!id) return;
       store().edit('Change pin type', (d) => {
         const pin = fixtureMarkers(d).find((f) => f.id === id);
-        if (pin) updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
+        if (pin)
+          updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
       });
     });
-    on(this.doc, 'fixture-rotate', edit('Rotate fixture', (id) => {
-      const fixture = store().plan.fixtures.find((f) => f.id === id);
-      if (fixture?.shape !== 'box' || fixture.locked) return;
-      store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw: fixture.yaw + Math.PI / 4 }));
-    }));
-    on(this.doc, 'fixture-kind', edit('Fixture phase', (id) => {
-      store().edit('Fixture phase', (d) => {
-        const f = d.fixtures.find((item) => item.id === id);
-        if (f) updateFixture(d, id, { kind: f.kind === 'real' ? 'new' : 'real' });
-      });
-    }));
-    on(this.doc, 'fixture-category', edit('Fixture category', (id) => {
-      store().edit('Fixture category', (d) => {
-        const f = d.fixtures.find((item) => item.id === id);
-        if (!f || f.shape === 'point' || f.category === 'soffit') return;
-        const categories = f.shape === 'rect' ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard'] : ['box', 'storage', 'couch', 'table', 'chair', 'desk', 'bed', 'stairs', 'column', 'furnace', 'water-heater', 'post'];
-        const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
-        updateFixture(d, id, { category, label: category });
-      });
-    }));
+    on(
+      this.doc,
+      'fixture-rotate',
+      edit('Rotate fixture', (id) => {
+        const fixture = store().plan.fixtures.find((f) => f.id === id);
+        if (fixture?.shape !== 'box' || fixture.locked) return;
+        store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw: fixture.yaw + Math.PI / 4 }));
+      }),
+    );
+    on(
+      this.doc,
+      'fixture-kind',
+      edit('Fixture phase', (id) => {
+        store().edit('Fixture phase', (d) => {
+          const f = d.fixtures.find((item) => item.id === id);
+          if (f) updateFixture(d, id, { kind: f.kind === 'real' ? 'new' : 'real' });
+        });
+      }),
+    );
+    on(
+      this.doc,
+      'fixture-category',
+      edit('Fixture category', (id) => {
+        store().edit('Fixture category', (d) => {
+          const f = d.fixtures.find((item) => item.id === id);
+          if (!f || f.shape === 'point' || f.category === 'soffit') return;
+          const categories =
+            f.shape === 'rect'
+              ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard']
+              : [
+                  'box',
+                  'storage',
+                  'couch',
+                  'table',
+                  'chair',
+                  'desk',
+                  'bed',
+                  'stairs',
+                  'column',
+                  'furnace',
+                  'water-heater',
+                  'post',
+                ];
+          const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
+          updateFixture(d, id, { category, label: category });
+        });
+      }),
+    );
     for (const field of ['width', 'depth', 'height', 'z'] as const) {
-      on(this.doc, `fixture-${field==='z'?'elev':field}-val`,()=>this.openDimension('fixture-'+field));
-      for (const [name, step] of [['less', -1], ['more', 1]] as const) {
-        on(this.doc, `fixture-${field}-${name}`, edit('Resize fixture', (id) => {
-          store().edit('Resize fixture', (d) => {
-            const f = d.fixtures.find((item) => item.id === id);
-            if (!f) return;
-            const value = field === 'height' ? fixtureTop(d, f) - f.z : f[field];
-            const next = Math.max(field === 'z' ? 0 : 0.25, value + step);
-            updateFixture(d, id, { [field]: next });
-          });
-        }));
+      on(this.doc, `fixture-${field === 'z' ? 'elev' : field}-val`, () => this.openDimension('fixture-' + field));
+      for (const [name, step] of [
+        ['less', -1],
+        ['more', 1],
+      ] as const) {
+        on(
+          this.doc,
+          `fixture-${field}-${name}`,
+          edit('Resize fixture', (id) => {
+            store().edit('Resize fixture', (d) => {
+              const f = d.fixtures.find((item) => item.id === id);
+              if (!f) return;
+              const value = field === 'height' ? fixtureTop(d, f) - f.z : f[field];
+              const next = Math.max(field === 'z' ? 0 : 0.25, value + step);
+              updateFixture(d, id, { [field]: next });
+            });
+          }),
+        );
       }
     }
     on(this.doc, 'soffit-elev-val', () => this.openDimension('soffit-elev'));
-    for (const [name, step] of [['less', -1], ['more', 1]] as const) {
-      on(this.doc, 'soffit-elev-' + name, edit('Soffit clearance', id => {
-        const plan = store().plan;
-        const f = plan.fixtures.find(item => item.id === id);
-        if (!f) return;
-        const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
-        const z = f.z + step;
-        if (z <= 0 || z > top - 1) return this.say('Clearance must be below the joists.');
-        store().edit('Soffit clearance', d => updateFixture(d,id,{z}));
-      }));
+    for (const [name, step] of [
+      ['less', -1],
+      ['more', 1],
+    ] as const) {
+      on(
+        this.doc,
+        'soffit-elev-' + name,
+        edit('Soffit clearance', (id) => {
+          const plan = store().plan;
+          const f = plan.fixtures.find((item) => item.id === id);
+          if (!f) return;
+          const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
+          const z = f.z + step;
+          if (z <= 0 || z > top - 1) return this.say('Clearance must be below the joists.');
+          store().edit('Soffit clearance', (d) => updateFixture(d, id, { z }));
+        }),
+      );
     }
     on(this.doc, 'insp-close', () => {
       const app = this.app();
@@ -465,11 +732,24 @@ export class InspectorSystem extends createSystem({
 
     // Keypad keys.
     const keys: [string, string][] = [
-      ['k0', '0'], ['k1', '1'], ['k2', '2'], ['k3', '3'], ['k4', '4'],
-      ['k5', '5'], ['k6', '6'], ['k7', '7'], ['k8', '8'], ['k9', '9'],
-      ['kft', "'"], ['kin', '"'], ['kslash', '/'], ['kspace', ' '], ['kdecimal','.'],
+      ['k0', '0'],
+      ['k1', '1'],
+      ['k2', '2'],
+      ['k3', '3'],
+      ['k4', '4'],
+      ['k5', '5'],
+      ['k6', '6'],
+      ['k7', '7'],
+      ['k8', '8'],
+      ['k9', '9'],
+      ['kft', "'"],
+      ['kin', '"'],
+      ['kslash', '/'],
+      ['kspace', ' '],
+      ['kdecimal', '.'],
     ];
-    const key=(id:string,action:()=>void)=>this.cleanupFuncs.push(bindTypingKey(this.kpDoc?.getElementById(id),()=>this.typing,action));
+    const key = (id: string, action: () => void) =>
+      this.cleanupFuncs.push(bindTypingKey(this.kpDoc?.getElementById(id), () => this.typing, action));
     for (const [id, text] of keys) key(id, () => this.type(text));
     key('kback', () => {
       this.buffer = this.buffer.trimEnd().slice(0, -1);
@@ -478,7 +758,9 @@ export class InspectorSystem extends createSystem({
     on(this.kpDoc, 'kcancel', () => this.closeKeypad());
     key('kflip', () => {
       this.moveToward = !this.moveToward;
-      this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: this.moveToward ? 'Toward me' : 'Away from me' });
+      this.kpDoc
+        ?.getElementById<UIKit.Text>('kflip-label')
+        ?.setProperties({ text: this.moveToward ? 'Toward me' : 'Away from me' });
     });
     on(this.kpDoc, 'kok', () => this.commitKeypad());
   }
@@ -502,19 +784,24 @@ export class InspectorSystem extends createSystem({
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
       (kind === Selection.Soffit && fixtureSoffits(plan).some((x) => x.id === id)) ||
-      (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id)) || (kind===Selection.HiddenRegion&&plan.hiddenRegions.some(r=>r.id===id));
+      (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id)) ||
+      (kind === Selection.HiddenRegion && plan.hiddenRegions.some((r) => r.id === id));
     if (kind !== Selection.None && !exists) {
       // Undo or delete removed the selected item.
       this.select(app, Selection.None, '');
       return;
     }
-    const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState,'settingsOpen');
-    if (this.deleted && (!available || exists || plan !== this.deleted.plan || performance.now()>=this.deleted.expires)) this.deleted = null;
+    const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen');
+    if (
+      this.deleted &&
+      (!available || exists || plan !== this.deleted.plan || performance.now() >= this.deleted.expires)
+    )
+      this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     if (key !== this.shownKey) {
       this.closeRoomKeyboard?.();
       this.shownKey = key;
-      this.materialCeiling=false;
+      this.materialCeiling = false;
       this.typing = false;
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
@@ -528,7 +815,12 @@ export class InspectorSystem extends createSystem({
     }
     if (!key || key === 'undo-delete' || this.typing) return;
     const { theta, tx, tz } = appContext().transform;
-    if (plan !== this.lastLeaderPlan || theta !== this.anchorTransform.x || tx !== this.anchorTransform.y || tz !== this.anchorTransform.z) {
+    if (
+      plan !== this.lastLeaderPlan ||
+      theta !== this.anchorTransform.x ||
+      tx !== this.anchorTransform.y ||
+      tz !== this.anchorTransform.z
+    ) {
       this.anchorTransform.set(theta, tx, tz);
       this.lastLeaderPlan = plan;
       this.leader.visible = this.selectionAnchor(plan, kind, id, this.anchor);
@@ -537,118 +829,234 @@ export class InspectorSystem extends createSystem({
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
     if (plan !== this.lastInfoPlan || plan.updatedAt !== this.planVersion || status !== this.statusShown) {
-      this.lastInfoPlan=plan;
+      this.lastInfoPlan = plan;
       this.planVersion = plan.updatedAt;
       this.statusShown = status;
       this.refresh(kind, id);
     }
   }
 
-  private selectedMaterial(plan:Plan,kind:string,id:string):{materialId:string;field:'materialId'|'floorMaterialId'|'ceilingMaterialId';locked:boolean;both:boolean}|undefined{
-    if(kind===Selection.Room){
-      const room=plan.rooms.find(r=>r.id===id);if(!room)return;
-      const floor=room.floorMaterialId&&plan.materials[room.floorMaterialId]?room.floorMaterialId:undefined;
-      const ceiling=room.ceilingMaterialId&&plan.materials[room.ceilingMaterialId]?room.ceilingMaterialId:undefined;
-      const useCeiling=!!ceiling&&(!floor||this.materialCeiling),materialId=useCeiling?ceiling:floor;
-      return materialId?{materialId,field:useCeiling?'ceilingMaterialId':'floorMaterialId',locked:room.locked,both:!!floor&&!!ceiling}:undefined;
+  private selectedMaterial(
+    plan: Plan,
+    kind: string,
+    id: string,
+  ):
+    | {
+        materialId: string;
+        field: 'materialId' | 'floorMaterialId' | 'ceilingMaterialId';
+        locked: boolean;
+        both: boolean;
+      }
+    | undefined {
+    if (kind === Selection.Room) {
+      const room = plan.rooms.find((r) => r.id === id);
+      if (!room) return;
+      const floor = room.floorMaterialId && plan.materials[room.floorMaterialId] ? room.floorMaterialId : undefined;
+      const ceiling =
+        room.ceilingMaterialId && plan.materials[room.ceilingMaterialId] ? room.ceilingMaterialId : undefined;
+      const useCeiling = !!ceiling && (!floor || this.materialCeiling),
+        materialId = useCeiling ? ceiling : floor;
+      return materialId
+        ? {
+            materialId,
+            field: useCeiling ? 'ceilingMaterialId' : 'floorMaterialId',
+            locked: room.locked,
+            both: !!floor && !!ceiling,
+          }
+        : undefined;
     }
-    const item=kind===Selection.Wall?plan.walls.find(w=>w.id===id):kind===Selection.Fixture||kind===Selection.Pin||kind===Selection.Soffit?plan.fixtures.find(f=>f.id===id):undefined;
-    return item?.materialId&&plan.materials[item.materialId]?{materialId:item.materialId,field:'materialId',locked:item.locked,both:false}:undefined;
+    const item =
+      kind === Selection.Wall
+        ? plan.walls.find((w) => w.id === id)
+        : kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit
+          ? plan.fixtures.find((f) => f.id === id)
+          : undefined;
+    return item?.materialId && plan.materials[item.materialId]
+      ? { materialId: item.materialId, field: 'materialId', locked: item.locked, both: false }
+      : undefined;
   }
 
-  private materialLocked(plan:Plan,id:string):boolean{
-    return plan.walls.some(w=>w.locked&&w.materialId===id)||plan.rooms.some(r=>r.locked&&(r.floorMaterialId===id||r.ceilingMaterialId===id))||plan.fixtures.some(f=>f.locked&&f.materialId===id);
+  private materialLocked(plan: Plan, id: string): boolean {
+    return (
+      plan.walls.some((w) => w.locked && w.materialId === id) ||
+      plan.rooms.some((r) => r.locked && (r.floorMaterialId === id || r.ceilingMaterialId === id)) ||
+      plan.fixtures.some((f) => f.locked && f.materialId === id)
+    );
   }
 
-  private editMaterial(clear:boolean):void{
-    const app=this.app(),id=app?.getValue(AppState,'selectedId'),kind=app?.getValue(AppState,'selectedKind');if(!id||!kind)return;
-    const store=editTarget(),surface=this.selectedMaterial(store.plan,kind,id);if(!surface||surface.locked||(!clear&&this.materialLocked(store.plan,surface.materialId)))return;
-    store.edit(clear?'Clear custom finish':'Rotate custom finish',d=>{
-      if(!clear){const m=d.materials[surface.materialId];m.rotationDeg=((m.rotationDeg+90)%360+360)%360;return;}
-      if(kind===Selection.Room){const r=d.rooms.find(r=>r.id===id);if(r)delete r[surface.field==='ceilingMaterialId'?'ceilingMaterialId':'floorMaterialId'];}
-      else if(kind===Selection.Wall){const w=d.walls.find(w=>w.id===id);if(w)delete w.materialId;}
-      else {const f=d.fixtures.find(f=>f.id===id);if(f)delete f.materialId;}
+  private editMaterial(clear: boolean): void {
+    const app = this.app(),
+      id = app?.getValue(AppState, 'selectedId'),
+      kind = app?.getValue(AppState, 'selectedKind');
+    if (!id || !kind) return;
+    const store = editTarget(),
+      surface = this.selectedMaterial(store.plan, kind, id);
+    if (!surface || surface.locked || (!clear && this.materialLocked(store.plan, surface.materialId))) return;
+    store.edit(clear ? 'Clear custom finish' : 'Rotate custom finish', (d) => {
+      if (!clear) {
+        const m = d.materials[surface.materialId];
+        m.rotationDeg = (((m.rotationDeg + 90) % 360) + 360) % 360;
+        return;
+      }
+      if (kind === Selection.Room) {
+        const r = d.rooms.find((r) => r.id === id);
+        if (r) delete r[surface.field === 'ceilingMaterialId' ? 'ceilingMaterialId' : 'floorMaterialId'];
+      } else if (kind === Selection.Wall) {
+        const w = d.walls.find((w) => w.id === id);
+        if (w) delete w.materialId;
+      } else {
+        const f = d.fixtures.find((f) => f.id === id);
+        if (f) delete f.materialId;
+      }
     });
-    feedback.emit('commit');this.planVersion='';
+    feedback.emit('commit');
+    this.planVersion = '';
   }
 
   private refresh(kind: string, id: string): void {
     const plan = editTarget().plan;
-    const text = (el: string, value: string) => this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
-    const show = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
-    const pick = (el: string, on: boolean) => this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-    const ROWS = ['wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3', 'door-row', 'door-width-row', 'door-size-row', 'cutout-size-row', 'cutout-color-row', 'room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', 'room-paint-row', 'room-height-row', 'ceil-info', 'pin-row', 'fixture-row', 'soffit-clearance-row','insp-hidden-row'];
+    const text = (el: string, value: string) =>
+      this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
+    const show = (el: string, on: boolean) =>
+      this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
+    const pick = (el: string, on: boolean) =>
+      this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
+    const ROWS = [
+      'wall-row-1',
+      'wall-row-2',
+      'wall-row-4',
+      'wall-row-3',
+      'door-row',
+      'door-width-row',
+      'door-size-row',
+      'cutout-size-row',
+      'cutout-color-row',
+      'room-name-head',
+      'room-row',
+      'room-floor-head',
+      'room-floor-row',
+      'room-ceiling-head',
+      'room-ceiling-row',
+      'room-paint-row',
+      'room-height-row',
+      'ceil-info',
+      'pin-row',
+      'fixture-row',
+      'soffit-clearance-row',
+      'insp-hidden-row',
+    ];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
-    const surface=this.selectedMaterial(plan,kind,id);
-    show('insp-material-row',!!surface);
-    if(surface){
-      text('insp-material-name',plan.materials[surface.materialId].name);
-      show('insp-material-target',surface.both);text('insp-material-target-label',surface.field==='ceilingMaterialId'?'Ceiling':'Floor');
-      this.doc?.getElementById('insp-material-rotate')?.setProperties({disabled:surface.locked||this.materialLocked(plan,surface.materialId)});
-      this.doc?.getElementById('insp-material-clear')?.setProperties({disabled:surface.locked});
+    const surface = this.selectedMaterial(plan, kind, id);
+    show('insp-material-row', !!surface);
+    if (surface) {
+      text('insp-material-name', plan.materials[surface.materialId].name);
+      show('insp-material-target', surface.both);
+      text('insp-material-target-label', surface.field === 'ceilingMaterialId' ? 'Ceiling' : 'Floor');
+      this.doc
+        ?.getElementById('insp-material-rotate')
+        ?.setProperties({ disabled: surface.locked || this.materialLocked(plan, surface.materialId) });
+      this.doc?.getElementById('insp-material-clear')?.setProperties({ disabled: surface.locked });
     }
     const fixture = plan.fixtures.find((item) => item.id === id);
-    show('insp-hide-real',kind===Selection.Fixture&&fixture?.shape==='box'&&fixture.kind==='real');
+    show('insp-hide-real', kind === Selection.Fixture && fixture?.shape === 'box' && fixture.kind === 'real');
     const lockable = inspectorLockable(plan, kind, id);
     show('insp-lock', !!lockable);
     text('insp-lock-label', lockable?.locked ? 'Unlock' : 'Lock');
-    show('insp-delete',kind!==Selection.HiddenRegion && !lockable?.locked);
+    show('insp-delete', kind !== Selection.HiddenRegion && !lockable?.locked);
 
-    const opening=plan.openings.find(x=>x.id===id),cutout=plan.cutouts.find(x=>x.id===id),wall=plan.walls.find(x=>x.id===id);
-    const item=fixture??opening??cutout;
-    const host=opening?.wallId??cutout?.wallId??(fixture?.attachment.kind==='wall'?fixture.attachment.wallId:undefined);
-    const hostWall=plan.walls.find(x=>x.id===host);
-    const editable=!!item&&!item.locked&&(!hostWall||!hostWall.locked&&!hostWall.demolish);
-    const center=editable&&!!(opening||cutout||fixture?.shape==='rect');
-    const spacing=!!wall&&!wall.locked&&!!nearestParallelWall(plan,id);
-    show('insp-duplicate',editable);show('insp-center-wall',center);show('wall-space',spacing);
-    show('insp-actions-row',editable||center||spacing);
-    show('insp-ask-ai',['wall','door','cutout','room','fixture','pin','soffit','hidden-region'].includes(kind));
-    const config=loadAIConfig(),live=isLiveAI(config),chips=inspectorAIChips(kind);
-    const canSpeak=live&&(config.provider!=='custom'||!!config.sttModel);
-    show('insp-ai-row',live&&(canSpeak||chips.length>0));
-    show('insp-speak',canSpeak);
-    for(let i=0;i<2;i++){show('insp-ai-chip-'+i,live&&!!chips[i]);if(chips[i])text('insp-ai-chip-'+i+'-label',chips[i].label);}
+    const opening = plan.openings.find((x) => x.id === id),
+      cutout = plan.cutouts.find((x) => x.id === id),
+      wall = plan.walls.find((x) => x.id === id);
+    const item = fixture ?? opening ?? cutout;
+    const host =
+      opening?.wallId ??
+      cutout?.wallId ??
+      (fixture?.attachment.kind === 'wall' ? fixture.attachment.wallId : undefined);
+    const hostWall = plan.walls.find((x) => x.id === host);
+    const editable = !!item && !item.locked && (!hostWall || (!hostWall.locked && !hostWall.demolish));
+    const center = editable && !!(opening || cutout || fixture?.shape === 'rect');
+    const spacing = !!wall && !wall.locked && !!nearestParallelWall(plan, id);
+    show('insp-duplicate', editable);
+    show('insp-center-wall', center);
+    show('wall-space', spacing);
+    show('insp-actions-row', editable || center || spacing);
+    show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'pin', 'soffit', 'hidden-region'].includes(kind));
+    const config = loadAIConfig(),
+      live = isLiveAI(config),
+      chips = inspectorAIChips(kind);
+    const canSpeak = live && (config.provider !== 'custom' || !!config.sttModel);
+    show('insp-ai-row', live && (canSpeak || chips.length > 0));
+    show('insp-speak', canSpeak);
+    for (let i = 0; i < 2; i++) {
+      show('insp-ai-chip-' + i, live && !!chips[i]);
+      if (chips[i]) text('insp-ai-chip-' + i + '-label', chips[i].label);
+    }
     if (fixture) {
       show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
       const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
       text('fixture-category-label', `Category: ${category}`);
       for (const dimension of ['width', 'depth', 'height']) show(`fixture-${dimension}-row`, fixture.shape !== 'point');
-      show('fixture-elev-val',fixture.shape!=='point');
-      show('pin-elev-val',fixture.shape==='point');
-      text('pin-elev-value',formatLength(fixture.z));
+      show('fixture-elev-val', fixture.shape !== 'point');
+      show('pin-elev-val', fixture.shape === 'point');
+      text('pin-elev-value', formatLength(fixture.z));
       text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
-      const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
+      const dimensions = {
+        width: fixture.width,
+        depth: fixture.depth,
+        height: fixtureTop(plan, fixture) - fixture.z,
+        z: fixture.z,
+      };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {
         text(`fixture-${field}-value`, formatLength(dimensions[field]));
       }
     }
-    if(kind===Selection.HiddenRegion){
-      const region=plan.hiddenRegions.find(r=>r.id===id)!;
-      text('insp-title','Hidden: '+region.label);text('insp-info',hiddenRegionStatus(id));only('insp-hidden-row');
-      for(const [field,label] of [['width','Width'],['depth','Depth'],['height','Height'],['z','Elevation']] as const){
-        text('insp-hidden-'+field+'-value',label+' '+formatLength(region[field]));
-        for(const n of ['less','more'])this.doc?.getElementById('insp-hidden-'+field+'-'+n)?.setProperties({disabled:region.locked});
+    if (kind === Selection.HiddenRegion) {
+      const region = plan.hiddenRegions.find((r) => r.id === id)!;
+      text('insp-title', 'Hidden: ' + region.label);
+      text('insp-info', hiddenRegionStatus(id));
+      only('insp-hidden-row');
+      for (const [field, label] of [
+        ['width', 'Width'],
+        ['depth', 'Depth'],
+        ['height', 'Height'],
+        ['z', 'Elevation'],
+      ] as const) {
+        text('insp-hidden-' + field + '-value', label + ' ' + formatLength(region[field]));
+        for (const n of ['less', 'more'])
+          this.doc?.getElementById('insp-hidden-' + field + '-' + n)?.setProperties({ disabled: region.locked });
       }
       text('insp-hidden-brightness-value', 'Brightness ' + Math.round(region.brightness * 100) + '%');
-      this.doc?.getElementById('insp-hidden-brightness-less')?.setProperties({ disabled: region.locked || region.brightness <= .2 });
-      this.doc?.getElementById('insp-hidden-brightness-more')?.setProperties({ disabled: region.locked || region.brightness >= 1.8 });
-      text('insp-hidden-mode-label','Fill: '+region.mode[0].toUpperCase()+region.mode.slice(1));
-      show('insp-hidden-inpaint',alignedCapture()&&canInpaint(loadAIConfig()));
-      for(const btn of ['rotate','mode','restore','inpaint'])this.doc?.getElementById('insp-hidden-'+btn)?.setProperties({disabled:region.locked});
+      this.doc
+        ?.getElementById('insp-hidden-brightness-less')
+        ?.setProperties({ disabled: region.locked || region.brightness <= 0.2 });
+      this.doc
+        ?.getElementById('insp-hidden-brightness-more')
+        ?.setProperties({ disabled: region.locked || region.brightness >= 1.8 });
+      text('insp-hidden-mode-label', 'Fill: ' + region.mode[0].toUpperCase() + region.mode.slice(1));
+      show('insp-hidden-inpaint', alignedCapture() && canInpaint(loadAIConfig()));
+      for (const btn of ['rotate', 'mode', 'restore', 'inpaint'])
+        this.doc?.getElementById('insp-hidden-' + btn)?.setProperties({ disabled: region.locked });
     } else if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
       const clear = wallClearLength(plan, w);
       const centre = wallLength(plan, w);
-      const lengthText = Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
-      const from = w.thicknessFrom === 'faces' ? ', measured from both faces' : w.thicknessFrom === 'default' ? ', assumed: only one face seen' : w.thicknessFrom === 'manual' ? ', set by you' : '';
+      const lengthText =
+        Math.abs(clear - centre) > 0.25 ? `${formatLength(clear)} between real walls` : `${formatLength(centre)} long`;
+      const from =
+        w.thicknessFrom === 'faces'
+          ? ', measured from both faces'
+          : w.thicknessFrom === 'default'
+            ? ', assumed: only one face seen'
+            : w.thicknessFrom === 'manual'
+              ? ', set by you'
+              : '';
       text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
-      text('wall-length-value','Length '+formatLength(clear));
-      text('wall-height-value','Height '+formatLength(w.height));
-      text('wall-thick-value','Thickness '+formatLength(w.thickness));
+      text('wall-length-value', 'Length ' + formatLength(clear));
+      text('wall-height-value', 'Height ' + formatLength(w.height));
+      text('wall-thick-value', 'Thickness ' + formatLength(w.thickness));
       show('wall-studs', w.kind === 'new');
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
@@ -681,14 +1089,29 @@ export class InspectorSystem extends createSystem({
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
       text('insp-title', r.name);
-      text('insp-info', face ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor` : 'Walls around it are no longer closed.');
+      text(
+        'insp-info',
+        face
+          ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor`
+          : 'Walls around it are no longer closed.',
+      );
       ROOM_CHIPS.forEach((n, i) => pick(`rn-${i}`, r.name === n || r.name.startsWith(`${n} `)));
       for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
-      text('ceiling-height-value',c.height===null?'Height':'Height '+formatLength(c.height));
+      text('ceiling-height-value', c.height === null ? 'Height' : 'Height ' + formatLength(c.height));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
-      only('room-name-head', 'room-row', 'room-floor-head', 'room-floor-row', 'room-ceiling-head', 'room-ceiling-row', ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []), ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []), 'ceil-info');
+      only(
+        'room-name-head',
+        'room-row',
+        'room-floor-head',
+        'room-floor-row',
+        'room-ceiling-head',
+        'room-ceiling-row',
+        ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []),
+        ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []),
+        'ceil-info',
+      );
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
     } else if (kind === Selection.Cutout) {
       const c = plan.cutouts.find((x) => x.id === id)!;
@@ -696,19 +1119,31 @@ export class InspectorSystem extends createSystem({
       const vs = c.points.map((p) => p.v);
       const shape = c.points.length === 4 ? 'Cut-out' : `Cut-out (${c.points.length} corners)`;
       text('insp-title', shape);
-      text('insp-info', `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor. ${this.cutStatus(kind, id)}`);
-      text('cut-width-value',formatLength(Math.max(...us)-Math.min(...us)));
-      text('cut-height-value',formatLength(Math.max(...vs)-Math.min(...vs)));
-      text('cut-sill-value','Sill '+formatLength(Math.min(...vs)));
-      const colors=['Orange','Blue','Mint','Pink','White'];
-      text('cutout-color-label','Outline: '+(colors[CUTOUT_COLORS.findIndex(color=>color===(c.color??CUTOUT_DEFAULT_COLOR))]??c.color??'Orange'));
-      only('cutout-size-row','cutout-color-row');
+      text(
+        'insp-info',
+        `${formatLength(Math.max(...us) - Math.min(...us))} wide, ${formatLength(Math.max(...vs) - Math.min(...vs))} tall, ${formatLength(Math.min(...vs))} off the floor. ${this.cutStatus(kind, id)}`,
+      );
+      text('cut-width-value', formatLength(Math.max(...us) - Math.min(...us)));
+      text('cut-height-value', formatLength(Math.max(...vs) - Math.min(...vs)));
+      text('cut-sill-value', 'Sill ' + formatLength(Math.min(...vs)));
+      const colors = ['Orange', 'Blue', 'Mint', 'Pink', 'White'];
+      text(
+        'cutout-color-label',
+        'Outline: ' +
+          (colors[CUTOUT_COLORS.findIndex((color) => color === (c.color ?? CUTOUT_DEFAULT_COLOR))] ??
+            c.color ??
+            'Orange'),
+      );
+      only('cutout-size-row', 'cutout-color-row');
     } else if (kind === Selection.Soffit) {
       const sf = fixtureSoffits(plan).find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
       text('insp-title', 'Soffit');
-      text('insp-info', `${len ? `${formatLength(len)} long, ` : ''}${sf.width ? `${formatLength(sf.width)} wide, ` : ''}bottom ${formatLength(sf.bottom)} off the floor`);
-      text('soffit-elev-value',formatLength(sf.bottom));
+      text(
+        'insp-info',
+        `${len ? `${formatLength(len)} long, ` : ''}${sf.width ? `${formatLength(sf.width)} wide, ` : ''}bottom ${formatLength(sf.bottom)} off the floor`,
+      );
+      text('soffit-elev-value', formatLength(sf.bottom));
       only('soffit-clearance-row');
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
@@ -718,15 +1153,18 @@ export class InspectorSystem extends createSystem({
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
       const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
       if (onReal) {
-        text('insp-title', `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`);
+        text(
+          'insp-title',
+          `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`,
+        );
         text('door-kind-label', o.kind === 'new' ? 'Mark as existing' : 'Mark as planned');
         const status = this.cutStatus(kind, id);
         if (status) text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall. ${status}`);
       }
-      text('door-height-value','Height '+formatLength(o.height));
-      text('door-sill-value','Sill '+formatLength(o.sill));
-      only('door-row','door-width-row','door-size-row');
-      show('door-sill-val',o.type!=='door');
+      text('door-height-value', 'Height ' + formatLength(o.height));
+      text('door-sill-value', 'Sill ' + formatLength(o.sill));
+      only('door-row', 'door-width-row', 'door-size-row');
+      show('door-sill-val', o.type !== 'door');
       show('door-kind', onReal);
     }
   }
@@ -739,12 +1177,14 @@ export class InspectorSystem extends createSystem({
   /** The cut the selection is, if any (a removed wall, a new opening in a real wall, a cut-out): its preview line. */
   private cutStatus(kind: string, id: string): string {
     const plan = editTarget().plan;
-    if(kind===Selection.HiddenRegion)return hiddenRegionStatus(id)+'|'+(alignedCapture()&&canInpaint(loadAIConfig()));
+    if (kind === Selection.HiddenRegion)
+      return hiddenRegionStatus(id) + '|' + (alignedCapture() && canInpaint(loadAIConfig()));
     if (kind === Selection.Cutout) return previewStatus(id);
     if (kind === Selection.Wall && plan.walls.find((w) => w.id === id)?.demolish) return previewStatus(id);
     if (kind === Selection.Door) {
       const o = plan.openings.find((x) => x.id === id);
-      if (o && o.kind === 'new' && plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing') return previewStatus(id);
+      if (o && o.kind === 'new' && plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing')
+        return previewStatus(id);
     }
     return '';
   }
@@ -785,8 +1225,12 @@ export class InspectorSystem extends createSystem({
     if (!panel || !this.leader.visible) return;
     panel.getWorldPosition(this.leaderStart);
     panel.getWorldDirection(this.leaderDirection);
-    if (this.leaderStart.equals(this.leaderPanelPosition) && this.anchor.equals(this.leaderAnchorPosition)
-      && this.leaderDirection.equals(this.leaderPanelDirection)) return;
+    if (
+      this.leaderStart.equals(this.leaderPanelPosition) &&
+      this.anchor.equals(this.leaderAnchorPosition) &&
+      this.leaderDirection.equals(this.leaderPanelDirection)
+    )
+      return;
     this.leaderPanelPosition.copy(this.leaderStart);
     this.leaderAnchorPosition.copy(this.anchor);
     this.leaderPanelDirection.copy(this.leaderDirection);
@@ -807,20 +1251,29 @@ export class InspectorSystem extends createSystem({
   /** World point the selection is about: wall middle or door center at handle height, room label. */
   private selectionAnchor(plan: Plan, kind: string, id: string, out: Vector3): boolean {
     const { transform } = appContext();
-    if(kind===Selection.HiddenRegion){const r=plan.hiddenRegions.find(r=>r.id===id);if(!r)return false;const w=planToWorld(transform,r);out.set(w.x,(r.z+r.height/2)*INCH_M,w.z);return true;}
+    if (kind === Selection.HiddenRegion) {
+      const r = plan.hiddenRegions.find((r) => r.id === id);
+      if (!r) return false;
+      const w = planToWorld(transform, r);
+      out.set(w.x, (r.z + r.height / 2) * INCH_M, w.z);
+      return true;
+    }
     if (kind === Selection.Measure || kind === Selection.Fixture) {
       const measure = plan.measures.find((m) => m.id === id);
       const f = plan.fixtures.find((item) => item.id === id);
       if (kind === Selection.Measure && measure) {
         const { a, b } = measure;
         const at = planToWorld(transform, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-        out.set(at.x, (a.z + b.z) / 2 * INCH_M, at.z);
+        out.set(at.x, ((a.z + b.z) / 2) * INCH_M, at.z);
       } else if (f) {
         const poly = fixtureFootprint(plan, f);
         if (!poly.length) return false;
-        const center = poly.reduce((sum, p) => ({ x: sum.x + p.x / poly.length, y: sum.y + p.y / poly.length }), { x: 0, y: 0 });
+        const center = poly.reduce((sum, p) => ({ x: sum.x + p.x / poly.length, y: sum.y + p.y / poly.length }), {
+          x: 0,
+          y: 0,
+        });
         const at = planToWorld(transform, center);
-        out.set(at.x, (f.z + fixtureTop(plan, f)) / 2 * INCH_M, at.z);
+        out.set(at.x, ((f.z + fixtureTop(plan, f)) / 2) * INCH_M, at.z);
       } else return false;
       return true;
     }
@@ -854,7 +1307,10 @@ export class InspectorSystem extends createSystem({
     if (kind === Selection.Soffit) {
       const sf = fixtureSoffits(plan).find((x) => x.id === id);
       if (!sf) return false;
-      const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), { x: 0, y: 0 });
+      const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), {
+        x: 0,
+        y: 0,
+      });
       const w = planToWorld(transform, c);
       out.set(w.x, sf.bottom * INCH_M, w.z);
       return true;
@@ -886,43 +1342,91 @@ export class InspectorSystem extends createSystem({
   // --- Keypad ----------------------------------------------------------------
 
   /** What the keypad is typing: the wall's length, its thickness, or how far to move it. */
-  private dimension?: {label:string; currentInches:number;min:number;max:number;allowFeetInches:boolean;apply:(inches:number)=>boolean};
-  private openDimension(field:string):void {
-    const id=this.app()?.getValue(AppState,'selectedId');if(!id)return;
-    const store=editTarget(),plan=store.plan;
-    const spec=(label:string,currentInches:number,min:number,max:number,apply:(value:number)=>boolean)=>
-      this.openKeypad({label,currentInches,min,max,allowFeetInches:true,apply});
-    const w=plan.walls.find(x=>x.id===id),o=plan.openings.find(x=>x.id===id),c=plan.cutouts.find(x=>x.id===id),f=plan.fixtures.find(x=>x.id===id);
-    if(field==='wall-space'&&w&&!w.locked){
-      const target=nearestParallelWall(plan,id);if(!target)return;
-      return spec('Distance to opposite wall',target.gap,.25,2400,v=>{
-        const now=nearestParallelWall(store.plan,id);if(!now||now.id!==target.id)return false;
-        const delta=now.gap-v;return slideWallTo(store,id,now.normal,0,delta)===delta;
+  private dimension?: {
+    label: string;
+    currentInches: number;
+    min: number;
+    max: number;
+    allowFeetInches: boolean;
+    apply: (inches: number) => boolean;
+  };
+  private openDimension(field: string): void {
+    const id = this.app()?.getValue(AppState, 'selectedId');
+    if (!id) return;
+    const store = editTarget(),
+      plan = store.plan;
+    const spec = (label: string, currentInches: number, min: number, max: number, apply: (value: number) => boolean) =>
+      this.openKeypad({ label, currentInches, min, max, allowFeetInches: true, apply });
+    const w = plan.walls.find((x) => x.id === id),
+      o = plan.openings.find((x) => x.id === id),
+      c = plan.cutouts.find((x) => x.id === id),
+      f = plan.fixtures.find((x) => x.id === id);
+    if (field === 'wall-space' && w && !w.locked) {
+      const target = nearestParallelWall(plan, id);
+      if (!target) return;
+      return spec('Distance to opposite wall', target.gap, 0.25, 2400, (v) => {
+        const now = nearestParallelWall(store.plan, id);
+        if (!now || now.id !== target.id) return false;
+        const delta = now.gap - v;
+        return slideWallTo(store, id, now.normal, 0, delta) === delta;
       });
     }
-    if(field==='wall-height'&&w) return spec('Wall height',w.height,24,240,v=>store.edit('Wall height',d=>(setWallHeight(d,id,v),true)));
-    if(o){
-      const host=plan.walls.find(x=>x.id===o.wallId);if(!host)return;
-      if(field==='door-width')return spec('Opening width',o.width,.25,wallLength(plan,host),v=>store.edit('Opening width',d=>setOpeningWidth(d,id,v)));
-      if(field==='door-height')return spec('Opening height',o.height,.25,host.height-o.sill,v=>store.edit('Opening height',d=>setOpeningHeight(d,id,v)));
-      if(field==='door-sill')return spec('Opening sill',o.sill,0,host.height-o.height,v=>store.edit('Opening sill',d=>setOpeningSill(d,id,v)));
+    if (field === 'wall-height' && w)
+      return spec('Wall height', w.height, 24, 240, (v) =>
+        store.edit('Wall height', (d) => (setWallHeight(d, id, v), true)),
+      );
+    if (o) {
+      const host = plan.walls.find((x) => x.id === o.wallId);
+      if (!host) return;
+      if (field === 'door-width')
+        return spec('Opening width', o.width, 0.25, wallLength(plan, host), (v) =>
+          store.edit('Opening width', (d) => setOpeningWidth(d, id, v)),
+        );
+      if (field === 'door-height')
+        return spec('Opening height', o.height, 0.25, host.height - o.sill, (v) =>
+          store.edit('Opening height', (d) => setOpeningHeight(d, id, v)),
+        );
+      if (field === 'door-sill')
+        return spec('Opening sill', o.sill, 0, host.height - o.height, (v) =>
+          store.edit('Opening sill', (d) => setOpeningSill(d, id, v)),
+        );
     }
-    if(c&&field.startsWith('cut-')){
-      const b=cutoutBounds(c),key=field.slice(4) as 'width'|'height'|'sill';
-      return spec('Cutout '+key,key==='sill'?b.v:b[key],key==='sill'?0:2,2400,v=>store.edit('Resize cutout',d=>setCutoutBounds(d,id,{[key]:v})));
+    if (c && field.startsWith('cut-')) {
+      const b = cutoutBounds(c),
+        key = field.slice(4) as 'width' | 'height' | 'sill';
+      return spec('Cutout ' + key, key === 'sill' ? b.v : b[key], key === 'sill' ? 0 : 2, 2400, (v) =>
+        store.edit('Resize cutout', (d) => setCutoutBounds(d, id, { [key]: v })),
+      );
     }
-    if(f?.category==='soffit'&&field==='soffit-elev'){
-      const top=plan.settings.joistHeight??plan.settings.wallHeight;
-      return spec('Soffit clearance',f.z,0.25,top-1,v=>store.edit('Soffit clearance',d=>(updateFixture(d,id,{z:v}),true)));
+    if (f?.category === 'soffit' && field === 'soffit-elev') {
+      const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
+      return spec('Soffit clearance', f.z, 0.25, top - 1, (v) =>
+        store.edit('Soffit clearance', (d) => (updateFixture(d, id, { z: v }), true)),
+      );
     }
-    if(f&&field.startsWith('fixture-')){
-      const key=field.slice(8) as 'width'|'depth'|'height'|'z';
-      return spec(key==='z'?'Elevation':key,key==='height'?fixtureTop(plan,f)-f.z:f[key],key==='z'?0:.25,2400,v=>store.edit('Resize fixture',d=>(updateFixture(d,id,{[key]:v}),true)));
+    if (f && field.startsWith('fixture-')) {
+      const key = field.slice(8) as 'width' | 'depth' | 'height' | 'z';
+      return spec(
+        key === 'z' ? 'Elevation' : key,
+        key === 'height' ? fixtureTop(plan, f) - f.z : f[key],
+        key === 'z' ? 0 : 0.25,
+        2400,
+        (v) => store.edit('Resize fixture', (d) => (updateFixture(d, id, { [key]: v }), true)),
+      );
     }
-    if(field==='ceiling'){
-      const r=plan.rooms.find(x=>x.id===id);if(!r)return;
-      const h=ceilingFor(plan,r,faceAt(findRoomFaces(plan),r.seed)?.outline??null).height;
-      if(h!==null)return spec('Ceiling height',h,1,plan.settings.joistHeight??2400,v=>store.edit('Ceiling height',d=>{const room=d.rooms.find(x=>x.id===id);if(!room)return false;room.ceilingHeight=v;return true;}));
+    if (field === 'ceiling') {
+      const r = plan.rooms.find((x) => x.id === id);
+      if (!r) return;
+      const h = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null).height;
+      if (h !== null)
+        return spec('Ceiling height', h, 1, plan.settings.joistHeight ?? 2400, (v) =>
+          store.edit('Ceiling height', (d) => {
+            const room = d.rooms.find((x) => x.id === id);
+            if (!room) return false;
+            room.ceilingHeight = v;
+            return true;
+          }),
+        );
     }
   }
   private kpMode: 'length' | 'thickness' | 'move' = 'length';
@@ -932,34 +1436,45 @@ export class InspectorSystem extends createSystem({
   private openKeypad(mode: 'length' | 'thickness' | 'move' | NonNullable<InspectorSystem['dimension']>): void {
     const app = this.app();
     const id = app?.getValue(AppState, 'selectedId');
-    if (app && inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), app.getValue(AppState, 'selectedId') ?? '')?.locked)
+    if (
+      app &&
+      inspectorLockable(
+        editTarget().plan,
+        app.getValue(AppState, 'selectedKind'),
+        app.getValue(AppState, 'selectedId') ?? '',
+      )?.locked
+    )
       return this.say('Unlock the selected item first.');
     const plan = editTarget().plan;
     const wall = plan.walls.find((w) => w.id === id);
-    if (typeof mode==='string'&&!wall) return;
-    this.dimension=typeof mode==='string'?undefined:mode;
+    if (typeof mode === 'string' && !wall) return;
+    this.dimension = typeof mode === 'string' ? undefined : mode;
     this.typing = true;
     this.buffer = '';
-    this.kpMode = typeof mode==='string'?mode:'length';
+    this.kpMode = typeof mode === 'string' ? mode : 'length';
     this.moveToward = false;
     const label =
-      typeof mode!=='string' ? `${mode.label} (now ${formatLength(mode.currentInches)})` : mode === 'length'
-        ? `Wall length (now ${formatLength(wallClearLength(plan, wall!))})`
-        : mode === 'thickness'
-          ? `Thickness (now ${formatLength(wall!.thickness)}${wall!.knownFace ? '; the seen face stays put' : ''})`
-          : 'Move the wall by';
+      typeof mode !== 'string'
+        ? `${mode.label} (now ${formatLength(mode.currentInches)})`
+        : mode === 'length'
+          ? `Wall length (now ${formatLength(wallClearLength(plan, wall!))})`
+          : mode === 'thickness'
+            ? `Thickness (now ${formatLength(wall!.thickness)}${wall!.knownFace ? '; the seen face stays put' : ''})`
+            : 'Move the wall by';
     this.kpDoc?.getElementById<UIKit.Text>('kp-label')?.setProperties({ text: label });
     this.keypadError('');
     this.kpDoc?.getElementById('kflip')?.setProperties({ display: mode === 'move' ? 'flex' : 'none' });
     this.kpDoc?.getElementById<UIKit.Text>('kflip-label')?.setProperties({ text: 'Away from me' });
     this.showBuffer();
-    const source = this.panel?.object3D, target = this.keypad?.object3D;
+    const source = this.panel?.object3D,
+      target = this.keypad?.object3D;
     if (source && target) {
       target.position.copy(source.position);
       target.quaternion.copy(source.quaternion);
       target.translateZ(0.02);
     }
-    if (target && isPanelOutOfRange(target, this.player.head)) placePanelInFront(target, this.player.head, { distance: 0.8, elevation: -0.12 });
+    if (target && isPanelOutOfRange(target, this.player.head))
+      placePanelInFront(target, this.player.head, { distance: 0.8, elevation: -0.12 });
     setPanelActive(this.panel, false);
     setPanelActive(this.keypad, true);
   }
@@ -973,8 +1488,10 @@ export class InspectorSystem extends createSystem({
 
   private showBuffer(): void {
     this.kpDoc?.getElementById<UIKit.Text>('kp-value')?.setProperties({ text: this.buffer ? this.buffer : '_' });
-    const inches=parseLength(this.buffer);
-    this.kpDoc?.getElementById<UIKit.Text>('kp-preview')?.setProperties({text:inches===null?'':formatLength(inches)});
+    const inches = parseLength(this.buffer);
+    this.kpDoc
+      ?.getElementById<UIKit.Text>('kp-preview')
+      ?.setProperties({ text: inches === null ? '' : formatLength(inches) });
   }
 
   private keypadError(text: string): void {
@@ -982,12 +1499,22 @@ export class InspectorSystem extends createSystem({
   }
 
   private commitKeypad(): void {
-    if(this.dimension){
-      const entry=this.dimension,value=parseLength(this.buffer);
-      if(value===null||value<entry.min||value>entry.max||(!entry.allowFeetInches&&this.buffer.includes("'"))||!entry.apply(value)){
-        this.keypadError('Dimension does not fit. Check the value and available space.');return;
+    if (this.dimension) {
+      const entry = this.dimension,
+        value = parseLength(this.buffer);
+      if (
+        value === null ||
+        value < entry.min ||
+        value > entry.max ||
+        (!entry.allowFeetInches && this.buffer.includes("'")) ||
+        !entry.apply(value)
+      ) {
+        this.keypadError('Dimension does not fit. Check the value and available space.');
+        return;
       }
-      this.say(`${entry.label}: ${formatLength(value)}`);this.closeKeypad();return;
+      this.say(`${entry.label}: ${formatLength(value)}`);
+      this.closeKeypad();
+      return;
     }
     if (this.kpMode !== 'length') return this.commitWallEdit();
     const length = parseLength(this.buffer);
@@ -1017,7 +1544,10 @@ export class InspectorSystem extends createSystem({
     });
     if (!ok) {
       // Keep what you typed and say why, so you can fix it.
-      const why = store.blocked.count !== refused ? store.blocked.message : 'That length does not work for this wall (both ends are joined to walls that cannot move).';
+      const why =
+        store.blocked.count !== refused
+          ? store.blocked.message
+          : 'That length does not work for this wall (both ends are joined to walls that cannot move).';
       this.keypadError(why);
       this.say(why);
       return;
@@ -1031,7 +1561,11 @@ export class InspectorSystem extends createSystem({
     const value = parseLength(this.buffer);
     const label = (t: string) => this.keypadError(t);
     if (value === null || (this.kpMode === 'thickness' ? value < 0.5 || value > 36 : value <= 0)) {
-      label(this.kpMode === 'thickness' ? 'Thickness between 1/2" and 36", e.g. 5 1/2' : "Can't read that. Try 1 1/4\" or 2' 3\"");
+      label(
+        this.kpMode === 'thickness'
+          ? 'Thickness between 1/2" and 36", e.g. 5 1/2'
+          : 'Can\'t read that. Try 1 1/4" or 2\' 3"',
+      );
       return;
     }
     const id = this.app()?.getValue(AppState, 'selectedId') as string | undefined;
@@ -1052,7 +1586,9 @@ export class InspectorSystem extends createSystem({
       const me = worldToPlan(appContext().transform, { x: this.head.x, z: this.head.z });
       const mine = (me.x - a.x) * n.x + (me.y - a.y) * n.y >= 0 ? 1 : -1;
       const sign = (this.moveToward ? 1 : -1) * mine;
-      ok = store.edit('Move wall', (d) => (moveWall(d, id, { x: n.x * sign * value, y: n.y * sign * value }), true)) === true;
+      ok =
+        store.edit('Move wall', (d) => (moveWall(d, id, { x: n.x * sign * value, y: n.y * sign * value }), true)) ===
+        true;
     }
     if (!ok) {
       const why = store.blocked.count !== refused ? store.blocked.message : 'That does not work for this wall.';
@@ -1060,13 +1596,17 @@ export class InspectorSystem extends createSystem({
       this.say(why);
       return;
     }
-    this.say(this.kpMode === 'thickness' ? `Wall now ${formatLength(value)} thick${wall.knownFace ? '; the face the scan saw stays put' : ''}.` : `Moved ${formatLength(value)} ${this.moveToward ? 'toward' : 'away from'} you.`);
+    this.say(
+      this.kpMode === 'thickness'
+        ? `Wall now ${formatLength(value)} thick${wall.knownFace ? '; the face the scan saw stays put' : ''}.`
+        : `Moved ${formatLength(value)} ${this.moveToward ? 'toward' : 'away from'} you.`,
+    );
     this.closeKeypad();
   }
 
   private closeKeypad(): void {
     this.typing = false;
-    this.dimension=undefined;
+    this.dimension = undefined;
     setPanelActive(this.keypad, false);
     setPanelActive(this.panel, this.shownKey !== '');
     this.planVersion = '';
