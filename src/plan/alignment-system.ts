@@ -3,6 +3,8 @@ import { interaction } from '../input/interaction-router.js';
 import {
   XRPlane,
   createSystem,
+  Group,
+  type Sprite,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -14,7 +16,8 @@ import {
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
-import { poseFromTransform, reversedReferenceCorners, solveTwoPoint, worldToPlan } from '../core/alignment.js';
+import { IDENTITY, MAX_SPAN_ERROR_IN, planToWorld, poseFromTransform, reversedReferenceCorners, snapToCorner, solveTwoPoint, worldToPlan } from '../core/alignment.js';
+import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { formatLength } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { debugLog } from '../app/debug-report.js';
@@ -109,6 +112,9 @@ function writeHandle(key: string, uuid: string | null): void {
  */
 /** Reference corners closer than this (metres, about 3 ft) are refused. */
 const MIN_SPAN_M = 0.9;
+const CURSOR_COLOR = 0xa855f7;
+/** Reference corners and a cursor on a real corner. */
+const CORNER_COLOR = 0x46e2bc;
 
 export class AlignmentSystem extends createSystem({
   app: { required: [AppState] },
@@ -158,19 +164,57 @@ export class AlignmentSystem extends createSystem({
   private picks: { x: number; z: number }[] = [];
   private pending: { x: number; z: number } | null = null;
   private cursor!: Mesh;
+  /** The saved reference corners, numbered, in plan space (shown while Align is on). */
+  private readonly refMarks = new Group();
+  private readonly refRings: Mesh[] = [];
+  private readonly refLabels: Sprite[] = [];
+  /** Corner 1 of the pair being pinched now (room space). */
+  private pickedRing!: Mesh;
+  /** Real room corners (Space Setup's), room meters, refreshed twice a second while aligning. */
+  private corners: { x: number; z: number }[] = [];
+  private cornersAt = -Infinity;
   private o = new Vector3();
   private d = new Vector3();
 
   init(): void {
     this.cursor = new Mesh(
       new RingGeometry(0.04, 0.06, 4),
-      new MeshBasicMaterial({ color: 0xa855f7, depthTest: false, transparent: true }),
+      new MeshBasicMaterial({ color: CURSOR_COLOR, depthTest: false, transparent: true }),
     );
     this.cursor.rotation.x = -Math.PI / 2;
     this.cursor.renderOrder = RENDER_ORDER.alignCursor;
     this.cursor.visible = false;
     this.cursor.name = 'AlignCursor';
     this.world.createTransformEntity(this.cursor);
+
+    const ringGeometry = new RingGeometry(0.07, 0.1, 32);
+    const ringMaterial = new MeshBasicMaterial({ color: CORNER_COLOR, depthTest: false, transparent: true, opacity: 0.9 });
+    for (const n of ['1', '2']) {
+      const ring = new Mesh(ringGeometry, ringMaterial);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = RENDER_ORDER.alignCursor;
+      ring.name = `AlignReference${n}`;
+      const label = makeTextSprite(n, 0.12);
+      label.name = `AlignReferenceLabel${n}`;
+      this.refRings.push(ring);
+      this.refLabels.push(label);
+      this.refMarks.add(ring, label);
+    }
+    this.refMarks.name = 'AlignReferences';
+    this.refMarks.visible = false;
+    planSpace.add(this.refMarks);
+    this.pickedRing = new Mesh(ringGeometry, ringMaterial);
+    this.pickedRing.rotation.x = -Math.PI / 2;
+    this.pickedRing.renderOrder = RENDER_ORDER.alignCursor;
+    this.pickedRing.name = 'AlignPickedCorner';
+    this.pickedRing.visible = false;
+    this.world.createTransformEntity(this.pickedRing);
+    this.cleanupFuncs.push(() => {
+      this.refMarks.removeFromParent();
+      for (const label of this.refLabels) disposeTextSprite(label);
+      ringGeometry.dispose();
+      ringMaterial.dispose();
+    });
 
     const xr = this.world.renderer.xr;
     const onStart = () => {
@@ -234,16 +278,59 @@ export class AlignmentSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     if (tool !== Tool.Align || !inXR) {
       this.cursor.visible = false;
+      this.refMarks.visible = this.pickedRing.visible = false;
       this.picks.length = 0;
       return;
     }
-    const floor = interaction.roomPointerActive ? this.floorPoint() : null;
+    this.showReferences();
+    const aimed = interaction.roomPointerActive ? this.floorPoint() : null;
+    // On a real corner when one is near: a corner picked by eye along a floor ray is inches off.
+    const snapped = aimed ? snapToCorner(aimed, this.realCorners()) : null;
+    const floor = snapped ? { x: snapped.x, z: snapped.z } : null;
     this.cursor.visible = floor !== null && interaction.roomPointerActive;
     if (floor) this.cursor.position.set(floor.x, 0.003, floor.z);
+    (this.cursor.material as MeshBasicMaterial).color.setHex(snapped?.snapped ? CORNER_COLOR : CURSOR_COLOR);
     const ev = this.select.update(this.input.xr, this.session, () => {
       this.pending = floor ? { ...floor } : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, frame, refSpace);
+  }
+
+  /** Space Setup's room corners in room meters (cached: the walls change rarely). */
+  private realCorners(): { x: number; z: number }[] {
+    const now = performance.now();
+    if (now - this.cornersAt < 500) return this.corners;
+    this.cornersAt = now;
+    const t = appContext().transform;
+    const faces = spaceSetupSegments(this.queries.planes.entities)
+      .filter((w) => w.label === 'wall')
+      .flatMap((w) => w.faces ?? [w]);
+    this.corners = roomCorners(faces).map((c) => planToWorld(t, { x: c.x / INCH_M, y: c.y / INCH_M }));
+    return this.corners;
+  }
+
+  /**
+   * The recorded reference corners, numbered 1 and 2, where the plan has
+   * them, so you know which real corners to pinch and in what order; the
+   * one to pinch next is drawn larger. Corner 1 of a pair in progress is
+   * marked where you pinched it.
+   */
+  private showReferences(): void {
+    const ref = appContext().session.store.plan.reference;
+    this.refMarks.visible = !!ref;
+    if (ref) {
+      [ref.r1, ref.r2].forEach((r, i) => {
+        const p = planToWorld(IDENTITY, r);
+        const next = i === Math.min(this.picks.length, 1);
+        this.refRings[i]!.position.set(p.x, 0.004, p.z);
+        this.refRings[i]!.scale.setScalar(next ? 1.4 : 1);
+        this.refLabels[i]!.position.set(p.x, 0.3, p.z);
+        this.refLabels[i]!.material.opacity = next ? 1 : 0.55;
+      });
+    }
+    const first = this.picks[0];
+    this.pickedRing.visible = !!first;
+    if (first) this.pickedRing.position.set(first.x, 0.004, first.z);
   }
 
   private floorPoint(): { x: number; z: number } | null {
@@ -612,7 +699,13 @@ export class AlignmentSystem extends createSystem({
     this.pending = null;
     if (!p) return this.say(app, 'Aim at the floor in a real corner.');
     this.picks.push(p);
-    if (this.picks.length < 2) return this.say(app, 'Corner 1 marked. Now pinch a second real corner, far from the first.');
+    if (this.picks.length < 2)
+      return this.say(
+        app,
+        appContext().session.store.plan.reference
+          ? 'Corner 1 marked. Now pinch corner 2, where the 2 shows.'
+          : 'Corner 1 marked. Now pinch a second real corner, far from the first.',
+      );
     const [w1, w2] = this.picks;
     this.picks.length = 0;
     // Two corners close together give a poor fix (and a saved pair that is
@@ -634,6 +727,11 @@ export class AlignmentSystem extends createSystem({
       return this.say(app, 'These corners appear reversed. Start with the original first reference corner.');
     const sol = solveTwoPoint(ref.r1, ref.r2, w1, w2);
     if (!sol) return this.say(app, 'Those corners are too close together. Pick two corners at least a few feet apart.');
+    if (Math.abs(sol.spanError) > MAX_SPAN_ERROR_IN)
+      return this.say(
+        app,
+        `Those corners are ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer together'} than corners 1 and 2. They are probably not the same two corners: pinch corner 1, then corner 2, where the numbers show.`,
+      );
     t.theta = sol.transform.theta;
     t.tx = sol.transform.tx;
     t.tz = sol.transform.tz;
