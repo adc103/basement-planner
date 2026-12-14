@@ -2,18 +2,28 @@ import { Vector3, type Entity, type Object3D } from '@iwsdk/core';
 
 export type PanelHand = 'left' | 'right';
 export const PANEL_HANDS: readonly PanelHand[] = ['right', 'left'];
-export const PANEL_IDS = [
-  'workspace',
-  'keyboard',
-  'settings',
-  'inspector',
-  'keypad',
-  'menu',
-  'scan-panel',
-  'spatial-surface',
-  'welcome-panel',
-] as const;
-export type PanelId = (typeof PANEL_IDS)[number];
+/**
+ * Every UIKitML panel in the scene, by scene entity id, in pointer order.
+ * floating: opens in front of you, can be moved by its grip and animates
+ * open. fixed: stays where it is put (the wrist menu, the welcome card).
+ * Add a panel here and the pointer, native layers, grip, open animation and
+ * room-label cover all pick it up.
+ */
+export const PANELS = {
+  workspace: 'floating',
+  keyboard: 'floating',
+  settings: 'floating',
+  inspector: 'floating',
+  keypad: 'floating',
+  menu: 'fixed',
+  'scan-panel': 'floating',
+  'spatial-surface': 'floating',
+  'welcome-panel': 'fixed',
+} as const;
+export type PanelId = keyof typeof PANELS;
+export const PANEL_IDS = Object.keys(PANELS) as readonly PanelId[];
+export const FLOATING_PANEL_IDS: readonly PanelId[] = PANEL_IDS.filter((id) => PANELS[id] === 'floating');
+export const isFloatingPanel = (id: string): boolean => (PANELS as Record<string, string>)[id] === 'floating';
 
 interface NativeHit {
   object: Object3D;

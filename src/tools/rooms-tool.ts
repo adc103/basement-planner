@@ -1,3 +1,4 @@
+import { PANEL_IDS } from '../input/panel-pointer.js';
 import { say } from '../app/say.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
@@ -50,16 +51,8 @@ export class RoomsToolSystem extends createSystem({
     this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
-    for (const id of [
-      'menu',
-      'inspector',
-      'keypad',
-      'workspace',
-      'keyboard',
-      'settings',
-      'scan-panel',
-      'spatial-surface',
-    ]) {
+    // Panels with a <id>-root element hide the room labels behind them.
+    for (const id of PANEL_IDS) {
       const panel = this.world.getSceneEntity(id);
       const root = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById(id + '-root');
       if (panel && root)

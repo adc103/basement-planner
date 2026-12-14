@@ -2,10 +2,9 @@ import { feedback } from './feedback.js';
 import { createSystem, InputComponent, DistanceGrabbable, Grabbed, GrabSystem, MovementMode, Vector3, type Entity, type Object3D } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
 import { OneEuroFilter } from '../ui/one-euro.js';
-import { panelPointers, PANEL_HANDS, PANEL_IDS, type PanelHand as Hand } from './panel-pointer.js';
+import { isFloatingPanel, panelPointers, PANEL_HANDS, PANEL_IDS, type PanelHand as Hand } from './panel-pointer.js';
 
 type Priority = 'panel-grip' | 'ui' | 'object-drag' | 'room-tool';
-const FLOATING_PANELS = new Set(['workspace', 'inspector', 'keypad', 'keyboard', 'settings', 'scan-panel', 'spatial-surface']);
 export function nativePanelGripPriority(held: boolean, routed: boolean): boolean { return held || routed; }
 const origin = new Vector3(), direction = new Vector3(0, 0, -1);
 export const interaction = {
@@ -45,7 +44,7 @@ export class InteractionRouterSystem extends createSystem({
         panelPointers.register(id,entity);
         // DistanceGrabbable normally consumes trigger presses. Arm its native
         // ray handle only for our squeeze gesture so ordinary UI clicks stay clicks.
-        if (FLOATING_PANELS.has(id) && entity.hasComponent(DistanceGrabbable)) entity.removeComponent(DistanceGrabbable);
+        if (isFloatingPanel(id) && entity.hasComponent(DistanceGrabbable)) entity.removeComponent(DistanceGrabbable);
       }
     }
     this.cleanupFuncs.push(() => {this.reset();panelPointers.clear();});
@@ -128,7 +127,7 @@ export class InteractionRouterSystem extends createSystem({
     for (const hand of PANEL_HANDS) {
       if (!this.input.xr.gamepads[hand]?.getButtonDown(InputComponent.Squeeze)) continue;
       const owner=panelPointers.gripOwner(this.input.xr.multiPointers[hand]);
-      if(!owner||!FLOATING_PANELS.has(owner.id))continue;
+      if(!owner||!isFloatingPanel(owner.id))continue;
       this.gripEntity=owner.entity;
       interaction.gripHand=hand;
       interaction.gripPanel=owner.root;
