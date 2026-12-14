@@ -144,7 +144,10 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           {kind:'defineModel',id:assetId,model:{kind:'script',bounds:[24,18,30],code:'const until=Date.now()+2500; while(Date.now()<until){}; add(new THREE.BoxGeometry(24,18,30).translate(0,0,15),{color:"#886644",finish:"wood"});'}},
           {kind:'placeFixture',fixture:{id,assetId,kind:'new',shape:'box',category:'table',x:25,y:-75,z:0,width:24,depth:18,height:30,yaw:.25,attachment:{kind:'floor'}}}
         ]});
-        const pending=await waitFor(()=>planSpace.getObjectByName('FixtureLoading:'+id));
+        // The placeholder appears at the first fixture sync after the proposal,
+        // which can take several seconds on a slow CI runner; compiling only
+        // starts there, so a longer wait cannot miss it.
+        const pending=await waitFor(()=>planSpace.getObjectByName('FixtureLoading:'+id),20000);
         if(!pending){
           // Say what the fixture became instead, so a CI failure explains itself.
           const names=[];planSpace.traverse(o=>{if(o.name.endsWith(':'+id))names.push(o.name);});
