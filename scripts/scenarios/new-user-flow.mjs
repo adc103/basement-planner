@@ -39,14 +39,19 @@ setState(app, 'tool', 'walls');
 await sleep(300);
 await pinch({ x: -2.45, y: 0, z: 0 });
 await pinch({ x: 2.45, y: 0, z: -0.04 });
-check('its length reads face to face of the real walls (what you would frame)', /^16' 4/.test(st().message), st().message);
+// IWER's stock sunlit_living_room uses the opposite local wall-plane
+// orientation to Quest. With the headset's -Y convention, its 8-inch walls
+// have centerlines at +/-94.43 in, giving 184.86 in clear between faces.
+// Keep an exact face-to-face regression for this fixture; the transformed
+// Quest plane convention and outward extrusion are covered by unit tests.
+check('its length reads face to face of the imported real walls (what you would frame)', /^15' 7\/8" wall added/.test(st().message), st().message);
 await pinch({ x: 2.45, y: 0, z: -0.04 });
 setState(app, 'tool', 'select');
 await sleep(300);
 await pinch({ x: 1.2, y: 1.5, z: 0 });
 await sleep(300);
 const [ax, ay, bx, by] = st().selectionInfo.split(',').map(Number);
-check('the new wall runs into both real walls (joins them)', Math.abs(ax + 102.43) < 0.5 && Math.abs(bx - 102.43) < 0.5, st().selectionInfo);
+check('the new wall runs into both real walls (joins them)', Math.abs(ax + 94.43) < 0.5 && Math.abs(bx - 94.43) < 0.5, st().selectionInfo);
 check('and stays square', ay === by, st().selectionInfo);
 
 // Name both halves: two rooms, not one big one.

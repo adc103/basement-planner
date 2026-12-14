@@ -35,14 +35,16 @@ await type(['k1', 'k1', 'kspace', 'k1', 'kslash', 'k2', 'kok']);
 await sleep(300);
 const y1 = across();
 check('Thickness... sets it exactly', /11 1\/2" thick, set by you/.test(info()), info());
-// The wall was 8 in thick on the room's face; 3 3/4 in more goes away from the room (the seen face stays).
-check('and the face the scan saw stays put (the centre line moves back half the change)', Math.abs(Math.abs(y1 - y0) - 1.75) < 0.01, `${y0} -> ${y1}`);
+// The seen plane must stay fixed as thickness increases. The emulator's
+// stock plane orientation differs from Quest's, so thickness growth direction
+// is independent of the direction away from the viewer.
+check('and the face the scan saw stays put (the centre line moves back half the change)', Math.abs(y1 - y0 - 1.75) < 0.01, `${y0} -> ${y1}`);
 
 await clickUi('wall-move');
 await type(['k3', 'kok']);
 await sleep(300);
 const y2 = across();
-check('Move by... 3 in slides it 3 in away from you', Math.abs(Math.abs(y2 - y1) - 3) < 0.01 && Math.sign(y2 - y1) === Math.sign(y1 - y0), `${y1} -> ${y2}; ${state(app).message}`);
+check('Move by... 3 in slides it 3 in away from you', Math.abs(y2 - y1 + 3) < 0.01 && /away from you/.test(state(app).message), `${y1} -> ${y2}; ${state(app).message}`);
 await clickUi('wall-move');
 await clickUi('kflip');
 await type(['k3', 'kok']);
