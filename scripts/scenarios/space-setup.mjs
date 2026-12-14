@@ -28,7 +28,13 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.4, z: -2 } });
 let s = await waitFor(app, (v) => v.roomSetup === 'found');
 check('a saved Space Setup room is found within a few seconds', s.roomSetup === 'found', s.roomSetup);
 check('the card says what it has', /^\d+ walls?(, \d+ doors?)?(, \d+ windows?)?/.test(s.roomSetupInfo), s.roomSetupInfo);
-check('and offers Use this room', targets().some((t) => t.name === 'start-import'));
+// The card's buttons lay out a frame or two after the status changes.
+let offered = false;
+for (let i = 0; i < 20 && !offered; i++) {
+  offered = targets().some((t) => t.name === 'start-import');
+  if (!offered) await sleep(150);
+}
+check('and offers Use this room', offered);
 // The log line carries a running build number; the log buffer only keeps 200 lines, so counting lines can go down.
 const builds = () => Math.max(0, ...cli(['browser', 'logs'], { count: 200 }).result.map((l) => +(/\[space-setup\] preview built \((\d+)\)/.exec(l.message)?.[1] ?? 0)));
 const b0 = builds();
