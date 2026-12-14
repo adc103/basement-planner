@@ -53,11 +53,15 @@ import { AppState, Selection, Tool } from '../app-state-component.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Plan } from '../core/plan.js';
 import {
+  angleAround,
   doorClearances,
   handlesFor,
+  rotatedYaw,
   volumeBounds,
   volumeHandlePoint,
+  volumeRotatePoint,
   resizeVolume,
+  type RotateHandle,
   type VolumeHandle,
   type VolumeBounds,
   type Handle,
@@ -178,8 +182,16 @@ type VolumeDrag = DragBase & {
   startZ: number;
   pointerZ: number;
 };
+type RotateDrag = DragBase & {
+  kind: 'volume-rotate';
+  handle: RotateHandle;
+  start: VolumeBounds;
+  startAngle: number;
+  pointerZ: number;
+};
 type Drag =
   | VolumeDrag
+  | RotateDrag
   | ApertureDrag
   | (DragBase & { kind: 'node'; nodeId: string; from?: Vec2; alsoFrom: Vec2[]; offset: Vec2; axis: number; fine: Vec2 })
   | (DragBase & {
@@ -546,6 +558,8 @@ export class EditToolsSystem extends createSystem({
         statusBus.context.activeDragText =
           this.drag.kind === 'volume-resize'
             ? 'Resizing volume'
+            : this.drag.kind === 'volume-rotate'
+              ? 'Turning'
             : this.drag.kind === 'fixture'
               ? this.drag.region
                 ? 'Moving hidden area'
@@ -656,7 +670,7 @@ export class EditToolsSystem extends createSystem({
       w.x,
       (drag.kind === 'pin'
         ? drag.z
-        : drag.kind === 'fixture' || drag.kind === 'aperture' || drag.kind === 'volume-resize'
+        : drag.kind === 'fixture' || drag.kind === 'aperture' || drag.kind === 'volume-resize' || drag.kind === 'volume-rotate'
           ? drag.pointerZ
           : drag.grabZ) * INCH_M,
       w.z,
@@ -671,6 +685,10 @@ export class EditToolsSystem extends createSystem({
     if (drag.kind === 'volume-resize') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       return v ? volumeHandlePoint(v, drag.handle) : null;
+    }
+    if (drag.kind === 'volume-rotate') {
+      const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
+      return v ? volumeRotatePoint(v) : null;
     }
     if (drag.kind === 'node') {
       const n = plan.nodes.find((x) => x.id === drag.nodeId);
@@ -727,7 +745,13 @@ export class EditToolsSystem extends createSystem({
         }
       }
     }
-    if (drag.kind === 'pin' || drag.kind === 'fixture' || drag.kind === 'aperture' || drag.kind === 'volume-resize')
+    if (
+      drag.kind === 'pin' ||
+      drag.kind === 'fixture' ||
+      drag.kind === 'aperture' ||
+      drag.kind === 'volume-resize' ||
+      drag.kind === 'volume-rotate'
+    )
       return;
     const left = pad.getAxesEnteringLeft('xr-standard-thumbstick');
     const right = pad.getAxesEnteringRight('xr-standard-thumbstick');
@@ -1096,8 +1120,10 @@ export class EditToolsSystem extends createSystem({
       const w = planToWorld(transform, h);
       const m = this.handleGroup.children[i] as Mesh;
       m.position.set(w.x, h.z * INCH_M, w.z);
-      // The wall's slide handle is a flatter disc-like blob so it reads differently from corners.
-      m.scale.set(1, h.kind === 'wall' ? 0.6 : 1, 1);
+      // The wall's slide handle is a flatter disc-like blob so it reads differently from corners;
+      // the turn handle is a wide flat puck.
+      if (h.kind === 'volume-rotate') m.scale.set(1.3, 0.45, 1.3);
+      else m.scale.set(1, h.kind === 'wall' ? 0.6 : 1, 1);
     });
     this.setHover(this.hoverHandle && handles.includes(this.hoverHandle) ? this.hoverHandle : null);
   }
@@ -1126,8 +1152,8 @@ export class EditToolsSystem extends createSystem({
       const m = this.handleGroup.children[i] as Mesh | undefined;
       if (!m) return;
       m.material = x === h ? this.handleHoverMat : this.handleMat;
-      const s = (x.kind === 'node' ? 1.2 : 1) * (x === h ? 1.35 : 1);
-      m.scale.set(s, (x.kind === 'wall' ? 0.6 : 1) * s, s);
+      const s = (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : 1) * (x === h ? 1.35 : 1);
+      m.scale.set(s, (x.kind === 'wall' ? 0.6 : x.kind === 'volume-rotate' ? 0.35 : 1) * s, s);
     });
   }
 
@@ -1277,6 +1303,30 @@ export class EditToolsSystem extends createSystem({
   }
 
   private beginDrag(h: Handle): void {
+    if (h.kind === 'volume-rotate') {
+      const store = editTarget(),
+        start = volumeBounds(store.plan, h.id, h.region);
+      if (!start) return;
+      this.smoothOn = false;
+      const reach = this.reachTo(h);
+      const drag: RotateDrag = {
+        kind: 'volume-rotate',
+        handle: h,
+        start: { ...start },
+        startAngle: 0,
+        pointerZ: h.z,
+        grab: { x: h.x, y: h.y },
+        grabZ: h.z,
+        reach,
+        extra: 0,
+        moved: false,
+      };
+      this.drag = drag;
+      drag.startAngle = angleAround(start, this.heldPoint(reach));
+      if (h.region) interaction.draggedHiddenRegion = h.id;
+      store.begin(h.region ? 'Turn hidden area' : 'Turn fixture');
+      return;
+    }
     if (h.kind === 'volume-resize') {
       const store = editTarget(),
         start = volumeBounds(store.plan, h.id, h.region);
@@ -1453,6 +1503,12 @@ export class EditToolsSystem extends createSystem({
       const c = doorClearances(plan, drag.openingId);
       const h = handlesFor(plan, 'door', drag.openingId)[0];
       if (c && h) this.showDimension(`${formatLength(c.fromA)} | ${formatLength(c.fromB)}`, h, 90);
+    } else if (drag.kind === 'volume-rotate') {
+      const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
+      if (v) {
+        const deg = Math.round((((v.yaw * 180) / Math.PI) % 360 + 360) % 360);
+        this.showDimension(`${deg}\u00b0`, volumeRotatePoint(v), v.z + v.height + 6);
+      }
     } else if (drag.kind === 'volume-resize') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       if (v)
@@ -1494,6 +1550,7 @@ export class EditToolsSystem extends createSystem({
     const store = editTarget();
     const plan = store.plan;
     if (drag.kind === 'volume-resize') return this.continueVolumeResize(app, drag);
+    if (drag.kind === 'volume-rotate') return this.continueVolumeRotate(app, drag);
     if (drag.kind === 'aperture') return this.continueAperture(drag);
     if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
     if (drag.kind === 'fixture') return this.continueFixtureDrag(app, drag);
@@ -1706,6 +1763,34 @@ export class EditToolsSystem extends createSystem({
     if (reach <= 0 || reach > REACH_MAX_M) return null;
     const p = worldToPlan(appContext().transform, { x: origin.x + dir.x * reach, z: origin.z + dir.z * reach });
     return { ...p, z: (origin.y + dir.y * reach) / INCH_M };
+  }
+
+  /** Turn handle: the box turns about its center as far as the handle went round it, with 15 degree detents. */
+  private continueVolumeRotate(app: Entity, drag: RotateDrag): void {
+    const store = editTarget(),
+      plan = store.plan,
+      h = drag.handle,
+      current = volumeBounds(plan, h.id, h.region);
+    if (!current) return this.cancelDrag();
+    const p = this.heldPoint(drag.reach);
+    const raw = rotatedYaw(drag.start.yaw, drag.startAngle, angleAround(drag.start, p));
+    // The same click-or-drag rule as everything else: the arc the handle travelled.
+    const radius = Math.hypot(drag.grab.x - drag.start.x, drag.grab.y - drag.start.y);
+    if (!drag.moved && Math.abs(raw - drag.start.yaw) * radius < dragStartIn(drag.reach)) return;
+    const yaw = detentYaw(raw);
+    if (Math.abs(yaw - current.yaw) < 1e-4) return;
+    const before = Math.round(current.yaw / (Math.PI / 12));
+    store.edit(h.region ? 'Turn hidden area' : 'Turn fixture', (d) => {
+      if (h.region) {
+        const r = d.hiddenRegions.find((r) => r.id === h.id);
+        if (r && !r.locked) r.yaw = yaw;
+      } else updateFixture(d, h.id, { yaw });
+    });
+    if (store.plan !== plan) {
+      drag.moved = true;
+      if (Math.round(yaw / (Math.PI / 12)) !== before) feedback.emit('detent', 'right', this.held3);
+      this.dragStatus(app, 'Turning.');
+    }
   }
 
   private continueVolumeResize(app: Entity, drag: VolumeDrag): void {
@@ -2080,7 +2165,7 @@ export class EditToolsSystem extends createSystem({
         if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
       }
     }
-    if (drag.kind === 'volume-resize')
+    if (drag.kind === 'volume-resize' || drag.kind === 'volume-rotate')
       this.selectItem(
         app,
         drag.handle.region
@@ -2114,7 +2199,7 @@ export class EditToolsSystem extends createSystem({
       app.setValue(
         AppState,
         'message',
-        `${drag.kind === 'volume-resize' ? 'Resized.' : 'Moved.'}${summary} Undo puts it back.`,
+        `${drag.kind === 'volume-resize' ? 'Resized.' : drag.kind === 'volume-rotate' ? 'Turned.' : 'Moved.'}${summary} Undo puts it back.`,
       );
     }
   }
@@ -2189,7 +2274,7 @@ export class EditToolsSystem extends createSystem({
           (drag.kind === 'fixture' && drag.flush) || (drag.kind === 'pin' && drag.on) || this.dragSnapped
             ? SELECTION_COLOR.snapped
             : SELECTION_COLOR.grabbed;
-        if (drag.kind === 'volume-resize') {
+        if (drag.kind === 'volume-resize' || drag.kind === 'volume-rotate') {
           kind = drag.handle.region ? Selection.HiddenRegion : Selection.Fixture;
           id = drag.handle.id;
         } else if (drag.kind === 'fixture') {
@@ -2213,7 +2298,7 @@ export class EditToolsSystem extends createSystem({
         }
       } else if (this.hoverHandle) {
         const h = this.hoverHandle;
-        if (h.kind === 'volume-resize') {
+        if (h.kind === 'volume-resize' || h.kind === 'volume-rotate') {
           kind = h.region ? Selection.HiddenRegion : Selection.Fixture;
           id = h.id;
         } else if (h.kind === 'cutout-vertex') {

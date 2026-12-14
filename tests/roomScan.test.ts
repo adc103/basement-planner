@@ -281,7 +281,7 @@ it('fits a rectangular scanned fixture and keeps every resize on its own axis',a
   expect(f.width).toBeCloseTo(60,6);expect(f.depth).toBeCloseTo(30,6);expect(f.yaw).toBeCloseTo(yaw,6);
   plan.fixtures.push(f);
   const poly=fixtureFootprint(plan,f),bounds=volumeBounds(plan,f.id,false)!;
-  const handles=handlesFor(plan,'fixture',f.id);expect(handles).toHaveLength(5);
+  const handles=handlesFor(plan,'fixture',f.id).filter(h=>h.kind==='volume-resize'&&Math.abs(h.sx)+Math.abs(h.sy)+Number(h.top)===1);expect(handles).toHaveLength(5);
   for(const h of handles){
     if(h.kind!=='volume-resize')throw Error('Expected volume handle');
     if(!h.top){
@@ -332,7 +332,7 @@ it('resizes a skewed scan box through the actual store edit path',async()=>{
     const poly=fixtureFootprint(store.plan,actual);
     expect(dist(poly[0],poly[1])).toBeCloseTo(actual.width);
     expect(dist(poly[1],poly[2])).toBeCloseTo(actual.depth);
-    for(const handle of handlesFor(store.plan,'fixture',f.id))if(handle.kind==='volume-resize'&&!handle.top)expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-handle.x,(p.y+q.y)/2-handle.y)<1e-6;})).toBe(true);
+    for(const handle of handlesFor(store.plan,'fixture',f.id))if(handle.kind==='volume-resize'&&!handle.top&&(handle.sx===0||handle.sy===0))expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-handle.x,(p.y+q.y)/2-handle.y)<1e-6;})).toBe(true);
   }
 });
 
