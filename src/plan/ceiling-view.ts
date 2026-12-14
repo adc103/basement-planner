@@ -16,7 +16,9 @@ import {
   LineBasicMaterial,
   LineSegments,
   Mesh,
-  MeshStandardMaterial, ShapeUtils, Vector2,
+  MeshStandardMaterial,
+  ShapeUtils,
+  Vector2,
 } from '@iwsdk/core';
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld } from '../core/alignment.js';
@@ -49,9 +51,9 @@ export class CeilingViewSystem extends createSystem({
   private ceilingMat!: MeshStandardMaterial;
   private soffitMat!: MeshStandardMaterial;
   private plan?: Plan;
-  private readonly customMaterials=new ProceduralMaterialCache();
-  private readonly customCeilings:{entity:Entity;open:boolean}[]=[];
-  private immersive=false;
+  private readonly customMaterials = new ProceduralMaterialCache();
+  private readonly customCeilings: { entity: Entity; open: boolean }[] = [];
+  private immersive = false;
   private display = '';
   /** One entity per painted room: a sheet just under the joist line, depth-occluded. */
   private paintEntities: Entity[] = [];
@@ -62,13 +64,18 @@ export class CeilingViewSystem extends createSystem({
     this.soffitMat = new MeshStandardMaterial({ color: 0xd9d2f2, roughness: 0.9, metalness: 0 });
     this.ceilings = this.mesh('Ceilings', this.ceilingMat);
     this.soffits = this.mesh('Soffits', this.soffitMat);
-    this.lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x6b6f76, transparent: true, opacity: 0.8 }));
+    this.lines = new LineSegments(
+      new BufferGeometry(),
+      new LineBasicMaterial({ color: 0x6b6f76, transparent: true, opacity: 0.8 }),
+    );
     this.lines.name = 'CeilingLines';
     this.lines.frustumCulled = false;
     this.lines.renderOrder = RENDER_ORDER.ceilingEdges;
     planSpace.add(this.lines); // built in plan space
     this.cleanupFuncs.push(() => {
-      this.clearPaint();this.clearCustom();this.customMaterials.dispose();
+      this.clearPaint();
+      this.clearCustom();
+      this.customMaterials.dispose();
       for (const object of [this.ceilings, this.soffits, this.lines]) {
         object.removeFromParent();
         object.geometry.dispose();
@@ -94,12 +101,13 @@ export class CeilingViewSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
-    const immersive=this.world.visibilityState.peek()!==VisibilityState.NonImmersive;
-    const style=resolveDisplayStyle(display,immersive),styleChanged=display!==this.display||immersive!==this.immersive;
-    this.immersive=immersive;
+    const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    const style = resolveDisplayStyle(display, immersive),
+      styleChanged = display !== this.display || immersive !== this.immersive;
+    this.immersive = immersive;
     if (styleChanged) {
       this.display = display;
-      const ghost=style.ghost;
+      const ghost = style.ghost;
       for (const mat of [this.ceilingMat, this.soffitMat]) {
         mat.transparent = ghost;
         mat.opacity = style.ceilingOpacity;
@@ -110,37 +118,66 @@ export class CeilingViewSystem extends createSystem({
     }
     // Cutaway looks down into rooms: no ceilings in the way. View > Show can
     // hide them; they come back with a ceiling tool or a selected soffit.
-    const { session } = appContext(),review=session.review;
-    const preview=review.isCurrent(session.store.plan)&&review.previewCompareMode==='after'&&review.changedCeilings.size>0;
-    const shown = style.ceilingsVisible && (layerShown(app, 'ceilings') || preview || selectedOf(app, Selection.Soffit) !== '');
-    for(const entry of this.customCeilings)if(entry.entity.object3D)entry.entity.object3D.visible=style.ceilingsVisible&&(entry.open||shown);
+    const { session } = appContext(),
+      review = session.review;
+    const preview =
+      review.isCurrent(session.store.plan) && review.previewCompareMode === 'after' && review.changedCeilings.size > 0;
+    const shown =
+      style.ceilingsVisible && (layerShown(app, 'ceilings') || preview || selectedOf(app, Selection.Soffit) !== '');
+    for (const entry of this.customCeilings)
+      if (entry.entity.object3D) entry.entity.object3D.visible = style.ceilingsVisible && (entry.open || shown);
     this.ceilings.visible = shown;
     this.soffits.visible = shown;
     this.lines.visible = shown;
     reportDrawn('ceilings', shown ? 1 : 0);
     const transform = PLAN_SPACE; // built in plan space; planSpace adds the room pose
     const plan = session.review.effectivePlan(session.store.plan);
-    if (this.plan === plan&&!styleChanged) return;
+    if (this.plan === plan && !styleChanged) return;
     this.plan = plan;
-    this.clearCustom();this.customMaterials.sync(plan.materials);
+    this.clearCustom();
+    this.customMaterials.sync(plan.materials);
     const slabs: WallPrism[] = [];
     const grid: number[] = [];
     const axis = primaryAxis(plan);
     for (const { room, face } of resolveRooms(plan)) {
       if (!face) continue;
       const c = ceilingFor(plan, room, face.outline);
-      const id=room.ceilingMaterialId,definition=id?plan.materials[id]:undefined;
-      if(id&&definition&&c.height!==null){
-        const open=c.type==='open',height=open?(c.lowest??c.height)-1:c.height;
-        const outline=face.inner.map(p=>new Vector2(p.x,p.y)),holes=face.holes.map(h=>h.map(p=>new Vector2(p.x,p.y)));
-        const points=outline.concat(...holes),positions:number[]=[];
-        for(const tri of ShapeUtils.triangulateShape(outline,holes))for(const i of tri){const p=points[i];positions.push(p.x*INCH_M,height*INCH_M,p.y*INCH_M);}
-        const geo=new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(positions),3));geo.computeVertexNormals();applyPhysicalUV(geo,definition);
-        const ghost=!open&&style.ghost;
-        const mat=this.customMaterials.get(id,definition,open?'open-ceiling':ghost?'ghost-ceiling':'solid-ceiling',{transparent:open||ghost,opacity:open?.82:ghost?style.ceilingOpacity:1,depthWrite:!open&&!ghost,side:DoubleSide});
-        const mesh=new Mesh(geo,mat);mesh.name='CustomCeilingMaterial:'+room.id;mesh.visible=style.ceilingsVisible&&(open||shown);mesh.renderOrder=open?RENDER_ORDER.ceilingPaint:RENDER_ORDER.ceilings;
-        const entity=this.world.createTransformEntity(mesh,{parent:planSpaceEntity(this.world as never)});
-        entity.addComponent(DepthOccludable,{mode:OcclusionShadersMode.MinMaxSoftOcclusion});this.customCeilings.push({entity,open});
+      const id = room.ceilingMaterialId,
+        definition = id ? plan.materials[id] : undefined;
+      if (id && definition && c.height !== null) {
+        const open = c.type === 'open',
+          height = open ? (c.lowest ?? c.height) - 1 : c.height;
+        const outline = face.inner.map((p) => new Vector2(p.x, p.y)),
+          holes = face.holes.map((h) => h.map((p) => new Vector2(p.x, p.y)));
+        const points = outline.concat(...holes),
+          positions: number[] = [];
+        for (const tri of ShapeUtils.triangulateShape(outline, holes))
+          for (const i of tri) {
+            const p = points[i];
+            positions.push(p.x * INCH_M, height * INCH_M, p.y * INCH_M);
+          }
+        const geo = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+        geo.computeVertexNormals();
+        applyPhysicalUV(geo, definition);
+        const ghost = !open && style.ghost;
+        const mat = this.customMaterials.get(
+          id,
+          definition,
+          open ? 'open-ceiling' : ghost ? 'ghost-ceiling' : 'solid-ceiling',
+          {
+            transparent: open || ghost,
+            opacity: open ? 0.82 : ghost ? style.ceilingOpacity : 1,
+            depthWrite: !open && !ghost,
+            side: DoubleSide,
+          },
+        );
+        const mesh = new Mesh(geo, mat);
+        mesh.name = 'CustomCeilingMaterial:' + room.id;
+        mesh.visible = style.ceilingsVisible && (open || shown);
+        mesh.renderOrder = open ? RENDER_ORDER.ceilingPaint : RENDER_ORDER.ceilings;
+        const entity = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world as never) });
+        entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+        this.customCeilings.push({ entity, open });
         continue;
       }
       if (c.type === 'open' || c.height === null) continue;
@@ -154,21 +191,52 @@ export class CeilingViewSystem extends createSystem({
         }
       }
     }
-    const boxes: WallPrism[] = fixtureSoffits(plan).map((s) => ({ wallId: s.id, poly: s.poly, z0: s.bottom, z1: fixtureTop(plan, plan.fixtures.find((f) => f.id === s.id)!) }));
+    const boxes: WallPrism[] = fixtureSoffits(plan).map((s) => ({
+      wallId: s.id,
+      poly: s.poly,
+      z0: s.bottom,
+      z1: fixtureTop(
+        plan,
+        plan.fixtures.find((f) => f.id === s.id)!,
+      ),
+    }));
     this.fill(this.ceilings, prismPositions(slabs, transform));
-    const builtinBoxes:WallPrism[]=[];
-    for(const box of boxes){
-      const id=plan.fixtures.find(f=>f.id===box.wallId)?.materialId,definition=id?plan.materials[id]:undefined;
-      if(!id||!definition){builtinBoxes.push(box);continue;}
-      const geo=new BufferGeometry().setAttribute('position',new BufferAttribute(prismPositions([box],transform),3));geo.computeVertexNormals();applyPhysicalUV(geo,definition,'box');
-      const ghost=style.ghost,mat=this.customMaterials.get(id,definition,ghost?'ghost-ceiling':'solid-ceiling',{transparent:ghost,opacity:ghost?style.ceilingOpacity:1,depthWrite:!ghost,side:DoubleSide});
-      const mesh=new Mesh(geo,mat);mesh.name='CustomSoffitMaterial:'+box.wallId;mesh.visible=shown;mesh.renderOrder=RENDER_ORDER.ceilings;
-      const entity=this.world.createTransformEntity(mesh,{parent:planSpaceEntity(this.world as never)});entity.addComponent(DepthOccludable,{mode:OcclusionShadersMode.MinMaxSoftOcclusion});this.customCeilings.push({entity,open:false});
+    const builtinBoxes: WallPrism[] = [];
+    for (const box of boxes) {
+      const id = plan.fixtures.find((f) => f.id === box.wallId)?.materialId,
+        definition = id ? plan.materials[id] : undefined;
+      if (!id || !definition) {
+        builtinBoxes.push(box);
+        continue;
+      }
+      const geo = new BufferGeometry().setAttribute(
+        'position',
+        new BufferAttribute(prismPositions([box], transform), 3),
+      );
+      geo.computeVertexNormals();
+      applyPhysicalUV(geo, definition, 'box');
+      const ghost = style.ghost,
+        mat = this.customMaterials.get(id, definition, ghost ? 'ghost-ceiling' : 'solid-ceiling', {
+          transparent: ghost,
+          opacity: ghost ? style.ceilingOpacity : 1,
+          depthWrite: !ghost,
+          side: DoubleSide,
+        });
+      const mesh = new Mesh(geo, mat);
+      mesh.name = 'CustomSoffitMaterial:' + box.wallId;
+      mesh.visible = shown;
+      mesh.renderOrder = RENDER_ORDER.ceilings;
+      const entity = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world as never) });
+      entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+      this.customCeilings.push({ entity, open: false });
     }
     this.fill(this.soffits, prismPositions(builtinBoxes, transform));
     const edges = [...prismEdges(boxes, transform), ...grid];
     this.lines.geometry.dispose();
-    this.lines.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(edges), 3));
+    this.lines.geometry = new BufferGeometry().setAttribute(
+      'position',
+      new BufferAttribute(new Float32Array(edges), 3),
+    );
     this.drawPaint(plan, transform);
     app.setValue(AppState, 'soffits', fixtureSoffits(plan).length);
     app.setValue(AppState, 'joistHeightIn', plan.settings.joistHeight ?? 0);
@@ -182,10 +250,13 @@ export class CeilingViewSystem extends createSystem({
    * surfaces are above the line: the joists, the subfloor between them and the
    * ducts up there. It is see-through, so their real shading still shows.
    */
-  private drawPaint(plan: Parameters<typeof ceilingFor>[0], transform: ReturnType<typeof appContext>['transform']): void {
+  private drawPaint(
+    plan: Parameters<typeof ceilingFor>[0],
+    transform: ReturnType<typeof appContext>['transform'],
+  ): void {
     this.clearPaint();
     for (const { room, face } of resolveRooms(plan)) {
-      if (!face || !room.ceilingPaint || (room.ceilingMaterialId&&plan.materials[room.ceilingMaterialId])) continue;
+      if (!face || !room.ceilingPaint || (room.ceilingMaterialId && plan.materials[room.ceilingMaterialId])) continue;
       const c = ceilingFor(plan, room, face.outline);
       if (c.type !== 'open' || c.lowest === null) continue;
       const sheet: WallPrism = { wallId: room.id, poly: face.inner, z0: c.lowest - 1, z1: c.lowest - 1 };
@@ -201,9 +272,14 @@ export class CeilingViewSystem extends createSystem({
     }
   }
 
-  private clearCustom():void{
-    for(const {entity} of this.customCeilings){const mesh=entity.object3D;if(entity.hasComponent(DepthOccludable))entity.removeComponent(DepthOccludable);entity.dispose({disposeResources:false});if(mesh instanceof Mesh)mesh.geometry.dispose();}
-    this.customCeilings.length=0;
+  private clearCustom(): void {
+    for (const { entity } of this.customCeilings) {
+      const mesh = entity.object3D;
+      if (entity.hasComponent(DepthOccludable)) entity.removeComponent(DepthOccludable);
+      entity.dispose({ disposeResources: false });
+      if (mesh instanceof Mesh) mesh.geometry.dispose();
+    }
+    this.customCeilings.length = 0;
   }
 
   private clearPaint(): void {
@@ -219,8 +295,16 @@ export class CeilingViewSystem extends createSystem({
   private paintMat(paint: string): MeshBasicMaterial {
     let m = this.paintMats.get(paint);
     if (!m) {
-      const look = { black: [0x151515, 0.7], white: [0xf3f1ea, 0.72], gray: [0x707274, 0.78] }[paint as 'black'] ?? [0x151515, 0.8];
-      m = new MeshBasicMaterial({ color: look[0], transparent: true, opacity: look[1], side: DoubleSide, depthWrite: false });
+      const look = { black: [0x151515, 0.7], white: [0xf3f1ea, 0.72], gray: [0x707274, 0.78] }[paint as 'black'] ?? [
+        0x151515, 0.8,
+      ];
+      m = new MeshBasicMaterial({
+        color: look[0],
+        transparent: true,
+        opacity: look[1],
+        side: DoubleSide,
+        depthWrite: false,
+      });
       this.paintMats.set(paint, m);
     }
     return m;
@@ -232,6 +316,6 @@ export class CeilingViewSystem extends createSystem({
     geo.computeVertexNormals();
     mesh.geometry.dispose();
     mesh.geometry = geo;
-    mesh.visible = positions.length > 0 && resolveDisplayStyle(this.display,true).ceilingsVisible; // update() applies View > Show next
+    mesh.visible = positions.length > 0 && resolveDisplayStyle(this.display, true).ceilingsVisible; // update() applies View > Show next
   }
 }

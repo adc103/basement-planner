@@ -101,5 +101,10 @@ const walk=(obj,parent,depth=0)=>{
 `;
 
 export function sandboxProgram(code: string): string {
-  return PROXY_SOURCE + '\nfunction build(){\n' + code + '\n}\ntry { build(); walk(scene,new Matrix4()); self.postMessage({commands}); } catch(e){ self.postMessage({error:String(e?.message??e).slice(0,400)}); }';
+  return (
+    PROXY_SOURCE +
+    '\nfunction build(){\n' +
+    code +
+    '\n}\ntry { build(); walk(scene,new Matrix4()); self.postMessage({commands}); } catch(e){ self.postMessage({error:String(e?.message??e).slice(0,400)}); }'
+  );
 }

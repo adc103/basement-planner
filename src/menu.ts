@@ -6,7 +6,16 @@ import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
-import { createSystem, Pressed, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
+import {
+  createSystem,
+  Pressed,
+  Quaternion,
+  UIKit,
+  UIKitMLAsset,
+  Vector3,
+  VisibilityState,
+  type Entity,
+} from '@iwsdk/core';
 import { DimensionHUD } from './ui/dimension-hud.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
@@ -34,7 +43,18 @@ type GroupId = 'room' | 'add' | 'view';
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Pins, Tool.Soffit, Tool.FixtureRect, Tool.FixtureBox, Tool.HideArea],
+  add: [
+    Tool.Walls,
+    Tool.RealWall,
+    Tool.Doors,
+    Tool.RealDoor,
+    Tool.Rooms,
+    Tool.Pins,
+    Tool.Soffit,
+    Tool.FixtureRect,
+    Tool.FixtureBox,
+    Tool.HideArea,
+  ],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -65,7 +85,10 @@ const GROUP_HINTS: Record<GroupId, string> = {
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 const OBJECT_TOOLS: Record<ObjectPreset['shape'], ToolId> = {
-  point: Tool.Pins, rect: Tool.FixtureRect, box: Tool.FixtureBox, soffit: Tool.Soffit,
+  point: Tool.Pins,
+  rect: Tool.FixtureRect,
+  box: Tool.FixtureBox,
+  soffit: Tool.Soffit,
 };
 const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
   point: 'Point at the matching surface and pinch.',
@@ -79,7 +102,8 @@ function activeObject(app: Entity, tool: string): ObjectPreset | undefined {
   return preset && OBJECT_TOOLS[preset.shape] === tool ? preset : undefined;
 }
 
-for (const shape of Object.keys(OBJECT_TOOLS) as ObjectPreset['shape'][]) HINTS.set(OBJECT_TOOLS[shape], OBJECT_HINTS[shape]);
+for (const shape of Object.keys(OBJECT_TOOLS) as ObjectPreset['shape'][])
+  HINTS.set(OBJECT_TOOLS[shape], OBJECT_HINTS[shape]);
 
 function toolHint(app: Entity, tool: string): string | undefined {
   const preset = activeObject(app, tool);
@@ -87,8 +111,22 @@ function toolHint(app: Entity, tool: string): string | undefined {
 }
 const TOOL_NAMES: Record<string, string> = {
   [Tool.HideArea]: 'Hide area',
-  walls: 'Wall', doors: 'Door', select: 'Select', delete: 'Delete', realwall: 'Trace wall', realdoor: 'Real door',
-  measure: 'Measure', align: 'Align plan', rooms: 'Room name', pins: 'Pins', ceiling: 'Ceiling', soffit: 'Soffit', scan: 'Align scan', cutout: 'Cut-out', 'fixture-rect': 'Wall fixture', 'fixture-box': 'Box fixture',
+  walls: 'Wall',
+  doors: 'Door',
+  select: 'Select',
+  delete: 'Delete',
+  realwall: 'Trace wall',
+  realdoor: 'Real door',
+  measure: 'Measure',
+  align: 'Align plan',
+  rooms: 'Room name',
+  pins: 'Pins',
+  ceiling: 'Ceiling',
+  soffit: 'Soffit',
+  scan: 'Align scan',
+  cutout: 'Cut-out',
+  'fixture-rect': 'Wall fixture',
+  'fixture-box': 'Box fixture',
 };
 const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page, Copy debug report shows what.';
 const WELCOME = 'Raise your left wrist for the menu.';
@@ -105,7 +143,6 @@ const TRACKED_MIN_Y = 0.2;
 const SHOW_DEG = 40;
 const HIDE_DEG = 55;
 /** How long a hint stays up when the dock is closed, seconds. */
-
 
 /**
  * Main menu: floats above the left hand or controller in AR (in front of you
@@ -151,7 +188,7 @@ export class MenuSystem extends createSystem({
   private open = false;
   private hints!: DimensionHUD;
   /** Small label over the left wrist while the dock is closed: the current tool, and how to open the menu. */
-  private readonly hintPos=new Vector3();
+  private readonly hintPos = new Vector3();
   private errorsSeen = debugLog.version;
   private noticeAt = -Infinity;
   private wasXR = false;
@@ -161,7 +198,7 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private reviewKey = '';
-  private reviewCountKey='';
+  private reviewCountKey = '';
   private undoAvailable?: boolean;
   private redoAvailable?: boolean;
   private backgroundAI = '';
@@ -171,18 +208,47 @@ export class MenuSystem extends createSystem({
 
   init(): void {
     this.hints = new DimensionHUD(2, document, 1);
-    this.hints.root.name='Hints';
-    this.hints.root.children[0]!.name='WristChip';
-    this.hints.root.children[1]!.name='HintToast';
-    const hintEntity=this.world.createTransformEntity(this.hints.root);
-    this.cleanupFuncs.push(()=>{this.hints.dispose();hintEntity.dispose();});
+    this.hints.root.name = 'Hints';
+    this.hints.root.children[0]!.name = 'WristChip';
+    this.hints.root.children[1]!.name = 'HintToast';
+    const hintEntity = this.world.createTransformEntity(this.hints.root);
+    this.cleanupFuncs.push(() => {
+      this.hints.dispose();
+      hintEntity.dispose();
+    });
     this.panel = this.world.getSceneEntity('menu');
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
     this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
     // Name every control so tests can press them by id.
-    for (const id of ['group-room', 'group-add', 'group-view', 'tool-walls', 'tool-doors', 'finish', 'tool-realwall', 'tool-realdoor', 'cutout-shape', 'tool-measure', 'tool-ceiling', 'tool-align', 'realign', 'align-reset', 'start-over', 'import-room', 'tool-rooms', 'tool-objects', 'tool-scan', 'display', 'view-scan', 'tool-done', 'undo', 'redo', ...Object.values(LAYERS).map((l) => l.button)]) {
+    for (const id of [
+      'group-room',
+      'group-add',
+      'group-view',
+      'tool-walls',
+      'tool-doors',
+      'finish',
+      'tool-realwall',
+      'tool-realdoor',
+      'cutout-shape',
+      'tool-measure',
+      'tool-ceiling',
+      'tool-align',
+      'realign',
+      'align-reset',
+      'start-over',
+      'import-room',
+      'tool-rooms',
+      'tool-objects',
+      'tool-scan',
+      'display',
+      'view-scan',
+      'tool-done',
+      'undo',
+      'redo',
+      ...Object.values(LAYERS).map((l) => l.button),
+    ]) {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
     }
@@ -190,28 +256,41 @@ export class MenuSystem extends createSystem({
     const on = (id: string, fn: () => void) => {
       const el = doc?.getElementById(id);
       if (el) el.name = id;
-      const click=()=>{this.holdUntil=performance.now()+PRESS_HOLD_MS;feedback.unlock();fn();};
+      const click = () => {
+        this.holdUntil = performance.now() + PRESS_HOLD_MS;
+        feedback.unlock();
+        fn();
+      };
       el?.addEventListener('click', click);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
     for (const g of Object.keys(GROUPS) as GroupId[]) {
       this.groupBtns.push([g, doc?.getElementById(`group-${g}`)]);
       this.strips.push([g, doc?.getElementById(`strip-${g}`)]);
-      on(`group-${g}`, () => this.withApp((app) => {
-        // Tapping the open group closes it; otherwise open it and resume its last tool.
-        if (this.group === g) {
-          this.setGroup(null);
+      on(`group-${g}`, () =>
+        this.withApp((app) => {
+          // Tapping the open group closes it; otherwise open it and resume its last tool.
+          if (this.group === g) {
+            this.setGroup(null);
+            this.setObjectPicker(false);
+            return;
+          }
+          // Opening a group only shows its tools: nothing changes what a pinch
+          // does until you tap one. The tool you were using stays on (checking
+          // another group's settings doesn't interrupt an edit).
           this.setObjectPicker(false);
-          return;
-        }
-        // Opening a group only shows its tools: nothing changes what a pinch
-        // does until you tap one. The tool you were using stays on (checking
-        // another group's settings doesn't interrupt an edit).
-        this.setObjectPicker(false);
-        this.setGroup(g);
-        const now = app.getValue(AppState, 'tool') ?? Tool.None;
-        if (groupOf(now) !== g) app.setValue(AppState, 'message', (now === Tool.None||now===Tool.Select) ? GROUP_HINTS[g] : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`);
-      }));
+          this.setGroup(g);
+          const now = app.getValue(AppState, 'tool') ?? Tool.None;
+          if (groupOf(now) !== g)
+            app.setValue(
+              AppState,
+              'message',
+              now === Tool.None || now === Tool.Select
+                ? GROUP_HINTS[g]
+                : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`,
+            );
+        }),
+      );
     }
     for (const [id, tool] of TOOL_BUTTONS) {
       this.toolBtns.push([tool, doc?.getElementById(id)]);
@@ -220,19 +299,23 @@ export class MenuSystem extends createSystem({
       // picker: you are placing it.
       on(id, () =>
         this.withApp((app) => {
-          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure) return this.setTool(app, Tool.Select);
+          if (tool === Tool.Measure && app.getValue(AppState, 'tool') === Tool.Measure)
+            return this.setTool(app, Tool.Select);
           this.setTool(app, tool);
           if (PLACE_TOOLS.has(tool)) this.setGroup(null);
         }),
       );
     }
-    on('tool-select', () => this.withApp(app => {
-      this.setGroup(null);
-      this.setObjectPicker(false);
-      const next=app.getValue(AppState,'tool')===Tool.Select?Tool.None:Tool.Select;
-      this.setTool(app,next);
-      if(next===Tool.Select)app.setValue(AppState,'message','Point at any wall, door, cutout, or object to select or hold to move.');
-    }));
+    on('tool-select', () =>
+      this.withApp((app) => {
+        this.setGroup(null);
+        this.setObjectPicker(false);
+        const next = app.getValue(AppState, 'tool') === Tool.Select ? Tool.None : Tool.Select;
+        this.setTool(app, next);
+        if (next === Tool.Select)
+          app.setValue(AppState, 'message', 'Point at any wall, door, cutout, or object to select or hold to move.');
+      }),
+    );
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
     // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
     on('realign', () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true)));
@@ -251,7 +334,17 @@ export class MenuSystem extends createSystem({
           const shown = !(app.getValue(AppState, l.field) ?? true);
           app.setValue(AppState, l.field, shown);
           saveShowPrefs(app);
-          app.setValue(AppState, 'message', l.field==='showHiddenRegions'?(shown?'Visual hide enabled. Physical objects remain.':'All hidden objects restored to passthrough.'):shown ? `${l.label}: shown.` : `${l.label}: hidden. They still show while you edit them, or for the one you select.`);
+          app.setValue(
+            AppState,
+            'message',
+            l.field === 'showHiddenRegions'
+              ? shown
+                ? 'Visual hide enabled. Physical objects remain.'
+                : 'All hidden objects restored to passthrough.'
+              : shown
+                ? `${l.label}: shown.`
+                : `${l.label}: hidden. They still show while you edit them, or for the one you select.`,
+          );
         }),
       );
     }
@@ -259,13 +352,15 @@ export class MenuSystem extends createSystem({
     on('door-planned', () => this.withApp((app) => this.setTool(app, Tool.Doors)));
     for (const [i, id] of ['door-30', 'door-32', 'door-36', 'door-open'].entries()) {
       const preset = DOOR_SIZES[i]!;
-      on(id, () => this.withApp((app) => {
-        app.setValue(AppState, 'doorWidth', preset.width);
-        app.setValue(AppState, 'doorIsDoor', preset.door);
-        this.setTool(app, Tool.Doors);
-        this.setGroup(null);
-        app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
-      }));
+      on(id, () =>
+        this.withApp((app) => {
+          app.setValue(AppState, 'doorWidth', preset.width);
+          app.setValue(AppState, 'doorIsDoor', preset.door);
+          this.setTool(app, Tool.Doors);
+          this.setGroup(null);
+          app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
+        }),
+      );
     }
     on('tool-objects', () => this.setObjectPicker(!this.objectPicker));
     for (const group of OBJECT_GROUPS) {
@@ -275,37 +370,51 @@ export class MenuSystem extends createSystem({
       });
     }
     for (const preset of OBJECT_PRESETS) {
-      on(`pick-${preset.id}`, () => this.withApp((app) => {
-        app.setValue(AppState, 'objectPreset', preset.id);
-        this.setTool(app, OBJECT_TOOLS[preset.shape]);
-        this.setGroup(null);
-      }));
+      on(`pick-${preset.id}`, () =>
+        this.withApp((app) => {
+          app.setValue(AppState, 'objectPreset', preset.id);
+          this.setTool(app, OBJECT_TOOLS[preset.shape]);
+          this.setGroup(null);
+        }),
+      );
     }
-    const openWorkspace = () => this.withApp((app) => {
-      app.setValue(AppState,'settingsOpen',false);
-      app.setValue(AppState, 'tool', Tool.Workspace);
-      app.setValue(AppState, 'workspaceOpen', true);
-      app.setValue(AppState, 'workspaceMarking', false);
-      app.setValue(AppState, 'workspaceCamera', false);
-      this.setGroup(null);
-    });
-    on('ask-ai',()=>this.withApp(app=>{
-      if(app.getValue(AppState,'workspaceOpen')&&app.getValue(AppState,'tool')===Tool.Workspace){this.setTool(app,Tool.Select);return;}
-      openWorkspace();
-    }));
-    on('ai-background-stop',()=>this.withApp(app=>app.setValue(AppState,'workspaceVoiceCommand','stop')));
-    on('hide-area', () => this.withApp(app => {
-      this.setTool(app, Tool.HideArea);
-      this.setGroup(null);
-      if (app.getValue(AppState, 'tool') === Tool.HideArea) app.setValue(AppState, 'message', 'Point at the floor and pinch to place a hidden area.');
-    }));
-    on('ai-mark-done', () => this.withApp(app => app.setValue(AppState, 'workspaceMarking', false)));
-    on('ai-camera-cancel', () => this.withApp(app => app.setValue(AppState, 'workspaceCamera', false)));
+    const openWorkspace = () =>
+      this.withApp((app) => {
+        app.setValue(AppState, 'settingsOpen', false);
+        app.setValue(AppState, 'tool', Tool.Workspace);
+        app.setValue(AppState, 'workspaceOpen', true);
+        app.setValue(AppState, 'workspaceMarking', false);
+        app.setValue(AppState, 'workspaceCamera', false);
+        this.setGroup(null);
+      });
+    on('ask-ai', () =>
+      this.withApp((app) => {
+        if (app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace) {
+          this.setTool(app, Tool.Select);
+          return;
+        }
+        openWorkspace();
+      }),
+    );
+    on('ai-background-stop', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'stop')));
+    on('hide-area', () =>
+      this.withApp((app) => {
+        this.setTool(app, Tool.HideArea);
+        this.setGroup(null);
+        if (app.getValue(AppState, 'tool') === Tool.HideArea)
+          app.setValue(AppState, 'message', 'Point at the floor and pinch to place a hidden area.');
+      }),
+    );
+    on('ai-mark-done', () => this.withApp((app) => app.setValue(AppState, 'workspaceMarking', false)));
+    on('ai-camera-cancel', () => this.withApp((app) => app.setValue(AppState, 'workspaceCamera', false)));
     on('proposal-revise', openWorkspace);
-    for (const action of PROPOSAL_ACTIONS) on(`proposal-${action}`, () => this.withApp((app) => {
-      const message=runProposalAction(app, action);
-      if(message)statusBus.confirm(message,performance.now());
-    }));
+    for (const action of PROPOSAL_ACTIONS)
+      on(`proposal-${action}`, () =>
+        this.withApp((app) => {
+          const message = runProposalAction(app, action);
+          if (message) statusBus.confirm(message, performance.now());
+        }),
+      );
     // Start over: a separate press within the confirmation window confirms.
     on('start-over', () =>
       this.withApp((app) => {
@@ -314,7 +423,11 @@ export class MenuSystem extends createSystem({
         this.startOverDeadline = nextStartOverDeadline(this.startOverDeadline, now);
         if (this.startOverDeadline) {
           label?.setProperties({ text: 'Press again to erase' });
-          app.setValue(AppState, 'message', 'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.');
+          app.setValue(
+            AppState,
+            'message',
+            'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.',
+          );
           return;
         }
         label?.setProperties({ text: 'Start over' });
@@ -326,59 +439,112 @@ export class MenuSystem extends createSystem({
         appContext().session.store.edit('Clear reference corners', (d) => {
           d.reference = null;
         });
-        app.setValue(AppState, 'message', 'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.');
+        app.setValue(
+          AppState,
+          'message',
+          'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.',
+        );
       }),
     );
-    on('import-room', () => this.withApp((app) => {
-      app.setValue(AppState, 'importRequested', true);
-      app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
-    }));
+    on('import-room', () =>
+      this.withApp((app) => {
+        app.setValue(AppState, 'importRequested', true);
+        app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
+      }),
+    );
     on('cutout-shape', () =>
       this.withApp((app) => {
         const free = app.getValue(AppState, 'cutoutShape') !== 'free';
         app.setValue(AppState, 'cutoutShape', free ? 'free' : 'rect');
         app.setValue(AppState, 'tool', Tool.Cutout);
-        this.doc?.getElementById<UIKit.Text>('cutout-shape-label')?.setProperties({ text: free ? 'Shape: any' : 'Shape: rectangle' });
-        app.setValue(AppState, 'message', free ? 'Any shape: pinch each corner, then the first corner again to close it.' : 'Rectangle: pinch two opposite corners.');
+        this.doc
+          ?.getElementById<UIKit.Text>('cutout-shape-label')
+          ?.setProperties({ text: free ? 'Shape: any' : 'Shape: rectangle' });
+        app.setValue(
+          AppState,
+          'message',
+          free
+            ? 'Any shape: pinch each corner, then the first corner again to close it.'
+            : 'Rectangle: pinch two opposite corners.',
+        );
       }),
     );
     on('finish', () => this.withApp((app) => app.setValue(AppState, 'finishRequested', true)));
-    for (const id of ['undo', 'preview-undo']) on(id, () => this.withApp((app) => {
-      const label = editTarget().undo();
-      const message = label ? `Undid: ${label}` : 'Nothing to undo.';
-      statusBus.confirm(message,performance.now());
-      app.setValue(AppState, 'message', message);
-    }));
-    for (const id of ['redo', 'preview-redo']) on(id, () => this.withApp((app) => {
-      const label = editTarget().redo();
-      const message = label ? `Redid: ${label}` : 'Nothing to redo.';
-      statusBus.confirm(message,performance.now());
-      app.setValue(AppState, 'message', message);
-    }));
-    on('open-settings',()=>this.withApp(app=>{this.setTool(app,Tool.None);app.setValue(AppState,'settingsOpen',true);this.setGroup(null);}));
-    on('display', () => this.withApp((app) => {
-      // See-through -> cutaway (waist high) -> solid -> see-through.
-      const order = [Display.Ghost, Display.Cutaway, Display.Solid];
-      const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
-      const next = order[(now + 1) % order.length];
-      app.setValue(AppState, 'display', next);
-      app.setValue(AppState, 'message', next === Display.Ghost ? 'Planned walls: ghost.' : next === Display.Cutaway ? 'Planned walls: cut away at waist height.' : 'Planned walls: solid.');
-    }));
+    for (const id of ['undo', 'preview-undo'])
+      on(id, () =>
+        this.withApp((app) => {
+          const label = editTarget().undo();
+          const message = label ? `Undid: ${label}` : 'Nothing to undo.';
+          statusBus.confirm(message, performance.now());
+          app.setValue(AppState, 'message', message);
+        }),
+      );
+    for (const id of ['redo', 'preview-redo'])
+      on(id, () =>
+        this.withApp((app) => {
+          const label = editTarget().redo();
+          const message = label ? `Redid: ${label}` : 'Nothing to redo.';
+          statusBus.confirm(message, performance.now());
+          app.setValue(AppState, 'message', message);
+        }),
+      );
+    on('open-settings', () =>
+      this.withApp((app) => {
+        this.setTool(app, Tool.None);
+        app.setValue(AppState, 'settingsOpen', true);
+        this.setGroup(null);
+      }),
+    );
+    on('display', () =>
+      this.withApp((app) => {
+        // See-through -> cutaway (waist high) -> solid -> see-through.
+        const order = [Display.Ghost, Display.Cutaway, Display.Solid];
+        const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
+        const next = order[(now + 1) % order.length];
+        app.setValue(AppState, 'display', next);
+        app.setValue(
+          AppState,
+          'message',
+          next === Display.Ghost
+            ? 'Planned walls: ghost.'
+            : next === Display.Cutaway
+              ? 'Planned walls: cut away at waist height.'
+              : 'Planned walls: solid.',
+        );
+      }),
+    );
   }
 
   private setTool(app: Entity, tool: ToolId): void {
     // While the plan's place is being restored (or is lost) only Align can work: it places the plan.
     if (!roomState.ready && tool !== Tool.None && tool !== Tool.Align) {
-      app.setValue(AppState, 'message', roomState.status === 'lost' ? 'First put the plan back in place: Realign to room, or Align with two corners.' : 'One moment: finding where your plan is in this room.');
+      app.setValue(
+        AppState,
+        'message',
+        roomState.status === 'lost'
+          ? 'First put the plan back in place: Realign to room, or Align with two corners.'
+          : 'One moment: finding where your plan is in this room.',
+      );
       return;
     }
     app.setValue(AppState, 'settingsOpen', false);
     app.setValue(AppState, 'tool', tool);
-    if(tool===Tool.None){app.setValue(AppState,'selectedKind',Selection.None);app.setValue(AppState,'selectedId','');}
+    if (tool === Tool.None) {
+      app.setValue(AppState, 'selectedKind', Selection.None);
+      app.setValue(AppState, 'selectedId', '');
+    }
     app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'workspaceMarking', false);
     app.setValue(AppState, 'workspaceCamera', false);
-    app.setValue(AppState, 'message', tool === Tool.None ? 'Walk around. Tap Select to edit.' : tool===Tool.Select?'Point at anything to select it.': (toolHint(app, tool) ?? ''));
+    app.setValue(
+      AppState,
+      'message',
+      tool === Tool.None
+        ? 'Walk around. Tap Select to edit.'
+        : tool === Tool.Select
+          ? 'Point at anything to select it.'
+          : (toolHint(app, tool) ?? ''),
+    );
   }
 
   private setObjectPicker(open: boolean): void {
@@ -387,10 +553,14 @@ export class MenuSystem extends createSystem({
     this.doc?.getElementById('tool-objects')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
     if (!open) return;
     for (const group of OBJECT_GROUPS) {
-      this.doc?.getElementById(`objects-${group}`)?.setProperties({ variant: group === this.objectGroup ? 'primary' : 'secondary' } as never);
+      this.doc
+        ?.getElementById(`objects-${group}`)
+        ?.setProperties({ variant: group === this.objectGroup ? 'primary' : 'secondary' } as never);
     }
     for (const preset of OBJECT_PRESETS) {
-      this.doc?.getElementById(`pick-${preset.id}`)?.setProperties({ display: preset.group === this.objectGroup ? 'flex' : 'none' });
+      this.doc
+        ?.getElementById(`pick-${preset.id}`)
+        ?.setProperties({ display: preset.group === this.objectGroup ? 'flex' : 'none' });
     }
   }
 
@@ -398,7 +568,8 @@ export class MenuSystem extends createSystem({
     if (g !== 'room') this.cancelStartOver();
     if (g !== 'add') this.setObjectPicker(false);
     this.group = g;
-    for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
+    for (const [id, btn] of this.groupBtns)
+      btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
     for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
   }
 
@@ -438,14 +609,25 @@ export class MenuSystem extends createSystem({
     for (const l of Object.values(LAYERS)) shownKey += app.getValue(AppState, l.field) ? '1' : '0';
     if (shownKey !== this.shownKey) {
       this.shownKey = shownKey;
-      const lit = (id: string, on: boolean) => this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
-      const scanOn=!!app.getValue(AppState,'scanShown');
-      lit('view-scan',scanOn);
-      this.doc?.getElementById('view-scan-track')?.setProperties({backgroundColor:scanOn?'#288c70':'#62656a',justifyContent:scanOn?'flex-end':'flex-start'});
+      const lit = (id: string, on: boolean) =>
+        this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
+      const scanOn = !!app.getValue(AppState, 'scanShown');
+      lit('view-scan', scanOn);
+      this.doc
+        ?.getElementById('view-scan-track')
+        ?.setProperties({
+          backgroundColor: scanOn ? '#288c70' : '#62656a',
+          justifyContent: scanOn ? 'flex-end' : 'flex-start',
+        });
       for (const l of Object.values(LAYERS)) {
-        const on = !!app.getValue(AppState,l.field);
-        lit(l.button,on);
-        this.doc?.getElementById(l.button+'-track')?.setProperties({backgroundColor:on?'#288c70':'#62656a',justifyContent:on?'flex-end':'flex-start'});
+        const on = !!app.getValue(AppState, l.field);
+        lit(l.button, on);
+        this.doc
+          ?.getElementById(l.button + '-track')
+          ?.setProperties({
+            backgroundColor: on ? '#288c70' : '#62656a',
+            justifyContent: on ? 'flex-end' : 'flex-start',
+          });
       }
     }
     // An edit the plan refused (a door would no longer fit, say): say why.
@@ -455,25 +637,32 @@ export class MenuSystem extends createSystem({
     const failed = appContext().session.saveFailed;
     if (failed !== this.saveFailedShown) {
       this.saveFailedShown = failed;
-      app.setValue(AppState, 'message', failed ? 'Your plan is not being saved (browser storage full or blocked). Export it from the page.' : 'Saving your plan again.');
+      app.setValue(
+        AppState,
+        'message',
+        failed
+          ? 'Your plan is not being saved (browser storage full or blocked). Export it from the page.'
+          : 'Saving your plan again.',
+      );
     }
     const blocked = appContext().session.store.blocked;
     if (blocked.count !== this.seenBlocked) {
       this.seenBlocked = blocked.count;
       app.setValue(AppState, 'message', blocked.message);
-      statusBus.error(blocked.message,performance.now());
+      statusBus.error(blocked.message, performance.now());
       feedback.emit('error');
     }
-    const undo=editTarget().canUndo, redo=editTarget().canRedo;
-    if(undo!==this.undoAvailable){
-      this.undoAvailable=undo;
-      this.doc?.getElementById('undo')?.setProperties({disabled:!undo});
-      this.doc?.getElementById('preview-undo')?.setProperties({disabled:!undo});
+    const undo = editTarget().canUndo,
+      redo = editTarget().canRedo;
+    if (undo !== this.undoAvailable) {
+      this.undoAvailable = undo;
+      this.doc?.getElementById('undo')?.setProperties({ disabled: !undo });
+      this.doc?.getElementById('preview-undo')?.setProperties({ disabled: !undo });
     }
-    if(redo!==this.redoAvailable){
-      this.redoAvailable=redo;
-      this.doc?.getElementById('redo')?.setProperties({disabled:!redo});
-      this.doc?.getElementById('preview-redo')?.setProperties({disabled:!redo});
+    if (redo !== this.redoAvailable) {
+      this.redoAvailable = redo;
+      this.doc?.getElementById('redo')?.setProperties({ disabled: !redo });
+      this.doc?.getElementById('preview-redo')?.setProperties({ disabled: !redo });
     }
     const { review, store } = appContext().session;
     const hasHiddenRegions = review.effectivePlan(store.plan).hiddenRegions.length > 0;
@@ -481,28 +670,45 @@ export class MenuSystem extends createSystem({
       this.hasHiddenRegions = hasHiddenRegions;
       this.doc?.getElementById('show-hidden-regions')?.setProperties({ display: hasHiddenRegions ? 'flex' : 'none' });
     }
-    const marking = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceMarking') && app.getValue(AppState, 'tool') === Tool.Workspace;
-    const camera = !!app.getValue(AppState, 'workspaceOpen') && !!app.getValue(AppState, 'workspaceCamera') && app.getValue(AppState, 'tool') === Tool.Workspace;
+    const marking =
+      !!app.getValue(AppState, 'workspaceOpen') &&
+      !!app.getValue(AppState, 'workspaceMarking') &&
+      app.getValue(AppState, 'tool') === Tool.Workspace;
+    const camera =
+      !!app.getValue(AppState, 'workspaceOpen') &&
+      !!app.getValue(AppState, 'workspaceCamera') &&
+      app.getValue(AppState, 'tool') === Tool.Workspace;
     const key = camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
-    const reviewCount=review.changeCount,kept=review.keptCount;
-    const countKey=reviewCount?kept+':'+reviewCount:'';
-    if(countKey!==this.reviewCountKey){this.reviewCountKey=countKey;this.doc?.getElementById<UIKit.Text>('proposal-apply-label')?.setProperties({text:reviewCount?'Apply '+kept+' of '+reviewCount:'Apply'});this.doc?.getElementById('proposal-apply')?.setProperties({disabled:!kept});}
-    const reviewChanged=key!==this.reviewKey;
+    const reviewCount = review.changeCount,
+      kept = review.keptCount;
+    const countKey = reviewCount ? kept + ':' + reviewCount : '';
+    if (countKey !== this.reviewCountKey) {
+      this.reviewCountKey = countKey;
+      this.doc
+        ?.getElementById<UIKit.Text>('proposal-apply-label')
+        ?.setProperties({ text: reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
+      this.doc?.getElementById('proposal-apply')?.setProperties({ disabled: !kept });
+    }
+    const reviewChanged = key !== this.reviewKey;
     if (reviewChanged) {
       this.reviewKey = key;
       if (review.activeProposal) statusBus.clearTransient();
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
-      this.doc?.getElementById('dock-review')?.setProperties({ display: key === 'normal' || key === 'marking' || key === 'camera' ? 'none' : 'flex' });
+      this.doc
+        ?.getElementById('dock-review')
+        ?.setProperties({ display: key === 'normal' || key === 'marking' || key === 'camera' ? 'none' : 'flex' });
       this.doc?.getElementById('dock-camera')?.setProperties({ display: camera ? 'flex' : 'none' });
       this.doc?.getElementById('dock-marking')?.setProperties({ display: marking ? 'flex' : 'none' });
-      this.doc?.getElementById<UIKit.Text>('proposal-compare-label')?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
+      this.doc
+        ?.getElementById<UIKit.Text>('proposal-compare-label')
+        ?.setProperties({ text: key === 'before' ? 'Show after' : 'Show before' });
     }
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const backgroundAI = app.getValue(AppState, 'workspaceAIProgress') ?? '';
     if (backgroundAI !== this.backgroundAI) {
       this.backgroundAI = backgroundAI;
-      this.doc?.getElementById('ai-background')?.setProperties({display: backgroundAI ? 'flex' : 'none'});
-      this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({text: backgroundAI});
+      this.doc?.getElementById('ai-background')?.setProperties({ display: backgroundAI ? 'flex' : 'none' });
+      this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({ text: backgroundAI });
     }
     const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
@@ -531,17 +737,27 @@ export class MenuSystem extends createSystem({
     const askAIActive = toolNow === Tool.Workspace && !!app.getValue(AppState, 'workspaceOpen');
     if (askAIActive !== this.askAIActive) {
       this.askAIActive = askAIActive;
-      this.doc?.getElementById('ask-ai')?.setProperties({variant:askAIActive?'primary':'secondary'});
+      this.doc?.getElementById('ask-ai')?.setProperties({ variant: askAIActive ? 'primary' : 'secondary' });
     }
     if (toolNow !== this.lastSelectTool) {
       this.lastSelectTool = toolNow;
-      this.doc?.getElementById('tool-select')?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
+      this.doc
+        ?.getElementById('tool-select')
+        ?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
     }
     // Frame rate rides on the wrist chip when it is switched on (page: Show frame rate).
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible ? '' : camera ? 'Camera - raise wrist to cancel' : marking ? 'Marking - raise wrist for Done' : toolNow === Tool.None ? 'Menu' : `${toolName}  -  menu`;
+    const chip = visible
+      ? ''
+      : camera
+        ? 'Camera - raise wrist to cancel'
+        : marking
+          ? 'Marking - raise wrist for Done'
+          : toolNow === Tool.None
+            ? 'Menu'
+            : `${toolName}  -  menu`;
     this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
@@ -549,35 +765,51 @@ export class MenuSystem extends createSystem({
       this.errorsSeen = debugLog.version;
       this.noticeAt = now;
       app.setValue(AppState, 'message', ERROR_NOTICE);
-      statusBus.error(ERROR_NOTICE,now);
+      statusBus.error(ERROR_NOTICE, now);
       feedback.emit('error');
     }
     const message = app.getValue(AppState, 'message') ?? '';
-    const changingTool=toolNow!==this.lastTool || preset!==this.lastPreset;
-    if(changingTool)statusBus.clearTransient();
+    const changingTool = toolNow !== this.lastTool || preset !== this.lastPreset;
+    if (changingTool) statusBus.clearTransient();
 
-    const context=statusBus.context;
-    context.modalMode=camera ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
-      : marking ? (!roomState.ready ? 'Realign to the room before marking.' : `${app.getValue(AppState,'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`)
-      : (toolNow===Tool.Align||toolNow===Tool.Scan) ? message || toolHint(app,toolNow) : '';
-    context.reviewSummary=review.activeProposal?.summary ?? '';
-    context.toolHint=toolHint(app,toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
-    const selection=app.getValue(AppState,'selectedKind');
-    context.selectionSummary=(toolNow===Tool.None||toolNow===Tool.Select||toolNow===Tool.Workspace)&&selection&&selection!=='none' ? 'Selected '+selection : '';
-    const contextual=changingTool||message===context.toolHint||/^(Nothing selected|Pinch (an object|two points)|Point at .*select|Walk around|Add: pick)/i.test(message)||!!review.activeProposal&&(reviewChanged||message===context.reviewSummary);
-    if(!context.activeDragText) statusBus.observe(message,now,contextual);
+    const context = statusBus.context;
+    context.modalMode = camera
+      ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
+      : marking
+        ? !roomState.ready
+          ? 'Realign to the room before marking.'
+          : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`
+        : toolNow === Tool.Align || toolNow === Tool.Scan
+          ? message || toolHint(app, toolNow)
+          : '';
+    context.reviewSummary = review.activeProposal?.summary ?? '';
+    context.toolHint =
+      toolHint(app, toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
+    const selection = app.getValue(AppState, 'selectedKind');
+    context.selectionSummary =
+      (toolNow === Tool.None || toolNow === Tool.Select || toolNow === Tool.Workspace) &&
+      selection &&
+      selection !== 'none'
+        ? 'Selected ' + selection
+        : '';
+    const contextual =
+      changingTool ||
+      message === context.toolHint ||
+      /^(Nothing selected|Pinch (an object|two points)|Point at .*select|Walk around|Add: pick)/i.test(message) ||
+      (!!review.activeProposal && (reviewChanged || message === context.reviewSummary));
+    if (!context.activeDragText) statusBus.observe(message, now, contextual);
     const statusText = statusBus.resolve(now);
-    const toast = statusBus.wristToast(now,visible,false,false);
+    const toast = statusBus.wristToast(now, visible, false, false);
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
     }
-    if(toast){
+    if (toast) {
       this.player.head.getWorldPosition(this.head);
       this.player.head.getWorldQuaternion(this.headQuat);
-      this.hintPos.set(0,-.235,-.9).applyQuaternion(this.headQuat).add(this.head);
-      this.hints.show(1,toast,this.hintPos,.046,.64);
-    }else this.hints.hide(1);
+      this.hintPos.set(0, -0.235, -0.9).applyQuaternion(this.headQuat).add(this.head);
+      this.hints.show(1, toast, this.hintPos, 0.046, 0.64);
+    } else this.hints.hide(1);
     this.hints.updateScale(this.player.head);
     // Scan tools appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
@@ -597,7 +829,8 @@ export class MenuSystem extends createSystem({
       const g = groupOf(tool);
       if (g && g !== 'add' && g !== this.group) this.setGroup(g);
       // Highlight the active tool button.
-      for (const [t, btn] of this.toolBtns) btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
+      for (const [t, btn] of this.toolBtns)
+        btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
       // The footer: the current tool's own controls, and Done to go back to selecting.
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
       this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
@@ -607,8 +840,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('wall-kind-controls')?.setProperties({ display: walls ? 'flex' : 'none' });
       this.doc?.getElementById('door-kind-controls')?.setProperties({ display: doors ? 'flex' : 'none' });
       this.doc?.getElementById('door-sizes')?.setProperties({ display: tool === Tool.Doors ? 'flex' : 'none' });
-      this.doc?.getElementById('wall-planned')?.setProperties({ variant: tool === Tool.Walls ? 'primary' : 'secondary' } as never);
-      this.doc?.getElementById('door-planned')?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
+      this.doc
+        ?.getElementById('wall-planned')
+        ?.setProperties({ variant: tool === Tool.Walls ? 'primary' : 'secondary' } as never);
+      this.doc
+        ?.getElementById('door-planned')
+        ?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
       this.doc?.getElementById('tool-controls')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${toolName})` });
@@ -633,7 +870,14 @@ export class MenuSystem extends createSystem({
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {
       this.lastDisplay = display;
-      this.displayLabel?.setProperties({ text: display === Display.Ghost ? 'Planned walls: ghost' : display === Display.Cutaway ? 'Planned walls: cutaway' : 'Planned walls: solid' });
+      this.displayLabel?.setProperties({
+        text:
+          display === Display.Ghost
+            ? 'Planned walls: ghost'
+            : display === Display.Cutaway
+              ? 'Planned walls: cutaway'
+              : 'Planned walls: solid',
+      });
     }
   }
 
@@ -648,18 +892,28 @@ export class MenuSystem extends createSystem({
     if (this.grip.y <= TRACKED_MIN_Y) return true;
     this.player.head.getWorldQuaternion(this.headQuat);
     this.fwd.set(0, 0, -1).applyQuaternion(this.headQuat);
-    this.toWrist.set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z).sub(this.head).normalize();
+    this.toWrist
+      .set(this.grip.x, this.grip.y + ABOVE_WRIST_M, this.grip.z)
+      .sub(this.head)
+      .normalize();
     const deg = (Math.acos(Math.min(1, Math.max(-1, this.fwd.dot(this.toWrist)))) * 180) / Math.PI;
     this.open = this.open ? deg < HIDE_DEG : deg < SHOW_DEG;
     return this.open;
   }
 
   private setChip(text: string): void {
-    if(!text){this.hints.hide(0);return;}
+    if (!text) {
+      this.hints.hide(0);
+      return;
+    }
     this.player.gripSpaces.left.getWorldPosition(this.grip);
-    if(this.grip.y<=TRACKED_MIN_Y){this.hints.hide(0);return;}
-    this.hintPos.copy(this.grip);this.hintPos.y-=.07;
-    this.hints.show(0,text,this.hintPos,.022);
+    if (this.grip.y <= TRACKED_MIN_Y) {
+      this.hints.hide(0);
+      return;
+    }
+    this.hintPos.copy(this.grip);
+    this.hintPos.y -= 0.07;
+    this.hints.show(0, text, this.hintPos, 0.022);
   }
 
   /**
@@ -673,11 +927,11 @@ export class MenuSystem extends createSystem({
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
     const now = performance.now();
-    const pressed=!!this.panel?.hasComponent(Pressed);
-    if(pressed&&!this.wasPressed)this.holdUntil=now+PRESS_HOLD_MS;
-    this.wasPressed=pressed;
+    const pressed = !!this.panel?.hasComponent(Pressed);
+    if (pressed && !this.wasPressed) this.holdUntil = now + PRESS_HOLD_MS;
+    this.wasPressed = pressed;
     if (this.grip.y > TRACKED_MIN_Y) {
-      this.target.set(this.grip.x, this.grip.y + .035, this.grip.z);
+      this.target.set(this.grip.x, this.grip.y + 0.035, this.grip.z);
     } else {
       this.player.head.getWorldQuaternion(this.headQuat);
       this.fwd.set(-0.25, -0.35, -0.6).applyQuaternion(this.headQuat);
@@ -698,11 +952,10 @@ export class MenuSystem extends createSystem({
     obj.position.copy(this.dockAnchor);
     obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
     const height = this.doc?.getElementById('menu-root')?.size.peek()?.[1] ?? 0;
-    if (height) obj.translateY(height * .005 * obj.scale.y);
+    if (height) obj.translateY(height * 0.005 * obj.scale.y);
     // Aim from the panel's center, rather than leaving the expanded dock
     // pointing at the head from the bottom-edge pivot.
     obj.lookAt(this.head.x, this.head.y - AIM_BELOW_EYES_M, this.head.z);
     this.placed = true;
   }
-
 }

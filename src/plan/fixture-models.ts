@@ -1,14 +1,48 @@
 import { ProceduralMaterialCache, applyPhysicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
-  ContactShadow, DepthOccludable, OcclusionShadersMode, type Entity, type World, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
-  Euler, ExtrudeGeometry, Group, Matrix3, Matrix4, Mesh, MeshStandardMaterial, MeshBasicMaterial, EdgesGeometry, LineSegments, LineBasicMaterial, Path,
-  Quaternion, RepeatWrapping, Shape, SphereGeometry, TubeGeometry, Vector3,
+  ContactShadow,
+  DepthOccludable,
+  OcclusionShadersMode,
+  type Entity,
+  type World,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  CatmullRomCurve3,
+  Color,
+  CylinderGeometry,
+  Euler,
+  ExtrudeGeometry,
+  Group,
+  Matrix3,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  MeshBasicMaterial,
+  EdgesGeometry,
+  LineSegments,
+  LineBasicMaterial,
+  Path,
+  Quaternion,
+  RepeatWrapping,
+  Shape,
+  SphereGeometry,
+  TubeGeometry,
+  Vector3,
 } from '@iwsdk/core';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureTop } from '../core/fixtures.js';
 import type { Fixture, Plan } from '../core/plan.js';
-import { MODEL_FINISHES, isScriptModel, type DeclarativeModel, type ModelFinish, type ProceduralModel, type ScriptModel } from '../core/proceduralModel.js';
+import {
+  MODEL_FINISHES,
+  isScriptModel,
+  type DeclarativeModel,
+  type ModelFinish,
+  type ProceduralModel,
+  type ScriptModel,
+} from '../core/proceduralModel.js';
 import { INCH_M } from '../core/units.js';
 
 import { commandGeometry, prepareModelScript, preparedCommands, type ModelCommand } from './model-sandbox.js';
@@ -17,8 +51,11 @@ type Part = DeclarativeModel['parts'][number];
 type ModelMaterial = ModelCommand['style'];
 
 const DEFAULT_STYLE: Record<ModelFinish, readonly [number, number, number]> = {
-  wood: [0.7, 0, 1], fabric: [0.95, 0, 1], metal: [0.42, 0.55, 1],
-  matte: [0.85, 0, 1], glass: [0.23, 0.12, 0.55],
+  wood: [0.7, 0, 1],
+  fabric: [0.95, 0, 1],
+  metal: [0.42, 0.55, 1],
+  matte: [0.85, 0, 1],
+  glass: [0.23, 0.12, 0.55],
 };
 
 function rectangularSweep(curve: CatmullRomCurve3, steps: number, width: number, height: number): BufferGeometry {
@@ -26,11 +63,24 @@ function rectangularSweep(curve: CatmullRomCurve3, steps: number, width: number,
   const rings: Vector3[][] = [];
   for (let i = 0; i <= steps; i++) {
     const center = curve.getPointAt(i / steps);
-    const n = normals[i], b = binormals[i];
-    rings.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) =>
-      center.clone().addScaledVector(n, x * width / 2).addScaledVector(b, y * height / 2)));
+    const n = normals[i],
+      b = binormals[i];
+    rings.push(
+      [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ].map(([x, y]) =>
+        center
+          .clone()
+          .addScaledVector(n, (x * width) / 2)
+          .addScaledVector(b, (y * height) / 2),
+      ),
+    );
   }
-  const positions: number[] = [], uv: number[] = [];
+  const positions: number[] = [],
+    uv: number[] = [];
   const triangle = (a: Vector3, b: Vector3, c: Vector3, along: number, next: number, cap = false) => {
     positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     uv.push(along, 0, next, cap ? 1 : 0, next, 1);
@@ -43,11 +93,12 @@ function rectangularSweep(curve: CatmullRomCurve3, steps: number, width: number,
   };
   cap(rings[0], tangents[0].clone().negate());
   cap(rings[steps], tangents[steps]);
-  for (let i = 0; i < steps; i++) for (let j = 0; j < 4; j++) {
-    const k = (j + 1) % 4;
-    triangle(rings[i][j], rings[i][k], rings[i + 1][k], i / steps, (i + 1) / steps);
-    triangle(rings[i][j], rings[i + 1][k], rings[i + 1][j], i / steps, (i + 1) / steps);
-  }
+  for (let i = 0; i < steps; i++)
+    for (let j = 0; j < 4; j++) {
+      const k = (j + 1) % 4;
+      triangle(rings[i][j], rings[i][k], rings[i + 1][k], i / steps, (i + 1) / steps);
+      triangle(rings[i][j], rings[i + 1][k], rings[i + 1][j], i / steps, (i + 1) / steps);
+    }
   const geometry = new BufferGeometry()
     .setAttribute('position', new BufferAttribute(new Float32Array(positions), 3))
     .setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
@@ -57,10 +108,14 @@ function rectangularSweep(curve: CatmullRomCurve3, steps: number, width: number,
 
 function makePart(part: Part): BufferGeometry {
   switch (part.type) {
-    case 'box': return new BoxGeometry(...part.size);
+    case 'box':
+      return new BoxGeometry(...part.size);
     case 'cylinder':
-      return new CylinderGeometry(part.radiusTop, part.radiusBottom, part.height, part.radialSegments ?? 12).rotateX(Math.PI / 2);
-    case 'sphere': return new SphereGeometry(part.radius, 12, 8).scale(...part.scale ?? [1, 1, 1]);
+      return new CylinderGeometry(part.radiusTop, part.radiusBottom, part.height, part.radialSegments ?? 12).rotateX(
+        Math.PI / 2,
+      );
+    case 'sphere':
+      return new SphereGeometry(part.radius, 12, 8).scale(...(part.scale ?? [1, 1, 1]));
     case 'extrude': {
       const trace = (path: Path, points: ReadonlyArray<readonly [number, number]>) => {
         path.moveTo(...points[0]);
@@ -74,8 +129,14 @@ function makePart(part: Part): BufferGeometry {
         trace(hole, points);
         shape.holes.push(hole);
       }
-      return new ExtrudeGeometry(shape, { depth: part.depth, bevelEnabled: !!part.bevel,
-        bevelSize: part.bevel, bevelThickness: part.bevel, bevelSegments: 1, curveSegments: 1 }).translate(0, 0, -part.depth / 2);
+      return new ExtrudeGeometry(shape, {
+        depth: part.depth,
+        bevelEnabled: !!part.bevel,
+        bevelSize: part.bevel,
+        bevelThickness: part.bevel,
+        bevelSegments: 1,
+        curveSegments: 1,
+      }).translate(0, 0, -part.depth / 2);
     }
     case 'sweep': {
       const curve = new CatmullRomCurve3(part.path.map((p) => new Vector3(...p)));
@@ -94,44 +155,71 @@ interface MeshBuffer {
   styles: number[];
   translucent: boolean;
 }
-interface CompiledFinish { geometry: BufferGeometry; translucent: boolean }
+interface CompiledFinish {
+  geometry: BufferGeometry;
+  translucent: boolean;
+}
 
-interface GeometryPart { source: BufferGeometry; transform: Matrix4; style: ModelMaterial; mirrorX?: boolean }
+interface GeometryPart {
+  source: BufferGeometry;
+  transform: Matrix4;
+  style: ModelMaterial;
+  mirrorX?: boolean;
+}
 function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand[]): Generator<GeometryPart> {
   if (isScriptModel(model)) {
     const prepared = commands ?? preparedCommands(model);
     if (!prepared) throw new Error('Model script has not been compiled.');
-    for (const command of prepared) yield {source: commandGeometry(command), transform: new Matrix4().fromArray(command.matrix), style: command.style, mirrorX: command.mirrorX};
+    for (const command of prepared)
+      yield {
+        source: commandGeometry(command),
+        transform: new Matrix4().fromArray(command.matrix),
+        style: command.style,
+        mirrorX: command.mirrorX,
+      };
     return;
   }
   for (const part of model.parts) {
-    const pos = new Vector3(...('pos' in part ? part.pos : [0,0,0]));
-    const rot = new Euler(...('rot' in part && part.rot ? part.rot : [0,0,0]));
-    yield {source: makePart(part), transform: new Matrix4().compose(pos,new Quaternion().setFromEuler(rot),new Vector3(1,1,1)), style: model.materials[part.material], mirrorX: part.mirrorX};
+    const pos = new Vector3(...('pos' in part ? part.pos : [0, 0, 0]));
+    const rot = new Euler(...('rot' in part && part.rot ? part.rot : [0, 0, 0]));
+    yield {
+      source: makePart(part),
+      transform: new Matrix4().compose(pos, new Quaternion().setFromEuler(rot), new Vector3(1, 1, 1)),
+      style: model.materials[part.material],
+      mirrorX: part.mirrorX,
+    };
   }
 }
 /** Bake transforms, winding, and both model variants into one mesh per finish. */
-export function compileFixtureModel(model: ProceduralModel, commands?: readonly ModelCommand[]): Map<ModelFinish, CompiledFinish> {
+export function compileFixtureModel(
+  model: ProceduralModel,
+  commands?: readonly ModelCommand[],
+): Map<ModelFinish, CompiledFinish> {
   const buffers = new Map<ModelFinish, MeshBuffer>();
-  const position = new Vector3(), normal = new Vector3();
-  const normalMatrix = new Matrix3(), color = new Color();
+  const position = new Vector3(),
+    normal = new Vector3();
+  const normalMatrix = new Matrix3(),
+    color = new Color();
   const root = new Matrix4().makeRotationX(-Math.PI / 2);
-  for (const {source, transform, style, mirrorX} of geometryParts(model, commands)) {
+  for (const { source, transform, style, mirrorX } of geometryParts(model, commands)) {
     const defaults = DEFAULT_STYLE[style.finish];
-    const opacity = style.finish === 'glass' ? style.opacity ?? defaults[2] : 1;
+    const opacity = style.finish === 'glass' ? (style.opacity ?? defaults[2]) : 1;
     let out = buffers.get(style.finish);
     if (!out) {
       out = { positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
       buffers.set(style.finish, out);
     }
     out.translucent ||= opacity < 1;
-    const points = source.getAttribute('position'), normals = source.getAttribute('normal'), uv = source.getAttribute('uv');
+    const points = source.getAttribute('position'),
+      normals = source.getAttribute('normal'),
+      uv = source.getAttribute('uv');
     const indices = source.index;
     color.set(style.color);
     const copies = mirrorX ? 2 : 1;
     for (let copy = 0; copy < copies; copy++) {
       const mirrored = copy === 1;
-      const matrix = mirrored ? new Matrix4().makeScale(-1, 1, 1).multiply(transform).premultiply(root)
+      const matrix = mirrored
+        ? new Matrix4().makeScale(-1, 1, 1).multiply(transform).premultiply(root)
         : transform.clone().premultiply(root);
       const reflected = matrix.determinant() < 0;
       normalMatrix.getNormalMatrix(matrix);
@@ -155,8 +243,10 @@ export function compileFixtureModel(model: ProceduralModel, commands?: readonly 
   for (const [finish, mesh] of buffers) {
     const attribute = (values: number[], size: number) => new BufferAttribute(new Float32Array(values), size);
     const geometry = new BufferGeometry()
-      .setAttribute('position', attribute(mesh.positions, 3)).setAttribute('normal', attribute(mesh.normals, 3))
-      .setAttribute('uv', attribute(mesh.uv, 2)).setAttribute('color', attribute(mesh.colors, 3))
+      .setAttribute('position', attribute(mesh.positions, 3))
+      .setAttribute('normal', attribute(mesh.normals, 3))
+      .setAttribute('uv', attribute(mesh.uv, 2))
+      .setAttribute('color', attribute(mesh.colors, 3))
       .setAttribute('partStyle', attribute(mesh.styles, 3));
     geometry.computeBoundingSphere();
     compiled.set(finish, { geometry, translucent: mesh.translucent });
@@ -174,14 +264,21 @@ function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | n
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const image = ctx.createImageData(32, 32);
-  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
-    const noise = ((x * 97 + y * 57 + x * y * 23) % 29) / 29;
-    const shade = finish === 'wood' ? 205 + 32 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
-      : finish === 'fabric' ? 198 + ((x + y) % 2) * 32 : finish === 'metal' ? 218 + 23 * Math.sin(y * 2) : 240;
-    const i = (y * 32 + x) * 4;
-    image.data[i] = image.data[i + 1] = image.data[i + 2] = shade + 12 * noise;
-    image.data[i + 3] = 255;
-  }
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 32; x++) {
+      const noise = ((x * 97 + y * 57 + x * y * 23) % 29) / 29;
+      const shade =
+        finish === 'wood'
+          ? 205 + 32 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
+          : finish === 'fabric'
+            ? 198 + ((x + y) % 2) * 32
+            : finish === 'metal'
+              ? 218 + 23 * Math.sin(y * 2)
+              : 240;
+      const i = (y * 32 + x) * 4;
+      image.data[i] = image.data[i + 1] = image.data[i + 2] = shade + 12 * noise;
+      image.data[i + 3] = 255;
+    }
   ctx.putImageData(image, 0, 0);
   const texture = new CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = RepeatWrapping;
@@ -189,20 +286,34 @@ function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | n
 }
 
 function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opacity = 1): MeshStandardMaterial {
-  const style=resolveDisplayStyle('solid',true);
-  const material = new MeshStandardMaterial({ vertexColors: true, map: texture, transparent, opacity:transparent?opacity:style.fixtureOpacity, depthWrite: !transparent && style.fixtureDepthWrite });
+  const style = resolveDisplayStyle('solid', true);
+  const material = new MeshStandardMaterial({
+    vertexColors: true,
+    map: texture,
+    transparent,
+    opacity: transparent ? opacity : style.fixtureOpacity,
+    depthWrite: !transparent && style.fixtureDepthWrite,
+  });
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'attribute vec3 partStyle; varying vec3 vPartStyle;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPartStyle = partStyle;');
-    shader.fragmentShader = 'varying vec3 vPartStyle;\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vPartStyle.z;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPartStyle.x;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPartStyle.y;');
+    shader.vertexShader =
+      'attribute vec3 partStyle; varying vec3 vPartStyle;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPartStyle = partStyle;');
+    shader.fragmentShader =
+      'varying vec3 vPartStyle;\n' +
+      shader.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vPartStyle.z;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPartStyle.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPartStyle.y;');
   };
   return material;
 }
 
-interface CachedModel { source: ProceduralModel; signature: string; finishes: Map<ModelFinish, CompiledFinish>; used: boolean }
+interface CachedModel {
+  source: ProceduralModel;
+  signature: string;
+  finishes: Map<ModelFinish, CompiledFinish>;
+  used: boolean;
+}
 type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; translucent: MeshStandardMaterial };
 
 export class FixtureModels {
@@ -210,23 +321,55 @@ export class FixtureModels {
   readonly rects = new Group();
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
-  private readonly customMaterials=new ProceduralMaterialCache();
-  private readonly instances = new Map<string, { group: Group; entity?: Entity; cache: CachedModel | null; loading: boolean; plain:boolean; customKey:string; pop:number; shape: string; used: boolean }>();
+  private readonly customMaterials = new ProceduralMaterialCache();
+  private readonly instances = new Map<
+    string,
+    {
+      group: Group;
+      entity?: Entity;
+      cache: CachedModel | null;
+      loading: boolean;
+      plain: boolean;
+      customKey: string;
+      pop: number;
+      shape: string;
+      used: boolean;
+    }
+  >();
   private boxParent?: Entity;
   private rectParent?: Entity;
   // Unit-size resources shared across all pending fixture instances. The
   // origin is at floor contact, just like compiled model geometry.
   private readonly loadingGeometry = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   private readonly loadingEdges = new EdgesGeometry(this.loadingGeometry);
-  private readonly loadingFill = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: .17, depthWrite: false });
-  private readonly previewFill = new MeshStandardMaterial({color:0xc28c43,transparent:true,opacity:.18,roughness:.9,depthWrite:false});
-  private readonly previewWire = new LineBasicMaterial({color:0xc28c43,depthWrite:false});
-  private readonly loadingWire = new LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: .9, depthWrite: false });
+  private readonly loadingFill = new MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.17,
+    depthWrite: false,
+  });
+  private readonly previewFill = new MeshStandardMaterial({
+    color: 0xc28c43,
+    transparent: true,
+    opacity: 0.18,
+    roughness: 0.9,
+    depthWrite: false,
+  });
+  private readonly previewWire = new LineBasicMaterial({ color: 0xc28c43, depthWrite: false });
+  private readonly loadingWire = new LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
   private readonly pending = new Map<ScriptModel, AbortController>();
   private readonly failed = new WeakSet<ScriptModel>();
   revision = 0;
 
-  constructor(private readonly world?: World, parent?: Entity) {
+  constructor(
+    private readonly world?: World,
+    parent?: Entity,
+  ) {
     this.boxes.name = 'ProceduralFixtureBoxes';
     this.rects.name = 'ProceduralWallFixtures';
     if (world && parent) {
@@ -235,20 +378,32 @@ export class FixtureModels {
     }
     for (const finish of MODEL_FINISHES) {
       const map = finish === 'glass' || typeof document === 'undefined' ? null : finishTexture(finish);
-      this.materials.set(finish, { map, solid: sharedMaterial(map, false),
-        translucent: sharedMaterial(map, true) });
+      this.materials.set(finish, { map, solid: sharedMaterial(map, false), translucent: sharedMaterial(map, true) });
     }
   }
 
-  rebuild(plan: Plan, retain: Plan | null, preview=false,hiddenOn=false): void {
-    for (const [id,instance] of this.instances){
-      const fixture=plan.fixtures.find(f=>f.id===id),definition=fixture?.materialId?plan.materials[fixture.materialId]:undefined;
-      const key=fixture&&definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z]):'';
-      if(instance.customKey!==key){this.releaseInstance(instance);this.instances.delete(id);}else instance.used=false;
+  rebuild(plan: Plan, retain: Plan | null, preview = false, hiddenOn = false): void {
+    for (const [id, instance] of this.instances) {
+      const fixture = plan.fixtures.find((f) => f.id === id),
+        definition = fixture?.materialId ? plan.materials[fixture.materialId] : undefined;
+      const key =
+        fixture && definition
+          ? JSON.stringify([
+              fixture.materialId,
+              definition,
+              fixture.width,
+              fixture.depth,
+              fixtureTop(plan, fixture) - fixture.z,
+            ])
+          : '';
+      if (instance.customKey !== key) {
+        this.releaseInstance(instance);
+        this.instances.delete(id);
+      } else instance.used = false;
     }
     this.customMaterials.sync(plan.materials);
     for (const [model, request] of this.pending) {
-      if (![plan, retain].some(p=>p?.fixtures.some(f=>f.assetId && p.models[f.assetId]===model))) {
+      if (![plan, retain].some((p) => p?.fixtures.some((f) => f.assetId && p.models[f.assetId] === model))) {
         request.abort();
         this.pending.delete(model);
       }
@@ -256,28 +411,45 @@ export class FixtureModels {
     for (const versions of this.cache.values()) for (const entry of versions) entry.used = false;
     for (const fixture of plan.fixtures) {
       const id = fixture.assetId;
-      const fresh=preview&&!!retain&&!retain.fixtures.some(f=>f.id===fixture.id);
-      if (fixture.shape === 'point' || fixture.category === 'soffit'||(hiddenOn&&fixture.kind==='real'&&plan.hiddenRegions.some(r=>r.fixtureId===fixture.id))) continue;
+      const fresh = preview && !!retain && !retain.fixtures.some((f) => f.id === fixture.id);
+      if (
+        fixture.shape === 'point' ||
+        fixture.category === 'soffit' ||
+        (hiddenOn && fixture.kind === 'real' && plan.hiddenRegions.some((r) => r.fixtureId === fixture.id))
+      )
+        continue;
       const model = id ? resolveFixtureModel(plan.models, id) : null;
       const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
       if (!model || !id) {
-        if ((fixture.materialId&&plan.materials[fixture.materialId])||(fresh&&fixture.shape==='box')) this.updateInstance(plan,fixture,null,null,false,true,fresh);
+        if ((fixture.materialId && plan.materials[fixture.materialId]) || (fresh && fixture.shape === 'box'))
+          this.updateInstance(plan, fixture, null, null, false, true, fresh);
         else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
-      if (isScriptModel(model) && !preparedCommands(model) && !this.cache.get(id)?.some(entry => entry.source === model)) {
+      if (
+        isScriptModel(model) &&
+        !preparedCommands(model) &&
+        !this.cache.get(id)?.some((entry) => entry.source === model)
+      ) {
         if (!this.pending.has(model) && !this.failed.has(model)) {
           const controller = new AbortController();
-          this.pending.set(model,controller);
-          void prepareModelScript(model,controller.signal).catch(() => {if (!controller.signal.aborted) this.failed.add(model);})
-            .finally(() => {if (this.pending.get(model)===controller) this.pending.delete(model);if (!controller.signal.aborted) this.revision++;});
+          this.pending.set(model, controller);
+          void prepareModelScript(model, controller.signal)
+            .catch(() => {
+              if (!controller.signal.aborted) this.failed.add(model);
+            })
+            .finally(() => {
+              if (this.pending.get(model) === controller) this.pending.delete(model);
+              if (!controller.signal.aborted) this.revision++;
+            });
         }
-        if (this.pending.has(model)) this.updateInstance(plan, fixture, model, null, true,false,false);
-        else if(fixture.materialId&&plan.materials[fixture.materialId])this.updateInstance(plan,fixture,null,null,false,true,fresh);
+        if (this.pending.has(model)) this.updateInstance(plan, fixture, model, null, true, false, false);
+        else if (fixture.materialId && plan.materials[fixture.materialId])
+          this.updateInstance(plan, fixture, null, null, false, true, fresh);
         else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
-      this.updateInstance(plan, fixture, model, this.get(id, model),false,false,fresh);
+      this.updateInstance(plan, fixture, model, this.get(id, model), false, false, fresh);
     }
     for (const [id, instance] of this.instances) {
       if (instance.used) continue;
@@ -286,7 +458,10 @@ export class FixtureModels {
     }
     // Keep already-compiled assets from both sides of a proposal comparison.
     for (const [id, versions] of this.cache) {
-      const model = retain && retain.fixtures.some((fixture) => fixture.assetId === id) ? resolveFixtureModel(retain.models, id) : null;
+      const model =
+        retain && retain.fixtures.some((fixture) => fixture.assetId === id)
+          ? resolveFixtureModel(retain.models, id)
+          : null;
       const remaining = versions.filter((entry) => {
         if (entry.used || model === entry.source) return true;
         disposeFixtureModel(entry.finishes);
@@ -297,12 +472,14 @@ export class FixtureModels {
     }
   }
 
-  animate(delta:number):void{
-    for(const item of this.instances.values()){
-      if(item.pop>=.2)continue;
-      item.pop=delta>0?Math.min(.2,item.pop+delta):.2;
-      const t=1-item.pop/.2,factor=1-.15*t*t*t;
-      for(const child of item.group.children)if(child.userData.popScale)child.scale.copy(child.userData.popScale).multiplyScalar(factor);
+  animate(delta: number): void {
+    for (const item of this.instances.values()) {
+      if (item.pop >= 0.2) continue;
+      item.pop = delta > 0 ? Math.min(0.2, item.pop + delta) : 0.2;
+      const t = 1 - item.pop / 0.2,
+        factor = 1 - 0.15 * t * t * t;
+      for (const child of item.group.children)
+        if (child.userData.popScale) child.scale.copy(child.userData.popScale).multiplyScalar(factor);
     }
   }
 
@@ -315,7 +492,8 @@ export class FixtureModels {
     for (const request of this.pending.values()) request.abort();
     this.pending.clear();
     for (const item of this.instances.values()) this.releaseInstance(item);
-    this.instances.clear();this.customMaterials.dispose();
+    this.instances.clear();
+    this.customMaterials.dispose();
     this.boxParent?.dispose({ disposeResources: false });
     this.rectParent?.dispose({ disposeResources: false });
     this.boxes.removeFromParent();
@@ -328,8 +506,12 @@ export class FixtureModels {
       map?.dispose();
     }
     this.materials.clear();
-    this.loadingGeometry.dispose(); this.loadingEdges.dispose();this.previewFill.dispose();this.previewWire.dispose();
-    this.loadingFill.dispose(); this.loadingWire.dispose();
+    this.loadingGeometry.dispose();
+    this.loadingEdges.dispose();
+    this.previewFill.dispose();
+    this.previewWire.dispose();
+    this.loadingFill.dispose();
+    this.loadingWire.dispose();
   }
 
   private look(finish: ModelFinish, translucent: boolean): MeshStandardMaterial {
@@ -361,34 +543,61 @@ export class FixtureModels {
       if (item.entity.hasComponent(ContactShadow)) item.entity.removeComponent(ContactShadow);
       item.entity.dispose({ disposeResources: false });
     }
-    for(const child of item.group.children)if((child instanceof Mesh||child instanceof LineSegments)&&child.userData.ownedMaterialGeometry)child.geometry.dispose();
+    for (const child of item.group.children)
+      if ((child instanceof Mesh || child instanceof LineSegments) && child.userData.ownedMaterialGeometry)
+        child.geometry.dispose();
     item.group.removeFromParent();
     item.group.clear();
   }
 
-  private updateInstance(plan: Plan, fixture: Exclude<Fixture, { shape: 'point' }>,
-      model: ProceduralModel | null, cached: CachedModel | null, loading = false, plain=false, fresh=false): void {
+  private updateInstance(
+    plan: Plan,
+    fixture: Exclude<Fixture, { shape: 'point' }>,
+    model: ProceduralModel | null,
+    cached: CachedModel | null,
+    loading = false,
+    plain = false,
+    fresh = false,
+  ): void {
     let { x, y } = fixture;
     let yaw = 0;
     if (fixture.shape === 'rect') {
       const { wallId, offset, side } = fixture.attachment;
       const wall = plan.walls.find((w) => w.id === wallId);
-      const a = plan.nodes.find((n) => n.id === wall?.a), b = plan.nodes.find((n) => n.id === wall?.b);
+      const a = plan.nodes.find((n) => n.id === wall?.a),
+        b = plan.nodes.find((n) => n.id === wall?.b);
       if (!wall || wall.demolish || !a || !b) return;
-      const angle = Math.atan2(b.y - a.y, b.x - a.x), c = Math.cos(angle), s = Math.sin(angle);
-      const face = (wall.thickness + fixture.depth) * side / 2;
+      const angle = Math.atan2(b.y - a.y, b.x - a.x),
+        c = Math.cos(angle),
+        s = Math.sin(angle);
+      const face = ((wall.thickness + fixture.depth) * side) / 2;
       x = a.x + c * offset - s * face;
       y = a.y + s * offset + c * face;
       yaw = angle + (side === -1 ? Math.PI : 0);
     } else {
       yaw = fixture.yaw;
     }
-    const definition=fixture.materialId?plan.materials[fixture.materialId]:undefined;
-    const customKey=definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z]):'';
-    const custom=definition&&fixture.materialId&&!loading;
+    const definition = fixture.materialId ? plan.materials[fixture.materialId] : undefined;
+    const customKey = definition
+      ? JSON.stringify([
+          fixture.materialId,
+          definition,
+          fixture.width,
+          fixture.depth,
+          fixtureTop(plan, fixture) - fixture.z,
+        ])
+      : '';
+    const custom = definition && fixture.materialId && !loading;
     let item = this.instances.get(fixture.id);
-    const priorLoading=!!item?.loading;
-    if (item && (item.cache !== cached || item.loading !== loading || item.plain!==plain || item.customKey!==customKey || item.shape !== fixture.shape)) {
+    const priorLoading = !!item?.loading;
+    if (
+      item &&
+      (item.cache !== cached ||
+        item.loading !== loading ||
+        item.plain !== plain ||
+        item.customKey !== customKey ||
+        item.shape !== fixture.shape)
+    ) {
       this.releaseInstance(item);
       this.instances.delete(fixture.id);
       item = undefined;
@@ -396,36 +605,79 @@ export class FixtureModels {
     if (!item) {
       const group = new Group();
       group.name = (loading ? 'FixtureLoading:' : model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
-      if (loading||plain) {
-        const geo=custom&&plain?this.loadingGeometry.clone():this.loadingGeometry;
-        if(custom&&plain)applyPhysicalUV(geo,definition!,'box',1,0,fixture.width*INCH_M,(fixtureTop(plan,fixture)-fixture.z)*INCH_M,fixture.depth*INCH_M);
-        const fill = new Mesh(geo,custom&&plain?this.customMaterials.get(fixture.materialId!,definition!,'fixture'):plain?this.previewFill:this.loadingFill);
-        fill.userData.ownedMaterialGeometry=!!(custom&&plain);
+      if (loading || plain) {
+        const geo = custom && plain ? this.loadingGeometry.clone() : this.loadingGeometry;
+        if (custom && plain)
+          applyPhysicalUV(
+            geo,
+            definition!,
+            'box',
+            1,
+            0,
+            fixture.width * INCH_M,
+            (fixtureTop(plan, fixture) - fixture.z) * INCH_M,
+            fixture.depth * INCH_M,
+          );
+        const fill = new Mesh(
+          geo,
+          custom && plain
+            ? this.customMaterials.get(fixture.materialId!, definition!, 'fixture')
+            : plain
+              ? this.previewFill
+              : this.loadingFill,
+        );
+        fill.userData.ownedMaterialGeometry = !!(custom && plain);
         fill.name = 'Loading fixture fill';
         fill.renderOrder = RENDER_ORDER.fixtureFill;
-        const wire = new LineSegments(this.loadingEdges, plain?this.previewWire:this.loadingWire);
-        wire.userData.ownedMaterialGeometry=false;
+        const wire = new LineSegments(this.loadingEdges, plain ? this.previewWire : this.loadingWire);
+        wire.userData.ownedMaterialGeometry = false;
         wire.name = 'Loading fixture outline';
         wire.renderOrder = RENDER_ORDER.fixture;
         group.add(fill, wire);
       }
-      if (cached) for (const [finish, { geometry, translucent }] of cached.finishes) {
-        const geo=custom?geometry.clone():geometry;
-        if(custom)applyPhysicalUV(geo,definition!,'box',1,0,fixture.width*INCH_M/model!.bounds[0],(fixtureTop(plan,fixture)-fixture.z)*INCH_M/model!.bounds[2],fixture.depth*INCH_M/model!.bounds[1]);
-        const mesh = new Mesh(geo, custom?this.customMaterials.get(fixture.materialId!,definition!,'fixture'):this.look(finish, translucent));
-        mesh.userData.ownedMaterialGeometry=!!custom;
-        mesh.renderOrder = RENDER_ORDER.fixture;
-        mesh.userData.finish = finish;
-        mesh.userData.translucent = translucent;
-        group.add(mesh);
-      }
+      if (cached)
+        for (const [finish, { geometry, translucent }] of cached.finishes) {
+          const geo = custom ? geometry.clone() : geometry;
+          if (custom)
+            applyPhysicalUV(
+              geo,
+              definition!,
+              'box',
+              1,
+              0,
+              (fixture.width * INCH_M) / model!.bounds[0],
+              ((fixtureTop(plan, fixture) - fixture.z) * INCH_M) / model!.bounds[2],
+              (fixture.depth * INCH_M) / model!.bounds[1],
+            );
+          const mesh = new Mesh(
+            geo,
+            custom
+              ? this.customMaterials.get(fixture.materialId!, definition!, 'fixture')
+              : this.look(finish, translucent),
+          );
+          mesh.userData.ownedMaterialGeometry = !!custom;
+          mesh.renderOrder = RENDER_ORDER.fixture;
+          mesh.userData.finish = finish;
+          mesh.userData.translucent = translucent;
+          group.add(mesh);
+        }
       const parent = fixture.shape === 'box' ? this.boxParent : this.rectParent;
       let entity: Entity | undefined;
       if (this.world && parent) {
         entity = this.world.createTransformEntity(group, { parent });
-        if (cached||plain) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+        if (cached || plain) entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
       } else (fixture.shape === 'box' ? this.boxes : this.rects).add(group);
-      item = { group, entity, cache: cached, loading, plain,customKey,pop:fresh&&!priorLoading?0:.2, shape: fixture.shape, used: true };
+      item = {
+        group,
+        entity,
+        cache: cached,
+        loading,
+        plain,
+        customKey,
+        pop: fresh && !priorLoading ? 0 : 0.2,
+        shape: fixture.shape,
+        used: true,
+      };
       this.instances.set(fixture.id, item);
     }
     item.used = true;
@@ -434,28 +686,48 @@ export class FixtureModels {
     group.position.set(x * INCH_M, shadow ? 0 : fixture.z * INCH_M, y * INCH_M);
     group.rotation.y = -yaw;
     // Keep the transform unscaled so ContactShadow's size is in real meters.
-    if (loading||plain) {
-      for (const child of group.children) if (child.name === 'Loading fixture fill' || child.name === 'Loading fixture outline') {
-        child.position.y = shadow ? fixture.z * INCH_M : 0;
-        child.scale.set(fixture.width * INCH_M, (fixtureTop(plan, fixture) - fixture.z) * INCH_M, fixture.depth * INCH_M);
+    if (loading || plain) {
+      for (const child of group.children)
+        if (child.name === 'Loading fixture fill' || child.name === 'Loading fixture outline') {
+          child.position.y = shadow ? fixture.z * INCH_M : 0;
+          child.scale.set(
+            fixture.width * INCH_M,
+            (fixtureTop(plan, fixture) - fixture.z) * INCH_M,
+            fixture.depth * INCH_M,
+          );
+        }
+    } else if (model)
+      for (const child of group.children) {
+        if (child.userData.finish !== undefined) {
+          child.position.y = shadow ? fixture.z * INCH_M : 0;
+          child.scale.set(
+            (fixture.width * INCH_M) / model.bounds[0],
+            ((fixtureTop(plan, fixture) - fixture.z) * INCH_M) / model.bounds[2],
+            (fixture.depth * INCH_M) / model.bounds[1],
+          );
+        }
       }
-    } else if (model) for (const child of group.children) {
-      if (child.userData.finish !== undefined) {
-        child.position.y = shadow ? fixture.z * INCH_M : 0;
-        child.scale.set(fixture.width * INCH_M / model.bounds[0],
-          (fixtureTop(plan, fixture) - fixture.z) * INCH_M / model.bounds[2], fixture.depth * INCH_M / model.bounds[1]);
+    for (const child of group.children)
+      if (
+        child.name === 'Loading fixture fill' ||
+        child.name === 'Loading fixture outline' ||
+        child.userData.finish !== undefined
+      ) {
+        const scale = (child.userData.popScale ??= new Vector3());
+        scale.copy(child.scale);
+        if (item.pop < 0.2) {
+          const t = 1 - item.pop / 0.2;
+          child.scale.multiplyScalar(1 - 0.15 * t * t * t);
+        }
       }
-    }
-    for(const child of group.children)if(child.name==='Loading fixture fill'||child.name==='Loading fixture outline'||child.userData.finish!==undefined){
-      const scale=child.userData.popScale??=new Vector3();scale.copy(child.scale);
-      if(item.pop<.2){const t=1-item.pop/.2;child.scale.multiplyScalar(1-.15*t*t*t);}
-    }
     if (entity) {
       if (shadow) {
-        if (!entity.hasComponent(ContactShadow)) entity.addComponent(ContactShadow, {
-          size: [fixture.width * INCH_M * 1.15, fixture.depth * INCH_M * 1.15], opacity: 0.55,
-          height: 0.002,
-        });
+        if (!entity.hasComponent(ContactShadow))
+          entity.addComponent(ContactShadow, {
+            size: [fixture.width * INCH_M * 1.15, fixture.depth * INCH_M * 1.15],
+            opacity: 0.55,
+            height: 0.002,
+          });
         else {
           const size = entity.getVectorView(ContactShadow, 'size');
           size[0] = fixture.width * INCH_M * 1.15;

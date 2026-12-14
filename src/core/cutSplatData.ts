@@ -20,24 +20,37 @@ import { addSh, shBasis } from './shBake.js';
 export const FLOATS_PER_SPLAT = 16;
 
 /** The packed, sorted, colour-baked data for these cuts. */
-export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWindow[], region: VisRegion): Float32Array {
+export function buildCutData(
+  s: DecodedSplats,
+  toPlan: number[],
+  windows: VisWindow[],
+  region: VisRegion,
+): Float32Array {
   const keep = visibleSplats(s.centers, toPlan, windows, region, s.opacity);
   const n = keep.length;
   // Each hole's centre, in the splats' own frame (toPlan is rigid: its inverse is the transpose).
   const m = toPlan;
   const holes = windows.map((w) => {
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    let u0 = Infinity,
+      u1 = -Infinity,
+      v0 = Infinity,
+      v1 = -Infinity;
     for (const p of w.outline) {
       u0 = Math.min(u0, p.u);
       u1 = Math.max(u1, p.u);
       v0 = Math.min(v0, p.v);
       v1 = Math.max(v1, p.v);
     }
-    const u = (u0 + u1) / 2, a = (w.b0 + w.b1) / 2;
+    const u = (u0 + u1) / 2,
+      a = (w.b0 + w.b1) / 2;
     const px = w.ox + w.dx * u - w.dz * a - m[12]!;
     const py = (v0 + v1) / 2 - m[13]!;
     const pz = w.oz + w.dz * u + w.dx * a - m[14]!;
-    return [m[0]! * px + m[1]! * py + m[2]! * pz, m[4]! * px + m[5]! * py + m[6]! * pz, m[8]! * px + m[9]! * py + m[10]! * pz] as const;
+    return [
+      m[0]! * px + m[1]! * py + m[2]! * pz,
+      m[4]! * px + m[5]! * py + m[6]! * pz,
+      m[8]! * px + m[9]! * py + m[10]! * pz,
+    ] as const;
   });
   // Distance to the nearest hole: the one it is seen through.
   const dist = new Float32Array(n);
@@ -47,7 +60,9 @@ export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWin
     let best = Infinity;
     for (let h = 0; h < holes.length; h++) {
       const [hx, hy, hz] = holes[h]!;
-      const dx = s.centers[i]! - hx, dy = s.centers[i + 1]! - hy, dz = s.centers[i + 2]! - hz;
+      const dx = s.centers[i]! - hx,
+        dy = s.centers[i + 1]! - hy,
+        dz = s.centers[i + 2]! - hz;
       const d = dx * dx + dy * dy + dz * dz;
       if (d < best) {
         best = d;
@@ -64,7 +79,9 @@ export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWin
   for (let o = 0; o < n; o++) {
     const k = order[o]!;
     const i = keep[k]!;
-    const c = i * 3, q = i * 4, f = o * FLOATS_PER_SPLAT;
+    const c = i * 3,
+      q = i * 4,
+      f = o * FLOATS_PER_SPLAT;
     out[f] = s.centers[c]!;
     out[f + 1] = s.centers[c + 1]!;
     out[f + 2] = s.centers[c + 2]!;
@@ -81,7 +98,9 @@ export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWin
     out[f + 14] = s.rgb[c + 2]!;
     if (s.sh.length) {
       const [hx, hy, hz] = holes[hole[k]!]!;
-      let dx = s.centers[c]! - hx, dy = s.centers[c + 1]! - hy, dz = s.centers[c + 2]! - hz;
+      let dx = s.centers[c]! - hx,
+        dy = s.centers[c + 1]! - hy,
+        dz = s.centers[c + 2]! - hz;
       const len = Math.hypot(dx, dy, dz) || 1;
       dx /= len;
       dy /= len;
@@ -99,40 +118,60 @@ export function buildCutData(s: DecodedSplats, toPlan: number[], windows: VisWin
   return out;
 }
 
-import type {HiddenRegion} from './plan.js';
-import {containsHiddenObjectSplat} from './hidden-regions.js';
-import {INCH_M} from './units.js';
+import type { HiddenRegion } from './plan.js';
+import { containsHiddenObjectSplat } from './hidden-regions.js';
+import { INCH_M } from './units.js';
 /** A bounded, fixed-order scan set with the hidden volumes removed. The shader
  * subsequently accepts only rays passing through a portal to a point behind it. */
-export const HIDDEN_RADIUS_IN=200;
-export const HIDDEN_SPLAT_CAP=150_000;
-export const HIDDEN_SH_DEGREE=0;
-export function buildHiddenData(s:DecodedSplats,m:number[],regions:readonly HiddenRegion[]):Float32Array{
- const kept:number[]=[],dist:number[]=[],importance:number[]=[];
- for(let i=0;i<s.count;i++){
-  if(s.opacity[i]<.035)continue;
-  const k=i*3,x=s.centers[k],y=s.centers[k+1],z=s.centers[k+2];
-  const px=(m[0]*x+m[4]*y+m[8]*z+m[12])/INCH_M,py=(m[2]*x+m[6]*y+m[10]*z+m[14])/INCH_M,pz=(m[1]*x+m[5]*y+m[9]*z+m[13])/INCH_M;
-  if(regions.some(r=>containsHiddenObjectSplat(r,px,py,pz)))continue;
-  let d=Infinity;for(const r of regions)d=Math.min(d,(px-r.x)**2+(py-r.y)**2+(pz-r.z-r.height/2)**2);
-  if(d>HIDDEN_RADIUS_IN**2)continue;
-  // Approximate projected coverage (largest ellipse area) times opacity.
-  // Prefer visible, nearby splats rather than uniformly skipping source indices.
-  const a=s.scales[k],b=s.scales[k+1],c=s.scales[k+2];
-  if(Math.max(a,b,c)>.6)continue;
-  kept.push(i);dist.push(d);importance.push(s.opacity[i]*Math.min(.04,Math.max(a*b,a*c,b*c))/Math.max(d,1));
- }
- const order=kept.map((_,i)=>i);
- if(order.length>HIDDEN_SPLAT_CAP){
-  order.sort((a,b)=>importance[b]-importance[a]||a-b);
-  order.length=HIDDEN_SPLAT_CAP;
- }
- order.sort((a,b)=>dist[b]-dist[a]);
- const out=new Float32Array(order.length*FLOATS_PER_SPLAT);
- for(let k=0;k<order.length;k++){
-  const i=kept[order[k]],c=i*3,q=i*4,o=k*16;
-  out[o]=s.centers[c];out[o+1]=s.centers[c+1];out[o+2]=s.centers[c+2];out[o+3]=s.opacity[i];
-  out.set(s.quats.subarray(q,q+4),o+4);out.set(s.scales.subarray(c,c+3),o+8);out.set(s.rgb.subarray(c,c+3),o+12);
- }
- return out;
+export const HIDDEN_RADIUS_IN = 200;
+export const HIDDEN_SPLAT_CAP = 150_000;
+export const HIDDEN_SH_DEGREE = 0;
+export function buildHiddenData(s: DecodedSplats, m: number[], regions: readonly HiddenRegion[]): Float32Array {
+  const kept: number[] = [],
+    dist: number[] = [],
+    importance: number[] = [];
+  for (let i = 0; i < s.count; i++) {
+    if (s.opacity[i] < 0.035) continue;
+    const k = i * 3,
+      x = s.centers[k],
+      y = s.centers[k + 1],
+      z = s.centers[k + 2];
+    const px = (m[0] * x + m[4] * y + m[8] * z + m[12]) / INCH_M,
+      py = (m[2] * x + m[6] * y + m[10] * z + m[14]) / INCH_M,
+      pz = (m[1] * x + m[5] * y + m[9] * z + m[13]) / INCH_M;
+    if (regions.some((r) => containsHiddenObjectSplat(r, px, py, pz))) continue;
+    let d = Infinity;
+    for (const r of regions) d = Math.min(d, (px - r.x) ** 2 + (py - r.y) ** 2 + (pz - r.z - r.height / 2) ** 2);
+    if (d > HIDDEN_RADIUS_IN ** 2) continue;
+    // Approximate projected coverage (largest ellipse area) times opacity.
+    // Prefer visible, nearby splats rather than uniformly skipping source indices.
+    const a = s.scales[k],
+      b = s.scales[k + 1],
+      c = s.scales[k + 2];
+    if (Math.max(a, b, c) > 0.6) continue;
+    kept.push(i);
+    dist.push(d);
+    importance.push((s.opacity[i] * Math.min(0.04, Math.max(a * b, a * c, b * c))) / Math.max(d, 1));
+  }
+  const order = kept.map((_, i) => i);
+  if (order.length > HIDDEN_SPLAT_CAP) {
+    order.sort((a, b) => importance[b] - importance[a] || a - b);
+    order.length = HIDDEN_SPLAT_CAP;
+  }
+  order.sort((a, b) => dist[b] - dist[a]);
+  const out = new Float32Array(order.length * FLOATS_PER_SPLAT);
+  for (let k = 0; k < order.length; k++) {
+    const i = kept[order[k]],
+      c = i * 3,
+      q = i * 4,
+      o = k * 16;
+    out[o] = s.centers[c];
+    out[o + 1] = s.centers[c + 1];
+    out[o + 2] = s.centers[c + 2];
+    out[o + 3] = s.opacity[i];
+    out.set(s.quats.subarray(q, q + 4), o + 4);
+    out.set(s.scales.subarray(c, c + 3), o + 8);
+    out.set(s.rgb.subarray(c, c + 3), o + 12);
+  }
+  return out;
 }
