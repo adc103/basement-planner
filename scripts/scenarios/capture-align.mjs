@@ -80,9 +80,22 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
 await sleep(400);
 console.log('before fit', cli(['browser', 'screenshot']).screenshotPath);
 
+// Fast observations can arrive before the next rendered frame. Poll only
+// observations, never replay a click; keep the original assertions.
+async function observe(predicate) {
+  const deadline=Date.now()+8000;
+  let snapshot;
+  do {
+    snapshot=state(app);
+    if(predicate(snapshot)) return snapshot;
+    await sleep(100);
+  } while(Date.now()<deadline);
+  return snapshot;
+}
 const placedByHand = state(app).scanPose;
 await clickUi('scan-fit');
-check('the fit is shown for you to accept; the placement in use is unchanged', state(app).scanPose === placedByHand && state(app).scanCandidate !== '', `${placedByHand} -> ${state(app).scanPose}; ${state(app).scanCandidate}`);
+const proposed=await observe(s=>s.scanCandidate!=='' && /^Proposed:|^Fitted:/.test(s.message));
+check('the fit is shown for you to accept; the placement in use is unchanged', proposed.scanPose === placedByHand && proposed.scanCandidate !== '', `${placedByHand} -> ${proposed.scanPose}; ${proposed.scanCandidate}; ${proposed.message}`);
 await clickUi('scan-confirm');
 [yaw, px, py] = pose();
 check('fit snaps onto the traced walls', Math.abs(yaw - truth.yaw) < 0.3 && Math.hypot(px - truth.x, py - truth.y) < 0.03, `${yaw.toFixed(2)},${px.toFixed(3)},${py.toFixed(3)} vs ${truth.yaw},${truth.x.toFixed(3)},${truth.y.toFixed(3)}; ${state(app).message}`);
@@ -96,7 +109,8 @@ console.log('after fit', cli(['browser', 'screenshot']).screenshotPath);
 await clickUi('scan-turn90');
 const before = state(app).scanPose;
 await clickUi('scan-fit');
-check('a bad fit is refused and the scan left as it was', /^Could not fit/.test(state(app).message) && state(app).scanPose === before, state(app).message);
+const refused=await observe(s=>/^Could not fit/.test(s.message));
+check('a bad fit is refused and the scan left as it was', /^Could not fit/.test(refused.message) && refused.scanPose === before, refused.message);
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');
