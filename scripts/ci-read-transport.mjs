@@ -6,7 +6,19 @@ const READS = new Map([
   ['xr list-targets','xr_list_targets'], ['xr get-transform','xr_get_transform'],
   ['ui inspect','ui_inspect'],
 ]);
+/** A reply worth returning: a read of the expected shape, or any object for a change. */
+export function validReply(name, r) {
+  return validRead(name, r) || ([...MUTATIONS.values()].includes(name) && !!r && typeof r === 'object');
+}
 export function readTool(args) { return args.length===2 ? READS.get(args.join(' ')) : undefined; }
+// Input and state changes, sent once over the same connection. Unlike reads
+// they are never repeated: a failure after sending fails the scenario.
+const MUTATIONS = new Map([
+  ['xr look-at','xr_look_at'], ['xr set-transform','xr_set_transform'], ['xr select','xr_select'],
+  ['xr set-select-value','xr_set_select_value'], ['xr set-gamepad-state','xr_set_gamepad_state'],
+  ['xr set-input-mode','xr_set_input_mode'], ['ecs set-component','ecs_set_component'],
+]);
+export function mutationTool(args) { return args.length===2 ? MUTATIONS.get(args.join(' ')) : undefined; }
 export function validRead(name, r) {
   if (!r || typeof r!=='object') return false;
   switch(name) {
@@ -29,14 +41,14 @@ export function createReadTransport(bin) {
   return {
     close,
     read(name,input,timeout=60000) {
-      if(closed||failure) throw Error('MCP read transport unavailable');
+      if(closed||failure) throw Object.assign(Error('MCP transport unavailable'),{sent:false});
       Atomics.store(flag,0,0);
       port1.postMessage({name,input,timeout});
       const deadline=performance.now()+Math.min(timeout,15000);
-      if(Atomics.wait(flag,0,0,Math.max(0,deadline-performance.now()))==='timed-out'){close();throw Error('MCP read timed out');}
+      if(Atomics.wait(flag,0,0,Math.max(0,deadline-performance.now()))==='timed-out'){close();throw Object.assign(Error('MCP call timed out'),{sent:true});}
       let reply;
       do {reply=receiveMessageOnPort(port1)?.message;if(!reply)Atomics.wait(flag,0,1,1);} while(!reply&&performance.now()<deadline);
-      if(!reply||reply.error||!validRead(name,reply.result)){close();throw Error(reply?.error??'Invalid MCP read response');}
+      if(!reply||reply.error||!validReply(name,reply.result)){close();throw Object.assign(Error(reply?.error??'Invalid MCP response'),{sent:reply?.sent!==false});}
       return reply;
     },
   };

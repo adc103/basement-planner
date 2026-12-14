@@ -84,6 +84,12 @@
   .status:dark {
     color: #dddfe3;
   }
+
+  .dock-status {
+    height: 60px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
   .tactile:hover { background-color: #465563; }
   .tactile:active { background-color: #253f50; }
 </style>
@@ -248,6 +254,6 @@
     <div id="dock-camera" class="groups" style="display: none">
       <Button class="tactile dock-button" id="ai-camera-cancel" variant="secondary"><ButtonLabel>Cancel camera</ButtonLabel></Button>
     </div>
-    <div id="menu-status" class="status">Pinch an object to select it, or choose Add or Setup.</div>
+    <div id="menu-status" class="status dock-status">Pinch an object to select it, or choose Add or Setup.</div>
   </div>
 </Panel>

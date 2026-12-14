@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
-import { createReadTransport, readTool } from './ci-read-transport.mjs';
+import { createReadTransport, mutationTool, readTool } from './ci-read-transport.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,6 +36,20 @@ export function cli(args, input, { timeout = 60000 } = {}) {
         // Observations can safely be repeated; never replay a mutation.
         fastDisabled=true;fastReads?.close();
         console.warn('Persistent MCP reads unavailable; using CLI:',e.message);
+      }
+    }
+    const change=fastOn&&!fastDisabled?mutationTool(args):undefined;
+    if(change) {
+      try {
+        fastReads??=createReadTransport(BIN);
+        const data=fastReads.read(change,input,timeout);
+        transport='mcp';
+        return data;
+      } catch(e) {
+        // Sent (or maybe sent): its outcome is unknown, so it must not be repeated.
+        if(e.sent) throw new Error(`${args.join(' ')} over MCP: ${e.message}`);
+        fastDisabled=true;fastReads?.close();
+        console.warn('Persistent MCP calls unavailable; using CLI:',e.message);
       }
     }
     return cliProcess(args,input,timeout);
