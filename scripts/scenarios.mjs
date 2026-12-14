@@ -12,23 +12,23 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { aiWorkspaceParts } from './ai-workspace-parts.mjs';
 
-// Conservative durations (seconds), based on recent CI logs. Parts include
+// Measured durations (seconds), from CI run 49213151306. Parts include
 // their own cold setup and are scheduled independently.
 const SECONDS = {
-  'ai-setup.mjs': 53,
-  'ai-workspace.mjs:conversation': 550, 'ai-workspace.mjs:reasoning': 400,
-  'ai-workspace.mjs:artifacts': 220, 'ai-workspace.mjs:materials': 150, 'ai-workspace.mjs:colors': 130, 'ai-workspace.mjs:hidden': 180,
-  'ai-workspace.mjs:layout': 320, 'ai-workspace.mjs:camera': 500, 'ai-workspace.mjs:voice-camera': 250, 'ai-workspace.mjs:surfaces': 160,
-  'auto-align.mjs': 94, 'auto-walls.mjs': 76, 'busy-delete.mjs': 78,
-  'capture-align.mjs': 102, 'capture-import.mjs': 39, 'ceiling.mjs': 68,
-  'cut-status.mjs': 43, 'dock.mjs': 168, 'edit-snapping.mjs': 30,
-  'far-drag.mjs': 65, 'fixtures-and-review.mjs': 104, 'handles.mjs': 44,
-  'inspector.mjs:editing': 320, 'inspector.mjs:hidden': 310, 'inspector.mjs:hidden-proximity': 125, 'inspector.mjs:hidden-edit': 125, 'measure-and-door.mjs': 35, 'menu-over-walls.mjs': 26,
-  'menu-up-tools.mjs': 157, 'new-user-flow.mjs': 50, 'pin-drag.mjs': 44,
-  'reentry.mjs': 86, 'room-flow.mjs': 58, 'see-through.mjs': 373,
-  'see-through.mjs:geometry': 185, 'see-through.mjs:history': 215,
-  'show-layers.mjs': 61, 'space-setup.mjs': 83, 'start-over.mjs': 65,
-  'wall-controls.mjs': 53,
+  'ai-setup.mjs': 36,
+  'ai-workspace.mjs:conversation': 290, 'ai-workspace.mjs:reasoning': 269,
+  'ai-workspace.mjs:artifacts': 206, 'ai-workspace.mjs:materials': 125, 'ai-workspace.mjs:colors': 110, 'ai-workspace.mjs:hidden': 130,
+  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 343, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 499,
+  'auto-align.mjs': 80, 'auto-walls.mjs': 44, 'busy-delete.mjs': 76,
+  'capture-align.mjs': 90, 'capture-import.mjs': 30, 'ceiling.mjs': 90,
+  'cut-status.mjs': 40, 'dock.mjs': 409, 'edit-snapping.mjs': 37,
+  'far-drag.mjs': 46, 'fixtures-and-review.mjs': 222, 'handles.mjs': 37,
+  'inspector.mjs:editing': 246, 'inspector.mjs:hidden': 188, 'inspector.mjs:hidden-proximity': 107, 'inspector.mjs:hidden-edit': 72, 'measure-and-door.mjs': 115, 'menu-over-walls.mjs': 29,
+  'menu-up-tools.mjs': 272, 'new-user-flow.mjs': 43, 'pin-drag.mjs': 43,
+  'reentry.mjs': 95, 'room-flow.mjs': 46, 'see-through.mjs': 373,
+  'see-through.mjs:geometry': 179, 'see-through.mjs:history': 207,
+  'show-layers.mjs': 61, 'space-setup.mjs': 71, 'start-over.mjs': 98,
+  'wall-controls.mjs': 44,
 };
 const DEFAULT_S = 90;
 // Each AI part has a bounded budget, not a single 40-minute serial run.
@@ -58,8 +58,10 @@ if (shardArg) {
   // Longest first, each onto the group with the least time so far.
   const groups = Array.from({ length: n }, () => ({ s: 0, files: [] }));
   const cost = (f) => SECONDS[f.label] ?? DEFAULT_S;
-  for (const f of [...scenarios].sort((a, b) => Number(b.file==='ai-workspace.mjs')-Number(a.file==='ai-workspace.mjs') || cost(b) - cost(a) || a.label.localeCompare(b.label))) {
-    const g = groups.reduce((best, x) => (x.s < best.s ? x : best));
+  for (const f of [...scenarios].sort((a, b) => cost(b) - cost(a) || a.label.localeCompare(b.label))) {
+    // Keep costly AI parts on separate runners when there are enough shards.
+    const eligible = f.file === 'ai-workspace.mjs' ? groups.filter(g => !g.files.some(x => x.file === f.file)) : groups;
+    const g = (eligible.length ? eligible : groups).reduce((best, x) => (x.s < best.s ? x : best));
     g.files.push(f);
     g.s += cost(f);
   }

@@ -18,12 +18,13 @@ concurrency:
 
 jobs:
   reuse:
-    # Only a normal main merge can reuse a proven PR tree. No API access on PRs.
+    # Only an exact, proven merged PR tree can reuse evidence. No API lookup on PRs.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       reuse: ${{ steps.lookup.outputs.reuse }}
     steps:
@@ -47,6 +48,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-pages-dist-${{ github.sha }}
+          path: dist
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: error
       - if: github.event_name == 'pull_request'
         id: tree
         run: |
@@ -74,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [smoke, '1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
+        part: [smoke, '1/18', '2/18', '3/18', '4/18', '5/18', '6/18', '7/18', '8/18', '9/18', '10/18', '11/18', '12/18', '13/18', '14/18', '15/18', '16/18', '17/18', '18/18']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
