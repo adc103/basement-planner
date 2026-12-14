@@ -68,12 +68,14 @@ await clickUi('tool-done');
 await clickUi('group-add');
 await clickUi('tool-objects');
 const groups = ['objects-electrical', 'objects-mechanical', 'objects-structure', 'objects-furnishings'];
-check('all four Objects categories fit in the first row', groups.every((id) => shown().has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
-const hideArea = dockLayout('#hide-area').elements[0];
+const objectTargets=shown();
+check('all four Objects categories fit in the first row', groups.every((id) => objectTargets.has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
+const hideAreaLayout = dockLayout('#hide-area');
+const hideArea = hideAreaLayout.elements[0];
 const category = dockLayout('#objects-electrical').elements[0];
 check('Hide area is a normal-sized object button', hideArea?.state.displayed && !hideArea.state.clipped &&
   Math.abs(hideArea.layout.size[1] - category.layout.size[1]) <= 2 &&
-  hideArea.layout.size[0] < dockLayout('#hide-area').panel.computedSize.width / 2);
+  hideArea.layout.size[0] < hideAreaLayout.panel.computedSize.width / 2);
 const choices = {
   electrical: ['outlet', 'switch', 'light', 'panel'],
   mechanical: ['furnace', 'water-heater', 'drain', 'pipe'],
@@ -122,8 +124,11 @@ cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 check('single 3D keyboard opens with real QWERTY keys',shown().has('key-q')&&shown().has('key-send'));
 const keyboardEntity=cli(['ecs','find'],{namePattern:'^Workspace Keyboard$'}).result.entities[0].entityIndex;
-check('keyboard is both ray and finger-touch interactable',['RayInteractable','PokeInteractable'].every(id=>cli(['ecs','query'],{entityIndex:keyboardEntity}).result.components.some(c=>c.componentId===id)));
-const kbElement=id=>cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#'+id}).result.elements[0];
+const keyboardComponents=cli(['ecs','query'],{entityIndex:keyboardEntity}).result.components;
+check('keyboard is both ray and finger-touch interactable',['RayInteractable','PokeInteractable'].every(id=>keyboardComponents.some(c=>c.componentId===id)));
+const keyLayouts=new Map();
+// Keyboard geometry is unchanged throughout this layout-only inspection.
+const kbElement=id=>{if(!keyLayouts.has(id))keyLayouts.set(id,cli(['ui','inspect'],{entityIndex:keyboardEntity,selector:'#'+id}).result.elements[0]);return keyLayouts.get(id);};
 const kbLayout=id=>kbElement(id)?.layout;
 const keyboardRoot=kbLayout('keyboard-root');
 const keysFit=['key-1','key-0','key-q','key-p','key-shift','key-backspace'].every(id=>{
@@ -198,8 +203,9 @@ const reviewRows = [
 for (const [row, ids] of reviewRows) {
   const layout = dockLayout(`#${row}`);
   const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
+  const reviewTargets=shown();
   check(`all ${row} review buttons fit inside the 420px dock`,
-    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => row==='review-history'?dockLayout('#'+id).elements[0]?.state.displayed:shown().has(id)),
+    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => row==='review-history'?buttons.elements.find(e=>e.id===id)?.state.displayed:reviewTargets.has(id)),
     buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
 }
 check('wrist preview history is disabled before a manual edit', ['preview-undo','preview-redo'].every(id=>dockLayout('#'+id).elements[0]?.state.disabled===true));

@@ -18,12 +18,12 @@ const SECONDS = {
   'ai-setup.mjs': 36,
   'ai-workspace.mjs:conversation': 290, 'ai-workspace.mjs:reasoning': 269,
   'ai-workspace.mjs:artifacts': 206, 'ai-workspace.mjs:materials': 125, 'ai-workspace.mjs:colors': 110, 'ai-workspace.mjs:hidden': 130,
-  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 343, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 499,
+  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 343, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 255, 'ai-workspace.mjs:surface-review': 275,
   'auto-align.mjs': 80, 'auto-walls.mjs': 44, 'busy-delete.mjs': 76,
   'capture-align.mjs': 90, 'capture-import.mjs': 30, 'ceiling.mjs': 90,
   'cut-status.mjs': 40, 'dock.mjs': 409, 'edit-snapping.mjs': 37,
   'far-drag.mjs': 46, 'fixtures-and-review.mjs': 222, 'handles.mjs': 37,
-  'inspector.mjs:editing': 246, 'inspector.mjs:hidden': 188, 'inspector.mjs:hidden-proximity': 107, 'inspector.mjs:hidden-edit': 72, 'measure-and-door.mjs': 115, 'menu-over-walls.mjs': 29,
+  'inspector.mjs:editing': 246, 'inspector.mjs:hidden': 245, 'inspector.mjs:hidden-edit': 72, 'measure-and-door.mjs': 115, 'menu-over-walls.mjs': 29,
   'menu-up-tools.mjs': 272, 'new-user-flow.mjs': 43, 'pin-drag.mjs': 43,
   'reentry.mjs': 95, 'room-flow.mjs': 46, 'see-through.mjs': 373,
   'see-through.mjs:geometry': 179, 'see-through.mjs:history': 207,
@@ -46,7 +46,7 @@ const files = readdirSync(new URL('./scenarios/', import.meta.url))
 
 let scenarios = files.flatMap(file => {
   const parts = file === 'ai-workspace.mjs' ? aiWorkspaceParts
-    : file === 'inspector.mjs' ? ['editing','hidden','hidden-proximity','hidden-edit']
+    : file === 'inspector.mjs' ? ['editing','hidden','hidden-edit']
     : shardArg && file === 'see-through.mjs' ? ['geometry', 'history'] : [];
   return parts.length ? parts.map(part => ({ file, label: file+':'+part, args: ['--part='+part] }))
     : [{ file, label: file, args: [] }];
