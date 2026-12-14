@@ -9,7 +9,7 @@ export function elementAnchor(plan:Plan,kind:string,id:string):Anchor|undefined 
   if(kind==='room'){
     const r=plan.rooms.find(x=>x.id===id);return r?{...r.seed,z:0}:undefined;
   }
-  if(kind==='fixture'||kind==='pin'||kind==='soffit'){
+  if(kind==='fixture'){
     const f=plan.fixtures.find(x=>x.id===id);if(!f)return;
     const poly=fixtureFootprint(plan,f);
     return {x:poly.length?poly.reduce((a,p)=>a+p.x,0)/poly.length:f.x,y:poly.length?poly.reduce((a,p)=>a+p.y,0)/poly.length:f.y,z:fixtureTop(plan,f)};

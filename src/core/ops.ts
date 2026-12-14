@@ -1428,7 +1428,7 @@ export function moveCutoutVertex(
   return true;
 }
 
-type DuplicateKind = 'fixture' | 'pin' | 'soffit' | 'door' | 'cutout';
+type DuplicateKind = 'fixture' | 'door' | 'cutout';
 /** Closest free slot to the right, then left, with a six-inch separation. */
 function freeSlot(
   length: number,

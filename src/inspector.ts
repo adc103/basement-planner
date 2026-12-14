@@ -311,7 +311,7 @@ export class InspectorSystem extends createSystem({
       const app = this.app(),
         id = app?.getValue(AppState, 'selectedId'),
         kind = app?.getValue(AppState, 'selectedKind');
-      if (!app || !id || !kind || !['door', 'cutout', 'fixture', 'pin', 'soffit'].includes(kind)) return;
+      if (!app || !id || !kind || !['door', 'cutout', 'fixture'].includes(kind)) return;
       const copy = store().edit('Duplicate', (d) => duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id));
       if (typeof copy === 'string') {
         this.select(app, kind as (typeof Selection)[keyof typeof Selection], copy);
