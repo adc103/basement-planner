@@ -18,6 +18,8 @@ export const interaction = {
   hoveredHiddenRegion: '',
   draggedHiddenRegion: '',
   gripHand: null as Hand | null,
+  /** The right input is a tracked hand (pinch), not a controller. */
+  rightIsHand: false,
   gripPanel: null as Object3D | null,
 
 };
@@ -58,6 +60,7 @@ export class InteractionRouterSystem extends createSystem({
     const frame = this.world.renderer.xr.getFrame();
     const reference = this.world.renderer.xr.getReferenceSpace();
     if (source && frame && reference && !frame.getPose(source.targetRaySpace, reference)) source = null;
+    interaction.rightIsHand = !!source?.hand;
     const ray = interaction.ray;
     const space = this.player.raySpaces.right;
     space.getWorldPosition(ray.rawOrigin);

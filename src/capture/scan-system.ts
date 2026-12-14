@@ -1,3 +1,4 @@
+import { DRAG_START_DEG } from '../core/dragReach.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { interaction } from '../input/interaction-router.js';
 import {
@@ -36,6 +37,7 @@ import { segmentPoints, spaceSetupSegments } from './room-walls.js';
 
 /** Frames a press must be held (and not land on a panel) before it drags the scan. */
 const HOLD_FRAMES = 3;
+const DRAG_START_RAD = (DRAG_START_DEG * Math.PI) / 180;
 /** Live wall points kept for fitting, and their spacing (meters). */
 const MAX_SAMPLES = 6000;
 const SAMPLE_CELL = 0.04;
@@ -74,6 +76,8 @@ export class ScanSystem extends createSystem({
   private sampleCount = 0;
   private sampleKeys = new Set<number>();
   private held = 0;
+  private readonly pressDir = new Vector3(0, 0, -1);
+  private pressSpot: { x: number; y: number } | null = null;
   private drag: { start: { x: number; y: number }; pose: Pose2 } | null = null;
   private head = new Vector3();
   private quat = new Quaternion();
@@ -321,7 +325,10 @@ export class ScanSystem extends createSystem({
     const capture = captureService.current;
     const shown = captureService.shownPose();
     if (!capture || !shown) return;
-    if (sel.start) this.held = 0;
+    if (sel.start) {
+      this.held = 0;
+      this.pressDir.copy(interaction.ray.direction);
+    }
     if (!sel.active) {
       if (this.drag) this.say('Moved. Turn it, or Fit to walls when it is close.');
       this.drag = null;
@@ -339,8 +346,11 @@ export class ScanSystem extends createSystem({
     // (like dragging a rug), 1:1 wherever you aim.
     const spot = this.floorSpot();
     if (!spot) return;
-    if (!this.drag && this.held >= HOLD_FRAMES) {
-      this.drag = { start: spot, pose: { ...shown } };
+    if (this.held === 1) this.pressSpot = { ...spot };
+    // A press is a click until the ray has turned past the drag angle: a wobble doesn't move the scan or drop its fits.
+    if (!this.drag && this.held >= HOLD_FRAMES && this.dir.angleTo(this.pressDir) >= DRAG_START_RAD) {
+      // From where the press began, so the turn past the threshold isn't lost.
+      this.drag = { start: this.pressSpot ?? spot, pose: { ...shown } };
       this.clearFits();
     }
     if (this.drag) {
