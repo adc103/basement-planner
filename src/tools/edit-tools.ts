@@ -222,6 +222,80 @@ type Drag =
       z: number;
     });
 
+type SelectionKind = (typeof Selection)[keyof typeof Selection];
+type DragOf<K extends Drag['kind']> = Extract<Drag, { kind: K }>;
+
+/**
+ * What each kind of drag is, apart from how it moves (continueDrag): what
+ * it acts on (highlighted while held, selected on release), the status
+ * while held, and the first word on release.
+ */
+const DRAG_KINDS: {
+  [K in Drag['kind']]: {
+    target(d: DragOf<K>, plan: Plan): [SelectionKind, string];
+    doing(d: DragOf<K>): string;
+    done: string;
+  };
+} = {
+  node: {
+    target: (d, plan) => [Selection.Wall, plan.walls.find((w) => w.a === d.nodeId || w.b === d.nodeId)?.id ?? ''],
+    doing: () => 'Moving corner',
+    done: 'Moved.',
+  },
+  wall: { target: (d) => [Selection.Wall, d.wallId], doing: () => 'Sliding wall', done: 'Moved.' },
+  door: { target: (d) => [Selection.Door, d.openingId], doing: () => 'Sliding door', done: 'Moved.' },
+  aperture: {
+    target: (d) => [d.cutout ? Selection.Cutout : Selection.Door, d.id],
+    doing: (d) => (d.cutout ? 'Moving cut-out' : 'Sliding door'),
+    done: 'Moved.',
+  },
+  fixture: {
+    target: (d) => [d.region ? Selection.HiddenRegion : Selection.Fixture, d.id],
+    doing: (d) => (d.region ? 'Moving hidden area' : 'Moving fixture'),
+    done: 'Moved.',
+  },
+  pin: { target: (d) => [Selection.Fixture, d.markerId], doing: () => 'Moving pin', done: 'Moved.' },
+  'volume-resize': {
+    target: (d) => [d.handle.region ? Selection.HiddenRegion : Selection.Fixture, d.handle.id],
+    doing: () => 'Resizing volume',
+    done: 'Resized.',
+  },
+  'volume-rotate': {
+    target: (d) => [d.handle.region ? Selection.HiddenRegion : Selection.Fixture, d.handle.id],
+    doing: () => 'Turning',
+    done: 'Turned.',
+  },
+};
+
+/** What a handle edits: highlighted while the ray is on it. */
+function handleTarget(h: Handle, plan: Plan): [SelectionKind, string] {
+  switch (h.kind) {
+    case 'object-move':
+      return [h.target === 'region' ? Selection.HiddenRegion : Selection.Fixture, h.id];
+    case 'volume-resize':
+    case 'volume-rotate':
+      return [h.region ? Selection.HiddenRegion : Selection.Fixture, h.id];
+    case 'cutout-vertex':
+      return [Selection.Cutout, h.id];
+    case 'aperture':
+      return [h.cutout ? Selection.Cutout : Selection.Door, h.id];
+    case 'door':
+      return [Selection.Door, h.openingId];
+    case 'wall':
+      return [Selection.Wall, h.wallId];
+    default:
+      return [Selection.Wall, plan.walls.find((w) => w.a === h.nodeId || w.b === h.nodeId)?.id ?? ''];
+  }
+}
+
+// One cast, here: DRAG_KINDS[d.kind] always matches d, which TypeScript cannot see across the union.
+const dragInfo = (d: Drag) =>
+  DRAG_KINDS[d.kind] as unknown as {
+    target(d: Drag, plan: Plan): [SelectionKind, string];
+    doing(d: Drag): string;
+    done: string;
+  };
+
 /**
  * What a pinch with Select or Delete acts on: the one nearest thing under
  * the ray, typed. Pins come first because they draw on top of what is
@@ -492,27 +566,7 @@ export class EditToolsSystem extends createSystem({
       if (this.drag) this.dragStartedAt = performance.now();
     }
     if (this.drag && (sel.active || gripHeld) && interaction.roomPointerActive) {
-      if (!statusBus.context.activeDragText)
-        statusBus.context.activeDragText =
-          this.drag.kind === 'volume-resize'
-            ? 'Resizing volume'
-            : this.drag.kind === 'volume-rotate'
-              ? 'Turning'
-              : this.drag.kind === 'fixture'
-                ? this.drag.region
-                  ? 'Moving hidden area'
-                  : 'Moving fixture'
-                : this.drag.kind === 'aperture'
-                  ? this.drag.cutout
-                    ? 'Moving cut-out'
-                    : 'Sliding door'
-                  : this.drag.kind === 'wall'
-                    ? 'Sliding wall'
-                    : this.drag.kind === 'node'
-                      ? 'Moving corner'
-                      : this.drag.kind === 'pin'
-                        ? 'Moving pin'
-                        : 'Sliding door';
+      if (!statusBus.context.activeDragText) statusBus.context.activeDragText = dragInfo(this.drag).doing(this.drag);
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -1482,106 +1536,130 @@ export class EditToolsSystem extends createSystem({
 
   private continueDrag(app: Entity): void {
     const drag = this.drag!;
-    const { session, transform } = appContext();
+    switch (drag.kind) {
+      case 'node':
+        return this.continueNodeDrag(app, drag);
+      case 'wall':
+        return this.continueWallDrag(app, drag);
+      case 'door':
+        return this.continueDoorDrag(app, drag);
+      case 'aperture':
+        return this.continueAperture(drag);
+      case 'fixture':
+        return this.continueFixtureDrag(app, drag);
+      case 'pin':
+        return this.continuePinDrag(app, drag);
+      case 'volume-resize':
+        return this.continueVolumeResize(app, drag);
+      case 'volume-rotate':
+        return this.continueVolumeRotate(app, drag);
+    }
+  }
+
+  /** A corner: snaps to corners, walls and angles; dropped on another corner, joins it (see endDrag). */
+  private continueNodeDrag(app: Entity, drag: Extract<Drag, { kind: 'node' }>): void {
     const store = editTarget();
     const plan = store.plan;
-    if (drag.kind === 'volume-resize') return this.continueVolumeResize(app, drag);
-    if (drag.kind === 'volume-rotate') return this.continueVolumeRotate(app, drag);
-    if (drag.kind === 'aperture') return this.continueAperture(drag);
-    if (drag.kind === 'pin') return this.continuePinDrag(app, drag);
-    if (drag.kind === 'fixture') return this.continueFixtureDrag(app, drag);
-    if (drag.kind === 'node') {
-      const held = this.heldPoint(drag.reach);
-      const raw = { x: held.x + drag.offset.x, y: held.y + drag.offset.y };
-      const node = plan.nodes.find((n) => n.id === drag.nodeId);
-      if (!node) return this.cancelDrag();
-      const result = snap(plan, raw, {
-        ...defaultSnapOptions,
-        tolerance: snapTolerance(drag.reach),
-        grid: 1,
-        from: drag.from,
-        alsoFrom: drag.alsoFrom,
-        axisAngle: drag.axis,
-        excludeNodeId: drag.nodeId,
-        drawThickness: plan.settings.wallThickness,
-      });
-      const fine = drag.fine.x !== 0 || drag.fine.y !== 0;
-      const snapped = {
-        x: Math.round((result.point.x + drag.fine.x) * 4) / 4,
-        y: Math.round((result.point.y + drag.fine.y) * 4) / 4,
-      };
-      if (snapped.x === node.x && snapped.y === node.y) return;
-      if (!drag.moved && !fine && Math.hypot(snapped.x - node.x, snapped.y - node.y) < dragStartIn(drag.reach)) return;
-      drag.moved = true;
-      const ok = store.edit('Move corner', (d) => {
-        moveNode(d, drag.nodeId, snapped);
-        return true;
-      });
-      // Refused (a door would not fit): no snap shown for a spot the corner never reached.
-      if (!ok) return this.snapVis.hideSnap();
-      this.dragSnapped = result.kind !== 'free';
-      feedback.edge(
-        'snap',
-        this.dragSnapped ? (result.targetId ?? result.kind) : null,
-        'right',
-        this.soundAtPlan(result.point, drag.grabZ),
-      );
-      this.snapVis.showSnap(result);
-      this.dragStatus(
-        app,
-        result.kind === 'endpoint'
-          ? 'Release to join these corners.'
-          : 'Moving corner. Drop it on another corner to join them.',
-      );
-    } else if (drag.kind === 'wall') {
-      const delta = sub(this.heldPoint(drag.reach), drag.start);
-      // Slide only across the wall so it stays parallel; it lines up with other
-      // corners and wall faces when close, whole inches otherwise.
-      if (!plan.walls.some((w) => w.id === drag.wallId)) return this.cancelDrag();
-      const { a, b } = drag.ends;
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
-      const raw = delta.x * n.x + delta.y * n.y;
-      if (!drag.moved && drag.fine === 0 && Math.abs(raw) < dragStartIn(drag.reach)) return;
-      drag.moved = true;
-      const snapped = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
-      // Quarter-inch steps from the thumbstick go on top (and leave any line-up behind).
-      const s = drag.fine === 0 ? snapped : { across: snapped.across + drag.fine, guide: null };
-      const step = s.across - drag.across;
-      if (step === 0) return;
-      // Only a slide the plan accepted moves our idea of where the wall is:
-      // after a refused one (a door would not fit) the next frame measures
-      // from where the wall really stands, so backing off works as expected.
-      const now = slideWallTo(store, drag.wallId, n, drag.across, s.across);
-      if (now !== s.across) {
-        this.snapVis.hideSnap();
-        return; // the refusal's reason is already on screen
-      }
-      drag.across = now;
-      this.dragSnapped = !!s.guide;
-      feedback.edge('snap', this.dragSnapped, 'right', this.held3);
-      if (s.guide) {
-        const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
-        this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
-      } else this.snapVis.hideSnap();
-      this.dragStatus(app, s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
-    } else {
-      const door = plan.openings.find((o) => o.id === drag.openingId);
-      if (!door) return this.cancelDrag();
-      let offset =
-        Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong) +
-        drag.fine;
-      // Centred on its wall when close.
-      const host = plan.walls.find((w) => w.id === drag.wallId);
-      const mid = host ? wallLength(plan, host) / 2 : null;
-      if (drag.fine === 0 && mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach))
-        offset = Math.round(mid * 4) / 4;
-      if (offset === door.offset) return;
-      if (!drag.moved && Math.abs(offset - door.offset) < dragStartIn(drag.reach)) return;
-      drag.moved = true;
-      store.edit('Move door', (d) => void slideOpening(d, drag.openingId, offset));
-      this.dragStatus(app, 'Sliding door.');
+    const held = this.heldPoint(drag.reach);
+    const raw = { x: held.x + drag.offset.x, y: held.y + drag.offset.y };
+    const node = plan.nodes.find((n) => n.id === drag.nodeId);
+    if (!node) return this.cancelDrag();
+    const result = snap(plan, raw, {
+      ...defaultSnapOptions,
+      tolerance: snapTolerance(drag.reach),
+      grid: 1,
+      from: drag.from,
+      alsoFrom: drag.alsoFrom,
+      axisAngle: drag.axis,
+      excludeNodeId: drag.nodeId,
+      drawThickness: plan.settings.wallThickness,
+    });
+    const fine = drag.fine.x !== 0 || drag.fine.y !== 0;
+    const snapped = {
+      x: Math.round((result.point.x + drag.fine.x) * 4) / 4,
+      y: Math.round((result.point.y + drag.fine.y) * 4) / 4,
+    };
+    if (snapped.x === node.x && snapped.y === node.y) return;
+    if (!drag.moved && !fine && Math.hypot(snapped.x - node.x, snapped.y - node.y) < dragStartIn(drag.reach)) return;
+    drag.moved = true;
+    const ok = store.edit('Move corner', (d) => {
+      moveNode(d, drag.nodeId, snapped);
+      return true;
+    });
+    // Refused (a door would not fit): no snap shown for a spot the corner never reached.
+    if (!ok) return this.snapVis.hideSnap();
+    this.dragSnapped = result.kind !== 'free';
+    feedback.edge(
+      'snap',
+      this.dragSnapped ? (result.targetId ?? result.kind) : null,
+      'right',
+      this.soundAtPlan(result.point, drag.grabZ),
+    );
+    this.snapVis.showSnap(result);
+    this.dragStatus(
+      app,
+      result.kind === 'endpoint'
+        ? 'Release to join these corners.'
+        : 'Moving corner. Drop it on another corner to join them.',
+    );
+  }
+
+  /** A whole wall: slides across itself, staying parallel. */
+  private continueWallDrag(app: Entity, drag: Extract<Drag, { kind: 'wall' }>): void {
+    const store = editTarget();
+    const plan = store.plan;
+    const delta = sub(this.heldPoint(drag.reach), drag.start);
+    // Slide only across the wall so it stays parallel; it lines up with other
+    // corners and wall faces when close, whole inches otherwise.
+    if (!plan.walls.some((w) => w.id === drag.wallId)) return this.cancelDrag();
+    const { a, b } = drag.ends;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+    const raw = delta.x * n.x + delta.y * n.y;
+    if (!drag.moved && drag.fine === 0 && Math.abs(raw) < dragStartIn(drag.reach)) return;
+    drag.moved = true;
+    const snapped = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
+    // Quarter-inch steps from the thumbstick go on top (and leave any line-up behind).
+    const s = drag.fine === 0 ? snapped : { across: snapped.across + drag.fine, guide: null };
+    const step = s.across - drag.across;
+    if (step === 0) return;
+    // Only a slide the plan accepted moves our idea of where the wall is:
+    // after a refused one (a door would not fit) the next frame measures
+    // from where the wall really stands, so backing off works as expected.
+    const now = slideWallTo(store, drag.wallId, n, drag.across, s.across);
+    if (now !== s.across) {
+      this.snapVis.hideSnap();
+      return; // the refusal's reason is already on screen
     }
+    drag.across = now;
+    this.dragSnapped = !!s.guide;
+    feedback.edge('snap', this.dragSnapped, 'right', this.held3);
+    if (s.guide) {
+      const mid = { x: (a.x + b.x) / 2 + n.x * s.across, y: (a.y + b.y) / 2 + n.y * s.across };
+      this.snapVis.showGuides(mid, [{ origin: s.guide.p, d: s.guide.d }]);
+    } else this.snapVis.hideSnap();
+    this.dragStatus(app, s.guide ? 'Lined up. Release to keep it here.' : 'Sliding wall.');
+  }
+
+  /** A door by its body (from a door handle): slides along its wall. */
+  private continueDoorDrag(app: Entity, drag: Extract<Drag, { kind: 'door' }>): void {
+    const store = editTarget();
+    const plan = store.plan;
+    const door = plan.openings.find((o) => o.id === drag.openingId);
+    if (!door) return this.cancelDrag();
+    let offset =
+      Math.round(drag.startOffset + this.alongWall(drag.wallId, this.heldPoint(drag.reach)) - drag.grabAlong) +
+      drag.fine;
+    // Centred on its wall when close.
+    const host = plan.walls.find((w) => w.id === drag.wallId);
+    const mid = host ? wallLength(plan, host) / 2 : null;
+    if (drag.fine === 0 && mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach))
+      offset = Math.round(mid * 4) / 4;
+    if (offset === door.offset) return;
+    if (!drag.moved && Math.abs(offset - door.offset) < dragStartIn(drag.reach)) return;
+    drag.moved = true;
+    store.edit('Move door', (d) => void slideOpening(d, drag.openingId, offset));
+    this.dragStatus(app, 'Sliding door.');
   }
 
   /** The pin under the ray (its marker within a few centimeters of it, nearer than any wall hit). */
@@ -2094,21 +2172,12 @@ export class EditToolsSystem extends createSystem({
     interaction.objectDrag = false;
     this.snapVis.hide();
     this.hud?.clearFrom(0);
-    if (drag.kind === 'fixture') {
-      if (drag.region) this.selectItem(app, Selection.HiddenRegion, drag.id);
-      else if (store.plan.fixtures.some((item) => item.id === drag.id))
-        this.selectItem(app, Selection.Fixture, drag.id);
-    }
-    if (drag.kind === 'volume-resize' || drag.kind === 'volume-rotate')
-      this.selectItem(app, drag.handle.region ? Selection.HiddenRegion : Selection.Fixture, drag.handle.id);
-    if (drag.kind === 'aperture') this.selectItem(app, drag.cutout ? Selection.Cutout : Selection.Door, drag.id);
-    if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
-    if (!drag.moved) {
-      // A press with no movement is a click: select what was under the ray.
-      if (drag.kind === 'pin') this.selectItem(app, Selection.Fixture, drag.markerId);
-      else if (drag.kind === 'door') this.selectItem(app, Selection.Door, drag.openingId);
-      else if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
-    } else {
+    // What was held stays selected, also after a press that did not move. A
+    // corner leaves the selection as it is: it belongs to two walls.
+    const [kind, id] = dragInfo(drag).target(drag, store.plan);
+    if (drag.kind !== 'node' && id && (kind !== Selection.Fixture || store.plan.fixtures.some((f) => f.id === id)))
+      this.selectItem(app, kind, id);
+    if (drag.moved) {
       const summary =
         drag.kind === 'pin'
           ? drag.on?.kind === 'wall'
@@ -2116,17 +2185,10 @@ export class EditToolsSystem extends createSystem({
             : drag.on
               ? ' On the floor.'
               : ''
-          : drag.kind === 'door'
-            ? ''
-            : drag.kind === 'wall'
-              ? ` ${this.wallSummary(drag.wallId)}`
-              : '';
-      say(
-        app,
-        `${drag.kind === 'volume-resize' ? 'Resized.' : drag.kind === 'volume-rotate' ? 'Turned.' : 'Moved.'}${summary} Undo puts it back.`,
-        'done',
-        this.held3,
-      );
+          : drag.kind === 'wall'
+            ? ` ${this.wallSummary(drag.wallId)}`
+            : '';
+      say(app, `${dragInfo(drag).done}${summary} Undo puts it back.`, 'done', this.held3);
     }
   }
 
@@ -2200,52 +2262,9 @@ export class EditToolsSystem extends createSystem({
           (drag.kind === 'fixture' && drag.flush) || (drag.kind === 'pin' && drag.on) || this.dragSnapped
             ? SELECTION_COLOR.snapped
             : SELECTION_COLOR.grabbed;
-        if (drag.kind === 'volume-resize' || drag.kind === 'volume-rotate') {
-          kind = drag.handle.region ? Selection.HiddenRegion : Selection.Fixture;
-          id = drag.handle.id;
-        } else if (drag.kind === 'fixture') {
-          kind = drag.region ? Selection.HiddenRegion : Selection.Fixture;
-          id = drag.id;
-        } else if (drag.kind === 'pin') {
-          kind = Selection.Fixture;
-          id = drag.markerId;
-        } else if (drag.kind === 'aperture') {
-          kind = drag.cutout ? 'cutout' : 'door';
-          id = drag.id;
-        } else if (drag.kind === 'door') {
-          kind = 'door';
-          id = drag.openingId;
-        } else if (drag.kind === 'wall') {
-          kind = 'wall';
-          id = drag.wallId;
-        } else if (drag.kind === 'node') {
-          kind = 'wall';
-          id = plan.walls.find((w) => w.a === drag.nodeId || w.b === drag.nodeId)?.id ?? '';
-        }
+        [kind, id] = dragInfo(drag).target(drag, plan);
       } else if (this.hoverHandle) {
-        const h = this.hoverHandle;
-        if (h.kind === 'object-move') {
-          kind = h.target === 'region' ? Selection.HiddenRegion : Selection.Fixture;
-          id = h.id;
-        } else if (h.kind === 'volume-resize' || h.kind === 'volume-rotate') {
-          kind = h.region ? Selection.HiddenRegion : Selection.Fixture;
-          id = h.id;
-        } else if (h.kind === 'cutout-vertex') {
-          kind = 'cutout';
-          id = h.id;
-        } else if (h.kind === 'aperture') {
-          kind = h.cutout ? 'cutout' : 'door';
-          id = h.id;
-        } else if (h.kind === 'door') {
-          kind = 'door';
-          id = h.openingId;
-        } else if (h.kind === 'wall') {
-          kind = 'wall';
-          id = h.wallId;
-        } else {
-          kind = 'wall';
-          id = plan.walls.find((w) => w.a === h.nodeId || w.b === h.nodeId)?.id ?? '';
-        }
+        [kind, id] = handleTarget(this.hoverHandle, plan);
       } else if (this.aim.kind) {
         kind = AIM_SELECTS[this.aim.kind];
         id = this.aim.id;
