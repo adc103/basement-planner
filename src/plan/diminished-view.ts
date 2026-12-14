@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import {
   AlwaysDepth,
   BackSide,
@@ -941,7 +942,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
               : SAFE_HINT;
         if (this.statusKey !== status) {
           this.statusKey = status;
-          app.setValue(AppState, 'message', status);
+          say(app, status);
         }
         for (const r of plan.hiddenRegions)
           if (!safetyStatus.has(r.id) || !scan)
@@ -1009,7 +1010,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
           e.attempted = false;
           void this.view.inpaint(e, splat, plan, (text) => {
             safetyStatus.set(e.region.id, text);
-            app.setValue(AppState, 'message', text);
+            say(app, text);
           });
         });
         break;

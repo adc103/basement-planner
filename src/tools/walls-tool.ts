@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
@@ -75,13 +76,17 @@ export class WallsToolSystem extends createSystem({
   private pending: Vec2 | null = null;
   private lastRaw = new Vector3(Infinity, 0, 0);
 
-
   private origin = new Vector3();
   private dir = new Vector3();
 
-
   init(): void {
-    this.cursorMat = new MeshBasicMaterial({ color: SNAP_COLOR.free, depthTest: false, depthWrite: false, toneMapped: false, transparent: true });
+    this.cursorMat = new MeshBasicMaterial({
+      color: SNAP_COLOR.free,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      transparent: true,
+    });
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
     this.cursor.renderOrder = RENDER_ORDER.wallCursor;
@@ -94,12 +99,15 @@ export class WallsToolSystem extends createSystem({
     );
     this.band.name = 'WallsPreview';
     this.band.frustumCulled = false;
-    reservePositions(this.band,36);
+    reservePositions(this.band, 36);
     this.addObject(this.band);
-    this.outline = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.95 }));
+    this.outline = new LineSegments(
+      new BufferGeometry(),
+      new LineBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.95 }),
+    );
     this.outline.name = 'WallsPreviewOutline';
     this.outline.frustumCulled = false;
-    reservePositions(this.outline,8);
+    reservePositions(this.outline, 8);
     this.addObject(this.outline);
 
     this.guides = new LineSegments(
@@ -109,12 +117,16 @@ export class WallsToolSystem extends createSystem({
     this.guides.name = 'WallsGuides';
     this.guides.frustumCulled = false;
     this.guides.renderOrder = RENDER_ORDER.wallGuide;
-    reservePositions(this.guides,128,true);
+    reservePositions(this.guides, 128, true);
     this.addObject(this.guides);
 
-    this.cleanupFuncs.push(registerSpatialTool(this.world, ['walls'], {
-      id: 'walls', onUpdate: (ctx) => this.onUpdate(ctx), onExit: (ctx) => this.onExit(ctx),
-    }));
+    this.cleanupFuncs.push(
+      registerSpatialTool(this.world, ['walls'], {
+        id: 'walls',
+        onUpdate: (ctx) => this.onUpdate(ctx),
+        onExit: (ctx) => this.onExit(ctx),
+      }),
+    );
     this.cleanupFuncs.push(() => {
       for (const o of [this.cursor, this.band, this.outline, this.guides]) {
         o.geometry.dispose();
@@ -135,7 +147,7 @@ export class WallsToolSystem extends createSystem({
   }
 
   private onExit(ctx: ToolContext): void {
-    feedback.edge('snap',null);
+    feedback.edge('snap', null);
     this.select.reset();
     this.pending = null;
     this.endChain(ctx.app);
@@ -144,7 +156,7 @@ export class WallsToolSystem extends createSystem({
   }
 
   private onUpdate(ctx: ToolContext): void {
-    const {app, dimensionHud} = ctx;
+    const { app, dimensionHud } = ctx;
     this.hud = dimensionHud;
     if (app.getValue(AppState, 'finishRequested')) {
       app.setValue(AppState, 'finishRequested', false);
@@ -162,7 +174,12 @@ export class WallsToolSystem extends createSystem({
     });
     if (ev && !ev.pressedUi) this.place(app);
 
-    feedback.edge('snap',this.current && this.current.kind!=='free' && this.current.kind!=='grid'?(this.current.targetId??this.current.kind):null);
+    feedback.edge(
+      'snap',
+      this.current && this.current.kind !== 'free' && this.current.kind !== 'grid'
+        ? (this.current.targetId ?? this.current.kind)
+        : null,
+    );
     this.drawPreview(app);
   }
 
@@ -202,7 +219,7 @@ export class WallsToolSystem extends createSystem({
     const p = this.pending;
     this.pending = null;
     if (!p) {
-      this.say(app, 'Aim at the floor to place a corner.');
+      say(app, 'Aim at the floor to place a corner.');
       return;
     }
     if (!this.last || !this.first) {
@@ -210,8 +227,7 @@ export class WallsToolSystem extends createSystem({
       this.last = p;
       this.chain = 1;
       app.setValue(AppState, 'chain', 1);
-      feedback.emit('commit');
-      this.say(app, 'Start placed. Pinch the next corner.');
+      say(app, 'Start placed. Pinch the next corner.', 'done');
       return;
     }
     if (dist(p, this.last) < 1) {
@@ -226,7 +242,7 @@ export class WallsToolSystem extends createSystem({
       addWallBetween(d, from, p, { height: settings.wallHeight, thickness: settings.wallThickness }),
     );
     if (!id) {
-      this.say(app, store.blocked.count !== refused ? store.blocked.message : 'That wall already exists.');
+      say(app, store.blocked.count !== refused ? store.blocked.message : 'That wall already exists.');
       return;
     }
     feedback.emit('commit');
@@ -238,7 +254,10 @@ export class WallsToolSystem extends createSystem({
     this.last = p;
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
-    this.say(app, `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added. Next corner, or pinch the same spot to finish.`);
+    say(
+      app,
+      `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added. Next corner, or pinch the same spot to finish.`,
+    );
   }
 
   private endChain(app?: Entity, message?: string): void {
@@ -250,7 +269,7 @@ export class WallsToolSystem extends createSystem({
     if (app) {
       app.setValue(AppState, 'chain', 0);
       app.setValue(AppState, 'liveLengthIn', 0);
-      if (message) this.say(app, message);
+      if (message) say(app, message);
     }
   }
 
@@ -294,7 +313,32 @@ export class WallsToolSystem extends createSystem({
     const b = planToWorld(transform, cur.point);
     const top = settings.wallHeight * INCH_M;
     const o = this.outlinePos;
-    o.set([a.x, 0.004, a.z, b.x, 0.004, b.z, a.x, top, a.z, b.x, top, b.z, a.x, 0.004, a.z, a.x, top, a.z, b.x, 0.004, b.z, b.x, top, b.z]);
+    o.set([
+      a.x,
+      0.004,
+      a.z,
+      b.x,
+      0.004,
+      b.z,
+      a.x,
+      top,
+      a.z,
+      b.x,
+      top,
+      b.z,
+      a.x,
+      0.004,
+      a.z,
+      a.x,
+      top,
+      a.z,
+      b.x,
+      0.004,
+      b.z,
+      b.x,
+      top,
+      b.z,
+    ]);
     setPositions(this.outline, o);
     this.outline.visible = true;
 
@@ -310,7 +354,8 @@ export class WallsToolSystem extends createSystem({
     }
     const { transform } = appContext();
     const reach = GUIDE_REACH_M / INCH_M;
-    const pts = this.guidePts; pts.length = 0;
+    const pts = this.guidePts;
+    pts.length = 0;
     for (const g of cur.guides) {
       const d = norm(g.line.d);
       if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
@@ -327,7 +372,10 @@ export class WallsToolSystem extends createSystem({
   }
 
   private showLabel(at: { x: number; z: number } | null, lengthIn: number): void {
-    if (!at) { this.hud?.clearFrom(0); return; }
+    if (!at) {
+      this.hud?.clearFrom(0);
+      return;
+    }
     this.hud.show(0, formatLength(lengthIn), this.labelPos.set(at.x, LABEL_HEIGHT_M, at.z));
     this.hud.clearFrom(1);
   }
@@ -338,9 +386,5 @@ export class WallsToolSystem extends createSystem({
     this.outline.visible = false;
     this.guides.visible = false;
     this.hud?.clearFrom(0);
-  }
-
-  private say(app: Entity, message: string): void {
-    app.setValue(AppState, 'message', message);
   }
 }

@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { createSystem } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
@@ -15,7 +16,11 @@ export class CaptureSystem extends createSystem({
   init(): void {
     this.cleanupFuncs.push(
       captureService.subscribe((c, status) => {
-        this.pending = { loaded: !!c, info: c ? `${c.meta.name}|${c.analysis.floorAreaM2.toFixed(1)}|${c.analysis.triangles}` : '', message: status };
+        this.pending = {
+          loaded: !!c,
+          info: c ? `${c.meta.name}|${c.analysis.floorAreaM2.toFixed(1)}|${c.analysis.triangles}` : '',
+          message: status,
+        };
       }),
     );
     void captureService.restore();
@@ -48,7 +53,7 @@ export class CaptureSystem extends createSystem({
     if (this.pending) {
       app.setValue(AppState, 'captureLoaded', this.pending.loaded);
       app.setValue(AppState, 'captureInfo', this.pending.info);
-      if (this.pending.message) app.setValue(AppState, 'message', this.pending.message);
+      if (this.pending.message) say(app, this.pending.message);
       this.pending = null;
     }
   }

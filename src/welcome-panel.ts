@@ -1,3 +1,4 @@
+import { say } from './app/say.js';
 import { feedback } from './input/feedback.js';
 import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
 import { appContext } from './app/context.js';
@@ -9,7 +10,8 @@ const CARD_AHEAD_M = 1.2;
 const CARD_BELOW_M = 0.12;
 /** About 60 cm wide at that distance: easy to read, not a wall. */
 const CARD_SCALE = 0.15;
-const FLAT_BODY = 'Lay out new walls, doors and rooms in your real basement. Run Space Setup on the headset first and the app finds your walls.';
+const FLAT_BODY =
+  'Lay out new walls, doors and rooms in your real basement. Run Space Setup on the headset first and the app finds your walls.';
 
 /**
  * The welcome panel. On the flat page: the Enter AR button. In AR, while the
@@ -64,7 +66,7 @@ export class WelcomePanelSystem extends createSystem({
     const onAlign = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'tool', Tool.Align);
-        app.setValue(AppState, 'message', 'Aim at the floor in a real corner and pinch, then a second corner.');
+        say(app, 'Aim at the floor in a real corner and pinch, then a second corner.');
       });
     this.realignBtn?.addEventListener('click', onRealign);
     this.alignBtn?.addEventListener('click', onAlign);
@@ -73,26 +75,35 @@ export class WelcomePanelSystem extends createSystem({
       () => this.alignBtn?.removeEventListener('click', onAlign),
     );
     this.okLabel = panel?.getElementById<UIKit.Text>('start-ok-label');
-    for (const [el, id] of [[this.importBtn, 'start-import'], [this.okBtn, 'start-ok'], [this.scanBtn, 'start-scan']] as const) if (el) el.name = id;
+    for (const [el, id] of [
+      [this.importBtn, 'start-import'],
+      [this.okBtn, 'start-ok'],
+      [this.scanBtn, 'start-scan'],
+    ] as const)
+      if (el) el.name = id;
     if (this.xrButton == null || this.exitButton == null) return;
     if (!this.world.xrEnabled) {
       this.xrButton.setProperties({ display: 'none' });
       this.exitButton.setProperties({ display: 'none' });
       return;
     }
-    const launchXR = () => {feedback.unlock();return this.world.launchXR();};
+    const launchXR = () => {
+      feedback.unlock();
+      return this.world.launchXR();
+    };
     const onImport = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'importRequested', true);
         app.setValue(AppState, 'roomSetup', 'done');
-        app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
+        say(app, 'Importing walls from Space Setup...');
         this.hideCard();
       });
-    const onOk = () => this.withApp((app) => {
-      app.setValue(AppState, 'message', 'Raise your left wrist for the menu.');
-      app.setValue(AppState, 'roomSetup', 'done');
-      this.hideCard();
-    });
+    const onOk = () =>
+      this.withApp((app) => {
+        say(app, 'Raise your left wrist for the menu.');
+        app.setValue(AppState, 'roomSetup', 'done');
+        this.hideCard();
+      });
     const onScan = () => this.withApp((app) => app.setValue(AppState, 'roomScanRequested', true));
     this.xrButton.addEventListener('click', launchXR);
     this.importBtn?.addEventListener('click', onImport);
@@ -121,7 +132,16 @@ export class WelcomePanelSystem extends createSystem({
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
-    for (const el of [this.room, this.importBtn, this.okBtn, this.scanBtn, this.realignBtn, this.alignBtn, this.exitButton]) el?.setProperties({ display: 'none' });
+    for (const el of [
+      this.room,
+      this.importBtn,
+      this.okBtn,
+      this.scanBtn,
+      this.realignBtn,
+      this.alignBtn,
+      this.exitButton,
+    ])
+      el?.setProperties({ display: 'none' });
     this.xrButton?.setProperties({ display: 'flex' });
     this.drawn = '';
     if (this.entity) {
@@ -174,7 +194,9 @@ export class WelcomePanelSystem extends createSystem({
       ok = 'Not now';
     } else if (state === 'none') {
       heading = 'No room saved yet';
-      body = canScan ? 'Quest can scan this room now: walk around and look at every wall, then come back here.' : SETTINGS;
+      body = canScan
+        ? 'Quest can scan this room now: walk around and look at every wall, then come back here.'
+        : SETTINGS;
       scan = canScan;
       ok = canScan ? 'Not now' : 'Got it';
     } else if (state === 'scanning') {
@@ -277,7 +299,11 @@ export class WelcomePanelSystem extends createSystem({
       if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, -1);
       this.fwd.normalize();
       const o = this.entity.object3D;
-      o.position.set(this.head.x + this.fwd.x * CARD_AHEAD_M, this.head.y - CARD_BELOW_M, this.head.z + this.fwd.z * CARD_AHEAD_M);
+      o.position.set(
+        this.head.x + this.fwd.x * CARD_AHEAD_M,
+        this.head.y - CARD_BELOW_M,
+        this.head.z + this.fwd.z * CARD_AHEAD_M,
+      );
       o.lookAt(this.head.x, this.head.y - CARD_BELOW_M, this.head.z);
       o.scale.setScalar(CARD_SCALE);
       setPanelActive(this.entity, true);

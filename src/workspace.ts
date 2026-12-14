@@ -1,3 +1,4 @@
+import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
 import { type Proposal, type ProposalRequestState } from './core/proposal.js';
@@ -414,7 +415,7 @@ export class WorkspaceSystem extends createSystem({
       if (!appContext().session.review.activeProposal) return;
       const label = editTarget().undo();
       if (label) {
-        app.setValue(AppState, 'message', `Undid: ${label}`);
+        say(app, `Undid: ${label}`);
         this.say(`Undid: ${label}`);
       }
     });
@@ -422,7 +423,7 @@ export class WorkspaceSystem extends createSystem({
       if (!appContext().session.review.activeProposal) return;
       const label = editTarget().redo();
       if (label) {
-        app.setValue(AppState, 'message', `Redid: ${label}`);
+        say(app, `Redid: ${label}`);
         this.say(`Redid: ${label}`);
       }
     });
@@ -850,11 +851,7 @@ export class WorkspaceSystem extends createSystem({
     this.keyboard?.blur();
     this.clearTrace();
     app.setValue(AppState, 'workspaceMarking', true);
-    app.setValue(
-      AppState,
-      'message',
-      'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.',
-    );
+    say(app, 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
   }
 
   private clearMarks(): void {
