@@ -93,7 +93,21 @@ export function wallsFromScan(
       if (f.len >= 12) {
         const projected=pl.normal?sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p):undefined;
         const normal=projected&&Math.hypot(projected.x,projected.y)>1e-6?norm(projected):undefined;
-        faces.push({ a:f.a,b:f.b,normal });
+        if(normal){
+          // The pose defines the plane orientation. Project its measured extent
+          // onto the horizontal tangent instead of inferring direction from a
+          // potentially tilted polygon's diagonal. Translation cancels above.
+          const tangent={x:-normal.y,y:normal.x};
+          let lo=Infinity,hi=-Infinity,offset=0;
+          for(const q of pts){
+            const u=q.p.x*tangent.x+q.p.y*tangent.y;
+            lo=Math.min(lo,u);hi=Math.max(hi,u);
+            offset+=q.p.x*normal.x+q.p.y*normal.y;
+          }
+          offset/=pts.length;
+          const point=(u:number)=>add(scale(tangent,u),scale(normal,offset));
+          if(hi-lo>=12)faces.push({a:point(lo),b:point(hi),normal});
+        }else faces.push({ a:f.a,b:f.b });
       }
     } else if (label.startsWith('door') || label.startsWith('window')) {
       const f = farthest(pts);

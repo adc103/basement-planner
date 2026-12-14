@@ -465,8 +465,12 @@ export class PlanViewSystem extends createSystem({
           for (const vertex of triangles) {
             const cutout = vertex.holeIndex === undefined ? undefined : cuts[vertex.holeIndex];
             if (cutout) {
-              // The scan's measured jamb replaces this nominal wall-depth trim.
-              if (!reveals && (visible || visibleCuts === null || visibleCuts === cutout.id || emphasizedCutout(cutout, selWall, changedCuts))) {
+              // Keep the unselected scan reveal natural. During selection/editing,
+              // display the exact nominal jamb used by the wireframe and handles,
+              // even when a scan reveal is active (no offset or separate inset).
+              const editing = visibleCuts === null || visibleCuts === cutout.id;
+              const emphasized = emphasizedCutout(cutout, selWall, changedCuts);
+              if (editing || emphasized || (!reveals && visible)) {
                 const p = planToWorld(PLAN_SPACE, vertex.p);
                 trimPositions.push(p.x, vertex.h * INCH_M, p.z);
                 trimColor.set(cutout.color ?? CUTOUT_DEFAULT_COLOR);

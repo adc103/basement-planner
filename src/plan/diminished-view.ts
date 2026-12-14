@@ -46,6 +46,7 @@ export function alignedCapture():boolean{return !!captureService.current?.meta.h
 
 interface PatchSpec{surface:InpaintSurface;center:Vector3;normal:Vector3;up:Vector3;width:number;height:number;maskWidth:number;maskHeight:number;offsetX:number;offsetY:number;yaw:number;floor:boolean;}
 interface Patch{mesh:Mesh<PlaneGeometry,MeshBasicMaterial>;texture:CanvasTexture;}
+function disposePatch(p:Patch):void{p.mesh.removeFromParent();p.mesh.geometry.dispose();p.mesh.material.dispose();p.texture.dispose();}
 interface Entry{
  region:HiddenRegion;mask:Mesh;entity:Entity;backdrop:Mesh<BoxGeometry, MeshBasicMaterial>;border:LineSegments<EdgesGeometry,LineBasicMaterial>;
  patches:Patch[];request?:AbortController;attempted:boolean;scanKey:string;safe:boolean;
@@ -308,14 +309,17 @@ export class DiminishedView{
  retry(id:string):void{const e=this.entries.get(id);if(e){this.clearPatches(e);e.attempted=false;}}
  private clearPatches(e:Entry):void{
   e.request?.abort();e.request=undefined;e.attempted=false;
-  for(const p of e.patches){p.mesh.removeFromParent();p.mesh.geometry.dispose();p.mesh.material.dispose();p.texture.dispose();}e.patches.length=0;
+  for(const p of e.patches)disposePatch(p);e.patches.length=0;
  }
  private release(e:Entry):void{this.clearPatches(e);if(e.entity.active)e.entity.dispose({disposeResources:false});e.backdrop.removeFromParent();e.backdrop.material.dispose();e.border.removeFromParent();e.border.material.dispose();safetyStatus.delete(e.region.id);nearbyRegions.delete(e.region.id);}
  async inpaint(e:Entry,scan:CutSplatMesh,plan:Plan,onStatus:(text:string)=>void):Promise<void>{
   if(e.attempted||e.request)return;const config=loadAIConfig();if(!canInpaint(config)){onStatus(NO_IMAGE_HINT);return;}e.attempted=true;
   const request=e.request=new AbortController(),signal=request.signal;const timeout=setTimeout(()=>request.abort(new Error('Image request timed out')),60000);onStatus('Inpainting scan surfaces. Physical objects remain.');
+  // Publish the entire floor/wall patch set atomically. A partially completed
+  // request must not open a portal into the still-unpainted scan.
+  const pending:Patch[]=[];
   try{
-   const specs=[specForFloor(e.region),...specsForWalls(plan,e.region)];let succeeded=0;
+   const specs=[specForFloor(e.region),...specsForWalls(plan,e.region)];
    for(const spec of specs){
     signal.throwIfAborted();const canvas=this.snapshot.snapshot(this.world.renderer,scan,spec),ctx=canvas.getContext('2d')!;
     const {mw,mh,x,y}=hiddenSnapshotMask(spec);
@@ -323,8 +327,8 @@ export class DiminishedView{
     const mask=document.createElement('canvas');mask.width=mask.height=SIZE;
     const mc=mask.getContext('2d')!,pixels=mc.createImageData(SIZE,SIZE);pixels.data.set(hiddenMaskPixels(spec));mc.putImageData(pixels,0,0);
     const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),mask.toDataURL('image/png'),spec.surface,signal);
-    if(!blob){if(spec.floor)break;continue;}const bitmap=await createImageBitmap(blob);
-    try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height){if(spec.floor)break;continue;}ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
+    if(!blob)break;const bitmap=await createImageBitmap(blob);
+    try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height)break;ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
     signal.throwIfAborted();
     // Mask is composited into the returned image only on the actual hidden blind spot;
     // the padded surrounding scan stays visible through the clipped splat.
@@ -339,12 +343,17 @@ export class DiminishedView{
     // Stay in the ordered portal pass, blending over the scan and planned fill.
     const mat=new MeshBasicMaterial({...testHiddenStencil,map:texture,side:DoubleSide,depthWrite:false,blending:CustomBlending,blendSrc:SrcAlphaFactor,blendDst:OneMinusSrcAlphaFactor,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
     mat.color.setScalar(e.region.brightness ?? 1);
-    const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.splats+.01;mesh.visible=false;planSpace.add(mesh);
-    e.patches.push({mesh,texture});succeeded++;
+    const mesh=new Mesh(g,mat);mesh.name='HiddenInpaint:'+e.region.id+':'+spec.surface;mesh.position.copy(spec.center);if(!spec.floor){mesh.position.x+=spec.normal.z*spec.offsetX;mesh.position.z-=spec.normal.x*spec.offsetX;mesh.position.y+=spec.offsetY;}mesh.rotation.y=spec.floor?-spec.yaw:spec.yaw;mesh.renderOrder=HIDDEN_ORDER.splats+.01;mesh.visible=false;
+    pending.push({mesh,texture});
    }
-   if(!signal.aborted)onStatus(succeeded?'Scan patch ready. Physical objects remain.':'Inpaint unavailable. Planned fill remains; tap Regenerate fill to retry.');
+   signal.throwIfAborted();
+   if(pending.length===specs.length&&e.request===request&&this.entries.get(e.region.id)===e&&e.region.mode==='auto'){
+    for(const p of pending){p.mesh.material.color.setScalar(e.region.brightness??1);planSpace.add(p.mesh);e.patches.push(p);}
+    pending.length=0;
+    onStatus('Scan patch ready. Physical objects remain.');
+   }else onStatus('Inpaint unavailable. Planned fill remains; tap Regenerate fill to retry.');
   }catch{if(!signal.aborted)onStatus('Inpaint failed. Planned fill remains; tap Regenerate fill to retry.');}
-  finally{clearTimeout(timeout);if(e.request===request){e.request=undefined;if(signal.aborted&&signal.reason instanceof Error&&signal.reason.message==='Image request timed out')onStatus('Inpaint timed out. Planned fill remains; tap Regenerate fill to retry.');}}
+  finally{for(const p of pending)disposePatch(p);clearTimeout(timeout);if(e.request===request){e.request=undefined;if(signal.aborted&&signal.reason instanceof Error&&signal.reason.message==='Image request timed out')onStatus('Inpaint timed out. Planned fill remains; tap Regenerate fill to retry.');}}
  }
  dispose():void{
   for(const e of this.entries.values())this.release(e);this.entries.clear();for(const m of this.surfaces.children)if(m instanceof Mesh)m.geometry.dispose();this.surfaces.removeFromParent();this.surfaces.clear();

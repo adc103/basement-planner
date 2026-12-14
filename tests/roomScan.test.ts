@@ -297,3 +297,42 @@ it('fits a rectangular scanned fixture and keeps every resize on its own axis',a
     expect(next.z).toBe(bounds.z);expect(next.yaw).toBe(bounds.yaw);
   }
 });
+
+it('uses the projected plane tangent and inward normal with translated, rotated plan coordinates',()=>{
+  const angle=.6,c=Math.cos(angle),s=Math.sin(angle);
+  const mapped=(w:P3)=>({p:{x:123+(c*w.x-s*w.z)/.0254,y:-45+(s*w.x+c*w.z)/.0254},y:w.y});
+  const plane={...wall(0,0,4,0),normal:{x:0,y:0,z:-1}};
+  // Simulate a slightly tilted plane polygon, with its horizontal projection
+  // wider at the top. The mean projected plane is still at z=0.
+  plane.points[0].z=-.01;plane.points[1].z=-.01;
+  plane.points[2].z=.01;plane.points[3].z=.01;
+  const [w]=wallsFromScan([plane],mapped,8).walls;
+  const inward={x:s,y:-c},origin=mapped({x:0,y:0,z:0}).p;
+  for(const p of [w.a,w.b])expect((p.x-origin.x)*inward.x+(p.y-origin.y)*inward.y).toBeCloseTo(-4,8);
+  expect((w.b.x-w.a.x)*inward.x+(w.b.y-w.a.y)*inward.y).toBeCloseTo(0,8);
+});
+
+it('resizes a legacy skewed scan box through the actual store edit path',async()=>{
+  const {createEmptyPlan,boxFixture}=await import('../src/core/plan');
+  const {PlanStore}=await import('../src/core/store');
+  const {updateFixture}=await import('../src/core/ops');
+  const {fixtureFootprint}=await import('../src/core/fixtures');
+  const {handlesFor,resizeVolume,volumeBounds}=await import('../src/core/handles');
+  const plan=createEmptyPlan(),f=boxFixture({id:'scan-box',kind:'real',source:'scan',category:'table',label:'Table',locked:false},[{x:0,y:0},{x:60,y:0},{x:56,y:30},{x:3,y:30}],0,32,.15);
+  if(f.shape!=='box')throw Error('Expected box');
+  f.outline=[{x:-.5,y:-.5},{x:.5,y:-.5},{x:.4,y:.5},{x:-.4,y:.5}];
+  plan.fixtures.push(f);const store=new PlanStore(plan);
+  for(const axis of [[-1,0],[1,0],[0,-1],[0,1],[0,0]]){
+    const h=handlesFor(store.plan,'fixture',f.id).find(h=>h.kind==='volume-resize'&&h.sx===axis[0]&&h.sy===axis[1]);
+    if(!h||h.kind!=='volume-resize')throw Error('Missing handle');
+    const v=volumeBounds(store.plan,f.id,false)!;
+    const next=resizeVolume(v,h,8*(h.sx*Math.cos(v.yaw)-h.sy*Math.sin(v.yaw)),8*(h.sx*Math.sin(v.yaw)+h.sy*Math.cos(v.yaw)),8,false);
+    store.edit('Resize',d=>updateFixture(d,f.id,{x:next.x,y:next.y,width:next.width,depth:next.depth,...(h.top?{height:next.height}:{})}));
+    const actual=store.plan.fixtures[0];if(actual.shape!=='box')throw Error('Expected box');
+    expect(actual.outline).toBeUndefined();expect(actual.width).toBeCloseTo(next.width);expect(actual.depth).toBeCloseTo(next.depth);expect(actual.height).toBeCloseTo(next.height);
+    const poly=fixtureFootprint(store.plan,actual);
+    expect(dist(poly[0],poly[1])).toBeCloseTo(actual.width);
+    expect(dist(poly[1],poly[2])).toBeCloseTo(actual.depth);
+    for(const handle of handlesFor(store.plan,'fixture',f.id))if(handle.kind==='volume-resize'&&!handle.top)expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-handle.x,(p.y+q.y)/2-handle.y)<1e-6;})).toBe(true);
+  }
+});
