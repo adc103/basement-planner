@@ -16,7 +16,7 @@ import {captureService} from '../capture/capture-service.js';
 import {SplatSystem} from '../capture/splat-system.js';
 import type {CutSplatMesh} from '../capture/cut-splat-mesh.js';
 import {HIDDEN_ORDER,writeHiddenStencil,testHiddenStencil} from '../capture/reveal-pass.js';
-import {hiddenPortalState,writeHiddenClip,MAX_HIDDEN_SCAN_REGIONS} from '../capture/hidden-portals.js';
+import {hiddenPortalState,syncReadyHiddenRegions,writeHiddenClip,MAX_HIDDEN_SCAN_REGIONS} from '../capture/hidden-portals.js';
 import {containsRegionPoint,hiddenBoundsSignature, sameHiddenBounds,HIDDEN_EXCLUSION_PAD_IN} from '../core/hidden-regions.js';
 import {worldToPlan,planToWorld} from '../core/alignment.js';
 import {floorRegions} from '../core/flooring.js';
@@ -34,6 +34,7 @@ export const NO_SCAN_HINT='No scan loaded - showing planned room clear-out. Enab
 export const NO_IMAGE_HINT='Connect an image-capable provider in AI Setup to inpaint scan blind spots. Physical objects remain.';
 const SAFE_HINT='Visual removal only. Real objects are still present; do not walk through them.';
 const SIZE=512;
+export const HIDDEN_SNAPSHOT_BACKGROUND=0x55524e;
 export const HIDDEN_CONTEXT_SCALE=2.5;
 export const HIDDEN_FEATHER_IN=3;
 const SNAPSHOT_DISTANCE=12,SNAPSHOT_HALF_SLAB=.35;
@@ -108,7 +109,7 @@ export class HiddenSnapshotRenderer{
   renderer.getClearColor(this.color);renderer.getViewport(this.viewport);renderer.getScissor(this.scissor);
   try{
    renderer.xr.enabled=false;mat.stencilWrite=false;mat.depthTest=false;mat.uniforms.snapshotMode.value=true;
-   renderer.setRenderTarget(this.target);renderer.setViewport(0,0,SIZE,SIZE);renderer.setScissorTest(false);renderer.setClearColor(0xbcb6ab,1);renderer.autoClear=true;
+   renderer.setRenderTarget(this.target);renderer.setViewport(0,0,SIZE,SIZE);renderer.setScissorTest(false);renderer.setClearColor(HIDDEN_SNAPSHOT_BACKGROUND,1);renderer.autoClear=true;
    renderer.render(this.scene,cam);renderer.readRenderTargetPixels(this.target,0,0,SIZE,SIZE,this.pixels);
   }finally{
    this.scene.remove(proxy);mat.stencilWrite=stencil;mat.depthTest=depth;mat.uniforms.snapshotMode.value=mode;
@@ -322,8 +323,8 @@ export class DiminishedView{
     const mask=document.createElement('canvas');mask.width=mask.height=SIZE;
     const mc=mask.getContext('2d')!,pixels=mc.createImageData(SIZE,SIZE);pixels.data.set(hiddenMaskPixels(spec));mc.putImageData(pixels,0,0);
     const blob=await inpaintSurface(config,canvas.toDataURL('image/png'),mask.toDataURL('image/png'),spec.surface,signal);
-    if(!blob)continue;const bitmap=await createImageBitmap(blob);
-    try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height)continue;ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
+    if(!blob){if(spec.floor)break;continue;}const bitmap=await createImageBitmap(blob);
+    try{signal.throwIfAborted();if(!bitmap.width||!bitmap.height){if(spec.floor)break;continue;}ctx.drawImage(bitmap,0,0,SIZE,SIZE);}finally{bitmap.close();}
     signal.throwIfAborted();
     // Mask is composited into the returned image only on the actual hidden blind spot;
     // the padded surrounding scan stays visible through the clipped splat.
@@ -357,8 +358,9 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
  private head=new Vector3();private scanKey='';private previousPlan?:Plan;private previousEnabled=false;private captureKey='';private previousDrag = '';
  private readonly visibleScanRegions:HiddenRegion[]=[];private scanVisibleKey=0;
  private imageAvailable=false;private nextImageCheck=0;
+ private readonly patchReady=(id:string)=>(this.view.entries.get(id)?.patches.length??0)>0;
  private priorX=NaN;private priorZ=NaN;private priorTheta=NaN;private statusKey='';
- init():void{this.view=new DiminishedView(this.world);this.cleanupFuncs.push(()=>{this.view.dispose();hiddenPortalState.regions.length=0;hiddenPortalState.key='';hiddenClipClear();});}
+ init():void{this.view=new DiminishedView(this.world);this.cleanupFuncs.push(()=>{this.view.dispose();hiddenPortalState.regions.length=0;hiddenPortalState.key='';hiddenPortalState.candidates.length=0;hiddenPortalState.candidateKey='';hiddenClipClear();});}
  retry(id:string):void{this.view.retry(id);}
  update():void{
   const app=this.queries.app.entities.values().next().value;if(!app)return;
@@ -373,9 +375,9 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
   reportDrawn('hiddenRegions', this.view.paint(enabled, this.head, scan, scanKey, performance.now(), selected, moving || interaction.hoveredHiddenRegion));
   if(plan!==this.previousPlan||enabled!==this.previousEnabled||scanKey!==this.captureKey||moving!==this.previousDrag){
    this.previousPlan=plan;this.previousEnabled=enabled;this.captureKey=scanKey;this.previousDrag=moving;
-   const list=hiddenPortalState.regions;list.length=0;
+   const list=hiddenPortalState.candidates;list.length=0;
    if(enabled&&scan)for(const r of plan.hiddenRegions)if(r.mode==='auto'&&r.id!==moving&&list.length<MAX_HIDDEN_SCAN_REGIONS)list.push(r);
-   hiddenPortalState.key=list.map(r=>r.id+':'+hiddenBoundsSignature(r)).join('|');
+   hiddenPortalState.candidateKey=list.map(r=>r.id+':'+hiddenBoundsSignature(r)).join('|');
    this.priorTheta=NaN;
    if(enabled&&plan.hiddenRegions.some(r=>r.mode!=='ghost')){
     const finish=plan.settings.defaultFloorFinish!=='none'||!!plan.settings.defaultFloorMaterialId||plan.rooms.some(r=>r.finish!=='none'||r.floorMaterialId);
@@ -385,6 +387,8 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
     for(const r of plan.hiddenRegions)if(!safetyStatus.has(r.id)||!scan)safetyStatus.set(r.id,scan&&r.mode==='auto'&&r.id!==moving&&!list.includes(r)?'Scan portal limit reached; planned fill remains. Physical object remains.':status);
    }else this.statusKey='';
   }
+  // Async patch readiness can change without a plan edit.
+  if(syncReadyHiddenRegions(hiddenPortalState,this.patchReady))this.priorTheta=NaN;
   const visible=this.visibleScanRegions;visible.length=0;let bits=0;
   for(let i=0;i<hiddenPortalState.regions.length;i++){const r=hiddenPortalState.regions[i];if(!this.view.entries.get(r.id)?.safe){visible.push(r);bits|=1<<i;}}
   if(bits!==this.scanVisibleKey||transform.theta!==this.priorTheta||transform.tx!==this.priorX||transform.tz!==this.priorZ){this.scanVisibleKey=bits;this.priorTheta=transform.theta;this.priorX=transform.tx;this.priorZ=transform.tz;writeHiddenClip(visible,transform);}
@@ -394,7 +398,7 @@ export class DiminishedViewSystem extends createSystem({app:{required:[AppState]
   const splat=this.world.getSystem(SplatSystem)?.hiddenScan;
   if(!splat||!splat.count)return;
   for(const e of this.view.entries.values())if(e.request)return;
-  for(const e of this.view.entries.values())if(e.region.mode==='auto'&&hiddenPortalState.regions.includes(e.region)&&!e.safe&&!e.attempted&&!e.request){
+  for(const e of this.view.entries.values())if(e.region.mode==='auto'&&hiddenPortalState.candidates.includes(e.region)&&!e.safe&&!e.attempted&&!e.request){
    // Defer snapshot work until after the frame's renderer/system pass.
    e.attempted=true;queueMicrotask(()=>{
     if(this.view.entries.get(e.region.id)!==e||!alignedCapture()||this.world.getSystem(SplatSystem)?.hiddenScan!==splat){e.attempted=false;return;}e.attempted=false;

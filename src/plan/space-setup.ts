@@ -226,7 +226,7 @@ export class SpaceSetupSystem extends createSystem({
         this.rereadAt = this.elapsed + REREAD_S;
         this.planesCache = collectPlanes(this.queries.planes.entities);
         const art = collectWallArt(this.planesCache, this.queries.meshes.entities).map((a) => a.corners.map((c) => `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`).join(';')).join('|');
-        const sig = `${state}|${art}|${this.planesCache.map((p) => `${p.label}:${p.points.map((q) => `${q.x.toFixed(2)},${q.z.toFixed(2)}`).join(' ')}`).join('|')}`;
+        const sig = `${state}|${art}|${this.planesCache.map((p) => `${p.label}:${p.normal?.x.toFixed(3)},${p.normal?.z.toFixed(3)}:${p.points.map((q) => `${q.x.toFixed(2)},${q.z.toFixed(2)}`).join(' ')}`).join('|')}`;
         if (sig !== this.planesSig) {
           this.planesSig = sig;
           this.described = false;

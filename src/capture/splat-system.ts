@@ -104,7 +104,7 @@ export class SplatSystem extends createSystem({
     const pose = capture?.meta.pose ?? null;
     const captureKey = capture?.meta.storageId ?? capture?.meta.importedAt ?? '';
     // Nothing in room coordinates while the plan's place is restoring or lost.
-    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (hiddenPortalState.regions.length>0 || this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
+    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (hiddenPortalState.candidates.length>0 || this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
     if (!capture?.meta.hasSplat) {
       if (this.cutsFor) this.cuts.unload();
       this.cutsFor = '';

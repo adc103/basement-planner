@@ -57,7 +57,8 @@ export function fixtureFootprint(plan: Plan, f: Fixture) {
     y = a.y + f.attachment.offset * Math.sin(yaw) + face * Math.cos(yaw);
   }
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  return (f.shape === 'box' ? f.outline ?? RECTANGLE : RECTANGLE).map((p) => ({
+  // Legacy outlines remain readable, but every box uses its rectangular axes.
+  return RECTANGLE.map((p) => ({
     x: x + p.x * f.width * c - p.y * f.depth * s,
     y: y + p.x * f.width * s + p.y * f.depth * c,
   }));
@@ -97,6 +98,7 @@ export function fixtureBoxes(plan: Plan) {
 
 export function validateFixture(plan: Plan, input: unknown): Fixture {
   const f = FixtureSchema.parse(input);
+  if(f.shape==='box')delete f.outline;
   if (f.attachment.kind === 'wall') {
     const attachment = f.attachment;
     const wall = plan.walls.find((w) => w.id === attachment.wallId);

@@ -1,7 +1,8 @@
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
 import { fixtureTop } from './fixtures.js';
-import { footprintFacePoint, wallFootprints } from './wallGeometry.js';
+import { wallFootprints } from './wallGeometry.js';
+import { holeFaceVertex } from './wallHoles.js';
 
 /** Height of grab handles above the floor, inches: about waist height. */
 export const HANDLE_HEIGHT_IN = 36;
@@ -54,14 +55,14 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide:1|-1=1
     const fp=wallFootprints(plan).get(w.id);if(!fp)return [];
     const side=c?faceSide:0;
     const bounds=c?cutoutBounds(c):{u:o!.offset-o!.width/2,v:o!.sill,width:o!.width,height:o!.height};
-    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,faceSide:c?faceSide:undefined,...footprintFacePoint(fp,u,side),z});
+    const at=(u:number,z:number,edge:string):Handle=>({kind:'aperture',id,wallId:w.id,cutout:!!c,edge,faceSide:c?faceSide:undefined,...holeFaceVertex(fp,{u,v:z},side).p,z});
     const {u,v,width,height}=bounds;
     const rectangle = c?.points.length === 4 && c.points.every((p, i, points) => {
       const next = points[(i + 1) % points.length]!;
       return (p.u === u || p.u === u + width) && (p.v === v || p.v === v + height) &&
         ((p.u === next.u) !== (p.v === next.v));
     });
-    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,faceSide,...footprintFacePoint(fp,p.u,side),z:p.v}))];
+    if(c&&!rectangle)return [at(u+width/2,v+height/2,'move'),...c.points.map((p,vertexIndex):Handle=>({kind:'cutout-vertex',id,wallId:w.id,vertexIndex,faceSide,...holeFaceVertex(fp,p,side).p,z:p.v}))];
     const result=[at(u,v+height/2,'left'),at(u+width,v+height/2,'right'),at(u+width/2,v+height,'top')];
     if(c||o?.type!=='door') result.push(at(u+width/2,v,'bottom'));
     if(c) result.push(at(u,v,'left-bottom'),at(u+width,v,'right-bottom'),at(u,v+height,'left-top'),at(u+width,v+height,'right-top'));
@@ -81,7 +82,7 @@ export function doorClearances(plan: Plan, openingId: string): { fromA: number; 
   return { fromA: o.offset - o.width / 2, fromB: len - o.offset - o.width / 2 };
 }
 
-/** The editable bounds of a box or hidden region; measured outlines scale with their box. */
+/** Rectangular bounds shared by rendering and face-center handles. */
 export function volumeBounds(plan:Plan,id:string,region:boolean):VolumeBounds|undefined{
   if(region){const r=plan.hiddenRegions.find(x=>x.id===id);return r&&!r.locked?r:undefined;}
   const f=plan.fixtures.find(x=>x.id===id);return f?.shape==='box'&&!f.locked?{...f,height:fixtureTop(plan,f)-f.z}:undefined;

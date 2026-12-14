@@ -34,8 +34,8 @@ import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
-import { computeFootprints, footprintFacePoint, wallFootprints, footprintPoly, wallPrisms, type WallPrism, type WallFootprint } from '../core/wallGeometry.js';
-import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
+import { computeFootprints, wallFootprints, footprintPoly, wallPrisms, type WallPrism, type WallFootprint } from '../core/wallGeometry.js';
+import { holedWallTriangles, holeOutlineSegments, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, Selection, Tool } from '../app-state-component.js';
@@ -785,12 +785,8 @@ export function cutoutEdges(plan: Plan, t: PlanTransform, only: string | Readonl
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
     const fp=footprints.get(w.id);if(!fp)continue;
-    for (const side of [-1, 1]) {
-      const at = (p: { u: number; v: number }) => {
-        const q = planToWorld(t, footprintFacePoint(fp,p.u,side));
-        return [q.x, p.v * INCH_M, q.z];
-      };
-      for (let i = 0; i < c.points.length; i++) out.push(...at(c.points[i]!), ...at(c.points[(i + 1) % c.points.length]!));
+    for(const segment of holeOutlineSegments(fp,c.points))for(const vertex of segment){
+      const q=planToWorld(t,vertex.p);out.push(q.x,vertex.h*INCH_M,q.z);
     }
     if(colors){const color=new Color(c.color??CUTOUT_DEFAULT_COLOR);for(let i=start;i<out.length;i+=3)colors.push(color.r,color.g,color.b);}
   }

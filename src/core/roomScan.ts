@@ -1,7 +1,7 @@
 import { boxFixture, rectFixture, type Fixture, type Plan } from './plan.js';
 import { attachWallItems, isWallArtLabel, type ScanItem } from './wallItems.js';
 import { add, dist, intersectLines, norm, scale, sub, type Vec2 } from './geom2d.js';
-import { convexHull } from './poly.js';
+import { convexHull, minimumAreaRectangleYaw } from './poly.js';
 
 export interface P3 {
   x: number;
@@ -91,7 +91,8 @@ export function wallsFromScan(
       // Horizontal extent of the wall: the furthest pair of points in plan.
       const f = farthest(pts);
       if (f.len >= 12) {
-        const normal=pl.normal?norm(sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p)):undefined;
+        const projected=pl.normal?sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p):undefined;
+        const normal=projected&&Math.hypot(projected.x,projected.y)>1e-6?norm(projected):undefined;
         faces.push({ a:f.a,b:f.b,normal });
       }
     } else if (label.startsWith('door') || label.startsWith('window')) {
@@ -141,11 +142,11 @@ export function wallsFromScan(
     }
     const front = room ? inside(add(mid, scale(n, 18)), room) : floors.some((p) => inside(add(mid, scale(n, 18)), p));
     const back = room ? inside(add(mid, scale(n, -18)), room) : floors.some((p) => inside(add(mid, scale(n, -18)), p));
-    if (back && !front) n = scale(n, -1);
-    else if(front===back){
-      const toward=f.normal&&Math.hypot(f.normal.x,f.normal.y)>.5?f.normal:sub(center,mid);
-      if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);
-    }
+    // An oriented WebXR normal is authoritative, even when the floor overlaps both sides.
+    const orientation=f.normal?f.normal.x*n.x+f.normal.y*n.y:0;
+    if(Math.abs(orientation)>.5){if(orientation<0)n=scale(n,-1);}
+    else if(back&&!front)n=scale(n,-1);
+    else if(front===back){const toward=sub(center,mid);if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);}
     return { ...f, d, n, mid };
   });
 
@@ -303,6 +304,15 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
       cuts.set(best.j, [...(cuts.get(best.j) ?? []), best.x]);
     }
   }
+  // Split both hosts at an interior crossing, sharing the exact same point.
+  for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){
+    const a=lines[i],b=lines[j];
+    const x=intersectLines({p:a.a,d:a.d},{p:b.a,d:b.d});if(!x)continue;
+    const ta=(x.x-a.a.x)*a.d.x+(x.y-a.a.y)*a.d.y;
+    const tb=(x.x-b.a.x)*b.d.x+(x.y-b.a.y)*b.d.y;
+    if(ta<=1||ta>=dist(a.a,a.b)-1||tb<=1||tb>=dist(b.a,b.b)-1)continue;
+    cuts.set(i,[...(cuts.get(i)??[]),x]);cuts.set(j,[...(cuts.get(j)??[]),x]);
+  }
   const out: Line[] = [];
   lines.forEach((l, j) => {
     // Split at each joint, ordered along the host as it now is; the joint
@@ -391,7 +401,7 @@ export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
     } else {
       const poly = convexHull(item.corners.map((c) => c.p));
       if (poly.length < 3 || height < 1) continue;
-      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height);
+      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height, minimumAreaRectangleYaw(poly));
     }
     fixtures.set(key, { ...fixture, scanKey: key });
   }

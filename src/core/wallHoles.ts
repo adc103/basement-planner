@@ -1,11 +1,23 @@
 import { footprintFacePoint } from './wallGeometry.js';
-import { add, scale, type Vec2 } from './geom2d.js';
+import type { Vec2 } from './geom2d.js';
 import type { WallFootprint } from './wallGeometry.js';
 
 /** A point on a wall face: u along the wall from node a, v up from the floor (inches). */
 export type FacePoint = { u: number; v: number };
 /** One vertex of the output: a plan point and a height (inches). */
 export type HoleVertex = { p: Vec2; h: number; holeIndex?: number };
+
+/** All aperture consumers use this unoffset face coordinate. */
+export function holeFaceVertex(fp:WallFootprint,q:FacePoint,side:number):HoleVertex{return {p:footprintFacePoint(fp,q.u,side),h:q.v};}
+export function holeOutlineSegments(fp:WallFootprint,points:readonly FacePoint[],through=false):[HoleVertex,HoleVertex][]{
+  const out:[HoleVertex,HoleVertex][]=[];
+  for(let i=0;i<points.length;i++){
+    const p=points[i],q=points[(i+1)%points.length];
+    for(const side of [-1,1])out.push([holeFaceVertex(fp,p,side),holeFaceVertex(fp,q,side)]);
+    if(through)out.push([holeFaceVertex(fp,p,-1),holeFaceVertex(fp,p,1)]);
+  }
+  return out;
+}
 
 /**
  * Solid wall with holes of any shape through it (cut-outs, doors, windows),
@@ -26,7 +38,7 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
   const at = (side: 1 | -1, u: number): Vec2 => footprintFacePoint(fp,u,side);
   const quad = (side: 1 | -1, a: FacePoint, b: FacePoint, c: FacePoint, d: FacePoint) => {
     // a b c d counter-clockwise seen from that face's outside.
-    const v = (q: FacePoint) => ({ p: at(side, q.u), h: q.v });
+    const v = (q: FacePoint) => holeFaceVertex(fp,q,side);
     if (side === 1) out.push(v(a), v(b), v(c), v(a), v(c), v(d));
     else out.push(v(a), v(c), v(b), v(a), v(d), v(c));
   };
@@ -44,8 +56,11 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
     // the middle of the band for both, a small error in a rare case.)
     const [bot, top] = lo.length === hi.length ? [lo, hi] : [solidAt(clipped, L, (v0 + v1) / 2), solidAt(clipped, L, (v0 + v1) / 2)];
     for (let i = 0; i < bot.length; i++) {
-      const [b0, b1] = bot[i]!;
-      const [t0, t1] = top[i]!;
+      const [lo0,lo1]=bot[i]!,[hi0,hi1]=top[i]!;
+      // Extrapolate topology samples to exact band endpoints: no sloped-edge gap.
+      const f=lo.length===hi.length?1e-4/(1-2e-4):0;
+      const b0=clamp(lo0-(hi0-lo0)*f,0,L),b1=clamp(lo1-(hi1-lo1)*f,0,L);
+      const t0=clamp(hi0+(hi0-lo0)*f,0,L),t1=clamp(hi1+(hi1-lo1)*f,0,L);
       for (const side of [1, -1] as const) quad(side, { u: b0, v: v0 }, { u: b1, v: v0 }, { u: t1, v: v1 }, { u: t0, v: v1 });
     }
   }
@@ -56,10 +71,10 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
     for (let i = 0; i < h.length; i++) {
       const p = h[ccw ? i : (i + 1) % h.length]!;
       const q = h[ccw ? (i + 1) % h.length : i]!;
-      const pl = { p: at(1, p.u), h: p.v, holeIndex };
-      const ql = { p: at(1, q.u), h: q.v, holeIndex };
-      const pr = { p: at(-1, p.u), h: p.v, holeIndex };
-      const qr = { p: at(-1, q.u), h: q.v, holeIndex };
+      const pl = { ...holeFaceVertex(fp,p,1), holeIndex };
+      const ql = { ...holeFaceVertex(fp,q,1), holeIndex };
+      const pr = { ...holeFaceVertex(fp,p,-1), holeIndex };
+      const qr = { ...holeFaceVertex(fp,q,-1), holeIndex };
       out.push(pl, qr, ql, pl, pr, qr);
     }
   }

@@ -149,7 +149,7 @@ function miter(l1: Line, l2: Line, node: Vec2, limit: number): Vec2 | null {
 
 /**
  * Point on the left/right face at distance s along the wall (s in [0, length]).
- * s = 0 / length return the end-cap corners, which may sit past the node.
+ * This is the exact unextended face line. End-cap miters belong to footprintPoly.
  */
 export function footprintFacePoint(fp:WallFootprint,u:number,side:number):Vec2 {
   return {x:fp.a.x+fp.dir.x*u+fp.normal.x*fp.half*side,y:fp.a.y+fp.dir.y*u+fp.normal.y*fp.half*side};

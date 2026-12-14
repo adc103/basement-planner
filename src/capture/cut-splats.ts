@@ -159,8 +159,8 @@ export class CutSplats {
   }
 
   updateHidden(drawing:boolean,pose:{x:number;y:number;yaw:number}|null,floorY:number,upright:Quaternion):boolean{
-    const regions=hiddenPortalState.regions;
-    const key=this.loaded&&pose&&regions.length?hiddenPortalState.key+'|'+pose.x+','+pose.y+','+pose.yaw+','+floorY:'';
+    const regions=hiddenPortalState.candidates;
+    const key=this.loaded&&pose&&regions.length?hiddenPortalState.candidateKey+'|'+pose.x+','+pose.y+','+pose.yaw+','+floorY:'';
     if(key!==this.hiddenKey){
       this.hiddenKey=key;this.hiddenMesh?.dispose();this.hiddenMesh=undefined;
       const id=++this.hiddenRequest;
