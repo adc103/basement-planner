@@ -29,13 +29,12 @@ import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, type Plan } from '../core/plan.j
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
-import { wallFacePoint } from '../core/wallFace.js';
 import { FINISH_COLORS } from '../core/plan2d.js';
 import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
-import { computeFootprints, footprintPoly, wallPrisms, type WallPrism, type WallFootprint } from '../core/wallGeometry.js';
+import { computeFootprints, footprintFacePoint, wallFootprints, footprintPoly, wallPrisms, type WallPrism, type WallFootprint } from '../core/wallGeometry.js';
 import { holedWallTriangles, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
@@ -413,7 +412,7 @@ export class PlanViewSystem extends createSystem({
     const selId = app.getValue(AppState, 'selectedId') ?? '';
     const cutColors:number[]=[];
     const visibleCuts = visibleCutoutIds(tool, selKind, selId);
-    const cut = cutoutEdges(plan, PLAN_SPACE, visibleCuts, cutColors);
+    const cut = cutoutEdges(plan, PLAN_SPACE, visibleCuts, cutColors,footprints);
     const trimPositions: number[] = [], trimColors: number[] = [];
     const trimColor = new Color();
     const hasPreviewTrim = plan.cutouts.some(outline => emphasizedCutout(outline, selKind === Selection.Wall ? selId : '', changedCuts));
@@ -778,17 +777,17 @@ export function visibleCutoutIds(tool: string, selectedKind: string, selectedId:
   return selectedKind === Selection.Cutout ? selectedId : '';
 }
 
-export function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null, colors?:number[]): Float32Array {
+export function cutoutEdges(plan: Plan, t: PlanTransform, only: string | ReadonlySet<string> | null, colors?:number[],footprints=wallFootprints(plan)): Float32Array {
   const out: number[] = [];
   for (const c of plan.cutouts) {
     if (only !== null && (typeof only === 'string' ? c.id !== only : !only.has(c.id))) continue;
     const start=out.length;
     const w = plan.walls.find((x) => x.id === c.wallId);
     if (!w || w.demolish) continue;
-    const { a, b } = wallEnds(plan, w);
+    const fp=footprints.get(w.id);if(!fp)continue;
     for (const side of [-1, 1]) {
       const at = (p: { u: number; v: number }) => {
-        const q = planToWorld(t, wallFacePoint(a,b,w.thickness/2,p.u,side));
+        const q = planToWorld(t, footprintFacePoint(fp,p.u,side));
         return [q.x, p.v * INCH_M, q.z];
       };
       for (let i = 0; i < c.points.length; i++) out.push(...at(c.points[i]!), ...at(c.points[(i + 1) % c.points.length]!));

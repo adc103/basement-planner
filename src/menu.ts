@@ -15,6 +15,7 @@ import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
 import { OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
 import { OneEuroFilter } from './ui/one-euro.js';
+import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 
 const ABOVE_WRIST_M = 0.14;
 /** The wrist menu holds still this long after a press ends, ms. */
@@ -56,8 +57,6 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
   ['tool-scan', Tool.Scan, 'Line the scan up with the real walls.'],
 ];
-/** How long Start over waits for its confirming press, ms. */
-const START_OVER_CONFIRM_MS = 4000;
 
 const GROUP_HINTS: Record<GroupId, string> = {
   room: 'Import Space Setup, trace missing walls, or align the plan and capture.',
@@ -307,18 +306,17 @@ export class MenuSystem extends createSystem({
       const message=runProposalAction(app, action);
       if(message)statusBus.confirm(message,performance.now());
     }));
-    // Start over: a second press within a few seconds confirms.
+    // Start over: a separate press within the confirmation window confirms.
     on('start-over', () =>
       this.withApp((app) => {
         const now = performance.now();
         const label = this.doc?.getElementById<UIKit.Text>('start-over-label');
-        if (now - this.startOverArmed > START_OVER_CONFIRM_MS) {
-          this.startOverArmed = now;
+        this.startOverDeadline = nextStartOverDeadline(this.startOverDeadline, now);
+        if (this.startOverDeadline) {
           label?.setProperties({ text: 'Press again to erase' });
           app.setValue(AppState, 'message', 'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.');
           return;
         }
-        this.startOverArmed = 0;
         label?.setProperties({ text: 'Start over' });
         app.setValue(AppState, 'startOverRequested', true);
       }),
@@ -397,6 +395,7 @@ export class MenuSystem extends createSystem({
   }
 
   private setGroup(g: GroupId | null): void {
+    if (g !== 'room') this.cancelStartOver();
     if (g !== 'add') this.setObjectPicker(false);
     this.group = g;
     for (const [id, btn] of this.groupBtns) btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
@@ -409,8 +408,13 @@ export class MenuSystem extends createSystem({
   }
 
   private seenBlocked = 0;
-  /** When Start over was first pressed (ms), waiting for the confirming press. */
-  private startOverArmed = 0;
+  /** Deadline of a pending confirmation; zero means disarmed. */
+  private startOverDeadline = 0;
+  private cancelStartOver(): void {
+    if (!this.startOverDeadline) return;
+    this.startOverDeadline = 0;
+    this.doc?.getElementById<UIKit.Text>('start-over-label')?.setProperties({ text: 'Start over' });
+  }
   private saveFailedShown = false;
   private canResetAlign = false;
 
@@ -446,10 +450,7 @@ export class MenuSystem extends createSystem({
     }
     // An edit the plan refused (a door would no longer fit, say): say why.
     // The confirm window ran out: put the label back.
-    if (this.startOverArmed && performance.now() - this.startOverArmed > START_OVER_CONFIRM_MS) {
-      this.startOverArmed = 0;
-      this.doc?.getElementById<UIKit.Text>('start-over-label')?.setProperties({ text: 'Start over' });
-    }
+    if (this.startOverDeadline && performance.now() >= this.startOverDeadline) this.cancelStartOver();
     // Saving failed (storage full or blocked): say so once, in the headset too.
     const failed = appContext().session.saveFailed;
     if (failed !== this.saveFailedShown) {
@@ -508,6 +509,7 @@ export class MenuSystem extends createSystem({
       this.shown = visible;
       setPanelActive(this.panel, visible);
     }
+    if (!visible) this.cancelStartOver();
     if (!inXR) {
       this.wasXR = false;
       this.placed = false;

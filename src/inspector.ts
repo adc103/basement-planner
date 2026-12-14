@@ -622,7 +622,7 @@ export class InspectorSystem extends createSystem({
       text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
       const dimensions = { width: fixture.width, depth: fixture.depth, height: fixtureTop(plan, fixture) - fixture.z, z: fixture.z };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {
-        text(`fixture-${field}-value`, (field === 'z' ? 'Elevation' : field[0]!.toUpperCase() + field.slice(1)) + ' ' + formatLength(dimensions[field]));
+        text(`fixture-${field}-value`, formatLength(dimensions[field]));
       }
     }
     if(kind===Selection.HiddenRegion){

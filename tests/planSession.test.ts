@@ -154,6 +154,15 @@ describe('restoring a previous plan after a reload', () => {
     const kv = memoryStorage();
     const a = createPlanSession({ storage: kv });
     await withWalls(a, 3);
+    const { addOpening } = await import('../src/core/ops');
+    a.store.edit('Add door', d => { addOpening(d, { wallId: d.walls[0]!.id, type: 'door', offset: 50, width: 32, height: 80 }); });
+    const { PlanSchema } = await import('../src/core/plan');
+    const geometry = (plan: typeof a.store.plan) => {
+      const { walls, nodes, openings, cutouts } = PlanSchema.parse(plan);
+      return { walls, nodes, openings, cutouts };
+    };
+    const original = geometry(a.store.plan);
+    expect(original.openings).toHaveLength(1);
     a.startOver();
     a.flush();
     const b = createPlanSession({ storage: kv }); // a reload
@@ -164,6 +173,7 @@ describe('restoring a previous plan after a reload', () => {
     const r = b.restoreBackup('start-over');
     expect(r.saved).toBe(true);
     expect(b.store.plan.walls).toHaveLength(3);
+    expect(geometry(b.store.plan)).toEqual(original);
     // Undoable, and the empty plan it replaced is kept too.
     expect(b.store.undoLabel).toBe('Restore previous plan');
     expect(b.backups().some((x) => x.source === 'restore')).toBe(true);

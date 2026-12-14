@@ -2,7 +2,8 @@
 // confirming second press; Undo brings the plan back. Also: a wall drawn into
 // a doorway is refused with a reason, and the page's import buttons are real
 // buttons (reachable with the keyboard).
-import { cli, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, pinch, setState, sleep, state, targets, LEFT, RIGHT } from '../lib.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { cli, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, openPlanFiles, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -53,17 +54,29 @@ pose(LEFT, { x: -0.1, y: 1.3, z: -0.4 });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
 pose(RIGHT, { x: 0.2, y: 1.1, z: -0.25 });
 await sleep(500);
-const open = (name) => targets().find((t) => t.name === name);
-await pinch(open('group-room').position, { after: 500 });
+const waitFor = async (predicate) => {
+  const deadline=Date.now()+15000;
+  do { if(predicate())return true; await sleep(250); }while(Date.now()<deadline);
+  return false;
+};
+await clickWristControl('group-room');
 const before = st().walls;
-await pinch(open('start-over').position, { after: 500 });
+if(before<=0)throw Error('Start over requires a nonempty plan');
+const readGeometry=()=>cli(['browser','run','scripts/check-start-over-plan.mjs']).result;
+const originalGeometry=readGeometry();
+const geometryMatches=()=>isDeepStrictEqual(readGeometry(),originalGeometry);
+await clickWristControl('start-over');
 check('first press of Start over only asks', st().walls === before && /Press Start over again/.test(st().message), st().message);
-await pinch(open('start-over').position, { after: 1200 });
+await clickWristControl('start-over');
+const cleared=await waitFor(()=>st().walls===0&&!st().captureLoaded&&/Undo restores the previous active plan/.test(st().message));
 check('second press clears the plan', st().walls === 0, `${st().walls} walls`);
 check('and the scan', !st().captureLoaded, String(st().captureLoaded));
 check('and says Undo brings the plan back', /Undo restores the previous active plan/.test(st().message), st().message);
-await pinch(open('undo').position, { after: 500 });
-check('Undo brings the plan back', st().walls === before, `${st().walls} walls`);
+if(!cleared)throw Error('Start over did not clear the plan and scan; refusing to test Undo on an unchanged plan');
+await clickWristControl('undo');
+const restored=await waitFor(()=>st().walls===before&&geometryMatches());
+check('Undo restores the original wall and opening geometry', restored, `${st().walls} walls; ${st().message}`);
+if(!restored)throw Error('Cannot test restoring the original nonempty plan after failed Undo');
 
 // After a reload Undo is gone: Restore previous plan on the page brings it back.
 const kept = st().walls;
@@ -83,8 +96,9 @@ els = cli(['browser', 'snapshot']).result.elements;
 const option = els.find((e) => e.role === 'button' && /^Before Start over/.test(e.name));
 check('it lists the plan from before Start over, with its walls', !!option && new RegExp(`${kept} walls`).test(option.name), option?.name);
 cli(['browser', 'interact'], { steps: [{ action: 'click', ref: option.ref }] });
-await sleep(800);
-check('choosing it brings the plan back', state(app2).walls === kept, `${state(app2).walls} walls`);
+const reloaded=await waitFor(()=>state(app2).walls===kept&&geometryMatches());
+check('choosing it brings the plan back', reloaded, `${state(app2).walls} walls`);
+if(!reloaded)console.error('Restore geometry mismatch:', JSON.stringify({expected:originalGeometry,actual:readGeometry()}));
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

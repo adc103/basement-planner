@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { execFileSync } from 'node:child_process';
 import { aiWorkspaceParts } from '../ai-workspace-parts.mjs';
 
@@ -93,8 +93,8 @@ try {
     check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
   }
   await wrist();
-  await clickUi('ask-ai');
-  if(!await waitUntil(()=>state(app).workspaceOpen&&shown('ai-send')))throw Error('Ask AI did not open the full workspace');
+  await clickWristControl('ask-ai');
+  if(!await waitUntil(()=>state(app).workspaceOpen&&shown('ai-send')))throw Error('Ask AI did not open the full workspace after a native wrist press: '+JSON.stringify({open:state(app).workspaceOpen,tool:state(app).tool,mode:state(app).activeToolMode,message:state(app).message}));
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
   const hasFollower = () => cli(['ecs', 'query'], { entityIndex: workspace }).result.components.some(c => c.componentId === 'Follower');
   const followLabel = () => inspect(workspace, '#ai-follow-label')?.text;
