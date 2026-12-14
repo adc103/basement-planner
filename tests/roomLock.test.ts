@@ -197,8 +197,8 @@ describe('saving the room position', () => {
     const saving = lock.save(async () => anchor('b'), null);
     await tick();
     await tick();
-    // Releasing the old persistent slot happens before requesting a new one.
-    expect(store.plan).toBe('h-old');
+    // The replacement is saved first; the old slot is released afterwards.
+    expect(store.plan).toBe('h-b');
     lock.sessionEnded();
     expect(lock.status).toBe('off');
     cleanup.resolve();
@@ -284,14 +284,14 @@ describe('saving the room position', () => {
   });
 });
 
-it('releases the previous handle, prunes only stale handles on quota, and retries once',async()=>{
+it('on quota, releases the previous handle and stale ones, then retries once',async()=>{
  const {lock,store}=setup({plan:'h-old'},()=>new Set(['variant','backup']));
  const events:string[]=[];
  lock.sessionStarted({persistentAnchors:['h-old','stale','variant','backup'],restorePersistentAnchor:async()=>anchor('a'),deletePersistentAnchor:async id=>{events.push('delete '+id);}});
  lock.floorSpaceReady();await tick();lock.placedByHand();
  let calls=0;
  const ok=await lock.save(async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{events.push('request');if(++calls===1)throw Object.assign(new Error('quota'),{name:'InvalidStateError'});return 'h-new';}}),null);
- expect(ok).toBe(true);expect(store.plan).toBe('h-new');expect(events).toEqual(['delete h-old','request','delete stale','request']);
+ expect(ok).toBe(true);expect(store.plan).toBe('h-new');expect(events).toEqual(['request','delete h-old','delete stale','request']);
 });
 it('does not loop on a persistent quota error or delete protected variants',async()=>{
  const {lock,advance}=setup({},()=>new Set(['variant']));let calls=0;const deleted:string[]=[];
@@ -302,10 +302,19 @@ it('does not loop on a persistent quota error or delete protected variants',asyn
  expect(deleted).not.toContain('variant');expect(calls).toBe(2);
 });
 
-it('does not retain a deleted handle when replacement persistence fails',async()=>{
+it('keeps the previous handle when replacement persistence fails',async()=>{
  const {lock,store}=setup();
  lock.sessionStarted({restorePersistentAnchor:async()=>anchor('a'),deletePersistentAnchor:async()=>{}});
  lock.floorSpaceReady();await tick();lock.placedByHand();
  expect(await lock.save(async()=>({anchorSpace:'new',requestPersistentHandle:async()=>{throw Error('unavailable');}}),null)).toBe(false);
- expect(store.plan).toBeUndefined();
+ expect(store.plan).toBe('h-old');
+});
+
+it('releases the previous handle only after the replacement is saved', async () => {
+  const { lock, store } = setup();
+  const events: string[] = [];
+  lock.sessionStarted({ restorePersistentAnchor: async () => anchor('a'), deletePersistentAnchor: async (id) => { events.push('delete ' + id + ' saved=' + store.plan); } });
+  lock.floorSpaceReady(); await tick(); lock.placedByHand();
+  expect(await lock.save(async () => ({ anchorSpace: 'new', requestPersistentHandle: async () => { events.push('request'); return 'h-new'; } }), null)).toBe(true);
+  expect(events).toEqual(['request', 'delete h-old saved=h-new']);
 });
