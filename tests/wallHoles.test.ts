@@ -67,3 +67,11 @@ it('shares exact sloped jamb vertices with rendered cutout edges and selection s
  }
  for(const side of [-1,1] as const)for(const h of handlesFor(plan,'cutout',id,side))if(h.kind==='cutout-vertex')expect(has({p:h,h:h.z})).toBe(true);
 });
+
+it('shows the same nominal jamb on a selected cutout even with a scan reveal active',async()=>{
+  const {showCutoutTrim}=await import('../src/plan/plan-view');
+  expect(showCutoutTrim('cut','cut',false,true,false)).toBe(true);
+  expect(showCutoutTrim('cut',null,false,true,false)).toBe(true);
+  expect(showCutoutTrim('cut','',false,true,true)).toBe(false);
+  expect(showCutoutTrim('cut','',false,false,true)).toBe(true);
+});

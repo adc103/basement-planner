@@ -220,7 +220,10 @@ export function wallsFromScan(
             lines[i][endI] = x;
             lines[j][endJ] = x;
             joined.add(`${i}${endI}`).add(`${j}${endJ}`);
-          } else if (!x) {
+          } else if (!x && Math.abs((pj.x-pi.x)*-lines[i].d.y+(pj.y-pi.y)*lines[i].d.x)<.05) {
+            // Parallel faces on different lines must not move sideways: doing
+            // so displaces the measured room-facing surface. Only collinear
+            // segments can share a midpoint.
             const m = scale(add(pi, pj), 0.5);
             lines[i][endI] = m;
             lines[j][endJ] = m;
@@ -309,8 +312,14 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
         const t = (x.x - L.a.x) * L.d.x + (x.y - L.a.y) * L.d.y;
         // Strictly inside the other wall: its ends are corners, handled above.
         if (t < 6 || t > len - 6) continue;
+        // A short overshoot inside the host thickness is a T. If an arm
+        // continues past the host's far face, it is a genuine crossing; keep
+        // it for the crossing pass instead of erasing that fourth segment.
+        const fromEnd=sub(x,p),towardOther=sub(other,p);
+        const advance=fromEnd.x*towardOther.x+fromEnd.y*towardOther.y;
+        if(advance>0&&gap>L.thickness/2+1e-6)continue;
         // The end moves along its own wall, never past the other end.
-        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2) continue;
+        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2 || advance>dist(p,other)**2) continue;
         if (!best || gap < best.gap) best = { j, x, t, gap };
       }
       if (!best) continue;

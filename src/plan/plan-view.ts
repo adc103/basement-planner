@@ -468,9 +468,7 @@ export class PlanViewSystem extends createSystem({
               // Keep the unselected scan reveal natural. During selection/editing,
               // display the exact nominal jamb used by the wireframe and handles,
               // even when a scan reveal is active (no offset or separate inset).
-              const editing = visibleCuts === null || visibleCuts === cutout.id;
-              const emphasized = emphasizedCutout(cutout, selWall, changedCuts);
-              if (editing || emphasized || (!reveals && visible)) {
+              if (showCutoutTrim(cutout.id,visibleCuts,emphasizedCutout(cutout,selWall,changedCuts),reveals,visible)) {
                 const p = planToWorld(PLAN_SPACE, vertex.p);
                 trimPositions.push(p.x, vertex.h * INCH_M, p.z);
                 trimColor.set(cutout.color ?? CUTOUT_DEFAULT_COLOR);
@@ -773,6 +771,11 @@ function offsetPaintFootprint(fp: WallFootprint): WallFootprint {
 function emphasizedCutout(cutout: Plan['cutouts'][number], selectedWall: string, changed: ReadonlySet<string> | null): boolean {
   return cutout.wallId === selectedWall || !!changed?.has(cutout.id) ||
     (!!cutout.color && cutout.color.toLowerCase() !== CUTOUT_DEFAULT_COLOR);
+}
+
+/** Show the exact jamb while editing, but retain natural unselected scan reveals. */
+export function showCutoutTrim(id:string,visibleCuts:string|null,emphasized:boolean,reveals:boolean,wallVisible:boolean):boolean{
+  return visibleCuts===null||visibleCuts===id||emphasized||(!reveals&&wallVisible);
 }
 
 /** Wireframes follow the active cutout editing tool or selection. */

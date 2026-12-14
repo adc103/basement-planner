@@ -336,3 +336,23 @@ it('resizes a legacy skewed scan box through the actual store edit path',async()
     for(const handle of handlesFor(store.plan,'fixture',f.id))if(handle.kind==='volume-resize'&&!handle.top)expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-handle.x,(p.y+q.y)/2-handle.y)<1e-6;})).toBe(true);
   }
 });
+
+it('preserves a short fourth arm extending beyond the host wall face',()=>{
+  // The old generous corner tolerance would swallow a real crossing into a T.
+  const host={a:{x:-80,y:0},b:{x:80,y:0},d:{x:1,y:0},thickness:8};
+  const cross={a:{x:0,y:-12},b:{x:0,y:70},d:{x:0,y:1},thickness:8};
+  const out=teeJoins([host,cross],new Set());
+  expect(out).toHaveLength(4);
+  expect(out.flatMap(w=>[w.a,w.b]).filter(p=>dist(p,{x:0,y:0})<1e-6)).toHaveLength(4);
+  expect(out.flatMap(w=>[w.a,w.b]).some(p=>p.x===0&&p.y===-12)).toBe(true);
+});
+
+it('does not pull nearby parallel measured faces off their scanned lines',()=>{
+  const result=wallsFromScan([
+    {...wall(0,0,2,0),normal:{x:0,y:0,z:1}},
+    {...wall(2,.15,4,.15),normal:{x:0,y:0,z:1}},
+  ],toPlan,8);
+  expect(result.walls).toHaveLength(2);
+  const ys=result.walls.map(w=>{expect(w.a.y).toBeCloseTo(w.b.y,8);return w.a.y;}).sort((a,b)=>a-b);
+  expect(ys[0]).toBeCloseTo(-4,8);expect(ys[1]).toBeCloseTo(.15/.0254-4,8);
+});
