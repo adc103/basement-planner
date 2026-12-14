@@ -66,3 +66,18 @@ export function centroid(poly: Vec2[]): Vec2 {
   }
   return { x: cx / (3 * a), y: cy / (3 * a) };
 }
+
+/** Minimum-area rectangle of a convex hull; prefer the long axis and canonical yaw. */
+export function minimumAreaRectangleYaw(hull: readonly Vec2[]):number {
+  let bestArea=Infinity,bestYaw=0;
+  for(let i=0;i<hull.length;i++){
+    const a=hull[i],b=hull[(i+1)%hull.length];if(Math.hypot(b.x-a.x,b.y-a.y)<1e-8)continue;
+    const angle=Math.atan2(b.y-a.y,b.x-a.x),c=Math.cos(angle),s=Math.sin(angle);
+    let loX=Infinity,hiX=-Infinity,loY=Infinity,hiY=-Infinity;
+    for(const p of hull){const x=p.x*c+p.y*s,y=-p.x*s+p.y*c;loX=Math.min(loX,x);hiX=Math.max(hiX,x);loY=Math.min(loY,y);hiY=Math.max(hiY,y);}
+    const w=hiX-loX,d=hiY-loY,area=w*d;
+    const axis=angle+(d>w?Math.PI/2:0),yaw=((axis+Math.PI/2)%Math.PI+Math.PI)%Math.PI-Math.PI/2;
+    if(area<bestArea-1e-7||(Math.abs(area-bestArea)<=1e-7&&Math.abs(yaw)<Math.abs(bestYaw))){bestArea=area;bestYaw=yaw;}
+  }
+  return bestYaw;
+}

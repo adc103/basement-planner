@@ -236,3 +236,123 @@ describe('chained T-junctions through the importer', () => {
   expect(result.walls[0].a.x).toBeCloseTo(3.065/0.0254,0);
   expect(result.walls[0].bothFaces).toBe(true);
 });
+
+
+it('trusts the oriented plane even when the floor covers both sides or disagrees',()=>{
+  const face={...wall(0,0,4,0),normal:{x:0,y:0,z:-1}};
+  for(const z0 of [-3,0]){
+    const floor:ScanPlane={label:'floor',points:[{x:0,y:0,z:z0},{x:4,y:0,z:z0},{x:4,y:0,z:3},{x:0,y:0,z:3}]};
+    const [w]=wallsFromScan([face,floor],toPlan,8).walls;
+    expect(w.a.y).toBeCloseTo(4,8);expect(w.b.y).toBeCloseTo(4,8);
+    expect(w.seenSide!.y).toBeLessThan(0);
+  }
+});
+
+it('splits a true + crossing into four segments at one node with gap-free miters',async()=>{
+  const {createEmptyPlan}=await import('../src/core/plan');
+  const {PlanStore}=await import('../src/core/store');
+  const {replaceExistingWalls}=await import('../src/core/ops');
+  const {computeFootprints,footprintPoly}=await import('../src/core/wallGeometry');
+  const planes=[{...wall(-2.54,-.1016,2.54,-.1016),normal:{x:0,y:0,z:-1}},{...wall(-.1016,-2.54,-.1016,2.54),normal:{x:-1,y:0,z:0}}];
+  const result=wallsFromScan(planes,toPlan,8);
+  expect(result.walls).toHaveLength(4);
+  const store=new PlanStore(createEmptyPlan());store.edit('import',d=>void replaceExistingWalls(d,result.walls,96));
+  const plan=store.plan,degree=new Map<string,number>();
+  for(const w of plan.walls)for(const n of [w.a,w.b])degree.set(n,(degree.get(n)??0)+1);
+  expect([...degree.values()].filter(n=>n===4)).toHaveLength(1);
+  let area=0;
+  for(const fp of computeFootprints(plan).values()){
+    const poly=footprintPoly(fp);expect(poly.every(p=>Number.isFinite(p.x+p.y))).toBe(true);
+    expect(poly.every(p=>Math.abs(p.x)<=104.0001&&Math.abs(p.y)<=104.0001)).toBe(true);
+    area+=Math.abs(poly.reduce((s,p,i)=>{const q=poly[(i+1)%poly.length];return s+p.x*q.y-p.y*q.x;},0))/2;
+  }
+  expect(area).toBeCloseTo(3264,4);
+});
+
+it('fits a rectangular scanned fixture and keeps every resize on its own axis',async()=>{
+  const {fixturesFromScan}=await import('../src/core/roomScan');
+  const {createEmptyPlan}=await import('../src/core/plan');
+  const {fixtureFootprint}=await import('../src/core/fixtures');
+  const {handlesFor,resizeVolume,volumeBounds,volumeHandlePoint}=await import('../src/core/handles');
+  const yaw=.4,c=Math.cos(yaw),s=Math.sin(yaw);
+  const corners=[[-30,-15],[30,-15],[28,15],[-29,15]].flatMap(([x,y])=>[0,32].map(z=>({p:{x:70+c*x-s*y,y:90+s*x+c*y},z})));
+  const plan=createEmptyPlan(),[f]=fixturesFromScan(plan,[{label:'table',corners}]);
+  if(f.shape!=='box')throw Error('Expected scanned box');
+  expect(f.outline).toBeUndefined();expect(f.width).toBeCloseTo(60,6);expect(f.depth).toBeCloseTo(30,6);expect(f.yaw).toBeCloseTo(yaw,6);
+  plan.fixtures.push(f);
+  const poly=fixtureFootprint(plan,f),bounds=volumeBounds(plan,f.id,false)!;
+  const handles=handlesFor(plan,'fixture',f.id);expect(handles).toHaveLength(5);
+  for(const h of handles){
+    if(h.kind!=='volume-resize')throw Error('Expected volume handle');
+    if(!h.top){
+      expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-h.x,(p.y+q.y)/2-h.y)<1e-6;})).toBe(true);
+    }else expect([h.x,h.y,h.z]).toEqual([bounds.x,bounds.y,bounds.z+bounds.height]);
+    const opposite={sx:-h.sx as -1|0|1,sy:-h.sy as -1|0|1,top:false};
+    const before=volumeHandlePoint(bounds,opposite);
+    const next=resizeVolume(bounds,h,10*(h.sx*c-h.sy*s),10*(h.sx*s+h.sy*c),10,false);
+    expect(next.width-bounds.width).toBeCloseTo(h.sx?10:0);
+    expect(next.depth-bounds.depth).toBeCloseTo(h.sy?10:0);
+    expect(next.height-bounds.height).toBeCloseTo(h.top?10:0);
+    const after=volumeHandlePoint(next,opposite);expect(after.x).toBeCloseTo(before.x);expect(after.y).toBeCloseTo(before.y);
+    expect(next.z).toBe(bounds.z);expect(next.yaw).toBe(bounds.yaw);
+  }
+});
+
+it('uses the projected plane tangent and inward normal with translated, rotated plan coordinates',()=>{
+  const angle=.6,c=Math.cos(angle),s=Math.sin(angle);
+  const mapped=(w:P3)=>({p:{x:123+(c*w.x-s*w.z)/.0254,y:-45+(s*w.x+c*w.z)/.0254},y:w.y});
+  const plane={...wall(0,0,4,0),normal:{x:0,y:0,z:-1}};
+  // Simulate a slightly tilted plane polygon, with its horizontal projection
+  // wider at the top. The mean projected plane is still at z=0.
+  plane.points[0].z=-.01;plane.points[1].z=-.01;
+  plane.points[2].z=.01;plane.points[3].z=.01;
+  const [w]=wallsFromScan([plane],mapped,8).walls;
+  const inward={x:s,y:-c},origin=mapped({x:0,y:0,z:0}).p;
+  for(const p of [w.a,w.b])expect((p.x-origin.x)*inward.x+(p.y-origin.y)*inward.y).toBeCloseTo(-4,8);
+  expect((w.b.x-w.a.x)*inward.x+(w.b.y-w.a.y)*inward.y).toBeCloseTo(0,8);
+});
+
+it('resizes a legacy skewed scan box through the actual store edit path',async()=>{
+  const {createEmptyPlan,boxFixture}=await import('../src/core/plan');
+  const {PlanStore}=await import('../src/core/store');
+  const {updateFixture}=await import('../src/core/ops');
+  const {fixtureFootprint}=await import('../src/core/fixtures');
+  const {handlesFor,resizeVolume,volumeBounds}=await import('../src/core/handles');
+  const plan=createEmptyPlan(),f=boxFixture({id:'scan-box',kind:'real',source:'scan',category:'table',label:'Table',locked:false},[{x:0,y:0},{x:60,y:0},{x:56,y:30},{x:3,y:30}],0,32,.15);
+  if(f.shape!=='box')throw Error('Expected box');
+  f.outline=[{x:-.5,y:-.5},{x:.5,y:-.5},{x:.4,y:.5},{x:-.4,y:.5}];
+  plan.fixtures.push(f);const store=new PlanStore(plan);
+  for(const axis of [[-1,0],[1,0],[0,-1],[0,1],[0,0]]){
+    const h=handlesFor(store.plan,'fixture',f.id).find(h=>h.kind==='volume-resize'&&h.sx===axis[0]&&h.sy===axis[1]);
+    if(!h||h.kind!=='volume-resize')throw Error('Missing handle');
+    const v=volumeBounds(store.plan,f.id,false)!;
+    const next=resizeVolume(v,h,8*(h.sx*Math.cos(v.yaw)-h.sy*Math.sin(v.yaw)),8*(h.sx*Math.sin(v.yaw)+h.sy*Math.cos(v.yaw)),8,false);
+    store.edit('Resize',d=>updateFixture(d,f.id,{x:next.x,y:next.y,width:next.width,depth:next.depth,...(h.top?{height:next.height}:{})}));
+    const actual=store.plan.fixtures[0];if(actual.shape!=='box')throw Error('Expected box');
+    expect(actual.outline).toBeUndefined();expect(actual.width).toBeCloseTo(next.width);expect(actual.depth).toBeCloseTo(next.depth);expect(actual.height).toBeCloseTo(next.height);
+    const poly=fixtureFootprint(store.plan,actual);
+    expect(dist(poly[0],poly[1])).toBeCloseTo(actual.width);
+    expect(dist(poly[1],poly[2])).toBeCloseTo(actual.depth);
+    for(const handle of handlesFor(store.plan,'fixture',f.id))if(handle.kind==='volume-resize'&&!handle.top)expect(poly.some((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot((p.x+q.x)/2-handle.x,(p.y+q.y)/2-handle.y)<1e-6;})).toBe(true);
+  }
+});
+
+it('preserves a short fourth arm extending beyond the host wall face',()=>{
+  // The old generous corner tolerance would swallow a real crossing into a T.
+  const host={a:{x:-80,y:0},b:{x:80,y:0},d:{x:1,y:0},thickness:8};
+  const cross={a:{x:0,y:-12},b:{x:0,y:70},d:{x:0,y:1},thickness:8};
+  const out=teeJoins([host,cross],new Set());
+  expect(out).toHaveLength(4);
+  expect(out.flatMap(w=>[w.a,w.b]).filter(p=>dist(p,{x:0,y:0})<1e-6)).toHaveLength(4);
+  expect(out.flatMap(w=>[w.a,w.b]).some(p=>p.x===0&&p.y===-12)).toBe(true);
+});
+
+it('does not pull nearby parallel measured faces off their scanned lines',()=>{
+  const result=wallsFromScan([
+    {...wall(0,0,2,0),normal:{x:0,y:0,z:1}},
+    {...wall(2,.15,4,.15),normal:{x:0,y:0,z:1}},
+  ],toPlan,8);
+  expect(result.walls).toHaveLength(2);
+  const ys=result.walls.map(w=>{expect(w.a.y).toBeCloseTo(w.b.y,8);return w.a.y;}).sort((a,b)=>a-b);
+  expect(ys[0]).toBeCloseTo(-4,8);expect(ys[1]).toBeCloseTo(.15/.0254-4,8);
+});

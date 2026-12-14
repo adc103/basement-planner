@@ -309,7 +309,6 @@ export function boxFixture(
     ...meta, shape: 'box', attachment: { kind: 'floor' }, yaw, toJoists,
     x: u.center * c - v.center * s, y: u.center * s + v.center * c, z,
     width: u.span, depth: v.span, height: Math.max(0.1, height),
-    outline: poly.length >= 3 ? local.map((p) => ({ x: (p.x - u.center) / u.span, y: (p.y - v.center) / v.span })) : undefined,
   });
 }
 

@@ -1,7 +1,7 @@
 import { boxFixture, rectFixture, type Fixture, type Plan } from './plan.js';
 import { attachWallItems, isWallArtLabel, type ScanItem } from './wallItems.js';
 import { add, dist, intersectLines, norm, scale, sub, type Vec2 } from './geom2d.js';
-import { convexHull } from './poly.js';
+import { convexHull, minimumAreaRectangleYaw } from './poly.js';
 
 export interface P3 {
   x: number;
@@ -91,8 +91,23 @@ export function wallsFromScan(
       // Horizontal extent of the wall: the furthest pair of points in plan.
       const f = farthest(pts);
       if (f.len >= 12) {
-        const normal=pl.normal?norm(sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p)):undefined;
-        faces.push({ a:f.a,b:f.b,normal });
+        const projected=pl.normal?sub(toPlan(pl.normal).p,toPlan({x:0,y:0,z:0}).p):undefined;
+        const normal=projected&&Math.hypot(projected.x,projected.y)>1e-6?norm(projected):undefined;
+        if(normal){
+          // The pose defines the plane orientation. Project its measured extent
+          // onto the horizontal tangent instead of inferring direction from a
+          // potentially tilted polygon's diagonal. Translation cancels above.
+          const tangent={x:-normal.y,y:normal.x};
+          let lo=Infinity,hi=-Infinity,offset=0;
+          for(const q of pts){
+            const u=q.p.x*tangent.x+q.p.y*tangent.y;
+            lo=Math.min(lo,u);hi=Math.max(hi,u);
+            offset+=q.p.x*normal.x+q.p.y*normal.y;
+          }
+          offset/=pts.length;
+          const point=(u:number)=>add(scale(tangent,u),scale(normal,offset));
+          if(hi-lo>=12)faces.push({a:point(lo),b:point(hi),normal});
+        }else faces.push({ a:f.a,b:f.b });
       }
     } else if (label.startsWith('door') || label.startsWith('window')) {
       const f = farthest(pts);
@@ -141,11 +156,11 @@ export function wallsFromScan(
     }
     const front = room ? inside(add(mid, scale(n, 18)), room) : floors.some((p) => inside(add(mid, scale(n, 18)), p));
     const back = room ? inside(add(mid, scale(n, -18)), room) : floors.some((p) => inside(add(mid, scale(n, -18)), p));
-    if (back && !front) n = scale(n, -1);
-    else if(front===back){
-      const toward=f.normal&&Math.hypot(f.normal.x,f.normal.y)>.5?f.normal:sub(center,mid);
-      if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);
-    }
+    // An oriented WebXR normal is authoritative, even when the floor overlaps both sides.
+    const orientation=f.normal?f.normal.x*n.x+f.normal.y*n.y:0;
+    if(Math.abs(orientation)>.5){if(orientation<0)n=scale(n,-1);}
+    else if(back&&!front)n=scale(n,-1);
+    else if(front===back){const toward=sub(center,mid);if(toward.x*n.x+toward.y*n.y<0)n=scale(n,-1);}
     return { ...f, d, n, mid };
   });
 
@@ -205,7 +220,10 @@ export function wallsFromScan(
             lines[i][endI] = x;
             lines[j][endJ] = x;
             joined.add(`${i}${endI}`).add(`${j}${endJ}`);
-          } else if (!x) {
+          } else if (!x && Math.abs((pj.x-pi.x)*-lines[i].d.y+(pj.y-pi.y)*lines[i].d.x)<.05) {
+            // Parallel faces on different lines must not move sideways: doing
+            // so displaces the measured room-facing surface. Only collinear
+            // segments can share a midpoint.
             const m = scale(add(pi, pj), 0.5);
             lines[i][endI] = m;
             lines[j][endJ] = m;
@@ -294,14 +312,29 @@ export function teeJoins(lines: Line[], joined: Set<string>): Line[] {
         const t = (x.x - L.a.x) * L.d.x + (x.y - L.a.y) * L.d.y;
         // Strictly inside the other wall: its ends are corners, handled above.
         if (t < 6 || t > len - 6) continue;
+        // A short overshoot inside the host thickness is a T. If an arm
+        // continues past the host's far face, it is a genuine crossing; keep
+        // it for the crossing pass instead of erasing that fourth segment.
+        const fromEnd=sub(x,p),towardOther=sub(other,p);
+        const advance=fromEnd.x*towardOther.x+fromEnd.y*towardOther.y;
+        if(advance>0&&gap>L.thickness/2+1e-6)continue;
         // The end moves along its own wall, never past the other end.
-        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2) continue;
+        if (dist(x, other) < 6 || dist(x, p) > JOIN + L.thickness / 2 || advance>dist(p,other)**2) continue;
         if (!best || gap < best.gap) best = { j, x, t, gap };
       }
       if (!best) continue;
       lines[i][end] = best.x;
       cuts.set(best.j, [...(cuts.get(best.j) ?? []), best.x]);
     }
+  }
+  // Split both hosts at an interior crossing, sharing the exact same point.
+  for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){
+    const a=lines[i],b=lines[j];
+    const x=intersectLines({p:a.a,d:a.d},{p:b.a,d:b.d});if(!x)continue;
+    const ta=(x.x-a.a.x)*a.d.x+(x.y-a.a.y)*a.d.y;
+    const tb=(x.x-b.a.x)*b.d.x+(x.y-b.a.y)*b.d.y;
+    if(ta<=1||ta>=dist(a.a,a.b)-1||tb<=1||tb>=dist(b.a,b.b)-1)continue;
+    cuts.set(i,[...(cuts.get(i)??[]),x]);cuts.set(j,[...(cuts.get(j)??[]),x]);
   }
   const out: Line[] = [];
   lines.forEach((l, j) => {
@@ -391,7 +424,7 @@ export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
     } else {
       const poly = convexHull(item.corners.map((c) => c.p));
       if (poly.length < 3 || height < 1) continue;
-      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height);
+      fixture = boxFixture({ id, category, label: category, kind: 'real', source: 'scan', locked: false }, poly, z, height, minimumAreaRectangleYaw(poly));
     }
     fixtures.set(key, { ...fixture, scanKey: key });
   }

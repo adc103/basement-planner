@@ -1,5 +1,3 @@
-import { prismPositions } from '../core/prismMesh.js';
-import { PLAN_SPACE } from '../app/plan-space.js';
 import { ProceduralMaterialCache, applyPhysicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
@@ -245,7 +243,7 @@ export class FixtureModels {
   rebuild(plan: Plan, retain: Plan | null, preview=false,hiddenOn=false): void {
     for (const [id,instance] of this.instances){
       const fixture=plan.fixtures.find(f=>f.id===id),definition=fixture?.materialId?plan.materials[fixture.materialId]:undefined;
-      const key=fixture&&definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z,fixture.shape==='box'?fixture.outline:undefined]):'';
+      const key=fixture&&definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z]):'';
       if(instance.customKey!==key){this.releaseInstance(instance);this.instances.delete(id);}else instance.used=false;
     }
     this.customMaterials.sync(plan.materials);
@@ -263,7 +261,7 @@ export class FixtureModels {
       const model = id ? resolveFixtureModel(plan.models, id) : null;
       const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
       if (!model || !id) {
-        if ((fixture.materialId&&plan.materials[fixture.materialId])||(fresh&&fixture.shape==='box'&&!fixture.outline)) this.updateInstance(plan,fixture,null,null,false,true,fresh);
+        if ((fixture.materialId&&plan.materials[fixture.materialId])||(fresh&&fixture.shape==='box')) this.updateInstance(plan,fixture,null,null,false,true,fresh);
         else if (shadow && this.world) this.updateInstance(plan, fixture, null, null);
         continue;
       }
@@ -386,7 +384,7 @@ export class FixtureModels {
       yaw = fixture.yaw;
     }
     const definition=fixture.materialId?plan.materials[fixture.materialId]:undefined;
-    const customKey=definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z,fixture.shape==='box'?fixture.outline:undefined]):'';
+    const customKey=definition?JSON.stringify([fixture.materialId,definition,fixture.width,fixture.depth,fixtureTop(plan,fixture)-fixture.z]):'';
     const custom=definition&&fixture.materialId&&!loading;
     let item = this.instances.get(fixture.id);
     const priorLoading=!!item?.loading;
@@ -399,16 +397,14 @@ export class FixtureModels {
       const group = new Group();
       group.name = (loading ? 'FixtureLoading:' : model ? 'FixtureModel:' : 'FixtureShadow:') + fixture.id;
       if (loading||plain) {
-        const outline=fixture.shape==='box'?fixture.outline:undefined;
-        const geo=custom&&plain?(outline?new BufferGeometry().setAttribute('position',new BufferAttribute(prismPositions([{wallId:fixture.id,poly:outline,z0:0,z1:1}],PLAN_SPACE),3)).scale(1/INCH_M,1/INCH_M,1/INCH_M):this.loadingGeometry.clone()):this.loadingGeometry;
-        if(custom&&plain&&outline)geo.computeVertexNormals();
+        const geo=custom&&plain?this.loadingGeometry.clone():this.loadingGeometry;
         if(custom&&plain)applyPhysicalUV(geo,definition!,'box',1,0,fixture.width*INCH_M,(fixtureTop(plan,fixture)-fixture.z)*INCH_M,fixture.depth*INCH_M);
         const fill = new Mesh(geo,custom&&plain?this.customMaterials.get(fixture.materialId!,definition!,'fixture'):plain?this.previewFill:this.loadingFill);
         fill.userData.ownedMaterialGeometry=!!(custom&&plain);
         fill.name = 'Loading fixture fill';
         fill.renderOrder = RENDER_ORDER.fixtureFill;
-        const wire = new LineSegments(custom&&plain&&outline?new EdgesGeometry(geo):this.loadingEdges, plain?this.previewWire:this.loadingWire);
-        wire.userData.ownedMaterialGeometry=!!(custom&&plain&&outline);
+        const wire = new LineSegments(this.loadingEdges, plain?this.previewWire:this.loadingWire);
+        wire.userData.ownedMaterialGeometry=false;
         wire.name = 'Loading fixture outline';
         wire.renderOrder = RENDER_ORDER.fixture;
         group.add(fill, wire);

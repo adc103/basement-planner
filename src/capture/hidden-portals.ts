@@ -3,7 +3,15 @@ import type {HiddenRegion} from '../core/plan.js';
 import {INCH_M} from '../core/units.js';
 import type {PlanTransform} from '../core/alignment.js';
 export const MAX_HIDDEN_SCAN_REGIONS=8;
-export const hiddenPortalState={regions:[] as HiddenRegion[],key:''};
+/** Prepare offscreen candidates independently of visible scan portals. */
+export const hiddenPortalState={regions:[] as HiddenRegion[],key:'',candidates:[] as HiddenRegion[],candidateKey:''};
+export function syncReadyHiddenRegions(state:typeof hiddenPortalState,ready:(id:string)=>boolean):boolean{
+ let n=0,changed=false;
+ for(const r of state.candidates){if(!ready(r.id))continue;if(state.regions[n]!==r){state.regions[n]=r;changed=true;}n++;}
+ if(state.regions.length!==n){state.regions.length=n;changed=true;}
+ if(changed)state.key=state.regions.map(r=>r.id).join('|');
+ return changed;
+}
 export const hiddenClip={
  hiddenCount:{value:0},
  hiddenCenters:{value:Array.from({length:MAX_HIDDEN_SCAN_REGIONS},()=>new Vector4())},
