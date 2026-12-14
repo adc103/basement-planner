@@ -27,7 +27,7 @@ await clickUi('group-add');
 await clickUi('tool-objects');
 await clickUi('objects-structure');
 await clickUi('pick-soffit');
-check('Objects > Structure > Soffit starts the two-point tool', state(app).tool === 'soffit' && state(app).objectPreset === 'soffit');
+check('Objects > Structure > Soffit starts the two-point tool', state(app).tool === 'place' && state(app).objectPreset === 'soffit');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(350);
 await pinch({ x: -0.8, y: 3.0, z: -2.4 });

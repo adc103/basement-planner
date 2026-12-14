@@ -260,7 +260,7 @@ check('and it shows the same', Math.abs(redone.magenta - both) < 0.003 && redone
   const n = builtLogs().length;
   const tool = state(app).tool;
   setState(app, 'objectPreset', 'drain');
-  setState(app, 'tool', 'pins');
+  setState(app, 'tool', 'place');
   await sleep(200);
   await pinch({ x: 1.0, y: 0, z: -2.5 });
   setState(app, 'tool', tool);

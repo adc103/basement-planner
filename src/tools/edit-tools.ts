@@ -1,3 +1,4 @@
+import { Placing } from '../app/active-tool.js';
 import { say } from '../app/say.js';
 import { pickHiddenRegion, type HiddenRegionHit } from '../core/hidden-regions.js';
 import { dragClearanceWarning } from '../core/takeoff.js';
@@ -376,7 +377,7 @@ export class EditToolsSystem extends createSystem({
       this.handleMeshes.push(mesh);
     }
     this.cleanupFuncs.push(
-      registerSpatialTool(this.world, ['select', 'delete', 'doors', Tool.FixtureRect, Tool.FixtureBox, Tool.HideArea], {
+      registerSpatialTool(this.world, ['select', 'delete', 'doors', Placing.rect, Placing.box, Tool.HideArea], {
         id: 'edit',
         onUpdate: (ctx, dt) => this.onUpdate(ctx, dt),
         onExit: () => this.onExit(),
@@ -834,8 +835,8 @@ export class EditToolsSystem extends createSystem({
       this.selectItem(app, Selection.HiddenRegion, region.data.id);
       return say(app, 'Visual hide only. Physical objects remain.', 'done');
     }
-    if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
-      const shape = tool === Tool.FixtureRect ? 'rect' : 'box';
+    if (tool === Placing.rect || tool === Placing.box) {
+      const shape = tool === Placing.rect ? 'rect' : 'box';
       const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
       const preset =
         selected?.shape === shape ? selected : objectPreset(shape === 'rect' ? 'wall-frame' : 'custom-box');

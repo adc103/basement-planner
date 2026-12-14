@@ -1,3 +1,4 @@
+import { appActiveTool, Placing, type ActiveTool } from './active-tool.js';
 import type { Entity } from '@iwsdk/core';
 import { AppState, Selection, Tool, type ToolId } from '../app-state-component.js';
 
@@ -8,15 +9,15 @@ import { AppState, Selection, Tool, type ToolId } from '../app-state-component.j
  * The choice is remembered on this device.
  */
 export const LAYERS = {
-  pictures: { field: 'showPictures', button: 'show-pictures', label: 'Pictures', tools: [] as ToolId[] },
-  fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Fixtures', tools: [Tool.FixtureBox] as ToolId[] },
-  realWalls: { field: 'showRealWalls', button: 'show-realwalls', label: 'Real walls', tools: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Delete, Tool.Align] as ToolId[] },
-  planWalls: { field: 'showPlanWalls', button: 'show-planwalls', label: 'Planned walls', tools: [Tool.Walls, Tool.Doors, Tool.Delete] as ToolId[] },
-  hiddenRegions:{field:'showHiddenRegions',button:'show-hidden-regions',label:'Hidden objects',tools:[] as ToolId[]},
-  floors: { field: 'showFloorFinishes', button: 'show-floor-finishes', label: 'Floor finishes', tools: [Tool.Rooms] as ToolId[] },
-  ceilings: { field: 'showCeilings', button: 'show-ceilings', label: 'Ceilings', tools: [Tool.Ceiling, Tool.Soffit, Tool.Delete] as ToolId[] },
-  measures: { field: 'showMeasures', button: 'show-measures', label: 'Measurements', tools: [Tool.Measure, Tool.Delete] as ToolId[] },
-  roomNames: { field: 'showRoomNames', button: 'show-roomnames', label: 'Room names', tools: [Tool.Rooms] as ToolId[] },
+  pictures: { field: 'showPictures', button: 'show-pictures', label: 'Pictures', tools: [] as ActiveTool[] },
+  fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Fixtures', tools: [Placing.box] as ActiveTool[] },
+  realWalls: { field: 'showRealWalls', button: 'show-realwalls', label: 'Real walls', tools: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Delete, Tool.Align] as ActiveTool[] },
+  planWalls: { field: 'showPlanWalls', button: 'show-planwalls', label: 'Planned walls', tools: [Tool.Walls, Tool.Doors, Tool.Delete] as ActiveTool[] },
+  hiddenRegions:{field:'showHiddenRegions',button:'show-hidden-regions',label:'Hidden objects',tools:[] as ActiveTool[]},
+  floors: { field: 'showFloorFinishes', button: 'show-floor-finishes', label: 'Floor finishes', tools: [Tool.Rooms] as ActiveTool[] },
+  ceilings: { field: 'showCeilings', button: 'show-ceilings', label: 'Ceilings', tools: [Tool.Ceiling, Placing.soffit, Tool.Delete] as ActiveTool[] },
+  measures: { field: 'showMeasures', button: 'show-measures', label: 'Measurements', tools: [Tool.Measure, Tool.Delete] as ActiveTool[] },
+  roomNames: { field: 'showRoomNames', button: 'show-roomnames', label: 'Room names', tools: [Tool.Rooms] as ActiveTool[] },
 } as const;
 export type LayerId = keyof typeof LAYERS;
 type ShowField = (typeof LAYERS)[LayerId]['field'] | 'alignmentOverlay';
@@ -50,8 +51,7 @@ export function saveShowPrefs(app: Entity): void {
 export function layerShown(app: Entity, layer: LayerId): boolean {
   const l = LAYERS[layer];
   if (app.getValue(AppState, l.field) ?? true) return true;
-  const tool = (app.getValue(AppState, 'tool') ?? Tool.None) as ToolId;
-  return l.tools.includes(tool);
+  return (l.tools as readonly ActiveTool[]).includes(appActiveTool(app));
 }
 
 /** Id of the selected item of this kind, or '' (drawn even when its layer is hidden). */

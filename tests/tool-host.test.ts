@@ -26,7 +26,7 @@ describe('ToolHost lifecycle', () => {
     expect(resolveToolMode(true,true,Tool.HideArea,false,false)).toBe('hide-area');
     expect(resolveToolMode(true,false,Tool.Walls,false,false)).toBe('inactive');
     expect(resolveToolMode(false,true,Tool.Walls,false,false)).toBe('inactive');
-    expect(resolveToolMode(true,true,Tool.FixtureBox,false,false)).toBe('real-surface');
+    expect(resolveToolMode(true,true,Tool.Place,false,false)).toBe('real-surface');
     expect(resolveToolMode(true,true,Tool.Measure,false,false)).toBe('measure');
   });
 });

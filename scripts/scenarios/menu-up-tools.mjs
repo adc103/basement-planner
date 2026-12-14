@@ -101,7 +101,7 @@ await pinch(targets().find((t) => t.name === 'group-room').position, { after: 50
 check('opening another group keeps the current tool', state(app).tool === 'doors', `${state(app).tool}; ${state(app).message}`);
 
 // Every room tool shows where it is aiming: moving the aim moves something on screen.
-const ROOM_TOOLS = ['walls', 'doors', 'select', 'delete', 'realwall', 'realdoor', 'cutout', 'measure', 'ceiling', 'soffit', 'rooms', 'pins'];
+const ROOM_TOOLS = ['walls', 'doors', 'select', 'delete', 'realwall', 'realdoor', 'cutout', 'measure', 'ceiling', 'place:soffit', 'rooms', 'place:outlet'];
 const AIMS = {
   wall: [{ x: -0.3, y: 1.0, z: -1.02 }, { x: 0.3, y: 1.3, z: -1.02 }],
   floor: [{ x: 0.2, y: 0, z: -1.2 }, { x: 0.5, y: 0, z: -1.5 }],
@@ -109,7 +109,10 @@ const AIMS = {
 };
 setState(app, 'selectedKind', 'none');
 for (const tool of ROOM_TOOLS) {
-  setState(app, 'tool', tool);
+  // place:<preset> is the Place tool with that object chosen.
+  const [id, preset] = tool.split(':');
+  if (preset) setState(app, 'objectPreset', preset);
+  setState(app, 'tool', id);
   await sleep(300);
   let best = 0;
   for (const [where, [p1, p2]] of Object.entries(AIMS)) {

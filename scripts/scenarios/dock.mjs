@@ -93,7 +93,7 @@ for (const [group, options] of Object.entries(choices)) {
 }
 await clickUi('pick-couch');
 const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
-check('a box preset closes the picker and names itself in Done', state(app).tool === 'fixture-box'
+check('a box preset closes the picker and names itself in Done', state(app).tool === 'place'
   && state(app).objectPreset === 'couch' && footerLabel() === 'Done (Couch)' && !shown().has('tool-objects'));
 await clickUi('group-add');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
