@@ -61,8 +61,8 @@ export function collectPlanes(entities: Iterable<Entity>): ScanPlane[] {
       return { x: v.x, y: v.y, z: v.z };
     });
     const label=(raw.semanticLabel??'').toLowerCase();
-    // WebXR plane polygons are on local XZ; local +Y is the oriented normal.
-    const n=label==='wall'?v.set(0,1,0).transformDirection(obj.matrixWorld):undefined;
+    // Quest / IWSDK wall planes face into the room along local -Y.
+    const n=label==='wall'?v.set(0,-1,0).transformDirection(obj.matrixWorld):undefined;
     planes.push({label,points,...(n?{normal:{x:n.x,y:n.y,z:n.z}}:{})});
   }
   return planes;
