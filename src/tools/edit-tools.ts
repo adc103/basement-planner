@@ -72,8 +72,11 @@ import {
   type BoxWallSnap,
 } from '../core/surfaceSnap.js';
 import {
+  dragStartIn,
   FINE_STEP_IN,
   planeDistance,
+  RayHistory,
+  RELEASE_REWIND_MS,
   REACH_MAX_M,
   REACH_MIN_M,
   smoothFactor,
@@ -115,8 +118,6 @@ import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
 const DOOR_HEIGHT = 80;
-/** A press that moves less than this is a click (select), not a drag. */
-const DRAG_START_IN = 1;
 /** Frames a press must be held (with no panel pressed) before it becomes a drag. */
 const HOLD_FRAMES = 3;
 /** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
@@ -233,6 +234,11 @@ export class EditToolsSystem extends createSystem({
   private highlight!: Mesh;
   private highlightMat!: MeshBasicMaterial;
   private ray: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
+  /** Recent rays, to finish a hand drag from before the pinch opened (see rewindForRelease). */
+  private readonly rays = new RayHistory();
+  private readonly rewindRay: Ray3 = { origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: -1 } };
+  private trackedDrag: Drag | null = null;
+  private dragStartedAt = 0;
   private q = new Quaternion();
   private hoverKey = '';
   private hoverApp?: Entity;
@@ -373,6 +379,7 @@ export class EditToolsSystem extends createSystem({
     const target = editTarget();
     if (tool !== Tool.Select || (this.drag && !target.editing)) this.cancelDrag();
     this.updateRay();
+    this.rays.push(performance.now(), this.ray.origin, this.ray.dir);
     const { session, transform } = appContext();
     const plan = target.plan;
     if (tool === Tool.Select) this.refreshHandles(app);
@@ -530,6 +537,10 @@ export class EditToolsSystem extends createSystem({
       }
     }
     interaction.objectDrag = this.drag !== null;
+    if (this.drag !== this.trackedDrag) {
+      this.trackedDrag = this.drag;
+      if (this.drag) this.dragStartedAt = performance.now();
+    }
     if (this.drag && (sel.active || gripHeld) && interaction.roomPointerActive) {
       if (!statusBus.context.activeDragText)
         statusBus.context.activeDragText =
@@ -556,6 +567,7 @@ export class EditToolsSystem extends createSystem({
       this.showPointer();
     }
     if (!this.gripDragging && sel.end) {
+      if (this.drag) this.rewindForRelease(app);
       if (this.drag) this.endDrag(app);
       else if (this.armed && !this.pressUi && !this.armed.handle) {
         if (this.armed.pin) {
@@ -1506,7 +1518,7 @@ export class EditToolsSystem extends createSystem({
         y: Math.round((result.point.y + drag.fine.y) * 4) / 4,
       };
       if (snapped.x === node.x && snapped.y === node.y) return;
-      if (!drag.moved && !fine && Math.hypot(snapped.x - node.x, snapped.y - node.y) < DRAG_START_IN) return;
+      if (!drag.moved && !fine && Math.hypot(snapped.x - node.x, snapped.y - node.y) < dragStartIn(drag.reach)) return;
       drag.moved = true;
       const ok = store.edit('Move corner', (d) => {
         moveNode(d, drag.nodeId, snapped);
@@ -1537,7 +1549,7 @@ export class EditToolsSystem extends createSystem({
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
       const raw = delta.x * n.x + delta.y * n.y;
-      if (!drag.moved && drag.fine === 0 && Math.abs(raw) < DRAG_START_IN) return;
+      if (!drag.moved && drag.fine === 0 && Math.abs(raw) < dragStartIn(drag.reach)) return;
       drag.moved = true;
       const snapped = slideSnap(plan, drag.wallId, drag.ends, raw, snapTolerance(drag.reach));
       // Quarter-inch steps from the thumbstick go on top (and leave any line-up behind).
@@ -1572,7 +1584,7 @@ export class EditToolsSystem extends createSystem({
       if (drag.fine === 0 && mid !== null && Math.abs(offset - mid) <= snapTolerance(drag.reach))
         offset = Math.round(mid * 4) / 4;
       if (offset === door.offset) return;
-      if (!drag.moved && Math.abs(offset - door.offset) < DRAG_START_IN) return;
+      if (!drag.moved && Math.abs(offset - door.offset) < dragStartIn(drag.reach)) return;
       drag.moved = true;
       store.edit('Move door', (d) => void slideOpening(d, drag.openingId, offset));
       this.dragStatus(app, 'Sliding door.');
@@ -1668,7 +1680,7 @@ export class EditToolsSystem extends createSystem({
     if (!m) return this.cancelDrag();
     const p = { x: Math.round(r.p.x * 4) / 4, y: Math.round(r.p.y * 4) / 4, z: Math.round(r.p.z * 4) / 4 };
     if (p.x === m.x && p.y === m.y && p.z === m.z) return;
-    if (!drag.moved && Math.hypot(p.x - drag.grab.x, p.y - drag.grab.y, p.z - drag.grabZ) < DRAG_START_IN) return;
+    if (!drag.moved && Math.hypot(p.x - drag.grab.x, p.y - drag.grab.y, p.z - drag.grabZ) < dragStartIn(drag.reach)) return;
     drag.moved = true;
     drag.z = p.z;
     const wallId = r.on?.kind === 'wall' ? r.on.wallId : null;
@@ -1706,7 +1718,7 @@ export class EditToolsSystem extends createSystem({
       dx = p.x - drag.startPoint.x,
       dy = p.y - drag.startPoint.y,
       dz = this.held3.y / INCH_M - drag.startZ;
-    if (!drag.moved && Math.hypot(dx, dy, dz) < DRAG_START_IN) return;
+    if (!drag.moved && Math.hypot(dx, dy, dz) < dragStartIn(drag.reach)) return;
     const next = resizeVolume(drag.start, h, dx, dy, dz, h.region);
     if (
       next.width === current.width &&
@@ -1807,7 +1819,7 @@ export class EditToolsSystem extends createSystem({
       dv = hit.z - drag.startV;
     const b = drag.bounds,
       len = wallLength(plan, w);
-    if (!drag.moved && Math.hypot(du, dv) < DRAG_START_IN) return;
+    if (!drag.moved && Math.hypot(du, dv) < dragStartIn(drag.reach)) return;
     let ok = false;
     if (c && drag.edge.startsWith('vertex-')) {
       const index = Number(drag.edge.slice(7));
@@ -1961,7 +1973,7 @@ export class EditToolsSystem extends createSystem({
     const rotation = volume ? (drag.rotated ? detentYaw(drag.yaw) : volume.yaw) : 0;
     if (
       !drag.moved &&
-      Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.bottom) < DRAG_START_IN &&
+      Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.bottom) < dragStartIn(drag.reach) &&
       (!volume || Math.abs(rotation - volume.yaw) < 0.001)
     )
       return;
@@ -2015,6 +2027,28 @@ export class EditToolsSystem extends createSystem({
       : store.plan.fixtures.find((f) => f.id === drag.id);
     if (moved) drag.pointerZ = moved.z + moved.height / 2;
     this.dragStatus(app, flush ? 'Flush against wall.' : drag.region ? 'Moving hidden area.' : 'Moving fixture.');
+  }
+
+  /**
+   * Opening a pinch swings the hand's ray in the last moment before the
+   * release registers, so a hand drag is finished where the ray pointed a
+   * moment earlier (never before the drag began). Controllers keep the last
+   * frame: a trigger release barely moves the aim.
+   */
+  private rewindForRelease(app: Entity): void {
+    const drag = this.drag;
+    if (!drag?.moved || !interaction.rightIsHand) return;
+    const when = Math.max(this.dragStartedAt, performance.now() - RELEASE_REWIND_MS);
+    if (!this.rays.at(when, this.rewindRay)) return;
+    const live = this.ray;
+    this.ray = this.rewindRay;
+    // Land exactly on that ray, not eased toward it.
+    this.smoothOn = false;
+    try {
+      this.continueDrag(app);
+    } finally {
+      this.ray = live;
+    }
   }
 
   private endDrag(app: Entity): void {
