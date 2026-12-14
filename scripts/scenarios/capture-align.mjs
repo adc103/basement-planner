@@ -17,12 +17,15 @@ cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.6,z:-2}});
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.12, y: 1.3, z: -0.42 } });
 await sleep(500);
 await clickWristControl('group-room');
-check('no scan tool before a capture is imported', !targets().some((t) => t.name === 'tool-scan'));
 setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);
 await sleep(300);
-check('scan tool appears once a capture is imported', targets().some((t) => t.name === 'tool-scan'));
-await clickWristControl('tool-scan');
+check('no capture step outside Align', !targets().some((t) => t.name === 'tool-scan'), `${state(app).tool}; ${targets().filter((t) => /tool-/.test(t.name)).map((t) => t.name).join(' ')}`);
+await clickWristControl('tool-align');
+// Align fits to Space Setup and moves on to the capture itself, or (when it cannot) offers it as a step.
+for (let i = 0; i < 40 && state(app).tool !== 'scan' && !targets().some((t) => t.name === 'tool-scan'); i++) await sleep(250);
+check('Align leads to lining up the capture', state(app).tool === 'scan' || targets().some((t) => t.name === 'tool-scan'), `${state(app).tool}; ${state(app).message}`);
+if (state(app).tool !== 'scan') await clickWristControl('tool-scan');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(400);
 const panelDeadline=Date.now()+12000;

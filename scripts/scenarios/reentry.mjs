@@ -133,11 +133,11 @@ const planShown = cli(['ecs', 'find'], { namePattern: '^PlanSpace$' }).result.en
 const vis = planShown ? cli(['ecs', 'query'], { entityIndex: planShown.entityIndex }).result : null;
 console.log('PlanSpace', JSON.stringify(vis)?.slice(0, 200));
 await sleep(800);
-check('the card offers Realign to room', cli(['xr', 'list-targets']).result.targets.some((t) => t.name === 'start-realign'));
-await clickUi('start-realign');
+check('the card offers Align', cli(['xr', 'list-targets']).result.targets.some((t) => t.name === 'start-align'));
+await clickUi('start-align');
 await sleep(1500);
 s = state(app);
-check('Realign to room puts the whole plan back (same walls, landmarks within 3 cm)', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}; ${s.message}`);
+check('Align puts the whole plan back (same walls, landmarks within 3 cm)', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}; ${s.message}`);
 check('it moved the plan back by about the stale offset', roomLogs().some((l) => /realigned: moved 0\.(4|5)\d* m, turned -?1[12]\.\d deg/.test(l)), roomLogs().filter((l) => /realigned/.test(l)).join(' | '));
 check('and saves a new room position', roomLogs().some((l) => /room position saved/.test(l)), roomLogs().slice(-4).join(' | '));
 

@@ -29,7 +29,9 @@ check('no reference corners yet: nothing numbered', !marks().refs, JSON.stringif
 await pinch(A);
 check('first corner marked', marks().picked && /Corner 1 marked/.test(state(app).message), state(app).message);
 await pinch(B);
-check('the first pair is recorded', /Reference corners saved/.test(state(app).message), state(app).message);
+check('the first pair is recorded, and Align is done', /Reference corners saved/.test(state(app).message) && state(app).tool !== 'align', `${state(app).tool}; ${state(app).message}`);
+setState(app, 'tool', 'align');
+await sleep(300);
 let m = marks();
 check('the recorded corners show, numbered, with 1 drawn as next', m.refs && m.next === 1 && !m.picked, JSON.stringify(m));
 
@@ -51,7 +53,7 @@ check('a pair spaced unlike corners 1 and 2 is refused', /probably not the same 
 // The same two corners, in order: the plan goes back.
 await pinch(A);
 await pinch(B);
-check('the same two corners realign the plan', /Plan realigned/.test(state(app).message), state(app).message);
+check('the same two corners realign the plan', /Plan aligned/.test(state(app).message), state(app).message);
 setState(app, 'tool', 'select');
 await sleep(300);
 await pinch(wallAt);
