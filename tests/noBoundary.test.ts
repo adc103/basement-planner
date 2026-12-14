@@ -14,14 +14,16 @@ describe('withoutBoundary', () => {
   });
 
   it('also drops features named in ?xroff=, depth sensing with its options', () => {
-    const off = xrOffFeatures('?xroff=layers,depth-sensing');
+    const off = xrOffFeatures('?xroff=layers,depth-sensing', '');
     const init = withoutBoundary(
       { requiredFeatures: ['hit-test'], optionalFeatures: ['layers', 'depth-sensing', 'anchors', 'bounded-floor'], depthSensing: { usagePreference: ['gpu-optimized'] } },
       off,
     )!;
     expect(init.optionalFeatures).toEqual(['anchors']);
     expect(init.depthSensing).toBeUndefined();
-    expect(xrOffFeatures('?x=1').size).toBe(0);
+    expect(xrOffFeatures('?x=1', '').size).toBe(0);
+    // Kept in the browser too (the emulator scenarios), merged with the address.
+    expect([...xrOffFeatures('?xroff=layers', 'depth-sensing')].sort()).toEqual(['depth-sensing', 'layers']);
   });
 });
 

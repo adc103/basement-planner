@@ -21,7 +21,8 @@ process.on('exit',()=>{
   if(profileOn)console.log('CI command profile '+JSON.stringify([...profile.entries()].map(([command,v])=>({command,...v})).sort((a,b)=>b.ms-a.ms).slice(0,20)));
 });
 export function cli(args, input, { timeout = 60000 } = {}) {
-  const start=performance.now(), command=args.slice(0,2).join(' ');
+  // browser run is profiled per script: its cost is the script's, not the command's.
+  const start=performance.now(), command=args[0]==='browser'&&args[1]==='run'?'browser run '+String(args[2]).replace(/^scripts\//,''):args.slice(0,2).join(' ');
   let transport='cli';
   try {
     const name=fastOn&&!fastDisabled?readTool(args):undefined;
@@ -67,8 +68,15 @@ export async function ensureSession() {
   throw new Error('managed browser never became ready');
 }
 
-/** Reload with an empty plan so scenarios start from a known state. */
-export async function freshApp() {
+/**
+ * Reload with an empty plan so scenarios start from a known state. Emulated
+ * depth sensing is off unless `depth` is set: IWER computes it on the page
+ * every frame, which under software rendering left the page answering about
+ * once every 0.6 s and made every command wait for it.
+ */
+export async function freshApp({ depth = false } = {}) {
+  process.env.BP_XROFF = depth ? '' : 'depth-sensing';
+  cli(['browser', 'run', 'scripts/emulator-features.mjs']);
   cli(['browser', 'reload'], {});
   await sleep(750);
   // Reload is not proof that the runtime bridge and systems are ready.
