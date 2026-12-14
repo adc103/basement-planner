@@ -11,7 +11,7 @@ cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
 
 const planEntity = cli(['ecs','find'],{namePattern:'^PlanSpace$'}).result.entities[0];
-check('ready plan uses the native XRAnchor component', cli(['ecs','query'],{entityIndex:planEntity.entityIndex}).result.components.some(c=>c.componentId==='XRAnchor'));
+check('ready plan is anchored once, by the room lock (no second SDK XRAnchor)', !cli(['ecs','query'],{entityIndex:planEntity.entityIndex}).result.components.some(c=>c.componentId==='XRAnchor'));
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];

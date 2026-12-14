@@ -249,13 +249,18 @@ export class RoomLock {
         if(!session?.deletePersistentAnchor)return false;
         try{await session.deletePersistentAnchor(id);return true;}catch{return false;}
       };
+      let oldReleased=false;
       if(anchor.requestPersistentHandle){
-        const removed=old?await remove(old):false;
-        if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
-        if(removed&&this.deps.readHandle(this.key)===old)this.deps.writeHandle(this.key,null);
+        // The new slot first: the old one stays saved until its replacement exists.
         try{handle=await anchor.requestPersistentHandle();}
         catch(err){
           if(!(err&&typeof err==='object'&&'name' in err&&err.name==='InvalidStateError'))throw err;
+          // Out of persistent slots: release the one being replaced, then stale ones, and try once more.
+          if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
+          if(old&&await remove(old)){
+            oldReleased=true;
+            if(this.deps.readHandle(this.key)===old)this.deps.writeHandle(this.key,null);
+          }
           const protectedIds=this.deps.protectedHandles?.()??new Set<string>();
           for(const id of session?.persistentAnchors??[]){
             if(epoch!==this.epoch||this.saveToken!==token){anchor.delete?.();return false;}
@@ -279,6 +284,8 @@ export class RoomLock {
       this.restoringSince = this.deps.now();
       if (done) this.deps.say(done);
       this.deps.log(handle ? 'room position saved' : 'anchor made but not saved: placement kept for this visit only');
+      // Now that the replacement is saved, free the old persistent slot.
+      if (handle && old && old !== handle && !oldReleased) await remove(old);
     } catch (err) {
       made?.delete?.();
       const why = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
