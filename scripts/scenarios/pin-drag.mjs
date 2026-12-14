@@ -14,8 +14,13 @@ await clickUi('start-import');
 for (let i = 0; i < 16 && state(app).walls < 4; i++) await sleep(250);
 check('room imported', state(app).walls === 4);
 
-// The emulator room: back wall's inside face at z = -3.4 m, right wall's at x = 2.5 m.
+// The stock IWER room's plane poses use the opposite sign to Quest.
+// Raw back/right planes are at z=-3.4 and x=2.5; with the production
+// Quest convention, the room-side rendered faces are 8 inches inward.
+// Keep this fixture's exact face and corner resistance assertions.
 const IN = 0.0254;
+const backFace = -3.4 + 8 * IN;
+const rightFace = 2.5 - 8 * IN;
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
 await clickUi('group-add');
@@ -59,20 +64,20 @@ const holdAt = async (q) => {
 cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
 await sleep(400);
 // Slide along the wall, a little off its face (the hand is never exact).
-for (const x of [-0.6, -0.2, 0.3]) await holdAt({ x, y: 1.2, z: -3.4 + 0.08 });
+for (const x of [-0.6, -0.2, 0.3]) await holdAt({ x, y: 1.2, z: backFace + 0.08 });
 await sleep(400);
 p = pins()[0];
-check('sliding along: it stays on the wall face', p.on === back && Math.abs(p.y * IN + 3.4) < 0.01, JSON.stringify(p));
+check('sliding along: it stays on the wall face', p.on === back && Math.abs(p.y * IN - backFace) < 0.01, JSON.stringify(p));
 check('and follows along and up', Math.abs(p.x * IN - 0.3) < 0.03 && Math.abs(p.z * IN - 1.2) < 0.03, JSON.stringify(p));
 // Into the corner, a little past it: it holds at the corner.
-await holdAt({ x: 2.5 + 0.05, y: 1.2, z: -3.4 + 0.12 });
+await holdAt({ x: rightFace + 0.05, y: 1.2, z: backFace + 0.08 });
 p = pins()[0];
-check('at the corner it holds on the back wall (no flicking)', p.on === back && Math.abs(p.x * IN - 2.5) < 0.01, JSON.stringify(p));
+check('at the corner it holds on the back wall (no flicking)', p.on === back && Math.abs(p.x * IN - rightFace) < 0.01, JSON.stringify(p));
 // Round the corner onto the side wall.
-await holdAt({ x: 2.5 - 0.06, y: 1.2, z: -2.9 });
+await holdAt({ x: rightFace - 0.06, y: 1.2, z: -2.9 });
 await sleep(300);
 p = pins()[0];
-check('round the corner it goes onto the side wall', p.on !== back && p.on !== 'floor' && Math.abs(p.x * IN - 2.5) < 0.01, JSON.stringify(p));
+check('round the corner it goes onto the side wall', p.on !== back && p.on !== 'floor' && Math.abs(p.x * IN - rightFace) < 0.01, JSON.stringify(p));
 // Pulled well away into the room: it comes off.
 await holdAt({ x: 1.6, y: 1.4, z: -2.0 });
 await sleep(300);
