@@ -3,13 +3,12 @@ import { createEmptyPlan, parsePlan, PlanSchema, type Plan } from './plan.js';
 
 const KEY = 'bp:plan:v2';
 export const VARIANTS_KEY = 'bp:plan-variants:v1';
-const PREVIOUS_PLAN_KEY = 'bp:plan:v1';
 
 /**
  * The app's own storage keys (localStorage). Anything else under `bp:` was left
  * by an older version of the app and is removed at startup (dropOldStorage).
  */
-const CURRENT_KEYS = [AI_CONFIG_KEY, KEY, PREVIOUS_PLAN_KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev', 'bp:ai-workspace', 'bp:plan-variants:', 'bp:show', 'bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers', 'bp:scene-brightness'];
+const CURRENT_KEYS = [AI_CONFIG_KEY, KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev', 'bp:ai-workspace', 'bp:plan-variants:', 'bp:show', 'bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers', 'bp:scene-brightness'];
 
 /** Remove what older versions of the app left in localStorage. */
 export function dropOldStorage(storage: (KV & { length: number; key(i: number): string | null; removeItem(key: string): void }) | null = defaultStorage() as never): string[] {
@@ -58,14 +57,10 @@ function backupUnreadable(storage: KV, key: string, raw: string): string {
 
 export function loadSavedPlan(storage: KV | null = defaultStorage()): { plan: Plan; restored: boolean; warning?: string } {
   if (!storage) return { plan: createEmptyPlan(), restored: false };
-  let key = KEY;
+  const key = KEY;
   let raw: string | null;
   try {
     raw = storage.getItem(key);
-    if (raw === null) {
-      key = PREVIOUS_PLAN_KEY;
-      raw = storage.getItem(key);
-    }
   } catch {
     return { plan: createEmptyPlan(), restored: false, warning: 'Browser storage could not be read. Your saved plan could not be opened.' };
   }

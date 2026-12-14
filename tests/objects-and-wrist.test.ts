@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureMarkers, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, objectPresetDimensions } from '../src/core/fixtures';
-import { createEmptyPlan, parsePlan } from '../src/core/plan';
+import { createEmptyPlan, markerFixture, parsePlan } from '../src/core/plan';
 import { OneEuroFilter } from '../src/ui/one-euro';
 
 describe('wrist position filter', () => {
@@ -79,18 +79,13 @@ describe('object presets', () => {
     expect(objectPresetDimensions({ ...settings, joistHeight: null }, post).height).toBe(92);
   });
 
-  it('keeps legacy mechanical and electrical point fixtures as points across v1, v2 and v3', () => {
-    const base = createEmptyPlan();
+  it('keeps mechanical and electrical pins as point fixtures through save and load', () => {
     const markers = (['panel', 'furnace', 'water-heater', 'post'] as const).map((type, i) => ({
-      id: `old-${type}`, type, x: i * 8, y: 8, z: 30, note: `Existing ${type}`, wallId: null, locked: false,
+      id: `pin-${type}`, type, x: i * 8, y: 8, z: 30, note: `Existing ${type}`, wallId: null, locked: false,
     }));
-    const v1 = parsePlan({ ...base, version: 1, markers });
-    const v2 = parsePlan({ ...base, version: 2, markers });
-    const v3 = parsePlan(JSON.parse(JSON.stringify(v2)));
-    for (const plan of [v1, v2, v3]) {
-      expect(fixtureMarkers(plan)).toEqual(markers);
-      expect(plan.fixtures.map((fixture) => [fixture.shape, fixture.width, fixture.depth, fixture.height]))
-        .toEqual(markers.map(() => ['point', 4, 4, 4]));
-    }
+    const plan = parsePlan(JSON.parse(JSON.stringify({ ...createEmptyPlan(), fixtures: markers.map(markerFixture) })));
+    expect(fixtureMarkers(plan)).toEqual(markers);
+    expect(plan.fixtures.map((fixture) => [fixture.shape, fixture.width, fixture.depth, fixture.height]))
+      .toEqual(markers.map(() => ['point', 4, 4, 4]));
   });
 });

@@ -444,44 +444,8 @@ export function createEmptyPlan(now = new Date()): Plan {
   });
 }
 
-export function migratePlan(json: unknown): unknown {
-  if (!json || typeof json !== 'object') return json;
-  const raw = { ...(json as Record<string, unknown>) };
-  if (raw.version === 1 && raw.format === 'basement-planner') {
-    // Openings in real walls were real openings.
-    const walls = Array.isArray(raw.walls) && raw.walls.every(isRecord) ? (raw.walls as Array<{ id?: string; kind?: string; source?: string }>) : [];
-    const kindOf = new Map(walls.map((w) => [w.id, w.kind ?? 'new']));
-    if (Array.isArray(raw.openings) && raw.openings.every(isRecord))
-      raw.openings = (raw.openings as Array<Record<string, unknown>>).map((o) => ({ kind: kindOf.get(o.wallId as string) ?? 'new', ...o }));
-    // Scanned walls were measured, captured ones partly so.
-    if (Array.isArray(raw.walls) && raw.walls.every(isRecord)) raw.walls = walls.map((w) => ({
-      evidence: w.source === 'scan' ? 'measured' : w.source === 'capture' ? 'partial' : 'manual',
-      ...w,
-    }));
-    raw.version = 2;
-  }
-  if (raw.version === 2 && raw.format === 'basement-planner') {
-    raw.fixtures = [
-      ...z.array(MarkerSchema).parse(raw.markers ?? []).map(markerFixture),
-      ...z.array(WallItemSchema).parse(raw.wallItems ?? []).map(rectFixture),
-      ...z.array(SoffitSchema).parse(raw.soffits ?? []).map(soffitFixture),
-      ...z.array(ObstacleSchema).parse(raw.obstacles ?? []).map((o) =>
-        boxFixture({ ...o, kind: 'real', category: o.label || 'object' }, o.poly, 0, o.height)),
-      ...z.array(BoxSchema).parse(raw.boxes ?? []).map((b) =>
-        boxFixture({ ...b, kind: 'new', source: 'manual', category: 'box' }, b.poly, b.z0, b.z1 - b.z0)),
-    ];
-    raw.version = PLAN_VERSION;
-  }
-  return raw;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** Validate an unknown JSON value as a plan. Throws a readable error on failure. */
 export function parsePlan(json: unknown): Plan {
-  json = migratePlan(json);
   const version = json && typeof json === 'object' ? (json as { version?: unknown }).version : undefined;
   if (typeof version === 'number' && version !== PLAN_VERSION) throw new Error(`That plan was saved in an unsupported Basement Planner format (${version}); this version only opens format ${PLAN_VERSION}.`);
   const result = PlanSchema.safeParse(json);

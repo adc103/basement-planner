@@ -27,28 +27,6 @@ function seededWall(kind: 'existing' | 'new' = 'existing') {
 }
 
 describe('unified fixtures', () => {
-  it('migrates every v2 fixture collection and retains attachments, dimensions and IDs', () => {
-    const { store, wall } = seededWall();
-    const plan = parsePlan({
-      ...store.plan, version: 2,
-      markers: [{ id: 'pin', type: 'panel', x: 20, y: 2, z: 50, wallId: wall, note: 'Main panel' }],
-      wallItems: [{ id: 'screen', label: 'screen', wallId: wall, side: 1, u0: 20, u1: 40, v0: 45, v1: 57 }],
-      soffits: [{ id: 'duct', bottom: 84, poly: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 8 }, { x: 0, y: 8 }] }],
-      obstacles: [{ id: 'chair', label: 'chair', poly: [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 8 }], height: 20 }],
-      boxes: [{ id: 'built-in', label: 'Counter', poly: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 6 }], z0: 10, z1: 36 }],
-    });
-    expect(plan.version).toBe(3);
-    expect(plan.fixtures).toMatchObject([
-      { id: 'pin', shape: 'point', category: 'panel', attachment: { wallId: wall } },
-      { id: 'screen', shape: 'rect', z: 45, width: 20, height: 12, attachment: { offset: 30, wallId: wall } },
-      { id: 'duct', shape: 'box', category: 'soffit', z: 84, width: 30, depth: 8 },
-      { id: 'chair', shape: 'box', category: 'chair', kind: 'real' },
-      { id: 'built-in', shape: 'box', z: 10, height: 26, kind: 'new' },
-    ]);
-    expect(plan).not.toHaveProperty('markers');
-    expect(parsePlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
-  });
-
   it('clamps a wall rectangle and moves a box horizontally, grouping drag frames into one undo', () => {
     const { store, wall } = seededWall();
     store.edit('Fixtures', (d) => {
