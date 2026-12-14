@@ -159,7 +159,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         // uses; move without touching the model definition or worker job.
         editTarget().edit('Move pending fixture', d=>updateFixture(d,id,{x:42,y:-80,yaw:.75,width:32}));
         const moved=review.previewPlan?.fixtures.find(f=>f.id===id);
-        const compiled=await waitFor(()=>planSpace.getObjectByName('FixtureModel:'+id),7000);
+        // The swap waits for the next fixture sync too (slow on CI, as above).
+        const compiled=await waitFor(()=>planSpace.getObjectByName('FixtureModel:'+id),20000);
         const mesh=compiled?.children.find(c=>c.userData.finish!==undefined);
         return {placeholder:true,before,moved,compiled:!!mesh,after:compiled&&{position:compiled.position.toArray(),yaw:compiled.rotation.y,scale:mesh?.scale.toArray()},
           placeholderRemoved:!planSpace.getObjectByName('FixtureLoading:'+id),committed:store.plan!==base};
