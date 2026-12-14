@@ -1,3 +1,4 @@
+import { FLOATING_PANEL_IDS } from '../input/panel-pointer.js';
 import { createSystem, Euler, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
 
 const position = new Vector3(), viewer = new Vector3(), forward = new Vector3(), offset = new Vector3();
@@ -42,7 +43,7 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
 export class FloatingPanelMotionSystem extends createSystem({}){
   private readonly panels:{object:Object3D;scale:Vector3;visible:boolean;elapsed:number}[]=[];
   init():void{
-    for(const id of ['workspace','keyboard','settings','inspector','keypad','scan-panel','spatial-surface']){
+    for(const id of FLOATING_PANEL_IDS){
       const object=this.world.getSceneEntity(id)?.object3D;
       if(object)this.panels.push({object,scale:object.scale.clone(),visible:object.visible,elapsed:.16});
     }
