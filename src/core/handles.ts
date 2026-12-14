@@ -29,7 +29,14 @@ export type VolumeHandle = ResizeAxes & {
  * Moves the whole object: every selected fixture, pin and hidden area has one,
  * at its center. Pinching an object only selects it; its orbs edit it.
  */
-export type MoveHandle = { kind: 'object-move'; target: 'fixture' | 'pin' | 'region'; id: string; x: number; y: number; z: number };
+export type MoveHandle = {
+  kind: 'object-move';
+  target: 'fixture' | 'pin' | 'region';
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+};
 /** Turns a box or hidden area about its own center (see volumeRotatePoint). */
 export type RotateHandle = { kind: 'volume-rotate'; id: string; region: boolean; x: number; y: number; z: number };
 export type Handle =
@@ -68,9 +75,10 @@ export type Handle =
  * Nothing else can be dragged, so a stray pinch never moves the plan.
  */
 export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -1 = 1): Handle[] {
-  if (kind === 'pin' || kind === 'fixture' || kind === 'soffit') {
+  if (kind === 'fixture') {
     const f = plan.fixtures.find((x) => x.id === id);
-    if (f && !f.locked && f.shape === 'point') return [{ kind: 'object-move', target: 'pin', id, x: f.x, y: f.y, z: f.z }];
+    if (f && !f.locked && f.shape === 'point')
+      return [{ kind: 'object-move', target: 'pin', id, x: f.x, y: f.y, z: f.z }];
     if (f && !f.locked && f.shape === 'rect') {
       const poly = fixtureFootprint(plan, f);
       if (!poly.length) return [];
@@ -78,11 +86,18 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -
       return [{ kind: 'object-move', target: 'fixture', id, ...c, z: f.z + f.height / 2 }];
     }
   }
-  if (kind === 'fixture' || kind === 'soffit' || kind === 'hidden-region') {
+  if (kind === 'fixture' || kind === 'hidden-region') {
     const region = kind === 'hidden-region';
     const volume = volumeBounds(plan, id, region);
     if (!volume) return [];
-    const move: MoveHandle = { kind: 'object-move', target: region ? 'region' : 'fixture', id, x: volume.x, y: volume.y, z: volume.z + volume.height / 2 };
+    const move: MoveHandle = {
+      kind: 'object-move',
+      target: region ? 'region' : 'fixture',
+      id,
+      x: volume.x,
+      y: volume.y,
+      z: volume.z + volume.height / 2,
+    };
     const result: VolumeHandle[] = [];
     for (const sx of [-1, 0, 1] as const)
       for (const sy of [-1, 0, 1] as const) {

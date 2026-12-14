@@ -44,7 +44,6 @@ import { appContext } from './app/context.js';
 import { AppState, Selection, Tool } from './app-state-component.js';
 import {
   deleteRoom,
-  deleteMarker,
   deleteOpening,
   deleteWall,
   flipOpening,
@@ -56,7 +55,6 @@ import {
   deleteCutout,
   setWallRemoved,
   setWallLength,
-  deleteSoffit,
   setWallThickness,
   wallLength,
   wallClearLength,
@@ -84,6 +82,17 @@ const HEIGHT_STEP = 6;
  * appear in front of you, slightly right, when something is selected.
  */
 /** Resolve only the selected kind; IDs from different collections can overlap. */
+/**
+ * Which Inspector panel a selection shows. Everything placed in the room is
+ * one kind of selection (a fixture); a point fixture shows the pin panel and
+ * a soffit its clearance panel.
+ */
+export function panelKind(plan: Plan, kind: string | null | undefined, id: string): string {
+  if (kind !== Selection.Fixture) return kind ?? '';
+  const f = plan.fixtures.find((item) => item.id === id);
+  return f?.shape === 'point' ? 'pin' : f?.category === 'soffit' ? 'soffit' : 'fixture';
+}
+
 export function inspectorLockable(
   plan: Plan,
   kind: string | null | undefined,
@@ -92,8 +101,7 @@ export function inspectorLockable(
   if (kind === Selection.Wall) return plan.walls.find((item) => item.id === id);
   if (kind === Selection.Room) return plan.rooms.find((item) => item.id === id);
   if (kind === Selection.HiddenRegion) return plan.hiddenRegions.find((item) => item.id === id);
-  if (kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit)
-    return plan.fixtures.find((item) => item.id === id);
+  if (kind === Selection.Fixture) return plan.fixtures.find((item) => item.id === id);
   return undefined;
 }
 
@@ -303,7 +311,7 @@ export class InspectorSystem extends createSystem({
       const app = this.app(),
         id = app?.getValue(AppState, 'selectedId'),
         kind = app?.getValue(AppState, 'selectedKind');
-      if (!app || !id || !kind || !['door', 'cutout', 'fixture', 'pin', 'soffit'].includes(kind)) return;
+      if (!app || !id || !kind || !['door', 'cutout', 'fixture'].includes(kind)) return;
       const copy = store().edit('Duplicate', (d) => duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id));
       if (typeof copy === 'string') {
         this.select(app, kind as (typeof Selection)[keyof typeof Selection], copy);
@@ -603,12 +611,14 @@ export class InspectorSystem extends createSystem({
       )
         return this.say('Unlock the wall or opening before deleting it.');
       if (kind === Selection.Measure) store().edit('Delete measurement', (d) => deleteMeasure(d, id));
-      if (kind === Selection.Fixture) store().edit('Delete fixture', (d) => deleteFixture(d, id));
-      if (kind === Selection.Pin) store().edit('Delete pin', (d) => deleteMarker(d, id));
+      if (kind === Selection.Fixture)
+        store().edit(
+          `Delete ${panelKind(store().plan, kind, id) === 'fixture' ? 'fixture' : panelKind(store().plan, kind, id)}`,
+          (d) => deleteFixture(d, id),
+        );
       if (kind === Selection.Wall) store().edit('Delete wall', (d) => deleteWall(d, id));
       if (kind === Selection.Door) store().edit('Delete door', (d) => deleteOpening(d, id));
       if (kind === Selection.Room) store().edit('Remove room name', (d) => deleteRoom(d, id));
-      if (kind === Selection.Soffit) store().edit('Delete soffit', (d) => deleteSoffit(d, id));
       if (kind === Selection.Cutout) store().edit('Delete cut-out', (d) => deleteCutout(d, id));
       if (before === store().plan || !kind) return;
       this.deleted = { plan: store().plan, kind, id, expires: performance.now() + 6000 };
@@ -779,11 +789,9 @@ export class InspectorSystem extends createSystem({
     const exists =
       (kind === Selection.Measure && plan.measures.some((m) => m.id === id)) ||
       (kind === Selection.Fixture && plan.fixtures.some((f) => f.id === id)) ||
-      (kind === Selection.Pin && fixtureMarkers(plan).some((pin) => pin.id === id)) ||
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
-      (kind === Selection.Soffit && fixtureSoffits(plan).some((x) => x.id === id)) ||
       (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id)) ||
       (kind === Selection.HiddenRegion && plan.hiddenRegions.some((r) => r.id === id));
     if (kind !== Selection.None && !exists) {
@@ -868,7 +876,7 @@ export class InspectorSystem extends createSystem({
     const item =
       kind === Selection.Wall
         ? plan.walls.find((w) => w.id === id)
-        : kind === Selection.Fixture || kind === Selection.Pin || kind === Selection.Soffit
+        : kind === Selection.Fixture
           ? plan.fixtures.find((f) => f.id === id)
           : undefined;
     return item?.materialId && plan.materials[item.materialId]
@@ -981,7 +989,7 @@ export class InspectorSystem extends createSystem({
     show('insp-center-wall', center);
     show('wall-space', spacing);
     show('insp-actions-row', editable || center || spacing);
-    show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'pin', 'soffit', 'hidden-region'].includes(kind));
+    show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'hidden-region'].includes(kind));
     const config = loadAIConfig(),
       live = isLiveAI(config),
       chips = inspectorAIChips(kind);
@@ -1075,12 +1083,12 @@ export class InspectorSystem extends createSystem({
       text('insp-title', 'Measurement');
       text('insp-info', formatLength(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)));
       only();
-    } else if (kind === Selection.Fixture) {
+    } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
       text('insp-title', f.label || f.category);
       text('insp-info', f.kind === 'real' ? 'Existing fixture' : 'Planned fixture');
       only('fixture-row');
-    } else if (kind === Selection.Pin) {
+    } else if (panelKind(plan, kind, id) === 'pin') {
       const pin = fixtureMarkers(plan).find((item) => item.id === id)!;
       text('insp-title', MARKER_INFO[pin.type].name);
       text('insp-info', `${formatLength(pin.z)} above floor`);
@@ -1135,7 +1143,7 @@ export class InspectorSystem extends createSystem({
             'Orange'),
       );
       only('cutout-size-row', 'cutout-color-row');
-    } else if (kind === Selection.Soffit) {
+    } else if (panelKind(plan, kind, id) === 'soffit') {
       const sf = fixtureSoffits(plan).find((x) => x.id === id)!;
       const len = sf.a && sf.b ? Math.hypot(sf.b.x - sf.a.x, sf.b.y - sf.a.y) : 0;
       text('insp-title', 'Soffit');
@@ -1277,7 +1285,7 @@ export class InspectorSystem extends createSystem({
       } else return false;
       return true;
     }
-    if (kind === Selection.Pin) {
+    if (panelKind(plan, kind, id) === 'pin') {
       const pin = fixtureMarkers(plan).find((item) => item.id === id);
       if (!pin) return false;
       const w = planToWorld(transform, pin);
@@ -1304,7 +1312,7 @@ export class InspectorSystem extends createSystem({
       out.set(at.x, v * INCH_M, at.z);
       return true;
     }
-    if (kind === Selection.Soffit) {
+    if (panelKind(plan, kind, id) === 'soffit') {
       const sf = fixtureSoffits(plan).find((x) => x.id === id);
       if (!sf) return false;
       const c = sf.poly.reduce((acc, p) => ({ x: acc.x + p.x / sf.poly.length, y: acc.y + p.y / sf.poly.length }), {

@@ -1,6 +1,5 @@
-import { setObstacles } from '../src/core/ops';
 import { describe, expect, it } from 'vitest';
-import { createEmptyPlan, type Plan } from '../src/core/plan';
+import { boxFixture, createEmptyPlan, type Plan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
 import { addWallBetween, replaceExistingWalls } from '../src/core/ops';
 import { defaultSnapOptions, primaryAxis, snap, type SnapOptions } from '../src/core/snapping';
@@ -160,8 +159,8 @@ describe('corners on a thick wall', () => {
   const room = planWith((s) =>
     s.edit('w', (d) => {
       addWallBetween(d, { x: 102, y: -100 }, { x: 102, y: 100 }, { height: 96, thickness: 14 });
-      setObstacles(d, [{ label: 'cabinet', poly: [{ x: 80, y: -20 }, { x: 95, y: -20 }, { x: 95, y: 20 }, { x: 80, y: 20 }], height: 30, source: 'scan' }]);
-      d.fixtures[0].id = 'o1';
+      d.fixtures.push(boxFixture({ id: 'o1', kind: 'real', label: 'cabinet', category: 'cabinet', source: 'scan', locked: false },
+        [{ x: 80, y: -20 }, { x: 95, y: -20 }, { x: 95, y: 20 }, { x: 80, y: 20 }], 0, 30));
     }),
   );
   it('aiming at the face lands on the centre line, so walls join', () => {

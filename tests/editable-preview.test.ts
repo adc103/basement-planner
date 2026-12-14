@@ -83,7 +83,7 @@ describe('aperture bounds and dimensions',()=>{
 
 import { PlanEditTarget } from '../src/app/edit-target';
 import { fixtureTop } from '../src/core/fixtures';
-import { addSoffit } from '../src/core/ops';
+import { addSoffitAlong } from '../src/core/ops';
 
 it('undoes grouped preview gestures and successive tweaks, without changing the base or proposal', () => {
   const session = createPlanSession({storage:null});
@@ -117,7 +117,7 @@ it('undoes grouped preview gestures and successive tweaks, without changing the 
 it('keeps a soffit attached to the joists when changing its underside', () => {
   const {store,dispose}=createPlanSession({storage:null});
   let id='';
-  store.edit('soffit',d=>{d.settings.joistHeight=96;id=addSoffit(d,[{x:0,y:0},{x:30,y:0},{x:30,y:10},{x:0,y:10}],80)!;});
+  store.edit('soffit',d=>{d.settings.joistHeight=96;id=addSoffitAlong(d,{x:0,y:5},{x:30,y:5},10,80)!;});
   store.edit('clearance',d=>updateFixture(d,id,{z:84}));
   expect(store.plan.fixtures[0]).toMatchObject({z:84,toJoists:true,height:12});
   expect(fixtureTop(store.plan,store.plan.fixtures[0]!)).toBe(96);

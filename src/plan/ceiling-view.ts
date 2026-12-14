@@ -54,6 +54,12 @@ export class CeilingViewSystem extends createSystem({
   private readonly customMaterials = new ProceduralMaterialCache();
   private readonly customCeilings: { entity: Entity; open: boolean }[] = [];
   private immersive = false;
+
+  /** A selected soffit keeps the ceilings shown while it is edited. */
+  private soffitSelected(app: Entity, plan: Plan): boolean {
+    const id = selectedOf(app, Selection.Fixture);
+    return id !== '' && plan.fixtures.some((f) => f.id === id && f.category === 'soffit');
+  }
   private display = '';
   /** One entity per painted room: a sheet just under the joist line, depth-occluded. */
   private paintEntities: Entity[] = [];
@@ -123,7 +129,7 @@ export class CeilingViewSystem extends createSystem({
     const preview =
       review.isCurrent(session.store.plan) && review.previewCompareMode === 'after' && review.changedCeilings.size > 0;
     const shown =
-      style.ceilingsVisible && (layerShown(app, 'ceilings') || preview || selectedOf(app, Selection.Soffit) !== '');
+      style.ceilingsVisible && (layerShown(app, 'ceilings') || preview || this.soffitSelected(app, session.store.plan));
     for (const entry of this.customCeilings)
       if (entry.entity.object3D) entry.entity.object3D.visible = style.ceilingsVisible && (entry.open || shown);
     this.ceilings.visible = shown;

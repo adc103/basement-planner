@@ -25,7 +25,7 @@ export type ToolId = (typeof Tool)[keyof typeof Tool];
 
 export const Display = { Ghost: 'ghost', Cutaway: 'cutaway', Solid: 'solid' } as const;
 
-export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Soffit: 'soffit', Cutout: 'cutout', Pin: 'pin', Fixture: 'fixture', HiddenRegion:'hidden-region', Measure: 'measure' } as const;
+export const Selection = { None: 'none', Wall: 'wall', Door: 'door', Room: 'room', Cutout: 'cutout', Fixture: 'fixture', HiddenRegion:'hidden-region', Measure: 'measure' } as const;
 
 /**
  * App UI state on one entity, so the CLI can read it (`ecs query`) and jump it

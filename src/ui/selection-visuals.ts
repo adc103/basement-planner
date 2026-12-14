@@ -98,7 +98,7 @@ export class SelectionVisuals {
       if (m) this.line(t, m.a.x, m.a.y, m.a.z, m.b.x, m.b.y, m.b.z);
       return;
     }
-    if (kind === 'fixture' || kind === 'soffit' || kind === 'pin') {
+    if (kind === 'fixture') {
       const f = plan.fixtures.find((x) => x.id === id);
       if (!f) return;
       if (f.shape === 'point') {

@@ -6,17 +6,13 @@ import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type
 import { z } from 'zod';
 import {
   FramingSchema,
-  MarkerSchema,
-  markerFixture,
-  soffitFixture,
   boxFixture,
+  FixtureSchema,
   newId,
   type Fixture,
   type Cutout,
-  ObstacleSchema,
   OpeningSchema,
   RoomSchema,
-  SoffitSchema,
   WallSchema,
   type Evidence,
   type Measure,
@@ -30,8 +26,8 @@ export { EditBlocked };
 
 /** Input shapes: schema defaults fill in anything left out. */
 export type OpeningInput = Omit<z.input<typeof OpeningSchema>, 'id'>;
-export type MarkerInput = Omit<z.input<typeof MarkerSchema>, 'id'>;
-export type ObstacleInput = Omit<z.input<typeof ObstacleSchema>, 'id'>;
+/** A point fixture to place: what it is, where (plan inches, z above the floor) and the wall it is on. */
+export type PinInput = { category: string; x: number; y: number; z: number; wallId?: string | null; label?: string };
 
 /** Things that read a plan work on both frozen plans and drafts. */
 type AnyPlan = Plan | Draft<Plan>;
@@ -768,14 +764,25 @@ function markThicknessSource(d: Draft<Plan>, w: Draft<Wall>, sg: { bothFaces?: b
 
 // --- Markers, rooms, measures ---------------------------------------------------
 
-export function addMarker(d: Draft<Plan>, m: MarkerInput): string {
+export function addPin(d: Draft<Plan>, pin: PinInput): string {
   const id = newId('m');
-  d.fixtures.push(markerFixture(MarkerSchema.parse({ ...m, id })));
+  d.fixtures.push(
+    FixtureSchema.parse({
+      id,
+      kind: 'new',
+      shape: 'point',
+      category: pin.category,
+      label: pin.label ?? '',
+      x: pin.x,
+      y: pin.y,
+      z: pin.z,
+      width: 4,
+      depth: 4,
+      height: 4,
+      attachment: pin.wallId ? { kind: 'wall', wallId: pin.wallId, offset: 0, side: 1 } : { kind: 'floor' },
+    }),
+  );
   return id;
-}
-
-export function deleteMarker(d: Draft<Plan>, id: string): void {
-  deleteFixture(d, id);
 }
 
 export function moveMarker(
@@ -910,28 +917,14 @@ export function deleteMeasure(d: Draft<Plan>, id: string): void {
   d.measures = d.measures.filter((m) => m.id !== id);
 }
 
-export function setObstacles(d: Draft<Plan>, obstacles: ObstacleInput[]): void {
-  d.fixtures = d.fixtures.filter((f) => f.shape !== 'box' || f.source !== 'scan' || f.locked || f.scanKey);
-  for (const raw of obstacles) {
-    const o = ObstacleSchema.parse({ ...raw, id: newId('ob') });
-    d.fixtures.push(boxFixture({ ...o, kind: 'real', category: o.label || 'object' }, o.poly, 0, o.height));
-  }
-}
-
 // --- Ceiling ----------------------------------------------------------------------
-
-export function addSoffit(d: Draft<Plan>, poly: Vec2[], bottom: number): string | null {
-  if (poly.length < 3) return null;
-  const id = newId('sf');
-  d.fixtures.push(soffitFixture(SoffitSchema.parse({ id, poly, bottom })));
-  return id;
-}
 
 /** A soffit pointed out along a duct or beam: its center line, width and underside (inches). */
 export function addSoffitAlong(d: Draft<Plan>, a: Vec2, b: Vec2, width: number, bottom: number): string | null {
   if (dist(a, b) < 6) return null;
   const id = newId('sf');
-  d.fixtures.push(soffitFixture(SoffitSchema.parse({ id, poly: soffitPoly(a, b, width), a, b, width, bottom })));
+  const meta = { id, label: 'Soffit', category: 'soffit', kind: 'new', source: 'manual', locked: false } as const;
+  d.fixtures.push(boxFixture(meta, soffitPoly(a, b, width), bottom, 12, Math.atan2(b.y - a.y, b.x - a.x), true));
   return id;
 }
 
@@ -956,10 +949,6 @@ export function setJoistHeight(d: Draft<Plan>, height: number): void {
         minimum = Math.max(minimum, fixture.z + fixture.height);
     wall.height = Math.max(Math.round(height), minimum);
   }
-}
-
-export function deleteSoffit(d: Draft<Plan>, id: string): void {
-  deleteFixture(d, id);
 }
 
 export function setSoffitBottom(d: Draft<Plan>, id: string, bottom: number): void {
@@ -1439,7 +1428,7 @@ export function moveCutoutVertex(
   return true;
 }
 
-type DuplicateKind = 'fixture' | 'pin' | 'soffit' | 'door' | 'cutout';
+type DuplicateKind = 'fixture' | 'door' | 'cutout';
 /** Closest free slot to the right, then left, with a six-inch separation. */
 function freeSlot(
   length: number,

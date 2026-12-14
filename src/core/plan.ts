@@ -68,7 +68,10 @@ export const WallSchema = z.object({
    */
   thicknessFrom: z.enum(['faces', 'default', 'manual']).optional(),
   /** The face that was actually seen (+1 the wall's left from a to b, -1 its right), kept still when thickness changes. */
-  knownFace: z.union([z.literal(1), z.literal(-1)]).nullable().default(null),
+  knownFace: z
+    .union([z.literal(1), z.literal(-1)])
+    .nullable()
+    .default(null),
   framing: FramingSchema.default(FramingSchema.parse({})),
   paint: z.enum(['black', 'white', 'gray']).nullable().default(null),
   /** An existing wall marked to be torn out (phase: demolish). Ignored for 'new' walls. */
@@ -107,9 +110,13 @@ const PointSchema = z.object({ x: z.number(), y: z.number() });
  * u inches along the wall from node a, v inches up from the floor.
  */
 export const CUTOUT_DEFAULT_COLOR = '#f59e0b';
-export const CUTOUT_COLORS = [CUTOUT_DEFAULT_COLOR,'#38bdf8','#45f5bb','#ee8bd2','#ffffff'] as const;
+export const CUTOUT_COLORS = [CUTOUT_DEFAULT_COLOR, '#38bdf8', '#45f5bb', '#ee8bd2', '#ffffff'] as const;
 export const CutoutSchema = z.object({
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default(CUTOUT_DEFAULT_COLOR).optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default(CUTOUT_DEFAULT_COLOR)
+    .optional(),
   id: z.string(),
   wallId: z.string(),
   points: z.array(z.object({ u: z.number(), v: z.number() })).min(3),
@@ -118,17 +125,6 @@ export const CutoutSchema = z.object({
 });
 export type Cutout = z.infer<typeof CutoutSchema>;
 const Point3Schema = z.object({ x: z.number(), y: z.number(), z: z.number() });
-
-/** A real-world object from the room scan (furnace, storage, stairs...). Footprint in plan inches. */
-export const ObstacleSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  poly: z.array(PointSchema),
-  height: z.number().positive(),
-  source: z.enum(['scan', 'manual']).default('scan'),
-  ...elementFields,
-});
-export type Obstacle = z.infer<typeof ObstacleSchema>;
 
 /**
  * Something hanging on a real wall that the room scan recognised (a picture
@@ -162,19 +158,18 @@ export const MARKER_TYPES = [
 ] as const;
 export type MarkerType = (typeof MARKER_TYPES)[number];
 
-/** A utility pin. (x, y) in plan inches, z = height above the floor. */
-export const MarkerSchema = z.object({
-  id: z.string(),
-  type: z.enum(MARKER_TYPES),
-  x: z.number(),
-  y: z.number(),
-  z: z.number(),
+/** A point fixture read as a utility pin. (x, y) in plan inches, z = height above the floor. */
+export type Marker = {
+  id: string;
+  type: MarkerType;
+  x: number;
+  y: number;
+  z: number;
   /** Wall it is mounted on, if any. */
-  wallId: z.string().nullable().default(null),
-  note: z.string().default(''),
-  ...elementFields,
-});
-export type Marker = z.infer<typeof MarkerSchema>;
+  wallId: string | null;
+  note: string;
+  locked: boolean;
+};
 
 export const FINISHES = ['none', 'carpet', 'lvp', 'tile', 'concrete', 'epoxy'] as const;
 export type Finish = (typeof FINISHES)[number];
@@ -200,34 +195,11 @@ export const RoomSchema = z.object({
   ...elementFields,
 });
 
-/** A lowered box in the ceiling (around ducts, beams, pipes). Footprint in plan inches. */
-export const SoffitSchema = z.object({
-  id: z.string(),
-  poly: z.array(PointSchema),
-  /** When made by pointing along a duct: its center line and width (poly follows them). */
-  a: PointSchema.nullable().default(null),
-  b: PointSchema.nullable().default(null),
-  width: z.number().positive().nullable().default(null),
-  /** Height of the soffit's underside above the floor, inches. */
-  bottom: z.number().positive(),
-  ...elementFields,
-});
-export type Soffit = z.infer<typeof SoffitSchema>;
-
-/** A planned solid on the floor: bench, counter, cabinet run, closet, built-in. */
-export const BoxSchema = z.object({
-  id: z.string(),
-  label: z.string().default('Box'),
-  /** Footprint, plan inches (a rectangle from the box tool; push/pull keeps it one). */
-  poly: z.array(PointSchema),
-  /** Bottom and top above the floor, inches. */
-  z0: z.number().min(0).default(0),
-  z1: z.number().positive(),
-  ...elementFields,
-});
-export type Box = z.infer<typeof BoxSchema>;
 const wallAttachment = z.object({
-  kind: z.literal('wall'), wallId: z.string(), offset: z.number(), side: z.union([z.literal(1), z.literal(-1)]),
+  kind: z.literal('wall'),
+  wallId: z.string(),
+  offset: z.number(),
+  side: z.union([z.literal(1), z.literal(-1)]),
 });
 const floorAttachment = z.object({ kind: z.literal('floor') });
 const fixtureFields = {
@@ -254,7 +226,9 @@ export const FixtureSchema = z.discriminatedUnion('shape', [
   z.object({ ...fixtureFields, shape: z.literal('point'), attachment }),
   z.object({ ...fixtureFields, shape: z.literal('rect'), attachment: wallAttachment }),
   z.object({
-    ...fixtureFields, shape: z.literal('box'), attachment: floorAttachment,
+    ...fixtureFields,
+    shape: z.literal('box'),
+    attachment: floorAttachment,
     yaw: z.number().default(0),
     /** Soffits drawn under measured joists can follow them until explicitly resized. */
     toJoists: z.boolean().default(false),
@@ -262,29 +236,34 @@ export const FixtureSchema = z.discriminatedUnion('shape', [
 ]);
 export type Fixture = z.infer<typeof FixtureSchema>;
 
-export function markerFixture(marker: Marker): Fixture {
-  return FixtureSchema.parse({
-    id: marker.id, kind: 'new', shape: 'point', category: marker.type, label: marker.note,
-    x: marker.x, y: marker.y, z: marker.z, width: 4, depth: 4, height: 4,
-    attachment: marker.wallId ? { kind: 'wall', wallId: marker.wallId, offset: 0, side: 1 } : { kind: 'floor' },
-    locked: marker.locked,
-  });
-}
-
 export function rectFixture(item: WallItem): Fixture {
   return FixtureSchema.parse({
-    id: item.id, kind: 'real', shape: 'rect', category: item.label, label: item.label,
-    x: 0, y: 0, z: Math.min(item.v0, item.v1), width: Math.max(0.1, Math.abs(item.u1 - item.u0)),
-    depth: 1, height: Math.max(0.1, Math.abs(item.v1 - item.v0)), source: item.source,
+    id: item.id,
+    kind: 'real',
+    shape: 'rect',
+    category: item.label,
+    label: item.label,
+    x: 0,
+    y: 0,
+    z: Math.min(item.v0, item.v1),
+    width: Math.max(0.1, Math.abs(item.u1 - item.u0)),
+    depth: 1,
+    height: Math.max(0.1, Math.abs(item.v1 - item.v0)),
+    source: item.source,
     attachment: { kind: 'wall', wallId: item.wallId, offset: (item.u0 + item.u1) / 2, side: item.side },
   });
 }
 
 export function boxFixture(
   meta: Pick<Fixture, 'id' | 'kind' | 'label' | 'category' | 'source' | 'locked'>,
-  poly: Array<{ x: number; y: number }>, z: number, height: number, yaw = 0, toJoists = false,
+  poly: Array<{ x: number; y: number }>,
+  z: number,
+  height: number,
+  yaw = 0,
+  toJoists = false,
 ): Fixture {
-  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
   const local = poly.map((p) => ({ x: p.x * c + p.y * s, y: -p.x * s + p.y * c }));
   const bounds = (axis: 'x' | 'y') => {
     const values = local.map((p) => p[axis]);
@@ -292,19 +271,34 @@ export function boxFixture(
     const max = values.length ? Math.max(...values) : 0;
     return { center: (min + max) / 2, span: Math.max(0.1, max - min) };
   };
-  const u = bounds('x'), v = bounds('y');
+  const u = bounds('x'),
+    v = bounds('y');
   return FixtureSchema.parse({
-    ...meta, shape: 'box', attachment: { kind: 'floor' }, yaw, toJoists,
-    x: u.center * c - v.center * s, y: u.center * s + v.center * c, z,
-    width: u.span, depth: v.span, height: Math.max(0.1, height),
+    ...meta,
+    shape: 'box',
+    attachment: { kind: 'floor' },
+    yaw,
+    toJoists,
+    x: u.center * c - v.center * s,
+    y: u.center * s + v.center * c,
+    z,
+    width: u.span,
+    depth: v.span,
+    height: Math.max(0.1, height),
   });
 }
 
-export function soffitFixture(soffit: Soffit): Fixture {
-  const { a, b } = soffit;
-  return boxFixture({ id: soffit.id, label: 'Soffit', category: 'soffit', kind: 'new', source: 'manual', locked: soffit.locked },
-    soffit.poly, soffit.bottom, 12, a && b ? Math.atan2(b.y - a.y, b.x - a.x) : 0, true);
-}
+/** A soffit box fixture read as its footprint (plan inches) and underside height. */
+export type Soffit = {
+  id: string;
+  poly: Array<{ x: number; y: number }>;
+  a: { x: number; y: number } | null;
+  b: { x: number; y: number } | null;
+  width: number | null;
+  /** Height of the soffit's underside above the floor, inches. */
+  bottom: number;
+  locked: boolean;
+};
 
 export type Room = z.infer<typeof RoomSchema>;
 
@@ -368,25 +362,36 @@ export type Settings = z.infer<typeof SettingsSchema>;
 
 export const PLAN_VERSION = 3;
 
-const regionDimension=z.number().positive().transform(n=>Math.max(6,Math.min(240,n)));
+const regionDimension = z
+  .number()
+  .positive()
+  .transform((n) => Math.max(6, Math.min(240, n)));
 export function clampRegionBrightness(value: number): number {
   return Math.max(0.2, Math.min(1.8, value));
 }
-export const HiddenRegionSchema=z.object({
-  id:z.string().trim().min(1).max(120),label:z.string().trim().min(1).max(120),
-  x:z.number().min(-24000).max(24000),y:z.number().min(-24000).max(24000),z:z.number().min(0).max(24000),
-  width:regionDimension,depth:regionDimension,height:regionDimension,yaw:z.number().finite().default(0),
-  fixtureId:z.string().optional(),mode:z.enum(['auto','planned','ghost']).default('auto'),locked:z.boolean().default(false),
+export const HiddenRegionSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  label: z.string().trim().min(1).max(120),
+  x: z.number().min(-24000).max(24000),
+  y: z.number().min(-24000).max(24000),
+  z: z.number().min(0).max(24000),
+  width: regionDimension,
+  depth: regionDimension,
+  height: regionDimension,
+  yaw: z.number().finite().default(0),
+  fixtureId: z.string().optional(),
+  mode: z.enum(['auto', 'planned', 'ghost']).default('auto'),
+  locked: z.boolean().default(false),
   brightness: z.number().transform(clampRegionBrightness).default(1),
 });
-export type HiddenRegion=z.infer<typeof HiddenRegionSchema>;
+export type HiddenRegion = z.infer<typeof HiddenRegionSchema>;
 
 export const PlanSchema = z.object({
   format: z.literal('basement-planner'),
   /** 1 = first release; 2 = building model; 3 = unified fixtures. */
   version: z.literal(PLAN_VERSION),
   name: z.string().default('Basement'),
-  designBrief:z.string().max(600).default(''),
+  designBrief: z.string().max(600).default(''),
   createdAt: z.string(),
   updatedAt: z.string(),
   settings: SettingsSchema,
@@ -397,7 +402,7 @@ export const PlanSchema = z.object({
   fixtures: z.array(FixtureSchema).default([]),
   models: z.record(ModelIdSchema, ProceduralModelSchema).default({}),
   materials: z.record(MaterialIdSchema, CustomMaterialSchema).default({}),
-  hiddenRegions:z.array(HiddenRegionSchema).default([]),
+  hiddenRegions: z.array(HiddenRegionSchema).default([]),
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
   constraints: z.array(ConstraintSchema).default([]),
@@ -405,13 +410,9 @@ export const PlanSchema = z.object({
    * Two reference points (plan space) recorded on real-world corners.
    * Re-clicking the same two physical corners realigns the plan.
    */
-  reference: z
-    .object({ r1: PointSchema, r2: PointSchema })
-    .nullable()
-    .default(null),
+  reference: z.object({ r1: PointSchema, r2: PointSchema }).nullable().default(null),
 });
 export type Plan = z.infer<typeof PlanSchema>;
-
 
 export function createEmptyPlan(now = new Date()): Plan {
   const iso = now.toISOString();
@@ -427,13 +428,14 @@ export function createEmptyPlan(now = new Date()): Plan {
 /** Validate an unknown JSON value as a plan. Throws a readable error on failure. */
 export function parsePlan(json: unknown): Plan {
   const version = json && typeof json === 'object' ? (json as { version?: unknown }).version : undefined;
-  if (typeof version === 'number' && version !== PLAN_VERSION) throw new Error(`That plan was saved in an unsupported Basement Planner format (${version}); this version only opens format ${PLAN_VERSION}.`);
+  if (typeof version === 'number' && version !== PLAN_VERSION)
+    throw new Error(
+      `That plan was saved in an unsupported Basement Planner format (${version}); this version only opens format ${PLAN_VERSION}.`,
+    );
   const result = PlanSchema.safeParse(json);
   if (!result.success) {
     const first = result.error.issues[0];
-    throw new Error(
-      `Not a valid plan file: ${first?.path.join('.') || '(root)'} ${first?.message ?? ''}`.trim(),
-    );
+    throw new Error(`Not a valid plan file: ${first?.path.join('.') || '(root)'} ${first?.message ?? ''}`.trim());
   }
   const plan = result.data;
   // Referential integrity: drop dangling walls/openings rather than crash.
@@ -444,7 +446,8 @@ export function parsePlan(json: unknown): Plan {
   plan.cutouts = plan.cutouts.filter((c) => wallIds.has(c.wallId));
   plan.fixtures = plan.fixtures.filter((f) => f.shape !== 'rect' || wallIds.has(f.attachment.wallId));
   for (const f of plan.fixtures) {
-    if (f.shape === 'point' && f.attachment.kind === 'wall' && !wallIds.has(f.attachment.wallId)) f.attachment = { kind: 'floor' };
+    if (f.shape === 'point' && f.attachment.kind === 'wall' && !wallIds.has(f.attachment.wallId))
+      f.attachment = { kind: 'floor' };
   }
   plan.constraints = plan.constraints.filter((c) => wallIds.has(c.a) && (c.b === null || wallIds.has(c.b)));
   return plan;
@@ -453,7 +456,5 @@ export function parsePlan(json: unknown): Plan {
 let idCounter = 0;
 export function newId(prefix: string): string {
   idCounter = (idCounter + 1) % 1e6;
-  return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random()
-    .toString(36)
-    .slice(2, 6)}`;
+  return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }

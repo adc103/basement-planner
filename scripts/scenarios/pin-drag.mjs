@@ -51,7 +51,7 @@ cli(['xr', 'set-transform'], { device: RIGHT, position: C0 });
 const pinW = { x: p.x * IN, y: p.z * IN, z: p.y * IN };
 // Pinch selects the pin; its move orb (on the pin) moves it.
 await pinch(pinW);
-check('pinching the pin selects it', state(app).selectedKind === 'pin', state(app).selectedKind);
+check('pinching the pin selects it', state(app).selectedKind === 'fixture', state(app).selectedKind);
 await aim(pinW);
 await sleep(500);
 const u = (() => {
@@ -96,7 +96,7 @@ check('one move', /^Moved\. On the floor/.test(state(app).message), state(app).m
 
 cli(['xr', 'set-transform'], { device: RIGHT, position: C0 });
 await pinch({ x: p.x * IN, y: p.z * IN, z: p.y * IN });
-check('a neutral pinch selects the point pin', state(app).selectedKind === 'pin', state(app).selectedKind);
+check('a neutral pinch selects the point pin', state(app).selectedKind === 'fixture', state(app).selectedKind);
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0];
 const visible = (id) => cli(['ui', 'inspect'], { entityIndex: panel.entityIndex, selector: `#${id}` }).result.elements[0]?.state.displayed === true;
 check('point inspector keeps elevation and phase and hides volume controls',
