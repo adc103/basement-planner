@@ -11,15 +11,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 11 * * 0' # Weekly full regression; never deploy a scheduled run.
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}-${{ github.event_name == 'schedule' && 'scheduled' || github.event_name == 'workflow_dispatch' && 'manual' || 'change' }}
   cancel-in-progress: true
 
 jobs:
   reuse:
-    # Only an exact, proven merged PR tree can reuse evidence. No API lookup on PRs.
-    if: github.event_name == 'push'
+    # Main may reuse exact-tree evidence; PR scope only permits README-only changes.
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,11 +30,16 @@ jobs:
       pull-requests: read
     outputs:
       reuse: ${{ steps.lookup.outputs.reuse }}
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - id: scope
+        if: github.event_name == 'pull_request'
+        run: node scripts/ci-scope.mjs
       - id: lookup
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-reuse.mjs
@@ -76,8 +84,8 @@ jobs:
   emulator:
     name: emulator (${{ matrix.part }})
     needs: reuse
-    # A skipped lookup on PRs or a failed lookup must never suppress testing.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.reuse.result != 'success' || needs.reuse.outputs.reuse != 'true') }}
+    # Fail closed on unknown scope or evidence. Manual/scheduled runs always test.
+    if: ${{ !cancelled() && (needs.reuse.result != 'success' || (needs.reuse.outputs.reuse != 'true' && needs.reuse.outputs.docs_only != 'true')) }}
     runs-on: ubuntu-latest
     # AI workspace parts run in separate balanced shards; allow setup and
     # cleanup around the bounded 15-minute part timeout.
@@ -110,9 +118,14 @@ jobs:
             timeout 25s node scripts/check-ci-browser.mjs
           fi
       - if: matrix.part == 'smoke'
+        env:
+          BP_VALIDATE_FAST_READS: '1'
         run: npm run smoke
       # Scripted user tests in the emulator: pinches, drags, menus, measurements.
       - if: matrix.part != 'smoke'
+        env:
+          BP_CI_PROFILE: '1'
+          BP_FAST_READS: '1'
         run: npm run scenarios -- --shard=${{ matrix.part }}
       - if: always()
         run: npx @iwsdk/cli dev down || true

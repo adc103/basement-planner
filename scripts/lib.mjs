@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { createReadTransport, readTool } from './ci-read-transport.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -10,7 +12,37 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BIN = fileURLToPath(new URL('../node_modules/.bin/iwsdk', import.meta.url));
 const DIRECT = existsSync(BIN);
 
+const profile = new Map();
+const profileOn=process.env.BP_CI_PROFILE==='1';
+let fastReads, fastDisabled=false;
+const fastOn=process.env.BP_FAST_READS==='1' && DIRECT;
+process.on('exit',()=>{
+  fastReads?.close();
+  if(profileOn)console.log('CI command profile '+JSON.stringify([...profile.entries()].map(([command,v])=>({command,...v})).sort((a,b)=>b.ms-a.ms).slice(0,20)));
+});
 export function cli(args, input, { timeout = 60000 } = {}) {
+  const start=performance.now(), command=args.slice(0,2).join(' ');
+  let transport='cli';
+  try {
+    const name=fastOn&&!fastDisabled?readTool(args):undefined;
+    if(name) {
+      try {
+        fastReads??=createReadTransport(BIN);
+        const data=fastReads.read(name,input,timeout);
+        transport='mcp';
+        return data;
+      } catch(e) {
+        // Observations can safely be repeated; never replay a mutation.
+        fastDisabled=true;fastReads?.close();
+        console.warn('Persistent MCP reads unavailable; using CLI:',e.message);
+      }
+    }
+    return cliProcess(args,input,timeout);
+  } finally {
+    if(profileOn){const key=transport+':'+command,v=profile.get(key)??{count:0,ms:0,maxMs:0};const ms=Math.round(performance.now()-start);v.count++;v.ms+=ms;v.maxMs=Math.max(v.maxMs,ms);profile.set(key,v);}
+  }
+}
+function cliProcess(args,input,timeout) {
   const full = [...args];
   if (input !== undefined) full.push('--input-json', JSON.stringify(input));
   const out = DIRECT
@@ -38,12 +70,26 @@ export async function ensureSession() {
 /** Reload with an empty plan so scenarios start from a known state. */
 export async function freshApp() {
   cli(['browser', 'reload'], {});
-  await sleep(5000);
-  const app = entity('AppState');
-  // A test hook in the app clears the plan when this flag is set.
+  await sleep(750);
+  // Reload is not proof that the runtime bridge and systems are ready.
+  const deadline=Date.now()+20000;
+  let app;
+  while(Date.now()<deadline){
+    try {
+      if(cli(['dev','status']).state?.browserCommandReady){app=entity('AppState');break;}
+    } catch { /* retry only readiness observations */ }
+    await sleep(250);
+  }
+  if(app===undefined)throw Error('AppState did not become ready after reload');
+  // Wait for the actual reset acknowledgement; never resend the mutation.
   cli(['ecs', 'set-component'], { entityIndex: app, componentId: 'AppState', field: 'resetRequested', value: true });
-  await sleep(500);
-  return app;
+  const resetDeadline=Date.now()+15000;
+  do {
+    const snapshot=state(app);
+    if(snapshot.resetRequested===false && snapshot.walls===0){await sleep(500);return app;}
+    await sleep(250);
+  } while(Date.now()<resetDeadline);
+  throw Error('App reset did not complete');
 }
 
 export function entity(component) {

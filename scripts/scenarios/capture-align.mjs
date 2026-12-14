@@ -1,7 +1,7 @@
 // Line up an imported scan: it appears ahead with its walls turned to the
 // plan, drag it near where it belongs, then Fit snaps it onto the traced
 // real walls. Saves screenshots before and after the fit.
-import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, targets } from '../lib.mjs';
+import { aim, cli, clickUi, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, targets } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -11,19 +11,25 @@ setState(app, 'captureClearRequested', true);
 await sleep(400);
 setState(app, 'fixtureWallsRequested', true);
 await enterXR();
+// Fix the view before targeting the moving wrist and the world-space scan panel.
+cli(['xr','set-transform'],{device:'headset',position:{x:0,y:1.6,z:0}});
+cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.6,z:-2}});
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.12, y: 1.3, z: -0.42 } });
 await sleep(500);
-await clickUi('group-room');
+await clickWristControl('group-room');
 check('no scan tool before a capture is imported', !targets().some((t) => t.name === 'tool-scan'));
 setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);
 await sleep(300);
 check('scan tool appears once a capture is imported', targets().some((t) => t.name === 'tool-scan'));
-await clickUi('tool-scan');
+await clickWristControl('tool-scan');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(400);
+const panelDeadline=Date.now()+12000;
+while(Date.now()<panelDeadline && !(state(app).tool==='scan' && targets().some(t=>t.name==='scan-fit')))await sleep(250);
+if(state(app).tool!=='scan'||!targets().some(t=>t.name==='scan-fit'))throw Error('Align scan did not open: '+JSON.stringify({tool:state(app).tool,message:state(app).message,targets:targets().map(t=>t.name)}));
 // What you see: the placement being considered, else the accepted one.
-const pose = () => (state(app).scanCandidate || state(app).scanPose).split(',').map(Number);
+const pose = () => {const s=state(app);return (s.scanCandidate||s.scanPose).split(',').map(Number);};
 let [yaw, px, py] = pose();
 check('shown with its walls turned to the plan (not accepted yet)', Math.abs(yaw - -17) < 0.5 && state(app).scanPose === '', `${yaw}; accepted ${state(app).scanPose}`);
 
@@ -50,28 +56,46 @@ for (let step = 0; step < 10; step++) {
   const d = Math.hypot(dx, dy);
   if (d < 0.25) break;
   const k = 1;
-  const from = { x: 0, y: 0, z: -1.6 };
+  const from = { x: -0.5, y: 0, z: -1.6 };
   await aim(from);
-  await sleep(150);
-  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(300);
+  const hit=cli(['browser','run','scripts/check-panel-pointer.mjs']).result;
+  if(hit.panel)throw Error('Scan drag starts on a panel instead of the floor: '+JSON.stringify(hit));
+  if(state(app).tool!=='scan')throw Error('Scan tool closed before drag: '+state(app).message);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  // Hold across at least the three rendered frames required by ScanSystem.
+  await sleep(500);
   for (let f = 1; f <= 3; f++) {
     await aim({ x: from.x + (dx * k * f) / 3, y: 0, z: from.z + (dy * k * f) / 3 });
     await sleep(120);
   }
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
-  await sleep(300);
+  await sleep(400);
+  if(state(app).tool!=='scan')throw Error('Scan tool closed during drag: '+state(app).message);
 }
 [yaw, px, py] = pose();
 const m = middle([yaw, px, py]);
-check('dragged near where it belongs', Math.hypot(m.x - 0, m.y - -5) < 0.4, `middle ${m.x.toFixed(2)}, ${m.y.toFixed(2)}`);
+if(!check('dragged near where it belongs', Math.hypot(m.x, m.y + 5) < 0.4, `middle ${m.x.toFixed(2)}, ${m.y.toFixed(2)}; ${state(app).message}`))throw Error('Scan drag failed before fit');
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.0, z: -3 } });
 await sleep(400);
 console.log('before fit', cli(['browser', 'screenshot']).screenshotPath);
 
+// Fast observations can arrive before the next rendered frame. Poll only
+// observations, never replay a click; keep the original assertions.
+async function observe(predicate) {
+  const deadline=Date.now()+8000;
+  let snapshot;
+  do {
+    snapshot=state(app);
+    if(predicate(snapshot)) return snapshot;
+    await sleep(100);
+  } while(Date.now()<deadline);
+  return snapshot;
+}
 const placedByHand = state(app).scanPose;
 await clickUi('scan-fit');
-check('the fit is shown for you to accept; the placement in use is unchanged', state(app).scanPose === placedByHand && state(app).scanCandidate !== '', `${placedByHand} -> ${state(app).scanPose}; ${state(app).scanCandidate}`);
+const proposed=await observe(s=>s.scanCandidate!=='' && /^Proposed:|^Fitted:/.test(s.message));
+check('the fit is shown for you to accept; the placement in use is unchanged', proposed.scanPose === placedByHand && proposed.scanCandidate !== '', `${placedByHand} -> ${proposed.scanPose}; ${proposed.scanCandidate}; ${proposed.message}`);
 await clickUi('scan-confirm');
 [yaw, px, py] = pose();
 check('fit snaps onto the traced walls', Math.abs(yaw - truth.yaw) < 0.3 && Math.hypot(px - truth.x, py - truth.y) < 0.03, `${yaw.toFixed(2)},${px.toFixed(3)},${py.toFixed(3)} vs ${truth.yaw},${truth.x.toFixed(3)},${truth.y.toFixed(3)}; ${state(app).message}`);
@@ -85,7 +109,8 @@ console.log('after fit', cli(['browser', 'screenshot']).screenshotPath);
 await clickUi('scan-turn90');
 const before = state(app).scanPose;
 await clickUi('scan-fit');
-check('a bad fit is refused and the scan left as it was', /^Could not fit/.test(state(app).message) && state(app).scanPose === before, state(app).message);
+const refused=await observe(s=>/^Could not fit/.test(s.message));
+check('a bad fit is refused and the scan left as it was', /^Could not fit/.test(refused.message) && refused.scanPose === before, refused.message);
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');
 await clickUi('scan-turn90');

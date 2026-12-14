@@ -18,7 +18,7 @@ const SECONDS = {
   'ai-setup.mjs': 36,
   'ai-workspace.mjs:conversation': 290, 'ai-workspace.mjs:reasoning': 269,
   'ai-workspace.mjs:artifacts': 206, 'ai-workspace.mjs:materials': 125, 'ai-workspace.mjs:colors': 110, 'ai-workspace.mjs:hidden': 130,
-  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 343, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 255, 'ai-workspace.mjs:surface-review': 275,
+  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 380, 'ai-workspace.mjs:camera-monitor': 175, 'ai-workspace.mjs:attachments': 120, 'ai-workspace.mjs:workspace-grip': 65, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 255, 'ai-workspace.mjs:surface-review': 275,
   'auto-align.mjs': 80, 'auto-walls.mjs': 44, 'busy-delete.mjs': 76,
   'capture-align.mjs': 90, 'capture-import.mjs': 30, 'ceiling.mjs': 90,
   'cut-status.mjs': 40, 'dock.mjs': 409, 'edit-snapping.mjs': 37,
