@@ -136,6 +136,30 @@ if (!hands) {
   await clickUi('insp-close');
 }
 
+// The turn handle turns a box by hand (hands or controller, no thumbstick).
+{
+  const turn = cli(['browser', 'run', 'scripts/check-turn-handle.mjs']).result;
+  setState(app, 'tool', 'select');
+  setState(app, 'selectedKind', 'fixture');
+  setState(app, 'selectedId', turn.id);
+  await sleep(400);
+  const r = Math.hypot(turn.handle.x - turn.center.x, turn.handle.z - turn.center.z);
+  const a0 = Math.atan2(turn.handle.z - turn.center.z, turn.handle.x - turn.center.x);
+  const at = (deg) => ({ x: turn.center.x + r * Math.cos(a0 + (deg * Math.PI) / 180), y: turn.handle.y, z: turn.center.z + r * Math.sin(a0 + (deg * Math.PI) / 180) });
+  await aim(at(0));
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+  await sleep(400);
+  for (const deg of [20, 45, 70, 90]) { await aim(at(deg)); await sleep(150); }
+  await sleep(300);
+  cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+  await sleep(350);
+  const after = cli(['browser', 'run', 'scripts/check-turn-handle.mjs']).result;
+  const turned = Math.abs(Math.atan2(Math.sin(after.yaw - turn.yaw), Math.cos(after.yaw - turn.yaw)));
+  check('the turn handle turns the box about a quarter turn', Math.abs(turned - Math.PI / 2) < 0.12, `${turn.yaw} -> ${after.yaw}; ${state(app).message}`);
+  check('turning keeps it selected and says so', state(app).selectedId === turn.id && /Turned/.test(state(app).message), state(app).message);
+  await clickUi('insp-close');
+}
+
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
 await sleep(350);
 await clickUi('group-view');

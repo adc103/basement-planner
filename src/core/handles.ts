@@ -25,8 +25,11 @@ export type VolumeHandle = ResizeAxes & {
   y: number;
   z: number;
 };
+/** Turns a box or hidden area about its own center (see volumeRotatePoint). */
+export type RotateHandle = { kind: 'volume-rotate'; id: string; region: boolean; x: number; y: number; z: number };
 export type Handle =
   | VolumeHandle
+  | RotateHandle
   | { kind: 'node'; nodeId: string; x: number; y: number; z: number }
   | { kind: 'wall'; wallId: string; x: number; y: number; z: number }
   | {
@@ -66,7 +69,8 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -
     const result: VolumeHandle[] = [];
     for (const sx of [-1, 0, 1] as const)
       for (const sy of [-1, 0, 1] as const) {
-        if (Math.abs(sx) + Math.abs(sy) === 1)
+        // Sides resize one way, corners both (no controller needed for either).
+        if (sx !== 0 || sy !== 0)
           result.push({
             kind: 'volume-resize',
             id,
@@ -86,7 +90,7 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -
       top: true,
       ...volumeHandlePoint(volume, { sx: 0, sy: 0, top: true }),
     });
-    return result;
+    return [...result, { kind: 'volume-rotate', id, region, ...volumeRotatePoint(volume) }];
   }
   if (kind === 'wall') {
     const w = plan.walls.find((x) => x.id === id);
@@ -187,6 +191,31 @@ export function volumeHandlePoint(v: VolumeBounds, h: ResizeAxes): { x: number; 
     w = (h.sy * v.depth) / 2;
   return { x: v.x + c * u - s * w, y: v.y + s * u + c * w, z: v.z + v.height * (h.top ? 1 : 0.5) };
 }
+/** How far the turn handle stands out past the box's back edge, inches. */
+export const ROTATE_HANDLE_OFFSET_IN = 10;
+
+/** The turn handle: level with the top, out past the middle of the box's +depth side. */
+export function volumeRotatePoint(v: VolumeBounds): { x: number; y: number; z: number } {
+  const w = v.depth / 2 + ROTATE_HANDLE_OFFSET_IN;
+  return { x: v.x - Math.sin(v.yaw) * w, y: v.y + Math.cos(v.yaw) * w, z: v.z + v.height };
+}
+
+/** Angle of a plan point around a center, radians. */
+export function angleAround(center: { x: number; y: number }, p: { x: number; y: number }): number {
+  return Math.atan2(p.y - center.y, p.x - center.x);
+}
+
+/**
+ * The box's yaw after the turn handle moved from `startAngle` to `angle`
+ * around its center (both from angleAround), the change wrapped to the
+ * shortest way round so crossing +-180 degrees doesn't spin it.
+ */
+export function rotatedYaw(startYaw: number, startAngle: number, angle: number): number {
+  let d = angle - startAngle;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  return startYaw + d;
+}
+
 /** Local-axis resize: the opposite side and the bottom remain fixed. */
 export function resizeVolume(
   v: VolumeBounds,
