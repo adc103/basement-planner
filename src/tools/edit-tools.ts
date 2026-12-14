@@ -2201,7 +2201,7 @@ export class EditToolsSystem extends createSystem({
           kind = drag.region ? Selection.HiddenRegion : Selection.Fixture;
           id = drag.id;
         } else if (drag.kind === 'pin') {
-          kind = 'pin';
+          kind = Selection.Fixture;
           id = drag.markerId;
         } else if (drag.kind === 'aperture') {
           kind = drag.cutout ? 'cutout' : 'door';
@@ -2219,7 +2219,7 @@ export class EditToolsSystem extends createSystem({
       } else if (this.hoverHandle) {
         const h = this.hoverHandle;
         if (h.kind === 'object-move') {
-          kind = h.target === 'region' ? Selection.HiddenRegion : h.target === 'pin' ? 'pin' : Selection.Fixture;
+          kind = h.target === 'region' ? Selection.HiddenRegion : Selection.Fixture;
           id = h.id;
         } else if (h.kind === 'volume-resize' || h.kind === 'volume-rotate') {
           kind = h.region ? Selection.HiddenRegion : Selection.Fixture;
@@ -2241,7 +2241,7 @@ export class EditToolsSystem extends createSystem({
           id = plan.walls.find((w) => w.a === h.nodeId || w.b === h.nodeId)?.id ?? '';
         }
       } else if (this.pinHit) {
-        kind = 'pin';
+        kind = Selection.Fixture;
         id = this.pinHit.id;
       } else if (this.hiddenHit) {
         kind = Selection.HiddenRegion;
