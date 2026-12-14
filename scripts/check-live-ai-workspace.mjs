@@ -145,7 +145,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           {kind:'placeFixture',fixture:{id,assetId,kind:'new',shape:'box',category:'table',x:25,y:-75,z:0,width:24,depth:18,height:30,yaw:.25,attachment:{kind:'floor'}}}
         ]});
         const pending=await waitFor(()=>planSpace.getObjectByName('FixtureLoading:'+id));
-        if(!pending)return {placeholder:false};
+        if(!pending){
+          // Say what the fixture became instead, so a CI failure explains itself.
+          const names=[];planSpace.traverse(o=>{if(o.name.endsWith(':'+id))names.push(o.name);});
+          return {placeholder:false,names,inPreview:!!review.previewPlan?.fixtures.some(f=>f.id===id),model:!!review.previewPlan?.models?.[assetId]};
+        }
         const fill=pending.getObjectByName('Loading fixture fill');
         const before={position:pending.position.toArray(),yaw:pending.rotation.y,size:fill?.scale.toArray(),opacity:fill?.material.opacity,outline:!!pending.getObjectByName('Loading fixture outline')};
         // Edit using the exact transactional target that controller grip
