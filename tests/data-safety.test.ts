@@ -7,7 +7,7 @@ import { addWallBetween } from '../src/core/ops';
 import { createPlanSession } from '../src/app/planSession';
 import { readLayoutVariants } from '../src/app/plan-variants';
 import { createEmptyPlan, FixtureSchema, RoomSchema } from '../src/core/plan';
-import { dropOldStorage, loadSavedPlan, savePlan } from '../src/core/persistence';
+import { loadSavedPlan, savePlan } from '../src/core/persistence';
 import { setWholeFloorFinish } from '../src/core/flooring';
 import { reconcileScanFixtures } from '../src/core/roomScan';
 import { PlanStore } from '../src/core/store';
@@ -33,19 +33,14 @@ afterEach(() => {
 });
 
 describe('saved plans and variants', () => {
-  it('keeps an exact copy of unreadable data and rejects invalid replacement plans', () => {
+  it('opens a new plan over unreadable data, replaces it on save, and rejects invalid plans', () => {
     const storage = memoryStorage();
-    const unreadable = '{broken JSON';
-    storage.setItem(PLAN_KEY, unreadable);
+    storage.setItem(PLAN_KEY, '{broken JSON');
     const session = createPlanSession({ storage });
-    expect(session.loadWarning).toContain('raw backup');
+    expect(session.loadWarning).toContain('could not be read');
     expect(session.restored).toBe(false);
-    expect(storage.getItem(PLAN_KEY)).toBe(unreadable);
-    const backup = PLAN_KEY + ':unreadable';
-    expect(storage.getItem(backup)).toBe(unreadable);
     expect(savePlan(session.store.plan, storage)).toBe(true);
-    dropOldStorage(storage);
-    expect(storage.getItem(backup)).toBe(unreadable);
+    expect(loadSavedPlan(storage).restored).toBe(true);
     const before = storage.getItem(PLAN_KEY);
     const invalid = createEmptyPlan();
     invalid.rooms.push({ ...RoomSchema.parse({ id: 'room', name: 'Room', seed: { x: 0, y: 0 } }), ceilingHeight: 0 });
@@ -53,24 +48,6 @@ describe('saved plans and variants', () => {
     expect(savePlan(invalid, storage)).toBe(false);
     expect(storage.getItem(PLAN_KEY)).toBe(before);
     session.dispose();
-  });
-
-  it('does not overwrite the original when backup storage is full', () => {
-    const storage = memoryStorage();
-    storage.setItem(PLAN_KEY, 'unreadable');
-    vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(loadSavedPlan(storage).warning).toContain('kept in place');
-    expect(savePlan(createEmptyPlan(), storage)).toBe(false);
-    expect(storage.getItem(PLAN_KEY)).toBe('unreadable');
-  });
-
-  it('keeps preference keys during startup cleanup', () => {
-    const storage = memoryStorage();
-    for (const key of ['bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers']) storage.setItem(key, 'false');
-    storage.setItem('bp:old', 'true');
-    expect(dropOldStorage(storage)).toEqual(['bp:old']);
-    expect(storage.length).toBe(4);
   });
 
   it('salvages valid layouts on either side of a malformed variant', () => {
@@ -216,7 +193,7 @@ describe('capture storage', () => {
     }
   }
 
-  const metadata = (name: string, hasSplat: boolean): CaptureMeta => ({
+  const metadata = (name: string, hasSplat: boolean): Omit<CaptureMeta, 'storageId'> => ({
     name, importedAt: name, bytes: 10, hasSplat,
     analysis: {} as CaptureMeta['analysis'],
     pose: { x: 4, y: 5, yaw: 1 }, fit: null, up: { axis: 1, sign: 1 },
@@ -251,7 +228,7 @@ describe('capture storage', () => {
   it('clears capture metadata when private file storage is unavailable', async () => {
     const storage = memoryStorage();
     vi.stubGlobal('localStorage', storage);
-    storage.setItem(CAPTURE_KEY, JSON.stringify(metadata('first', false)));
+    storage.setItem(CAPTURE_KEY, JSON.stringify({ ...metadata('first', false), storageId: 'generation-00000000-0000-4000-8000-000000000000' }));
     vi.stubGlobal('navigator', { storage: { getDirectory: async () => { throw new Error('access denied'); } } });
     expect(loadCaptureMeta()?.name).toBe('first');
     await expect(clearCapture()).resolves.toBeUndefined();

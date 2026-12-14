@@ -39,15 +39,6 @@ const provenanceFields = {
   confidence: z.number().min(0).max(1).nullable().default(null),
 };
 
-export const LevelSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** Floor elevation, inches, relative to the main floor. */
-  elevation: z.number().default(0),
-});
-export type Level = z.infer<typeof LevelSchema>;
-export const DEFAULT_LEVEL = 'L1';
-
 export const NodeSchema = z.object({
   id: z.string(),
   x: z.number(),
@@ -82,7 +73,6 @@ export const WallSchema = z.object({
   paint: z.enum(['black', 'white', 'gray']).nullable().default(null),
   /** An existing wall marked to be torn out (phase: demolish). Ignored for 'new' walls. */
   demolish: z.boolean().default(false),
-  level: z.string().default(DEFAULT_LEVEL),
   ...elementFields,
   ...provenanceFields,
 });
@@ -266,8 +256,6 @@ export const FixtureSchema = z.discriminatedUnion('shape', [
   z.object({
     ...fixtureFields, shape: z.literal('box'), attachment: floorAttachment,
     yaw: z.number().default(0),
-    /** Optional measured footprint in normalized local coordinates. */
-    outline: z.array(PointSchema).min(3).optional(),
     /** Soffits drawn under measured joists can follow them until explicitly resized. */
     toJoists: z.boolean().default(false),
   }),
@@ -371,8 +359,6 @@ export const SettingsSchema = z.object({
   showCeiling: z.boolean().default(false),
   /** How real (existing) walls are drawn: like planned walls, as outlines, or not at all. */
   realWalls: z.enum(['shown', 'outline', 'hidden']).default('shown'),
-  /** Floor finish for the area outside named rooms. */
-  floorFinish: z.enum(FINISHES).default('none'),
   defaultFloorFinish: z.enum(FINISHES).default('none'),
   defaultFloorMaterialId: MaterialIdSchema.optional(),
   /** Default underside height for new soffits, inches. */
@@ -404,7 +390,6 @@ export const PlanSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   settings: SettingsSchema,
-  levels: z.array(LevelSchema).default([{ id: DEFAULT_LEVEL, name: 'Basement', elevation: 0 }]),
   nodes: z.array(NodeSchema).default([]),
   walls: z.array(WallSchema).default([]),
   openings: z.array(OpeningSchema).default([]),
@@ -416,11 +401,6 @@ export const PlanSchema = z.object({
   rooms: z.array(RoomSchema).default([]),
   measures: z.array(MeasureSchema).default([]),
   constraints: z.array(ConstraintSchema).default([]),
-  /** Scanned floor area, cells in the room's axis frame (see core/footprint.ts). */
-  footprint: z
-    .object({ axis: z.number(), cell: z.number().positive(), rows: z.array(z.tuple([z.number(), z.number(), z.number()])) })
-    .nullable()
-    .default(null),
   /**
    * Two reference points (plan space) recorded on real-world corners.
    * Re-clicking the same two physical corners realigns the plan.
@@ -467,7 +447,6 @@ export function parsePlan(json: unknown): Plan {
     if (f.shape === 'point' && f.attachment.kind === 'wall' && !wallIds.has(f.attachment.wallId)) f.attachment = { kind: 'floor' };
   }
   plan.constraints = plan.constraints.filter((c) => wallIds.has(c.a) && (c.b === null || wallIds.has(c.b)));
-  if (!plan.levels.length) plan.levels.push({ id: DEFAULT_LEVEL, name: 'Basement', elevation: 0 });
   return plan;
 }
 

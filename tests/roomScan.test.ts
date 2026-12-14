@@ -278,7 +278,7 @@ it('fits a rectangular scanned fixture and keeps every resize on its own axis',a
   const corners=[[-30,-15],[30,-15],[28,15],[-29,15]].flatMap(([x,y])=>[0,32].map(z=>({p:{x:70+c*x-s*y,y:90+s*x+c*y},z})));
   const plan=createEmptyPlan(),[f]=fixturesFromScan(plan,[{label:'table',corners}]);
   if(f.shape!=='box')throw Error('Expected scanned box');
-  expect(f.outline).toBeUndefined();expect(f.width).toBeCloseTo(60,6);expect(f.depth).toBeCloseTo(30,6);expect(f.yaw).toBeCloseTo(yaw,6);
+  expect(f.width).toBeCloseTo(60,6);expect(f.depth).toBeCloseTo(30,6);expect(f.yaw).toBeCloseTo(yaw,6);
   plan.fixtures.push(f);
   const poly=fixtureFootprint(plan,f),bounds=volumeBounds(plan,f.id,false)!;
   const handles=handlesFor(plan,'fixture',f.id);expect(handles).toHaveLength(5);
@@ -312,7 +312,7 @@ it('uses the projected plane tangent and inward normal with translated, rotated 
   expect((w.b.x-w.a.x)*inward.x+(w.b.y-w.a.y)*inward.y).toBeCloseTo(0,8);
 });
 
-it('resizes a legacy skewed scan box through the actual store edit path',async()=>{
+it('resizes a skewed scan box through the actual store edit path',async()=>{
   const {createEmptyPlan,boxFixture}=await import('../src/core/plan');
   const {PlanStore}=await import('../src/core/store');
   const {updateFixture}=await import('../src/core/ops');
@@ -320,7 +320,6 @@ it('resizes a legacy skewed scan box through the actual store edit path',async()
   const {handlesFor,resizeVolume,volumeBounds}=await import('../src/core/handles');
   const plan=createEmptyPlan(),f=boxFixture({id:'scan-box',kind:'real',source:'scan',category:'table',label:'Table',locked:false},[{x:0,y:0},{x:60,y:0},{x:56,y:30},{x:3,y:30}],0,32,.15);
   if(f.shape!=='box')throw Error('Expected box');
-  f.outline=[{x:-.5,y:-.5},{x:.5,y:-.5},{x:.4,y:.5},{x:-.4,y:.5}];
   plan.fixtures.push(f);const store=new PlanStore(plan);
   for(const axis of [[-1,0],[1,0],[0,-1],[0,1],[0,0]]){
     const h=handlesFor(store.plan,'fixture',f.id).find(h=>h.kind==='volume-resize'&&h.sx===axis[0]&&h.sy===axis[1]);
@@ -329,7 +328,7 @@ it('resizes a legacy skewed scan box through the actual store edit path',async()
     const next=resizeVolume(v,h,8*(h.sx*Math.cos(v.yaw)-h.sy*Math.sin(v.yaw)),8*(h.sx*Math.sin(v.yaw)+h.sy*Math.cos(v.yaw)),8,false);
     store.edit('Resize',d=>updateFixture(d,f.id,{x:next.x,y:next.y,width:next.width,depth:next.depth,...(h.top?{height:next.height}:{})}));
     const actual=store.plan.fixtures[0];if(actual.shape!=='box')throw Error('Expected box');
-    expect(actual.outline).toBeUndefined();expect(actual.width).toBeCloseTo(next.width);expect(actual.depth).toBeCloseTo(next.depth);expect(actual.height).toBeCloseTo(next.height);
+    expect(actual.width).toBeCloseTo(next.width);expect(actual.depth).toBeCloseTo(next.depth);expect(actual.height).toBeCloseTo(next.height);
     const poly=fixtureFootprint(store.plan,actual);
     expect(dist(poly[0],poly[1])).toBeCloseTo(actual.width);
     expect(dist(poly[1],poly[2])).toBeCloseTo(actual.depth);

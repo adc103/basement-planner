@@ -113,10 +113,10 @@ class CaptureService {
     scene = upright(scene, up);
     const { wallSlice: _slice, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
-    let meta: CaptureMeta = { name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null };
+    let meta: CaptureMeta;
     try {
       if (revision !== this.captureRevision) return;
-      meta = await saveCapture(meta, files.mesh, files.spz);
+      meta = await saveCapture({ name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null }, files.mesh, files.spz);
     } catch {
       if (revision === this.captureRevision) this.emit('Not enough storage on this device to keep the capture.');
       return;

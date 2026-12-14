@@ -4,28 +4,6 @@ import { createEmptyPlan, parsePlan, PlanSchema, type Plan } from './plan.js';
 const KEY = 'bp:plan:v2';
 export const VARIANTS_KEY = 'bp:plan-variants:v1';
 
-/**
- * The app's own storage keys (localStorage). Anything else under `bp:` was left
- * by an older version of the app and is removed at startup (dropOldStorage).
- */
-const CURRENT_KEYS = [AI_CONFIG_KEY, KEY, 'bp:capture:v1', 'bp:plan-anchor:', 'bp:plan-roomfit:', 'bp:dev', 'bp:ai-workspace', 'bp:plan-variants:', 'bp:show', 'bp:sound-effects', 'bp:haptics', 'bp:depth-occlusion', 'bp:sharp-text-layers', 'bp:scene-brightness'];
-
-/** Remove what older versions of the app left in localStorage. */
-export function dropOldStorage(storage: (KV & { length: number; key(i: number): string | null; removeItem(key: string): void }) | null = defaultStorage() as never): string[] {
-  const dropped: string[] = [];
-  try {
-    if (!storage) return dropped;
-    for (let i = storage.length - 1; i >= 0; i--) {
-      const k = storage.key(i);
-      if (k?.startsWith('bp:') && !CURRENT_KEYS.some((c) => k.startsWith(c))) dropped.push(k);
-    }
-    for (const k of dropped) storage.removeItem(k);
-  } catch {
-    // Storage blocked: nothing to tidy.
-  }
-  return dropped;
-}
-
 /** Minimal storage interface so tests can pass a fake. */
 export interface KV {
   getItem(key: string): string | null;
@@ -41,26 +19,11 @@ function defaultStorage(): KV | null {
   }
 }
 
-/** Keep the exact bytes, including data from newer app versions. Never replace a different backup. */
-function backupUnreadable(storage: KV, key: string, raw: string): string {
-  const prefix = key + ':unreadable';
-  for (let i = 0; ; i++) {
-    const backup = i ? prefix + ':' + i : prefix;
-    const existing = storage.getItem(backup);
-    if (existing === raw) return backup;
-    if (existing === null) {
-      storage.setItem(backup, raw);
-      return backup;
-    }
-  }
-}
-
 export function loadSavedPlan(storage: KV | null = defaultStorage()): { plan: Plan; restored: boolean; warning?: string } {
   if (!storage) return { plan: createEmptyPlan(), restored: false };
-  const key = KEY;
   let raw: string | null;
   try {
-    raw = storage.getItem(key);
+    raw = storage.getItem(KEY);
   } catch {
     return { plan: createEmptyPlan(), restored: false, warning: 'Browser storage could not be read. Your saved plan could not be opened.' };
   }
@@ -68,27 +31,14 @@ export function loadSavedPlan(storage: KV | null = defaultStorage()): { plan: Pl
   try {
     return { plan: planFromJson(raw), restored: true };
   } catch {
-    let warning: string;
-    try {
-      const backup = backupUnreadable(storage, key, raw);
-      warning = `The saved plan is unreadable. A raw backup was kept in browser storage (${backup}). A temporary empty plan is open.`;
-    } catch {
-      warning = 'The saved plan is unreadable and could not be backed up. It will be kept in place until a backup can be saved.';
-    }
-    return { plan: createEmptyPlan(), restored: false, warning };
+    return { plan: createEmptyPlan(), restored: false, warning: 'The saved plan could not be read, so a new plan is open. It replaces the old one on the next change.' };
   }
 }
 
 export function savePlan(plan: Plan, storage: KV | null = defaultStorage()): boolean {
   if (!storage) return false;
   try {
-    const serialized = JSON.stringify(PlanSchema.parse(plan));
-    const current = storage.getItem(KEY);
-    if (current !== null) {
-      try { planFromJson(current); }
-      catch { backupUnreadable(storage, KEY, current); }
-    }
-    storage.setItem(KEY, serialized);
+    storage.setItem(KEY, JSON.stringify(PlanSchema.parse(plan)));
     return true;
   } catch (e) {
     console.warn('[planner] could not save plan', e);
