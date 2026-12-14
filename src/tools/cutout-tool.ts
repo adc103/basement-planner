@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { editTarget } from '../app/edit-target.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
@@ -59,8 +60,15 @@ export class CutoutToolSystem extends createSystem({
 }) {
   private select = new RightSelectTracker();
   private face: Face | null = null;
-  private faceCache = {wall:null!,length:0,a:new Vector3(),dir:new Vector3(),n:new Vector3(),out:0} as Face;
-  private plannedCache = {at:new Vector3(),n:new Vector3()};
+  private faceCache = {
+    wall: null!,
+    length: 0,
+    a: new Vector3(),
+    dir: new Vector3(),
+    n: new Vector3(),
+    out: 0,
+  } as Face;
+  private plannedCache = { at: new Vector3(), n: new Vector3() };
   private vertexA = new Vector3();
   private vertexB = new Vector3();
   private points: FacePoint[] = [];
@@ -88,11 +96,30 @@ export class CutoutToolSystem extends createSystem({
 
   init(): void {
     this.root.name = 'CutoutTool';
-    this.outline = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: COLOR, depthTest: false, transparent: true }));
-    this.guides = new LineSegments(new BufferGeometry(), new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }));
-    this.cursor = new Mesh(new RingGeometry(0.02, 0.032, 24), new MeshBasicMaterial({ color: COLOR, depthTest: false, transparent: true }));
+    this.outline = new LineSegments(
+      new BufferGeometry(),
+      new LineBasicMaterial({ color: COLOR, depthTest: false, transparent: true }),
+    );
+    this.guides = new LineSegments(
+      new BufferGeometry(),
+      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+    );
+    this.cursor = new Mesh(
+      new RingGeometry(0.02, 0.032, 24),
+      new MeshBasicMaterial({ color: COLOR, depthTest: false, transparent: true }),
+    );
     // The edge that would close a free shape, faint until you are on the first corner.
-    this.closingLine = new LineSegments(new BufferGeometry(), new LineDashedMaterial({ color: COLOR, dashSize: 0.04, gapSize: 0.04, depthTest: false, transparent: true, opacity: 0.6 }));
+    this.closingLine = new LineSegments(
+      new BufferGeometry(),
+      new LineDashedMaterial({
+        color: COLOR,
+        dashSize: 0.04,
+        gapSize: 0.04,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.6,
+      }),
+    );
     reservePositions(this.outline, 520);
     reservePositions(this.guides, 8, true);
     reservePositions(this.closingLine, 2, true);
@@ -103,9 +130,13 @@ export class CutoutToolSystem extends createSystem({
     }
     this.world.createTransformEntity(this.root);
     this.root.visible = false;
-    this.cleanupFuncs.push(registerSpatialTool(this.world, ['cutout'], {
-      id: 'cutout', onUpdate: ctx => this.onUpdate(ctx), onExit: ctx => this.onExit(ctx),
-    }));
+    this.cleanupFuncs.push(
+      registerSpatialTool(this.world, ['cutout'], {
+        id: 'cutout',
+        onUpdate: (ctx) => this.onUpdate(ctx),
+        onExit: (ctx) => this.onExit(ctx),
+      }),
+    );
     this.cleanupFuncs.push(() => {
       for (const o of [this.outline, this.guides, this.cursor, this.closingLine]) {
         o.geometry.dispose();
@@ -119,7 +150,7 @@ export class CutoutToolSystem extends createSystem({
     this.pending = this.current = null;
     this.planned = null;
     this.closing = false;
-    feedback.edge('snap',null);
+    feedback.edge('snap', null);
     this.select.reset();
     this.plannedSaid = '';
     this.plannedFrames = 0;
@@ -129,21 +160,24 @@ export class CutoutToolSystem extends createSystem({
   }
 
   private onUpdate(ctx: ToolContext): void {
-    const {app, dimensionHud} = ctx;
+    const { app, dimensionHud } = ctx;
     this.hud = dimensionHud;
     this.root.visible = true;
     const free = app.getValue(AppState, 'cutoutShape') === 'free';
     this.aim();
-    feedback.edge('snap',this.current?.guides.length?this.current.guides[0]!.axis:null);
+    feedback.edge('snap', this.current?.guides.length ? this.current.guides[0]!.axis : null);
     // Resting on a planned wall for a moment (not just sweeping past): say why nothing will happen.
     this.plannedFrames = this.planned ? this.plannedFrames + 1 : 0;
     const onPlanned = this.plannedFrames > 10 ? 'planned' : this.planned ? this.plannedSaid : '';
     if (onPlanned !== this.plannedSaid) {
       this.plannedSaid = onPlanned;
-      if (onPlanned) this.say(app, 'That is a planned wall. Cut-outs go in real walls: trace or import them first.');
+      if (onPlanned) say(app, 'That is a planned wall. Cut-outs go in real walls: trace or import them first.');
     }
     // Close a free shape from the B button or the menu's Finish.
-    if (this.input.xr.gamepads.right?.getButtonDown(InputComponent.B_Button) || app.getValue(AppState, 'finishRequested')) {
+    if (
+      this.input.xr.gamepads.right?.getButtonDown(InputComponent.B_Button) ||
+      app.getValue(AppState, 'finishRequested')
+    ) {
       app.setValue(AppState, 'finishRequested', false);
       if (free && this.points.length >= 3) this.commit(app, this.points);
       else if (this.points.length) this.reset(app, 'Cut-out cancelled.');
@@ -209,7 +243,11 @@ export class CutoutToolSystem extends createSystem({
     // Near the first corner of a shape with 3 or more: it snaps onto it, to close.
     const first = this.points[0];
     this.closing = false;
-    if (first && this.points.length >= 3 && Math.hypot(this.current.p.u - first.u, this.current.p.v - first.v) <= Math.max(CLOSE_IN, tol)) {
+    if (
+      first &&
+      this.points.length >= 3 &&
+      Math.hypot(this.current.p.u - first.u, this.current.p.v - first.v) <= Math.max(CLOSE_IN, tol)
+    ) {
       this.current = { p: { ...first }, guides: [] };
       this.closing = true;
     }
@@ -226,29 +264,40 @@ export class CutoutToolSystem extends createSystem({
     const n = this.faceCache.n.set(-dir.z, 0, dir.x);
     // Face the side you are on.
     if ((this.o.x - wa.x) * n.x + (this.o.z - wa.z) * n.z < 0) n.negate();
-    const f=this.faceCache; f.wall=wall;f.length=lenM/INCH_M;f.a.set(wa.x,0,wa.z);f.out=(wall.thickness/2+0.3)*INCH_M;return f;
+    const f = this.faceCache;
+    f.wall = wall;
+    f.length = lenM / INCH_M;
+    f.a.set(wa.x, 0, wa.z);
+    f.out = (wall.thickness / 2 + 0.3) * INCH_M;
+    return f;
   }
 
   private place(app: Entity, free: boolean): void {
     const hit = this.pending;
     this.pending = null;
     if (!hit || !this.face) {
-      this.say(app, this.points.length ? 'Point at the same wall.' : 'Point at a real wall (trace or import it first).');
+      say(app, this.points.length ? 'Point at the same wall.' : 'Point at a real wall (trace or import it first).');
       return;
     }
     const p = hit.p;
     if (!free) {
       if (!this.points.length) {
         this.points.push(p);
-        return this.say(app, 'Now pinch the opposite corner.');
+        return say(app, 'Now pinch the opposite corner.');
       }
       return this.commit(app, rectCutout(this.points[0]!, p));
     }
     const first = this.points[0];
-    if (first && this.points.length >= 3 && (this.closing || Math.hypot(p.u - first.u, p.v - first.v) <= CLOSE_IN)) return this.commit(app, this.points);
-    if (this.points.length >= 256) return this.say(app, 'Close the cut-out before adding more corners.');
+    if (first && this.points.length >= 3 && (this.closing || Math.hypot(p.u - first.u, p.v - first.v) <= CLOSE_IN))
+      return this.commit(app, this.points);
+    if (this.points.length >= 256) return say(app, 'Close the cut-out before adding more corners.');
     this.points.push(p);
-    this.say(app, this.points.length < 3 ? 'Pinch the next corner.' : 'Next corner, or pinch the first corner again to close the shape.');
+    say(
+      app,
+      this.points.length < 3
+        ? 'Pinch the next corner.'
+        : 'Next corner, or pinch the first corner again to close the shape.',
+    );
   }
 
   private commit(app: Entity, points: FacePoint[]): void {
@@ -258,8 +307,8 @@ export class CutoutToolSystem extends createSystem({
       return;
     }
     const wallId = this.face!.wall.id;
-    const id = editTarget().edit('Cut-out', d => addCutout(d, wallId, points));
-    if(id) feedback.emit('commit');
+    const id = editTarget().edit('Cut-out', (d) => addCutout(d, wallId, points));
+    if (id) feedback.emit('commit');
     // Saved in the plan now; what it shows (or what is still needed for that) follows.
     this.reset(app, id ? `Cut-out added. ${previewStatus(id)}` : 'Use a larger outline without crossing its edges.');
   }
@@ -267,7 +316,7 @@ export class CutoutToolSystem extends createSystem({
   private reset(app?: Entity, message?: string): void {
     this.points.length = 0;
     this.face = null;
-    if (app && message) this.say(app, message);
+    if (app && message) say(app, message);
   }
 
   /** Corners so far, the edge to the pointer, guides and the size. */
@@ -290,13 +339,21 @@ export class CutoutToolSystem extends createSystem({
       return;
     }
     const at = (p: FacePoint, out = f.out, target = this.vertexA) =>
-      target.set(f.a.x + f.dir.x * p.u * INCH_M + f.n.x * out, p.v * INCH_M, f.a.z + f.dir.z * p.u * INCH_M + f.n.z * out);
+      target.set(
+        f.a.x + f.dir.x * p.u * INCH_M + f.n.x * out,
+        p.v * INCH_M,
+        f.a.z + f.dir.z * p.u * INCH_M + f.n.z * out,
+      );
     if (cur) {
       this.cursor.position.copy(at(cur.p));
       this.cursor.lookAt(this.tmp.copy(this.cursor.position).add(f.n));
     }
-    const shape = !free && this.points.length && cur ? rectCutout(this.points[0]!, cur.p) : [...this.points, ...(cur && this.points.length ? [cur.p] : [])];
-    const pts = this.outlinePts; pts.length = 0;
+    const shape =
+      !free && this.points.length && cur
+        ? rectCutout(this.points[0]!, cur.p)
+        : [...this.points, ...(cur && this.points.length ? [cur.p] : [])];
+    const pts = this.outlinePts;
+    pts.length = 0;
     // A rectangle preview is closed; a free shape is open until you close it.
     const edges = !free && shape.length === 4 ? 4 : shape.length - 1;
     for (let i = 0; i < edges; i++) {
@@ -312,8 +369,12 @@ export class CutoutToolSystem extends createSystem({
     if (free && cur && this.points.length >= 2 && !this.closing) {
       const p = at(cur.p);
       const q = at(this.points[0]!, f.out, this.vertexB);
-      this.closingPts[0]=p.x; this.closingPts[1]=p.y; this.closingPts[2]=p.z;
-      this.closingPts[3]=q.x; this.closingPts[4]=q.y; this.closingPts[5]=q.z;
+      this.closingPts[0] = p.x;
+      this.closingPts[1] = p.y;
+      this.closingPts[2] = p.z;
+      this.closingPts[3] = q.x;
+      this.closingPts[4] = q.y;
+      this.closingPts[5] = q.z;
       setPositions(this.closingLine, this.closingPts);
       updateDashDistances(this.closingLine);
       this.closingLine.visible = true;
@@ -321,7 +382,8 @@ export class CutoutToolSystem extends createSystem({
     // On the first corner: a bigger ring says "pinch to close".
     this.cursor.scale.setScalar(this.closing ? 1.8 : 1);
     // Level and plumb guides across the wall where the pointer lined up.
-    const g = this.guidePts; g.length = 0;
+    const g = this.guidePts;
+    g.length = 0;
     for (const guide of cur?.guides ?? []) {
       const [p, q] =
         guide.axis === 'u'
@@ -349,9 +411,5 @@ export class CutoutToolSystem extends createSystem({
   private setLabel(text: string, at: Vector3 | null): void {
     if (text && at) this.hud.show(0, text, at);
     else this.hud.clearFrom(0);
-  }
-
-  private say(app: Entity, message: string): void {
-    app.setValue(AppState, 'message', message);
   }
 }

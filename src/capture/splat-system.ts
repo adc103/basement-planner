@@ -1,4 +1,5 @@
-import {hiddenPortalState} from './hidden-portals.js';
+import { say } from '../app/say.js';
+import { hiddenPortalState } from './hidden-portals.js';
 import { createSystem, Group, Matrix4, VisibilityState } from '@iwsdk/core';
 import { upRotation, type Up } from '../core/capture.js';
 import { captureObjectPose } from '../core/scanFit.js';
@@ -20,24 +21,31 @@ export const renderChecks = { lateModeChanges: 0 };
 /** View-dependent colour (SH) kept: Hyperscape uses all 3 degrees and they visibly change the look. */
 export const SH_DEGREE = 3;
 
-type FoveationLayer={fixedFoveation?:number|null};
+type FoveationLayer = { fixedFoveation?: number | null };
 /** Own only the active layer's override, restoring the runtime's previous value. */
 export class SplatFoveation {
-  private layer:FoveationLayer|null=null;
-  private previous:number|null=0;
-  update(layer:FoveationLayer|null,active:boolean):void {
-    if(this.layer&&(this.layer!==layer||!active))this.restore();
-    if(!active||!layer||this.layer===layer)return;
+  private layer: FoveationLayer | null = null;
+  private previous: number | null = 0;
+  update(layer: FoveationLayer | null, active: boolean): void {
+    if (this.layer && (this.layer !== layer || !active)) this.restore();
+    if (!active || !layer || this.layer === layer) return;
     try {
-      const previous=layer.fixedFoveation;
-      if(typeof previous!=='number'&&previous!==null)return;
-      layer.fixedFoveation=1;
-      this.previous=previous;this.layer=layer;
-    }catch{ /* Unsupported, read-only or ended XR layer. */ }
+      const previous = layer.fixedFoveation;
+      if (typeof previous !== 'number' && previous !== null) return;
+      layer.fixedFoveation = 1;
+      this.previous = previous;
+      this.layer = layer;
+    } catch {
+      /* Unsupported, read-only or ended XR layer. */
+    }
   }
-  restore():void {
-    const layer=this.layer;this.layer=null;
-    if(layer)try{layer.fixedFoveation=this.previous;}catch{}
+  restore(): void {
+    const layer = this.layer;
+    this.layer = null;
+    if (layer)
+      try {
+        layer.fixedFoveation = this.previous;
+      } catch {}
   }
 }
 
@@ -65,19 +73,25 @@ export class SplatSystem extends createSystem({
   /** The frame rate asked for while the scan shows (and what to go back to). */
   private rateShown: boolean | null = null;
   private rateSession: XRSession | null = null;
-  private readonly foveation=new SplatFoveation();
-  private readonly restoreFoveation=()=>this.foveation.restore();
+  private readonly foveation = new SplatFoveation();
+  private readonly restoreFoveation = () => this.foveation.restore();
 
-  get hiddenScan(){return this.cuts.hiddenScan;}
+  get hiddenScan() {
+    return this.cuts.hiddenScan;
+  }
   init(): void {
     this.root.name = 'Splat';
     this.root.visible = false;
     this.root.add(this.upright);
     this.world.createTransformEntity(this.root);
     this.cuts.renderer = this.world.renderer;
-    const xr=this.world.renderer.xr;
-    xr.addEventListener('sessionend',this.restoreFoveation);
-    this.cleanupFuncs.push(()=>{xr.removeEventListener('sessionend',this.restoreFoveation);this.foveation.restore();this.cuts.unload();});
+    const xr = this.world.renderer.xr;
+    xr.addEventListener('sessionend', this.restoreFoveation);
+    this.cleanupFuncs.push(() => {
+      xr.removeEventListener('sessionend', this.restoreFoveation);
+      this.foveation.restore();
+      this.cuts.unload();
+    });
     debugLog.live.splatSettings = describeSplatSettings(splatSettings);
   }
 
@@ -87,7 +101,8 @@ export class SplatSystem extends createSystem({
     if (mode !== this.mode && this.appliedFrame === frameClock.n) {
       renderChecks.lateModeChanges++;
       debugLog.live.splatLateMode = renderChecks.lateModeChanges;
-      if (renderChecks.lateModeChanges <= 3) console.info(`[splat] late mode change ${this.mode} -> ${mode} (drawn one frame stale)`);
+      if (renderChecks.lateModeChanges <= 3)
+        console.info(`[splat] late mode change ${this.mode} -> ${mode} (drawn one frame stale)`);
     }
     this.mode = mode;
   }
@@ -104,7 +119,14 @@ export class SplatSystem extends createSystem({
     const pose = capture?.meta.pose ?? null;
     const captureKey = capture?.meta.storageId ?? capture?.meta.importedAt ?? '';
     // Nothing in room coordinates while the plan's place is restoring or lost.
-    const wanted = inXR && roomState.ready && !!capture?.meta.hasSplat && !!pose && (hiddenPortalState.candidates.length>0 || this.mode !== 'off' || ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
+    const wanted =
+      inXR &&
+      roomState.ready &&
+      !!capture?.meta.hasSplat &&
+      !!pose &&
+      (hiddenPortalState.candidates.length > 0 ||
+        this.mode !== 'off' ||
+        ((app.getValue(AppState, 'revealCount') as number) ?? 0) > 0);
     if (!capture?.meta.hasSplat) {
       if (this.cutsFor) this.cuts.unload();
       this.cutsFor = '';
@@ -113,29 +135,49 @@ export class SplatSystem extends createSystem({
       this.cutsFor = captureKey;
       this.failed = false;
       const key = this.cutsFor;
-      void this.cuts.load(key, () => loadCaptureSplat(capture.meta), SH_DEGREE).then((ok) => {
-        if (this.cutsFor !== key) return;
-        if (ok) {
-          this.setUpright(capture);
-          // Hyperscape's RayQuadratic kernel, in the cut-out renderer.
-          app.setValue(AppState, 'splatKernel', 'rayquad');
-          debugLog.live.splatKernel = 'rayquad (own cut-out renderer)';
-        } else {
-          this.failed = true;
-          this.say('The photo scan could not be shown on this device.');
-        }
-      });
+      void this.cuts
+        .load(key, () => loadCaptureSplat(capture.meta), SH_DEGREE)
+        .then((ok) => {
+          if (this.cutsFor !== key) return;
+          if (ok) {
+            this.setUpright(capture);
+            // Hyperscape's RayQuadratic kernel, in the cut-out renderer.
+            app.setValue(AppState, 'splatKernel', 'rayquad');
+            debugLog.live.splatKernel = 'rayquad (own cut-out renderer)';
+          } else {
+            this.failed = true;
+            say(this.queries.app.entities.values().next().value, 'The photo scan could not be shown on this device.');
+          }
+        });
     }
     const shows = wanted && this.cuts.loaded && this.mode === 'reveal';
-    const hidden=this.cuts.updateHidden(wanted&&hiddenPortalState.regions.length>0,pose,capture?.meta.analysis.floorY??0,this.upright.quaternion);
-    this.root.visible = shows||hidden;
-    const {session}=appContext();
-    this.cuts.update(shows, session.review.effectivePlan(session.store.plan), pose, capture?.meta.analysis.floorY ?? 0, this.upright.quaternion, this.world.camera, planSpace);
-    perfContext.splatSet = this.cuts.shown.count ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]` : '';
+    const hidden = this.cuts.updateHidden(
+      wanted && hiddenPortalState.regions.length > 0,
+      pose,
+      capture?.meta.analysis.floorY ?? 0,
+      this.upright.quaternion,
+    );
+    this.root.visible = shows || hidden;
+    const { session } = appContext();
+    this.cuts.update(
+      shows,
+      session.review.effectivePlan(session.store.plan),
+      pose,
+      capture?.meta.analysis.floorY ?? 0,
+      this.upright.quaternion,
+      this.world.camera,
+      planSpace,
+    );
+    perfContext.splatSet = this.cuts.shown.count
+      ? `own ${this.cuts.shown.count.toLocaleString()} [${this.cuts.shown.combo}]`
+      : '';
     this.appliedFrame = frameClock.n;
-    const xr=this.world.renderer.xr;
-    this.foveation.update(xr.getSession()?xr.getBaseLayer() as FoveationLayer|null:null, (shows&&this.cuts.shown.count>0)||hidden);
-    this.frameRate(shows||hidden);
+    const xr = this.world.renderer.xr;
+    this.foveation.update(
+      xr.getSession() ? (xr.getBaseLayer() as FoveationLayer | null) : null,
+      (shows && this.cuts.shown.count > 0) || hidden,
+    );
+    this.frameRate(shows || hidden);
     perfContext.splat = shows ? this.mode : 'off';
     if (shows) splatWork.drawnFrames++;
     const st = this.failed ? 'failed' : this.cutsFor ? (this.cuts.loaded ? 'ready' : 'loading') : 'none';
@@ -143,7 +185,7 @@ export class SplatSystem extends createSystem({
     app.setValue(AppState, 'splatState', st);
     app.setValue(AppState, 'splatLateModes', renderChecks.lateModeChanges);
     debugLog.live.splat = `${st}/${this.mode}`;
-    if ((!shows&&!hidden) || !capture || !pose) return;
+    if ((!shows && !hidden) || !capture || !pose) return;
     const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
     this.root.position.set(o.x, o.y, o.z);
     this.root.rotation.set(0, o.rotY, 0);
@@ -154,7 +196,8 @@ export class SplatSystem extends createSystem({
    * the headset's fastest otherwise. Only on a change; the browser may refuse.
    */
   private frameRate(shown: boolean): void {
-    const session = this.world.renderer.xr.getSession() as (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
+    const session = this.world.renderer.xr.getSession() as
+      (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
     if (session !== this.rateSession) {
       // A new session starts at the browser's own rate.
       this.rateSession = session;
@@ -164,7 +207,12 @@ export class SplatSystem extends createSystem({
     if (!session?.updateTargetFrameRate || !session.supportedFrameRates?.length) return;
     this.rateShown = shown;
     const rates = [...session.supportedFrameRates];
-    const want = shown ? rates.reduce((best, r) => (Math.abs(r - splatSettings.hz) < Math.abs(best - splatSettings.hz) ? r : best), rates[0]!) : Math.max(...rates);
+    const want = shown
+      ? rates.reduce(
+          (best, r) => (Math.abs(r - splatSettings.hz) < Math.abs(best - splatSettings.hz) ? r : best),
+          rates[0]!,
+        )
+      : Math.max(...rates);
     session.updateTargetFrameRate(want).then(
       () => (debugLog.live.frameRate = `${want} Hz${shown ? ' (scan showing)' : ''}`),
       (err: unknown) => (debugLog.live.frameRate = `asked ${want} Hz, refused: ${String(err)}`),
@@ -174,10 +222,8 @@ export class SplatSystem extends createSystem({
   /** The capture's up axis to the scene's: the scan's own frame under its placement. */
   private setUpright(capture: { meta: { up: Up } }): void {
     const m = upRotation(capture.meta.up);
-    this.upright.quaternion.setFromRotationMatrix(new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
-  }
-
-  private say(message: string): void {
-    this.queries.app.entities.values().next().value?.setValue(AppState, 'message', message);
+    this.upright.quaternion.setFromRotationMatrix(
+      new Matrix4().set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1),
+    );
   }
 }

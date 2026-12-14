@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { fixtureCategory } from '../core/roomScan.js';
 import {
   BufferAttribute,
@@ -39,12 +40,17 @@ type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
  * Setup had no room; extraArt (AppState.wallArtTest) adds labelled boxes as
  * if they had arrived as meshes (world meters).
  */
-export const spaceSetupView = { hidden: false, extraArt: [] as Array<{ label: string; corners: Vector3[] }>, extraArtJson: '' };
+export const spaceSetupView = {
+  hidden: false,
+  extraArt: [] as Array<{ label: string; corners: Vector3[] }>,
+  extraArtJson: '',
+};
 
 const v = new Vector3();
 
 function rawPlane(entity: Entity): RawPlane | undefined {
-  return (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as RawPlane | undefined;
+  return (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as
+    RawPlane | undefined;
 }
 
 /** Space Setup's planes in world meters, with their raw labels (lower case). */
@@ -60,20 +66,26 @@ export function collectPlanes(entities: Iterable<Entity>): ScanPlane[] {
       v.set(p.x, p.y, p.z).applyMatrix4(obj.matrixWorld);
       return { x: v.x, y: v.y, z: v.z };
     });
-    const label=(raw.semanticLabel??'').toLowerCase();
+    const label = (raw.semanticLabel ?? '').toLowerCase();
     // Quest / IWSDK wall planes face into the room along local -Y.
-    const n=label==='wall'?v.set(0,-1,0).transformDirection(obj.matrixWorld):undefined;
-    planes.push({label,points,...(n?{normal:{x:n.x,y:n.y,z:n.z}}:{})});
+    const n = label === 'wall' ? v.set(0, -1, 0).transformDirection(obj.matrixWorld) : undefined;
+    planes.push({ label, points, ...(n ? { normal: { x: n.x, y: n.y, z: n.z } } : {}) });
   }
   return planes;
 }
 
 /** Wall art (pictures) as world boxes: from planes so labelled and from labelled meshes' bounds. */
-export function collectWallArt(planes: ScanPlane[], meshes: Iterable<Entity>): Array<{ label: string; corners: Vector3[] }> {
+export function collectWallArt(
+  planes: ScanPlane[],
+  meshes: Iterable<Entity>,
+): Array<{ label: string; corners: Vector3[] }> {
   const out: Array<{ label: string; corners: Vector3[] }> = [];
-  for (const p of planes) if (isWallArtLabel(p.label)) out.push({ label: 'wall art', corners: p.points.map((q) => new Vector3(q.x, q.y, q.z)) });
+  for (const p of planes)
+    if (isWallArtLabel(p.label))
+      out.push({ label: 'wall art', corners: p.points.map((q) => new Vector3(q.x, q.y, q.z)) });
   if (spaceSetupView.hidden) return out;
-  for (const a of spaceSetupView.extraArt) if (isWallArtLabel(a.label)) out.push({ label: 'wall art', corners: a.corners });
+  for (const a of spaceSetupView.extraArt)
+    if (isWallArtLabel(a.label)) out.push({ label: 'wall art', corners: a.corners });
   for (const m of meshes) {
     const label = String(m.getValue(XRMesh, 'semanticLabel') ?? '');
     const obj = m.object3D;
@@ -82,7 +94,9 @@ export function collectWallArt(planes: ScanPlane[], meshes: Iterable<Entity>): A
     const hi = m.getVectorView(XRMesh, 'max');
     obj.updateMatrixWorld(true);
     const corners: Vector3[] = [];
-    for (const x of [lo[0]!, hi[0]!]) for (const y of [lo[1]!, hi[1]!]) for (const z of [lo[2]!, hi[2]!]) corners.push(new Vector3(x, y, z).applyMatrix4(obj.matrixWorld));
+    for (const x of [lo[0]!, hi[0]!])
+      for (const y of [lo[1]!, hi[1]!])
+        for (const z of [lo[2]!, hi[2]!]) corners.push(new Vector3(x, y, z).applyMatrix4(obj.matrixWorld));
     out.push({ label: 'wall art', corners });
   }
   return out;
@@ -94,25 +108,30 @@ export function scanFixtureItems(planes: ScanPlane[], meshes: Iterable<Entity>, 
   const items = collectWallArt(planes, meshes);
   for (const plane of planes) {
     const label = fixtureCategory(plane.label);
-    if (label && label !== 'wall art') items.push({ label, corners: plane.points.map((p) => new Vector3(p.x, p.y, p.z)) });
+    if (label && label !== 'wall art')
+      items.push({ label, corners: plane.points.map((p) => new Vector3(p.x, p.y, p.z)) });
   }
-  if (!spaceSetupView.hidden) for (const item of spaceSetupView.extraArt) {
-    const label = fixtureCategory(item.label);
-    if (label && label !== 'wall art') items.push({ ...item, label });
-  }
-  if (!spaceSetupView.hidden) for (const mesh of meshes) {
-    const label = fixtureCategory(String(mesh.getValue(XRMesh, 'semanticLabel') ?? ''));
-    const object = mesh.object3D;
-    if (!label || label === 'wall art' || !object) continue;
-    const lo = mesh.getVectorView(XRMesh, 'min');
-    const hi = mesh.getVectorView(XRMesh, 'max');
-    object.updateMatrixWorld(true);
-    const corners: Vector3[] = [];
-    for (const x of [lo[0]!, hi[0]!]) for (const y of [lo[1]!, hi[1]!]) for (const z of [lo[2]!, hi[2]!]) {
-      corners.push(new Vector3(x, y, z).applyMatrix4(object.matrixWorld));
+  if (!spaceSetupView.hidden)
+    for (const item of spaceSetupView.extraArt) {
+      const label = fixtureCategory(item.label);
+      if (label && label !== 'wall art') items.push({ ...item, label });
     }
-    items.push({ label, corners });
-  }
+  if (!spaceSetupView.hidden)
+    for (const mesh of meshes) {
+      const label = fixtureCategory(String(mesh.getValue(XRMesh, 'semanticLabel') ?? ''));
+      const object = mesh.object3D;
+      if (!label || label === 'wall art' || !object) continue;
+      const lo = mesh.getVectorView(XRMesh, 'min');
+      const hi = mesh.getVectorView(XRMesh, 'max');
+      object.updateMatrixWorld(true);
+      const corners: Vector3[] = [];
+      for (const x of [lo[0]!, hi[0]!])
+        for (const y of [lo[1]!, hi[1]!])
+          for (const z of [lo[2]!, hi[2]!]) {
+            corners.push(new Vector3(x, y, z).applyMatrix4(object.matrixWorld));
+          }
+      items.push({ label, corners });
+    }
   return items.map(({ label, corners }) => ({
     label,
     corners: corners.map((c) => ({ p: worldToPlan(t, c), z: mToIn(c.y - floorY) })),
@@ -123,7 +142,12 @@ export function scanFixtureItems(planes: ScanPlane[], meshes: Iterable<Entity>, 
 function tally(labels: string[]): string {
   const n = new Map<string, number>();
   for (const l of labels) n.set(l || '(none)', (n.get(l || '(none)') ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1]).map(([l, k]) => `${l}×${k}`).join(' ') || 'none';
+  return (
+    [...n]
+      .sort((a, b) => b[1] - a[1])
+      .map(([l, k]) => `${l}×${k}`)
+      .join(' ') || 'none'
+  );
 }
 
 const COLOURS: Record<string, number> = { wall: 0xffffff, door: 0x3ddc84, window: 0x4aa8ff, art: 0xffd400 };
@@ -191,7 +215,10 @@ export class SpaceSetupSystem extends createSystem({
       spaceSetupView.extraArtJson = extra;
       try {
         const list = extra ? (JSON.parse(extra) as Array<{ label: string; corners: number[][] }>) : [];
-        spaceSetupView.extraArt = list.map((a) => ({ label: a.label, corners: a.corners.map(([x, y, z]) => new Vector3(x, y, z)) }));
+        spaceSetupView.extraArt = list.map((a) => ({
+          label: a.label,
+          corners: a.corners.map(([x, y, z]) => new Vector3(x, y, z)),
+        }));
       } catch {
         spaceSetupView.extraArt = [];
       }
@@ -225,7 +252,9 @@ export class SpaceSetupSystem extends createSystem({
         this.seenKey = seen;
         this.rereadAt = this.elapsed + REREAD_S;
         this.planesCache = collectPlanes(this.queries.planes.entities);
-        const art = collectWallArt(this.planesCache, this.queries.meshes.entities).map((a) => a.corners.map((c) => `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`).join(';')).join('|');
+        const art = collectWallArt(this.planesCache, this.queries.meshes.entities)
+          .map((a) => a.corners.map((c) => `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`).join(';'))
+          .join('|');
         const sig = `${state}|${art}|${this.planesCache.map((p) => `${p.label}:${p.normal?.x.toFixed(3)},${p.normal?.z.toFixed(3)}:${p.points.map((q) => `${q.x.toFixed(2)},${q.z.toFixed(2)}`).join(' ')}`).join('|')}`;
         if (sig !== this.planesSig) {
           this.planesSig = sig;
@@ -245,10 +274,11 @@ export class SpaceSetupSystem extends createSystem({
         }
       } else if (walls === 0) {
         if (state === 'found') app.setValue(AppState, 'roomSetup', 'none');
-        else if (state === 'looking' && this.elapsed - this.startedAt > LOOK_S) app.setValue(AppState, 'roomSetup', 'none');
+        else if (state === 'looking' && this.elapsed - this.startedAt > LOOK_S)
+          app.setValue(AppState, 'roomSetup', 'none');
         else if (state === 'scanning' && this.elapsed - this.scanStartedAt > SCAN_WAIT_S) {
           app.setValue(AppState, 'roomSetup', 'failed');
-          app.setValue(AppState, 'message', 'No room came back from the scan.');
+          say(app, 'No room came back from the scan.', 'error');
         }
       }
     }
@@ -272,7 +302,8 @@ export class SpaceSetupSystem extends createSystem({
 
   private canScan(app: Entity): boolean {
     if (this.scanTried) return false;
-    const session = this.world.renderer.xr.getSession() as (XRSession & { initiateRoomCapture?: () => Promise<void> }) | null;
+    const session = this.world.renderer.xr.getSession() as
+      (XRSession & { initiateRoomCapture?: () => Promise<void> }) | null;
     return typeof session?.initiateRoomCapture === 'function' || !!app.getValue(AppState, 'roomCaptureEmulated');
   }
 
@@ -280,14 +311,15 @@ export class SpaceSetupSystem extends createSystem({
   private async scan(app: Entity): Promise<void> {
     if (!this.canScan(app)) {
       app.setValue(AppState, 'roomSetup', 'failed');
-      app.setValue(AppState, 'message', 'Quest can only open the room scan once per visit. Use Settings, Physical space, Space Setup.');
+      say(app, 'Quest can only open the room scan once per visit. Use Settings, Physical space, Space Setup.');
       return;
     }
     this.scanTried = true;
     this.scanStartedAt = this.elapsed;
     app.setValue(AppState, 'roomSetup', 'scanning');
-    app.setValue(AppState, 'message', 'Scan your room: look around every wall, then come back here.');
-    const session = this.world.renderer.xr.getSession() as (XRSession & { initiateRoomCapture?: () => Promise<void> }) | null;
+    say(app, 'Scan your room: look around every wall, then come back here.');
+    const session = this.world.renderer.xr.getSession() as
+      (XRSession & { initiateRoomCapture?: () => Promise<void> }) | null;
     try {
       if (typeof session?.initiateRoomCapture === 'function') await session.initiateRoomCapture();
       else {
@@ -300,14 +332,18 @@ export class SpaceSetupSystem extends createSystem({
     } catch (err) {
       console.warn('[space-setup] room scan did not run', err);
       app.setValue(AppState, 'roomSetup', 'failed');
-      app.setValue(AppState, 'message', 'The room scan did not open. Use Settings, Physical space, Space Setup, then come back.');
+      say(app, 'The room scan did not open. Use Settings, Physical space, Space Setup, then come back.', 'error');
     }
   }
 
   private describe(app: Entity, planes: ScanPlane[]): void {
     const settings = appContext().session.store.plan.settings;
     const t = appContext().transform;
-    const walls = wallsFromScan(planes, (w) => ({ p: worldToPlan(t, { x: w.x, z: w.z }), y: w.y }), settings.foundationThickness).walls;
+    const walls = wallsFromScan(
+      planes,
+      (w) => ({ p: worldToPlan(t, { x: w.x, z: w.z }), y: w.y }),
+      settings.foundationThickness,
+    ).walls;
     const doors = planes.filter((p) => p.label.startsWith('door')).length;
     const windows = planes.filter((p) => p.label.startsWith('window')).length;
     const art = collectWallArt(planes, this.queries.meshes.entities).length;
@@ -341,11 +377,26 @@ export class SpaceSetupSystem extends createSystem({
     }
     for (const a of art) {
       // The box's outline on the wall: its corners' extent, drawn as a rectangle at the box's middle depth.
-      const xs = a.corners.map((c) => c.x), ys = a.corners.map((c) => c.y), zs = a.corners.map((c) => c.z);
-      const [x0, x1, y0, y1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), Math.min(...zs), Math.max(...zs)];
-      const e = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+      const xs = a.corners.map((c) => c.x),
+        ys = a.corners.map((c) => c.y),
+        zs = a.corners.map((c) => c.z);
+      const [x0, x1, y0, y1, z0, z1] = [
+        Math.min(...xs),
+        Math.max(...xs),
+        Math.min(...ys),
+        Math.max(...ys),
+        Math.min(...zs),
+        Math.max(...zs),
+      ];
+      const e = [
+        [x0, z0],
+        [x1, z0],
+        [x1, z1],
+        [x0, z1],
+      ];
       for (let i = 0; i < 4; i++) {
-        const [ax, az] = e[i]!, [bx, bz] = e[(i + 1) % 4]!;
+        const [ax, az] = e[i]!,
+          [bx, bz] = e[(i + 1) % 4]!;
         buckets.art!.push(ax!, y0, az!, bx!, y0, bz!, ax!, y1, az!, bx!, y1, bz!, ax!, y0, az!, ax!, y1, az!);
       }
     }

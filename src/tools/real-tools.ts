@@ -1,5 +1,5 @@
+import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
-import { feedback } from '../input/feedback.js';
 import { registerSpatialTool, registerSurfaceProbe, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
 import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
@@ -312,7 +312,7 @@ export class RealToolsSystem extends createSystem({
     this.pendingMeasure = null;
     if (measureId) {
       appContext().session.store.edit('Remove measurement', (d) => deleteMeasure(d, measureId));
-      return this.say(app, 'Measurement removed.');
+      return say(app, 'Measurement removed.', 'deleted');
     }
     // Real door: one pinch in the doorway, found from Space Setup or the scan.
     // A second try after a miss gets the same chance (the miss is dropped).
@@ -320,14 +320,14 @@ export class RealToolsSystem extends createSystem({
       this.clearPicks();
       return;
     }
-    if (!hit) return this.say(app, 'Aim at a real surface: the dot shows where the ray lands.');
+    if (!hit) return say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Tool.Pins) return this.placePin(app, hit);
     if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
     if (tool === Tool.Soffit && hit.n.y > -0.5)
-      return this.say(app, 'Aim at the underside of the duct or beam (the dot should be on its bottom face).');
+      return say(app, 'Aim at the underside of the duct or beam (the dot should be on its bottom face).');
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (tool !== Tool.Measure && tool !== Tool.Soffit && !vertical)
-      return this.say(app, 'That is a floor or ceiling. Aim at the wall itself.');
+      return say(app, 'That is a floor or ceiling. Aim at the wall itself.');
     // Real wall: one pinch finds the whole wall from Space Setup or the scan.
     if (tool === Tool.RealWall && this.picks.length <= 1 && this.autoWall(app, hit)) {
       this.clearPicks();
@@ -351,7 +351,7 @@ export class RealToolsSystem extends createSystem({
         [Tool.Measure]: 'Now pinch the second point.',
         [Tool.Soffit]: 'Now pinch its underside near the other end.',
       }[tool as 'realwall' | 'realdoor' | 'measure' | 'soffit'];
-      return this.say(app, next);
+      return say(app, next);
     }
     const [a, b] = this.picks;
     this.clearPicks();
@@ -364,10 +364,10 @@ export class RealToolsSystem extends createSystem({
   /** Ceiling tool: the joist underside you pointed at becomes the structure height. */
   private setCeiling(app: Entity, hit: SurfaceHit): void {
     if (hit.n.y > -0.5)
-      return this.say(app, 'Aim up at the bottom of a joist (the dot should be on a surface facing down).');
+      return say(app, 'Aim up at the bottom of a joist (the dot should be on a surface facing down).');
     const h = Math.round(mToIn(hit.p.y) * 4) / 4;
     appContext().session.store.edit('Measure ceiling', (d) => setJoistHeight(d, h));
-    this.say(app, `Joists at ${formatLength(h)}. New walls now go up to them. Pick each room's ceiling in its panel.`);
+    say(app, `Joists at ${formatLength(h)}. New walls now go up to them. Pick each room's ceiling in its panel.`);
   }
 
   /** Soffit tool: two points on a duct or beam's underside make a box around it. */
@@ -380,10 +380,11 @@ export class RealToolsSystem extends createSystem({
     session.store.edit('Add soffit', (d) => {
       id = addSoffitAlong(d, pa, pb, SOFFIT_WIDTH_IN, bottom);
     });
-    if (!id) return this.say(app, 'Those points are too close. Pinch near each end of the duct.');
-    this.say(
+    if (!id) return say(app, 'Those points are too close. Pinch near each end of the duct.');
+    say(
       app,
       `Soffit added: ${formatLength(Math.hypot(pb.x - pa.x, pb.y - pa.y))} long, ${formatLength(bottom)} off the floor. Select it to change its width.`,
+      'done',
     );
   }
 
@@ -470,7 +471,7 @@ export class RealToolsSystem extends createSystem({
       return near(ends.a) && near(ends.b);
     });
     if (dup) {
-      this.say(app, 'That wall is already in the plan.');
+      say(app, 'That wall is already in the plan.');
       return true;
     }
     let doorCount = 0;
@@ -509,9 +510,10 @@ export class RealToolsSystem extends createSystem({
     const doorsText = doorCount
       ? `, with ${doorCount} doorway${doorCount > 1 ? 's' : ''} (delete any that are not)`
       : '';
-    this.say(
+    say(
       app,
       `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}. Undo if it is wrong.`,
+      'done',
     );
     return true;
   }
@@ -592,12 +594,12 @@ export class RealToolsSystem extends createSystem({
       });
     } catch (err) {
       if (err instanceof DoorError) {
-        this.say(app, err.message);
+        say(app, err.message);
         return true;
       }
       throw err;
     }
-    this.say(app, `Real door found: ${formatLength(Math.round(gap.to - gap.from))} wide. Undo if it is wrong.`);
+    say(app, `Real door found: ${formatLength(Math.round(gap.to - gap.from))} wide. Undo if it is wrong.`, 'done');
     return true;
   }
 
@@ -632,11 +634,15 @@ export class RealToolsSystem extends createSystem({
     const pa = toPlan(a);
     const pb = toPlan(b);
     const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-    if (length < 6) return this.say(app, 'Those points are too close. Pinch near both ends of the wall.');
+    if (length < 6) return say(app, 'Those points are too close. Pinch near both ends of the wall.');
     const id = store.edit('Add real wall', (d) =>
       addWallBetween(d, pa, pb, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture' }),
     );
-    this.say(app, id ? `Real wall added: ${formatLength(length)}.` : 'That wall is already in the plan.');
+    say(
+      app,
+      id ? `Real wall added: ${formatLength(length)}.` : 'That wall is already in the plan.',
+      id ? 'done' : 'info',
+    );
   }
 
   private addRealDoor(app: Entity, a: SurfaceHit, b: SurfaceHit): void {
@@ -656,10 +662,10 @@ export class RealToolsSystem extends createSystem({
         if ('error' in r) throw new DoorError(r.error);
       });
     } catch (err) {
-      if (err instanceof DoorError) return this.say(app, err.message);
+      if (err instanceof DoorError) return say(app, err.message);
       throw err;
     }
-    this.say(app, `Real door added: ${formatLength(Math.round(Math.hypot(pb.x - pa.x, pb.y - pa.y)))} wide.`);
+    say(app, `Real door added: ${formatLength(Math.round(Math.hypot(pb.x - pa.x, pb.y - pa.y)))} wide.`, 'done');
   }
 
   private addMeasureLine(app: Entity, a: SurfaceHit, b: SurfaceHit): void {
@@ -671,7 +677,7 @@ export class RealToolsSystem extends createSystem({
     const pa = toPlan3(a);
     const pb = toPlan3(b);
     session.store.edit('Measure', (d) => void addMeasure(d, pa, pb));
-    this.say(app, `Measured ${formatLength(mToIn(a.p.distanceTo(b.p)))}. Saved to the plan.`);
+    say(app, `Measured ${formatLength(mToIn(a.p.distanceTo(b.p)))}. Saved to the plan.`, 'done');
   }
 
   /** Add a pin of the chosen type where the ray landed, without deleting existing pins. */
@@ -683,18 +689,18 @@ export class RealToolsSystem extends createSystem({
       const w = planToWorld(transform, m);
       return Math.hypot(w.x - hit.p.x, m.z * INCH_M - hit.p.y, w.z - hit.p.z) < PIN_HIT_M;
     });
-    if (near) return this.say(app, 'Pin already here. Use Select or the Inspector to edit it, or Delete to remove it.');
+    if (near) return say(app, 'Pin already here. Use Select or the Inspector to edit it, or Delete to remove it.');
     const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
     const preset = selected?.shape === 'point' ? selected : OBJECT_PRESETS[0];
     const type = preset.category;
     const p = worldToPlan(transform, { x: hit.p.x, z: hit.p.z });
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (preset.surface === 'wall' && !vertical)
-      return this.say(app, `Point at a wall to place the ${preset.label.toLowerCase()}.`);
+      return say(app, `Point at a wall to place the ${preset.label.toLowerCase()}.`);
     if (preset.surface === 'ceiling' && hit.n.y > -0.5)
-      return this.say(app, 'Point up at a ceiling or joist to place the light.');
+      return say(app, 'Point up at a ceiling or joist to place the light.');
     if ((preset.surface === 'floor' && hit.n.y < 0.5) || (preset.surface === 'floor-or-wall' && hit.n.y <= -0.5)) {
-      return this.say(
+      return say(
         app,
         preset.surface === 'floor'
           ? 'Point at the floor to place the drain.'
@@ -724,9 +730,10 @@ export class RealToolsSystem extends createSystem({
       `Add ${preset.label}`,
       (d) => void addPin(d, { category: type, x: p.x, y: p.y, z: height, wallId, label: preset.label }),
     );
-    this.say(
+    say(
       app,
       `${preset.label} added${height > 0 ? ` at ${formatLength(height)} high` : ''}. Select it to edit or delete it.`,
+      'done',
     );
   }
 
@@ -852,11 +859,5 @@ export class RealToolsSystem extends createSystem({
       else c.removeFromParent();
     }
     this.live.visible = false;
-  }
-
-  private say(app: Entity, message: string): void {
-    if (/deleted|removed/i.test(message)) feedback.emit('delete');
-    else if (/added|Measured|found from|found:|Ceiling.*set/i.test(message)) feedback.emit('commit');
-    app.setValue(AppState, 'message', message);
   }
 }

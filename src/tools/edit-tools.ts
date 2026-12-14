@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { pickHiddenRegion, type HiddenRegionHit } from '../core/hidden-regions.js';
 import { dragClearanceWarning } from '../core/takeoff.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
@@ -812,7 +813,7 @@ export class EditToolsSystem extends createSystem({
     const sound = Number.isFinite(distance) ? this.soundAtDistance(distance) : undefined;
     if (tool === Tool.HideArea) {
       const floor = this.floorPoint(this.floorPlan);
-      if (!floor) return this.say(app, 'Point at the floor.');
+      if (!floor) return say(app, 'Point at the floor.');
       const region = HiddenRegionSchema.safeParse({
         ...floor,
         id: newId('hide'),
@@ -822,7 +823,7 @@ export class EditToolsSystem extends createSystem({
         depth: 24,
         height: 24,
       });
-      if (!region.success) return this.say(app, 'That location is outside the plan limits.');
+      if (!region.success) return say(app, 'That location is outside the plan limits.');
       store.edit('Place hidden area', (draft) => {
         draft.hiddenRegions.push(region.data);
       });
@@ -831,8 +832,7 @@ export class EditToolsSystem extends createSystem({
       saveShowPrefs(app);
       app.setValue(AppState, 'tool', Tool.Select);
       this.selectItem(app, Selection.HiddenRegion, region.data.id);
-      feedback.emit('commit', 'right');
-      return this.say(app, 'Visual hide only. Physical objects remain.');
+      return say(app, 'Visual hide only. Physical objects remain.', 'done');
     }
     if (tool === Tool.FixtureRect || tool === Tool.FixtureBox) {
       const shape = tool === Tool.FixtureRect ? 'rect' : 'box';
@@ -850,9 +850,9 @@ export class EditToolsSystem extends createSystem({
       };
       let id: string | undefined;
       if (preset.shape === 'rect') {
-        if (!hit) return this.say(app, 'Point at a wall.');
+        if (!hit) return say(app, 'Point at a wall.');
         if (dims.width > hit.length || dims.height > hit.wall.height)
-          return this.say(app, `${preset.label} does not fit on that wall.`);
+          return say(app, `${preset.label} does not fit on that wall.`, 'error');
         const offset = Math.max(dims.width / 2, Math.min(hit.length - dims.width / 2, hit.along));
         const elevation = preset.elevation === 'aim' ? hit.height - dims.height / 2 : preset.elevation;
         const z = Math.max(0, Math.min(hit.wall.height - dims.height, elevation));
@@ -870,7 +870,7 @@ export class EditToolsSystem extends createSystem({
         );
       } else {
         const floor = this.floorPoint();
-        if (!floor) return this.say(app, 'Point at the floor.');
+        if (!floor) return say(app, 'Point at the floor.');
         id = store.edit(`Place ${preset.label}`, (draft) =>
           placeFixture(draft, {
             ...common,
@@ -884,7 +884,7 @@ export class EditToolsSystem extends createSystem({
       if (id) {
         app.setValue(AppState, 'tool', Tool.Select);
         this.selectItem(app, Selection.Fixture, id);
-        this.say(app, `${preset.label} added.`, sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
+        say(app, `${preset.label} added.`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
     }
@@ -892,7 +892,7 @@ export class EditToolsSystem extends createSystem({
       const aim = at.aim;
       if (aim.kind && tool === Tool.Select) return this.selectItem(app, AIM_SELECTS[aim.kind], aim.id);
       if (aim.kind) return this.deleteAimed(app, aim);
-      if (tool === Tool.Delete) return this.say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
+      if (tool === Tool.Delete) return say(app, 'Point at a wall, door, cut-out or soffit to delete it.');
       // Nothing aimed at: the room the floor under the ray is in.
       const floor = this.floorPoint();
       if (floor) {
@@ -900,12 +900,12 @@ export class EditToolsSystem extends createSystem({
         const face = faceAt(faces, floor);
         const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
         if (named) return this.selectItem(app, Selection.Room, named.room.id);
-        if (face) this.say(app, 'To name this room, choose Add > Room name.');
+        if (face) say(app, 'To name this room, choose Add > Room name.');
       }
       return this.selectItem(app, Selection.None, '');
     }
     if (tool === Tool.Doors) {
-      if (!hit) return this.say(app, 'Point at a wall to add a door.');
+      if (!hit) return say(app, 'Point at a wall to add a door.');
       const width = app.getValue(AppState, 'doorWidth') ?? 32;
       const isDoor = app.getValue(AppState, 'doorIsDoor') ?? true;
       const wallId = hit.wall.id;
@@ -913,9 +913,10 @@ export class EditToolsSystem extends createSystem({
       const id = store.edit(isDoor ? 'Add door' : 'Add opening', (d) =>
         addOpening(d, { wallId, type: isDoor ? 'door' : 'opening', offset, width, height: DOOR_HEIGHT }),
       );
-      return this.say(
+      return say(
         app,
         id ? `${formatLength(width)} ${isDoor ? 'door' : 'opening'} added.` : 'No room for it there.',
+        id ? 'done' : 'error',
         sound,
       );
     }
@@ -986,7 +987,7 @@ export class EditToolsSystem extends createSystem({
   private deleteAimed(app: Entity, aim: Aim): void {
     const fixture = aim.kind === 'pin' || aim.kind === 'fixture';
     if (aim.locked)
-      return this.say(
+      return say(
         app,
         fixture ? 'Unlock this fixture in the Inspector first.' : 'Unlock the wall or opening before deleting it.',
       );
@@ -1003,13 +1004,13 @@ export class EditToolsSystem extends createSystem({
     });
     if (store.plan === before) return;
     this.clearSelection(app, id);
-    this.say(app, `${name} deleted.`, this.soundAtDistance(aim.distance));
+    say(app, `${name} deleted.`, 'deleted', this.soundAtDistance(aim.distance));
   }
 
   private selectItem(app: Entity, kind: (typeof Selection)[keyof typeof Selection], id: string): void {
     app.setValue(AppState, 'selectedKind', kind);
     app.setValue(AppState, 'selectedId', id);
-    if (kind === Selection.None) this.say(app, 'Nothing selected.');
+    if (kind === Selection.None) say(app, 'Nothing selected.');
   }
 
   private clearSelection(app: Entity, removedId: string): void {
@@ -1141,7 +1142,7 @@ export class EditToolsSystem extends createSystem({
       let n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
       if (n.x * rv.x + n.y * rv.y < 0) n = { x: -n.x, y: -n.y };
       store.edit('Nudge wall', (d) => moveWall(d, id, { x: n.x * step, y: n.y * step }));
-      this.say(app, `Wall nudged 1 in. ${this.wallSummary(id)}`);
+      say(app, `Wall nudged 1 in. ${this.wallSummary(id)}`);
     } else if (kind === Selection.Door) {
       const door = plan.openings.find((o) => o.id === id);
       const wall = door && plan.walls.find((w) => w.id === door.wallId);
@@ -1150,7 +1151,7 @@ export class EditToolsSystem extends createSystem({
       const along = (b.x - a.x) * rv.x + (b.y - a.y) * rv.y >= 0 ? step : -step;
       const ok = store.edit('Nudge door', (d) => moveOpening(d, id, door.offset + along));
       const c = doorClearances(store.plan, id);
-      this.say(
+      say(
         app,
         ok && c
           ? `Door: ${formatLength(c.fromA)} | ${formatLength(c.fromB)} to the corners.`
@@ -2119,11 +2120,11 @@ export class EditToolsSystem extends createSystem({
             : drag.kind === 'wall'
               ? ` ${this.wallSummary(drag.wallId)}`
               : '';
-      feedback.emit('commit', 'right', this.held3);
-      app.setValue(
-        AppState,
-        'message',
+      say(
+        app,
         `${drag.kind === 'volume-resize' ? 'Resized.' : drag.kind === 'volume-rotate' ? 'Turned.' : 'Moved.'}${summary} Undo puts it back.`,
+        'done',
+        this.held3,
       );
     }
   }
@@ -2297,7 +2298,7 @@ export class EditToolsSystem extends createSystem({
 
   private dragStatus(app: Entity, message: string): void {
     statusBus.context.activeDragText = message;
-    app.setValue(AppState, 'message', message);
+    say(app, message);
   }
   private soundAtDistance(distance: number): Vector3 {
     const { origin, dir } = this.ray;
@@ -2316,14 +2317,5 @@ export class EditToolsSystem extends createSystem({
       height * INCH_M,
       t.tz + (point.x * s + point.y * c) * INCH_M,
     );
-  }
-  private say(app: Entity, message: string, position?: Vector3): void {
-    if (/deleted\./i.test(message)) feedback.emit('delete', 'right', position);
-    else if (/added\./i.test(message)) feedback.emit('commit', 'right', position);
-    else if (/does not fit|No room/i.test(message)) {
-      feedback.emit('error');
-      statusBus.error(message, performance.now());
-    }
-    app.setValue(AppState, 'message', message);
   }
 }

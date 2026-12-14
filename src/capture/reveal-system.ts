@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import {
   AlwaysDepth,
   BackSide,
@@ -24,7 +25,15 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { planToWorld } from '../core/alignment.js';
-import { ccw, outlineBounds, REVEAL_SLACK_IN, revealShapes, wallBand, wallFaces, type RevealShape } from '../core/reveal.js';
+import {
+  ccw,
+  outlineBounds,
+  REVEAL_SLACK_IN,
+  revealShapes,
+  wallBand,
+  wallFaces,
+  type RevealShape,
+} from '../core/reveal.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, revealWork } from '../app/perf-probe.js';
@@ -120,10 +129,27 @@ export class RevealSystem extends createSystem({
 
   init(): void {
     // Stays in the opaque list (transparent false) so it draws before everything (renderOrder).
-    this.maskMat = new MeshBasicMaterial({ ...writeOpeningStencil, colorWrite: false, depthWrite: true, side: FrontSide });
+    this.maskMat = new MeshBasicMaterial({
+      ...writeOpeningStencil,
+      colorWrite: false,
+      depthWrite: true,
+      side: FrontSide,
+    });
     // Standing inside the wall's thickness: every face around you is the opening.
-    this.maskInsideMat = new MeshBasicMaterial({ ...writeOpeningStencil, colorWrite: false, depthWrite: true, side: BackSide });
-    this.jambMat = new MeshBasicMaterial({ ...testOpeningStencil, vertexColors: true, toneMapped: false, depthWrite: true, depthFunc: GreaterEqualDepth, side: BackSide });
+    this.maskInsideMat = new MeshBasicMaterial({
+      ...writeOpeningStencil,
+      colorWrite: false,
+      depthWrite: true,
+      side: BackSide,
+    });
+    this.jambMat = new MeshBasicMaterial({
+      ...testOpeningStencil,
+      vertexColors: true,
+      toneMapped: false,
+      depthWrite: true,
+      depthFunc: GreaterEqualDepth,
+      side: BackSide,
+    });
     this.backdropMat = new MeshBasicMaterial({
       ...testOpeningStencil,
       color: 0x050505,
@@ -136,7 +162,13 @@ export class RevealSystem extends createSystem({
       depthFunc: GreaterEqualDepth,
       side: BackSide,
     });
-    this.plugMat = new MeshBasicMaterial({ ...testOpeningStencil, colorWrite: false, depthWrite: true, depthFunc: AlwaysDepth, side: BackSide });
+    this.plugMat = new MeshBasicMaterial({
+      ...testOpeningStencil,
+      colorWrite: false,
+      depthWrite: true,
+      depthFunc: AlwaysDepth,
+      side: BackSide,
+    });
     this.cleanupFuncs.push(() => {
       this.clear();
       for (const mat of [this.maskMat, this.maskInsideMat, this.jambMat, this.backdropMat, this.plugMat]) mat.dispose();
@@ -154,7 +186,17 @@ export class RevealSystem extends createSystem({
     const built = inXR && !!capture?.meta.hasSplat && !!capture.meta.pose;
     const usable = built && roomState.ready;
     // Why cut-outs are (not) working, for the debug report.
-    debugLog.live.revealReady = !capture ? 'no capture' : !capture.meta.hasSplat ? 'capture has no photo scan' : !capture.meta.pose ? (captureService.candidate ? 'scan fit proposed but not accepted (press Done)' : 'scan not placed') : !roomState.ready ? 'waiting for room position' : 'ready';
+    debugLog.live.revealReady = !capture
+      ? 'no capture'
+      : !capture.meta.hasSplat
+        ? 'capture has no photo scan'
+        : !capture.meta.pose
+          ? captureService.candidate
+            ? 'scan fit proposed but not accepted (press Done)'
+            : 'scan not placed'
+          : !roomState.ready
+            ? 'waiting for room position'
+            : 'ready';
     const { transform, session } = appContext();
     const plan = session.review.effectivePlan(session.store.plan);
 
@@ -203,7 +245,6 @@ export class RevealSystem extends createSystem({
       }
     }
   }
-
 
   private *all(): Iterable<Window> {
     yield* this.windows;
@@ -255,12 +296,16 @@ export class RevealSystem extends createSystem({
       revealWork.worstMs = Math.max(revealWork.worstMs, ms);
     }
     debugLog.live.reveal = `${shapes.length} windows, ${measured} measured from the scan, ${noView} with nothing scanned behind`;
-    if (built) console.info(`[reveal] built ${built} of ${shapes.length} windows in ${ms.toFixed(1)} ms; ${debugLog.live.reveal}; slabs ${this.windows.map((x) => `${x.clip.b0.toFixed(2)}..${x.clip.b1.toFixed(2)}`).join(', ')}`);
+    if (built)
+      console.info(
+        `[reveal] built ${built} of ${shapes.length} windows in ${ms.toFixed(1)} ms; ${debugLog.live.reveal}; slabs ${this.windows.map((x) => `${x.clip.b0.toFixed(2)}..${x.clip.b1.toFixed(2)}`).join(', ')}`,
+      );
     if (noView > 0 && noView !== this.noViewSaid) {
-      this.queries.app.entities.values().next().value?.setValue(
-        AppState,
-        'message',
-        noView === 1 ? 'Nothing was scanned behind one cut, so it shows dark.' : `Nothing was scanned behind ${noView} cuts, so they show dark.`,
+      say(
+        this.queries.app.entities.values().next().value,
+        noView === 1
+          ? 'Nothing was scanned behind one cut, so it shows dark.'
+          : `Nothing was scanned behind ${noView} cuts, so they show dark.`,
       );
     }
     this.noViewSaid = noView;
@@ -281,7 +326,8 @@ export class RevealSystem extends createSystem({
       // The filter: the wall and whatever hangs on it. The opening: the wall's own two faces.
       const band = wallBand(points, { x: a.x, z: a.z }, d, shape.outline, modeledHalf);
       const faces = wallFaces(points, { x: a.x, z: a.z }, d, shape.outline, 2 * modeledHalf, shape.manual);
-      const b0 = Math.min(band.b0, faces.f0 - FILTER_PAD_M), b1 = Math.max(band.b1, faces.f1 + FILTER_PAD_M);
+      const b0 = Math.min(band.b0, faces.f0 - FILTER_PAD_M),
+        b1 = Math.max(band.b1, faces.f1 + FILTER_PAD_M);
       const w = this.makeWindow(`${shape.why}:${shape.wallId}`, shape.outline, faces.f0, faces.f1, shape.color);
       w.key = key;
       w.measured = band.measured;
@@ -318,7 +364,9 @@ export class RevealSystem extends createSystem({
     const src = capture.walls;
     const out = new Float32Array(src.length);
     for (let i = 0; i + 2 < src.length; i += 3) {
-      const x = src[i]!, y = src[i + 1]!, z = src[i + 2]!;
+      const x = src[i]!,
+        y = src[i + 1]!,
+        z = src[i + 2]!;
       out[i] = c * x + s * z + o.x;
       out[i + 1] = y + o.y;
       out[i + 2] = -s * x + c * z + o.z;
@@ -358,13 +406,16 @@ export class RevealSystem extends createSystem({
   /** Plan space to room (planSpace's pose), and back. */
   private toWorld(p: Vector3, out: Vector3): Vector3 {
     const t = appContext().transform;
-    const c = Math.cos(t.theta), s = Math.sin(t.theta);
+    const c = Math.cos(t.theta),
+      s = Math.sin(t.theta);
     return out.set(c * p.x - s * p.z + t.tx, p.y, s * p.x + c * p.z + t.tz);
   }
   private toPlan(p: Vector3, out: Vector3): Vector3 {
     const t = appContext().transform;
-    const c = Math.cos(t.theta), s = Math.sin(t.theta);
-    const dx = p.x - t.tx, dz = p.z - t.tz;
+    const c = Math.cos(t.theta),
+      s = Math.sin(t.theta);
+    const dx = p.x - t.tx,
+      dz = p.z - t.tz;
     return out.set(c * dx + s * dz, p.y, -s * dx + c * dz);
   }
   private inViewBuf: Window[] = [];
@@ -379,12 +430,22 @@ export class RevealSystem extends createSystem({
     this.clipDirty = false;
     this.clipPose = tKey;
     this.lastInView = [...list];
-    const n = writeClipUniforms(revealClip, list.map((w) => clipToWorld(w.clip, t)));
+    const n = writeClipUniforms(
+      revealClip,
+      list.map((w) => clipToWorld(w.clip, t)),
+    );
     debugLog.live.revealInView = `${n} of ${this.windows.length}`;
-    if (n < list.length) console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
+    if (n < list.length)
+      console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);
   }
 
-  private makeWindow(name: string, outlineIn: { u: number; v: number }[], f0: number, f1: number, color?: string): Window {
+  private makeWindow(
+    name: string,
+    outlineIn: { u: number; v: number }[],
+    f0: number,
+    f1: number,
+    color?: string,
+  ): Window {
     const { caps, sides, prism } = openingGeometry(outlineIn, f0, f1, color);
     const mask = new Mesh(caps, this.maskMat);
     mask.name = `RevealMask:${name}`;
@@ -408,7 +469,20 @@ export class RevealSystem extends createSystem({
     }
     this.clipDirty = true;
     const clip: ClipWindow = { ox: 0, oz: 0, dx: 1, dz: 0, b0: 0, b1: 0, a0: 0, a1: 0, outline: [] };
-    return { caps, sides, prism, mask, maskEntity, jambs, backdrop, plug, clip, center: new Vector3(), rotY: 0, half: new Vector3(1, 1, 1) };
+    return {
+      caps,
+      sides,
+      prism,
+      mask,
+      maskEntity,
+      jambs,
+      backdrop,
+      plug,
+      clip,
+      center: new Vector3(),
+      rotY: 0,
+      half: new Vector3(1, 1, 1),
+    };
   }
 
   private dropWindow(w: Window): void {
@@ -425,7 +499,9 @@ export class RevealSystem extends createSystem({
     const s = Math.sin(-w.rotY);
     const x = c * this.local.x + s * this.local.z;
     const z = -s * this.local.x + c * this.local.z;
-    return Math.abs(x) < w.half.x + 0.1 && Math.abs(this.local.y) < w.half.y + 0.1 && Math.abs(z) < w.half.z + INSIDE_PAD_M;
+    return (
+      Math.abs(x) < w.half.x + 0.1 && Math.abs(this.local.y) < w.half.y + 0.1 && Math.abs(z) < w.half.z + INSIDE_PAD_M
+    );
   }
 
   private clear(): void {
@@ -447,13 +523,20 @@ export class RevealSystem extends createSystem({
  * faces) shaded by which way they face, and all of it (the plug, and the mask
  * from inside the wall).
  */
-export function openingGeometry(outline: { u: number; v: number }[], z0: number, z1: number, trimColor?: string): { caps: BufferGeometry; sides: BufferGeometry; prism: BufferGeometry } {
+export function openingGeometry(
+  outline: { u: number; v: number }[],
+  z0: number,
+  z1: number,
+  trimColor?: string,
+): { caps: BufferGeometry; sides: BufferGeometry; prism: BufferGeometry } {
   const pts = ccw(outline).map((p) => new Vector2(p.u * INCH_M, p.v * INCH_M));
   const tris = ShapeUtils.triangulateShape(pts, []);
   const cap: number[] = [];
   for (const [i, j, k] of tris) {
     // Front cap (+z) counter-clockwise seen from +z; back cap reversed.
-    const a = pts[i]!, b = pts[j]!, c = pts[k]!;
+    const a = pts[i]!,
+      b = pts[j]!,
+      c = pts[k]!;
     const front = ShapeUtils.isClockWise([a, b, c]) ? [a, c, b] : [a, b, c];
     for (const p of front) cap.push(p.x, p.y, z1);
     for (const p of [...front].reverse()) cap.push(p.x, p.y, z0);
@@ -462,10 +545,13 @@ export function openingGeometry(outline: { u: number; v: number }[], z0: number,
   const shade: number[] = [];
   const color = trimColor ? new Color(trimColor) : new Color(...JAMB_COLOR);
   for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]!, q = pts[(i + 1) % pts.length]!;
+    const p = pts[i]!,
+      q = pts[(i + 1) % pts.length]!;
     side.push(p.x, p.y, z1, p.x, p.y, z0, q.x, q.y, z0, p.x, p.y, z1, q.x, q.y, z0, q.x, q.y, z1);
     // Counter-clockwise outline: the edge's inward normal is its direction turned left.
-    const ex = q.x - p.x, ey = q.y - p.y, len = Math.hypot(ex, ey) || 1;
+    const ex = q.x - p.x,
+      ey = q.y - p.y,
+      len = Math.hypot(ex, ey) || 1;
     const up = ex / len; // inward normal's y: +1 on the sill (faces up), -1 at the head (faces down)
     const k = up > 0.5 ? 1 : up < -0.5 ? 0.72 : 0.86;
     for (let n = 0; n < 6; n++) shade.push(color.r * k, color.g * k, color.b * k);
@@ -488,6 +574,13 @@ export function shapeKey(s: RevealShape): string {
 
 /** A plan-space window's clip in room coordinates (the wall frame turned and moved; the slab and outline are unchanged). */
 function clipToWorld(c: ClipWindow, t: { theta: number; tx: number; tz: number }): ClipWindow {
-  const cs = Math.cos(t.theta), sn = Math.sin(t.theta);
-  return { ...c, ox: cs * c.ox - sn * c.oz + t.tx, oz: sn * c.ox + cs * c.oz + t.tz, dx: cs * c.dx - sn * c.dz, dz: sn * c.dx + cs * c.dz };
+  const cs = Math.cos(t.theta),
+    sn = Math.sin(t.theta);
+  return {
+    ...c,
+    ox: cs * c.ox - sn * c.oz + t.tx,
+    oz: sn * c.ox + cs * c.oz + t.tz,
+    dx: cs * c.dx - sn * c.dz,
+    dz: sn * c.dx + cs * c.dz,
+  };
 }

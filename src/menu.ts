@@ -1,3 +1,4 @@
+import { say } from './app/say.js';
 import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
@@ -282,9 +283,8 @@ export class MenuSystem extends createSystem({
           this.setGroup(g);
           const now = app.getValue(AppState, 'tool') ?? Tool.None;
           if (groupOf(now) !== g)
-            app.setValue(
-              AppState,
-              'message',
+            say(
+              app,
               now === Tool.None || now === Tool.Select
                 ? GROUP_HINTS[g]
                 : `${GROUP_HINTS[g]} ${TOOL_NAMES[now] ?? now} stays on until you pick one.`,
@@ -312,8 +312,7 @@ export class MenuSystem extends createSystem({
         this.setObjectPicker(false);
         const next = app.getValue(AppState, 'tool') === Tool.Select ? Tool.None : Tool.Select;
         this.setTool(app, next);
-        if (next === Tool.Select)
-          app.setValue(AppState, 'message', 'Point at any wall, door, cutout, or object to select or hold to move.');
+        if (next === Tool.Select) say(app, 'Point at any wall, door, cutout, or object to select or hold to move.');
       }),
     );
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
@@ -324,7 +323,7 @@ export class MenuSystem extends createSystem({
         const shown = !app.getValue(AppState, 'scanShown');
         app.setValue(AppState, 'scanShown', shown);
         saveShowPrefs(app);
-        app.setValue(AppState, 'message', shown ? 'Alignment overlay shown.' : 'Alignment overlay hidden.');
+        say(app, shown ? 'Alignment overlay shown.' : 'Alignment overlay hidden.');
       }),
     );
     // View > Show: hide a layer; it still shows while you edit it, and for what you select.
@@ -334,9 +333,8 @@ export class MenuSystem extends createSystem({
           const shown = !(app.getValue(AppState, l.field) ?? true);
           app.setValue(AppState, l.field, shown);
           saveShowPrefs(app);
-          app.setValue(
-            AppState,
-            'message',
+          say(
+            app,
             l.field === 'showHiddenRegions'
               ? shown
                 ? 'Visual hide enabled. Physical objects remain.'
@@ -358,7 +356,7 @@ export class MenuSystem extends createSystem({
           app.setValue(AppState, 'doorIsDoor', preset.door);
           this.setTool(app, Tool.Doors);
           this.setGroup(null);
-          app.setValue(AppState, 'message', `${preset.label}. Point at a wall and pinch to place it.`);
+          say(app, `${preset.label}. Point at a wall and pinch to place it.`);
         }),
       );
     }
@@ -402,7 +400,7 @@ export class MenuSystem extends createSystem({
         this.setTool(app, Tool.HideArea);
         this.setGroup(null);
         if (app.getValue(AppState, 'tool') === Tool.HideArea)
-          app.setValue(AppState, 'message', 'Point at the floor and pinch to place a hidden area.');
+          say(app, 'Point at the floor and pinch to place a hidden area.');
       }),
     );
     on('ai-mark-done', () => this.withApp((app) => app.setValue(AppState, 'workspaceMarking', false)));
@@ -423,11 +421,7 @@ export class MenuSystem extends createSystem({
         this.startOverDeadline = nextStartOverDeadline(this.startOverDeadline, now);
         if (this.startOverDeadline) {
           label?.setProperties({ text: 'Press again to erase' });
-          app.setValue(
-            AppState,
-            'message',
-            'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.',
-          );
+          say(app, 'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.');
           return;
         }
         label?.setProperties({ text: 'Start over' });
@@ -439,17 +433,13 @@ export class MenuSystem extends createSystem({
         appContext().session.store.edit('Clear reference corners', (d) => {
           d.reference = null;
         });
-        app.setValue(
-          AppState,
-          'message',
-          'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.',
-        );
+        say(app, 'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.');
       }),
     );
     on('import-room', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'importRequested', true);
-        app.setValue(AppState, 'message', 'Importing walls from Space Setup...');
+        say(app, 'Importing walls from Space Setup...');
       }),
     );
     on('cutout-shape', () =>
@@ -460,9 +450,8 @@ export class MenuSystem extends createSystem({
         this.doc
           ?.getElementById<UIKit.Text>('cutout-shape-label')
           ?.setProperties({ text: free ? 'Shape: any' : 'Shape: rectangle' });
-        app.setValue(
-          AppState,
-          'message',
+        say(
+          app,
           free
             ? 'Any shape: pinch each corner, then the first corner again to close it.'
             : 'Rectangle: pinch two opposite corners.',
@@ -476,7 +465,7 @@ export class MenuSystem extends createSystem({
           const label = editTarget().undo();
           const message = label ? `Undid: ${label}` : 'Nothing to undo.';
           statusBus.confirm(message, performance.now());
-          app.setValue(AppState, 'message', message);
+          say(app, message);
         }),
       );
     for (const id of ['redo', 'preview-redo'])
@@ -485,7 +474,7 @@ export class MenuSystem extends createSystem({
           const label = editTarget().redo();
           const message = label ? `Redid: ${label}` : 'Nothing to redo.';
           statusBus.confirm(message, performance.now());
-          app.setValue(AppState, 'message', message);
+          say(app, message);
         }),
       );
     on('open-settings', () =>
@@ -502,9 +491,8 @@ export class MenuSystem extends createSystem({
         const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
         const next = order[(now + 1) % order.length];
         app.setValue(AppState, 'display', next);
-        app.setValue(
-          AppState,
-          'message',
+        say(
+          app,
           next === Display.Ghost
             ? 'Planned walls: ghost.'
             : next === Display.Cutaway
@@ -518,9 +506,8 @@ export class MenuSystem extends createSystem({
   private setTool(app: Entity, tool: ToolId): void {
     // While the plan's place is being restored (or is lost) only Align can work: it places the plan.
     if (!roomState.ready && tool !== Tool.None && tool !== Tool.Align) {
-      app.setValue(
-        AppState,
-        'message',
+      say(
+        app,
         roomState.status === 'lost'
           ? 'First put the plan back in place: Realign to room, or Align with two corners.'
           : 'One moment: finding where your plan is in this room.',
@@ -536,9 +523,8 @@ export class MenuSystem extends createSystem({
     app.setValue(AppState, 'workspaceOpen', false);
     app.setValue(AppState, 'workspaceMarking', false);
     app.setValue(AppState, 'workspaceCamera', false);
-    app.setValue(
-      AppState,
-      'message',
+    say(
+      app,
       tool === Tool.None
         ? 'Walk around. Tap Select to edit.'
         : tool === Tool.Select
@@ -613,21 +599,17 @@ export class MenuSystem extends createSystem({
         this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
       const scanOn = !!app.getValue(AppState, 'scanShown');
       lit('view-scan', scanOn);
-      this.doc
-        ?.getElementById('view-scan-track')
-        ?.setProperties({
-          backgroundColor: scanOn ? '#288c70' : '#62656a',
-          justifyContent: scanOn ? 'flex-end' : 'flex-start',
-        });
+      this.doc?.getElementById('view-scan-track')?.setProperties({
+        backgroundColor: scanOn ? '#288c70' : '#62656a',
+        justifyContent: scanOn ? 'flex-end' : 'flex-start',
+      });
       for (const l of Object.values(LAYERS)) {
         const on = !!app.getValue(AppState, l.field);
         lit(l.button, on);
-        this.doc
-          ?.getElementById(l.button + '-track')
-          ?.setProperties({
-            backgroundColor: on ? '#288c70' : '#62656a',
-            justifyContent: on ? 'flex-end' : 'flex-start',
-          });
+        this.doc?.getElementById(l.button + '-track')?.setProperties({
+          backgroundColor: on ? '#288c70' : '#62656a',
+          justifyContent: on ? 'flex-end' : 'flex-start',
+        });
       }
     }
     // An edit the plan refused (a door would no longer fit, say): say why.
@@ -637,9 +619,8 @@ export class MenuSystem extends createSystem({
     const failed = appContext().session.saveFailed;
     if (failed !== this.saveFailedShown) {
       this.saveFailedShown = failed;
-      app.setValue(
-        AppState,
-        'message',
+      say(
+        app,
         failed
           ? 'Your plan is not being saved (browser storage full or blocked). Export it from the page.'
           : 'Saving your plan again.',
@@ -648,9 +629,7 @@ export class MenuSystem extends createSystem({
     const blocked = appContext().session.store.blocked;
     if (blocked.count !== this.seenBlocked) {
       this.seenBlocked = blocked.count;
-      app.setValue(AppState, 'message', blocked.message);
-      statusBus.error(blocked.message, performance.now());
-      feedback.emit('error');
+      say(app, blocked.message, 'error');
     }
     const undo = editTarget().canUndo,
       redo = editTarget().canRedo;
@@ -727,7 +706,7 @@ export class MenuSystem extends createSystem({
       // Entering AR: say how to start, once per session.
       this.wasXR = true;
       const warning = appContext().session.loadWarning;
-      app.setValue(AppState, 'message', warning ?? WELCOME);
+      say(app, warning ?? WELCOME);
       if (warning) statusBus.error(warning, performance.now());
     }
     if (visible) this.place(this.panel.object3D, delta);
@@ -764,9 +743,7 @@ export class MenuSystem extends createSystem({
     if (debugLog.version !== this.errorsSeen && now - this.noticeAt > 30000) {
       this.errorsSeen = debugLog.version;
       this.noticeAt = now;
-      app.setValue(AppState, 'message', ERROR_NOTICE);
-      statusBus.error(ERROR_NOTICE, now);
-      feedback.emit('error');
+      say(app, ERROR_NOTICE, 'error');
     }
     const message = app.getValue(AppState, 'message') ?? '';
     const changingTool = toolNow !== this.lastTool || preset !== this.lastPreset;
@@ -824,7 +801,7 @@ export class MenuSystem extends createSystem({
       this.lastPreset = preset;
       // Follow tool changes from anywhere (keys, tests, other systems).
       const hint = toolHint(app, tool);
-      if (hint && app.getValue(AppState, 'message') !== hint) app.setValue(AppState, 'message', hint);
+      if (hint && app.getValue(AppState, 'message') !== hint) say(app, hint);
       // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
       if (g && g !== 'add' && g !== this.group) this.setGroup(g);

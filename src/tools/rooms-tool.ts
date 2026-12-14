@@ -1,4 +1,4 @@
-import { feedback } from '../input/feedback.js';
+import { say } from '../app/say.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { interaction } from '../input/interaction-router.js';
@@ -14,7 +14,17 @@ import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
 
-export const ROOM_NAMES = ['Family room', 'Bedroom', 'Bathroom', 'Office', 'Gym', 'Laundry', 'Storage', 'Utility', 'Room'];
+export const ROOM_NAMES = [
+  'Family room',
+  'Bedroom',
+  'Bathroom',
+  'Office',
+  'Gym',
+  'Laundry',
+  'Storage',
+  'Utility',
+  'Room',
+];
 const LABEL_Y_M = 0.08;
 
 /**
@@ -40,17 +50,33 @@ export class RoomsToolSystem extends createSystem({
     this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
     this.labels.name = 'RoomLabels';
-    for (const id of ['menu','inspector','keypad','workspace','keyboard','settings','scan-panel','spatial-surface']) {
+    for (const id of [
+      'menu',
+      'inspector',
+      'keypad',
+      'workspace',
+      'keyboard',
+      'settings',
+      'scan-panel',
+      'spatial-surface',
+    ]) {
       const panel = this.world.getSceneEntity(id);
       const root = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById(id + '-root');
-      if (panel && root) this.cover.push({panel,root,bounds:{left:0,right:0,bottom:0,top:0,near:0},active:false});
+      if (panel && root)
+        this.cover.push({ panel, root, bounds: { left: 0, right: 0, bottom: 0, top: 0, near: 0 }, active: false });
     }
     planSpace.add(this.labels); // built in plan space
-    this.cleanupFuncs.push(registerSpatialTool(this.world, ['rooms'], {
-      id: 'rooms', onUpdate: ctx => this.onUpdate(ctx), onExit: () => {
-        this.select.reset(); this.pending = null; this.ring.hide();
-      },
-    }));
+    this.cleanupFuncs.push(
+      registerSpatialTool(this.world, ['rooms'], {
+        id: 'rooms',
+        onUpdate: (ctx) => this.onUpdate(ctx),
+        onExit: () => {
+          this.select.reset();
+          this.pending = null;
+          this.ring.hide();
+        },
+      }),
+    );
     this.cleanupFuncs.push(() => {
       for (const child of [...this.labels.children]) disposeTextSprite(child as Sprite);
       this.labels.removeFromParent();
@@ -70,19 +96,22 @@ export class RoomsToolSystem extends createSystem({
     this.panelProjection.start(this.player.head);
     for (const cover of this.cover) {
       const size = cover.root.size.peek();
-      cover.active = !!cover.panel.object3D?.visible && !!size &&
-        this.panelProjection.panel(cover.root, size[0] * .01, size[1] * .01, cover.bounds);
+      cover.active =
+        !!cover.panel.object3D?.visible &&
+        !!size &&
+        this.panelProjection.panel(cover.root, size[0] * 0.01, size[1] * 0.01, cover.bounds);
     }
     for (const label of this.labels.children) {
       label.visible = true;
-      for (const cover of this.cover) if (cover.active && this.panelProjection.hides(label, cover.bounds)) {
-        label.visible = false;
-        break;
-      }
+      for (const cover of this.cover)
+        if (cover.active && this.panelProjection.hides(label, cover.bounds)) {
+          label.visible = false;
+          break;
+        }
     }
   }
 
-  private onUpdate({app}: ToolContext): void {
+  private onUpdate({ app }: ToolContext): void {
     // A ring where you'd name a room; none while pointing at a panel.
     const spot = !interaction.roomPointerActive ? null : this.floorPoint();
     if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);
@@ -105,23 +134,23 @@ export class RoomsToolSystem extends createSystem({
   private pick(app: Entity): void {
     const w = this.pending;
     this.pending = null;
-    if (!w) return this.say(app, 'Aim at the floor inside a room.');
+    if (!w) return say(app, 'Aim at the floor inside a room.');
     const { session, transform } = appContext();
     const { store } = session;
     const p = worldToPlan(transform, w);
     const faces = findRoomFaces(store.plan);
     const face = faceAt(faces, p);
-    if (!face) return this.say(app, 'That spot is not closed in by walls. Close the walls around it first.');
+    if (!face) return say(app, 'That spot is not closed in by walls. Close the walls around it first.');
     const existing = resolveRooms(store.plan, faces).find((r) => r.face?.key === face.key);
     if (existing) {
       this.selectRoom(app, existing.room.id);
-      return this.say(app, `${existing.room.name}: ${face.areaSqFt.toFixed(0)} sq ft.`);
+      return say(app, `${existing.room.name}: ${face.areaSqFt.toFixed(0)} sq ft.`);
     }
     const used = new Set(store.plan.rooms.map((r) => r.name));
     const name = ROOM_NAMES.find((n) => !used.has(n)) ?? availableRoomName(store.plan.rooms, 'Room');
     const id = store.edit('Name room', (d) => upsertRoom(d, p, { name }));
     this.selectRoom(app, id);
-    this.say(app, `${name} added: ${face.areaSqFt.toFixed(0)} sq ft. Change the name or floor in the panel.`);
+    say(app, `${name} added: ${face.areaSqFt.toFixed(0)} sq ft. Change the name or floor in the panel.`, 'done');
   }
 
   private selectRoom(app: Entity, id: string): void {
@@ -144,11 +173,5 @@ export class RoomsToolSystem extends createSystem({
       label.position.set(at.x, LABEL_Y_M, at.z);
       this.labels.add(label);
     }
-  }
-
-  private say(app: Entity, message: string): void {
-    if(/deleted|removed/i.test(message))feedback.emit('delete');
-    else if(/added|Measured|found from|found:|Ceiling.*set/i.test(message))feedback.emit('commit');
-    app.setValue(AppState, 'message', message);
   }
 }

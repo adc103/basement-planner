@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { RENDER_ORDER } from './surface-style.js';
 import { interaction } from '../input/interaction-router.js';
 import {
@@ -16,7 +17,16 @@ import {
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Tool } from '../app-state-component.js';
-import { IDENTITY, MAX_SPAN_ERROR_IN, planToWorld, poseFromTransform, reversedReferenceCorners, snapToCorner, solveTwoPoint, worldToPlan } from '../core/alignment.js';
+import {
+  IDENTITY,
+  MAX_SPAN_ERROR_IN,
+  planToWorld,
+  poseFromTransform,
+  reversedReferenceCorners,
+  snapToCorner,
+  solveTwoPoint,
+  worldToPlan,
+} from '../core/alignment.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { formatLength } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
@@ -25,7 +35,14 @@ import { floorSpaceState } from '../app/floor-space.js';
 import { planSpace, roomState } from '../app/plan-space.js';
 import { RoomLock, type LockAnchor } from './room-lock.js';
 import { segmentPoints, spaceSetupSegments } from '../capture/room-walls.js';
-import { dominantAxis, FEATURE_MARGIN, goodRoomFit, roomCorners, wallFaceTargets, type FitResult } from '../core/scanFit.js';
+import {
+  dominantAxis,
+  FEATURE_MARGIN,
+  goodRoomFit,
+  roomCorners,
+  wallFaceTargets,
+  type FitResult,
+} from '../core/scanFit.js';
 import { globalAlignAsync } from '../capture/align-async.js';
 import { computeFootprints } from '../core/wallGeometry.js';
 import { wallEnds } from '../core/ops.js';
@@ -128,15 +145,18 @@ export class AlignmentSystem extends createSystem({
       debugLog.live.roomLock = m;
       console.info(`[room] ${m}`);
     },
-    say: (m) => this.withApp((app) => this.say(app, m)),
+    say: (m) => this.withApp((app) => say(app, m)),
     now: () => performance.now(),
     protectedHandles: () => {
-      const session=appContext().session;
-      const ids=new Set<string>();
-      const protect=(createdAt:string)=>{const handle=readHandle(KEY_PREFIX+createdAt);if(handle)ids.add(handle);};
+      const session = appContext().session;
+      const ids = new Set<string>();
+      const protect = (createdAt: string) => {
+        const handle = readHandle(KEY_PREFIX + createdAt);
+        if (handle) ids.add(handle);
+      };
       protect(session.store.plan.createdAt);
-      for(const variant of session.readLayoutVariants().list)if(variant.plan)protect(variant.plan.createdAt);
-      for(const backup of session.backups())if(backup.plan)protect(backup.plan.createdAt);
+      for (const variant of session.readLayoutVariants().list) if (variant.plan) protect(variant.plan.createdAt);
+      for (const backup of session.backups()) if (backup.plan) protect(backup.plan.createdAt);
       return ids;
     },
   });
@@ -188,7 +208,12 @@ export class AlignmentSystem extends createSystem({
     this.world.createTransformEntity(this.cursor);
 
     const ringGeometry = new RingGeometry(0.07, 0.1, 32);
-    const ringMaterial = new MeshBasicMaterial({ color: CORNER_COLOR, depthTest: false, transparent: true, opacity: 0.9 });
+    const ringMaterial = new MeshBasicMaterial({
+      color: CORNER_COLOR,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.9,
+    });
     for (const n of ['1', '2']) {
       const ring = new Mesh(ringGeometry, ringMaterial);
       ring.rotation.x = -Math.PI / 2;
@@ -263,7 +288,8 @@ export class AlignmentSystem extends createSystem({
       this.seenResets = floorSpaceState.resets;
       this.lock.referenceReset();
     }
-    if (floorSpaceState.session === (this.session as unknown as XRSession) && floorSpaceState.ready) this.lock.floorSpaceReady();
+    if (floorSpaceState.session === (this.session as unknown as XRSession) && floorSpaceState.ready)
+      this.lock.floorSpaceReady();
     const pose = this.lock.frame(
       (a) => this.readAnchor(a, frame, refSpace),
       () => this.makeAnchor(frame, refSpace),
@@ -343,7 +369,11 @@ export class AlignmentSystem extends createSystem({
   }
 
   /** The plan transform an anchor's pose gives this frame, or null while it isn't tracked. */
-  private readAnchor(a: LockAnchor, frame: XRFrame, refSpace: XRReferenceSpace): { theta: number; tx: number; tz: number } | null {
+  private readAnchor(
+    a: LockAnchor,
+    frame: XRFrame,
+    refSpace: XRReferenceSpace,
+  ): { theta: number; tx: number; tz: number } | null {
     const pose = frame.getPose(a.anchorSpace as XRSpace, refSpace);
     if (!pose) return null;
     const p = pose.transform.position;
@@ -380,13 +410,19 @@ export class AlignmentSystem extends createSystem({
         this.mRel.multiply(this.mPose).decompose(this.tmpP, this.tmpQ, this.tmpS);
         debugLog.live.anchorSpace = 'local-floor';
         return frame.createAnchor(
-          new XRRigidTransform({ x: this.tmpP.x, y: this.tmpP.y, z: this.tmpP.z }, { x: this.tmpQ.x, y: this.tmpQ.y, z: this.tmpQ.z, w: this.tmpQ.w }),
+          new XRRigidTransform(
+            { x: this.tmpP.x, y: this.tmpP.y, z: this.tmpP.z },
+            { x: this.tmpQ.x, y: this.tmpQ.y, z: this.tmpQ.z, w: this.tmpQ.w },
+          ),
           lf,
         ) as unknown as Promise<LockAnchor>;
       }
     }
     debugLog.live.anchorSpace = 'tracking space';
-    return frame.createAnchor(new XRRigidTransform(pose.position, pose.orientation), refSpace) as unknown as Promise<LockAnchor>;
+    return frame.createAnchor(
+      new XRRigidTransform(pose.position, pose.orientation),
+      refSpace,
+    ) as unknown as Promise<LockAnchor>;
   }
   private mRel = new Matrix4();
   private mPose = new Matrix4();
@@ -398,7 +434,11 @@ export class AlignmentSystem extends createSystem({
   /** Copy the anchor's pose into the plan transform, ignoring tiny jitter. */
   private apply(pose: { theta: number; tx: number; tz: number }): void {
     const t = appContext().transform;
-    if (Math.abs(t.tx - pose.tx) > EPS_M || Math.abs(t.tz - pose.tz) > EPS_M || Math.abs(t.theta - pose.theta) > EPS_RAD) {
+    if (
+      Math.abs(t.tx - pose.tx) > EPS_M ||
+      Math.abs(t.tz - pose.tz) > EPS_M ||
+      Math.abs(t.theta - pose.theta) > EPS_RAD
+    ) {
       t.tx = pose.tx;
       t.tz = pose.tz;
       t.theta = pose.theta;
@@ -437,11 +477,13 @@ export class AlignmentSystem extends createSystem({
       t.tz += Number(dz);
       t.theta += (Number(deg ?? 0) * Math.PI) / 180;
       if (how === 'anchor') {
-        roomState.alignmentEpoch++; this.lock.placedByHand();
+        roomState.alignmentEpoch++;
+        this.lock.placedByHand();
         this.recordPending = true;
         this.checkPlanes = -1;
         if (this.frame && this.refSpace) {
-          const frame = this.frame, ref = this.refSpace;
+          const frame = this.frame,
+            ref = this.refSpace;
           void this.lock.save(() => this.makeAnchor(frame, ref), null);
         }
       }
@@ -454,10 +496,12 @@ export class AlignmentSystem extends createSystem({
     }
     if (status === this.lastStatus) return;
     this.lastStatus = status;
-    if(this.lock.ready&&app.getValue(AppState,'tool')===Tool.None&&appContext().session.store.plan.walls.length)app.setValue(AppState,'tool',Tool.Select);
+    if (this.lock.ready && app.getValue(AppState, 'tool') === Tool.None && appContext().session.store.plan.walls.length)
+      app.setValue(AppState, 'tool', Tool.Select);
     // Holding: no tool but Align (it places the plan) may stay on.
     const active = app.getValue(AppState, 'tool');
-    if (!this.lock.ready && active !== Tool.None && active !== Tool.Align && active !== Tool.Workspace) app.setValue(AppState, 'tool', Tool.None);
+    if (!this.lock.ready && active !== Tool.None && active !== Tool.Align && active !== Tool.Workspace)
+      app.setValue(AppState, 'tool', Tool.None);
     app.setValue(AppState, 'roomLock', status);
     app.setValue(AppState, 'roomLockReason', this.lock.reason);
     // How often it changed, and the last few changes (seconds since load), to spot flicker on a headset.
@@ -466,7 +510,7 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
-    if (status === 'lost') this.say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
+    if (status === 'lost') say(app, `${this.lock.reason} Use Realign to room, or Align (Room menu) with two corners.`);
   }
 
   /**
@@ -493,18 +537,33 @@ export class AlignmentSystem extends createSystem({
         });
       if (ends.length) {
         const first = ends[0]!;
-        const far = ends.reduce((best, e) => (Math.hypot(e.at.x - first.at.x, e.at.y - first.at.y) > Math.hypot(best.at.x - first.at.x, best.at.y - first.at.y) ? e : best), first);
+        const far = ends.reduce(
+          (best, e) =>
+            Math.hypot(e.at.x - first.at.x, e.at.y - first.at.y) >
+            Math.hypot(best.at.x - first.at.x, best.at.y - first.at.y)
+              ? e
+              : best,
+          first,
+        );
         marks.push(first.faces, far.faces);
       }
     }
-    const room = roomCorners(spaceSetupSegments(this.queries.planes.entities).filter((w) => w.label === 'wall').flatMap(w=>w.faces??[w]));
+    const room = roomCorners(
+      spaceSetupSegments(this.queries.planes.entities)
+        .filter((w) => w.label === 'wall')
+        .flatMap((w) => w.faces ?? [w]),
+    );
     if (marks.length < 2 || !room.length) {
-      debugLog.live.roomLandmarks = marks.length < 2 ? 'no landmarks in the plan yet' : 'no Space Setup corners to compare';
+      debugLog.live.roomLandmarks =
+        marks.length < 2 ? 'no landmarks in the plan yet' : 'no Space Setup corners to compare';
       return;
     }
-    const cm = marks.slice(0, 2).map((cands) =>
-      Math.min(...cands.flatMap((m) => room.map((c) => Math.hypot(c.x - m.x * INCH_M, c.y - m.y * INCH_M)))) * 100,
-    );
+    const cm = marks
+      .slice(0, 2)
+      .map(
+        (cands) =>
+          Math.min(...cands.flatMap((m) => room.map((c) => Math.hypot(c.x - m.x * INCH_M, c.y - m.y * INCH_M)))) * 100,
+      );
     debugLog.live.roomLandmarks = `${cm.map((d) => `${d.toFixed(1)} cm`).join(', ')} from Space Setup's nearest corners`;
     this.withApp((app) => app.setValue(AppState, 'roomLandmarks', cm.map((d) => d.toFixed(1)).join(',')));
     console.info(`[room] landmarks: ${debugLog.live.roomLandmarks}`);
@@ -518,26 +577,31 @@ export class AlignmentSystem extends createSystem({
    */
   private async realign(app: Entity): Promise<void> {
     if (this.fitting) return;
-    this.say(app, 'Fitting the plan to your Space Setup room...');
+    say(app, 'Fitting the plan to your Space Setup room...');
     const found = await this.roomFit();
     // Applied next frame (saving an anchor needs this frame's XRFrame).
     this.fitDone = () => this.finishRealign(app, found);
   }
 
   private finishRealign(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>): void {
-    if ('was' in fit && movedSince(fit.was)) return this.say(app, 'The plan moved while fitting. Try Realign again.');
-    if ('error' in fit) return this.say(app, fit.error === 'moved' ? 'The plan moved while fitting. Try Realign again.' : fit.error);
+    if ('was' in fit && movedSince(fit.was)) return say(app, 'The plan moved while fitting. Try Realign again.');
+    if ('error' in fit)
+      return say(app, fit.error === 'moved' ? 'The plan moved while fitting. Try Realign again.' : fit.error);
     const plan = appContext().session.store.plan;
     if (fit.close.length) {
       console.info(`[room] realign: ${fit.close.length + 1} fits about as good; asking for corners`);
-      return this.say(
+      return say(
         app,
         plan.reference
           ? 'Your room fits more than one way round. Use Align (Room menu) and pinch your two reference corners.'
           : 'Your room fits more than one way round. Use Align (Room menu) and pinch two corners you know.',
       );
     }
-    this.applyFit(fit.best, `Realigned to your Space Setup room (${fit.pct}% of walls match). Nothing in the plan changed.`, 'realigned');
+    this.applyFit(
+      fit.best,
+      `Realigned to your Space Setup room (${fit.pct}% of walls match). Nothing in the plan changed.`,
+      'realigned',
+    );
   }
 
   /**
@@ -550,7 +614,9 @@ export class AlignmentSystem extends createSystem({
     try {
       return await this.roomFitNow();
     } catch (err) {
-      return { error: `The room fit failed (${err instanceof Error ? err.message : String(err)}). Use Align (Room menu) and pinch two corners.` };
+      return {
+        error: `The room fit failed (${err instanceof Error ? err.message : String(err)}). Use Align (Room menu) and pinch two corners.`,
+      };
     } finally {
       this.fitting = false;
     }
@@ -560,38 +626,59 @@ export class AlignmentSystem extends createSystem({
   private async roomFitNow(): Promise<{ best: Fit; close: Fit[]; pct: number; was: PlanPose } | { error: string }> {
     const plan = appContext().session.store.plan;
     // The plan's real walls with their doorways left open (gaps), so a doorway can tell look-alike fits apart.
-    const real = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).flatMap((w) => {
-      const { a, b } = wallEnds(plan, w);
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const at = (u: number) => ({ x: a.x + ((b.x - a.x) / len) * u, y: a.y + ((b.y - a.y) / len) * u });
-      const gaps = plan.openings.filter((o) => o.wallId === w.id).map((o) => [o.offset - o.width / 2, o.offset + o.width / 2] as const).sort((p, q) => p[0] - q[0]);
-      const pieces: { a: { x: number; y: number }; b: { x: number; y: number }; thickness: number }[] = [];
-      let u = 0;
-      for (const [g0, g1] of gaps) {
-        if (g0 > u + 1) pieces.push({ a: at(u), b: at(g0), thickness: w.thickness });
-        u = Math.max(u, g1);
-      }
-      if (len > u + 1) pieces.push({ a: at(u), b: at(len), thickness: w.thickness });
-      return pieces;
-    });
+    const real = plan.walls
+      .filter((w) => w.kind === 'existing' && !w.demolish)
+      .flatMap((w) => {
+        const { a, b } = wallEnds(plan, w);
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const at = (u: number) => ({ x: a.x + ((b.x - a.x) / len) * u, y: a.y + ((b.y - a.y) / len) * u });
+        const gaps = plan.openings
+          .filter((o) => o.wallId === w.id)
+          .map((o) => [o.offset - o.width / 2, o.offset + o.width / 2] as const)
+          .sort((p, q) => p[0] - q[0]);
+        const pieces: { a: { x: number; y: number }; b: { x: number; y: number }; thickness: number }[] = [];
+        let u = 0;
+        for (const [g0, g1] of gaps) {
+          if (g0 > u + 1) pieces.push({ a: at(u), b: at(g0), thickness: w.thickness });
+          u = Math.max(u, g1);
+        }
+        if (len > u + 1) pieces.push({ a: at(u), b: at(len), thickness: w.thickness });
+        return pieces;
+      });
     const segs = spaceSetupSegments(this.queries.planes.entities);
     const room = segs.filter((w) => w.label === 'wall');
-    if (real.length < 2) return { error: 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.' };
-    if (room.length < 2) return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
+    if (real.length < 2)
+      return { error: 'Realign needs real walls in the plan. Use Align (Room menu) and pinch two corners.' };
+    if (room.length < 2)
+      return { error: 'No Space Setup room to realign to here. Use Align (Room menu) and pinch two corners.' };
     const source = wallFaceTargets(real);
-    const features = { corners: roomCorners(room.flatMap(w=>w.faces??[w])), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
+    const features = {
+      corners: roomCorners(room.flatMap((w) => w.faces ?? [w])),
+      doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })),
+    };
     const t = appContext().transform;
     const was = { theta: t.theta, tx: t.tx, tz: t.tz };
-    const { result: r } = await globalAlignAsync(source, segmentPoints(room), { sourceYaw: dominantAxis(source), near: { yaw: 0, x: 0, y: 0 }, features });
+    const { result: r } = await globalAlignAsync(source, segmentPoints(room), {
+      sourceYaw: dominantAxis(source),
+      near: { yaw: 0, x: 0, y: 0 },
+      features,
+    });
     // The fit is relative to where the plan was when asked: if it moved since (more than anchor noise), it no longer applies.
     if (movedSince(was)) return { error: 'moved' };
     if (!r || !goodRoomFit(r)) {
-      console.info(`[room] fit to Space Setup: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`);
-      return { error: "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners." };
+      console.info(
+        `[room] fit to Space Setup: no good fit (${r ? `${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : 'none'})`,
+      );
+      return {
+        error:
+          "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners.",
+      };
     }
     // Others about as good that its doorways don't rule out.
     const close = (r.alternatives ?? []).filter(
-      (a) => Math.max(a.matched, a.covered ?? 0) >= Math.max(r.matched, r.covered ?? 0) - 0.05 && (a.features?.score ?? 0) >= (r.features?.score ?? 0) - FEATURE_MARGIN,
+      (a) =>
+        Math.max(a.matched, a.covered ?? 0) >= Math.max(r.matched, r.covered ?? 0) - 0.05 &&
+        (a.features?.score ?? 0) >= (r.features?.score ?? 0) - FEATURE_MARGIN,
     );
     return { best: r, close, pct: Math.round(Math.max(r.matched, r.covered ?? 0) * 100), was };
   }
@@ -599,16 +686,21 @@ export class AlignmentSystem extends createSystem({
   /** Move the plan's place in the room by a fit (relative to where it is now) and save it. */
   private applyFit(fit: Fit, message: string, what: string, byHand = true): void {
     const t = appContext().transform;
-    const c = Math.cos(t.theta), sn = Math.sin(t.theta);
+    const c = Math.cos(t.theta),
+      sn = Math.sin(t.theta);
     t.tx += c * fit.pose.x - sn * fit.pose.y;
     t.tz += sn * fit.pose.x + c * fit.pose.y;
     t.theta += fit.pose.yaw;
-    roomState.alignmentEpoch++; this.lock.placedByHand();
-    console.info(`[room] ${what}: moved ${Math.hypot(fit.pose.x, fit.pose.y).toFixed(3)} m, turned ${((fit.pose.yaw * 180) / Math.PI).toFixed(1)} deg`);
+    roomState.alignmentEpoch++;
+    this.lock.placedByHand();
+    console.info(
+      `[room] ${what}: moved ${Math.hypot(fit.pose.x, fit.pose.y).toFixed(3)} m, turned ${((fit.pose.yaw * 180) / Math.PI).toFixed(1)} deg`,
+    );
     // Realign puts the plan on Space Setup's fit: its offset is none.
     if (byHand) writeOffset(ROOMFIT_PREFIX + appContext().session.store.plan.createdAt, { x: 0, y: 0, yaw: 0 });
     if (this.frame && this.refSpace) {
-      const frame = this.frame, ref = this.refSpace;
+      const frame = this.frame,
+        ref = this.refSpace;
       void this.lock.save(() => this.makeAnchor(frame, ref), message);
     }
     this.logLandmarks();
@@ -676,7 +768,10 @@ export class AlignmentSystem extends createSystem({
     if (fit.close.length && (moved > ROOM_CHECK_AMBIGUOUS_M || turned > 20)) {
       debugLog.live.roomCheck = `ambiguous (${fit.close.length + 1} fits), nearest is ${moved.toFixed(2)} m away: left as restored`;
       console.info(`[room] check: ${debugLog.live.roomCheck}`);
-      this.say(app, 'The plan may be off from the room, and the room fits more than one way. Use Align (Room menu) and pinch two corners.');
+      say(
+        app,
+        'The plan may be off from the room, and the room fits more than one way. Use Align (Room menu) and pinch two corners.',
+      );
       return;
     }
     if (moved < ROOM_CHECK_MIN_M && turned < ROOM_CHECK_MIN_DEG) {
@@ -686,7 +781,12 @@ export class AlignmentSystem extends createSystem({
     }
     debugLog.live.roomCheck = `corrected ${(moved * 100).toFixed(0)} cm, ${turned.toFixed(1)} deg (${fit.pct}% of walls match${fit.close.length ? `, nearest of ${fit.close.length + 1} fits` : ''})`;
     if (!readOffset(key)) writeOffset(key, { x: 0, y: 0, yaw: 0 });
-    this.applyFit({ ...fit.best, pose: c }, `Plan re-fitted to your room: it had come back ${(moved * 100).toFixed(0)} cm and ${turned.toFixed(0)} degrees off. Nothing in the plan changed.`, 'room check corrected', false);
+    this.applyFit(
+      { ...fit.best, pose: c },
+      `Plan re-fitted to your room: it had come back ${(moved * 100).toFixed(0)} cm and ${turned.toFixed(0)} degrees off. Nothing in the plan changed.`,
+      'room check corrected',
+      false,
+    );
   }
 
   private withApp(fn: (app: Entity) => void): void {
@@ -697,10 +797,10 @@ export class AlignmentSystem extends createSystem({
   private pick(app: Entity, frame: AnchorFrame, refSpace: XRReferenceSpace): void {
     const p = this.pending;
     this.pending = null;
-    if (!p) return this.say(app, 'Aim at the floor in a real corner.');
+    if (!p) return say(app, 'Aim at the floor in a real corner.');
     this.picks.push(p);
     if (this.picks.length < 2)
-      return this.say(
+      return say(
         app,
         appContext().session.store.plan.reference
           ? 'Corner 1 marked. Now pinch corner 2, where the 2 shows.'
@@ -711,7 +811,10 @@ export class AlignmentSystem extends createSystem({
     // Two corners close together give a poor fix (and a saved pair that is
     // later refused): ask again before anything is kept.
     if (Math.hypot(w2!.x - w1!.x, w2!.z - w1!.z) < MIN_SPAN_M)
-      return this.say(app, 'Those corners are too close together. Pinch two corners at least 3 ft apart, starting with the first.');
+      return say(
+        app,
+        'Those corners are too close together. Pinch two corners at least 3 ft apart, starting with the first.',
+      );
     const { store } = appContext().session;
     const ref = store.plan.reference;
     const t = appContext().transform;
@@ -721,29 +824,29 @@ export class AlignmentSystem extends createSystem({
       store.edit('Set reference corners', (d) => {
         d.reference = { r1, r2 };
       });
-      return this.say(app, 'Reference corners saved. If the plan drifts, pinch the same two corners again with Align.');
+      return say(app, 'Reference corners saved. If the plan drifts, pinch the same two corners again with Align.');
     }
     if (reversedReferenceCorners(t, ref.r1, ref.r2, w1, w2))
-      return this.say(app, 'These corners appear reversed. Start with the original first reference corner.');
+      return say(app, 'These corners appear reversed. Start with the original first reference corner.');
     const sol = solveTwoPoint(ref.r1, ref.r2, w1, w2);
-    if (!sol) return this.say(app, 'Those corners are too close together. Pick two corners at least a few feet apart.');
+    if (!sol) return say(app, 'Those corners are too close together. Pick two corners at least a few feet apart.');
     if (Math.abs(sol.spanError) > MAX_SPAN_ERROR_IN)
-      return this.say(
+      return say(
         app,
         `Those corners are ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer together'} than corners 1 and 2. They are probably not the same two corners: pinch corner 1, then corner 2, where the numbers show.`,
       );
     t.theta = sol.transform.theta;
     t.tx = sol.transform.tx;
     t.tz = sol.transform.tz;
-    roomState.alignmentEpoch++; this.lock.placedByHand();
+    roomState.alignmentEpoch++;
+    this.lock.placedByHand();
     // Placed by hand: record how it sits against Space Setup once the walls are in (see roomCheck).
     this.recordPending = true;
     this.checkPlanes = -1;
-    const off = Math.abs(sol.spanError) >= 0.5 ? ` The corners were ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer'} than recorded.` : '';
+    const off =
+      Math.abs(sol.spanError) >= 0.5
+        ? ` The corners were ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer'} than recorded.`
+        : '';
     void this.lock.save(() => this.makeAnchor(frame, refSpace), `Plan realigned.${off}`);
-  }
-
-  private say(app: Entity, message: string): void {
-    app.setValue(AppState, 'message', message);
   }
 }

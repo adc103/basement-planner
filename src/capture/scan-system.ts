@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { DRAG_START_DEG } from '../core/dragReach.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { interaction } from '../input/interaction-router.js';
@@ -21,7 +22,20 @@ import {
 } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { wallEnds } from '../core/ops.js';
-import { agreement, applyPose, captureObjectPose, dominantAxis, fitPose, goodFit, goodRoomFit, roomCorners, wallFaceTargets, type FitResult, type Pose2, type RoomFeatures } from '../core/scanFit.js';
+import {
+  agreement,
+  applyPose,
+  captureObjectPose,
+  dominantAxis,
+  fitPose,
+  goodFit,
+  goodRoomFit,
+  roomCorners,
+  wallFaceTargets,
+  type FitResult,
+  type Pose2,
+  type RoomFeatures,
+} from '../core/scanFit.js';
 import { saveShowPrefs } from '../app/show-layers.js';
 import { debugLog } from '../app/debug-report.js';
 import { globalAlignAsync } from './align-async.js';
@@ -62,7 +76,13 @@ export class ScanSystem extends createSystem({
   planes: { required: [XRPlane] },
 }) {
   private root!: Group;
-  private ghost = new MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.12, depthWrite: false, side: DoubleSide });
+  private ghost = new MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+    side: DoubleSide,
+  });
   private slice!: LineSegments;
   /** The same wall line on the floor, shown while lining up: easy to hold against the base of the real walls. */
   private floorLine!: LineSegments;
@@ -90,10 +110,16 @@ export class ScanSystem extends createSystem({
     this.root.name = 'Scan';
     this.root.visible = false;
     this.world.createTransformEntity(this.root);
-    this.slice = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
+    this.slice = new LineSegments(
+      new BufferGeometry(),
+      new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }),
+    );
     this.slice.renderOrder = RENDER_ORDER.scanGuide;
     this.slice.frustumCulled = false;
-    this.floorLine = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }));
+    this.floorLine = new LineSegments(
+      new BufferGeometry(),
+      new LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95, depthTest: false }),
+    );
     this.floorLine.renderOrder = RENDER_ORDER.scanGuide;
     this.floorLine.frustumCulled = false;
     this.floorLine.visible = false;
@@ -161,7 +187,11 @@ export class ScanSystem extends createSystem({
     if (app.getValue(AppState, 'roomWallsRequested')) {
       app.setValue(AppState, 'roomWallsRequested', false);
       this.roomTargets();
-      app.setValue(AppState, 'roomWalls', JSON.stringify(this.wallSegs.map((s) => s.map((v) => Math.round(v * 1000) / 1000))));
+      app.setValue(
+        AppState,
+        'roomWalls',
+        JSON.stringify(this.wallSegs.map((s) => s.map((v) => Math.round(v * 1000) / 1000))),
+      );
     }
     // A new scan, not placed yet: show it somewhere to start from (not accepted).
     if (aligning && capture && !captureService.shownPose()) captureService.setCandidate(this.firstPose(capture));
@@ -175,8 +205,21 @@ export class ScanSystem extends createSystem({
       }
     }
     const cand = captureService.candidate;
-    app.setValue(AppState, 'scanFit', !capture ? 'none' : this.searching ? 'searching' : this.fitState === 'proposed' && cand ? 'proposed' : capture.meta.pose ? 'confirmed' : this.fitState);
-    const fmt = (p: Pose2 | null | undefined) => (p ? `${((p.yaw * 180) / Math.PI).toFixed(2)},${p.x.toFixed(3)},${p.y.toFixed(3)}` : '');
+    app.setValue(
+      AppState,
+      'scanFit',
+      !capture
+        ? 'none'
+        : this.searching
+          ? 'searching'
+          : this.fitState === 'proposed' && cand
+            ? 'proposed'
+            : capture.meta.pose
+              ? 'confirmed'
+              : this.fitState,
+    );
+    const fmt = (p: Pose2 | null | undefined) =>
+      p ? `${((p.yaw * 180) / Math.PI).toFixed(2)},${p.x.toFixed(3)},${p.y.toFixed(3)}` : '';
     app.setValue(AppState, 'scanCandidate', fmt(cand?.pose));
     app.setValue(AppState, 'scanFits', this.fits.length);
 
@@ -192,8 +235,14 @@ export class ScanSystem extends createSystem({
     this.floorLine.visible = aligning;
     // Lining up shows the candidate; everywhere else, the accepted placement.
     const pose = (aligning ? captureService.shownPose() : capture?.meta.pose) ?? null;
-    this.root.visible = !!capture && !!pose && inXR && roomState.ready && (aligning ? this.previewShown : !!app.getValue(AppState, 'scanShown'));
-    if (app.getValue(AppState, 'scanDrawn') !== this.root.visible) app.setValue(AppState, 'scanDrawn', this.root.visible);
+    this.root.visible =
+      !!capture &&
+      !!pose &&
+      inXR &&
+      roomState.ready &&
+      (aligning ? this.previewShown : !!app.getValue(AppState, 'scanShown'));
+    if (app.getValue(AppState, 'scanDrawn') !== this.root.visible)
+      app.setValue(AppState, 'scanDrawn', this.root.visible);
     if (capture && pose) {
       const o = captureObjectPose(appContext().transform, pose, capture.meta.analysis.floorY);
       this.root.position.set(o.x, o.y, o.z);
@@ -206,7 +255,9 @@ export class ScanSystem extends createSystem({
       this.dragStep();
       if (this.previewShown !== this.lastPreviewShown) {
         this.lastPreviewShown = this.previewShown;
-        this.doc?.getElementById<UIKit.Text>('scan-show-label')?.setProperties({ text: this.previewShown ? 'Hide scan' : 'Show scan' });
+        this.doc
+          ?.getElementById<UIKit.Text>('scan-show-label')
+          ?.setProperties({ text: this.previewShown ? 'Hide scan' : 'Show scan' });
       }
       // Any placement being considered can be accepted.
       const offer = !!captureService.candidate;
@@ -221,7 +272,9 @@ export class ScanSystem extends createSystem({
     app.setValue(AppState, 'scanSamples', this.sampleCount);
     // The accepted placement (a candidate shows in scanCandidate).
     const accepted = capture?.meta.pose;
-    const text = accepted ? `${((accepted.yaw * 180) / Math.PI).toFixed(2)},${accepted.x.toFixed(3)},${accepted.y.toFixed(3)}` : '';
+    const text = accepted
+      ? `${((accepted.yaw * 180) / Math.PI).toFixed(2)},${accepted.x.toFixed(3)},${accepted.y.toFixed(3)}`
+      : '';
     if (text !== this.lastPoseText) {
       this.lastPoseText = text;
       app.setValue(AppState, 'scanPose', text);
@@ -355,7 +408,11 @@ export class ScanSystem extends createSystem({
     }
     if (this.drag) {
       // Placed by hand: that's yours (no more automatic proposals over it).
-      const pose = { ...this.drag.pose, x: this.drag.pose.x + spot.x - this.drag.start.x, y: this.drag.pose.y + spot.y - this.drag.start.y };
+      const pose = {
+        ...this.drag.pose,
+        x: this.drag.pose.x + spot.x - this.drag.start.x,
+        y: this.drag.pose.y + spot.y - this.drag.start.y,
+      };
       captureService.setPose(pose);
     }
   }
@@ -425,7 +482,11 @@ export class ScanSystem extends createSystem({
     this.searching = true;
     const slice = capture.analysis.wallSlice;
     const near = captureService.shownPose() ?? this.firstPose(capture);
-    const { result: r, ms } = await globalAlignAsync(slice, room, { sourceYaw: dominantAxis(slice), near, features: this.roomFeatures() });
+    const { result: r, ms } = await globalAlignAsync(slice, room, {
+      sourceYaw: dominantAxis(slice),
+      near,
+      features: this.roomFeatures(),
+    });
     this.searching = false;
     debugLog.live.scanAlign = `whole-room search ${Math.round(ms)} ms${r ? `, ${1 + (r.alternatives?.length ?? 0)} fits, best ${Math.round(Math.max(r.matched, r.covered ?? 0) * 100)}%` : ', no fit'}`;
     console.info(`[scan] ${debugLog.live.scanAlign}`);
@@ -437,7 +498,10 @@ export class ScanSystem extends createSystem({
     const ok = r && (pressed ? goodRoomFit(r, near) : plausible(r));
     if (!r || !ok) {
       this.fitState = 'nofit';
-      if (!pressed && this.tool() === Tool.Scan) this.say('Could not find where the scan fits your Space Setup room. Drag it roughly onto the room, then Auto-align.');
+      if (!pressed && this.tool() === Tool.Scan)
+        this.say(
+          'Could not find where the scan fits your Space Setup room. Drag it roughly onto the room, then Auto-align.',
+        );
       return false;
     }
     this.fits = [r, ...(r.alternatives ?? [])].filter(plausible);
@@ -470,7 +534,10 @@ export class ScanSystem extends createSystem({
   private roomFeatures(): RoomFeatures {
     const segs = spaceSetupSegments(this.queries.planes.entities);
     const walls = segs.filter((w) => w.label === 'wall');
-    return { corners: roomCorners(walls), doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })) };
+    return {
+      corners: roomCorners(walls),
+      doors: segs.filter((w) => w.label === 'door').map((d) => ({ a: d.a, b: d.b })),
+    };
   }
 
   /** Candidate placements from the last Auto-align, and which one is shown. */
@@ -496,7 +563,9 @@ export class ScanSystem extends createSystem({
     const room = Math.round(Math.max(r.covered ?? 0, r.matched) * 100);
     const many = this.fits.length > 1;
     this.doc?.getElementById('scan-next')?.setProperties({ display: many ? 'flex' : 'none' });
-    this.doc?.getElementById<UIKit.Text>('scan-next-label')?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
+    this.doc
+      ?.getElementById<UIKit.Text>('scan-next-label')
+      ?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
     const check = 'Check it sits on the real walls, then Use this fit (Align scan).';
     const why = r.features?.doors ? ' Its doorway matches.' : '';
     this.say(
@@ -531,21 +600,29 @@ export class ScanSystem extends createSystem({
     targets.set(faces);
     targets.set(this.samples.subarray(0, this.sampleCount * 4), faces.length);
     if (targets.length / 4 < 40)
-      return this.say('Nothing to fit to yet. Look around at the real walls for a few seconds (the dot marks what it sees), or trace some walls.');
+      return this.say(
+        'Nothing to fit to yet. Look around at the real walls for a few seconds (the dot marks what it sees), or trace some walls.',
+      );
     const r = fitPose(capture.analysis.wallSlice, targets, pose);
     // A traced wall's far face is never in the scan: count half its points as explainable.
     const explainable = this.sampleCount + faces.length / 8;
     const agree = agreement(r, explainable);
     if (!goodFit(r, explainable)) {
       if (r.pairs < 60)
-        return this.say('Could not fit it: too few of the points seen are near the scan. Slide or turn it closer to the real walls, or look at more walls, and try again.');
-      return this.say(`Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`);
+        return this.say(
+          'Could not fit it: too few of the points seen are near the scan. Slide or turn it closer to the real walls, or look at more walls, and try again.',
+        );
+      return this.say(
+        `Could not fit it: only ${Math.round(agree * 100)}% of what was seen agrees with the scan. Check its turn (Turn 90) and try again.`,
+      );
     }
     // Shown for you to accept, like any proposal: the placement in use (and cut-outs) stays until Use this fit.
     this.previewShown = true;
     captureService.setCandidate(r.pose, { rms: r.rms, matched: agree });
     const within = r.rms < 0.005 ? 'half a centimeter' : `${(r.rms * 100).toFixed(1)} cm`;
-    this.say(`Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it. Use this fit to keep it.`);
+    this.say(
+      `Fitted: its walls line up within ${within}; ${Math.round(agree * 100)}% of what was seen agrees with it. Use this fit to keep it.`,
+    );
   }
 
   private toPlanM(x: number, z: number): { x: number; y: number } {
@@ -559,7 +636,7 @@ export class ScanSystem extends createSystem({
   }
 
   private say(message: string): void {
-    this.withApp((app) => app.setValue(AppState, 'message', message));
+    this.withApp((app) => say(app, message));
   }
 }
 

@@ -1,3 +1,4 @@
+import { say } from '../app/say.js';
 import { statusBus } from '../app/status-bus.js';
 import { fixtureWallItems } from '../core/fixtures.js';
 import { fixturesFromScan, reconcileScanFixtures } from '../core/roomScan.js';
@@ -61,7 +62,7 @@ export class RoomImportSystem extends createSystem({
     if (!roomState.ready) {
       if (requested) {
         app.setValue(AppState, 'importRequested', false);
-        app.setValue(AppState, 'message', 'Put the plan back in place first (Realign to room), then import.');
+        say(app, 'Put the plan back in place first (Realign to room), then import.', 'error');
       }
       return;
     }
@@ -87,7 +88,11 @@ export class RoomImportSystem extends createSystem({
     // Only from a real look at this room: no planes (session ended, data
     // gone) or a different room's walls leave the saved pictures alone.
     const { transform } = appContext();
-    const seen = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), plan.settings.foundationThickness);
+    const seen = wallsFromScan(
+      planes,
+      (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }),
+      plan.settings.foundationThickness,
+    );
     if (seen.walls.length < 2 || scanSignature(seen.walls, []) !== plan.settings.scanSignature) return;
     const floorY = floorHeight(planes);
     const detected = fixturesFromScan(plan, scanFixtureItems(planes, this.queries.meshes.entities, floorY));
@@ -95,14 +100,21 @@ export class RoomImportSystem extends createSystem({
     const wallsKey = plan.walls.map((w) => w.id).join(',');
     if (key === this.fixturesKey && wallsKey === this.fixturesWalls) return;
     const first = this.fixturesKey === null;
-    if (!store.refreshScanFixtures(snapshot => {
-      if (snapshot.createdAt !== plan.createdAt || snapshot.settings.scanSignature !== plan.settings.scanSignature) return snapshot.fixtures;
-      const fixtures = reconcileScanFixtures(snapshot, detected.filter(fixture => {
-        const attachment = fixture.attachment;
-        return attachment.kind !== 'wall' || snapshot.walls.some(wall => wall.id === attachment.wallId);
-      }));
-      return JSON.stringify(fixtures) === JSON.stringify(snapshot.fixtures) ? snapshot.fixtures : fixtures;
-    })) return;
+    if (
+      !store.refreshScanFixtures((snapshot) => {
+        if (snapshot.createdAt !== plan.createdAt || snapshot.settings.scanSignature !== plan.settings.scanSignature)
+          return snapshot.fixtures;
+        const fixtures = reconcileScanFixtures(
+          snapshot,
+          detected.filter((fixture) => {
+            const attachment = fixture.attachment;
+            return attachment.kind !== 'wall' || snapshot.walls.some((wall) => wall.id === attachment.wallId);
+          }),
+        );
+        return JSON.stringify(fixtures) === JSON.stringify(snapshot.fixtures) ? snapshot.fixtures : fixtures;
+      })
+    )
+      return;
     this.fixturesKey = key;
     this.fixturesWalls = wallsKey;
     if (store.plan === plan) return;
@@ -123,9 +135,13 @@ export class RoomImportSystem extends createSystem({
     const { store } = session;
     const planes: ScanPlane[] = collectPlanes(this.queries.planes.entities);
     const settings = store.plan.settings;
-    const result = wallsFromScan(planes, (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }), settings.foundationThickness);
+    const result = wallsFromScan(
+      planes,
+      (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }),
+      settings.foundationThickness,
+    );
     if (!result.walls.length) {
-      if (manual) app.setValue(AppState, 'message', 'No Space Setup walls found. Run Space Setup in the headset settings first.');
+      if (manual) say(app, 'No Space Setup walls found. Run Space Setup in the headset settings first.', 'error');
       return;
     }
     app.setValue(AppState, 'spaceSetupWalls', result.walls.length);
@@ -139,7 +155,10 @@ export class RoomImportSystem extends createSystem({
       if (signature !== this.hinted) {
         this.hinted = signature;
         // A passing notice (the start card offers the import too), never in place of what you just did.
-        statusBus.confirm(`Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`, performance.now());
+        statusBus.confirm(
+          `Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`,
+          performance.now(),
+        );
       }
       return;
     }
@@ -163,12 +182,20 @@ export class RoomImportSystem extends createSystem({
       // Refused to protect your edits (nothing changed). A background refresh
       // says so once per Space Setup version; Import Space Setup says it every time.
       this.refusedSignature = signature;
-      app.setValue(AppState, 'message', manual ? store.blocked.message : `Space Setup changed, but updating the real walls would lose your edits. Use Import Space Setup to see why.`);
+      say(
+        app,
+        manual
+          ? store.blocked.message
+          : `Space Setup changed, but updating the real walls would lose your edits. Use Import Space Setup to see why.`,
+      );
       return;
     }
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'wallItems', fixtureWallItems(store.plan).length);
     const attached = wallFixtures ? ` ${wallFixtures} wall fixture${wallFixtures === 1 ? '' : 's'} on them.` : '';
-    app.setValue(AppState, 'message', `Imported ${count} real walls.${attached} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`);
+    say(
+      app,
+      `Imported ${count} real walls.${attached} Ceiling ${formatLength(height)}.${planned ? '' : ' Next: Add, then Wall.'}`,
+    );
   }
 }

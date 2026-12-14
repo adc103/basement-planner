@@ -1,3 +1,4 @@
+import { say } from './app/say.js';
 import { WorkspaceSystem } from './workspace.js';
 import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
@@ -182,7 +183,7 @@ export class InspectorSystem extends createSystem({
       const id = app?.getValue(AppState, 'selectedId');
       if (app && id) {
         if (inspectorLockable(editTarget().plan, app.getValue(AppState, 'selectedKind'), id)?.locked)
-          return this.say('Unlock the selected item first.');
+          return say(this.app(), 'Unlock the selected item first.');
         fn(id);
       }
       this.planVersion = '';
@@ -202,7 +203,8 @@ export class InspectorSystem extends createSystem({
         item.locked = !locked;
         return true;
       });
-      this.say(
+      say(
+        this.app(),
         changed
           ? locked
             ? 'Item unlocked.'
@@ -227,8 +229,7 @@ export class InspectorSystem extends createSystem({
       app.setValue(AppState, 'showHiddenRegions', true);
       saveShowPrefs(app);
       this.select(app, Selection.HiddenRegion, region.id);
-      feedback.emit('commit', 'right');
-      this.say(alignedCapture() ? 'Visual hide only. Physical object remains.' : NO_SCAN_HINT);
+      say(this.app(), alignedCapture() ? 'Visual hide only. Physical object remains.' : NO_SCAN_HINT, 'done');
     });
     for (const field of ['width', 'depth', 'height', 'z'] as const)
       for (const step of [-6, 6])
@@ -295,8 +296,7 @@ export class InspectorSystem extends createSystem({
       });
       const fixture = region.fixtureId && store().plan.fixtures.find((f) => f.id === region.fixtureId);
       this.select(app, fixture ? Selection.Fixture : Selection.None, fixture ? fixture.id : '');
-      feedback.emit('commit', 'right');
-      this.say('Real object restored.');
+      say(this.app(), 'Real object restored.', 'done');
     });
     on(this.doc, 'insp-material-target', () => {
       this.materialCeiling = !this.materialCeiling;
@@ -315,9 +315,8 @@ export class InspectorSystem extends createSystem({
       const copy = store().edit('Duplicate', (d) => duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id));
       if (typeof copy === 'string') {
         this.select(app, kind as (typeof Selection)[keyof typeof Selection], copy);
-        feedback.emit('commit', 'right');
-        this.say('Duplicated.');
-      } else this.say('No free space for a duplicate.');
+        say(this.app(), 'Duplicated.', 'done');
+      } else say(this.app(), 'No free space for a duplicate.', 'error');
     });
     on(this.doc, 'insp-center-wall', () => {
       const app = this.app(),
@@ -328,9 +327,8 @@ export class InspectorSystem extends createSystem({
         kind &&
         store().edit('Center on wall', (d) => centerItemOnWall(d, kind as Parameters<typeof centerItemOnWall>[1], id))
       ) {
-        feedback.emit('commit', 'right');
-        this.say('Centered on wall.');
-      } else this.say('Cannot center this item.');
+        say(this.app(), 'Centered on wall.', 'done');
+      } else say(this.app(), 'Cannot center this item.', 'error');
     });
     on(this.doc, 'insp-ask-ai', () => {
       const app = this.app();
@@ -370,7 +368,7 @@ export class InspectorSystem extends createSystem({
       if (!app) return;
       app.setValue(AppState, 'selectedKind', Selection.None);
       app.setValue(AppState, 'tool', tool);
-      this.say(hint);
+      say(this.app(), hint);
     };
     on(
       this.doc,
@@ -411,7 +409,7 @@ export class InspectorSystem extends createSystem({
         const w = store().plan.walls.find((x) => x.id === id);
         if (!w) return;
         store().edit(w.demolish ? 'Keep wall' : 'Remove wall', (d) => setWallRemoved(d, id, !w.demolish));
-        this.say(w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.', w.id));
+        say(this.app(), w.demolish ? 'Kept.' : this.seeThroughHint('Marked to remove.', w.id));
       }),
     );
     on(
@@ -424,7 +422,10 @@ export class InspectorSystem extends createSystem({
           const x = d.openings.find((y) => y.id === id);
           if (x) x.kind = x.kind === 'new' ? 'existing' : 'new';
         });
-        this.say(o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.', o.id));
+        say(
+          this.app(),
+          o.kind === 'new' ? 'Marked as already there.' : this.seeThroughHint('Marked as a new cut.', o.id),
+        );
       }),
     );
     on(
@@ -458,7 +459,7 @@ export class InspectorSystem extends createSystem({
         edit('Door width', (id) => {
           const o = store().plan.openings.find((x) => x.id === id);
           if (o && !store().edit('Door width', (d) => setOpeningWidth(d, id, o.width + step)))
-            this.say("That width doesn't fit.");
+            say(this.app(), "That width doesn't fit.");
         }),
       );
     on(this.doc, 'wall-height-val', () => this.openDimension('wall-height'));
@@ -497,7 +498,7 @@ export class InspectorSystem extends createSystem({
           (value) => {
             const name = availableRoomName(store().plan.rooms, value, id);
             if (!name) {
-              this.say('Enter a room name before saving.');
+              say(this.app(), 'Enter a room name before saving.');
               return false;
             }
             return (
@@ -555,7 +556,7 @@ export class InspectorSystem extends createSystem({
             room.ceilingHeight = null; // back to the height worked out from the joists and ducts
           });
           if (store().plan.settings.joistHeight === null && t !== 'open')
-            this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+            say(this.app(), 'Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
         }),
       );
     }
@@ -572,7 +573,7 @@ export class InspectorSystem extends createSystem({
             }
           });
           if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
-            this.say('This headset session has no depth data, so the paint preview cannot show.');
+            say(this.app(), 'This headset session has no depth data, so the paint preview cannot show.');
         }),
       );
     }
@@ -583,11 +584,11 @@ export class InspectorSystem extends createSystem({
         if (!r) return;
         const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
         if (c.height === null)
-          return this.say('Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
-        if (by < 0 && c.height <= 60) return this.say('A ceiling cannot be lowered below 60 inches.');
+          return say(this.app(), 'Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+        if (by < 0 && c.height <= 60) return say(this.app(), 'A ceiling cannot be lowered below 60 inches.');
         const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
         const joists = plan.settings.joistHeight;
-        if (joists !== null && next > joists) return this.say('A ceiling cannot go above the joists.');
+        if (joists !== null && next > joists) return say(this.app(), 'A ceiling cannot go above the joists.');
         store().edit('Ceiling height', (d) => {
           const room = d.rooms.find((x) => x.id === id);
           if (room) room.ceilingHeight = next;
@@ -601,7 +602,7 @@ export class InspectorSystem extends createSystem({
       const id = app.getValue(AppState, 'selectedId') ?? '';
       const kind = app.getValue(AppState, 'selectedKind');
       const before = store().plan;
-      if (inspectorLockable(before, kind, id)?.locked) return this.say('Unlock the selected item first.');
+      if (inspectorLockable(before, kind, id)?.locked) return say(this.app(), 'Unlock the selected item first.');
       const opening = before.openings.find((item) => kind === Selection.Door && item.id === id);
       const cutout = before.cutouts.find((item) => kind === Selection.Cutout && item.id === id);
       if (
@@ -609,7 +610,7 @@ export class InspectorSystem extends createSystem({
         cutout?.locked ||
         before.walls.some((wall) => wall.locked && wall.id === (opening?.wallId ?? cutout?.wallId))
       )
-        return this.say('Unlock the wall or opening before deleting it.');
+        return say(this.app(), 'Unlock the wall or opening before deleting it.');
       if (kind === Selection.Measure) store().edit('Delete measurement', (d) => deleteMeasure(d, id));
       if (kind === Selection.Fixture)
         store().edit(
@@ -623,8 +624,7 @@ export class InspectorSystem extends createSystem({
       if (before === store().plan || !kind) return;
       this.deleted = { plan: store().plan, kind, id, expires: performance.now() + 6000 };
       this.select(app, Selection.None, '');
-      feedback.emit('delete');
-      this.say('Deleted.');
+      say(this.app(), 'Deleted.', 'deleted');
     });
     on(this.doc, 'insp-dismiss-delete', () => {
       this.deleted = null;
@@ -636,7 +636,7 @@ export class InspectorSystem extends createSystem({
       if (!app || !deleted || deleted.plan !== store().plan) return;
       store().undo();
       this.select(app, deleted.kind as (typeof Selection)[keyof typeof Selection], deleted.id);
-      this.say('Restored.');
+      say(this.app(), 'Restored.');
     });
     on(this.doc, 'pin-type', () => {
       const id = this.app()?.getValue(AppState, 'selectedId');
@@ -730,7 +730,7 @@ export class InspectorSystem extends createSystem({
           if (!f) return;
           const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
           const z = f.z + step;
-          if (z <= 0 || z > top - 1) return this.say('Clearance must be below the joists.');
+          if (z <= 0 || z > top - 1) return say(this.app(), 'Clearance must be below the joists.');
           store().edit('Soffit clearance', (d) => updateFixture(d, id, { z }));
         }),
       );
@@ -1452,7 +1452,7 @@ export class InspectorSystem extends createSystem({
         app.getValue(AppState, 'selectedId') ?? '',
       )?.locked
     )
-      return this.say('Unlock the selected item first.');
+      return say(this.app(), 'Unlock the selected item first.');
     const plan = editTarget().plan;
     const wall = plan.walls.find((w) => w.id === id);
     if (typeof mode === 'string' && !wall) return;
@@ -1520,7 +1520,7 @@ export class InspectorSystem extends createSystem({
         this.keypadError('Dimension does not fit. Check the value and available space.');
         return;
       }
-      this.say(`${entry.label}: ${formatLength(value)}`);
+      say(this.app(), `${entry.label}: ${formatLength(value)}`);
       this.closeKeypad();
       return;
     }
@@ -1557,10 +1557,10 @@ export class InspectorSystem extends createSystem({
           ? store.blocked.message
           : 'That length does not work for this wall (both ends are joined to walls that cannot move).';
       this.keypadError(why);
-      this.say(why);
+      say(this.app(), why);
       return;
     }
-    this.say(`Wall set to ${formatLength(length)}.`);
+    say(this.app(), `Wall set to ${formatLength(length)}.`);
     this.closeKeypad();
   }
 
@@ -1601,10 +1601,11 @@ export class InspectorSystem extends createSystem({
     if (!ok) {
       const why = store.blocked.count !== refused ? store.blocked.message : 'That does not work for this wall.';
       label(why);
-      this.say(why);
+      say(this.app(), why);
       return;
     }
-    this.say(
+    say(
+      this.app(),
       this.kpMode === 'thickness'
         ? `Wall now ${formatLength(value)} thick${wall.knownFace ? '; the face the scan saw stays put' : ''}.`
         : `Moved ${formatLength(value)} ${this.moveToward ? 'toward' : 'away from'} you.`,
@@ -1623,9 +1624,5 @@ export class InspectorSystem extends createSystem({
   private select(app: Entity, kind: (typeof Selection)[keyof typeof Selection], id: string): void {
     app.setValue(AppState, 'selectedKind', kind);
     app.setValue(AppState, 'selectedId', id);
-  }
-
-  private say(message: string): void {
-    this.app()?.setValue(AppState, 'message', message);
   }
 }
