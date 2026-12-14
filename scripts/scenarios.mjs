@@ -12,25 +12,23 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { aiWorkspaceParts } from './ai-workspace-parts.mjs';
 
-// Measured durations (seconds), from CI run 49213151306. Parts include
-// their own cold setup and are scheduled independently.
+// Measured durations (seconds), from CI run 49374898694 (emulated depth
+// sensing off, persistent MCP input). Parts include their own cold setup and
+// are scheduled independently.
 const SECONDS = {
-  'ai-setup.mjs': 36,
-  'ai-workspace.mjs:conversation': 290, 'ai-workspace.mjs:reasoning': 269,
-  'ai-workspace.mjs:artifacts': 206, 'ai-workspace.mjs:materials': 125, 'ai-workspace.mjs:colors': 110, 'ai-workspace.mjs:hidden': 130,
-  'ai-workspace.mjs:layout': 153, 'ai-workspace.mjs:camera': 380, 'ai-workspace.mjs:camera-monitor': 175, 'ai-workspace.mjs:attachments': 120, 'ai-workspace.mjs:workspace-grip': 65, 'ai-workspace.mjs:voice-camera': 221, 'ai-workspace.mjs:surfaces': 255, 'ai-workspace.mjs:surface-review': 275,
-  'auto-align.mjs': 80, 'auto-walls.mjs': 44, 'busy-delete.mjs': 76,
-  'capture-align.mjs': 90, 'capture-import.mjs': 30, 'ceiling.mjs': 90,
-  'cut-status.mjs': 40, 'dock.mjs': 409, 'edit-snapping.mjs': 37,
-  'far-drag.mjs': 46, 'fixtures-and-review.mjs': 222, 'handles.mjs': 37,
-  'inspector.mjs:editing': 246, 'inspector.mjs:hidden': 245, 'inspector.mjs:hidden-edit': 72, 'measure-and-door.mjs': 115, 'menu-over-walls.mjs': 29,
-  'menu-up-tools.mjs': 272, 'new-user-flow.mjs': 43, 'pin-drag.mjs': 43,
-  'reentry.mjs': 95, 'room-flow.mjs': 46, 'see-through.mjs': 373,
-  'see-through.mjs:geometry': 179, 'see-through.mjs:history': 207,
-  'show-layers.mjs': 61, 'space-setup.mjs': 71, 'start-over.mjs': 98,
-  'wall-controls.mjs': 44,
+  'ai-setup.mjs': 36, 'ai-workspace.mjs:artifacts': 128, 'ai-workspace.mjs:attachments': 49, 'ai-workspace.mjs:camera': 144,
+  'ai-workspace.mjs:camera-monitor': 84, 'ai-workspace.mjs:colors': 49, 'ai-workspace.mjs:conversation': 179, 'ai-workspace.mjs:hidden': 93,
+  'ai-workspace.mjs:layout': 121, 'ai-workspace.mjs:materials': 126, 'ai-workspace.mjs:reasoning': 178, 'ai-workspace.mjs:surface-review': 59,
+  'ai-workspace.mjs:surfaces': 127, 'ai-workspace.mjs:voice-camera': 60, 'ai-workspace.mjs:workspace-grip': 50, 'auto-align.mjs': 57,
+  'auto-walls.mjs': 26, 'busy-delete.mjs': 63, 'capture-align.mjs': 47, 'capture-import.mjs': 24,
+  'ceiling.mjs': 65, 'cut-status.mjs': 25, 'dock.mjs': 123, 'edit-snapping.mjs': 18,
+  'far-drag.mjs': 22, 'fixtures-and-review.mjs': 83, 'handles.mjs': 34, 'inspector.mjs:editing': 133,
+  'inspector.mjs:hidden': 141, 'inspector.mjs:hidden-edit': 44, 'measure-and-door.mjs': 54, 'menu-over-walls.mjs': 17,
+  'menu-up-tools.mjs': 155, 'new-user-flow.mjs': 27, 'pin-drag.mjs': 21, 'reentry.mjs': 53,
+  'room-flow.mjs': 27, 'see-through.mjs:geometry': 148, 'see-through.mjs:history': 123, 'show-layers.mjs': 43,
+  'space-setup.mjs': 57, 'start-over.mjs': 57, 'wall-controls.mjs': 30,
 };
-const DEFAULT_S = 90;
+const DEFAULT_S = 60;
 // Each AI part has a bounded budget, not a single 40-minute serial run.
 const TIMEOUT_MS = { 'ai-workspace.mjs': 15 * 60_000 };
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
