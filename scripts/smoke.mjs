@@ -3,6 +3,10 @@
 // emulator), enter an AR session, and check the app booted cleanly.
 // Run with `npm run smoke`. Exits non-zero on the first failed check.
 import { cli, sleep } from './lib.mjs';
+import { createReadTransport } from './ci-read-transport.mjs';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { performance } from 'node:perf_hooks';
 const results = [];
 const check = (name, ok, detail = '') => {
   results.push({ name, ok });
@@ -47,6 +51,33 @@ try {
   const enterBtn = cli(['ui', 'inspect'], { entityIndex: panel.entities[0].entityIndex, selector: '#xr-button' }).result;
   check('Enter AR button shown on the flat page', enterBtn.elements?.[0]?.state?.displayed === true);
 
+  // Validate the new transport against the exact same SDK observations before
+  // relying on it for scenario assertions. This is a read-only parity check.
+  if (process.env.BP_VALIDATE_FAST_READS === '1') {
+    const transport = createReadTransport(fileURLToPath(new URL('../node_modules/.bin/iwsdk', import.meta.url)));
+    let parity = false, timing = '';
+    try {
+      const query = { withComponents:['AppState'] };
+      const slowStart=performance.now();
+      const slow=cli(['ecs','find'],query).result;
+      const slowMs=performance.now()-slowStart;
+      const fast=transport.read('ecs_find_entities',query).result;
+      const entityIndex=slow.entities[0]?.entityIndex;
+      if(!Number.isInteger(entityIndex))throw Error('AppState missing');
+      const select = {entityIndex};
+      const native=cli(['ecs','query'],select).result.components.find(c=>c.componentId==='AppState').values;
+      const readStart=performance.now();
+      const remote=transport.read('ecs_query_entity',select).result.components.find(c=>c.componentId==='AppState').values;
+      const fastMs=performance.now()-readStart;
+      const ui=transport.read('ui_inspect',{entityIndex:panel.entities[0].entityIndex,selector:'#xr-button'}).result;
+      const stable = values=>({tool:values.tool,walls:values.walls,selectedKind:values.selectedKind});
+      parity = slow.total===1 && fast.total===1 && fast.entities[0]?.entityIndex===entityIndex &&
+        isDeepStrictEqual(stable(native),stable(remote)) && ui.elements?.[0]?.id===enterBtn.elements?.[0]?.id &&
+        ui.elements?.[0]?.state?.displayed===true;
+      timing=`CLI find ${Math.round(slowMs)}ms; warm MCP query ${Math.round(fastMs)}ms`;
+    } finally { transport.close(); }
+    check('persistent MCP reads match live CLI ECS and UI observations', parity, timing);
+  }
   if (startedHere) {
     cli(['browser', 'run', 'scripts/check-companion.mjs'], undefined, { timeout: 45000 });
     check('desktop canvas is reachable and Enter mixed reality starts the session', true);

@@ -70,12 +70,26 @@ export async function ensureSession() {
 /** Reload with an empty plan so scenarios start from a known state. */
 export async function freshApp() {
   cli(['browser', 'reload'], {});
-  await sleep(5000);
-  const app = entity('AppState');
-  // A test hook in the app clears the plan when this flag is set.
+  await sleep(750);
+  // Reload is not proof that the runtime bridge and systems are ready.
+  const deadline=Date.now()+20000;
+  let app;
+  while(Date.now()<deadline){
+    try {
+      if(cli(['dev','status']).state?.browserCommandReady){app=entity('AppState');break;}
+    } catch { /* retry only readiness observations */ }
+    await sleep(250);
+  }
+  if(app===undefined)throw Error('AppState did not become ready after reload');
+  // Wait for the actual reset acknowledgement; never resend the mutation.
   cli(['ecs', 'set-component'], { entityIndex: app, componentId: 'AppState', field: 'resetRequested', value: true });
-  await sleep(500);
-  return app;
+  const resetDeadline=Date.now()+15000;
+  do {
+    const snapshot=state(app);
+    if(snapshot.resetRequested===false && snapshot.walls===0){await sleep(500);return app;}
+    await sleep(250);
+  } while(Date.now()<resetDeadline);
+  throw Error('App reset did not complete');
 }
 
 export function entity(component) {

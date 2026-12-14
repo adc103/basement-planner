@@ -607,16 +607,18 @@ try {
       // Head looks at a different subject from the hand. The shutter does not
       // require aiming and should never select the wall under this hand ray.
       await aim({x:1.25,y:1.1,z:-1.5});
-      check('camera mode suppresses edit reticles', !spatial().pointer?.visible && !spatial().hover?.visible);
+      const reticles=spatial();
+      check('camera mode suppresses edit reticles', !reticles.pointer?.visible && !reticles.hover?.visible);
       await pinch({x:1.25,y:1.1,z:-1.5});
       if (!await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send'))) throw Error('Viewfinder did not return after shutter');
     };
     const tableGaze={x:moved[0]*0.0254,y:.70,z:moved[1]*0.0254};
     await takePhoto('ai-look',tableGaze);
+    const afterPhoto=state(app), photoTargets=new Set(targets().map(t=>t.name)), photoScene=spatial();
     check('first shutter attaches a thumbnail and preserves room selection and geometry',
-      state(app).workspacePhotoCount===1 && state(app).selectedId===selectedBefore && state(app).selectionInfo===selectionBefore &&
-      shown('ai-photo-remove-0') && shown('ai-photo-add') && inspect(workspace,'#ai-photos')?.state.visible && !spatial().viewfinder?.visible &&
-      spatial().photoThumbnails.some(t=>t.texture && Math.abs(t.size?.[0]-84)<1 && Math.abs(t.size?.[1]-52)<1));
+      afterPhoto.workspacePhotoCount===1 && afterPhoto.selectedId===selectedBefore && afterPhoto.selectionInfo===selectionBefore &&
+      photoTargets.has('ai-photo-remove-0') && photoTargets.has('ai-photo-add') && inspect(workspace,'#ai-photos')?.state.visible && !photoScene.viewfinder?.visible &&
+      photoScene.photoThumbnails.some(t=>t.texture && Math.abs(t.size?.[0]-84)<1 && Math.abs(t.size?.[1]-52)<1));
     await takePhoto('ai-photo-add',{x:.7,y:1.1,z:-2});
     check('second camera angle adds another thumbnail',state(app).workspacePhotoCount===2 && shown('ai-photo-remove-1'));
     browser('camera-fail-next');
