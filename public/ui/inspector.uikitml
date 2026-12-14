@@ -258,25 +258,25 @@
       <div id="fixture-width-row" class="row">
         <div class="info">Width</div>
         <Button class="tactile" id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value">0 in</ButtonLabel></Button>
         <Button class="tactile" id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-depth-row" class="row">
         <div class="info">Depth</div>
         <Button class="tactile" id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value">0 in</ButtonLabel></Button>
         <Button class="tactile" id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div id="fixture-height-row" class="row">
         <div class="info">Height</div>
         <Button class="tactile" id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value">0 in</ButtonLabel></Button>
         <Button class="tactile" id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
       <div class="row">
         <div class="info">Elevation</div>
         <Button class="tactile" id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value"></ButtonLabel></Button>
+        <Button class="tactile" id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value">0 in</ButtonLabel></Button>
         <Button class="tactile" id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
         <Button class="tactile" id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>

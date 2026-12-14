@@ -36,16 +36,17 @@ describe('handles', () => {
   });
 });
 
-it('provides eight rotated edge/corner handles and a top handle for unlocked boxes and regions',()=>{
+it('provides four rotated face-center handles and a top handle for unlocked boxes and regions',()=>{
  const plan=createEmptyPlan();plan.fixtures.push(FixtureSchema.parse({id:'box',kind:'real',category:'table',shape:'box',source:'scan',x:10,y:20,z:0,yaw:Math.PI/2,width:40,depth:20,height:30,attachment:{kind:'floor'}}));
  plan.hiddenRegions.push(HiddenRegionSchema.parse({id:'region',label:'Hide',x:10,y:20,z:0,yaw:Math.PI/2,width:40,depth:20,height:30}));
  for(const [kind,id,region] of [['fixture','box',false],['hidden-region','region',true]] as const){
-  const handles=handlesFor(plan,kind,id);expect(handles).toHaveLength(9);
+  const handles=handlesFor(plan,kind,id);expect(handles).toHaveLength(5);
+  for(const h of handles){if(h.kind!=='volume-resize')throw Error('not a face');expect(Math.abs(h.sx)+Math.abs(h.sy)+Number(h.top)).toBe(1);}
   const edge=handles.find(h=>h.kind==='volume-resize'&&h.sx===1&&h.sy===0)!;
   expect(edge.x).toBeCloseTo(10);expect(edge.y).toBeCloseTo(40);
   if(edge.kind!=='volume-resize')throw Error('missing resize handle');
   const bounds=volumeBounds(plan,id,region)!;
-  const resized=resizeVolume(bounds,edge,0,12,0,region);
+  const resized=resizeVolume(bounds,edge,37,12,99,region);
   expect(resized.width).toBe(52);expect(resized.y).toBeCloseTo(26);expect(resized.depth).toBe(20);
   const top=handles.find(h=>h.kind==='volume-resize'&&h.top)!;
   if(top.kind!=='volume-resize')throw Error('missing top');
@@ -79,4 +80,10 @@ it('commits fixture width and hidden-region height drags through EditToolsSystem
   drag('hidden-region','region',true,0,10);
   expect(session.store.plan.hiddenRegions[0]).toMatchObject({height:40,z:0,width:40});
  }finally{session.dispose();}
+});
+
+it('uses the same stick rotation and push/pull for hidden and fixture boxes',()=>{
+ const system=Object.create(EditToolsSystem.prototype) as any;system.dt=1/72;system.held3=new Vector3();system.input={gamepads:{right:{getAxesValues:()=>({x:.8,y:.8}),getAxesEnteringLeft:()=>false,getAxesEnteringRight:()=>false}}};
+ const base={kind:'fixture',shape:'box',yaw:0,rotated:false,extra:0,reach:1};const a={...base,region:false},b={...base,region:true};
+ system.dragStick(a);system.dragStick(b);expect(a.yaw).not.toBe(0);expect(a.extra).not.toBe(0);expect(a.yaw).toBe(b.yaw);expect(a.extra).toBe(b.extra);
 });

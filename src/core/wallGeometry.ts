@@ -151,11 +151,21 @@ function miter(l1: Line, l2: Line, node: Vec2, limit: number): Vec2 | null {
  * Point on the left/right face at distance s along the wall (s in [0, length]).
  * s = 0 / length return the end-cap corners, which may sit past the node.
  */
+export function footprintFacePoint(fp:WallFootprint,u:number,side:number):Vec2 {
+  return {x:fp.a.x+fp.dir.x*u+fp.normal.x*fp.half*side,y:fp.a.y+fp.dir.y*u+fp.normal.y*fp.half*side};
+}
+
+/** Cache immutable store snapshots, never mutable drafts. */
+const footprintCache=new WeakMap<Plan,Map<string,WallFootprint>>();
+export function wallFootprints(plan:Plan):Map<string,WallFootprint>{
+  if(!Object.isFrozen(plan))return computeFootprints(plan);
+  let result=footprintCache.get(plan);if(!result){result=computeFootprints(plan);footprintCache.set(plan,result);}return result;
+}
+
 function faceAt(fp: WallFootprint, side: 'left' | 'right', s: number): Vec2 {
   if (s <= 1e-6) return side === 'left' ? fp.leftA : fp.rightA;
   if (s >= fp.length - 1e-6) return side === 'left' ? fp.leftB : fp.rightB;
-  const c = add(fp.a, scale(fp.dir, s));
-  return side === 'left' ? add(c, scale(fp.normal, fp.half)) : sub(c, scale(fp.normal, fp.half));
+  return footprintFacePoint(fp,s,side==='left'?1:-1);
 }
 
 /**

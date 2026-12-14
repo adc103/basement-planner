@@ -3,8 +3,7 @@ import { RENDER_ORDER } from '../plan/surface-style.js';
 import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
 import { RibbonStroke } from './ribbon-stroke.js';
 import { fixtureFootprint, fixtureTop } from '../core/fixtures.js';
-import { wallFacePoint } from '../core/wallFace.js';
-import { wallEnds, wallLength } from '../core/ops.js';
+import { footprintFacePoint, footprintPoly, wallFootprints } from '../core/wallGeometry.js';
 import type { Plan } from '../core/plan.js';
 import type { PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
@@ -71,20 +70,19 @@ export class SelectionVisuals {
     const cut=kind==='cutout'?plan.cutouts.find(x=>x.id===id):undefined;
     const wall=plan.walls.find(x=>x.id===(opening?.wallId??cut?.wallId??id));
     if(!wall)return;
-    const {a,b}=wallEnds(plan,wall),len=wallLength(plan,wall)||1,dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
-    const half=wall.thickness/2;
-    const coords=(u:number,side:number)=>wallFacePoint(a,b,half,u,side<0?-1:1);
+    const fp=wallFootprints(plan).get(wall.id);if(!fp)return;
+    const coords=(u:number,side:number)=>footprintFacePoint(fp,u,side);
     if(cut){
       for(let i=0;i<cut.points.length;i++){
         const p=cut.points[i]!,q=cut.points[(i+1)%cut.points.length]!;
-        for(const side of [-half,half]){
+        for(const side of [-1,1]){
           const x=coords(p.u,side),y=coords(q.u,side);
           this.line(t,x.x,x.y,p.v,y.x,y.y,q.v);
         }
-        const x=coords(p.u,-half),y=coords(p.u,half);this.line(t,x.x,x.y,p.v,y.x,y.y,p.v);
+        const x=coords(p.u,-1),y=coords(p.u,1);this.line(t,x.x,x.y,p.v,y.x,y.y,p.v);
       }return;
     }
-    const u=opening?opening.offset-opening.width/2:0,v=opening?opening.offset+opening.width/2:len;
-    this.prism(t,[coords(u,-half),coords(v,-half),coords(v,half),coords(u,half)],opening?.sill??0,opening?opening.sill+opening.height:wall.height);
+    const u=opening?opening.offset-opening.width/2:0,v=opening?opening.offset+opening.width/2:fp.length;
+    this.prism(t,footprintPoly(fp,u,v),opening?.sill??0,opening?opening.sill+opening.height:wall.height);
   }
 }
