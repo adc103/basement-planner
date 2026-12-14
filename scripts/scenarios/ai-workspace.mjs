@@ -69,7 +69,8 @@ try {
   // Clear plan variants and any scan left by another scenario sharing a runner.
   setState(app,'startOverRequested',true);
   if (!await waitUntil(()=>!state(app).startOverRequested&&!state(app).captureLoaded)) throw Error('Could not reset plan and capture');
-  if (part !== 'layout' && part !== 'camera') setState(app,'demoRequested',true);
+  const emptyPlan = ['layout','camera','camera-monitor','attachments','workspace-grip'].includes(part);
+  if (!emptyPlan) setState(app,'demoRequested',true);
   await sleep(450);
   await enterXR();
   setState(app, 'roomSetup', 'done');
@@ -87,7 +88,7 @@ try {
       near(loading.after.position[0],42*.0254) && near(loading.after.position[2],-80*.0254) &&
       near(loading.after.yaw,-.75) && near(loading.after.scale[0],32*.0254/24), JSON.stringify(loading));
   }
-  if (part !== 'layout' && part !== 'camera') {
+  if (!emptyPlan) {
     setState(app,'tool','select');
     await pinch({ x: 0.6, y: 1.2, z: -1.02 });
     check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
@@ -559,7 +560,7 @@ try {
     check('Apply commits the manually dragged preview location',applied,JSON.stringify({expected:adjustedPreview.preview,actual:browser('preview-fixture'),status:status()}));
   }
 
-  if (part === 'camera') {
+  if (part === 'camera' || part === 'camera-monitor') {
     // Set up a known table through the real proposal path, independent of the
     // manual-drag scenario. The camera assertions only need its committed pose.
     browser('seed-floor');
@@ -575,6 +576,7 @@ try {
     await clickUi('ai-close');
     await wrist();
     await clickUi('ask-ai');
+    if (part === 'camera-monitor') {
     await clickUi('ai-look');
     await wrist();
     check('Camera opens a compact handheld viewfinder, hides chat, and exposes Cancel on wrist',
@@ -593,6 +595,8 @@ try {
     await clickUi('ai-camera-cancel');
     check('Cancel returns to chat without taking a photo', await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send')) && state(app).workspacePhotoCount===0);
 
+    }
+    if (part === 'camera') {
     const selectedBefore = state(app).selectedId;
     const selectionBefore = state(app).selectionInfo;
     const takePhoto = async (button, gazeTarget) => {
@@ -645,6 +649,9 @@ try {
     check('Retry sends the same JPEG and prompt without a duplicate message or lost attachment', retried.length===3 &&
       retried.every(call=>call.images[0]===retried[0].images[0]) && users().filter(u=>u.text==='Describe attached photo').length===1 &&
       layout(workspace,'.chat-photo-badge').elements.some(el=>el.text==='1 photo') && !shown('ai-retry'));
+    }
+  }
+  if (part === 'attachments') {
     browser('attach-files');
     check('uploaded files and images share the attachment tray',await waitUntil(()=>shown('ai-file-remove-1')&&shown('ai-photo-remove-0')));
     await clickUi('ai-file-remove-0');
@@ -657,6 +664,8 @@ try {
     check('Stop restores the exact file pill',await waitUntil(()=>shown('ai-file-remove-0')&&inspect(workspace,'#ai-file-label-0')?.text.includes('takeoff.csv')));
     await send('Read the attached takeoff');
     check('CSV reaches the provider, table renders, and file strip clears',await waitUntil(()=>!shown('ai-file-remove-0')&&layout(workspace,'.chat-markdown-table').elements.length>0)&&browser('status').calls.at(-1).files[0].name==='takeoff.csv');
+  }
+  if (part === 'workspace-grip') {
     cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
     await wrist();
     await sleep(300);

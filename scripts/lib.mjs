@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { createReadTransport, readTool } from './ci-read-transport.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -10,7 +12,37 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BIN = fileURLToPath(new URL('../node_modules/.bin/iwsdk', import.meta.url));
 const DIRECT = existsSync(BIN);
 
+const profile = new Map();
+const profileOn=process.env.BP_CI_PROFILE==='1';
+let fastReads, fastDisabled=false;
+const fastOn=process.env.BP_FAST_READS==='1' && DIRECT;
+process.on('exit',()=>{
+  fastReads?.close();
+  if(profileOn)console.log('CI command profile '+JSON.stringify([...profile.entries()].map(([command,v])=>({command,...v})).sort((a,b)=>b.ms-a.ms).slice(0,20)));
+});
 export function cli(args, input, { timeout = 60000 } = {}) {
+  const start=performance.now(), command=args.slice(0,2).join(' ');
+  let transport='cli';
+  try {
+    const name=fastOn&&!fastDisabled?readTool(args):undefined;
+    if(name) {
+      try {
+        fastReads??=createReadTransport(BIN);
+        const data=fastReads.read(name,input,timeout);
+        transport='mcp';
+        return data;
+      } catch(e) {
+        // Observations can safely be repeated; never replay a mutation.
+        fastDisabled=true;fastReads?.close();
+        console.warn('Persistent MCP reads unavailable; using CLI:',e.message);
+      }
+    }
+    return cliProcess(args,input,timeout);
+  } finally {
+    if(profileOn){const key=transport+':'+command,v=profile.get(key)??{count:0,ms:0,maxMs:0};const ms=Math.round(performance.now()-start);v.count++;v.ms+=ms;v.maxMs=Math.max(v.maxMs,ms);profile.set(key,v);}
+  }
+}
+function cliProcess(args,input,timeout) {
   const full = [...args];
   if (input !== undefined) full.push('--input-json', JSON.stringify(input));
   const out = DIRECT

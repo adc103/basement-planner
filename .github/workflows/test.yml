@@ -113,6 +113,9 @@ jobs:
         run: npm run smoke
       # Scripted user tests in the emulator: pinches, drags, menus, measurements.
       - if: matrix.part != 'smoke'
+        env:
+          BP_CI_PROFILE: '1'
+          BP_FAST_READS: '1'
         run: npm run scenarios -- --shard=${{ matrix.part }}
       - if: always()
         run: npx @iwsdk/cli dev down || true

@@ -13,7 +13,7 @@ describe('CI scenario coverage',()=>{
     const files = readdirSync('scripts/scenarios').filter(file=>file.endsWith('.mjs'));
     const expected = files.flatMap(file=>file==='see-through.mjs'
       ? [file+':geometry',file+':history'] : file==='ai-workspace.mjs'
-      ? ['conversation','reasoning','artifacts','materials','colors','hidden','layout','camera','voice-camera','surfaces','surface-review'].map(part=>file+':'+part) : file==='inspector.mjs' ? ['editing','hidden','hidden-edit'].map(part=>file+':'+part) : [file]).sort();
+      ? ['conversation','reasoning','artifacts','materials','colors','hidden','layout','camera','camera-monitor','attachments','workspace-grip','voice-camera','surfaces','surface-review'].map(part=>file+':'+part) : file==='inspector.mjs' ? ['editing','hidden','hidden-edit'].map(part=>file+':'+part) : [file]).sort();
     const actual: string[] = [];
     for(let i=1;i<=emulatorShards;i++){
       const shard=execFileSync(process.execPath,['scripts/scenarios.mjs','--list',`--shard=${i}/${emulatorShards}`],{encoding:'utf8'});
