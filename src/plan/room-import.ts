@@ -107,7 +107,9 @@ export class RoomImportSystem extends createSystem({
     if (store.plan === plan) return;
     const items = fixtureWallItems(store.plan);
     app.setValue(AppState, 'wallItems', items.length);
-    if (!first) app.setValue(AppState, 'message', `Space Setup's wall fixtures updated: ${items.length} on the real walls.`);
+    // Refresh data during drawing, but preserve the wall tool's length/next-step
+    // confirmation. A host-wall split can reattach fixtures without adding any.
+    if (!first && !app.getValue(AppState, 'chain')) app.setValue(AppState, 'message', `Space Setup's wall fixtures updated: ${items.length} on the real walls.`);
   }
   private fixturesAt = 0;
   private fixturesKey: string | null = null;
