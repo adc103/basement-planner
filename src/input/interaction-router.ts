@@ -81,7 +81,11 @@ export class InteractionRouterSystem extends createSystem({
     const selectInProgress=selecting.start||selecting.active||selecting.end;
     if(selecting.start||!this.tracked||!selectInProgress)this.pressBlocked=false;
     const panelGrip = nativePanelGripPriority(!!this.gripEntity?.hasComponent(Grabbed), interaction.gripHand !== null);
-    const uiHit=interaction.hoveredPanel!==null;
+    // A move or resize already under way keeps the pointer until release, even
+    // across a panel (the Inspector opens beside what you selected). The press
+    // began in the room, so the panel can't take a click from it.
+    const owned=interaction.objectDrag&&!panelGrip;
+    const uiHit=!owned&&interaction.hoveredPanel!==null;
     if(selectInProgress&&(panelGrip||uiHit))this.pressBlocked=true;
     // A UI-originated press stays owned by UI until release, even if the
     // ray leaves the panel. It is not a second hover hit or a cursor fallback.

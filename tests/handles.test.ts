@@ -36,11 +36,13 @@ describe('handles', () => {
   });
 });
 
-it('provides four rotated face-center handles, four corners, a top and a turn handle for unlocked boxes and regions',()=>{
+it('provides a move orb, four rotated face-center handles, four corners, a top and a turn handle for unlocked boxes and regions',()=>{
  const plan=createEmptyPlan();plan.fixtures.push(FixtureSchema.parse({id:'box',kind:'real',category:'table',shape:'box',source:'scan',x:10,y:20,z:0,yaw:Math.PI/2,width:40,depth:20,height:30,attachment:{kind:'floor'}}));
  plan.hiddenRegions.push(HiddenRegionSchema.parse({id:'region',label:'Hide',x:10,y:20,z:0,yaw:Math.PI/2,width:40,depth:20,height:30}));
  for(const [kind,id,region] of [['fixture','box',false],['hidden-region','region',true]] as const){
-  const handles=handlesFor(plan,kind,id);expect(handles).toHaveLength(10);
+  const handles=handlesFor(plan,kind,id);expect(handles).toHaveLength(11);
+  const move=handles.find(h=>h.kind==='object-move')!;
+  expect(move).toMatchObject({target:region?'region':'fixture',id,x:10,y:20,z:15});
   const faces=handles.filter(h=>h.kind==='volume-resize'&&Math.abs(h.sx)+Math.abs(h.sy)+Number(h.top)===1);expect(faces).toHaveLength(5);
   expect(handles.filter(h=>h.kind==='volume-resize'&&h.sx!==0&&h.sy!==0)).toHaveLength(4);
   expect(handles.filter(h=>h.kind==='volume-rotate')).toHaveLength(1);

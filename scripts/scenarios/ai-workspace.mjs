@@ -1,6 +1,6 @@
 // Run the actual live workspace through the headset UI with a browser-local
 // provider stub. No credential, network service, or camera is needed.
-import { LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { moveOrb, LEFT, RIGHT, aim, aimPanelControl, cli, clickUi, clickWristControl, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { execFileSync } from 'node:child_process';
 import { aiWorkspaceParts } from '../ai-workspace-parts.mjs';
 
@@ -530,10 +530,15 @@ try {
     await aim(table);
     const hover = spatial();
     check('fixture surface pointer and outline appear while Ask AI is open', hover.pointer?.visible && hover.hover?.visible && hover.hover.mesh);
+    // Pinch selects the proposed table; gripping its move orb drags it.
+    await pinch(table);
+    const tableOrb = moveOrb();
+    await aim(tableOrb);
+    await sleep(500);
     cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:1}]});
     await sleep(120);
-    check('Grip starts immediate preview fixture drag inside Ask AI',state(app).interactionPriority==='object-drag');
-    await aim({ x: tableX - 0.45, y: 0.45, z: tableY + 0.15 });
+    check('Grip on the move orb starts an immediate preview fixture drag inside Ask AI',state(app).interactionPriority==='object-drag');
+    await aim({ x: tableOrb.x - 0.45, y: tableOrb.y, z: tableOrb.z + 0.15 });
     await sleep(650);
     cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:0}]});
     await sleep(400);

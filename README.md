@@ -35,8 +35,14 @@ and height on a keypad, **Move by…**, **Thickness…**, **Make 2x6**,
 opening offers width, height, sill, **Flip** and **Make opening**. A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
 is, raised or lowered an inch at a time). A fixture offers its size, elevation
-and clearance. Every item can be locked against edits, and you can drag handles
-to move corners, walls, doors and fixtures.
+and clearance. Every item can be locked against edits.
+
+Editing works one way for everything: **pinch an object to select it, then use
+its orbs.** A pinch never moves anything. Every selected object has a center
+**move** orb; walls have corner orbs and a slide orb, doors and cut-outs edge
+orbs, and boxes and hidden areas side and corner **resize** orbs, a top orb for
+height and a flat **turn** puck. Hold an orb (trigger, pinch or grip) and move.
+A move that has started keeps going even if the pointer crosses a panel.
 
 ### Seeing through real walls
 

@@ -1,7 +1,7 @@
 // Select-then-handles editing on the demo plan: a drag on a wall's body does
 // nothing, the middle handle slides the wall in whole inches, the door handle
 // slides the door, and the thumbstick-free path ends with undo restoring it.
-import { aim, cli, dragAlong, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, cli, dragAlong, orbs, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT, hands } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -57,7 +57,10 @@ await pinch({ x: dx, y: 1.3, z: dz });
 s = state(app);
 check('pinch selects the door', s.selectedKind === 'door', `${s.selectedKind} ${s.selectionInfo}`);
 const door0 = Number(s.selectionInfo.split('@')[1]);
-await dragAlong([{ x: dx, y: 0.914, z: dz }, { x: dx + 0.127, y: 0.914, z: dz }, { x: dx + 0.254, y: 0.914, z: dz }]);
+// Its move orb (the door's center) slides it; the door's body only selects it.
+const orb = orbs().find((o) => o.kind === 'aperture:move');
+check('the selected door shows its move orb', !!orb, JSON.stringify(orbs()));
+await dragAlong([orb, { ...orb, x: orb.x + 0.127 }, { ...orb, x: orb.x + 0.254 }]);
 s = state(app);
 const door1 = Number(s.selectionInfo.split('@')[1]);
 check('door handle slides the door about as far as the hand moved', door1 - door0 >= 6 && door1 - door0 <= 14, `${door0} -> ${door1}; ${s.message}`);

@@ -1,6 +1,6 @@
 // Selecting a wall opens its panel to the right of it, within reach, with
 // the wall still in view; its buttons still work. Saves a screenshot.
-import { aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { moveOrb, aim, pressKeyWithDrift, aimPanelControl, LEFT, RIGHT, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, gripPanel, hands, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 
 import { execFileSync } from 'node:child_process';
 const parts = ['editing', 'hidden', 'hidden-edit'];
@@ -175,12 +175,15 @@ if (part === 'hidden-edit') {
   check('floor placement creates and selects a 36 x 24 x 24 area', initial.width === 36 &&
     initial.depth === 24 && initial.height === 24 && initial.brightness === 1 &&
     state(app).selectedKind === 'hidden-region', JSON.stringify(initial));
-  await aim(start);
+  // Selected: its move orb (at its center) moves it.
+  const orb = moveOrb();
+  await aim(orb);
+  await sleep(500);
   if (hands) cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   else cli(['xr', 'set-gamepad-state'], { device: RIGHT, buttons: [{ index: 1, value: 1 }] });
   try {
     await sleep(450);
-    await aim({ ...start, x: start.x - .45 });
+    await aim({ ...orb, x: orb.x - .45 });
     await sleep(650);
     check('holding the hidden region engages object drag', state(app).interactionPriority === 'object-drag');
   } finally {

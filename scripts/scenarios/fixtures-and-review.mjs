@@ -1,5 +1,5 @@
 // Manual fixture parity and proposal review through the actual Quest UI.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, hands, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, hands, makeChecker, moveOrb, pinch, setState, sleep, state } from '../lib.mjs';
 const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
@@ -17,7 +17,8 @@ const inspector = () => cli(['ecs', 'find'], { namePattern: '^inspector$' }).res
 const inspect = (selector) => cli(['ui', 'inspect'], { entityIndex: inspector(), selector }).result.elements[0];
 const drag = async (from,to,verifyHUD=false) => {
   const hold=value=>hands?cli(['xr','set-select-value'],{device:RIGHT,value}):cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value}]});
-  await aim(from);hold(1);
+  // Let the smoothed ray settle on the orb before pressing.
+  await aim(from);await sleep(500);hold(1);
   await sleep(hands?400:120);
   if(!hands&&verifyHUD)check('Grip starts fixture drag without trigger hold',state(app).interactionPriority==='object-drag');
   await aim(to);await sleep(650);
@@ -58,10 +59,11 @@ await clickUi('fixture-category');
 check('cycling updates the category label', inspect('#fixture-category-label')?.text === 'Category: Screen');
 await clickUi('fixture-height-less');
 const rect = state(app).selectionInfo.split(',').map(Number);
-await clickUi('insp-close');
-await drag({ x: 0.6, y: 1.2, z: -1.02 }, { x: 0.95, y: 1.4, z: -1.02 });
+// Selected (just placed): its move orb slides it along the wall and up.
+const rectOrb = moveOrb();
+await drag(rectOrb, { x: rectOrb.x + 0.35, y: rectOrb.y + 0.2, z: rectOrb.z });
 const movedRect = state(app).selectionInfo.split(',').map(Number);
-check('holding a wall fixture slides it along the wall and up', movedRect.length === 2 && Math.abs(movedRect[0] - rect[0]) > 5 && movedRect[1] - rect[1] > 3, `${rect} -> ${movedRect}`);
+check('the move orb slides a wall fixture along the wall and up', movedRect.length === 2 && Math.abs(movedRect[0] - rect[0]) > 5 && movedRect[1] - rect[1] > 3, `${rect} -> ${movedRect}`);
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
@@ -94,7 +96,11 @@ await clickUi('insp-close');
 await aim({ x: -0.55, y: 0.3, z: -0.50 });
 const hover = spatial();
 check('hovering a floor box shows a crisp surface dot and ribbon outline', hover.hover?.visible && hover.hover.mesh && hover.pointer?.visible);
-await drag({ x: -0.55, y: 0.3, z: -0.50 }, { x: -0.95, y: 0.3, z: -0.70 }, true);
+// Holding the box itself only selects it; its move orb moves it.
+await pinch({ x: -0.55, y: 0.3, z: -0.50 });
+check('pinching the box selects it', state(app).selectedKind === 'fixture', state(app).selectedKind);
+const boxOrb = moveOrb();
+await drag(boxOrb, { x: boxOrb.x - 0.40, y: boxOrb.y, z: boxOrb.z - 0.20 }, true);
 const movedBox = state(app).selectionInfo.split(',').map(Number);
 check('dragging keeps the same native shadow entity', shadowEntity().entityIndex===originalShadowIndex);
 check('holding a box moves it on the floor at its original elevation', movedBox.length === 3 && Math.hypot(movedBox[0] - box[0], movedBox[1] - box[1]) > 5 && movedBox[2] === box[2], `${box} -> ${movedBox}`);
@@ -108,8 +114,10 @@ await clickUi('fixture-rotate');
 check('Inspector Rotate turns a floor fixture 45 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) < 0.02);
 await clickUi('insp-close');
 if (!hands) {
-  // Start a new grip on the box, move it into the open floor, and spin it.
-  await aim({ x: movedBox[0] * 0.0254, y: 0.3, z: movedBox[1] * 0.0254 });
+  // Select the box again, hold its move orb, move it into the open floor, and spin it.
+  await pinch({ x: movedBox[0] * 0.0254, y: 0.3, z: movedBox[1] * 0.0254 });
+  await aim(moveOrb());
+  await sleep(500);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(400);
   await aim({ x: movedBox[0] * 0.0254, y: 0.3, z: -0.12 });
@@ -121,8 +129,8 @@ if (!hands) {
   await sleep(350);
   check('thumbstick X rotates the held fixture', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) > 0.2, String(state(app).selectedYaw));
   const beforePush = state(app).selectionInfo.split(',').map(Number);
-  await clickUi('insp-close');
-  await aim({ x: beforePush[0] * 0.0254, y: 0.3, z: beforePush[1] * 0.0254 });
+  await aim(moveOrb());
+  await sleep(500);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(400);
   cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 1, value: -0.8 }] });

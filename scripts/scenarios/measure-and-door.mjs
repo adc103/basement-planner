@@ -1,7 +1,7 @@
 // Measure along a planned wall, remove that measurement, then (where neither
 // Space Setup nor a scan knows the wall: the two-pinch fallback) trace a real
 // wall on one side of a doorway and add the door past its end.
-import { aim, cli, RIGHT, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { orbs, aim, cli, RIGHT, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -37,10 +37,13 @@ check('door body has ribbon and surface dot',spatial().hover?.visible&&spatial()
 await pinch(body);
 check('door body selects the opening',state(app).selectedKind==='door');
 const initial=Number(state(app).selectionInfo.split('@')[1]);
-await aim(body);
+// Selected: the door's move orb (its center) slides it; the body itself only selects.
+const doorOrb=orbs().find(o=>o.kind==='aperture:move');
+check('a selected door has a move orb at its center',!!doorOrb&&Math.abs(doorOrb.x-body.x)<.02,JSON.stringify(orbs()));
+await aim(doorOrb);await sleep(500);
 cli(['xr','set-select-value'],{device:RIGHT,value:1});
 await sleep(450);
-await aim({x:body.x+.25,y:body.y,z:body.z});
+await aim({x:doorOrb.x+.25,y:doorOrb.y,z:doorOrb.z});
 await sleep(650);
 const mid=Number(state(app).selectionInfo.split('@')[1]);
 check('opening moves before release while select is held', Math.abs(mid-initial)>3,`${initial} -> ${mid}`);
