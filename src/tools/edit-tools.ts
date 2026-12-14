@@ -506,21 +506,21 @@ export class EditToolsSystem extends createSystem({
             ? 'Resizing volume'
             : this.drag.kind === 'volume-rotate'
               ? 'Turning'
-            : this.drag.kind === 'fixture'
-              ? this.drag.region
-                ? 'Moving hidden area'
-                : 'Moving fixture'
-              : this.drag.kind === 'aperture'
-                ? this.drag.cutout
-                  ? 'Moving cut-out'
-                  : 'Sliding door'
-                : this.drag.kind === 'wall'
-                  ? 'Sliding wall'
-                  : this.drag.kind === 'node'
-                    ? 'Moving corner'
-                    : this.drag.kind === 'pin'
-                      ? 'Moving pin'
-                      : 'Sliding door';
+              : this.drag.kind === 'fixture'
+                ? this.drag.region
+                  ? 'Moving hidden area'
+                  : 'Moving fixture'
+                : this.drag.kind === 'aperture'
+                  ? this.drag.cutout
+                    ? 'Moving cut-out'
+                    : 'Sliding door'
+                  : this.drag.kind === 'wall'
+                    ? 'Sliding wall'
+                    : this.drag.kind === 'node'
+                      ? 'Moving corner'
+                      : this.drag.kind === 'pin'
+                        ? 'Moving pin'
+                        : 'Sliding door';
       this.dragStick(this.drag);
       this.continueDrag(app);
       this.dragLabels();
@@ -539,7 +539,7 @@ export class EditToolsSystem extends createSystem({
               feedback.emit('delete', 'right', this.soundAtDistance(this.armed.pin.reach));
               this.clearSelection(app, this.armed.pin.id);
             }
-          } else this.selectItem(app, Selection.Pin, this.armed.pin.id);
+          } else this.selectItem(app, Selection.Fixture, this.armed.pin.id);
         } else this.click(app, tool, this.armed);
       }
       this.armed = null;
@@ -616,7 +616,10 @@ export class EditToolsSystem extends createSystem({
       w.x,
       (drag.kind === 'pin'
         ? drag.z
-        : drag.kind === 'fixture' || drag.kind === 'aperture' || drag.kind === 'volume-resize' || drag.kind === 'volume-rotate'
+        : drag.kind === 'fixture' ||
+            drag.kind === 'aperture' ||
+            drag.kind === 'volume-resize' ||
+            drag.kind === 'volume-rotate'
           ? drag.pointerZ
           : drag.grabZ) * INCH_M,
       w.z,
@@ -928,8 +931,7 @@ export class EditToolsSystem extends createSystem({
       }
       if (fixture) {
         const id = fixture.fixture.id;
-        if (tool === Tool.Select)
-          return this.selectItem(app, fixture.fixture.category === 'soffit' ? Selection.Soffit : Selection.Fixture, id);
+        if (tool === Tool.Select) return this.selectItem(app, Selection.Fixture, id);
         if (fixture.fixture.locked) return this.say(app, 'Unlock this fixture in the Inspector first.');
         store.edit('Delete fixture', (d) => deleteFixture(d, id));
         if (store.plan === plan) return;
@@ -1041,7 +1043,7 @@ export class EditToolsSystem extends createSystem({
     }
     const o = kind === Selection.Door ? plan.openings.find((x) => x.id === id) : undefined;
     if (o) info = `${o.wallId}@${o.offset.toFixed(2)}`;
-    if (kind === Selection.Fixture || kind === Selection.Soffit) {
+    if (kind === Selection.Fixture) {
       const f = plan.fixtures.find((item) => item.id === id);
       if (f?.shape === 'rect') info = [f.attachment.offset, f.z].map((v) => v.toFixed(2)).join(',');
       if (f?.shape === 'box') {
@@ -1100,7 +1102,9 @@ export class EditToolsSystem extends createSystem({
       const m = this.handleGroup.children[i] as Mesh | undefined;
       if (!m) return;
       m.material = x === h ? this.handleHoverMat : this.handleMat;
-      const s = (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : x.kind === 'object-move' ? 1.5 : 1) * (x === h ? 1.35 : 1);
+      const s =
+        (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : x.kind === 'object-move' ? 1.5 : 1) *
+        (x === h ? 1.35 : 1);
       m.scale.set(s, (x.kind === 'wall' ? 0.6 : x.kind === 'volume-rotate' ? 0.35 : 1) * s, s);
     });
   }
@@ -1431,7 +1435,7 @@ export class EditToolsSystem extends createSystem({
     } else if (drag.kind === 'volume-rotate') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       if (v) {
-        const deg = Math.round((((v.yaw * 180) / Math.PI) % 360 + 360) % 360);
+        const deg = Math.round(((((v.yaw * 180) / Math.PI) % 360) + 360) % 360);
         this.showDimension(`${deg}\u00b0`, volumeRotatePoint(v), v.z + v.height + 6);
       }
     } else if (drag.kind === 'volume-resize') {
@@ -1662,7 +1666,8 @@ export class EditToolsSystem extends createSystem({
     if (!m) return this.cancelDrag();
     const p = { x: Math.round(r.p.x * 4) / 4, y: Math.round(r.p.y * 4) / 4, z: Math.round(r.p.z * 4) / 4 };
     if (p.x === m.x && p.y === m.y && p.z === m.z) return;
-    if (!drag.moved && Math.hypot(p.x - drag.grab.x, p.y - drag.grab.y, p.z - drag.grabZ) < dragStartIn(drag.reach)) return;
+    if (!drag.moved && Math.hypot(p.x - drag.grab.x, p.y - drag.grab.y, p.z - drag.grabZ) < dragStartIn(drag.reach))
+      return;
     drag.moved = true;
     drag.z = p.z;
     const wallId = r.on?.kind === 'wall' ? r.on.wallId : null;
@@ -2085,26 +2090,16 @@ export class EditToolsSystem extends createSystem({
     this.hud?.clearFrom(0);
     if (drag.kind === 'fixture') {
       if (drag.region) this.selectItem(app, Selection.HiddenRegion, drag.id);
-      else {
-        const f = store.plan.fixtures.find((item) => item.id === drag.id);
-        if (f) this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
-      }
+      else if (store.plan.fixtures.some((item) => item.id === drag.id))
+        this.selectItem(app, Selection.Fixture, drag.id);
     }
     if (drag.kind === 'volume-resize' || drag.kind === 'volume-rotate')
-      this.selectItem(
-        app,
-        drag.handle.region
-          ? Selection.HiddenRegion
-          : store.plan.fixtures.find((f) => f.id === drag.handle.id)?.category === 'soffit'
-            ? Selection.Soffit
-            : Selection.Fixture,
-        drag.handle.id,
-      );
+      this.selectItem(app, drag.handle.region ? Selection.HiddenRegion : Selection.Fixture, drag.handle.id);
     if (drag.kind === 'aperture') this.selectItem(app, drag.cutout ? Selection.Cutout : Selection.Door, drag.id);
     if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
     if (!drag.moved) {
       // A press with no movement is a click: select what was under the ray.
-      if (drag.kind === 'pin') this.selectItem(app, Selection.Pin, drag.markerId);
+      if (drag.kind === 'pin') this.selectItem(app, Selection.Fixture, drag.markerId);
       else if (drag.kind === 'door') this.selectItem(app, Selection.Door, drag.openingId);
       else if (drag.kind === 'wall') this.selectItem(app, Selection.Wall, drag.wallId);
     } else {

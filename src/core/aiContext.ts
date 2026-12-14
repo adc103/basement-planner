@@ -261,9 +261,7 @@ export function buildAIContext(
     });
   const takeoff = materialTakeoff(plan, resolved, faces);
   const selectedAsset =
-    selection?.kind === 'fixture' || selection?.kind === 'pin' || selection?.kind === 'soffit'
-      ? plan.fixtures.find(({ id }) => id === selection.id)?.assetId
-      : undefined;
+    selection?.kind === 'fixture' ? plan.fixtures.find(({ id }) => id === selection.id)?.assetId : undefined;
   const recent = new Set(Object.keys(plan.models).slice(-6));
   const models = sorted(
     Object.entries({ ...BUILTIN_MODELS, ...plan.models }).map(([id, model]) => ({

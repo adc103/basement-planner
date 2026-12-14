@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyPlan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
-import { addMarker, addOpening, addWallBetween, replaceExistingWalls, upsertRoom } from '../src/core/ops';
+import { addPin, addOpening, addWallBetween, replaceExistingWalls, upsertRoom } from '../src/core/ops';
 import { renderPlanSvg, roomSummaries } from '../src/core/plan2d';
 
 function sample(): PlanStore {
@@ -16,7 +16,7 @@ function sample(): PlanStore {
     const ids = P.map((p, i) => addWallBetween(d, p, P[(i + 1) % 4], { height: 96, thickness: 4.5 })!);
     addOpening(d, { wallId: ids[0], type: 'door', offset: 72, width: 32, height: 80, sill: 0, hinge: 'a', swing: 'left' });
     upsertRoom(d, { x: 70, y: 60 }, { name: 'Bedroom', finish: 'carpet' });
-    addMarker(d, { type: 'outlet', x: 2.25, y: 60, z: 12, wallId: null, note: '' });
+    addPin(d, { category: 'outlet', x: 2.25, y: 60, z: 12, wallId: null });
     replaceExistingWalls(d, [{ a: { x: -20, y: -20 }, b: { x: 200, y: -20 } }], 96);
   });
   return s;

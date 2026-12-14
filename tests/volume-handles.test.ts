@@ -48,8 +48,8 @@ describe('select, then move by the orb', () => {
       { kind: 'object-move', target: 'fixture', id: 'b', x: 0, y: 0, z: 15 },
     ]);
     plan.fixtures.push(FixtureSchema.parse({ id: 'pin', kind: 'new', shape: 'point', category: 'outlet', x: 5, y: 6, z: 12, width: 4, depth: 4, height: 4, attachment: { kind: 'floor' } }));
-    expect(handlesFor(plan, 'pin', 'pin')).toEqual([{ kind: 'object-move', target: 'pin', id: 'pin', x: 5, y: 6, z: 12 }]);
+    expect(handlesFor(plan, 'fixture', 'pin')).toEqual([{ kind: 'object-move', target: 'pin', id: 'pin', x: 5, y: 6, z: 12 }]);
     plan.fixtures[1]!.locked = true;
-    expect(handlesFor(plan, 'pin', 'pin')).toEqual([]);
+    expect(handlesFor(plan, 'fixture', 'pin')).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { fixtureMarkers } from '../src/core/fixtures';
-import { addMarker } from '../src/core/ops';
+import { addPin } from '../src/core/ops';
 import { describe, expect, it } from 'vitest';
 import { createEmptyPlan, parsePlan, type Plan } from '../src/core/plan';
 import { PlanStore } from '../src/core/store';
@@ -404,7 +404,7 @@ describe('importing the same room again', () => {
       ops.addOpening(d, { wallId: south.id, type: 'door', offset: 50, width: 32, height: 80, sill: 0 });
       ops.setWallRemoved(d, east.id, true);
       ops.addCutout(d, east.id, [{ u: 20, v: 10 }, { u: 60, v: 10 }, { u: 60, v: 40 }, { u: 20, v: 40 }]);
-      addMarker(d, { type: 'outlet', x: 199, y: 75, z: 12, wallId: east.id, note: '' });
+      addPin(d, { category: 'outlet', x: 199, y: 75, z: 12, wallId: east.id });
       // A planned wall teed into the north wall splits it in two.
       ops.addWallBetween(d, { x: 120, y: 150 }, { x: 120, y: 60 }, { height: 96, thickness: 4.5 });
     });

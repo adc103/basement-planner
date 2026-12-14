@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureMarkers, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, objectPresetDimensions } from '../src/core/fixtures';
-import { createEmptyPlan, markerFixture, parsePlan } from '../src/core/plan';
+import { createEmptyPlan, parsePlan } from '../src/core/plan';
+import { addPin } from '../src/core/ops';
+import { PlanStore } from '../src/core/store';
 import { OneEuroFilter } from '../src/ui/one-euro';
 
 describe('wrist position filter', () => {
@@ -80,10 +82,12 @@ describe('object presets', () => {
   });
 
   it('keeps mechanical and electrical pins as point fixtures through save and load', () => {
-    const markers = (['panel', 'furnace', 'water-heater', 'post'] as const).map((type, i) => ({
-      id: `pin-${type}`, type, x: i * 8, y: 8, z: 30, note: `Existing ${type}`, wallId: null, locked: false,
-    }));
-    const plan = parsePlan(JSON.parse(JSON.stringify({ ...createEmptyPlan(), fixtures: markers.map(markerFixture) })));
+    const types = ['panel', 'furnace', 'water-heater', 'post'] as const;
+    const store = new PlanStore(createEmptyPlan());
+    const ids: string[] = [];
+    store.edit('pins', (d) => types.forEach((type, i) => ids.push(addPin(d, { category: type, x: i * 8, y: 8, z: 30, label: `Existing ${type}` }))));
+    const markers = types.map((type, i) => ({ id: ids[i], type, x: i * 8, y: 8, z: 30, note: `Existing ${type}`, wallId: null, locked: false }));
+    const plan = parsePlan(JSON.parse(JSON.stringify(store.plan)));
     expect(fixtureMarkers(plan)).toEqual(markers);
     expect(plan.fixtures.map((fixture) => [fixture.shape, fixture.width, fixture.depth, fixture.height]))
       .toEqual(markers.map(() => ['point', 4, 4, 4]));

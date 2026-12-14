@@ -40,7 +40,7 @@ cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.1, y: 1.2, z: -1.
 await sleep(300);
 // The duct points landed where the first rays met the ceiling (~2.0 m out, joist height up).
 await pinch({ x: 0, y: joists * 0.0254, z: -2.02 });
-check('pinching the soffit selects it', state(app).selectedKind === 'soffit', state(app).selectedKind);
+check('pinching the soffit selects it', state(app).selectedKind === 'fixture', state(app).selectedKind);
 // Back beside your head to use the panel.
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });
 await sleep(300);
