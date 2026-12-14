@@ -138,9 +138,10 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       try {
         // Seed a valid but unprepared custom model exactly as a loaded review
         // would. Keep the real isolated worker busy long enough for a frame
-        // to render the pending bounds; its normal sandbox timeout still applies.
+        // to render the pending bounds (2.5 s, so a slow first frame cannot miss
+        // them); its normal 5 s sandbox timeout still applies.
         review.propose(base,{summary:'Pending furniture preview',changes:[
-          {kind:'defineModel',id:assetId,model:{kind:'script',bounds:[24,18,30],code:'const until=Date.now()+650; while(Date.now()<until){}; add(new THREE.BoxGeometry(24,18,30).translate(0,0,15),{color:"#886644",finish:"wood"});'}},
+          {kind:'defineModel',id:assetId,model:{kind:'script',bounds:[24,18,30],code:'const until=Date.now()+2500; while(Date.now()<until){}; add(new THREE.BoxGeometry(24,18,30).translate(0,0,15),{color:"#886644",finish:"wood"});'}},
           {kind:'placeFixture',fixture:{id,assetId,kind:'new',shape:'box',category:'table',x:25,y:-75,z:0,width:24,depth:18,height:30,yaw:.25,attachment:{kind:'floor'}}}
         ]});
         const pending=await waitFor(()=>planSpace.getObjectByName('FixtureLoading:'+id));
