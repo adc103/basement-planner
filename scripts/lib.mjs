@@ -143,7 +143,7 @@ export async function enterXR() {
 }
 
 export async function aim(target, device = RIGHT) {
-  cli(['xr', 'look-at'], { device, target });
+  cli(['xr', 'look-at'], { device, target: { x: target.x, y: target.y, z: target.z } });
   await sleep(120);
 }
 
@@ -328,7 +328,8 @@ export function worst() {
 /** Press and hold select, move the aim through `path`, then release. */
 export async function dragAlong(path, { step = 150 } = {}) {
   await aim(path[0], input.device);
-  await sleep(150);
+  // Let the smoothed ray settle on a small orb before pressing.
+  await sleep(450);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(250);
   for (const p of path.slice(1)) {
@@ -337,4 +338,16 @@ export async function dragAlong(path, { step = 150 } = {}) {
   }
   cli(['xr', 'set-select-value'], { device: input.device, value: 0 });
   await sleep(300);
+}
+
+/** The selection's orbs (kind and room position), as drawn. */
+export function orbs() {
+  return cli(['browser', 'run', 'scripts/check-handles.mjs']).result;
+}
+
+/** The selection's move orb: pinch an object to select it, then hold this to move it. */
+export function moveOrb() {
+  const orb = orbs().find((o) => o.kind === 'object-move');
+  if (!orb) throw new Error('The selection has no move orb: ' + JSON.stringify(orbs()));
+  return { x: orb.x, y: orb.y, z: orb.z };
 }

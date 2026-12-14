@@ -1,6 +1,6 @@
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
-import { fixtureTop } from './fixtures.js';
+import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { wallFootprints } from './wallGeometry.js';
 import { holeFaceVertex } from './wallHoles.js';
 
@@ -25,9 +25,15 @@ export type VolumeHandle = ResizeAxes & {
   y: number;
   z: number;
 };
+/**
+ * Moves the whole object: every selected fixture, pin and hidden area has one,
+ * at its center. Pinching an object only selects it; its orbs edit it.
+ */
+export type MoveHandle = { kind: 'object-move'; target: 'fixture' | 'pin' | 'region'; id: string; x: number; y: number; z: number };
 /** Turns a box or hidden area about its own center (see volumeRotatePoint). */
 export type RotateHandle = { kind: 'volume-rotate'; id: string; region: boolean; x: number; y: number; z: number };
 export type Handle =
+  | MoveHandle
   | VolumeHandle
   | RotateHandle
   | { kind: 'node'; nodeId: string; x: number; y: number; z: number }
@@ -62,10 +68,21 @@ export type Handle =
  * Nothing else can be dragged, so a stray pinch never moves the plan.
  */
 export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -1 = 1): Handle[] {
+  if (kind === 'pin' || kind === 'fixture' || kind === 'soffit') {
+    const f = plan.fixtures.find((x) => x.id === id);
+    if (f && !f.locked && f.shape === 'point') return [{ kind: 'object-move', target: 'pin', id, x: f.x, y: f.y, z: f.z }];
+    if (f && !f.locked && f.shape === 'rect') {
+      const poly = fixtureFootprint(plan, f);
+      if (!poly.length) return [];
+      const c = poly.reduce((s, p) => ({ x: s.x + p.x / poly.length, y: s.y + p.y / poly.length }), { x: 0, y: 0 });
+      return [{ kind: 'object-move', target: 'fixture', id, ...c, z: f.z + f.height / 2 }];
+    }
+  }
   if (kind === 'fixture' || kind === 'soffit' || kind === 'hidden-region') {
     const region = kind === 'hidden-region';
     const volume = volumeBounds(plan, id, region);
     if (!volume) return [];
+    const move: MoveHandle = { kind: 'object-move', target: region ? 'region' : 'fixture', id, x: volume.x, y: volume.y, z: volume.z + volume.height / 2 };
     const result: VolumeHandle[] = [];
     for (const sx of [-1, 0, 1] as const)
       for (const sy of [-1, 0, 1] as const) {
@@ -90,7 +107,7 @@ export function handlesFor(plan: Plan, kind: string, id: string, faceSide: 1 | -
       top: true,
       ...volumeHandlePoint(volume, { sx: 0, sy: 0, top: true }),
     });
-    return [...result, { kind: 'volume-rotate', id, region, ...volumeRotatePoint(volume) }];
+    return [move, ...result, { kind: 'volume-rotate', id, region, ...volumeRotatePoint(volume) }];
   }
   if (kind === 'wall') {
     const w = plan.walls.find((x) => x.id === id);

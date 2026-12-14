@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { angleAround, handlesFor, resizeVolume, ROTATE_HANDLE_OFFSET_IN, rotatedYaw, volumeRotatePoint } from '../src/core/handles';
-import { boxFixture, createEmptyPlan } from '../src/core/plan';
+import { boxFixture, createEmptyPlan, FixtureSchema } from '../src/core/plan';
 
 const box = () => {
   const plan = createEmptyPlan();
@@ -38,5 +38,18 @@ describe('box handles that work by hand', () => {
     expect(rotatedYaw(0, start, angleAround(c, { x: -25, y: 0 }))).toBeCloseTo(Math.PI / 2);
     // Across +-180 degrees: a small turn, not nearly a full one.
     expect(rotatedYaw(1, Math.PI - 0.1, -Math.PI + 0.1)).toBeCloseTo(1.2);
+  });
+});
+
+describe('select, then move by the orb', () => {
+  it('every movable object has one move orb at its center, and a locked one has none', () => {
+    const plan = box();
+    expect(handlesFor(plan, 'fixture', 'b').filter((h) => h.kind === 'object-move')).toEqual([
+      { kind: 'object-move', target: 'fixture', id: 'b', x: 0, y: 0, z: 15 },
+    ]);
+    plan.fixtures.push(FixtureSchema.parse({ id: 'pin', kind: 'new', shape: 'point', category: 'outlet', x: 5, y: 6, z: 12, width: 4, depth: 4, height: 4, attachment: { kind: 'floor' } }));
+    expect(handlesFor(plan, 'pin', 'pin')).toEqual([{ kind: 'object-move', target: 'pin', id: 'pin', x: 5, y: 6, z: 12 }]);
+    plan.fixtures[1]!.locked = true;
+    expect(handlesFor(plan, 'pin', 'pin')).toEqual([]);
   });
 });

@@ -492,60 +492,6 @@ export class EditToolsSystem extends createSystem({
       if (this.armed?.handle && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         this.beginDrag(this.armed.handle);
         this.armed = null;
-      } else if (this.armed?.pin && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
-        this.beginPinDrag(this.armed.pin.id, this.armed.pin.reach);
-        this.armed = null;
-      } else if (
-        this.armed?.hiddenRegionId &&
-        !this.pressUi &&
-        tool === Tool.Select &&
-        sel.active &&
-        this.held >= HOLD_FRAMES
-      ) {
-        if (this.beginHiddenRegionDrag(this.armed.hiddenRegionId, this.hiddenHit?.distance ?? 1)) this.armed = null;
-      } else if (
-        this.armed?.fixture &&
-        !this.pressUi &&
-        tool === Tool.Select &&
-        sel.active &&
-        this.held >= HOLD_FRAMES
-      ) {
-        if (this.beginFixtureDrag(this.armed.fixture)) {
-          const f = this.armed.fixture.fixture;
-          // While chat is open, update the scene context immediately. Outside
-          // chat defer a new Inspector until release so it cannot steal the drag.
-          if (app.getValue(AppState, 'workspaceOpen'))
-            this.selectItem(app, f.category === 'soffit' ? Selection.Soffit : Selection.Fixture, f.id);
-          this.armed = null;
-        }
-      } else if (
-        this.armed?.wall &&
-        !this.armed.measure &&
-        !this.pressUi &&
-        tool === Tool.Select &&
-        sel.active &&
-        this.held >= HOLD_FRAMES
-      ) {
-        const hit = this.armed.wall;
-        const cut =
-          !hit.opening &&
-          plan.cutouts.find(
-            (c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points),
-          );
-        if (hit.opening || cut) {
-          if (
-            this.beginAperture(
-              hit.wall.id,
-              hit.opening?.id ?? (cut ? cut.id : ''),
-              !!cut,
-              'move',
-              hit.along,
-              hit.height,
-              hit.distance,
-            )
-          )
-            this.armed = null;
-        }
       }
     }
     interaction.objectDrag = this.drag !== null;
@@ -1122,7 +1068,9 @@ export class EditToolsSystem extends createSystem({
       m.position.set(w.x, h.z * INCH_M, w.z);
       // The wall's slide handle is a flatter disc-like blob so it reads differently from corners;
       // the turn handle is a wide flat puck.
+      m.name = 'Handle:' + h.kind + (h.kind === 'aperture' ? ':' + h.edge : '');
       if (h.kind === 'volume-rotate') m.scale.set(1.3, 0.45, 1.3);
+      else if (h.kind === 'object-move') m.scale.setScalar(1.5);
       else m.scale.set(1, h.kind === 'wall' ? 0.6 : 1, 1);
     });
     this.setHover(this.hoverHandle && handles.includes(this.hoverHandle) ? this.hoverHandle : null);
@@ -1152,7 +1100,7 @@ export class EditToolsSystem extends createSystem({
       const m = this.handleGroup.children[i] as Mesh | undefined;
       if (!m) return;
       m.material = x === h ? this.handleHoverMat : this.handleMat;
-      const s = (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : 1) * (x === h ? 1.35 : 1);
+      const s = (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : x.kind === 'object-move' ? 1.5 : 1) * (x === h ? 1.35 : 1);
       m.scale.set(s, (x.kind === 'wall' ? 0.6 : x.kind === 'volume-rotate' ? 0.35 : 1) * s, s);
     });
   }
@@ -1222,42 +1170,9 @@ export class EditToolsSystem extends createSystem({
 
   /** Squeeze uses the same transactional drag logic, immediately, and only
    * after the interaction router has given floating panels first refusal. */
+  /** The controller grip grabs an orb, the same as holding the trigger on it. */
   private beginGripDrag(): void {
-    if (this.hoverHandle) {
-      this.beginDrag(this.hoverHandle);
-      return;
-    }
-    if (this.pinHit) {
-      this.beginPinDrag(this.pinHit.id, this.pinHit.reach);
-      return;
-    }
-    if (this.hiddenHit) {
-      this.beginHiddenRegionDrag(this.hiddenHit.region.id, this.hiddenHit.distance);
-      return;
-    }
-    if (this.fixtureHit) {
-      this.beginFixtureDrag(this.fixtureHit);
-      return;
-    }
-    const hit = this.wallHit;
-    if (!hit || this.measureHit) return;
-    const plan = editTarget().plan;
-    const cut = hit.opening
-      ? undefined
-      : plan.cutouts.find((c) => c.wallId === hit.wall.id && insideOutline({ u: hit.along, v: hit.height }, c.points));
-    if (hit.opening || cut) {
-      this.beginAperture(hit.wall.id, hit.opening?.id ?? cut!.id, !!cut, 'move', hit.along, hit.height, hit.distance);
-      return;
-    }
-    const { a, b } = wallEnds(plan, hit.wall);
-    const t = hit.along / (hit.length || 1);
-    this.beginDrag({
-      kind: 'wall',
-      wallId: hit.wall.id,
-      x: a.x + (b.x - a.x) * t,
-      y: a.y + (b.y - a.y) * t,
-      z: hit.height,
-    });
+    if (this.hoverHandle) this.beginDrag(this.hoverHandle);
   }
 
   private beginHiddenRegionDrag(id: string, reach: number): boolean {
@@ -1303,6 +1218,16 @@ export class EditToolsSystem extends createSystem({
   }
 
   private beginDrag(h: Handle): void {
+    if (h.kind === 'object-move') {
+      const reach = this.reachTo(h);
+      if (h.target === 'region') this.beginHiddenRegionDrag(h.id, reach);
+      else if (h.target === 'pin') this.beginPinDrag(h.id, reach);
+      else {
+        const fixture = editTarget().plan.fixtures.find((f) => f.id === h.id);
+        if (fixture) this.beginFixtureDrag({ fixture, distance: reach } as FixturePick);
+      }
+      return;
+    }
     if (h.kind === 'volume-rotate') {
       const store = editTarget(),
         start = volumeBounds(store.plan, h.id, h.region);
@@ -2298,7 +2223,10 @@ export class EditToolsSystem extends createSystem({
         }
       } else if (this.hoverHandle) {
         const h = this.hoverHandle;
-        if (h.kind === 'volume-resize' || h.kind === 'volume-rotate') {
+        if (h.kind === 'object-move') {
+          kind = h.target === 'region' ? Selection.HiddenRegion : h.target === 'pin' ? 'pin' : Selection.Fixture;
+          id = h.id;
+        } else if (h.kind === 'volume-resize' || h.kind === 'volume-rotate') {
           kind = h.region ? Selection.HiddenRegion : Selection.Fixture;
           id = h.id;
         } else if (h.kind === 'cutout-vertex') {

@@ -49,8 +49,11 @@ const C0 = { x: 0.2, y: 1.2, z: -0.1 };
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0.3 } });
 cli(['xr', 'set-transform'], { device: RIGHT, position: C0 });
 const pinW = { x: p.x * IN, y: p.z * IN, z: p.y * IN };
+// Pinch selects the pin; its move orb (on the pin) moves it.
+await pinch(pinW);
+check('pinching the pin selects it', state(app).selectedKind === 'pin', state(app).selectedKind);
 await aim(pinW);
-await sleep(200);
+await sleep(500);
 const u = (() => {
   const v = { x: pinW.x - C0.x, y: pinW.y - C0.y, z: pinW.z - C0.z };
   const L = Math.hypot(v.x, v.y, v.z);
