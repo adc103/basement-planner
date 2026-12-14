@@ -1,3 +1,4 @@
+import { statusBus } from '../app/status-bus.js';
 import { fixtureWallItems } from '../core/fixtures.js';
 import { fixturesFromScan, reconcileScanFixtures } from '../core/roomScan.js';
 import { formatLength } from '../core/units.js';
@@ -109,7 +110,9 @@ export class RoomImportSystem extends createSystem({
     app.setValue(AppState, 'wallItems', items.length);
     // Refresh data during drawing, but preserve the wall tool's length/next-step
     // confirmation. A host-wall split can reattach fixtures without adding any.
-    if (!first && !app.getValue(AppState, 'chain')) app.setValue(AppState, 'message', `Space Setup's wall fixtures updated: ${items.length} on the real walls.`);
+    // A background refresh: a passing notice, never in place of what you just did.
+    if (!first && !app.getValue(AppState, 'chain'))
+      statusBus.confirm(`Space Setup's wall fixtures updated: ${items.length} on the real walls.`, performance.now());
   }
   private fixturesAt = 0;
   private fixturesKey: string | null = null;
@@ -135,7 +138,8 @@ export class RoomImportSystem extends createSystem({
       // old room appearing); just say a scan is available, once.
       if (signature !== this.hinted) {
         this.hinted = signature;
-        app.setValue(AppState, 'message', `Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`);
+        // A passing notice (the start card offers the import too), never in place of what you just did.
+        statusBus.confirm(`Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`, performance.now());
       }
       return;
     }

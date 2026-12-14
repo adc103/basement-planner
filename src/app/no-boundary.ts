@@ -49,12 +49,29 @@ type SessionInit = { requiredFeatures?: string[]; optionalFeatures?: string[] } 
 
 /**
  * Diagnostics: features named in the page's `?xroff=` parameter (comma
- * separated, e.g. `?xroff=layers,depth-sensing`) are left out of the session
+ * separated, e.g. `?xroff=layers,depth-sensing`, or in `localStorage['bp:xroff']`) are left out of the session
  * too, to find which one a headset problem comes from.
  */
-export function xrOffFeatures(search = typeof location === 'undefined' ? '' : location.search): Set<string> {
-  const v = new URLSearchParams(search).get('xroff');
-  return new Set((v ?? '').split(',').map((f) => f.trim()).filter(Boolean));
+export function xrOffFeatures(
+  search = typeof location === 'undefined' ? '' : location.search,
+  stored = storedXrOff(),
+): Set<string> {
+  const v = [new URLSearchParams(search).get('xroff') ?? '', stored].join(',');
+  return new Set(v.split(',').map((f) => f.trim()).filter(Boolean));
+}
+
+/**
+ * The same list kept in this browser (`localStorage['bp:xroff']`), for runs
+ * that can't change the page address: the emulator scenarios turn emulated
+ * depth sensing off this way, since it costs IWER most of each frame.
+ */
+export const XROFF_KEY = 'bp:xroff';
+function storedXrOff(): string {
+  try {
+    return globalThis.localStorage?.getItem(XROFF_KEY) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 export function withoutBoundary(init: SessionInit | undefined, off: Set<string> = new Set()): SessionInit | undefined {

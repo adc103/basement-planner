@@ -14,7 +14,7 @@ const part = process.argv.find(arg => arg.startsWith('--part='))?.slice(7) ?? 'a
 if (!['all', 'geometry', 'history'].includes(part)) throw Error('Invalid see-through part: '+part);
 const { check, failed } = makeChecker();
 await ensureSession();
-const app = await freshApp();
+const app = await freshApp({ depth: true });
 setState(app, 'captureClearRequested', true);
 // Cold: no saved prunings, so each side is built in full and pruned in the background.
 setState(app, 'pruneCacheClearRequested', true);

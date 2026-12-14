@@ -5,7 +5,7 @@ import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
-const app = await freshApp();
+const app = await freshApp({ depth: true });
 await enterXR();
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 
