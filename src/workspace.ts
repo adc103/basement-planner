@@ -1,7 +1,7 @@
 import { answerSurface, cardNote } from './core/answer-card.js';
 import { pickFixture, pickWall } from './core/pick.js';
 import { layerShown } from './app/show-layers.js';
-import { WorkspaceMarks } from './ui/workspace-marks.js';
+import { WorkspaceMarks, type AimRay } from './ui/workspace-marks.js';
 import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
@@ -1370,8 +1370,10 @@ export class WorkspaceSystem extends createSystem({
     if (config.provider === 'custom' && !config.sttModel && typed === undefined)
       return say(app, 'Set a transcription model in AI Setup to use Ask here.', 'error');
     this.playback.unlock();
-    const element = this.pointedElement(app);
-    const markId = this.markings.markAtRay(app);
+    // What the right hand points at; with the hand on the wrist button, where you look.
+    const aim = interaction.roomPointerActive ? interaction.ray : this.gazeRay();
+    const element = this.pointedElement(app, aim);
+    const markId = this.markings.markAtRay(app, aim);
     const mark = this.markings.marks.find((m) => m.id === markId);
     const pointed = mark?.kind === 'point' ? { x: mark.x, y: mark.y, z: mark.z } : null;
     const controller = new AbortController();
@@ -1424,12 +1426,19 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  /** The wall, door or fixture under the right ray, if any. */
-  private pointedElement(app: Entity): { kind: string; id: string } | null {
-    if (!interaction.roomPointerActive) return null;
+  /** The head's gaze as a world ray (reuses the head vectors). */
+  private gazeRay(): AimRay {
+    const head = this.player.head;
+    head.getWorldPosition(this.headPosition);
+    this.headDirection.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(this.headRotation));
+    return { origin: this.headPosition, direction: this.headDirection };
+  }
+
+  /** The wall, door or fixture along a ray, if any. */
+  private pointedElement(app: Entity, aim: AimRay): { kind: string; id: string } | null {
     const { session, transform } = appContext();
     const plan = session.review.effectivePlan(session.store.plan);
-    const ray = { origin: interaction.ray.origin, dir: interaction.ray.direction };
+    const ray = { origin: aim.origin, dir: aim.direction };
     const wall = pickWall(
       plan,
       transform,

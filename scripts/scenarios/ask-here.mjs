@@ -3,6 +3,8 @@
 // (workspaceVoiceCommand "ask-here:<text>"); the provider is the browser-local
 // stub from check-live-ai-workspace.mjs, so no key, network or microphone is needed.
 import {
+  LEFT,
+  aimPanelControl,
   aim,
   cli,
   clickUi,
@@ -106,6 +108,21 @@ try {
     "the model's own card shows, with the reply under its title",
     c.title === 'Recommended color' && c.note === 'I would pick sage.',
     JSON.stringify(c),
+  );
+
+  // With hands the right hand is on the wrist button, so where you look is what you mean.
+  cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
+  await sleep(400);
+  const onWrist = await aimPanelControl('ask-here');
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.6, y: 1.2, z: -1.02 } });
+  await sleep(300);
+  ask('Make this wall 106 inches');
+  await waitUntil(() => browser('status').calls.length === 3);
+  const gazed = browser('status').calls[2];
+  check(
+    'with the hand on the wrist, the wall you look at is what you mean',
+    onWrist.panel === 'menu' && gazed?.selected === 'wall' && gazed.marks.includes('point'),
+    JSON.stringify({ pointer: onWrist.panel, selected: gazed?.selected, marks: gazed?.marks }),
   );
 
   const errors = errorsSinceReload();
