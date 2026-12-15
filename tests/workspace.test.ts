@@ -1,3 +1,4 @@
+import { WorkspaceAttachments } from '../src/ui/workspace-attachments';
 import { ThoughtBuffer } from '../src/ai/client';
 import { describe, expect, it, vi } from 'vitest';
 import { CanvasTexture, Euler, Group, Vector3, UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
@@ -494,15 +495,16 @@ it('moves attachments out of the composer on send, restores them on Stop, and di
   const image=Object.assign(new Group(),{dispose:vi.fn()}),texture=new CanvasTexture({} as HTMLCanvasElement);
   const dispose=vi.spyOn(texture,'dispose'),photo={image,texture,blob:new Blob(['image']),context:undefined};
   const file={kind:'text',name:'takeoff.csv',size:12,text:'Wall,Length'};
-  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,photos:[photo],files:[file],pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
+  const attachments=new WorkspaceAttachments();attachments.photos.push(photo as never);attachments.files.push(file as never);
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,attachments,pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
   system.paintPhotos();expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   const pending=system.takePendingDraft('Hold');
   expect(pending.photos[0]).toBe(photo);expect(pending.files[0]).toBe(file);
-  expect(system.photos).toHaveLength(0);expect(system.files).toHaveLength(0);expect(image.parent).toBeNull();
+  expect(attachments.photos).toHaveLength(0);expect(attachments.files).toHaveLength(0);expect(image.parent).toBeNull();
   expect(slots.get('ai-photos')?.setProperties).toHaveBeenLastCalledWith({display:'none'});
   expect(dispose).not.toHaveBeenCalled();
   system.transcript='';system.aiRequest=new AbortController();system.cancelAIRequest();
-  expect(system.photos[0]).toBe(photo);expect(system.files[0]).toBe(file);expect(system.transcript).toBe('Hold');
+  expect(attachments.photos[0]).toBe(photo);expect(attachments.files[0]).toBe(file);expect(system.transcript).toBe('Hold');
   expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   system.takePendingDraft('Hold');system.disposePendingDraft();system.disposePendingDraft();
   expect(dispose).toHaveBeenCalledOnce();expect(image.dispose).toHaveBeenCalledOnce();

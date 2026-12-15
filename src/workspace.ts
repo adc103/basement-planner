@@ -1,10 +1,11 @@
+import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
 import { pickFixture, pickWall } from './core/pick.js';
 import { layerShown } from './app/show-layers.js';
 import { WorkspaceMarks, type AimRay } from './ui/workspace-marks.js';
 import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
-import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
+import { MAX_FILES } from './ai/attachments.js';
 import { type Proposal, type ProposalRequestState } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
@@ -56,14 +57,7 @@ import { interaction } from './input/interaction-router.js';
 import { placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
 import { CameraViewfinder } from './ui/camera-viewfinder.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
-import {
-  compressAttachmentImage,
-  disposeWorkspacePhoto,
-  makeWorkspacePhoto,
-  MAX_PHOTOS,
-  paintWorkspacePhotos,
-  type WorkspacePhoto,
-} from './ui/workspace-photos.js';
+import { disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, type WorkspacePhoto } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
@@ -136,9 +130,7 @@ export class WorkspaceSystem extends createSystem({
   private elapsed = -1;
   private readonly history: AITurn[] = [];
   private olderHistory = '';
-  private readonly photos: WorkspacePhoto[] = [];
-  private readonly files: AIFileAttachment[] = [];
-  private attachRequest?: AbortController;
+  private readonly attachments = new WorkspaceAttachments();
   private compact = false;
   private refineVisible = false;
   private reviewCountKey = '';
@@ -150,7 +142,8 @@ export class WorkspaceSystem extends createSystem({
   private micBars: (UIKit.Component<any> | undefined)[] = [];
   private transcript = '';
   private keyboard?: WorkspaceKeyboard;
-  private pendingDraft: { text: string; photos: WorkspacePhoto[]; files: AIFileAttachment[] } | null = null;
+  /** The text a request took, restored with its attachments if it fails. */
+  private pendingDraft: { text: string } | null = null;
   private retryDraft: string | null = null;
   private placed = false;
   private reviewKey = '';
@@ -266,12 +259,12 @@ export class WorkspaceSystem extends createSystem({
       fileInput.remove();
     });
     on('ai-attach', () => {
-      if (!this.aiRequest && !this.voiceRequest && !this.attachRequest && !this.cameraRequest) fileInput.click();
+      if (!this.busy) fileInput.click();
     });
     for (let i = 0; i < MAX_FILES; i++)
       on('ai-file-remove-' + i, () => {
-        if (!this.aiRequest && !this.voiceRequest && !this.attachRequest) {
-          this.files.splice(i, 1);
+        if (!this.busy) {
+          this.attachments.removeFile(i);
           this.paintPhotos();
         }
       });
@@ -328,7 +321,7 @@ export class WorkspaceSystem extends createSystem({
     for (let i = 0; i < MAX_PHOTOS; i++)
       on('ai-photo-remove-' + i, () => {
         if (this.aiRequest || this.voiceRequest) return;
-        const photo = this.photos.splice(i, 1)[0];
+        const photo = this.attachments.photos.splice(i, 1)[0];
         if (photo) {
           disposeWorkspacePhoto(photo);
           this.paintPhotos();
@@ -558,8 +551,8 @@ export class WorkspaceSystem extends createSystem({
       this.markings.clear();
     }
     if (!camera || !show) this.viewfinder.update(this.player.head, false, false);
-    if (app.getValue(AppState, 'workspacePhotoCount') !== this.photos.length)
-      app.setValue(AppState, 'workspacePhotoCount', this.photos.length);
+    if (app.getValue(AppState, 'workspacePhotoCount') !== this.attachments.photos.length)
+      app.setValue(AppState, 'workspacePhotoCount', this.attachments.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
     this.markings.show(!camera && inXR && roomState.ready);
@@ -628,14 +621,14 @@ export class WorkspaceSystem extends createSystem({
       id !== this.selectedId ||
       kind !== this.selectedKind ||
       this.paintedMarks !== this.markings.marks.length ||
-      this.paintedPhotoCount !== this.photos.length ||
-      this.paintedFileCount !== this.files.length
+      this.paintedPhotoCount !== this.attachments.photos.length ||
+      this.paintedFileCount !== this.attachments.files.length
     ) {
       this.selectedId = id;
       this.selectedKind = kind;
       this.paintedMarks = this.markings.marks.length;
-      this.paintedPhotoCount = this.photos.length;
-      this.paintedFileCount = this.files.length;
+      this.paintedPhotoCount = this.attachments.photos.length;
+      this.paintedFileCount = this.attachments.files.length;
       const context: string[] = [];
       if (id && kind !== 'none')
         context.push(
@@ -643,8 +636,10 @@ export class WorkspaceSystem extends createSystem({
         );
       if (this.markings.marks.length)
         context.push(this.markings.marks.length + (this.markings.marks.length === 1 ? ' mark' : ' marks'));
-      if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
-      if (this.files.length) context.push(this.files.length + (this.files.length === 1 ? ' file' : ' files'));
+      if (this.attachments.photos.length)
+        context.push(this.attachments.photos.length + (this.attachments.photos.length === 1 ? ' photo' : ' photos'));
+      if (this.attachments.files.length)
+        context.push(this.attachments.files.length + (this.attachments.files.length === 1 ? ' file' : ' files'));
       this.setText('ai-context', context.join(' / '));
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.markings.marks.length ? 'flex' : 'none' });
     }
@@ -860,8 +855,7 @@ export class WorkspaceSystem extends createSystem({
     const draft = this.pendingDraft;
     if (!draft) return;
     this.pendingDraft = null;
-    this.photos.push(...draft.photos);
-    this.files.push(...draft.files);
+    this.attachments.restore();
     this.keyboard?.write(draft.text);
     this.updateTranscript(draft.text);
     saveWorkspacePreferences({ draft: draft.text });
@@ -869,18 +863,16 @@ export class WorkspaceSystem extends createSystem({
     this.paintPhotos();
   }
 
-  private takePendingDraft(text: string): NonNullable<WorkspaceSystem['pendingDraft']> {
-    const pending = { text, photos: this.photos.splice(0), files: this.files.splice(0) };
-    for (const photo of pending.photos) photo.image.removeFromParent();
-    this.pendingDraft = pending;
+  private takePendingDraft(text: string): { text: string } & AttachmentSet {
+    const pending = { text, ...this.attachments.take() };
+    this.pendingDraft = { text };
     this.paintPhotos();
     return pending;
   }
 
   private disposePendingDraft(): void {
-    const pending = this.pendingDraft;
     this.pendingDraft = null;
-    if (pending) for (const photo of pending.photos) disposeWorkspacePhoto(photo);
+    this.attachments.disposeTaken();
   }
 
   private updateTranscript(value: string): void {
@@ -950,7 +942,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async send(app: Entity, starter?: string): Promise<void> {
-    if (this.attachRequest) return this.say('Wait for attachments to finish loading.');
+    if (this.attachments.loading) return this.say('Wait for attachments to finish loading.');
     if (this.aiRequest || this.voiceRequest || this.cameraRequest) return;
     this.playback.stop();
     const config = loadAIConfig();
@@ -962,7 +954,12 @@ export class WorkspaceSystem extends createSystem({
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
     this.keyboard?.blur();
     this.retryDraft = null;
-    const userMessage = this.chat?.append('user', prompt, this.photos.length, this.files.length);
+    const userMessage = this.chat?.append(
+      'user',
+      prompt,
+      this.attachments.photos.length,
+      this.attachments.files.length,
+    );
     if (!live) {
       this.chat?.append(
         'assistant',
@@ -1251,8 +1248,7 @@ export class WorkspaceSystem extends createSystem({
             return message ?? undefined;
           }
           if (action.kind === 'sendPrompt') {
-            if (this.aiRequest || this.voiceRequest || this.cameraRequest || this.attachRequest)
-              return 'Finish the current request first.';
+            if (this.busy) return 'Finish the current request first.';
             if (resolved.anchor.kind === 'element')
               this.inspectorSelection = { kind: resolved.anchor.targetKind, id: resolved.anchor.id };
             void this.send(app, action.prompt);
@@ -1327,7 +1323,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async speak(_app: Entity): Promise<void> {
-    if (this.aiRequest || this.voiceRequest || this.attachRequest || this.cameraRequest) return;
+    if (this.busy) return;
     const config = loadAIConfig();
     if (!isLiveAI(config)) return this.say('Connect a live AI provider in AI Setup to use Speak.');
     if (config.provider === 'custom' && !config.sttModel)
@@ -1384,8 +1380,7 @@ export class WorkspaceSystem extends createSystem({
    * typed: the request as text, in place of recording it.
    */
   private async askHere(app: Entity, hold: boolean, typed?: string): Promise<void> {
-    if (this.aiRequest || this.voiceRequest || this.attachRequest || this.cameraRequest)
-      return say(app, 'Finish the current request first.', 'error');
+    if (this.busy) return say(app, 'Finish the current request first.', 'error');
     const config = loadAIConfig();
     if (!isLiveAI(config)) return say(app, 'Connect a live AI provider in AI Setup to use Ask here.', 'error');
     if (config.provider === 'custom' && !config.sttModel && typed === undefined)
@@ -1475,8 +1470,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   openFromInspector(app: Entity, mode: 'ask' | 'speak' | 'prompt', prompt?: string): void {
-    if (this.aiRequest || this.voiceRequest || this.cameraRequest || this.attachRequest)
-      return this.say('Finish the current request first.');
+    if (this.busy) return this.say('Finish the current request first.');
     const kind = app.getValue(AppState, 'selectedKind'),
       id = app.getValue(AppState, 'selectedId');
     this.inspectorSelection = kind && id ? { kind, id } : undefined;
@@ -1536,43 +1530,9 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async attachFiles(selected: File[]): Promise<void> {
-    if (!this.open || this.aiRequest || this.voiceRequest || this.cameraRequest || this.attachRequest) return;
-    const request = (this.attachRequest = new AbortController());
-    this.paintPhotos();
-    let rejected = 0;
-    try {
-      for (const file of selected) {
-        request.signal.throwIfAborted();
-        try {
-          const kind = attachmentKind(file);
-          if (kind === 'image' && this.photos.length < MAX_PHOTOS) {
-            const jpeg = await compressAttachmentImage(file, request.signal);
-            const photo = await makeWorkspacePhoto(jpeg, undefined, request.signal);
-            if (request.signal.aborted) {
-              disposeWorkspacePhoto(photo);
-              break;
-            }
-            this.photos.push(photo);
-          } else if ((kind === 'text' || kind === 'pdf') && this.files.length < MAX_FILES) {
-            const attachment = await readAttachment(file);
-            request.signal.throwIfAborted();
-            this.files.push(attachment);
-          } else rejected++;
-        } catch {
-          if (request.signal.aborted) break;
-          rejected++;
-        }
-      }
-      if (!request.signal.aborted)
-        this.say(
-          rejected ? 'Some attachments were unsupported, too large, or exceeded the limit.' : 'Attachments ready.',
-        );
-    } finally {
-      if (this.attachRequest === request) {
-        this.attachRequest = undefined;
-        this.paintPhotos();
-      }
-    }
+    if (!this.open || this.busy) return;
+    const message = await this.attachments.attach(selected, () => this.paintPhotos());
+    if (message) this.say(message);
   }
 
   private placeArtifactCopy(snapshot: Proposal): void {
@@ -1600,36 +1560,18 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
+  /** Busy with something that a new request, recording or attachment must wait for. */
+  private get busy(): boolean {
+    return !!this.aiRequest || !!this.voiceRequest || !!this.cameraRequest || this.attachments.loading;
+  }
+
   private paintPhotos(): void {
-    const busy = !!this.aiRequest || !!this.voiceRequest || !!this.cameraRequest || !!this.attachRequest;
-    paintWorkspacePhotos(this.doc, this.photos, busy, this.files.length > 0, workspacePreferences().camera);
-    this.doc
-      ?.getElementById('ai-attach')
-      ?.setProperties({ disabled: busy || (this.files.length >= MAX_FILES && this.photos.length >= MAX_PHOTOS) });
-    for (let i = 0; i < MAX_FILES; i++) {
-      const f = this.files[i];
-      this.doc?.getElementById('ai-file-slot-' + i)?.setProperties({ display: f ? 'flex' : 'none' });
-      this.doc?.getElementById('ai-file-remove-' + i)?.setProperties({ disabled: busy });
-      this.setText(
-        'ai-file-label-' + i,
-        f
-          ? f.name.slice(0, 32) +
-              ' · ' +
-              Math.ceil(f.size / 1024) +
-              ' KB' +
-              (f.kind === 'text' && f.truncated ? ' (trimmed)' : '')
-          : '',
-      );
-    }
+    this.attachments.paint(this.doc, this.busy);
   }
 
   private clearPhotos(): void {
-    this.disposePendingDraft();
-    this.attachRequest?.abort();
-    this.attachRequest = undefined;
-    this.files.length = 0;
-    for (const photo of this.photos) disposeWorkspacePhoto(photo);
-    this.photos.length = 0;
+    this.pendingDraft = null;
+    this.attachments.clear();
     this.paintPhotos();
   }
 
@@ -1656,7 +1598,7 @@ export class WorkspaceSystem extends createSystem({
       this.say(message);
       return;
     }
-    if (this.photos.length >= MAX_PHOTOS) {
+    if (this.attachments.photos.length >= MAX_PHOTOS) {
       const message = 'Four photos attached. Open chat to remove one before taking another.';
       this.say(message);
       return;
@@ -1730,9 +1672,9 @@ export class WorkspaceSystem extends createSystem({
       const remaining = this.flashUntil - performance.now();
       if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
       request.signal.throwIfAborted();
-      this.photos.push(photo);
+      this.attachments.photos.push(photo);
       photo = undefined;
-      status = `${this.photos.length}/4 photos attached. Add another angle or send your request.`;
+      status = `${this.attachments.photos.length}/4 photos attached. Add another angle or send your request.`;
     } catch {
       if (!request.signal.aborted)
         status = 'The browser could not provide a camera frame. Check camera permission and try again.';
