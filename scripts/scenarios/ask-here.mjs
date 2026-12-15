@@ -40,6 +40,7 @@ const card = () => {
 };
 const ask = (text) => setState(app, 'workspaceVoiceCommand', 'ask-here:' + text);
 
+await ensureSession();
 if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
 const app = await freshApp();
 try {
