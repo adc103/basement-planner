@@ -1,0 +1,275 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  RingGeometry,
+  Vector3,
+  type Entity,
+} from '@iwsdk/core';
+import type { XRInputManager } from '@iwsdk/core';
+import { appContext } from '../app/context.js';
+import { planSpace } from '../app/plan-space.js';
+import { layerShown } from '../app/show-layers.js';
+import { planToWorld, worldToPlan } from '../core/alignment.js';
+import { resolveFixtureModel } from '../core/builtinModels.js';
+import { pointMarkFromHit, type MarkPoint, type SpatialMark } from '../core/marks.js';
+import { clampFloorMark, pickDesignSurface, pickRecordedMarkSurface, type Ray3 } from '../core/pick.js';
+import type { Fixture, Plan } from '../core/plan.js';
+import { INCH_M } from '../core/units.js';
+import { interaction } from '../input/interaction-router.js';
+import { RightSelectTracker } from '../input/right-select.js';
+import { surfaceProbe } from '../tools/surface-probe.js';
+import { markStrokePositions } from './mark-stroke.js';
+import { RibbonStroke } from './ribbon-stroke.js';
+
+type PointMark = Extract<SpatialMark, { kind: 'point' }>;
+type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
+
+/**
+ * Marks for Ask AI: points and traced areas on walls, floors and fixtures,
+ * drawn in plan space and sent with the next request. Owns the marks, the
+ * stroke being drawn, the reticle and their meshes.
+ */
+export class WorkspaceMarks {
+  readonly marks: SpatialMark[] = [];
+  private readonly rayOrigin = new Vector3();
+  private readonly rayDirection = new Vector3();
+  private readonly markRay = { origin: this.rayOrigin, dir: this.rayDirection };
+  private markPlan?: Plan;
+  private markBoxes = false;
+  private markRects = false;
+  private markSoffits = false;
+  private readonly acceptsMarkFixture = (f: Fixture) =>
+    f.shape === 'rect'
+      ? this.markRects && (this.markBoxes || !f.assetId || !resolveFixtureModel(this.markPlan!.models, f.assetId))
+      : f.shape === 'box' && (f.category === 'soffit' ? this.markSoffits : this.markBoxes);
+  private readonly hit = { p: new Vector3(), n: new Vector3() };
+  private readonly tracker = new RightSelectTracker();
+  private readonly path: MarkPoint[] = [];
+  private readonly overlay = new Group();
+  private readonly material = new MeshBasicMaterial({ color: 0x46e2bc, side: DoubleSide });
+  private readonly savedStrokes = new Mesh(new BufferGeometry(), this.material);
+  private readonly traceRibbon = new RibbonStroke(192);
+  private readonly traceVectors = Array.from({ length: 192 }, () => new Vector3());
+  private readonly tracePoints: Vector3[] = [];
+  private readonly traceNormal = new Vector3();
+  private readonly activeStroke = new Mesh(this.traceRibbon.geometry, this.material);
+  private readonly reticle = new Mesh(new RingGeometry(0.035, 0.047, 32), this.material);
+  private readonly reticleNormal = new Vector3();
+  private readonly reticleZ = new Vector3(0, 0, 1);
+  private readonly reticleQ = new Quaternion();
+  private start: PointMark | null = null;
+  private serial = 0;
+
+  constructor() {
+    this.overlay.name = 'AI spatial context';
+    this.activeStroke.frustumCulled = false;
+    this.savedStrokes.name = 'AI saved marks';
+    this.activeStroke.name = 'AI active mark';
+    this.savedStrokes.visible = this.activeStroke.visible = false;
+    this.reticle.name = 'AI mark reticle';
+    this.reticle.visible = false;
+    this.reticle.frustumCulled = false;
+    this.overlay.add(this.savedStrokes, this.activeStroke, this.reticle);
+    planSpace.add(this.overlay);
+  }
+
+  dispose(): void {
+    this.overlay.removeFromParent();
+    this.savedStrokes.geometry.dispose();
+    this.traceRibbon.dispose();
+    this.reticle.geometry.dispose();
+    this.material.dispose();
+  }
+
+  /** Marks show in the room while there are any, or one is being drawn. */
+  show(visible: boolean): void {
+    this.overlay.visible = visible && (this.marks.length > 0 || this.start !== null);
+    this.reticle.visible = false;
+  }
+
+  /** The Mark tool was put away (or is paused for a request). */
+  exit(): void {
+    this.tracker.reset();
+    this.clearTrace();
+    this.reticle.visible = false;
+  }
+
+  /** Remove the last mark (Clear mark). */
+  pop(): void {
+    this.marks.pop();
+    this.draw();
+  }
+
+  /**
+   * One frame of the Mark tool: aim, press to start, drag to trace, release
+   * to keep. While a request or recording is busy nothing new starts.
+   */
+  update(app: Entity, input: XRInputManager, session: XRSession | null, busy: boolean): void {
+    this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
+    if (!busy) {
+      const select = input.getSelectState('right');
+      const hit = interaction.roomPointerActive ? this.surface(app) : null;
+      if (hit) {
+        this.reticle.visible = this.overlay.visible = true;
+        planSpace.worldToLocal(this.reticle.position.copy(hit.p));
+        planSpace.getWorldQuaternion(this.reticleQ).invert();
+        this.reticleNormal.copy(hit.n).applyQuaternion(this.reticleQ).normalize();
+        this.reticle.position.addScaledVector(this.reticleNormal, 0.015);
+        this.reticle.quaternion.setFromUnitVectors(this.reticleZ, this.reticleNormal);
+      }
+      const event = this.tracker.update(input, session, () => {
+        this.path.length = 0;
+        this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
+        if (this.start) {
+          this.path.push([this.start.x, this.start.y, this.start.z]);
+          this.drawTrace();
+        }
+      });
+      if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
+      if (event) {
+        if (this.start && !event.pressedUi && interaction.roomPointerActive) {
+          if (hit && this.path.length < 96) this.samplePath(hit);
+          const s = this.start;
+          this.marks.push(
+            this.path.length < 3
+              ? s
+              : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! },
+          );
+          this.draw();
+        }
+        this.clearTrace();
+      }
+    } else if (this.start) this.clearTrace();
+  }
+
+  private surface(app: Entity): SurfaceHit | null {
+    this.rayOrigin.copy(interaction.ray.origin);
+    this.rayDirection.copy(interaction.ray.direction);
+    const { session, transform } = appContext();
+    const plan = session.review.effectivePlan(session.store.plan);
+    this.markPlan = plan;
+    this.markBoxes = layerShown(app, 'fixtures');
+    this.markRects = layerShown(app, 'pictures');
+    this.markSoffits = layerShown(app, 'ceilings');
+    const start = this.start;
+    // During a floor stroke, project the ray onto the original floor plane
+    // and clip every segment at the nearest real/planned wall face.
+    if (start?.surface === 'floor' && Math.abs(start.z) < 3) {
+      const floorDistance = this.rayDirection.y < -0.0001 ? -this.rayOrigin.y / this.rayDirection.y : Infinity;
+      if (floorDistance <= 0 || floorDistance > 15) return null;
+      this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, floorDistance);
+      const raw = worldToPlan(transform, this.hit.p),
+        last = this.path.at(-1);
+      const radial = clampFloorMark(plan, start, raw);
+      const point = last ? clampFloorMark(plan, { x: last[0], y: last[1] }, radial) : radial;
+      const world = planToWorld(transform, point);
+      this.hit.p.set(world.x, 0, world.z);
+      this.hit.n.set(0, 1, 0);
+      return this.hit;
+    }
+    const picked = pickDesignSurface(
+      plan,
+      transform,
+      this.markRay,
+      layerShown(app, 'planWalls'),
+      this.acceptsMarkFixture,
+    );
+    const recorded = pickRecordedMarkSurface(plan, transform, this.markRay);
+    const surface = picked && (!recorded || picked.distance < recorded.distance) ? picked : recorded;
+    if (surfaceProbe.hit && (!surface || surfaceProbe.p.distanceTo(this.rayOrigin) < surface.distance - 0.015)) {
+      this.hit.p.copy(surfaceProbe.p);
+      this.hit.n.copy(surfaceProbe.n);
+    } else if (surface) {
+      this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, surface.distance);
+      this.hit.n.copy(surface.normal);
+    } else return null;
+    if (this.hit.n.y > 0.5 && Math.abs(this.hit.p.y) < 0.0762) {
+      const point = clampFloorMark(plan, worldToPlan(transform, this.rayOrigin), worldToPlan(transform, this.hit.p));
+      const world = planToWorld(transform, point);
+      this.hit.p.set(world.x, 0, world.z);
+    }
+    return this.hit;
+  }
+
+  private samplePath(hit: SurfaceHit): void {
+    const p = worldToPlan(appContext().transform, hit.p);
+    const z = hit.p.y / INCH_M;
+    const last = this.path.at(-1)!;
+    if (Math.hypot(last[0] - p.x, last[1] - p.y, last[2] - z) < 2) return;
+    const s = this.start!;
+    const n = s.normal!;
+    const off = (p.x - s.x) * n[0] + (p.y - s.y) * n[1] + (z - s.z) * n[2];
+    if (Math.abs(off) < 3) {
+      this.path.push([p.x - off * n[0], p.y - off * n[1], z - off * n[2]]);
+      this.drawTrace();
+    }
+  }
+
+  /** Redraw the finished marks. */
+  draw(): void {
+    this.setStroke(this.savedStrokes, markStrokePositions(this.marks));
+  }
+
+  private drawTrace(): void {
+    const normal = this.start?.normal;
+    if (!normal || !this.path.length) return;
+    const n = this.traceNormal.set(normal[0], normal[2], normal[1]).normalize();
+    const path = this.path;
+    this.tracePoints.length = 0;
+    if (path.length < 3) {
+      for (const p of path) this.traceVertex(p[0], p[1], p[2], n);
+    } else {
+      const first = path[0]!;
+      this.traceVertex(first[0], first[1], first[2], n);
+      for (let i = 0; i < path.length - 1; i++) {
+        const a = path[i]!,
+          b = path[i + 1]!;
+        const dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          dz = b[2] - a[2];
+        const distance = Math.hypot(dx, dy, dz),
+          t = distance > 8 ? 2 / distance : 0.25;
+        this.traceVertex(a[0] + dx * t, a[1] + dy * t, a[2] + dz * t, n);
+        this.traceVertex(b[0] - dx * t, b[1] - dy * t, b[2] - dz * t, n);
+      }
+      const last = path[path.length - 1]!;
+      this.traceVertex(last[0], last[1], last[2], n);
+    }
+    this.traceRibbon.reset();
+    this.traceRibbon.append(this.tracePoints, 0.012, false, n);
+    this.traceRibbon.finish();
+    this.activeStroke.visible = true;
+  }
+
+  private traceVertex(x: number, y: number, z: number, normal: Vector3): void {
+    const p = this.traceVectors[this.tracePoints.length]!;
+    this.tracePoints.push(p.set(x, z, y).multiplyScalar(INCH_M).addScaledVector(normal, 0.014));
+  }
+
+  /** Forget every mark (a new plan, or a new conversation). */
+  clear(): void {
+    this.clearTrace();
+    if (!this.marks.length) return;
+    this.marks.length = 0;
+    this.draw();
+  }
+
+  /** Drop the stroke being drawn, keeping finished marks. */
+  clearTrace(): void {
+    if (!this.start) return;
+    this.start = null;
+    this.path.length = 0;
+    this.activeStroke.visible = false;
+  }
+
+  private setStroke(mesh: Mesh<BufferGeometry, MeshBasicMaterial>, positions: Float32Array): void {
+    mesh.geometry.dispose();
+    mesh.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
+    mesh.visible = positions.length > 0;
+  }
+}
