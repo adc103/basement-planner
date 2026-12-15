@@ -1,0 +1,118 @@
+// Ask here: point at something and ask; the answer shows as a card where you
+// asked, not in the chat panel. Speech is replaced by typed text
+// (workspaceVoiceCommand "ask-here:<text>"); the provider is the browser-local
+// stub from check-live-ai-workspace.mjs, so no key, network or microphone is needed.
+import {
+  aim,
+  cli,
+  clickUi,
+  enterXR,
+  errorsSinceReload,
+  freshApp,
+  makeChecker,
+  setState,
+  sleep,
+  state,
+  targets,
+} from '../lib.mjs';
+
+const { check, failed } = makeChecker();
+const browser = (action, prompt = '') => {
+  process.env.BP_SCENARIO_AI_ACTION = action;
+  process.env.BP_SCENARIO_AI_PROMPT = prompt;
+  return cli(['browser', 'run', 'scripts/check-live-ai-workspace.mjs', '--timeout', '35000'], undefined, {
+    timeout: 45000,
+  }).result;
+};
+const waitUntil = async (predicate, timeout = 30000) => {
+  const deadline = Date.now() + timeout;
+  do {
+    if (predicate()) return true;
+    await sleep(300);
+  } while (Date.now() < deadline);
+  return false;
+};
+const card = () => {
+  const panel = cli(['ecs', 'find'], { namePattern: '^Spatial AI Surface$' }).result.entities[0];
+  const text = (selector) =>
+    cli(['ui', 'inspect'], { entityIndex: panel.entityIndex, selector }).result.elements[0]?.text;
+  return { title: text('#spatial-surface-title'), note: text('#spatial-surface-status') };
+};
+const ask = (text) => setState(app, 'workspaceVoiceCommand', 'ask-here:' + text);
+
+if (cli(['xr', 'status']).result.sessionActive) cli(['xr', 'exit'], {});
+const app = await freshApp();
+try {
+  browser('install');
+  setState(app, 'startOverRequested', true);
+  await waitUntil(() => !state(app).startOverRequested);
+  setState(app, 'demoRequested', true);
+  await sleep(450);
+  await enterXR();
+  setState(app, 'roomSetup', 'done');
+  cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  setState(app, 'tool', 'select');
+  await sleep(300);
+
+  // Point at the planned wall ahead and ask about "this wall".
+  await aim({ x: 0.6, y: 1.2, z: -1.02 });
+  ask('Make this wall 106 inches');
+  const answered = await waitUntil(() => browser('status').calls.length === 1 && browser('surface-state').active);
+  const [call] = browser('status').calls;
+  check(
+    'the request carries what you pointed at and a mark where the ray landed',
+    answered && call?.selected === 'wall' && call.marks.includes('point'),
+    JSON.stringify({ selected: call?.selected, marks: call?.marks }),
+  );
+  check('the chat panel stays closed', !state(app).workspaceOpen, String(state(app).workspaceOpen));
+  await sleep(500);
+  let c = card();
+  check(
+    'the answer shows as a card: the proposal as its title, the reply under it',
+    c.title === 'Set wall to 106 inches' && c.note === 'I suggest 106 inches.',
+    JSON.stringify(c),
+  );
+  check(
+    'the mark used for the request is gone again',
+    state(app).workspaceMarkCount === 0,
+    String(state(app).workspaceMarkCount),
+  );
+  const apply = targets().find((t) => /^spatial-action-/.test(t.name));
+  check(
+    'the card offers Apply',
+    !!apply,
+    targets()
+      .map((t) => t.name)
+      .filter((n) => n.startsWith('spatial'))
+      .join(' '),
+  );
+  if (apply) await clickUi(apply.name);
+  await sleep(500);
+  check(
+    'Apply on the card applies the change',
+    !browser('surface-state').active && /Applied|applied/.test(state(app).message + card().note),
+    `${state(app).message} | ${card().note}`,
+  );
+
+  // A plain question gets a card too, with the model's own card when it sends one.
+  ask('Pick a favorite paint color');
+  await waitUntil(() => browser('status').calls.length === 2);
+  await sleep(800);
+  c = card();
+  check(
+    "the model's own card shows, with the reply under its title",
+    c.title === 'Recommended color' && c.note === 'I would pick sage.',
+    JSON.stringify(c),
+  );
+
+  const errors = errorsSinceReload();
+  check('no console errors', errors.length === 0, errors.join(' | '));
+} finally {
+  try {
+    browser('restore');
+  } catch {
+    /* best effort */
+  }
+}
+process.exit(failed() ? 1 : 0);

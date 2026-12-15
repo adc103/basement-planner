@@ -1,3 +1,6 @@
+import { answerSurface, cardNote } from './core/answer-card.js';
+import { pickFixture, pickWall } from './core/pick.js';
+import { layerShown } from './app/show-layers.js';
 import { WorkspaceMarks } from './ui/workspace-marks.js';
 import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
@@ -30,6 +33,7 @@ import {
   XRMesh,
   DepthSensingSystem,
   Follower,
+  InputComponent,
   FollowBehavior,
   type Entity,
   type UIKit,
@@ -65,6 +69,9 @@ import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
 import { previewSpatialMaterial, setSpatialParam } from './app/spatial-surface-actions.js';
 
+/** Left-controller buttons that, held, ask about what you point at. Menu only where the browser passes it on. */
+const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
+
 const PROGRESS: Record<AIProgress, string> = {
   prepare: 'Preparing context',
   waiting: 'Thinking...',
@@ -84,6 +91,10 @@ export class WorkspaceSystem extends createSystem({
   private following = false;
   private doc?: UIKitMLAsset;
   private markings!: WorkspaceMarks;
+  /** Ask here in progress: listening (presence shows it), Y held, and where it was asked. */
+  private askListening = false;
+  private askHeld = false;
+  private askedHere?: { pointed: { x: number; y: number; z: number } | null };
   private baseId = '';
   private open = false;
   private marking = false;
@@ -453,13 +464,31 @@ export class WorkspaceSystem extends createSystem({
         this.cancelVoice();
         this.cancelAIRequest();
       }
+      // ask-here:<text> asks with typed text in place of speech (scenarios, debugging).
+      if (command === 'ask-here' || command.startsWith('ask-here:'))
+        void this.askHere(app, false, command.startsWith('ask-here:') ? command.slice(9) : undefined);
+    }
+    // Hold left Y (or Menu, where the browser passes it on) to ask about what you point at.
+    const left = this.input.xr.gamepads.left;
+    if (inXR && roomState.ready && left) {
+      if (ASK_BUTTONS.some((b) => left.getButtonDown(b))) void this.askHere(app, true);
+      else if (this.askHeld && !ASK_BUTTONS.some((b) => left.getButtonPressed(b))) {
+        this.askHeld = false;
+        this.recorder.finish();
+      }
     }
     this.presence.update(
       current,
       session.review,
       appContext().transform,
       inXR && roomState.ready,
-      this.aiRequest ? PROGRESS[this.progress ?? 'waiting'] : '',
+      this.aiRequest
+        ? PROGRESS[this.progress ?? 'waiting']
+        : this.askListening
+          ? this.transcribing
+            ? 'Transcribing...'
+            : 'Listening...'
+          : '',
       interaction.objectDrag,
       performance.now(),
       this.player.head,
@@ -1115,6 +1144,18 @@ export class WorkspaceSystem extends createSystem({
         this.showSurface(snapshot, binding);
       });
     }
+    // Asked here: the answer goes where you asked, not only into the chat.
+    const asked = this.askedHere;
+    this.askedHere = undefined;
+    if (asked && !warning) {
+      const note = cardNote(result.issue ? `${result.reply} ${result.issue}` : result.reply);
+      const binding = { owner: review.isCurrent(store.plan) ? review.activeProposal : null };
+      if (result.surface) this.showSurface(result.surface, binding, note);
+      else {
+        const focus = result.focus?.map((f) => ({ kind: f.kind, id: review.resolveReference(f.kind, f.id) }));
+        this.showSurface(answerSurface({ proposal: binding.owner ?? undefined, focus }, asked.pointed), binding, note);
+      }
+    }
     this.say(
       warning ||
         (result.proposal?.changes.some((c) => c.kind === 'hideRealRegion')
@@ -1127,7 +1168,7 @@ export class WorkspaceSystem extends createSystem({
     );
   }
 
-  private showSurface(surface: SpatialSurface, binding: { owner: Proposal | null }): void {
+  private showSurface(surface: SpatialSurface, binding: { owner: Proposal | null }, note?: string): void {
     const system = this.world.getSystem(SpatialSurfaceSystem);
     if (!system) return;
     const { session } = appContext(),
@@ -1230,6 +1271,7 @@ export class WorkspaceSystem extends createSystem({
           kept: () => (binding.owner === review.activeProposal ? review.keptCount : 0),
           subscribe: (fn) => review.subscribe(fn),
         },
+        note,
       );
     } catch (error) {
       this.say(
@@ -1311,6 +1353,95 @@ export class WorkspaceSystem extends createSystem({
         this.refreshChatControls(true);
       }
     }
+  }
+
+  /**
+   * Ask here: talk about what you point at, without the panel. The thing
+   * under the right ray becomes the selection and a mark goes where the ray
+   * lands; the answer shows as a card there (see finishAIReply). hold: the
+   * left Y button is held and its release sends; otherwise a pause does.
+   * typed: the request as text, in place of recording it.
+   */
+  private async askHere(app: Entity, hold: boolean, typed?: string): Promise<void> {
+    if (this.aiRequest || this.voiceRequest || this.attachRequest || this.cameraRequest)
+      return say(app, 'Finish the current request first.', 'error');
+    const config = loadAIConfig();
+    if (!isLiveAI(config)) return say(app, 'Connect a live AI provider in AI Setup to use Ask here.', 'error');
+    if (config.provider === 'custom' && !config.sttModel && typed === undefined)
+      return say(app, 'Set a transcription model in AI Setup to use Ask here.', 'error');
+    this.playback.unlock();
+    const element = this.pointedElement(app);
+    const markId = this.markings.markAtRay(app);
+    const mark = this.markings.marks.find((m) => m.id === markId);
+    const pointed = mark?.kind === 'point' ? { x: mark.x, y: mark.y, z: mark.z } : null;
+    const controller = new AbortController();
+    this.voiceRequest = controller;
+    this.askListening = true;
+    this.askHeld = hold;
+    this.refreshChatControls(true);
+    if (pointed) this.presence.think(pointed);
+    feedback.emit('tap', 'left');
+    if (typed === undefined) say(app, hold ? 'Listening. Let go of Y to send.' : 'Listening. Pause when finished.');
+    try {
+      let text = typed?.trim() ?? '';
+      if (typed === undefined) {
+        const recorder = (this.recorder = new VoiceRecorder());
+        const recorded = await recorder.record(controller.signal, { hold });
+        if (controller.signal.aborted) return;
+        this.transcribing = true;
+        say(app, 'Transcribing...');
+        const wav = await recordingToWav(recorded, controller.signal);
+        text = await transcribe(config, wav, controller.signal);
+      }
+      if (controller.signal.aborted || this.voiceRequest !== controller) return;
+      this.voiceRequest = null;
+      this.transcribing = false;
+      this.askListening = false;
+      if (!text) return say(app, "Didn't catch that. Try again.", 'error');
+      say(app, `"${text}"`);
+      this.inspectorSelection = element ?? undefined;
+      this.askedHere = { pointed };
+      await this.send(app, text);
+    } catch (error) {
+      if (!controller.signal.aborted && this.voiceRequest === controller)
+        say(
+          app,
+          error instanceof Error && error.name === 'NotAllowedError'
+            ? 'Microphone permission denied. Enable it in the browser to use Ask here.'
+            : 'Could not record or transcribe. Check the microphone and the speech model in AI Setup.',
+          'error',
+        );
+    } finally {
+      if (this.voiceRequest === controller) {
+        this.voiceRequest = null;
+        this.transcribing = false;
+      }
+      this.askListening = false;
+      this.askHeld = false;
+      this.askedHere = undefined;
+      if (markId) this.markings.remove(markId);
+      this.refreshChatControls(isLiveAI(loadAIConfig()));
+    }
+  }
+
+  /** The wall, door or fixture under the right ray, if any. */
+  private pointedElement(app: Entity): { kind: string; id: string } | null {
+    if (!interaction.roomPointerActive) return null;
+    const { session, transform } = appContext();
+    const plan = session.review.effectivePlan(session.store.plan);
+    const ray = { origin: interaction.ray.origin, dir: interaction.ray.direction };
+    const wall = pickWall(
+      plan,
+      transform,
+      ray,
+      15,
+      false,
+      layerShown(app, 'planWalls') ? undefined : (w) => w.kind === 'existing',
+    );
+    const fixture = pickFixture(plan, transform, ray, wall?.distance ?? 15, (f) => f.shape !== 'point');
+    if (fixture) return { kind: 'fixture', id: fixture.fixture.id };
+    if (wall?.opening) return { kind: 'door', id: wall.opening.id };
+    return wall ? { kind: 'wall', id: wall.wall.id } : null;
   }
 
   openFromInspector(app: Entity, mode: 'ask' | 'speak' | 'prompt', prompt?: string): void {

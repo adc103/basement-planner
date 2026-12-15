@@ -223,6 +223,7 @@ export class MenuSystem extends createSystem({
       'display',
       'view-scan',
       'tool-done',
+      'ask-here',
       'undo',
       'redo',
       ...Object.values(LAYERS).map((l) => l.button),
@@ -373,6 +374,8 @@ export class MenuSystem extends createSystem({
       }),
     );
     on('ai-background-stop', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'stop')));
+    // Ask here: talk about what the right hand points at; a pause sends. (Controllers: hold left Y.)
+    on('ask-here', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'ask-here')));
     on('hide-area', () =>
       this.withApp((app) => {
         this.setTool(app, Tool.HideArea);

@@ -103,6 +103,7 @@
     <div id="dock-primary" class="groups">
       <Button class="tactile dock-button" id="tool-select" variant="primary"><ButtonLabel>Select</ButtonLabel></Button>
       <Button class="tactile dock-button" id="ask-ai" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ask-here" variant="secondary"><ButtonIcon><Mic></Mic></ButtonIcon><ButtonLabel>Ask here</ButtonLabel></Button>
       <Button class="tactile dock-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button class="tactile dock-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>

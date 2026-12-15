@@ -99,6 +99,27 @@ export class WorkspaceMarks {
     this.reticle.visible = false;
   }
 
+  /**
+   * A point mark where the right ray meets a surface now (Ask here: "here").
+   * Returns its id, or '' when the ray is on nothing.
+   */
+  markAtRay(app: Entity): string {
+    const hit = this.surface(app);
+    if (!hit) return '';
+    const mark = pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n);
+    this.marks.push(mark);
+    this.draw();
+    return mark.id;
+  }
+
+  /** Remove one mark by id (one Ask here added for its request). */
+  remove(id: string): void {
+    const i = this.marks.findIndex((m) => m.id === id);
+    if (i < 0) return;
+    this.marks.splice(i, 1);
+    this.draw();
+  }
+
   /** Remove the last mark (Clear mark). */
   pop(): void {
     this.marks.pop();

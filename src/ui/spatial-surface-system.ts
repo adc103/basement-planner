@@ -136,7 +136,8 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     setPanelActive(this.panel, false);
   }
   /** All UIKit creation and disposal happen only on a response or explicit click. */
-  show(surface: SpatialSurface, dispatch: Dispatch, read?: SurfaceRead): boolean {
+  /** note: what the card says under its title until a control is used (an answer from Ask here). */
+  show(surface: SpatialSurface, dispatch: Dispatch, read?: SurfaceRead, note?: string): boolean {
     if (!this.panel?.object3D || !this.body || !this.footer || !this.world.renderer.xr.getSession() || !roomState.ready)
       return false;
     this.dismiss();
@@ -150,7 +151,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     const a = surface.anchor;
     const anchor = a.kind === 'element' ? elementAnchor(plan, a.targetKind, a.id) : a.kind === 'point' ? a : undefined;
     this.doc?.getElementById<UIKit.Text>('spatial-surface-title')?.setProperties({ text: surface.title });
-    this.say('Choose an option.');
+    this.say(note || 'Choose an option.');
     for (const block of surface.blocks) {
       const group = new UIKit.Container({ width: '100%', flexDirection: 'column', gap: 5 });
       this.body.add(group);
