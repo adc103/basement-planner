@@ -37,6 +37,8 @@ export const SurfaceActionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('applyProposal') }),
   z.strictObject({ kind: z.literal('discardProposal') }),
   z.strictObject({ kind: z.literal('openCamera') }),
+  /** Open the chat panel (the full reply and history). */
+  z.strictObject({ kind: z.literal('openChat') }),
   z.strictObject({ kind: z.literal('dismiss') }),
   z.strictObject({ kind: z.literal('sendPrompt'), prompt: z.string().trim().min(1).max(1200) }),
 ]);

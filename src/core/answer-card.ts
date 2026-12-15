@@ -25,7 +25,7 @@ function title(text: string): string {
  * The card an answer from Ask here shows in the room when the model sent no
  * card of its own: anchored at what the answer is about (its first focus),
  * else where you pointed, else in front of you. A proposal gets Apply and
- * Discard; a plain answer gets OK.
+ * Discard; a plain answer gets OK. Both get Chat, for the whole reply.
  */
 export function answerSurface(
   answer: { proposal?: Proposal; focus?: readonly { kind: FocusKind; id: string }[] },
@@ -43,12 +43,16 @@ export function answerSurface(
     blocks: [
       {
         kind: 'actions',
-        items: answer.proposal
-          ? [
-              { label: 'Apply', variant: 'primary', action: { kind: 'applyProposal' } },
-              { label: 'Discard', variant: 'secondary', action: { kind: 'discardProposal' } },
-            ]
-          : [{ label: 'OK', variant: 'secondary', action: { kind: 'dismiss' } }],
+        items: [
+          ...(answer.proposal
+            ? [
+                { label: 'Apply', variant: 'primary', action: { kind: 'applyProposal' } },
+                { label: 'Discard', variant: 'secondary', action: { kind: 'discardProposal' } },
+              ]
+            : [{ label: 'OK', variant: 'secondary', action: { kind: 'dismiss' } }]),
+          // The card shows the reply's first sentences; the chat has all of it.
+          { label: 'Chat', variant: 'secondary', action: { kind: 'openChat' } },
+        ],
       },
     ],
   });

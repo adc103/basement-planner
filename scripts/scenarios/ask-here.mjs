@@ -136,6 +136,17 @@ try {
     JSON.stringify({ note: c.note, presence: browser('presence') }),
   );
 
+  // A long plain answer: its first sentences on the card, and Chat opens the whole reply.
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  await aim({ x: 0.6, y: 1.2, z: -1.02 });
+  const before = browser('status').calls.length;
+  ask('Describe this wall');
+  await waitUntil(() => browser('status').calls.length === before + 1 && /^The wall is/.test(card().note ?? ''));
+  const actions = targets().filter((t) => /^spatial-action-/.test(t.name));
+  check('a plain answer gets OK and Chat', actions.length === 2, actions.map((t) => t.name).join(' '));
+  if (actions.length) await clickUi(actions.at(-1).name);
+  check('Chat opens the panel with the whole reply', await waitUntil(() => state(app).workspaceOpen, 5000));
+
   const errors = errorsSinceReload();
   check('no console errors', errors.length === 0, errors.join(' | '));
 } finally {

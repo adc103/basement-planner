@@ -1161,7 +1161,14 @@ export class WorkspaceSystem extends createSystem({
       if (result.surface) this.showSurface(result.surface, binding, note);
       else {
         const focus = result.focus?.map((f) => ({ kind: f.kind, id: review.resolveReference(f.kind, f.id) }));
-        this.showSurface(answerSurface({ proposal: binding.owner ?? undefined, focus }, asked.pointed), binding, note);
+        this.showSurface(
+          answerSurface(
+            { proposal: result.proposal && binding.owner ? binding.owner : undefined, focus },
+            asked.pointed,
+          ),
+          binding,
+          note,
+        );
       }
     }
     this.say(
@@ -1250,6 +1257,12 @@ export class WorkspaceSystem extends createSystem({
               this.inspectorSelection = { kind: resolved.anchor.targetKind, id: resolved.anchor.id };
             void this.send(app, action.prompt);
             return 'Thinking...';
+          }
+          if (action.kind === 'openChat') {
+            app.setValue(AppState, 'workspaceOpen', true);
+            app.setValue(AppState, 'tool', Tool.Workspace);
+            system.dismiss();
+            return;
           }
           if (action.kind === 'openCamera') {
             if (!workspacePreferences().camera) return 'Enable Camera in headset Settings first.';
