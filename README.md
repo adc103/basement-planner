@@ -120,13 +120,18 @@ report per model to `artifacts/ai-eval/`: pass rate, valid on the first try,
 and time per request.
 
 ```
-AI_EVAL_KEY=sk-or-... AI_EVAL_MODELS=anthropic/claude-sonnet-4.6,openai/gpt-4.1-mini npm run eval
+AI_EVAL_KEY=sk-or-... AI_EVAL_MODELS=deepseek/deepseek-v4.1-flash,anthropic/claude-sonnet-5.5 npm run eval
 ```
 
 `AI_EVAL_PROVIDER` is `openrouter` (default), `openai` or `custom` (with
 `AI_EVAL_BASE_URL`). In GitHub, add the `AI_EVAL_KEY` secret and run the
 **AI eval** workflow from the Actions tab. A unit test checks every case has a
 passable answer, so a failing case means the model, not the test.
+
+Last run (December 2026, OpenRouter): DeepSeek V4.1 Flash, Gemini 3.8 Flash
+and Claude Sonnet 5.5 each passed 14/14, with median replies of 4.2 s, 8.0 s
+and 5.9 s. The whole run cost about $0.26. These are the AI Setup presets,
+DeepSeek first as the fastest and cheapest.
 
 ## Development
 
