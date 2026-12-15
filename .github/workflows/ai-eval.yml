@@ -1,0 +1,43 @@
+# Run the AI evals (evals/) against real models, on demand from the Actions
+# tab. Needs the repository secret AI_EVAL_KEY (an OpenRouter key by default).
+name: AI eval
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Model IDs to compare, comma separated
+        required: true
+        default: anthropic/claude-sonnet-4.6,openai/gpt-4.1-mini
+      provider:
+        description: openrouter, openai or custom
+        required: true
+        default: openrouter
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run evals
+        env:
+          AI_EVAL_KEY: ${{ secrets.AI_EVAL_KEY }}
+          AI_EVAL_MODELS: ${{ inputs.models }}
+          AI_EVAL_PROVIDER: ${{ inputs.provider }}
+        run: |
+          test -n "$AI_EVAL_KEY" || { echo "Add the AI_EVAL_KEY repository secret first."; exit 1; }
+          npm run eval
+      - name: Summary
+        if: always()
+        run: cat artifacts/ai-eval/*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-eval
+          path: artifacts/ai-eval/
