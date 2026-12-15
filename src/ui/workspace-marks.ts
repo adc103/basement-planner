@@ -28,6 +28,8 @@ import { RibbonStroke } from './ribbon-stroke.js';
 
 type PointMark = Extract<SpatialMark, { kind: 'point' }>;
 type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
+/** A world-space ray: the right hand's, or the head's gaze. */
+export type AimRay = { origin: Vector3; direction: Vector3 };
 
 /**
  * Marks for Ask AI: points and traced areas on walls, floors and fixtures,
@@ -100,11 +102,11 @@ export class WorkspaceMarks {
   }
 
   /**
-   * A point mark where the right ray meets a surface now (Ask here: "here").
-   * Returns its id, or '' when the ray is on nothing.
+   * A point mark where a ray meets a surface now (Ask here: "here"): the
+   * right ray by default. Returns its id, or '' when the ray is on nothing.
    */
-  markAtRay(app: Entity): string {
-    const hit = this.surface(app);
+  markAtRay(app: Entity, ray: AimRay = interaction.ray): string {
+    const hit = this.surface(app, ray);
     if (!hit) return '';
     const mark = pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n);
     this.marks.push(mark);
@@ -168,9 +170,9 @@ export class WorkspaceMarks {
     } else if (this.start) this.clearTrace();
   }
 
-  private surface(app: Entity): SurfaceHit | null {
-    this.rayOrigin.copy(interaction.ray.origin);
-    this.rayDirection.copy(interaction.ray.direction);
+  private surface(app: Entity, ray: AimRay = interaction.ray): SurfaceHit | null {
+    this.rayOrigin.copy(ray.origin);
+    this.rayDirection.copy(ray.direction);
     const { session, transform } = appContext();
     const plan = session.review.effectivePlan(session.store.plan);
     this.markPlan = plan;
