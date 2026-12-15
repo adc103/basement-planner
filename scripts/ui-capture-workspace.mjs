@@ -1,0 +1,21 @@
+// Capture the AI workspace with a demo proposal, for UI review: node scripts/ui-capture-workspace.mjs <out.png>
+import { cli, clickUi, enterXR, ensureSession, freshApp, setState, sleep, state } from './lib.mjs';
+await ensureSession();
+const app = await freshApp();
+setState(app, 'demoRequested', true);
+await sleep(500);
+await enterXR();
+setState(app, 'roomSetup', 'done');
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0.25, y: 1.45, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.32, y: 1.4, z: -0.95 } });
+await sleep(300);
+setState(app, 'tool', 'workspace');
+setState(app, 'workspaceOpen', true);
+await sleep(800);
+await clickUi('ai-demo');
+await sleep(2500);
+console.log(JSON.stringify({ tool: state(app).tool, message: state(app).message }));
+const shot = cli(['browser', 'screenshot'], {}, { timeout: 60000 });
+const fs = await import('node:fs');
+fs.copyFileSync(shot.screenshotPath, process.argv[2]);
+console.log(process.argv[2]);

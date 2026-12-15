@@ -155,7 +155,7 @@ export class WorkspaceSystem extends createSystem({
       if (this.open) this.refreshChatControls(isLiveAI(loadAIConfig()));
     },
     (status) => {
-      if (this.open) this.say(status.message);
+      if (this.open) this.say(status.message, status.route === 'error' ? 'error' : 'info');
     },
   );
   private voiceReplies = false;
@@ -251,7 +251,7 @@ export class WorkspaceSystem extends createSystem({
             this.say('Review the saved proposal');
             return session.review.activeProposal!;
           } catch (error) {
-            this.say('Cannot preview: ' + redactAISecrets(String(error)));
+            this.say('Cannot preview: ' + redactAISecrets(String(error)), 'error');
           }
         },
         copy: (snapshot) => this.placeArtifactCopy(snapshot),
@@ -468,7 +468,7 @@ export class WorkspaceSystem extends createSystem({
     if (session.review.activeProposal && !session.review.isCurrent(current)) {
       session.review.discard();
       this.draw();
-      this.say('The plan changed. Create a fresh proposal.');
+      this.say('The plan changed. Create a fresh proposal.', 'error');
     }
     const xrSession = this.world.renderer.xr.getSession();
     // Keep the draft alive until the immersive session actually ends.
@@ -621,10 +621,9 @@ export class WorkspaceSystem extends createSystem({
       this.shownBrief = current.designBrief;
       this.setText(
         'ai-brief-label',
-        'Brief: ' +
-          (current.designBrief
-            ? headsetText(current.designBrief).replace(/\s+/g, ' ').slice(0, 80)
-            : 'Style, budget, must-keep items...'),
+        current.designBrief
+          ? 'Brief: ' + headsetText(current.designBrief).replace(/\s+/g, ' ').slice(0, 40)
+          : 'Add a design brief',
       );
     }
     const refine = !!reviewKey && session.review.outcome === 'edited';
@@ -672,7 +671,7 @@ export class WorkspaceSystem extends createSystem({
       if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
       if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
       if (this.files.length) context.push(this.files.length + (this.files.length === 1 ? ' file' : ' files'));
-      this.setText('ai-context', context.join(' / ') || 'No scene context attached');
+      this.setText('ai-context', context.join(' / '));
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
     }
   }
@@ -922,7 +921,7 @@ export class WorkspaceSystem extends createSystem({
       this.say('Review the proposed changes below');
       this.setText('ai-demo-label', 'Try alternative');
     } catch (error) {
-      this.say(error instanceof Error ? error.message : 'The preview could not be prepared.');
+      this.say(error instanceof Error ? error.message : 'The preview could not be prepared.', 'error');
     }
   }
 
@@ -962,17 +961,22 @@ export class WorkspaceSystem extends createSystem({
     if (object) placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
   }
 
-  private say(text: string): void {
+  /**
+   * The panel's own status line, under the thread. An error shows in red,
+   * buzzes and also reaches the wrist status, as say() does for tools.
+   */
+  private say(text: string, kind: 'info' | 'error' = 'info'): void {
     this.setText('ai-status', text);
-    if (
-      /^(Could not|The plan changed|The plan or preview changed|Microphone permission denied|The browser could not|Didn't catch that)/i.test(
-        text,
-      )
-    ) {
+    if (kind !== this.statusKind) {
+      this.statusKind = kind;
+      this.doc?.getElementById('ai-status')?.setProperties({ color: kind === 'error' ? '#f87171' : '#b8bbc0' });
+    }
+    if (kind === 'error') {
       feedback.emit('error');
       statusBus.error(text, performance.now());
     }
   }
+  private statusKind: 'info' | 'error' = 'info';
 
   private setText(id: string, text: string): void {
     this.doc?.getElementById<UIKit.Text>(id)?.setProperties({ text });
@@ -1255,7 +1259,7 @@ export class WorkspaceSystem extends createSystem({
         this.retryDraft = this.transcript;
         const reason =
           error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.';
-        this.say('Could not send: ' + reason + ' Retry or edit your message.');
+        this.say('Could not send: ' + reason + ' Retry or edit your message.', 'error');
       }
     } finally {
       if (this.aiRequest === request) {
@@ -1325,7 +1329,7 @@ export class WorkspaceSystem extends createSystem({
       const failedProposal = !!warning;
       this.chat?.addSurfaceCard(snapshot, () => {
         if (failedProposal) {
-          this.say('This panel belongs to a proposal that could not be previewed. Ask again for a new panel.');
+          this.say('This panel belongs to a proposal that could not be previewed. Ask again for a new panel.', 'error');
           return;
         }
         this.showSurface(snapshot, binding);
@@ -1448,7 +1452,10 @@ export class WorkspaceSystem extends createSystem({
         },
       );
     } catch (error) {
-      this.say('Cannot open panel: ' + redactAISecrets(error instanceof Error ? error.message : String(error)));
+      this.say(
+        'Cannot open panel: ' + redactAISecrets(error instanceof Error ? error.message : String(error)),
+        'error',
+      );
     }
   }
 
@@ -1500,7 +1507,7 @@ export class WorkspaceSystem extends createSystem({
       this.voiceRequest = null;
       this.transcribing = false;
       this.refreshChatControls(true);
-      if (!text) this.say("Didn't catch that - try speaking again.");
+      if (!text) this.say("Didn't catch that - try speaking again.", 'error');
       else {
         this.updateTranscript(text);
         this.keyboard?.write(text);
@@ -1514,6 +1521,7 @@ export class WorkspaceSystem extends createSystem({
           error instanceof Error && error.name === 'NotAllowedError'
             ? 'Microphone permission denied. Enable it or type your request.'
             : 'Could not record or transcribe. Check microphone permission and the speech model in AI Setup.',
+          'error',
         );
       }
     } finally {
@@ -1554,11 +1562,11 @@ export class WorkspaceSystem extends createSystem({
     this.closeBrief = this.keyboard.roomName(anchor, session.store.plan.designBrief, {
       commit: (value) => {
         if (value.length > 600) {
-          this.say('Keep the design brief to 600 characters.');
+          this.say('Keep the design brief to 600 characters.', 'error');
           return false;
         }
         if (appContext().session !== session || session.store.plan.createdAt !== baseId) {
-          this.say('The plan changed. Re-open the brief.');
+          this.say('The plan changed. Re-open the brief.', 'error');
           return true;
         }
         const previous = session.store.plan;
@@ -1582,6 +1590,8 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('workspace-root')?.setProperties({ width: compact ? 700 : 920 });
     this.doc?.getElementById('ai-thread')?.setProperties({ height: compact ? 310 : 390 });
     this.setText('ai-size-label', compact ? 'Wide' : 'Compact');
+    this.doc?.getElementById('ai-size-compact')?.setProperties({ display: compact ? 'none' : 'flex' });
+    this.doc?.getElementById('ai-size-wide')?.setProperties({ display: compact ? 'flex' : 'none' });
   }
 
   private async attachFiles(selected: File[]): Promise<void> {
@@ -1645,7 +1655,7 @@ export class WorkspaceSystem extends createSystem({
       session.review.propose(plan, copy);
       this.say('Review the furniture copy before applying.');
     } catch (error) {
-      this.say('Cannot place copy: ' + redactAISecrets(String(error)));
+      this.say('Cannot place copy: ' + redactAISecrets(String(error)), 'error');
     }
   }
 
@@ -1754,6 +1764,7 @@ export class WorkspaceSystem extends createSystem({
     feedback.emit('shutter');
     this.flashUntil = performance.now() + 140;
     let status = 'Photo attached.';
+    let statusKind: 'info' | 'error' = 'info';
     let photo: WorkspacePhoto | undefined;
     try {
       let context = this.photoContext();
@@ -1784,6 +1795,7 @@ export class WorkspaceSystem extends createSystem({
     } catch {
       if (!request.signal.aborted)
         status = 'The browser could not provide a camera frame. Check camera permission and try again.';
+      statusKind = 'error';
     } finally {
       if (photo) disposeWorkspacePhoto(photo);
       if (this.cameraRequest === request) {
@@ -1797,7 +1809,7 @@ export class WorkspaceSystem extends createSystem({
         this.paintPhotos();
         if (this.open) {
           setPanelActive(this.panel, true);
-          this.say(status);
+          this.say(status, statusKind);
         }
       }
     }
