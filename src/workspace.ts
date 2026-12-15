@@ -92,6 +92,7 @@ export class WorkspaceSystem extends createSystem({
   private doc?: UIKitMLAsset;
   private markings!: WorkspaceMarks;
   /** Ask here in progress: listening (presence shows it), Y held, and where it was asked. */
+  private panelShown = false;
   private askListening = false;
   private askHeld = false;
   private askedHere?: { pointed: { x: number; y: number; z: number } | null };
@@ -442,7 +443,9 @@ export class WorkspaceSystem extends createSystem({
     const pressed = this.input.xr.getSelectState('right').active || this.input.xr.getSelectState('left').active;
     if (pressed && !this.tapDown) this.presence.clearFocus();
     this.tapDown = pressed;
-    if (!show) this.presence.clearFocus();
+    // Closing the panel puts its callouts away; Ask here's stay with the panel closed (a tap clears them).
+    if (this.panelShown && !show) this.presence.clearFocus();
+    this.panelShown = show;
     const voiceState = this.voiceRequest
       ? this.transcribing
         ? 'waiting'
@@ -1103,11 +1106,16 @@ export class WorkspaceSystem extends createSystem({
         warning = 'The plan changed while AI was thinking; tap Preview in room or ask again.';
       }
     }
-    if (result.focus && !warning)
+    // What the answer is about, and what the plan check flags, pointed out in the room.
+    const flagged = (result.warningFixtures ?? []).map((id) => ({ kind: 'fixture' as const, id, label: 'Check' }));
+    if ((result.focus || flagged.length) && !warning)
       this.presence.setFocus(
-        result.proposal
-          ? result.focus.map((focus) => ({ ...focus, id: review.resolveReference(focus.kind, focus.id) }))
-          : result.focus,
+        [
+          ...flagged,
+          ...(result.proposal
+            ? (result.focus ?? []).map((focus) => ({ ...focus, id: review.resolveReference(focus.kind, focus.id) }))
+            : (result.focus ?? [])),
+        ].slice(0, 4),
       );
     const check = result.warnings?.length ? `Check: ${result.warnings.join(' ')}` : '';
     const reply = [result.reply, result.issue, check].filter(Boolean).join('\n\n');

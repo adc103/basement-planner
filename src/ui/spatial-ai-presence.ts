@@ -171,11 +171,13 @@ export class SpatialAIPresence {
     const moved = this.transform.x !== t.theta || this.transform.y !== t.tx || this.transform.z !== t.tz;
     if (moved) this.transform.set(t.theta, t.tx, t.tz);
     this.updateBeacon(t, stage, now);
-    if (this.focusPlan !== base) {
-      this.focusPlan = base;
+    // Callouts point at what is shown: new items exist only in the preview.
+    const shown = review.effectivePlan(base);
+    if (this.focusPlan !== shown) {
+      this.focusPlan = shown;
       this.focusBadges = [];
       for (const f of this.focus) {
-        const anchor = elementAnchor(base, f.kind, f.id);
+        const anchor = elementAnchor(shown, f.kind, f.id);
         this.focusBadges.push(anchor ? { anchor, label: f.label || f.kind } : undefined);
       }
     }
@@ -183,7 +185,7 @@ export class SpatialAIPresence {
       const f = this.focus[i],
         b = this.focusBadges[i];
       if (f && b) {
-        this.visuals[i]!.show(base, t, f.kind, f.id, SELECTION_COLOR.snapped);
+        this.visuals[i]!.show(shown, t, f.kind, f.id, SELECTION_COLOR.snapped);
         this.hud.show(
           i + 1,
           b.label,

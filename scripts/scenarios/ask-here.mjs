@@ -125,6 +125,17 @@ try {
     JSON.stringify({ pointer: onWrist.panel, selected: gazed?.selected, marks: gazed?.marks }),
   );
 
+  // The plan check: a proposal the model stands by keeps its problems in view.
+  cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.5, z: -2 } });
+  ask('Stack two crates here');
+  await waitUntil(() => browser('surface-state').active && /^Check:/.test(card().note ?? ''));
+  c = card();
+  check(
+    'overlapping furniture is flagged on the card and pointed out in the room',
+    /^Check: The crate [ab] overlaps the crate [ab]\./.test(c.note ?? '') && browser('presence').focus,
+    JSON.stringify({ note: c.note, presence: browser('presence') }),
+  );
+
   const errors = errorsSinceReload();
   check('no console errors', errors.length === 0, errors.join(' | '));
 } finally {

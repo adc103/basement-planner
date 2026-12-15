@@ -9,13 +9,24 @@ import { evalBasement, evalViewer } from '../evals/basement';
 const box = (id: string, x: number, y: number, extra: Record<string, unknown> = {}): Proposal['changes'][number] => ({
   kind: 'placeFixture',
   fixture: FixtureSchema.parse({
-    id, kind: 'new', shape: 'box', category: id, x, y, z: 0, width: 30, depth: 30, height: 30, yaw: 0,
-    attachment: { kind: 'floor' }, ...extra,
+    id,
+    kind: 'new',
+    shape: 'box',
+    category: id,
+    x,
+    y,
+    z: 0,
+    width: 30,
+    depth: 30,
+    height: 30,
+    yaw: 0,
+    attachment: { kind: 'floor' },
+    ...extra,
   }),
 });
 const check = (changes: Proposal['changes']) => {
   const { plan } = evalBasement();
-  return proposalProblems(plan, applyProposal(plan, { summary: 'test', changes }));
+  return proposalProblems(plan, applyProposal(plan, { summary: 'test', changes })).map((p) => p.text);
 };
 
 describe('proposal plan check', () => {
@@ -31,10 +42,36 @@ describe('proposal plan check', () => {
   });
   it('finds furniture on a real object the headset sees, unless that object is hidden', () => {
     const { plan } = evalBasement();
-    const real = [{ label: 'Table', center: [200, 130, 15] as [number, number, number], size: [40, 30, 30] as [number, number, number] }];
+    const real = [
+      {
+        label: 'Table',
+        center: [200, 130, 15] as [number, number, number],
+        size: [40, 30, 30] as [number, number, number],
+      },
+    ];
     const add = { summary: 'test', changes: [box('chair', 200, 130)] };
-    expect(proposalProblems(plan, applyProposal(plan, add), real)).toEqual(['The chair overlaps a real table in the room.']);
-    const hidden = { ...add, changes: [...add.changes, { kind: 'hideRealRegion' as const, region: HiddenRegionSchema.parse({ id: 'h', label: 'Table', x: 200, y: 130, z: 0, width: 50, depth: 40, height: 36 }) }] };
+    expect(proposalProblems(plan, applyProposal(plan, add), real)).toEqual([
+      { text: 'The chair overlaps a real table in the room.', fixtureId: 'chair' },
+    ]);
+    const hidden = {
+      ...add,
+      changes: [
+        ...add.changes,
+        {
+          kind: 'hideRealRegion' as const,
+          region: HiddenRegionSchema.parse({
+            id: 'h',
+            label: 'Table',
+            x: 200,
+            y: 130,
+            z: 0,
+            width: 50,
+            depth: 40,
+            height: 36,
+          }),
+        },
+      ],
+    };
     expect(proposalProblems(plan, applyProposal(plan, hidden), real)).toEqual([]);
   });
   it('only reports what the proposal changed', () => {
@@ -73,6 +110,7 @@ describe('plan check round', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(result.proposal?.changes[0]).toMatchObject(bad.changes[0]!);
     expect(result.warnings).toEqual(['The ottoman overlaps the couch.']);
+    expect(result.warningFixtures).toEqual(['ottoman']);
   });
   it('keeps the first proposal when the fix round fails', async () => {
     const fetch = vi
