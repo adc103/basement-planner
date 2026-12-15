@@ -22,6 +22,7 @@ import { CLIP_DECLS, revealClip } from './reveal-clip.js';
 import { REVEAL_ORDER, testOpeningStencil,HIDDEN_ORDER,testHiddenStencil } from './reveal-pass.js';
 import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
 import { splatWork } from '../app/perf-probe.js';
+import { splatSettings } from './splat-settings.js';
 
 /**
  * Draws one cut-out set (CutSplatWorker's output) with Hyperscape's
@@ -64,22 +65,22 @@ mat3 quatToMat3(vec4 q) {
 }
 
 void main() {
+    // Not drawn unless the checks below all pass. One exit at the end (a chain
+    // of early returns misrenders on some shader compilers): nested blocks only.
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    vRgba = vec4(0.0);
+    vSplatUv = vec2(0.0);
+    vCenterLength = 1.0;
     int base = gl_InstanceID * 4;
     ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
     vec4 t0 = texelFetch(splatData, at, 0);
-    vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
-    vec4 t2 = texelFetch(splatData, at + ivec2(2, 0), 0);
-    vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
     vec3 center = t0.xyz;
     float alpha = t0.w;
-    vec3 scales = t2.xyz;
-
     vec3 viewCenter = (modelViewMatrix * vec4(center, 1.0)).xyz;
-    // One exit at the end (a chain of early returns misrenders on some shader compilers):
-    // every check below only clears 'keep'.
-    bool keep = viewCenter.z < 0.0;
-    if(snapshotMode){
+    if (snapshotMode) {
+      vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
+      vec3 scales = texelFetch(splatData, at + ivec2(2, 0), 0).xyz;
+      vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
       mat3 R=mat3(modelViewMatrix)*quatToMat3(t1);
       vec3 x=R[0]*scales.x,y=R[1]*scales.y,z=R[2]*scales.z;
       float a=x.x*x.x+y.x*y.x+z.x*z.x,b=x.x*x.y+y.x*y.y+z.x*z.y,d=x.y*x.y+y.y*y.y+z.y*z.y;
@@ -88,17 +89,31 @@ void main() {
       float l0=max(1e-9,a*ca*ca+2.*b*ca*sa+d*sa*sa),l1=max(1e-9,a*sa*sa-2.*b*ca*sa+d*ca*ca);
       vSplatUv=position.xy*3.;vCenterLength=1e6;vRgba=vec4(t3.rgb,alpha);
       gl_Position=projectionMatrix*vec4(viewCenter+vec3(u*sqrt(l0)*vSplatUv.x+v*sqrt(l1)*vSplatUv.y,0.),1.);
-      return;
-    }
+    } else {
+    // Cheap checks first, from the centre alone: in front of the eye, on screen, seen through a cut.
+    vec4 clipCenter = projectionMatrix * vec4(viewCenter, 1.0);
+    float clip = 1.4 * clipCenter.w;
+    bool keep = viewCenter.z < 0.0 && abs(clipCenter.z) < clipCenter.w && abs(clipCenter.x) <= clip && abs(clipCenter.y) <= clip;
+#if EARLY_REJECT
+    if (keep && (hiddenMode || revealCount > 0)) {
+#else
     if (hiddenMode || revealCount > 0) {
+#endif
         mat3 revealRot = transpose(mat3(viewMatrix));
         vec3 revealP = revealRot * (viewCenter - viewMatrix[3].xyz);
         vec3 revealE = revealRot * (-viewMatrix[3].xyz);
         keep = keep && (hiddenMode?hiddenShows(revealP,revealE):revealShows(revealP, revealE));
     }
-    vec4 clipCenter = projectionMatrix * vec4(viewCenter, 1.0);
-    float clip = 1.4 * clipCenter.w;
-    keep = keep && abs(clipCenter.z) < clipCenter.w && abs(clipCenter.x) <= clip && abs(clipCenter.y) <= clip;
+    // The rest of the splat's data and the kernel only for splats still kept
+    // (with EARLY_REJECT 0, for every splat, as before: to compare on a headset).
+#if EARLY_REJECT
+    if (keep) {
+#else
+    {
+#endif
+    vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
+    vec3 scales = texelFetch(splatData, at + ivec2(2, 0), 0).xyz;
+    vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
 
     // RayQuadratic, as Hyperscape, in view space.
     // The splat's rotation into this eye's view: R; R^T takes view vectors into the splat's frame.
@@ -134,11 +149,14 @@ void main() {
     float radiusPx = max(length((clipA.xy / max(clipA.w, 1e-6) - ndc) * renderSize * 0.5),
                          length((clipB.xy / max(clipB.w, 1e-6) - ndc) * renderSize * 0.5));
     keep = keep && radiusPx >= 0.5;
-    vRgba = vec4(t3.rgb, splatOpacity);
-    vCenterLength = c;
-    vSplatUv = extent * position.xy;
-    vec3 pos = viewCenter + qa * vSplatUv.x + qb * vSplatUv.y;
-    gl_Position = keep ? projectionMatrix * vec4(pos, 1.0) : vec4(0.0, 0.0, 2.0, 1.0);
+    if (keep) {
+        vRgba = vec4(t3.rgb, splatOpacity);
+        vCenterLength = c;
+        vSplatUv = extent * position.xy;
+        gl_Position = projectionMatrix * vec4(viewCenter + qa * vSplatUv.x + qb * vSplatUv.y, 1.0);
+    }
+    }
+    }
 }
 `;
 
@@ -187,6 +205,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     const material = new ShaderMaterial({
       ...(hidden?testHiddenStencil:testOpeningStencil),
       glslVersion: GLSL3,
+      defines: { EARLY_REJECT: splatSettings.early ? 1 : 0 },
       vertexShader,
       fragmentShader,
       // The clip uniforms are shared with the RevealSystem (same value objects).
