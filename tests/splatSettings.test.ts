@@ -13,7 +13,7 @@ describe('splat settings from the page address', () => {
   });
   it('overrides single keys and ignores junk', () => {
     const s = parseSplatSettings('?splat=prune:0,nope:3,hz:-1').settings;
-    expect(s).toEqual({ prune: 0, hz: DEFAULT_SPLAT_SETTINGS.hz, early: DEFAULT_SPLAT_SETTINGS.early });
+    expect(s).toEqual({ prune: 0, hz: DEFAULT_SPLAT_SETTINGS.hz, early: DEFAULT_SPLAT_SETTINGS.early, packed: DEFAULT_SPLAT_SETTINGS.packed, cutoff: DEFAULT_SPLAT_SETTINGS.cutoff });
   });
 });
 

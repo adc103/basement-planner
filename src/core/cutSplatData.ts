@@ -175,3 +175,53 @@ export function buildHiddenData(s: DecodedSplats, m: number[], regions: readonly
   }
   return out;
 }
+
+/** Uints a splat in the packed layout (two RGBA32UI texels, 32 bytes). */
+export const PACKED_UINTS_PER_SPLAT = 8;
+
+const f32 = new Float32Array(1);
+const u32 = new Uint32Array(f32.buffer);
+/** A number's half-float bits (round to nearest; overflow to infinity, tiny values to zero or subnormals). */
+export function toHalf(x: number): number {
+  f32[0] = x;
+  const b = u32[0]!;
+  const sign = (b >>> 16) & 0x8000;
+  const exp = (b >>> 23) & 0xff;
+  let mant = b & 0x7fffff;
+  if (exp === 0xff) return sign | 0x7c00 | (mant ? 0x200 : 0);
+  let e = exp - 127 + 15;
+  if (e >= 0x1f) return sign | 0x7c00;
+  if (e <= 0) {
+    if (e < -10) return sign;
+    mant = (mant | 0x800000) >>> (1 - e);
+    return sign | ((mant + 0x1000) >>> 13);
+  }
+  const half = sign | (e << 10) | (mant >>> 13);
+  // Round to nearest (a carry into the exponent is still the right value).
+  return mant & 0x1000 ? half + 1 : half;
+}
+
+/**
+ * The cut-out data (FLOATS_PER_SPLAT floats a splat) as two RGBA32UI texels
+ * a splat, 32 bytes instead of 64: the centre's float bits, then halves for
+ * opacity, scales, colour and the rotation's x, y, z (w >= 0 is rebuilt).
+ */
+export function packSplats(data: Float32Array, out = new Uint32Array((data.length / FLOATS_PER_SPLAT) * PACKED_UINTS_PER_SPLAT)): Uint32Array {
+  const n = data.length / FLOATS_PER_SPLAT;
+  const src = new Uint32Array(data.buffer, data.byteOffset, data.length);
+  const pair = (a: number, b: number) => (toHalf(a) | (toHalf(b) << 16)) >>> 0;
+  for (let i = 0; i < n; i++) {
+    const f = i * FLOATS_PER_SPLAT, o = i * PACKED_UINTS_PER_SPLAT;
+    out[o] = src[f]!;
+    out[o + 1] = src[f + 1]!;
+    out[o + 2] = src[f + 2]!;
+    // A unit quaternion and its negative are the same turn: keep w >= 0 so it can be rebuilt.
+    const flip = data[f + 7]! < 0 ? -1 : 1;
+    out[o + 3] = pair(data[f + 3]!, data[f + 8]!);
+    out[o + 4] = pair(data[f + 9]!, data[f + 10]!);
+    out[o + 5] = pair(data[f + 12]!, data[f + 13]!);
+    out[o + 6] = pair(data[f + 14]!, flip * data[f + 4]!);
+    out[o + 7] = pair(flip * data[f + 5]!, flip * data[f + 6]!);
+  }
+  return out;
+}

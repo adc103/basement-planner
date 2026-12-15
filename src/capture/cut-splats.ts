@@ -89,7 +89,7 @@ export class CutSplats {
           }
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
-        const req: CutWorkerRequest = { type: 'load', key, bytes: raw.slice(), maxDegree };
+        const req: CutWorkerRequest = { type: 'load', key, bytes: raw.slice(), maxDegree, packed: splatSettings.packed > 0 };
         worker.postMessage(req);
       });
       if (this.loadedFor !== key) return false;
