@@ -18,7 +18,7 @@ Open the site in the Quest Browser and select **Enter mixed reality**.
 
 Raise your left wrist to open the dock; point and pinch (or pull the trigger)
 with your right hand. Pinching something with no tool on selects it. The dock
-always has **Select**, **Ask AI**, **Undo**, **Redo** and **Measure**, plus
+always has **Select**, **Ask AI**, **Ask here**, **Undo**, **Redo** and **Measure**, plus
 three groups:
 
 | Group | What's in it |
@@ -59,6 +59,14 @@ page with **Import capture**, then line it up with **Align photo capture**
 The scan is optional. Everything else works without one.
 
 ### Ask AI
+
+**Ask here** is the quickest way in: point at something and talk. With
+controllers, hold the left **Y** button while you speak and let go to send; with
+hands, tap **Ask here** on the wrist and pause when you are done. The wall,
+door or object you point at is what "this" means, and the spot the ray lands on
+is "here". The answer appears as a card at that spot (with **Apply** and
+**Discard** when it proposes a change) instead of in the chat, which keeps the
+full history. Ask here needs a speech-to-text model in AI Setup.
 
 **Ask AI** opens a chat panel in the room. Type or speak a request; attach up to
 four camera photos, files, or marks you draw on surfaces. The assistant sees the

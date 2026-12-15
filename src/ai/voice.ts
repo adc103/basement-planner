@@ -89,7 +89,11 @@ export class VoiceRecorder {
     this.finishRequested = true;
     if (this.recorder?.state === 'recording') this.recorder.stop();
   }
-  async record(signal: AbortSignal): Promise<Blob> {
+  /**
+   * Record until a pause after speech (or 30 s). With hold, a pause does not
+   * end it: finish() does, as when a held talk button is released.
+   */
+  async record(signal: AbortSignal, { hold = false } = {}): Promise<Blob> {
     this.finishRequested = false;
     if (
       !navigator.mediaDevices?.getUserMedia ||
@@ -123,7 +127,7 @@ export class VoiceRecorder {
       this.recorder = recorder;
       const chunks: Blob[] = [];
       return await new Promise<Blob>((resolve, reject) => {
-        const detector = new SilenceDetector(),
+        const detector = hold ? new SilenceDetector(0.015, Infinity) : new SilenceDetector(),
           buffer = new Float32Array(analyser.fftSize),
           started = performance.now();
         abort = () => {
