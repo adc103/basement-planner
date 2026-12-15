@@ -1,5 +1,14 @@
-import {hiddenPortalState} from './hidden-portals.js';
-import { Euler, type Group, Matrix4, type Object3D, Quaternion, Vector3, type WebGLRenderer } from '@iwsdk/core';
+import { hiddenPortalState } from './hidden-portals.js';
+import {
+  type Camera,
+  Euler,
+  type Group,
+  Matrix4,
+  type Object3D,
+  Quaternion,
+  Vector3,
+  type WebGLRenderer,
+} from '@iwsdk/core';
 import { IDENTITY } from '../core/alignment.js';
 import { captureObjectPose } from '../core/scanFit.js';
 import { faceAt, findRoomFaces, type RoomFace } from '../core/rooms.js';
@@ -44,10 +53,12 @@ export class CutSplats {
   private nextId = 0;
   /** Sets shown in full, waiting for their pruned version: build id to which set. */
   private building = new Map<number, { base: string; combo: string; full: number }>();
-  private hiddenMesh?:CutSplatMesh;
-  private hiddenKey='';
-  private hiddenRequest=0;
-  get hiddenScan():CutSplatMesh|undefined{return this.hiddenMesh;}
+  private hiddenMesh?: CutSplatMesh;
+  private hiddenKey = '';
+  private hiddenRequest = 0;
+  get hiddenScan(): CutSplatMesh | undefined {
+    return this.hiddenMesh;
+  }
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
   private faces: RoomFace[] = [];
@@ -90,12 +101,23 @@ export class CutSplats {
           if (r.type === 'loaded') resolve(r);
           else if (r.type === 'built') this.pending.get(r.id)?.(r);
           else if (r.type === 'pruned') this.swapPruned(r);
-          else if(r.type==='hidden-built'&&r.id===this.hiddenRequest&&this.hiddenKey){
-            this.hiddenMesh?.dispose();const mesh=new CutSplatMesh(r.data,true);mesh.visible=false;this.parent.add(mesh);this.hiddenMesh=mesh;if(this.renderer)mesh.upload(this.renderer);
+          else if (r.type === 'hidden-built' && r.id === this.hiddenRequest && this.hiddenKey) {
+            this.hiddenMesh?.dispose();
+            const mesh = new CutSplatMesh(r.data, true);
+            mesh.visible = false;
+            this.parent.add(mesh);
+            this.hiddenMesh = mesh;
+            if (this.renderer) mesh.upload(this.renderer);
           }
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
-        const req: CutWorkerRequest = { type: 'load', key, bytes: raw.slice(), maxDegree, packed: splatSettings.packed > 0 };
+        const req: CutWorkerRequest = {
+          type: 'load',
+          key,
+          bytes: raw.slice(),
+          maxDegree,
+          packed: splatSettings.packed > 0,
+        };
         worker.postMessage(req);
       });
       if (this.loadedFor !== key) return false;
@@ -112,8 +134,13 @@ export class CutSplats {
   }
 
   unload(): void {
-    this.jobs.cancel();this.hiddenRequest++;this.hiddenKey='';this.hiddenMesh?.dispose();this.hiddenMesh=undefined;
-    for (const resolve of this.pending.values()) resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
+    this.jobs.cancel();
+    this.hiddenRequest++;
+    this.hiddenKey = '';
+    this.hiddenMesh?.dispose();
+    this.hiddenMesh = undefined;
+    for (const resolve of this.pending.values())
+      resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
     this.pending.clear();
     this.building.clear();
     this.worker?.terminate();
@@ -138,7 +165,15 @@ export class CutSplats {
    * placement and the walls need, and show the set for the side of each cut
    * the head is on. `drawing` false hides everything.
    */
-  update(drawing: boolean, plan: Plan, pose: { x: number; y: number; yaw: number } | null, floorY: number, upright: Quaternion, head: Object3D, planSpace: Object3D): void {
+  update(
+    drawing: boolean,
+    plan: Plan,
+    pose: { x: number; y: number; yaw: number } | null,
+    floorY: number,
+    upright: Quaternion,
+    head: Object3D,
+    planSpace: Object3D,
+  ): void {
     const base = this.loaded && pose && cutWindows.windows.length > 0 ? this.baseKey(plan, pose, floorY) : '';
     if (base !== this.base) {
       this.base = base;
@@ -168,15 +203,33 @@ export class CutSplats {
     if (set) debugLog.live.splatCut = this.notes.get(combo) ?? '';
   }
 
-  updateHidden(drawing:boolean,pose:{x:number;y:number;yaw:number}|null,floorY:number,upright:Quaternion):boolean{
-    const regions=hiddenPortalState.candidates;
-    const key=this.loaded&&pose&&regions.length?hiddenPortalState.candidateKey+'|'+pose.x+','+pose.y+','+pose.yaw+','+floorY:'';
-    if(key!==this.hiddenKey){
-      this.hiddenKey=key;this.hiddenMesh?.dispose();this.hiddenMesh=undefined;
-      const id=++this.hiddenRequest;
-      if(key&&pose&&this.worker){const req:CutWorkerRequest={type:'build-hidden',id,toPlan:splatToPlan(pose,floorY,upright),regions};this.worker.postMessage(req);}
+  /** Draw the lower-resolution eye images for this frame (the scene's onBeforeRender; see LowResSplats). */
+  prepareLowRes(renderer: WebGLRenderer, camera: Camera): void {
+    this.lowRes.prepare(renderer, camera);
+  }
+
+  updateHidden(
+    drawing: boolean,
+    pose: { x: number; y: number; yaw: number } | null,
+    floorY: number,
+    upright: Quaternion,
+  ): boolean {
+    const regions = hiddenPortalState.candidates;
+    const key =
+      this.loaded && pose && regions.length
+        ? hiddenPortalState.candidateKey + '|' + pose.x + ',' + pose.y + ',' + pose.yaw + ',' + floorY
+        : '';
+    if (key !== this.hiddenKey) {
+      this.hiddenKey = key;
+      this.hiddenMesh?.dispose();
+      this.hiddenMesh = undefined;
+      const id = ++this.hiddenRequest;
+      if (key && pose && this.worker) {
+        const req: CutWorkerRequest = { type: 'build-hidden', id, toPlan: splatToPlan(pose, floorY, upright), regions };
+        this.worker.postMessage(req);
+      }
     }
-    if(this.hiddenMesh)this.hiddenMesh.visible=drawing&&!!key;
+    if (this.hiddenMesh) this.hiddenMesh.visible = drawing && !!key;
     return !!this.hiddenMesh?.visible;
   }
 
@@ -190,7 +243,12 @@ export class CutSplats {
       windows: cutWindows.windows.map((w, i) => {
         const side = combo[i] === '+' ? 1 : -1;
         const room = this.roomRegion(w, side);
-        return { ...w, outline: w.outline.map((p) => ({ ...p })), eyeSide: side, ...(room ? { eyeRegion: room } : {}) } as VisWindow;
+        return {
+          ...w,
+          outline: w.outline.map((p) => ({ ...p })),
+          eyeSide: side,
+          ...(room ? { eyeRegion: room } : {}),
+        } as VisWindow;
       }),
       region: { ...this.region! },
     });
@@ -203,7 +261,15 @@ export class CutSplats {
     try {
       const reply = await new Promise<Extract<CutWorkerReply, { type: 'built' }>>((resolve) => {
         this.pending.set(id, resolve);
-        const req: CutWorkerRequest = { type: 'build', id, base: job.base, toPlan: job.toPlan, windows: job.windows, region: job.region, prune: splatSettings.prune > 0 };
+        const req: CutWorkerRequest = {
+          type: 'build',
+          id,
+          base: job.base,
+          toPlan: job.toPlan,
+          windows: job.windows,
+          region: job.region,
+          prune: splatSettings.prune > 0,
+        };
         worker.postMessage(req);
       });
       this.pending.delete(id);
@@ -216,7 +282,10 @@ export class CutSplats {
       const full = reply.prunedFrom ?? reply.count;
       if (reply.prunedFrom === undefined) this.building.set(id, { base: job.base, combo: job.combo, full });
       const share = this.count ? Math.round((full / this.count) * 100) : 0;
-      const pruned = reply.prunedFrom !== undefined ? `${reply.count.toLocaleString()} of ${full.toLocaleString()} kept (${Math.round((reply.count / Math.max(1, full)) * 100)}%) by the saved pruning; ` : '';
+      const pruned =
+        reply.prunedFrom !== undefined
+          ? `${reply.count.toLocaleString()} of ${full.toLocaleString()} kept (${Math.round((reply.count / Math.max(1, full)) * 100)}%) by the saved pruning; `
+          : '';
       const note = `${pruned}${full.toLocaleString()} of ${this.count.toLocaleString()} splats (${share}%) for sides [${job.combo}] of ${job.windows.length} cut(s); built in ${Math.round(reply.ms)} ms (worker), made in ${Math.round(performance.now() - t0 - gpuMs)} ms + sent to the GPU in ${Math.round(gpuMs)} ms; ${this.memory()}`;
       this.notes.set(job.combo, note);
       console.info(`[cut-splats] ${note}`);
@@ -258,7 +327,9 @@ export class CutSplats {
     const ms = this.renderer ? mesh.upload(this.renderer) : 0;
     let total = 0;
     for (const m of this.sets.values()) total += m.bytes;
-    const others = [...this.sets.keys()].filter((c) => c !== combo && c !== this.shown.combo).sort((a, b) => (this.lastShown.get(a) ?? 0) - (this.lastShown.get(b) ?? 0));
+    const others = [...this.sets.keys()]
+      .filter((c) => c !== combo && c !== this.shown.combo)
+      .sort((a, b) => (this.lastShown.get(a) ?? 0) - (this.lastShown.get(b) ?? 0));
     for (const c of others) {
       if (total <= SET_MEMORY_BYTES) break;
       const m = this.sets.get(c)!;
@@ -293,14 +364,21 @@ export class CutSplats {
       this.regionAt = plan;
       this.region = eyeRegion(plan);
       this.faces = findRoomFaces(plan);
-      this.regionKey = `${this.region ? Object.values(this.region).map((v) => v.toFixed(2)).join(',') : 'none'};${this.faces.map((f) => f.key).join('/')}`;
+      this.regionKey = `${
+        this.region
+          ? Object.values(this.region)
+              .map((v) => v.toFixed(2))
+              .join(',')
+          : 'none'
+      };${this.faces.map((f) => f.key).join('/')}`;
     }
     return `${cutWindows.key}|${this.regionKey}|${pose.x},${pose.y},${pose.yaw},${floorY}`;
   }
 
   /** Where you can stand on one side of a cut: the enclosed room beyond that wall face, or null (the whole basement). */
   private roomRegion(w: VisWindow, side: 1 | -1): VisRegion | null {
-    let u0 = Infinity, u1 = -Infinity;
+    let u0 = Infinity,
+      u1 = -Infinity;
     for (const p of w.outline) {
       u0 = Math.min(u0, p.u);
       u1 = Math.max(u1, p.u);
@@ -311,7 +389,10 @@ export class CutSplats {
     const z = w.oz + w.dz * u + w.dx * a;
     const face = faceAt(this.faces, { x: x / INCH_M, y: z / INCH_M });
     if (!face || face.inner.length < 3) return null;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
     for (const p of face.inner) {
       minX = Math.min(minX, p.x * INCH_M);
       maxX = Math.max(maxX, p.x * INCH_M);
@@ -342,7 +423,10 @@ function splatToPlan(pose: { x: number; y: number; yaw: number }, floorY: number
 
 /** Where eyes can be: inside the real walls' footprint, kneeling to standing height (null with no real walls). */
 function eyeRegion(plan: Plan): VisRegion | null {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
   for (const w of plan.walls) {
     if (w.kind !== 'existing') continue;
     const { a, b } = wallEnds(plan, w);
@@ -363,7 +447,11 @@ function eyeRegion(plan: Plan): VisRegion | null {
  * walking through each wall with cuts (all of that wall's cuts flip
  * together), in the order the cuts come. Null once all are built.
  */
-export function nextSetToPrepare(combo: string, windows: Parameters<typeof wallGroups>[0], has: (combo: string) => boolean): string | null {
+export function nextSetToPrepare(
+  combo: string,
+  windows: Parameters<typeof wallGroups>[0],
+  has: (combo: string) => boolean,
+): string | null {
   for (const group of wallGroups(windows)) {
     let next = combo;
     for (const i of group) next = next.slice(0, i) + (next[i] === '+' ? '-' : '+') + next.slice(i + 1);
@@ -377,7 +465,9 @@ export function nextSetToPrepare(combo: string, windows: Parameters<typeof wallG
  * centimetres): walking through that wall puts you on the other side of all
  * of them at once. Indices into `windows`.
  */
-export function wallGroups(windows: { ox: number; oz: number; dx: number; dz: number; b0: number; b1: number }[]): number[][] {
+export function wallGroups(
+  windows: { ox: number; oz: number; dx: number; dz: number; b0: number; b1: number }[],
+): number[][] {
   const groups: number[][] = [];
   for (let i = 0; i < windows.length; i++) {
     const w = windows[i]!;

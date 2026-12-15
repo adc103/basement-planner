@@ -35,10 +35,15 @@ const LOW_RES_LAYER = 30;
  * with the same premultiplied blending, so its colour and coverage are what
  * the splats would have added to the frame. A full-screen quad then lays each
  * eye's image over the frame, through the opening's stencil only, at the
- * splats' place in the reveal pass (backdrop before, jambs after). The quad's
- * own onBeforeRender draws the eyes, as three's Reflector does, so the eyes'
- * poses are this frame's. Under multiview that is once for both eyes;
- * otherwise once per eye, before that eye's quad.
+ * splats' place in the reveal pass (backdrop before, jambs after).
+ *
+ * The eyes are drawn by prepare(), from the scene's onBeforeRender: after
+ * three has updated the XR cameras for this frame and before anything is
+ * cleared or drawn. Drawing them mid-frame (from the quad's own
+ * onBeforeRender, as three's Reflector does) works in the emulator, but on
+ * Quest switching away from the headset's multisampled multiview layer
+ * resolves it and drops its stencil, so the opening's mask was gone and the
+ * cut showed only its gray backdrop.
  */
 export class LowResSplats {
   readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -87,7 +92,12 @@ export class LowResSplats {
     this.quad.frustumCulled = false;
     this.quad.renderOrder = REVEAL_ORDER.splats;
     this.quad.visible = false;
-    this.quad.onBeforeRender = (renderer, _scene, camera) => this.drawEyes(renderer, camera);
+    // Without multiview the quad draws once per eye: pick that eye's image.
+    this.quad.onBeforeRender = (renderer, _scene, camera) => {
+      const eye = (renderer.xr.getCamera().cameras as Camera[]).indexOf(camera);
+      this.quad.material.uniforms.eye!.value = Math.max(0, eye);
+      this.quad.material.uniformsNeedUpdate = true;
+    };
     for (const e of this.eyes) {
       e.matrixAutoUpdate = false;
       e.matrixWorldAutoUpdate = false;
@@ -107,9 +117,10 @@ export class LowResSplats {
     this.quad.visible = !!next && next.visible;
   }
 
-  private drawEyes(renderer: WebGLRenderer, camera: Camera): void {
+  /** Draw this frame's eye images; call before the frame is cleared or drawn (see the class note). */
+  prepare(renderer: WebGLRenderer, camera: Camera): void {
     const source = this.source;
-    if (!source) return;
+    if (!source || !this.quad.visible) return;
     const xrCameras = renderer.xr.getCamera().cameras;
     const array = camera as Camera & {
       isArrayCamera?: boolean;
@@ -128,9 +139,8 @@ export class LowResSplats {
     renderer.xr.enabled = false;
     renderer.autoClear = true;
     renderer.setClearColor(0x000000, 0);
-    let eye = 0;
     for (const cam of cams) {
-      eye = Math.max(0, (xrCameras as Camera[]).indexOf(cam));
+      const eye = Math.max(0, (xrCameras as Camera[]).indexOf(cam));
       const vp = cam.viewport;
       if (vp && vp.z > 0) this.size.set(vp.z, vp.w);
       else renderer.getDrawingBufferSize(this.size);
@@ -164,13 +174,6 @@ export class LowResSplats {
     renderer.autoClear = autoClear;
     renderer.xr.enabled = xrEnabled;
     renderer.setRenderTarget(target);
-    // As three's Reflector: setRenderTarget resets the viewport to the whole target, not this eye's.
-    const viewport = (array.isArrayCamera && array.cameras ? array.cameras[0] : (camera as { viewport?: unknown }))
-      .viewport;
-    if (viewport) renderer.state.viewport(viewport as never);
-    // Without multiview the quad draws once per eye, right after this.
-    this.quad.material.uniforms.eye!.value = eye;
-    this.quad.material.uniformsNeedUpdate = true;
   }
 
   dispose(): void {

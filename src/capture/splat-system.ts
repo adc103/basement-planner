@@ -85,12 +85,20 @@ export class SplatSystem extends createSystem({
     this.root.add(this.upright);
     this.world.createTransformEntity(this.root);
     this.cuts.renderer = this.world.renderer;
+    // Lower-resolution cut-outs draw their eye images here: this frame's XR cameras, nothing drawn yet.
+    const scene = this.world.scene;
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = (...args: Parameters<typeof before>) => {
+      before.apply(scene, args);
+      this.cuts.prepareLowRes(args[0], args[2]);
+    };
     const xr = this.world.renderer.xr;
     xr.addEventListener('sessionend', this.restoreFoveation);
     this.cleanupFuncs.push(() => {
       xr.removeEventListener('sessionend', this.restoreFoveation);
       this.foveation.restore();
       this.cuts.unload();
+      scene.onBeforeRender = before;
     });
     debugLog.live.splatSettings = describeSplatSettings(splatSettings, scanResolution());
   }
