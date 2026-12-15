@@ -17,7 +17,7 @@ export default async function checkAISetup({ page, frame }) {
 
   await provider.selectOption('openrouter');
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), true);
-  assert.equal(await model.inputValue(), 'deepseek/deepseek-v4.1-flash');
+  assert.equal(await model.inputValue(), 'anthropic/claude-sonnet-5.5');
   assert.equal(await stt.inputValue(), 'openai/gpt-audio-mini');
   assert.equal(await tts.inputValue(), 'google/gemini-3.8-flash-lite-tts');
   assert.equal(await voice.inputValue(), 'Zephyr');
@@ -26,12 +26,18 @@ export default async function checkAISetup({ page, frame }) {
   await voice.fill('nova');
   await tts.fill('openai/gpt-audio-mini');
   assert.equal(await voice.inputValue(), 'nova');
+  const thinking = runtime.getByLabel('Thinking', { exact: true });
+  assert.equal(await thinking.inputValue(), 'quick');
+  await thinking.selectOption('thorough');
   await key.fill('mock-openrouter-key');
+  await save.click();
+  assert.equal(JSON.parse(await runtime.evaluate(() => localStorage.getItem('bp:ai-config:v1'))).thinking, 'thorough');
   await runtime.getByRole('button', { name: 'Show key' }).click();
   assert.equal(await key.getAttribute('type'), 'text');
   await runtime.getByRole('button', { name: 'Hide key' }).click();
   assert.equal(await key.getAttribute('type'), 'password');
   await provider.selectOption('openai');
+  assert.equal(await thinking.isVisible(), false);
   assert.equal(await model.inputValue(), 'gpt-4.1-mini');
   assert.equal(await key.inputValue(), '');
   assert.equal(await runtime.getByRole('button', { name: 'Sign in with OpenRouter' }).isVisible(), false);

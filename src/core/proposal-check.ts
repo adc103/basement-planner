@@ -6,7 +6,7 @@ import { coveredByHiddenRegion } from './hidden-regions.js';
 import type { AIDetectedObject } from './aiContext.js';
 
 type Pt = { x: number; y: number };
-/** One problem: a sentence, and the fixture it is about (to point it out in the room). */
+/** One problem: a sentence, and the fixture it is about (to point it out in the room; '' for none). */
 export type PlanProblem = { text: string; fixtureId: string };
 
 /** Whether two convex polygons overlap by more than `slack` inches (separating axis test). */
@@ -37,8 +37,9 @@ const name = (f: Fixture) => (f.label || f.category).toLowerCase();
  * overlapping other furniture, running through a wall, blocking a door's
  * swing or narrowing a hallway, and overlapping a real object the headset
  * detected (unless a hidden area covers it, as when moving a real couch).
- * Plain sentences, at most four; empty when nothing is wrong. Only checks
- * what the proposal changed.
+ * Doors it adds or moves are checked the other way round: whether their swing
+ * hits furniture or a wall. Plain sentences, at most four; empty when nothing
+ * is wrong. Only checks what the proposal changed.
  */
 export function proposalProblems(before: Plan, after: Plan, real: readonly AIDetectedObject[] = []): PlanProblem[] {
   const problems: PlanProblem[] = [];
@@ -66,12 +67,14 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
         ],
       };
     });
+  // A real piece hidden in the preview (as when it is moved or swapped) no longer takes up its spot.
+  const hidden = (f: Fixture) => f.kind === 'real' && after.hiddenRegions.some((r) => r.fixtureId === f.id);
   const reported = new Set<string>();
   for (const f of changed) {
     const foot = fixtureFootprint(after, f);
     const top = fixtureTop(after, f);
     for (const other of after.fixtures) {
-      if (other.id === f.id || !solid(other) || reported.has([other.id, f.id].sort().join())) continue;
+      if (other.id === f.id || !solid(other) || hidden(other) || reported.has([other.id, f.id].sort().join())) continue;
       const otherTop = fixtureTop(after, other);
       if (f.z >= otherTop || other.z >= top) continue;
       if (overlaps(foot, fixtureFootprint(after, other))) {
@@ -99,6 +102,15 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
     if (clearance === 'Door swing blocked') add(f.id, `The ${name(f)} blocks a door's swing.`);
     else if (clearance)
       add(f.id, `The ${name(f)} leaves a tight hallway (${clearance.replace(/^Tight clearance: /, '')}).`);
+  }
+  for (const door of after.openings) {
+    const old = before.openings.find((o) => o.id === door.id);
+    if (door.type !== 'door' || (old && JSON.stringify(old) === JSON.stringify(door))) continue;
+    // Only this door, so another door's swing is not blamed on it.
+    const only = { ...after, openings: [door] };
+    const blocker = after.fixtures.find((f) => solid(f) && dragClearanceWarning(only, 'fixture', f.id) === 'Door swing blocked');
+    if (blocker) add(blocker.id, `The door's swing hits the ${name(blocker)}.`);
+    else if (dragClearanceWarning(only, 'door', door.id) === 'Door swing blocked') add('', "The door's swing hits a wall.");
   }
   return problems.slice(0, 4);
 }

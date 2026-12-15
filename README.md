@@ -86,6 +86,8 @@ furniture models.
 Connect a model in **AI Setup** on the flat page: OpenRouter (sign in or paste a
 key), OpenAI, or any OpenAI-compatible endpoint, including a local one such as
 Ollama. With no provider connected, **Local demo** shows how a proposal works (**Preview demo**). Keys stay in this browser's storage.
+On OpenRouter, **Thinking** is Quick (low reasoning effort, about half the
+wait) or Thorough (the model's own default, for tricky layouts).
 
 ### On the flat page
 
@@ -113,25 +115,45 @@ files from older versions of the app are not opened.
 ### Measuring the AI
 
 `evals/` holds requests a person might make in a small test basement, each
-with what a right answer changes ("make this wall 9 feet tall", "carpet the
-office", "how tall is this wall?"). `npm run eval` runs them against real
-models through the same code the headset uses, repairs included, and writes a
-report per model to `artifacts/ai-eval/`: pass rate, valid on the first try,
-and time per request.
+with what a right answer changes. The basic set is single edits and questions
+("make this wall 9 feet tall", "carpet the office", "how tall is this wall?").
+The hard set needs more: several changes at once, furniture layouts that fit
+around what is there (a home office, a home theater, a closet whose door must
+clear the table), metric and relative sizes, "here" from where you look, a
+king bed that cannot fit, and "paint it blue" with nothing selected.
+
+`npm run eval` runs them against real models through the same code the headset
+uses, repairs and plan check included, and writes a report per model to
+`artifacts/ai-eval/`: pass rate, time, tokens, how much was cached, cost, plan
+check rounds, and each reply.
 
 ```
-AI_EVAL_KEY=sk-or-... AI_EVAL_MODELS=deepseek/deepseek-v4.1-flash,anthropic/claude-sonnet-5.5 npm run eval
+AI_EVAL_KEY=sk-or-... AI_EVAL_MODELS=anthropic/claude-sonnet-5.5,google/gemini-3.8-flash AI_EVAL_SET=all npm run eval
 ```
 
-`AI_EVAL_PROVIDER` is `openrouter` (default), `openai` or `custom` (with
-`AI_EVAL_BASE_URL`). In GitHub, add the `AI_EVAL_KEY` secret and run the
-**AI eval** workflow from the Actions tab. A unit test checks every case has a
-passable answer, so a failing case means the model, not the test.
+`AI_EVAL_SET` is `basic` (default), `hard` or `all`; `AI_EVAL_CASES` picks case
+ids; `AI_EVAL_THINKING=thorough` turns off Quick thinking. `AI_EVAL_PROVIDER` is
+`openrouter` (default), `openai` or `custom` (with `AI_EVAL_BASE_URL`). In
+GitHub, add the `AI_EVAL_KEY` secret and run the **AI eval** workflow from the
+Actions tab. A unit test checks every case has a passable answer and that
+plausible wrong answers fail, so a failing case means the model, not the test.
 
-Last run (December 2026, OpenRouter): DeepSeek V4.1 Flash, Gemini 3.8 Flash
-and Claude Sonnet 5.5 each passed 14/14, with median replies of 4.2 s, 8.0 s
-and 5.9 s. The whole run cost about $0.26. These are the AI Setup presets,
-DeepSeek first as the fastest and cheapest.
+Last run (December 2026, OpenRouter, Quick thinking, all 28 cases):
+
+| Model | Passed | Median reply | Cost per request |
+| --- | --- | --- | --- |
+| Claude Sonnet 5.5 | 27/28 | 3.3 s | about 1.1¢ |
+| Gemini 3.8 Flash | 26/28 | 3.3 s | about 0.3¢ |
+| Claude Opus 5.5 | 26/28 | 5.1 s | about 2.3¢ |
+| DeepSeek V4.1 Flash | 25/28 | 3.4 s | about 0.1¢ |
+
+About three quarters of the input was served from the prompt cache. Quick
+thinking (low reasoning effort, the default in AI Setup) cut Sonnet's median
+reply on the hard cases from 11.3 s to 5.2 s, and the home theater from 76 s
+to 31 s, without passing fewer cases. The plan check sent back a door that
+swung into the table, a closet door into its back wall and a sectional dropped
+on the old couch; each model fixed them. DeepSeek ran out of output tokens on
+the largest layout. The presets follow this order.
 
 ## Development
 

@@ -12,17 +12,17 @@ import type { AIViewer } from '../src/core/aiContext';
 export function evalBasement() {
   const store = new PlanStore(createEmptyPlan());
   const ids = {} as Record<
-    'north' | 'south' | 'east' | 'west' | 'partition' | 'door' | 'couch' | 'tv' | 'table' | 'family' | 'office',
+    'north' | 'south' | 'east' | 'west' | 'southOffice' | 'northOffice' | 'partition' | 'door' | 'couch' | 'tv' | 'table' | 'family' | 'office',
     string
   >;
   store.edit('eval basement', (d) => {
     const real = { height: 96, thickness: 6 };
     // Each wall segment is its own wall, so the partition splits nothing.
-    addWallBetween(d, { x: 0, y: 0 }, { x: 72, y: 0 }, real, 'south-office');
+    ids.southOffice = addWallBetween(d, { x: 0, y: 0 }, { x: 72, y: 0 }, real, 'south-office')!;
     ids.south = addWallBetween(d, { x: 72, y: 0 }, { x: 240, y: 0 }, real, 'south')!;
     ids.east = addWallBetween(d, { x: 240, y: 0 }, { x: 240, y: 168 }, real, 'east')!;
     ids.north = addWallBetween(d, { x: 240, y: 168 }, { x: 72, y: 168 }, real, 'north')!;
-    addWallBetween(d, { x: 72, y: 168 }, { x: 0, y: 168 }, real, 'north-office');
+    ids.northOffice = addWallBetween(d, { x: 72, y: 168 }, { x: 0, y: 168 }, real, 'north-office')!;
     ids.west = addWallBetween(d, { x: 0, y: 168 }, { x: 0, y: 0 }, real, 'west')!;
     for (const w of d.walls) setWallKind(d, w.id, 'existing');
     ids.partition = addWallBetween(d, { x: 72, y: 0 }, { x: 72, y: 168 }, { height: 96, thickness: 4.5 }, 'partition')!;

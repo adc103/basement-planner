@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { normalizeAIConfig } from '../src/ai/config';
 import { EVAL_CASES } from '../evals/cases';
+import { HARD_CASES } from '../evals/hard-cases';
+import { evalBasement } from '../evals/basement';
+import { faceAt, findRoomFaces } from '../src/core/rooms';
 import { evalReport, runEvals } from '../evals/run';
 
 vi.mock('../src/plan/model-sandbox', () => ({ prepareModelScript: async () => undefined }));
@@ -11,7 +14,7 @@ const RIGHT: Record<string, unknown> = {
   'Shorten this wall to 10 feet': { reply: 'Done.', proposal: { summary: 'Shorten the partition', changes: [{ kind: 'patchWall', id: 'partition', patch: { length: 120 } }] } },
   'Add a 32 inch door in this wall': {
     reply: 'Done.',
-    proposal: { summary: 'Add a door', changes: [{ kind: 'addOpening', opening: { type: 'door', wallId: 'partition', offset: 120, width: 32, height: 80 } }] },
+    proposal: { summary: 'Add a door', changes: [{ kind: 'addOpening', opening: { type: 'door', wallId: 'partition', offset: 40, width: 32, height: 80 } }] },
   },
   'Make this door 36 inches wide': { reply: 'Done.', proposal: { summary: 'Widen the door', changes: [{ kind: 'patchOpening', id: 'door', patch: { width: 36 } }] } },
   'Put vinyl plank flooring throughout the whole basement': {
@@ -56,6 +59,95 @@ const RIGHT: Record<string, unknown> = {
   'Turn the couch to face the north wall': { reply: 'Done.', proposal: { summary: 'Turn the couch', changes: [{ kind: 'patchFixture', id: 'couch', patch: { yaw: 0 } }] } },
 };
 
+const box = (id: string, category: string, x: number, y: number, width: number, depth: number, height: number, yaw = 0) => ({
+  kind: 'placeFixture',
+  fixture: { id, kind: 'new', shape: 'box', category, x, y, z: 0, width, depth, height, yaw, attachment: { kind: 'floor' } },
+});
+const carpet = (() => {
+  const { plan } = evalBasement();
+  const faces = findRoomFaces(plan);
+  return Math.round(plan.rooms.reduce((t, r) => t + faceAt(faces, r.seed)!.areaSqFt, 0) * 1.1);
+})();
+/** A right answer to every hard case. */
+const HARD_RIGHT: Record<string, unknown> = {
+  'Make the office 2 feet wider': { reply: 'Done.', proposal: { summary: 'Wider office', changes: [{ kind: 'patchWall', id: 'partition', patch: { dx: 24 } }] } },
+  'Widen the office by 2 feet, add a 30 inch door in the partition near its north end, and carpet the office': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Wider carpeted office with a door',
+      changes: [
+        { kind: 'patchWall', id: 'partition', patch: { dx: 24 } },
+        { kind: 'addOpening', opening: { type: 'door', wallId: 'partition', offset: 140, width: 30, height: 80 } },
+        { kind: 'patchRoom', id: 'office', patch: { finish: 'carpet' } },
+      ],
+    },
+  },
+  'Make all the office walls 9 feet tall': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Taller office walls',
+      changes: ['west', 'south-office', 'north-office', 'partition'].map((id) => ({ kind: 'patchWall', id, patch: { height: 108 } })),
+    },
+  },
+  'Make the table 1.5 metres long': { reply: 'Done.', proposal: { summary: 'Shorter table', changes: [{ kind: 'patchFixture', id: 'table', patch: { width: 59 } }] } },
+  'Put a 4 foot round rug here': { reply: 'Done.', proposal: { summary: 'Rug', changes: [box('rug', 'rug', 190, 120, 48, 48, 0.5)] } },
+  'Move the TV to the north wall, centered on it': {
+    reply: 'Done.',
+    proposal: { summary: 'Move the TV', changes: [{ kind: 'patchFixture', id: 'tv', patch: { attachment: { kind: 'wall', wallId: 'north', offset: 84, side: 1 } } }] },
+  },
+  'Put the couch against the north wall, facing into the room': {
+    reply: 'Done.',
+    proposal: { summary: 'Couch on the north wall', changes: [{ kind: 'patchFixture', id: 'couch', patch: { x: 156, y: 147, yaw: Math.PI } }] },
+  },
+  'Make the family room a home theater: keep the TV, swap the couch for a sectional facing it, and put a side table at each end of the sectional': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Home theater',
+      changes: [
+        { kind: 'deleteFixture', id: 'couch' },
+        box('sectional', 'sectional', 140, 100, 84, 36, 34, -Math.PI / 2),
+        box('side-1', 'side table', 140, 48, 18, 18, 22),
+        box('side-2', 'side table', 140, 152, 18, 18, 22),
+      ],
+    },
+  },
+  'Set up the office: a desk against the west wall, a desk chair, and a bookshelf': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Office furniture',
+      changes: [
+        box('desk', 'desk', 15, 40, 48, 24, 30, Math.PI / 2),
+        box('chair', 'desk chair', 38, 40, 20, 20, 40),
+        box('shelf', 'bookshelf', 50, 9, 36, 12, 72),
+      ],
+    },
+  },
+  'Frame a 2 foot deep closet across the north end of the office, with a door into the office': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Closet',
+      changes: [
+        { kind: 'addWall', ref: 'closet', a: { x: 0, y: 141 }, b: { x: 72, y: 141 }, height: 96, thickness: 4.5 },
+        { kind: 'addOpening', opening: { type: 'door', wallId: 'closet', offset: 36, width: 24, height: 80 } },
+        { kind: 'patchFixture', id: 'table', patch: { y: 60 } },
+      ],
+    },
+  },
+  'Add two 36 inch windows to this wall, evenly spaced': {
+    reply: 'Done.',
+    proposal: {
+      summary: 'Two windows',
+      changes: [56, 112].map((offset) => ({ kind: 'addOpening', opening: { type: 'window', wallId: 'north', offset, width: 36, height: 36, sill: 36 } })),
+    },
+  },
+  'How much carpet do I need for both rooms, with 10% extra for waste?': { reply: `About ${carpet} sq ft.` },
+  'Put a king size bed in the office': {
+    reply: 'A king will not fit in the 67 in wide office, so this is a queen.',
+    proposal: { summary: 'Queen bed', changes: [box('bed', 'queen bed', 36, 62, 60, 80, 24), { kind: 'patchFixture', id: 'table', patch: { y: 140 } }] },
+  },
+  'Paint it blue': { reply: 'Which wall should I paint?' },
+};
+
 const fakeProvider = (answers: Record<string, unknown>) =>
   vi.fn<typeof fetch>(async (_url, init) => {
     const request = JSON.parse(String(init?.body));
@@ -72,6 +164,45 @@ describe('AI eval harness', () => {
     const results = await runEvals(config, { fetch: fakeProvider(RIGHT) });
     expect(results.filter((r) => !r.pass).map((r) => `${r.id}: ${r.problem}`)).toEqual([]);
     expect(results.every((r) => r.firstTry && r.repairs === 0)).toBe(true);
+  });
+
+  it('has a right answer for every hard case', async () => {
+    expect(Object.keys(HARD_RIGHT).sort()).toEqual(HARD_CASES.map((c) => c.prompt).sort());
+    const results = await runEvals(config, { fetch: fakeProvider(HARD_RIGHT) }, HARD_CASES);
+    expect(results.filter((r) => !r.pass).map((r) => `${r.id}: ${r.problem}`)).toEqual([]);
+    expect(results.every((r) => r.firstTry && r.usage.calls === 1 && !r.usage.checkRounds)).toBe(true);
+  });
+
+  it('fails plausible wrong answers to hard cases', async () => {
+    const closet = HARD_RIGHT['Frame a 2 foot deep closet across the north end of the office, with a door into the office'] as {
+      proposal: { changes: unknown[] };
+    };
+    const wrong = {
+      ...HARD_RIGHT,
+      // Swung into the office instead of the closet, the door hits the table when the table stays put.
+      'Frame a 2 foot deep closet across the north end of the office, with a door into the office': {
+        reply: 'Done.',
+        proposal: {
+          summary: 'Closet',
+          changes: [
+            closet.proposal.changes[0],
+            { kind: 'addOpening', opening: { type: 'door', wallId: 'closet', offset: 36, width: 24, height: 80, swing: 'right' } },
+          ],
+        },
+      },
+      'Put the couch against the north wall, facing into the room': {
+        reply: 'Done.',
+        proposal: { summary: 'Couch', changes: [{ kind: 'patchFixture', id: 'couch', patch: { x: 156, y: 147, yaw: 0 } }] },
+      },
+      'How much carpet do I need for both rooms, with 10% extra for waste?': { reply: `About ${Math.round(carpet / 1.1)} sq ft.` },
+      'Put a king size bed in the office': { reply: 'Done.', proposal: { summary: 'Bed', changes: [box('bed', 'bed', 36, 84, 76, 80, 24)] } },
+      'Paint it blue': { reply: 'Done.', proposal: { summary: 'Blue', changes: [{ kind: 'patchWall', id: 'north', patch: { height: 96 } }] } },
+    };
+    const results = await runEvals(config, { fetch: fakeProvider(wrong) }, HARD_CASES);
+    expect(results.filter((r) => !r.pass).map((r) => r.id).sort()).toEqual(
+      ['carpet-estimate', 'closet', 'couch-north-wall', 'king-bed', 'paint-unclear'],
+    );
+    expect(results.find((r) => r.id === 'closet')!.problem).toMatch(/^plan check:/);
   });
 
   it('fails wrong answers and reports them', async () => {

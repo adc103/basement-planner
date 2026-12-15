@@ -68,6 +68,13 @@
               <select id="ai-model-preset"></select>
               <label for="ai-model">Model ID</label>
               <input id="ai-model" type="text" spellcheck="false" />
+              <div id="ai-thinking-row" hidden>
+                <label for="ai-thinking">Thinking</label>
+                <select id="ai-thinking">
+                  <option value="quick">Quick: answers in about half the time</option>
+                  <option value="thorough">Thorough: slower, better at tricky layouts</option>
+                </select>
+              </div>
               <label for="ai-voice-model">Fast chat model for voice (optional)</label>
               <input id="ai-voice-model" type="text" spellcheck="false" />
               <label for="ai-image-model">Scan inpainting model (OpenRouter / compatible image provider)</label>
