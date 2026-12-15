@@ -62,11 +62,18 @@ The scan is optional. Everything else works without one.
 
 **Ask here** is the quickest way in: point at something and talk. With
 controllers, hold the left **Y** button while you speak and let go to send; with
-hands, tap **Ask here** on the wrist and pause when you are done. The wall,
-door or object you point at is what "this" means, and the spot the ray lands on
-is "here". The answer appears as a card at that spot (with **Apply** and
-**Discard** when it proposes a change) instead of in the chat, which keeps the
-full history. Ask here needs a speech-to-text model in AI Setup.
+hands, tap **Ask here** on the wrist and pause when you are done (your hand is
+on the wrist then, so where you look counts instead). The wall, door or object
+you point at is what "this" means, and the spot the ray lands on is "here".
+The answer appears as a card at that spot: its first sentences, **Apply** and
+**Discard** when it proposes a change, and **Chat** to open the whole reply and
+history. Ask here needs a speech-to-text model in AI Setup.
+
+Every proposal is checked against the plan before you see it: furniture that
+overlaps other furniture or a real object the headset sees, runs into a wall,
+blocks a door's swing or narrows a hallway. The assistant gets one chance to fix
+it or explain why it is what you asked for; anything left shows as **Check:**
+on the card and in the chat, with a **Check** label on that piece in the room.
 
 **Ask AI** opens a chat panel in the room. Type or speak a request; attach up to
 four camera photos, files, or marks you draw on surfaces. The assistant sees the
