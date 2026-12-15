@@ -8,6 +8,7 @@ import { CameraViewfinder, viewfinderSize } from '../src/ui/camera-viewfinder';
 import { HeadGazeSurfaces } from '../src/capture/head-gaze';
 import { roomState } from '../src/app/plan-space';
 import { spaceSetupView } from '../src/plan/space-setup';
+import { WorkspaceRequest } from '../src/ui/workspace-request';
 import { WorkspaceChat } from '../src/ui/workspace-chat';
 import { SpatialMarkSchema, pointMarkFromHit, smoothMarkPath, type MarkPoint } from '../src/core/marks';
 import { addOpening, addWallBetween, upsertRoom } from '../src/core/ops';
@@ -496,14 +497,14 @@ it('moves attachments out of the composer on send, restores them on Stop, and di
   const dispose=vi.spyOn(texture,'dispose'),photo={image,texture,blob:new Blob(['image']),context:undefined};
   const file={kind:'text',name:'takeoff.csv',size:12,text:'Wall,Length'};
   const attachments=new WorkspaceAttachments();attachments.photos.push(photo as never);attachments.files.push(file as never);
-  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,attachments,photoCamera:{busy:false},pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,attachments,photoCamera:{busy:false},voice:{busy:false,transcribing:false,playback:{stop:vi.fn(),active:false}},request:new WorkspaceRequest(),pendingDraft:null,transcript:'Hold',retryDraft:null,refreshChatControls:vi.fn()});
   system.paintPhotos();expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   const pending=system.takePendingDraft('Hold');
   expect(pending.photos[0]).toBe(photo);expect(pending.files[0]).toBe(file);
   expect(attachments.photos).toHaveLength(0);expect(attachments.files).toHaveLength(0);expect(image.parent).toBeNull();
   expect(slots.get('ai-photos')?.setProperties).toHaveBeenLastCalledWith({display:'none'});
   expect(dispose).not.toHaveBeenCalled();
-  system.transcript='';system.aiRequest=new AbortController();system.cancelAIRequest();
+  system.transcript='';system.request.start({aiRequestPending:false},undefined);system.cancelAIRequest();
   expect(attachments.photos[0]).toBe(photo);expect(attachments.files[0]).toBe(file);expect(system.transcript).toBe('Hold');
   expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   system.takePendingDraft('Hold');system.disposePendingDraft();system.disposePendingDraft();
@@ -545,7 +546,7 @@ describe('in-flight AI proposal completion', () => {
     const say = vi.fn();
     const finish = vi.spyOn(chat, 'finishAssistantTurn');
     const system = Object.assign(Object.create(WorkspaceSystem.prototype), {
-      chat, say, startedAt:performance.now(), presence:{setFocus:vi.fn()},
+      chat, say, request:new WorkspaceRequest(), presence:{setFocus:vi.fn()},
     });
     const proposal = {summary:'Lower the wall',changes:[{kind:'patchWall' as const,id:wall,patch:{height:90}}]};
     const base = store.plan,requestState=review.requestState(store.plan);
@@ -609,7 +610,7 @@ it('keeps a manually edited preview and does not resolve or open a stale reply p
   expect(review.editPreview(store.plan,d=>{d.walls.find(w=>w.id===wall)!.height=88;})).toBe(true);
   const edited=review.previewPlan,owner=review.activeProposal;
   const say=vi.fn(),showSurface=vi.fn(),addSurfaceCard=vi.fn();
-  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{chat:{finishAssistantTurn:vi.fn(),addSurfaceCard},say,showSurface,startedAt:performance.now(),presence:{setFocus:vi.fn()}});
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{chat:{finishAssistantTurn:vi.fn(),addSurfaceCard},say,showSurface,request:new WorkspaceRequest(),presence:{setFocus:vi.fn()}});
   const proposal={summary:'Late',changes:[{kind:'patchWall',id:wall,patch:{height:80}}]};
   const surface={id:'late',title:'Late',anchor:{kind:'viewer'},blocks:[{kind:'checklist',items:[{label:'Wall',changeIndex:0,checked:true}]}]};
   system.finishAIReply({store,review},{reply:'Late response',proposal,surface},requestState);
