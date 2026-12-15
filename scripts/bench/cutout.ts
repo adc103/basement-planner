@@ -10,7 +10,9 @@
  * dev server; results land in window.benchResult (see scripts/bench-cutout.mjs).
  */
 import {
+  ArrayCamera,
   Matrix4,
+  Vector4,
   CustomBlending,
   FloatType,
   HalfFloatType,
@@ -27,6 +29,8 @@ import {
   WebGLRenderTarget,
 } from '@iwsdk/core';
 import { CutSplatMesh } from '../../src/capture/cut-splat-mesh';
+import { LowResSplats } from '../../src/capture/low-res-splats';
+import { debugLog } from '../../src/app/debug-report';
 import { revealClip, writeClipUniforms, type ClipWindow } from '../../src/capture/reveal-clip';
 import { buildCutData, FLOATS_PER_SPLAT } from '../../src/core/cutSplatData';
 import { addSh, shBasis } from '../../src/core/shBake';
@@ -665,9 +669,158 @@ void main() {
   };
 }
 
-(q.get('free')
-  ? freeView((t) => ((document.getElementById('log')!.textContent += t + '\n'), console.info('[bench] ' + t)))
-  : main()
+/**
+ * ?stereo=1: the app's LowResSplats for two eyes (6.4 cm apart), both eyes in one multiview draw against
+ * one draw per eye. The browser here has OVR_multiview2, not Quest's OCULUS_multiview that three looks
+ * for, so this page hands three the one under the other's name (same entry points, same shader directive).
+ */
+async function stereoCheck(log: (t: string) => void): Promise<void> {
+  const problems: string[] = [];
+  for (const k of ['error', 'warn'] as const) {
+    const orig = console[k].bind(console);
+    console[k] = (...a: unknown[]) => (problems.push(a.map(String).join(' ').slice(0, 400)), orig(...a));
+  }
+  const only = q.get('stereo');
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+    const ctx = (getContext as (...a: unknown[]) => RenderingContext | null).apply(this, args);
+    if (ctx && args[0] === 'webgl2' && !(ctx as { __mv?: boolean }).__mv) {
+      const gl = ctx as WebGL2RenderingContext & { __mv?: boolean };
+      gl.__mv = true;
+      const get = gl.getExtension.bind(gl);
+      gl.getExtension = ((name: string) =>
+        get(name === 'OCULUS_multiview' ? 'OVR_multiview2' : name)) as typeof gl.getExtension;
+    }
+    return ctx;
+  } as typeof getContext;
+  const scan = SCAN_URL ? await loadScan(SCAN_URL) : makeScan();
+  const data = buildCutData(scan, TO_PLAN, [visWindow], region);
+  log(`set: ${(data.length / FLOATS_PER_SPLAT).toLocaleString()} splats`);
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  const renderer = new WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  log(`OCULUS_multiview (aliased): ${renderer.extensions.has('OCULUS_multiview')}`);
+  // A timer query must not be running while drawing into a multiview target (INVALID_OPERATION): CPU time + finish then.
+  const timer = q.get('timer')
+    ? (gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number } | null)
+    : null;
+  const mesh = new CutSplatMesh(data, false, true);
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.fromArray(TO_PLAN);
+  mesh.matrixWorldNeedsUpdate = true;
+  mesh.updateMatrixWorld(true);
+  mesh.material.stencilWrite = false;
+  mesh.material.depthTest = false;
+  writeClipUniforms(revealClip, [clipWindow]);
+  // three defers texture uploads from its multiview pass and never flushes them; the app's renderer (IWSDK)
+  // does, this plain one does not, so the data goes up first, as the app does when a set is made.
+  mesh.upload(renderer);
+  const low = new LowResSplats(0.7);
+  low.quad.material.stencilWrite = false;
+  low.quad.onBeforeRender = () => {};
+  low.show(mesh, true);
+  const quadScene = new Scene().add(low.quad);
+  const eyes = [0, 1].map(() => {
+    const c = new PerspectiveCamera(
+      96,
+      Math.tan((52 * Math.PI) / 180) / Math.tan((48 * Math.PI) / 180),
+      0.05,
+      50,
+    ) as PerspectiveCamera & { viewport: Vector4 };
+    c.viewport = new Vector4(0, 0, W, H);
+    return c;
+  });
+  const both = new ArrayCamera(eyes);
+  const quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const has = renderer.extensions.has.bind(renderer.extensions);
+  const run = async (multiview: boolean) => {
+    renderer.extensions.has = (n: string) => (n === 'OCULUS_multiview' ? multiview : has(n));
+    const q0 = timer ? gl.createQuery()! : null;
+    const t0 = performance.now();
+    if (q0) gl.beginQuery(timer!.TIME_ELAPSED_EXT, q0);
+    low.prepare(renderer, both);
+    if (q0) gl.endQuery(timer!.TIME_ELAPSED_EXT);
+    gl.finish();
+    let ms = performance.now() - t0;
+    if (q0) {
+      for (let i = 0; i < 400 && !gl.getQueryParameter(q0, gl.QUERY_RESULT_AVAILABLE); i++)
+        await new Promise((r) => setTimeout(r, 5));
+      ms = (gl.getQueryParameter(q0, gl.QUERY_RESULT) as number) / 1e6;
+    }
+    const images = [0, 1].map((e) => {
+      low.quad.material.uniforms.eye!.value = e;
+      low.quad.material.uniformsNeedUpdate = true;
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(0x000000, 1);
+      renderer.render(quadScene, quadCamera);
+      const px = new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px;
+    });
+    const err = gl.getError();
+    return { ms, images, pass: String(debugLog.live.splatLowResPass), err, draws: renderer.info.render.calls };
+  };
+  const compare = (x: Uint8Array, y: Uint8Array) => {
+    let sq = 0,
+      lit = 0,
+      max = 0;
+    for (let p = 0; p < x.length; p += 4) {
+      if (x[p]! + x[p + 1]! + x[p + 2]! > 6 || y[p]! + y[p + 1]! + y[p + 2]! > 6) lit++;
+      for (let c = 0; c < 3; c++) {
+        const d = Math.abs(x[p + c]! - y[p + c]!);
+        sq += d * d;
+        max = Math.max(max, d);
+      }
+    }
+    const mse = sq / Math.max(1, lit * 3);
+    return { psnr: mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse), max, lit: lit / (W * H) };
+  };
+  const results = [];
+  for (const view of VIEWS) {
+    for (let i = 0; i < 2; i++) {
+      const e = eyes[i]!;
+      e.position.set(...view.eye);
+      e.lookAt(...view.at);
+      e.translateX(i === 0 ? -0.032 : 0.032);
+      e.updateMatrixWorld();
+    }
+    if (only !== 'each') await run(true); // compile and warm
+    await run(false);
+    const one = await run(true);
+    const each = await run(false);
+    const oneMs: number[] = [],
+      eachMs: number[] = [];
+    for (let f = 0; f < FRAMES; f++) {
+      oneMs.push((await run(true)).ms);
+      eachMs.push((await run(false)).ms);
+    }
+    const med = (a: number[]) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    const r = {
+      view: view.name,
+      onePass: one.pass,
+      perEye: each.pass,
+      left: compare(one.images[0]!, each.images[0]!),
+      right: compare(one.images[1]!, each.images[1]!),
+      eyesDiffer: compare(one.images[0]!, one.images[1]!),
+      oneErr: one.err,
+      eachErr: each.err,
+      oneMs: med(oneMs),
+      eachMs: med(eachMs),
+    };
+    results.push(r);
+    log(JSON.stringify(r));
+  }
+  window.benchResult = { stereo: true, timer: !!timer, results, errors: gl.getError(), problems: problems.slice(0, 8) };
+}
+
+(q.get('stereo')
+  ? stereoCheck((t) => ((document.getElementById('log')!.textContent += t + '\n'), console.info('[bench] ' + t)))
+  : q.get('free')
+    ? freeView((t) => ((document.getElementById('log')!.textContent += t + '\n'), console.info('[bench] ' + t)))
+    : main()
 ).catch((e) => {
   window.benchResult = { error: String(e?.stack ?? e) };
 });

@@ -188,7 +188,8 @@ with GPU queries, with exact fragment counts and an image diff between
 variants. It uses a synthetic basement by default, or a real scan kept out of
 git in `local-data/` (`?scan=/local-data/scan.spz&toplan=…&win=…`); `?free=`
 renders a whole scan from one pose to compare with the hyperscape-spz-tools
-viewer.
+viewer. `?stereo=1` checks the reduced-resolution pass for two eyes: both eyes
+in one multiview draw (as on Quest) against one draw per eye, image for image.
 
 `iwsdk.config.json` is the project authority (scene, assets, XR features).
 See `AGENTS.md` for the IWSDK conventions this project follows.
