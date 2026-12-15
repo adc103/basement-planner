@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_SCAN_RESOLUTION,
   DEFAULT_SPLAT_SETTINGS,
   parseSplatSettings,
+  scanFrameRate,
   SCAN_RESOLUTIONS,
   snapScanResolution,
   STOCK_SPLAT_SETTINGS,
@@ -51,5 +53,21 @@ describe('scan resolution', () => {
   it('reads lowres from the address like the other switches', () => {
     expect(parseSplatSettings('?splat=lowres:0.7').settings.lowres).toBe(0.7);
     expect(DEFAULT_SPLAT_SETTINGS.lowres).toBe(1);
+  });
+});
+
+describe('frame rate while the scan shows', () => {
+  it('defaults to 70% resolution at 90 Hz', () => {
+    expect(DEFAULT_SCAN_RESOLUTION).toBe(0.7);
+    expect(scanFrameRate(DEFAULT_SPLAT_SETTINGS, DEFAULT_SCAN_RESOLUTION, false)).toBe(90);
+  });
+  it('holds 72 Hz at Full resolution unless the address sets the rate', () => {
+    expect(scanFrameRate(DEFAULT_SPLAT_SETTINGS, 1, false)).toBe(72);
+    expect(scanFrameRate({ ...DEFAULT_SPLAT_SETTINGS, hz: 90 }, 1, true)).toBe(90);
+    expect(scanFrameRate({ ...DEFAULT_SPLAT_SETTINGS, hz: 72 }, 0.5, true)).toBe(72);
+  });
+  it('leaves the rate alone when hz is 0', () => {
+    expect(scanFrameRate(STOCK_SPLAT_SETTINGS, 0.7, false)).toBe(0);
+    expect(scanFrameRate(STOCK_SPLAT_SETTINGS, 1, false)).toBe(0);
   });
 });

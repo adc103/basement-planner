@@ -194,6 +194,20 @@ if (part !== 'history') {
 }
 
 if (part === 'geometry') {
+  // The headset's Settings offer Scan resolution once a capture is loaded; 70% is the default.
+  setState(app, 'settingsOpen', true);
+  await sleep(500);
+  const settings = cli(['ecs', 'find'], { namePattern: '^Settings Panel$' }).result.entities[0].entityIndex;
+  const scanKey = (v) => cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-scan-' + v }).result.elements[0];
+  const keys = ['100', '85', '70', '50'].map(scanKey);
+  check('Settings show the four Scan resolution choices in one row', keys.every((k) => k && !k.state?.clipped && Math.abs(k.layout.relativeCenter[1] - keys[0].layout.relativeCenter[1]) < 2), JSON.stringify(keys.map((k) => k?.layout?.relativeCenter)));
+  await clickUi('settings-scan-50');
+  await sleep(300);
+  const status = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
+  check('choosing 50% in the headset applies it, at 90 Hz', /50% in cuts, 90 Hz/.test(status ?? ''), status);
+  await clickUi('settings-scan-70');
+  setState(app, 'settingsOpen', false);
+  await sleep(300);
   const errors = errorsSinceReload();
   check('no console errors', errors.length === 0, errors.join(' | '));
   process.exit(failed() ? 1 : 0);
