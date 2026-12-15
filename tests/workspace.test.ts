@@ -44,7 +44,7 @@ describe('AI proposal review', () => {
     const base = store.plan;
     review.propose(base, {
       summary: 'Finish the office',
-      changes: [{ kind: 'floorFinish', id: room, finish: 'lvp' }, { kind: 'wallHeight', id: wall, height: 90 }],
+      changes: [{ kind:'patchRoom',id:room,patch:{finish:'lvp'}}, { kind:'patchWall',id:wall,patch:{height:90}}],
     });
     expect(review.effectivePlan(base).walls[0]!.height).toBe(90);
     expect(review.effectivePlan(base).rooms[0]!.finish).toBe('lvp');
@@ -61,7 +61,7 @@ describe('AI proposal review', () => {
     const { store, room } = sample();
     const review = new ProposalReview();
     const base = store.plan;
-    review.propose(base, { summary: 'Tile', changes: [{ kind: 'floorFinish', id: room, finish: 'tile' }] });
+    review.propose(base, { summary: 'Tile', changes: [{ kind:'patchRoom',id:room,patch:{finish:'tile'}}] });
     expect(floorLayerVisible(false, review, base)).toBe(true);
     expect(review.effectivePlan(base).rooms[0]!.finish).toBe('tile');
     review.previewCompareMode = 'before';
@@ -77,9 +77,9 @@ describe('AI proposal review', () => {
     const { store, wall } = sample();
     const review = new ProposalReview();
     store.edit('Door', (plan) => { addOpening(plan, { wallId: wall, type: 'door', offset: 60, width: 32, height: 80 }); });
-    expect(() => review.propose(store.plan, { summary: 'Bad fit', changes: [{ kind: 'wallHeight', id: wall, height: 70 }] })).toThrow(/taller than/);
-    expect(() => review.propose(store.plan, { summary: 'Missing target', changes: [{ kind: 'floorFinish', id: 'missing', finish: 'tile' }] })).toThrow(/no longer/);
-    review.propose(store.plan, { summary: 'Lower wall', changes: [{ kind: 'wallHeight', id: wall, height: 90 }] });
+    expect(() => review.propose(store.plan, { summary: 'Bad fit', changes: [{ kind:'patchWall',id:wall,patch:{height:70}}] })).toThrow(/taller than/);
+    expect(() => review.propose(store.plan, { summary: 'Missing target', changes: [{ kind:'patchRoom',id:'missing',patch:{finish:'tile'}}] })).toThrow(/no longer/);
+    review.propose(store.plan, { summary: 'Lower wall', changes: [{ kind:'patchWall',id:wall,patch:{height:90}}] });
     store.edit('Rename', (plan) => { plan.name = 'Updated'; });
     expect(review.apply(store)).toBe(false);
     expect(store.plan.walls[0]!.height).toBe(96);
@@ -89,7 +89,7 @@ describe('AI proposal review', () => {
   it('discards the preview without creating history', () => {
     const { store, room } = sample();
     const review = new ProposalReview();
-    review.propose(store.plan, { summary: 'Tile', changes: [{ kind: 'floorFinish', id: room, finish: 'tile' }] });
+    review.propose(store.plan, { summary: 'Tile', changes: [{ kind:'patchRoom',id:room,patch:{finish:'tile'}}] });
     review.discard();
     expect(review.effectivePlan(store.plan)).toBe(store.plan);
     expect(store.undoLabel).toBe('Draw room');
@@ -467,7 +467,7 @@ it('retains pipeline and reasoning steps and toggles their details individually'
 
 it('keeps a detached proposal snapshot on the completed assistant card',()=>{
  const messages=new UIKit.Container(),doc={getElementById:(id:string)=>id==='ai-messages'?messages:undefined};
- const initial={summary:'Floor layout',changes:[{kind:'setDefaultFloorFinish' as const,finish:'lvp' as const,applyToRooms:true}]};
+ const initial={summary:'Floor layout',changes:[{kind:'patchSettings' as const,patch:{defaultFloorFinish:'lvp' as const,applyToRooms:true}}]};
  const reloaded=structuredClone(initial);const preview=vi.fn(()=>reloaded);
  const chat=new WorkspaceChat(doc as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview,copy:vi.fn()});
  chat.beginAssistantTurn();chat.updateThought('Checking clearances',1);chat.finishAssistantTurn('Floor plan ready',2,initial);
@@ -545,7 +545,7 @@ describe('in-flight AI proposal completion', () => {
     const system = Object.assign(Object.create(WorkspaceSystem.prototype), {
       chat, say, startedAt:performance.now(), presence:{setFocus:vi.fn()},
     });
-    const proposal = {summary:'Lower the wall',changes:[{kind:'wallHeight' as const,id:wall,height:90}]};
+    const proposal = {summary:'Lower the wall',changes:[{kind:'patchWall' as const,id:wall,patch:{height:90}}]};
     const base = store.plan,requestState=review.requestState(store.plan);
     chat.append('user', 'Lower the wall');
     chat.beginAssistantTurn();
@@ -584,7 +584,7 @@ it('shows only retained chips and the partial apply count on the assistant card'
   const messages=new UIKit.Container(),chat=new WorkspaceChat({getElementById:(id:string)=>id==='ai-messages'?messages:undefined} as unknown as UIKitMLAsset,undefined,{replay:vi.fn(),revise:vi.fn(),preview:vi.fn(),copy:vi.fn()});
   const review=new ProposalReview(),{store}=sample();
   review.propose(store.plan,{summary:'Floor and partition',changes:[
-    {kind:'setDefaultFloorFinish',finish:'tile'},
+    {kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}},
     {kind:'addWall',a:{x:1000,y:1000},b:{x:1120,y:1000}}
   ]});
   const full=review.activeProposal!;
@@ -602,13 +602,13 @@ it('shows only retained chips and the partial apply count on the assistant card'
 
 it('keeps a manually edited preview and does not resolve or open a stale reply panel',()=>{
   const {store,wall}=sample(),review=new ProposalReview();
-  review.propose(store.plan,{summary:'Current',changes:[{kind:'wallHeight',id:wall,height:90}]});
+  review.propose(store.plan,{summary:'Current',changes:[{kind:'patchWall',id:wall,patch:{height:90}}]});
   const requestState=review.requestState(store.plan);
   expect(review.editPreview(store.plan,d=>{d.walls.find(w=>w.id===wall)!.height=88;})).toBe(true);
   const edited=review.previewPlan,owner=review.activeProposal;
   const say=vi.fn(),showSurface=vi.fn(),addSurfaceCard=vi.fn();
   const system=Object.assign(Object.create(WorkspaceSystem.prototype),{chat:{finishAssistantTurn:vi.fn(),addSurfaceCard},say,showSurface,startedAt:performance.now(),presence:{setFocus:vi.fn()}});
-  const proposal={summary:'Late',changes:[{kind:'wallHeight',id:wall,height:80}]};
+  const proposal={summary:'Late',changes:[{kind:'patchWall',id:wall,patch:{height:80}}]};
   const surface={id:'late',title:'Late',anchor:{kind:'viewer'},blocks:[{kind:'checklist',items:[{label:'Wall',changeIndex:0,checked:true}]}]};
   system.finishAIReply({store,review},{reply:'Late response',proposal,surface},requestState);
   expect(review.previewPlan).toBe(edited);expect(review.activeProposal).toBe(owner);

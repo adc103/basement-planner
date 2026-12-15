@@ -701,24 +701,22 @@ export class WorkspaceSystem extends createSystem({
     const wall = plan.walls.find((w) => w.id === id && w.kind === 'new' && !w.demolish);
     try {
       if (room) {
-        const previous = review.activeProposal?.changes.find((c) => c.kind === 'floorFinish' && c.id === room.id);
+        const previous = review.activeProposal?.changes.find((c) => c.kind === 'patchRoom' && c.id === room.id);
+        const before = previous?.kind === 'patchRoom' ? previous.patch.finish : undefined;
         const alternatives = ['lvp', 'carpet', 'tile'] as const;
-        const finish = alternatives.find(
-          (option) => option !== room.finish && (previous?.kind !== 'floorFinish' || option !== previous.finish),
-        )!;
+        const finish = alternatives.find((option) => option !== room.finish && option !== before)!;
         review.propose(plan, {
           summary: `Demo: ${finish === 'lvp' ? 'vinyl plank' : finish} in ${room.name}.`,
-          changes: [{ kind: 'floorFinish', id: room.id, finish }],
+          changes: [{ kind: 'patchRoom', id: room.id, patch: { finish } }],
         });
       } else if (wall) {
-        const previous = review.activeProposal?.changes.find((c) => c.kind === 'wallHeight' && c.id === wall.id);
+        const previous = review.activeProposal?.changes.find((c) => c.kind === 'patchWall' && c.id === wall.id);
+        const before = previous?.kind === 'patchWall' ? previous.patch.height : undefined;
         const height =
-          previous?.kind === 'wallHeight'
-            ? previous.height + (previous.height > wall.height ? -3 : 3)
-            : wall.height + (wall.height > 234 ? -6 : 6);
+          before !== undefined ? before + (before > wall.height ? -3 : 3) : wall.height + (wall.height > 234 ? -6 : 6);
         review.propose(plan, {
           summary: `Demo: set planned wall height to ${height} in.`,
-          changes: [{ kind: 'wallHeight', id: wall.id, height }],
+          changes: [{ kind: 'patchWall', id: wall.id, patch: { height } }],
         });
       } else
         return this.say(

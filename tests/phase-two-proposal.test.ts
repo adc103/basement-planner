@@ -34,8 +34,8 @@ describe('Phase 2 proposal edits', () => {
   it('moves, lengthens, changes thickness and deletes a wall with its attached pieces', () => {
     const { store, wall } = setupWall();
     const first = applyProposal(store.plan, proposal(
-      { kind: 'moveWall', id: wall, dx: 6, dy: -12 }, { kind: 'setWallLength', id: wall, length: 156 },
-      { kind: 'setWallThickness', id: wall, thickness: 6 }, cutout(wall),
+      { kind:'patchWall',id:wall,patch:{dx:6,dy:-12}}, { kind:'patchWall',id:wall,patch:{length:156}},
+      { kind:'patchWall',id:wall,patch:{thickness:6}}, cutout(wall),
     ));
     expect(wallEnds(first, first.walls[0])).toMatchObject({ a: { x: 6, y: -12 }, b: { x: 162, y: -12 } });
     expect(first.walls[0].thickness).toBe(6);
@@ -53,10 +53,10 @@ describe('Phase 2 proposal edits', () => {
       return addOpening(draft, { wallId: wall, type: 'door', width: 30, height: 80, offset: 24 });
     })!;
     for (const offset of [-10, 110]) {
-      expect(() => applyProposal(store.plan, proposal({ kind: 'moveOpening', id: door, offset }))).toThrow(/outside the wall or overlaps/);
+      expect(() => applyProposal(store.plan, proposal({ kind:'patchOpening',id:door,patch:{offset:offset}}))).toThrow(/outside the wall or overlaps/);
     }
     const after = applyProposal(store.plan, proposal(
-      { kind: 'moveOpening', id: door, offset: 48 }, { kind: 'setOpeningWidth', id: door, width: 36 }, { kind: 'flipOpening', id: door },
+      { kind:'patchOpening',id:door,patch:{offset:48}}, { kind:'patchOpening',id:door,patch:{width:36}}, { kind:'patchOpening',id:door,patch:{flip:true}},
     ));
     expect(after.openings.find((opening) => opening.id === door)).toMatchObject({ offset: 48, width: 36, hinge: 'b', swing: 'right' });
     expect(applyProposal(after, proposal({ kind: 'deleteOpening', id: door })).openings.some(({ id }) => id === door)).toBe(false);
@@ -67,7 +67,7 @@ describe('Phase 2 proposal edits', () => {
     base.settings.joistHeight = 94;
     const after = applyProposal(base, proposal(...enclosingWalls,
       { kind: 'upsertRoom', ref: 'gym', name: 'Gym', seed: { x: 48, y: 50 }, finish: 'lvp' },
-      { kind: 'setCeiling', roomId: 'gym', ceilingType: 'drop', ceilingHeight: 102, ceilingPaint: 'white' },
+      { kind:'patchRoom',id:'gym',patch:{ceilingType: 'drop', ceilingHeight: 102, ceilingPaint: 'white'}},
     ));
     const room = after.rooms[0];
     expect(room).toMatchObject({ name: 'Gym', finish: 'lvp', ceilingType: 'drop', ceilingHeight: 94, ceilingPaint: 'white' });
@@ -87,8 +87,8 @@ describe('Phase 2 proposal edits', () => {
     review.previewCompareMode = 'before';
     expect(review.effectivePlan(store.plan)).toBe(store.plan);
     expect(review.previewPlan).toBe(preview);
-    const edited = applyProposal(preview, proposal({ kind: 'updateFixture', id: 'desk', label: 'Storage',
-      category: 'storage', kindPhase: 'real', assetId: 'storage', materialId: 'matte-white' }, { kind: 'deleteCutout', id: cut.id }));
+    const edited = applyProposal(preview, proposal({ kind: 'patchFixture', id: 'desk', patch: { label: 'Storage',
+      category: 'storage', kind: 'real', assetId: 'storage', materialId: 'matte-white' } }, { kind: 'deleteCutout', id: cut.id }));
     expect(edited.fixtures[0]).toMatchObject({ label: 'Storage', kind: 'real', category: 'storage', assetId: 'storage', materialId: 'matte-white' });
     expect(edited.cutouts).toHaveLength(0);
     expect(applyProposal(edited, proposal({ kind: 'deleteFixture', id: 'desk' })).fixtures).toHaveLength(0);
@@ -105,8 +105,8 @@ describe('Phase 2 proposal edits', () => {
     })!;
     const base = store.plan;
     expect(() => applyProposal(base, proposal({ kind: 'deleteWall', id: adjacent }))).toThrow(/unlocked/);
-    expect(() => applyProposal(base, proposal({ kind: 'setWallLength', id: wall, length: 156 }))).toThrow(/locked geometry/);
-    expect(() => applyProposal(base, proposal({ kind: 'moveWall', id: wall, dx: 6, dy: 0 }))).toThrow(/locked geometry/);
+    expect(() => applyProposal(base, proposal({ kind:'patchWall',id:wall,patch:{length:156}}))).toThrow(/locked geometry/);
+    expect(() => applyProposal(base, proposal({ kind:'patchWall',id:wall,patch:{dx:6,dy:0}}))).toThrow(/locked geometry/);
     expect(base.walls).toHaveLength(2);
     expect(wallLength(base, base.walls[0])).toBe(144);
   });
@@ -128,7 +128,7 @@ describe('Phase 2 AI context', () => {
     });
     const named = applyProposal(snapshot.plan, proposal(
       { kind: 'upsertRoom', name: 'Workshop', seed: { x: 45, y: 45 }, finish: 'lvp', ref: 'workshop' },
-      { kind: 'setCeiling', roomId: 'workshop', ceilingType: 'drywall', ceilingHeight: 94, ceilingPaint: 'gray' },
+      { kind:'patchRoom',id:'workshop',patch:{ceilingType: 'drywall', ceilingHeight: 94, ceilingPaint: 'gray'}},
     ));
     const context = buildAIContext(named, [], { kind: 'fixture', id: 'desk' });
     expect(context.unnamedRooms).toEqual([]);
@@ -191,7 +191,7 @@ describe('Architecture B contextual flooring and orientation', () => {
     for(const walls of [enclosingWalls,enclosingWalls.slice(0,3)]){
       const plan=applyProposal(createEmptyPlan(),proposal(...walls));
       const review=new ProposalReview();
-      review.propose(plan,proposal({kind:'setDefaultFloorFinish',finish:'lvp'}));
+      review.propose(plan,proposal({kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:true}}));
       expect(review.previewPlan?.settings.defaultFloorFinish).toBe('lvp');
       expect(floorRegions(review.previewPlan!)).toMatchObject([{finish:'lvp',areaSqFt:expect.any(Number)}]);
       expect(floorRegions(review.previewPlan!)[0].areaSqFt).toBeGreaterThan(90);
@@ -202,8 +202,8 @@ describe('Architecture B contextual flooring and orientation', () => {
   });
   it('changes box yaw via move and metadata edits', () => {
     const plan=applyProposal(createEmptyPlan(),proposal({kind:'placeFixture',fixture}));
-    const moved=applyProposal(plan,proposal({kind:'moveFixture',id:'desk',move:{yaw:Math.PI/2}}));
+    const moved=applyProposal(plan,proposal({kind:'patchFixture',id:'desk',patch:{yaw:Math.PI/2}}));
     expect(moved.fixtures[0]).toMatchObject({yaw:Math.PI/2});
-    expect(applyProposal(moved,proposal({kind:'updateFixture',id:'desk',yaw:Math.PI})).fixtures[0]).toMatchObject({yaw:Math.PI});
+    expect(applyProposal(moved,proposal({kind:'patchFixture',id:'desk',patch:{yaw:Math.PI}})).fixtures[0]).toMatchObject({yaw:Math.PI});
   });
 });

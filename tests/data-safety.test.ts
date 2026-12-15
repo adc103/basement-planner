@@ -111,7 +111,7 @@ describe('plan edits and background scanning', () => {
     system.syncFixtures({});
     session.aiRequestPending = false;
     system.elapsed = 4;
-    session.review.propose(session.store.plan, { summary: 'Preview', changes: [{ kind: 'setDefaultFloorFinish', finish: 'tile' }] });
+    session.review.propose(session.store.plan, { summary: 'Preview', changes: [{ kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}] });
     expect(session.review.activeProposal).not.toBeNull();
     system.syncFixtures({});
     expect(scanned).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ describe('plan edits and background scanning', () => {
       addWallBetween(draft, { x: 0, y: 0 }, { x: 120, y: 0 }, { kind: 'existing', height: 96, thickness: 8 });
     });
     const base = session.store.plan;
-    session.review.propose(base, { summary: 'Preview', changes: [{ kind: 'setDefaultFloorFinish', finish: 'tile' }] });
+    session.review.propose(base, { summary: 'Preview', changes: [{ kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}] });
     const tool = Object.create(CutoutToolSystem.prototype);
     Object.assign(tool, { face: { wall: base.walls[0] }, reset: vi.fn() });
     const app = {};

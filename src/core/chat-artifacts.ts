@@ -36,7 +36,8 @@ export function artifactChips(proposal:Proposal, materials:Plan['materials']={})
     if(c.kind==='defineMaterial'&&!chips.includes(c.material.name))chips.push(c.material.name);
     if(c.kind==='setSurfaceMaterial'&&c.materialId){const name=materials[c.materialId]?.name;if(name&&!chips.includes(name)&&!proposal.changes.some(m=>m.kind==='defineMaterial'&&m.id===c.materialId))chips.push(name);}
     if(c.kind==='placeFixture')chips.push('New '+(c.fixture.label||c.fixture.category));
-    if(c.kind==='floorFinish'||c.kind==='setDefaultFloorFinish')chips.push(c.finish==='none'?'Unfinished floor':c.finish==='lvp'?'LVP floor':c.finish[0].toUpperCase()+c.finish.slice(1)+' floor');
+    const finish=c.kind==='patchRoom'?c.patch.finish:c.kind==='patchSettings'?c.patch.defaultFloorFinish:undefined;
+    if(finish)chips.push(finish==='none'?'Unfinished floor':finish==='lvp'?'LVP floor':finish[0].toUpperCase()+finish.slice(1)+' floor');
   }
   return chips.length?chips.slice(0,4):[proposal.changes.length+' changes'];
 }

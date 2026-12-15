@@ -48,7 +48,7 @@ describe('visible proposal finishes',()=>{
     addCutout(draft, real, rectCutout({ u: 12, v: 12 }, { u: 24, v: 24 }));
   });
   const review=new ProposalReview();review.propose(store.plan,{summary:'Paint',changes:[
-   {kind:'setWallPaint',id:real,paint:'gray'},
+   {kind:'patchWall',id:real,patch:{paint:'gray'}},
    {kind:'defineMaterial',id:'navy',material:{name:'Navy',pattern:'drywall',baseColor:'#223366',tileWidthIn:12,tileHeightIn:12}},
    {kind:'setSurfaceMaterial',target:'wall',id:planned,materialId:'navy'},
   ]});

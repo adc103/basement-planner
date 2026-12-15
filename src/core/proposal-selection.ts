@@ -53,19 +53,10 @@ export function proposalDependencies(changes: readonly Change[]): number[][] {
         use('material', c.materialId);
         break;
       case 'patchWall':
-      case 'wallHeight':
-      case 'markWallForRemoval':
-      case 'setWallPaint':
-      case 'moveWall':
-      case 'setWallLength':
-      case 'setWallThickness':
       case 'deleteWall':
         use('wall', c.id);
         break;
       case 'patchOpening':
-      case 'moveOpening':
-      case 'setOpeningWidth':
-      case 'flipOpening':
       case 'deleteOpening':
         use('door', c.id);
         break;
@@ -74,23 +65,14 @@ export function proposalDependencies(changes: readonly Change[]): number[][] {
         use('cutout', c.id);
         break;
       case 'patchRoom':
-      case 'floorFinish':
         use('room', c.id);
         break;
-      case 'setCeiling':
-        use('room', c.roomId);
-        break;
-      case 'updateFixture':
-        use('fixture', c.id);
-        use('model', c.assetId);
-        use('material', c.materialId);
-        break;
-      case 'moveFixture':
-        use('fixture', c.id);
-        if (c.move.attachment?.kind === 'wall') use('wall', c.move.attachment.wallId);
-        break;
       case 'patchFixture':
-      case 'resizeFixture':
+        use('fixture', c.id);
+        use('model', c.patch.assetId);
+        use('material', c.patch.materialId);
+        if (c.patch.attachment?.kind === 'wall') use('wall', c.patch.attachment.wallId);
+        break;
       case 'deleteFixture':
         use('fixture', c.id);
         break;

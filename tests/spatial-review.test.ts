@@ -15,8 +15,8 @@ describe('dependency-aware proposal review',()=>{
     const proposal:Proposal={summary:'Wall and floor',changes:[
       {kind:'addWall',ref:'new-wall',a:{x:0,y:0},b:{x:120,y:0},height:96},
       {kind:'addOpening',ref:'new-door',opening:{wallId:'new-wall',type:'door',offset:60,width:32,height:80,sill:0,hinge:'a',swing:'left',kind:'new'}},
-      {kind:'setWallPaint',id:'new-wall',paint:'gray'},
-      {kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:false},
+      {kind:'patchWall',id:'new-wall',patch:{paint:'gray'}},
+      {kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:false}},
     ]};
     review.propose(store.plan,proposal);
     const wall=review.resolveReference('wall','new-wall'),door=review.resolveReference('door','new-door');
@@ -33,7 +33,7 @@ describe('dependency-aware proposal review',()=>{
   });
   it('keeps the review open when every operation is dropped',()=>{
     const store=new PlanStore(createEmptyPlan()),review=new ProposalReview();
-    review.propose(store.plan,{summary:'Floor',changes:[{kind:'setDefaultFloorFinish',finish:'tile'}]});
+    review.propose(store.plan,{summary:'Floor',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}]});
     review.toggleChange(store.plan,0,false);
     expect(review.keptCount).toBe(0);expect(review.apply(store)).toBe(false);
     expect(review.activeProposal).not.toBeNull();expect(review.previewPlan).toBe(store.plan);
@@ -49,7 +49,7 @@ describe('dependency-aware proposal review',()=>{
         placeFixture(d,{shape:'box',kind:'new',category:'table',label:'Table',x:60,y:-80,z:0,width:30,depth:24,height:30,attachment:{kind:'floor'}},'table');
       });
       const base=session.store.plan;
-      session.review.propose(base,{summary:'Layout',changes:[{kind:'wallHeight',id:wall,height:90},{kind:'patchFixture',id:'table',patch:{width:36}}]});
+      session.review.propose(base,{summary:'Layout',changes:[{kind:'patchWall',id:wall,patch:{height:90}},{kind:'patchFixture',id:'table',patch:{width:36}}]});
       const bind={kind:'fixture' as const,id:'table',property:'width' as const};
       setSpatialParam(session,target,{kind:'setParam',bind,value:42});
       expect(readSurfaceParam(session.review.previewPlan!,bind,1)).toBe(42);
@@ -93,7 +93,7 @@ describe('persistent design brief',()=>{
     try{
       session.store.edit('Brief',d=>{d.designBrief='Warm oak';});
       const base=session.store.plan;
-      session.review.propose(base,{summary:'Floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]});
+      session.review.propose(base,{summary:'Floor',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:true}}]});
       session.store.edit('Brief',d=>{d.designBrief='Keep the sofa';});
       session.review.rebaseDesignBrief(base,session.store.plan);
       expect(session.review.isCurrent(session.store.plan)).toBe(true);
@@ -116,7 +116,7 @@ describe('proposal replay regression coverage',()=>{
     const base=store.plan,original=base.walls[0].id;
     review.propose(base,{summary:'Partition',changes:[
       {kind:'addWall',ref:'partition',a:{x:60,y:0},b:{x:60,y:100}},
-      {kind:'setDefaultFloorFinish',finish:'tile'}
+      {kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}
     ]});
     const wall=review.resolveReference('wall','partition');
     const split=review.previewPlan!.walls.find(w=>w.id!==wall&&w.id!==original)!;
@@ -138,7 +138,7 @@ describe('proposal replay regression coverage',()=>{
     review.propose(base,{summary:'Bedroom',changes:[
       {kind:'addWall',a:{x:100,y:0},b:{x:100,y:200}},
       {kind:'upsertRoom',seed:{x:50,y:100},name:'Bedroom'},
-      {kind:'setDefaultFloorFinish',finish:'tile'}
+      {kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}
     ]});
     review.toggleChange(base,0,false);
     expect(review.includesChange(1)).toBe(false);
@@ -149,7 +149,7 @@ describe('proposal replay regression coverage',()=>{
   });
   it('keeps only the latest unused swatch and records the selected operations',()=>{
     const store=new PlanStore(createEmptyPlan()),review=new ProposalReview(),base=store.plan;
-    review.propose(base,{summary:'Floor and wall',changes:[{kind:'setDefaultFloorFinish',finish:'tile'},{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}}]});
+    review.propose(base,{summary:'Floor and wall',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}},{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}}]});
     review.previewMaterial(base,{kind:'default-floor'},{label:'Red',hex:'#ff0000'});
     review.previewMaterial(base,{kind:'default-floor'},{label:'Blue',hex:'#0000ff'});
     expect(review.outcome).not.toBe('edited');
@@ -164,7 +164,7 @@ describe('proposal replay regression coverage',()=>{
 
 it('invalidates an in-flight AI request when a preview is edited, undone, replaced or filtered',()=>{
   const store=new PlanStore(createEmptyPlan()),review=new ProposalReview(),base=store.plan;
-  review.propose(base,{summary:'Layout',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}},{kind:'setDefaultFloorFinish',finish:'tile'}]});
+  review.propose(base,{summary:'Layout',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:120,y:0}},{kind:'patchSettings',patch:{defaultFloorFinish:'tile',applyToRooms:true}}]});
   const state=review.requestState(base),undo=review.captureEditState()!;
   expect(review.matchesRequest(base,state)).toBe(true);
   expect(review.editPreview(base,d=>{d.walls[0].height=90;})).toBe(true);

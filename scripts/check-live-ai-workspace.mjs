@@ -330,9 +330,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       if(prompt==='Review a layout with sliders'){
         const target=wall??context.plan.walls.find(w=>w.kind==='new');
         const proposal={summary:'Layout options',changes:[
-          {kind:'wallHeight',id:target.id,height:94},
+          {kind:'patchWall',id:target.id,patch:{height:94}},
           {kind:'placeFixture',fixture:{id:'surface-table',kind:'new',shape:'box',category:'table',label:'Review table',x:60,y:-80,z:0,width:30,depth:24,height:30,attachment:{kind:'floor'}}},
-          {kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:false}
+          {kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:false}}
         ]};
         const surface={id:'layout-review',title:'Review layout',anchor:{kind:'viewer'},blocks:[
           {kind:'checklist',items:[{label:'Wall height',changeIndex:0,checked:true},{label:'New table',changeIndex:1,checked:true},{label:'Floor finish',changeIndex:2,checked:true}]},
@@ -356,7 +356,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const cut=context.plan.cutouts.at(-1),target=wall??context.plan.walls.find(w=>w.kind==='new');
         const changes=[{kind:'defineMaterial',id:'phase-polish-navy',material:{name:'Navy paint',pattern:'drywall',baseColor:'#223366',tileWidthIn:12,tileHeightIn:12}},
           {kind:'setSurfaceMaterial',target:'wall',id:target.id,materialId:'phase-polish-navy'},
-          {kind:'setWallPaint',id:cut.wallId,paint:'gray'},{kind:'patchCutout',id:cut.id,patch:{color:'#ff00ff'}}];
+          {kind:'patchWall',id:cut.wallId,patch:{paint:'gray'}},{kind:'patchCutout',id:cut.id,patch:{color:'#ff00ff'}}];
         return Response.json({choices:[{message:{content:JSON.stringify({reply:'Navy wall and magenta opening.',proposal:{summary:'Recolor wall and cutout',changes}})}}]});
       }
       if(prompt==='Match the oak sample to the wall and room floor'){
@@ -392,7 +392,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       if(prompt==='Describe attached photo' && calls.filter(c=>c.prompt===prompt).length<=2)
         return Response.json({error:{message:'Temporary provider failure'}},{status:503});
       if(prompt==='Describe attached photo')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I received your photo.'})}}]});
-      if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'setDefaultFloorFinish',finish:'lvp'}]}})}}]});
+      if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:true}}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });
       if (prompt === 'Add a chair and finish the studio') {
         const room = context.plan.rooms[0];
@@ -405,7 +405,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           { kind: 'placeFixture', fixture: { id: 'phase-two-chair', assetId: 'phase-two-oak-chair', category: 'chair',
             kind: 'new', shape: 'box', x: 25, y: -75, z: 0, width: 20, depth: 20, height: 34, attachment: { kind: 'floor' } } },
           { kind: 'upsertRoom', id: room.id, seed: { x: room.seed[0], y: room.seed[1] }, name: 'Studio', ref: 'studio' },
-          { kind: 'setCeiling', roomId: 'studio', ceilingType: 'drop', ceilingHeight: 90 },
+          { kind:'patchRoom',id:'studio',patch:{ceilingType: 'drop', ceilingHeight: 90}},
         ];
         const content = JSON.stringify({ reply: 'The preview adds an oak chair and a drop ceiling.', proposal: { summary: prompt, changes } });
         return Response.json({ choices: [{ message: { content } }] });
@@ -418,7 +418,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       }
       const height = prompt === 'Make this wall 106 inches' ? 106 : prompt === 'Make it 110 inches instead' ? 110 : undefined;
       const result = height
-        ? { reply: `I suggest ${height} inches.`, proposal: { summary: `Set wall to ${height} inches`, changes: [{ kind: 'wallHeight', id: wall.id, height }] } }
+        ? { reply: `I suggest ${height} inches.`, proposal: { summary: `Set wall to ${height} inches`, changes: [{ kind: 'patchWall', id: wall.id, patch: { height } }] } }
         : { reply: [
           `# The wall is ${wall.height} inches tall.`, '',
           ...Array.from({ length: 18 }, (_, i) => `- **Detail ${i + 1}** about the wall and its surrounding space.`),

@@ -60,29 +60,15 @@ function enclosedFace(faces: RoomFace[], seed: { x: number; y: number }): RoomFa
     ? face
     : undefined;
 }
-const fixtureMove = z.object({
-  x: z.number().optional(),
-  y: z.number().optional(),
-  z: z.number().optional(),
-  yaw: z.number().optional(),
-  attachment: z
-    .union([
-      z.object({ kind: z.literal('floor') }),
-      z.object({
-        kind: z.literal('wall'),
-        wallId: z.string(),
-        offset: z.number(),
-        side: z.union([z.literal(1), z.literal(-1)]),
-      }),
-    ])
-    .optional(),
-});
-const fixtureSize = z.object({
-  width: z.number().positive().optional(),
-  depth: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  z: z.number().optional(),
-});
+const fixtureAttachment = z.union([
+  z.strictObject({ kind: z.literal('floor') }),
+  z.strictObject({
+    kind: z.literal('wall'),
+    wallId: z.string(),
+    offset: z.number(),
+    side: z.union([z.literal(1), z.literal(-1)]),
+  }),
+]);
 
 // The nested patch object allows wall/fixture "kind" to remain a real
 // property rather than collide with the operation discriminator.
@@ -94,10 +80,22 @@ const wallPatch = z
     demolish: z.boolean().optional(),
     paint: z.enum(PAINTS).nullable().optional(),
     studSize: z.enum(['2x4', '2x6']).optional(),
+    /** Keeps end a and moves end b (a single perpendicular wall at b follows to stay square). */
+    length: z.number().min(0.5).max(24000).optional(),
+    /** Moves both ends. */
+    dx: coordinate.optional(),
+    dy: coordinate.optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0);
 const openingPatch = OpeningSchema.pick({ height: true, sill: true, type: true, kind: true })
   .partial()
+  .extend({
+    offset: z.number().optional(),
+    width: z.number().positive().optional(),
+    /** Swap hinge side and swing. */
+    flip: z.literal(true).optional(),
+  })
+  .strict()
   .refine((patch) => Object.keys(patch).length > 0);
 const cutoutPatch = z
   .strictObject({
@@ -122,6 +120,9 @@ const fixturePatch = z
     height: z.number().positive().max(24000).optional(),
     yaw: z.number().optional(),
     kind: z.enum(['real', 'new']).optional(),
+    attachment: fixtureAttachment.optional(),
+    assetId: ModelIdSchema.nullable().optional(),
+    materialId: ModelIdSchema.nullable().optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0);
 const roomPatch = z
@@ -138,8 +139,10 @@ const settingsPatch = z
     defaultFloorFinish: z.enum(FINISHES).optional(),
     wallHeight: z.number().min(24).max(240).optional(),
     joistHeight: z.number().positive().max(240).nullable().optional(),
+    /** With defaultFloorFinish: also refinish every unlocked named room (flooring throughout). */
+    applyToRooms: z.boolean().optional(),
   })
-  .refine((patch) => Object.keys(patch).length > 0);
+  .refine((patch) => Object.keys(patch).some((key) => key !== 'applyToRooms'));
 
 export const ProposalSchema = z.object({
   summary: z.string().trim().min(1).max(240),
@@ -161,13 +164,6 @@ export const ProposalSchema = z.object({
         z.strictObject({ kind: z.literal('patchFixture'), id: z.string(), patch: fixturePatch }),
         z.strictObject({ kind: z.literal('patchRoom'), id: z.string(), patch: roomPatch }),
         z.strictObject({ kind: z.literal('patchSettings'), patch: settingsPatch }),
-        z.object({ kind: z.literal('wallHeight'), id: z.string(), height: z.number().min(24).max(240) }),
-        z.object({
-          kind: z.literal('setDefaultFloorFinish'),
-          finish: z.enum(FINISHES),
-          applyToRooms: z.boolean().default(true),
-        }),
-        z.object({ kind: z.literal('floorFinish'), id: z.string(), finish: z.enum(FINISHES) }),
         // The optional ref can be used as a wallId later in this proposal.
         z.object({
           kind: z.literal('addWall'),
@@ -192,15 +188,7 @@ export const ProposalSchema = z.object({
             kind: true,
           }),
         }),
-        z.object({ kind: z.literal('markWallForRemoval'), id: z.string() }),
-        z.object({ kind: z.literal('setWallPaint'), id: z.string(), paint: z.enum(PAINTS).nullable() }),
-        z.object({ kind: z.literal('moveWall'), id: z.string(), dx: coordinate, dy: coordinate }),
-        z.object({ kind: z.literal('setWallLength'), id: z.string(), length: z.number().min(0.5).max(24000) }),
-        z.object({ kind: z.literal('setWallThickness'), id: z.string(), thickness: z.number().min(0.5).max(36) }),
         z.object({ kind: z.literal('deleteWall'), id: z.string() }),
-        z.object({ kind: z.literal('moveOpening'), id: z.string(), offset: z.number() }),
-        z.object({ kind: z.literal('setOpeningWidth'), id: z.string(), width: z.number().positive() }),
-        z.object({ kind: z.literal('flipOpening'), id: z.string() }),
         z.object({ kind: z.literal('deleteOpening'), id: z.string() }),
         z.object({
           kind: z.literal('upsertRoom'),
@@ -209,13 +197,6 @@ export const ProposalSchema = z.object({
           seed: point,
           name: z.string().trim().min(1).max(80),
           finish: z.enum(FINISHES).optional(),
-        }),
-        z.object({
-          kind: z.literal('setCeiling'),
-          roomId: z.string(),
-          ceilingType: z.enum(CEILING_TYPES),
-          ceilingHeight: z.number().positive().max(240).optional(),
-          ceilingPaint: z.enum(PAINTS).nullable().optional(),
         }),
         z.object({
           kind: z.literal('addCutout'),
@@ -228,28 +209,8 @@ export const ProposalSchema = z.object({
         }),
         z.object({ kind: z.literal('deleteCutout'), id: z.string() }),
         z.object({ kind: z.literal('deleteFixture'), id: z.string() }),
-        z.object({
-          kind: z.literal('updateFixture'),
-          id: z.string(),
-          category: z.string().trim().min(1).max(80).optional(),
-          label: z.string().trim().max(120).optional(),
-          kindPhase: z.enum(['real', 'new']).optional(),
-          yaw: z.number().optional(),
-          assetId: ModelIdSchema.nullable().optional(),
-          materialId: ModelIdSchema.nullable().optional(),
-        }),
         z.object({ kind: z.literal('defineModel'), id: ModelIdSchema, model: ProceduralModelSchema }),
         z.object({ kind: z.literal('placeFixture'), fixture: FixtureSchema }),
-        z.object({
-          kind: z.literal('moveFixture'),
-          id: z.string(),
-          move: fixtureMove.refine((value) => Object.keys(value).length > 0),
-        }),
-        z.object({
-          kind: z.literal('resizeFixture'),
-          id: z.string(),
-          size: fixtureSize.refine((value) => Object.keys(value).length > 0),
-        }),
       ]),
     )
     .min(1)
@@ -415,7 +376,18 @@ export function applyProposal(
           }
           if (p.kind !== undefined) setWallKind(draft, wall.id, p.kind);
           if (kind === 'new') wall.demolish = false;
-          if (p.height !== undefined) setWallHeight(draft, wall.id, p.height);
+          if (p.dx !== undefined || p.dy !== undefined) moveWall(draft, wall.id, { x: p.dx ?? 0, y: p.dy ?? 0 });
+          if (p.length !== undefined && !setWallLength(draft, wall.id, p.length))
+            throw new Error('That wall length does not fit.');
+          if (p.height !== undefined) {
+            const openings = draft.openings.filter((o) => o.wallId === wall.id).map((o) => o.sill + o.height);
+            const fixtures = draft.fixtures.flatMap((f) =>
+              f.shape === 'rect' && f.attachment.wallId === wall.id ? [f.z + f.height] : [],
+            );
+            if (p.height < Math.max(0, ...openings, ...fixtures))
+              throw new Error('The wall must be taller than its openings and fixtures.');
+            setWallHeight(draft, wall.id, p.height);
+          }
           if (p.thickness !== undefined) setWallThickness(draft, wall.id, p.thickness);
           if (p.studSize !== undefined) wall.framing.studSize = p.studSize;
           if (p.paint !== undefined) {
@@ -428,13 +400,18 @@ export function applyProposal(
         case 'patchOpening': {
           const opening = openingForEdit(change.id);
           const wall = wallForEdit(opening.wallId);
-          const patch = change.patch;
+          const { offset, width, flip, ...patch } = change.patch;
           const type = patch.type ?? opening.type;
           const sill = patch.sill ?? (patch.type === 'door' ? 0 : opening.sill);
           const height = patch.height ?? opening.height;
           if ((type === 'door' && sill !== 0) || height + sill > wall.height)
             throw new Error('Doors need a zero sill and every opening must fit its wall height.');
           Object.assign(opening, patch, { sill });
+          if (width !== undefined && !setOpeningWidth(draft, opening.id, width))
+            throw new Error('That opening width does not fit.');
+          if (offset !== undefined && !moveOpening(draft, opening.id, offset, false))
+            throw new Error('That opening offset is outside the wall or overlaps another opening.');
+          if (flip) flipOpening(draft, opening.id);
           break;
         }
         case 'patchCutout': {
@@ -451,7 +428,21 @@ export function applyProposal(
         case 'patchFixture': {
           const fixture = draft.fixtures.find((f) => f.id === change.id);
           if (!fixture || fixture.locked) throw new Error('Choose a fixture that exists and is unlocked.');
-          const p = change.patch;
+          const { assetId, materialId, attachment, ...rest } = change.patch;
+          checkAsset(assetId);
+          const p = {
+            ...rest,
+            ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
+            ...(materialId === undefined ? {} : { materialId: materialId ?? undefined }),
+            ...(attachment === undefined
+              ? {}
+              : {
+                  attachment:
+                    attachment.kind === 'wall'
+                      ? { ...attachment, wallId: wallForEdit(attachment.wallId).id }
+                      : attachment,
+                }),
+          };
           if (p.yaw !== undefined && fixture.shape !== 'box') throw new Error('Yaw applies only to floor boxes.');
           if (fixture.shape === 'rect' && (p.x !== undefined || p.y !== undefined)) {
             const wall = wallForEdit(fixture.attachment.wallId);
@@ -478,37 +469,18 @@ export function applyProposal(
           if (patch.name !== undefined) touchedRooms.add(room.id);
           break;
         }
-        case 'patchSettings':
-          Object.assign(draft.settings, change.patch);
-          if (change.patch.defaultFloorFinish !== undefined) delete draft.settings.defaultFloorMaterialId;
-          break;
-        case 'wallHeight': {
-          const wall = wallForEdit(change.id);
-          if (wall.kind !== 'new') throw new Error('Choose a planned wall for this preview.');
-          const openings = draft.openings.filter((o) => o.wallId === wall.id).map((o) => o.sill + o.height);
-          const fixtures = draft.fixtures.flatMap((f) =>
-            f.shape === 'rect' && f.attachment.wallId === wall.id ? [f.z + f.height] : [],
-          );
-          if (change.height < Math.max(0, ...openings, ...fixtures))
-            throw new Error('The wall must be taller than its openings and fixtures.');
-          setWallHeight(draft, wall.id, change.height);
-          break;
-        }
-        case 'setDefaultFloorFinish':
-          draft.settings.defaultFloorFinish = change.finish;
-          delete draft.settings.defaultFloorMaterialId;
-          if (change.applyToRooms)
-            for (const room of draft.rooms) {
-              if (!room.locked) {
-                room.finish = change.finish;
-                delete room.floorMaterialId;
-              }
-            }
-          break;
-        case 'floorFinish': {
-          const room = roomForEdit(change.id);
-          room.finish = change.finish;
-          delete room.floorMaterialId;
+        case 'patchSettings': {
+          const { applyToRooms = false, ...patch } = change.patch;
+          Object.assign(draft.settings, patch);
+          if (patch.defaultFloorFinish !== undefined) {
+            delete draft.settings.defaultFloorMaterialId;
+            if (applyToRooms)
+              for (const room of draft.rooms)
+                if (!room.locked) {
+                  room.finish = patch.defaultFloorFinish;
+                  delete room.floorMaterialId;
+                }
+          }
           break;
         }
         case 'addWall': {
@@ -536,46 +508,12 @@ export function applyProposal(
           defineRef('door', change.ref, id, draft.openings);
           break;
         }
-        case 'markWallForRemoval': {
-          const wall = wallForEdit(change.id);
-          if (wall.kind !== 'existing') throw new Error('Only real walls can be marked for removal.');
-          setWallRemoved(draft, wall.id, true);
-          break;
-        }
-        case 'setWallPaint':
-          {
-            const wall = wallForEdit(change.id);
-            wall.paint = change.paint;
-            delete wall.materialId;
-          }
-          break;
-        case 'moveWall':
-          moveWall(draft, wallForEdit(change.id).id, { x: change.dx, y: change.dy });
-          break;
-        case 'setWallLength':
-          if (!setWallLength(draft, wallForEdit(change.id).id, change.length))
-            throw new Error('That wall length does not fit.');
-          break;
-        case 'setWallThickness':
-          setWallThickness(draft, wallForEdit(change.id).id, change.thickness);
-          break;
         case 'deleteWall': {
           const wall = draft.walls.find((item) => item.id === wallId(change.id));
           if (!wall || wall.locked) throw new Error('Choose a wall that exists and is unlocked.');
           deleteWall(draft, wall.id);
           break;
         }
-        case 'moveOpening':
-          if (!moveOpening(draft, openingForEdit(change.id).id, change.offset, false))
-            throw new Error('That opening offset is outside the wall or overlaps another opening.');
-          break;
-        case 'setOpeningWidth':
-          if (!setOpeningWidth(draft, openingForEdit(change.id).id, change.width))
-            throw new Error('That opening width does not fit.');
-          break;
-        case 'flipOpening':
-          flipOpening(draft, openingForEdit(change.id).id);
-          break;
         case 'deleteOpening':
           deleteOpening(draft, openingForEdit(change.id).id);
           break;
@@ -602,14 +540,6 @@ export function applyProposal(
           touchedRooms.add(id);
           roomCreators.set(sourceIndex, id);
           defineRef('room', change.ref, id, draft.rooms);
-          break;
-        }
-        case 'setCeiling': {
-          const room = roomForEdit(change.roomId);
-          room.ceilingType = change.ceilingType;
-          if (change.ceilingHeight !== undefined)
-            room.ceilingHeight = Math.min(change.ceilingHeight, draft.settings.joistHeight ?? Infinity);
-          if (change.ceilingPaint !== undefined) room.ceilingPaint = change.ceilingPaint;
           break;
         }
         case 'addCutout': {
@@ -641,19 +571,6 @@ export function applyProposal(
           deleteFixture(draft, change.id);
           break;
         }
-        case 'updateFixture': {
-          const { id, category, label, kindPhase, assetId, materialId, yaw } = change;
-          checkAsset(assetId);
-          updateFixture(draft, id, {
-            ...(category === undefined ? {} : { category }),
-            ...(yaw === undefined ? {} : { yaw }),
-            ...(label === undefined ? {} : { label }),
-            ...(kindPhase === undefined ? {} : { kind: kindPhase }),
-            ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
-            ...(materialId === undefined ? {} : { materialId: materialId ?? undefined }),
-          });
-          break;
-        }
         case 'defineModel':
           if (draft.fixtures.some((fixture) => fixture.locked && fixture.assetId === change.id)) {
             throw new Error('That model is used by a locked fixture. Define a new model ID instead.');
@@ -676,18 +593,6 @@ export function applyProposal(
           );
           break;
         }
-        case 'moveFixture': {
-          const attachment = change.move.attachment;
-          const move =
-            attachment?.kind === 'wall'
-              ? { ...change.move, attachment: { ...attachment, wallId: wallForEdit(attachment.wallId).id } }
-              : change.move;
-          updateFixture(draft, change.id, move);
-          break;
-        }
-        case 'resizeFixture':
-          updateFixture(draft, change.id, change.size);
-          break;
       }
     }
     if (touchedRooms.size) {
