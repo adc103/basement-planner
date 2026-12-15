@@ -103,6 +103,24 @@ files from older versions of the app are not opened.
 | `?xroff=feature,…` | Leave out XR features from the session request. |
 | `?near=metres` | Override the camera's near plane. |
 
+### Measuring the AI
+
+`evals/` holds requests a person might make in a small test basement, each
+with what a right answer changes ("make this wall 9 feet tall", "carpet the
+office", "how tall is this wall?"). `npm run eval` runs them against real
+models through the same code the headset uses, repairs included, and writes a
+report per model to `artifacts/ai-eval/`: pass rate, valid on the first try,
+and time per request.
+
+```
+AI_EVAL_KEY=sk-or-... AI_EVAL_MODELS=anthropic/claude-sonnet-4.6,openai/gpt-4.1-mini npm run eval
+```
+
+`AI_EVAL_PROVIDER` is `openrouter` (default), `openai` or `custom` (with
+`AI_EVAL_BASE_URL`). In GitHub, add the `AI_EVAL_KEY` secret and run the
+**AI eval** workflow from the Actions tab. A unit test checks every case has a
+passable answer, so a failing case means the model, not the test.
+
 ## Development
 
 ```sh
