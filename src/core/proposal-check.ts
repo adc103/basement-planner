@@ -2,6 +2,8 @@ import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Plan } from './plan.js';
 import { dragClearanceWarning } from './takeoff.js';
+import { coveredByHiddenRegion } from './hidden-regions.js';
+import type { AIDetectedObject } from './aiContext.js';
 
 type Pt = { x: number; y: number };
 
@@ -31,10 +33,12 @@ const name = (f: Fixture) => (f.label || f.category).toLowerCase();
 /**
  * What a proposal would leave wrong with the furniture it adds or moves:
  * overlapping other furniture, running through a wall, blocking a door's
- * swing or narrowing a hallway. Plain sentences, at most four; empty when
- * nothing is wrong. Only checks what the proposal changed.
+ * swing or narrowing a hallway, and overlapping a real object the headset
+ * detected (unless a hidden area covers it, as when moving a real couch).
+ * Plain sentences, at most four; empty when nothing is wrong. Only checks
+ * what the proposal changed.
  */
-export function proposalProblems(before: Plan, after: Plan): string[] {
+export function proposalProblems(before: Plan, after: Plan, real: readonly AIDetectedObject[] = []): string[] {
   const problems: string[] = [];
   const changed = after.fixtures.filter((f) => {
     const old = before.fixtures.find((b) => b.id === f.id);
@@ -69,6 +73,20 @@ export function proposalProblems(before: Plan, after: Plan): string[] {
         reported.add([other.id, f.id].sort().join());
         problems.push(`The ${name(f)} overlaps the ${name(other)}.`);
       }
+    }
+    for (const object of real) {
+      const [cx, cy, cz] = object.center,
+        [w, d, h] = object.size;
+      if (h < 2 || f.z >= cz + h / 2 || cz - h / 2 >= top) continue;
+      if (after.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size))) continue;
+      const box = [
+        { x: cx - w / 2, y: cy - d / 2 },
+        { x: cx + w / 2, y: cy - d / 2 },
+        { x: cx + w / 2, y: cy + d / 2 },
+        { x: cx - w / 2, y: cy + d / 2 },
+      ];
+      if (overlaps(foot, box, 2))
+        problems.push(`The ${name(f)} overlaps a real ${object.label.toLowerCase()} in the room.`);
     }
     if (walls.some(({ wall, poly }) => f.z < wall.height && overlaps(foot, poly, 1)))
       problems.push(`The ${name(f)} runs into a wall.`);

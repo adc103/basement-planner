@@ -395,7 +395,9 @@ export const aiService = {
             }
           }
           signal?.throwIfAborted();
-          const problems = result.proposal ? proposalProblems(plan, applyProposal(plan, result.proposal)) : [];
+          const problems = result.proposal
+            ? proposalProblems(plan, applyProposal(plan, result.proposal), input.detectedObjects)
+            : [];
           if (problems.length && !checked && attempt < 2) {
             // One round to fix what the plan check finds; then it ships with warnings.
             checked = { ...result, warnings: problems };

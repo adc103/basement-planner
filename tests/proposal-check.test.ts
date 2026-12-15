@@ -3,7 +3,7 @@ import { aiService } from '../src/ai/service';
 import { normalizeAIConfig } from '../src/ai/config';
 import { applyProposal, type Proposal } from '../src/core/proposal';
 import { proposalProblems } from '../src/core/proposal-check';
-import { FixtureSchema } from '../src/core/plan';
+import { FixtureSchema, HiddenRegionSchema } from '../src/core/plan';
 import { evalBasement, evalViewer } from '../evals/basement';
 
 const box = (id: string, x: number, y: number, extra: Record<string, unknown> = {}): Proposal['changes'][number] => ({
@@ -28,6 +28,14 @@ describe('proposal plan check', () => {
     expect(check([box('cabinet', 238, 130)])).toEqual(['The cabinet runs into a wall.']);
     // The south door is centred 156 in along the south wall and swings into the room.
     expect(check([box('crate', 150, 18)])).toContain("The crate blocks a door's swing.");
+  });
+  it('finds furniture on a real object the headset sees, unless that object is hidden', () => {
+    const { plan } = evalBasement();
+    const real = [{ label: 'Table', center: [200, 130, 15] as [number, number, number], size: [40, 30, 30] as [number, number, number] }];
+    const add = { summary: 'test', changes: [box('chair', 200, 130)] };
+    expect(proposalProblems(plan, applyProposal(plan, add), real)).toEqual(['The chair overlaps a real table in the room.']);
+    const hidden = { ...add, changes: [...add.changes, { kind: 'hideRealRegion' as const, region: HiddenRegionSchema.parse({ id: 'h', label: 'Table', x: 200, y: 130, z: 0, width: 50, depth: 40, height: 36 }) }] };
+    expect(proposalProblems(plan, applyProposal(plan, hidden), real)).toEqual([]);
   });
   it('only reports what the proposal changed', () => {
     expect(check([{ kind: 'patchFixture', id: 'tv', patch: { label: 'Big TV' } }])).toEqual([]);
