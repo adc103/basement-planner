@@ -48,16 +48,15 @@ import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-
 import { buildPhotoContext, buildViewerContext, type AIPhotoContext } from './core/aiContext.js';
 import { VoiceRecorder, VoicePlayback, recordingToWav, transcribe } from './ai/voice.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
-import { RightSelectTracker } from './input/right-select.js';
 import { headsetText } from './ui/chat-format.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceKeyboard } from './ui/workspace-keyboard.js';
 import { interaction } from './input/interaction-router.js';
 import { placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
-import { CameraViewfinder } from './ui/camera-viewfinder.js';
+import { WorkspaceCamera } from './ui/workspace-camera.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
-import { disposeWorkspacePhoto, makeWorkspacePhoto, MAX_PHOTOS, type WorkspacePhoto } from './ui/workspace-photos.js';
+import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
@@ -93,8 +92,7 @@ export class WorkspaceSystem extends createSystem({
   private baseId = '';
   private open = false;
   private marking = false;
-  private readonly cameraTracker = new RightSelectTracker();
-  private readonly viewfinder = new CameraViewfinder();
+  private readonly photoCamera = new WorkspaceCamera();
   private readonly headSurfaces = new HeadGazeSurfaces();
   private readonly headPosition = new Vector3();
   private readonly headDirection = new Vector3();
@@ -102,12 +100,6 @@ export class WorkspaceSystem extends createSystem({
   private readonly headEuler = new Euler();
   private readonly headHeading = new Vector3();
   private readonly headGaze = { origin: this.headPosition, dir: this.headDirection };
-  private cameraMode = false;
-  private flashUntil = 0;
-  private cameraRequest: AbortController | null = null;
-  private cameraPreview?: AbortController;
-  private cameraVideo?: HTMLVideoElement;
-  private cameraPreviewReady?: Promise<HTMLVideoElement | undefined>;
   private voiceRequest: AbortController | null = null;
   private recorder = new VoiceRecorder();
   private readonly playback = new VoicePlayback(
@@ -221,7 +213,7 @@ export class WorkspaceSystem extends createSystem({
       });
     setPanelActive(this.panel, false);
     this.markings = new WorkspaceMarks();
-    this.world.createTransformEntity(this.viewfinder.mesh);
+    this.world.createTransformEntity(this.photoCamera.viewfinder.mesh);
     const on = (id: string, handler: (app: Entity) => void) => {
       const target = this.doc?.getElementById(id);
       if (!target) return;
@@ -401,7 +393,7 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(() => {
       this.stopInput();
       this.chat?.clear();
-      this.viewfinder.dispose();
+      this.photoCamera.dispose();
       this.markings.dispose();
     });
   }
@@ -533,15 +525,14 @@ export class WorkspaceSystem extends createSystem({
       this.markings.clearTrace();
       setPanelActive(this.panel, show && !marking && !camera);
     }
-    if (camera !== this.cameraMode) {
+    if (camera !== this.photoCamera.mode) {
       this.keyboard?.setEnabled(!marking && !camera && !this.aiRequest && !this.voiceRequest);
-      this.cameraMode = camera;
-      this.cameraTracker.reset();
+      this.photoCamera.mode = camera;
+      this.photoCamera.resetShutter();
       setPanelActive(this.panel, show && !marking && !camera);
-      if (!camera) this.stopCameraPreview();
+      if (!camera) this.photoCamera.stopPreview();
       if (!camera && show) {
-        this.cameraRequest?.abort();
-        this.cameraRequest = null;
+        this.photoCamera.abortShot();
         this.paintPhotos();
         this.say('Camera cancelled.');
       }
@@ -550,7 +541,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceClearMarks', false);
       this.markings.clear();
     }
-    if (!camera || !show) this.viewfinder.update(this.player.head, false, false);
+    if (!camera || !show) this.photoCamera.hide(this.player.head);
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.attachments.photos.length)
       app.setValue(AppState, 'workspacePhotoCount', this.attachments.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
@@ -658,17 +649,13 @@ export class WorkspaceSystem extends createSystem({
         if (space && frame.getPose(space, reference)) tracked = true;
         break;
       }
-    this.viewfinder.update(
-      this.player.head,
-      true,
-      performance.now() < this.flashUntil,
-      tracked ? this.player.gripSpaces.right : undefined,
-      delta,
-    );
-    const event = this.cameraTracker.update(this.input.xr, this.world.renderer.xr.getSession());
+    const grip = tracked ? this.player.gripSpaces.right : undefined;
     // Cancel may run in the same release frame as the camera tool. Never
     // interpret that release as a new shutter after the camera was closed.
-    if (event && !event.pressedUi && !this.cameraRequest && app.getValue(AppState, 'workspaceCamera'))
+    if (
+      this.photoCamera.update(this.player.head, grip, delta, this.input.xr, session) &&
+      app.getValue(AppState, 'workspaceCamera')
+    )
       void this.capturePhoto(app);
   }
 
@@ -809,7 +796,7 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-transcript')?.setProperties({ disabled: busy || recording });
     this.updateDraftClear();
     this.doc?.getElementById('ai-mark')?.setProperties({ disabled: busy || recording });
-    this.keyboard?.setEnabled(!busy && !recording && !this.marking && !this.cameraMode);
+    this.keyboard?.setEnabled(!busy && !recording && !this.marking && !this.photoCamera.mode);
     this.paintPhotos();
     this.doc?.getElementById<UIKit.Text>('ai-transcript-label')?.setProperties({
       text: recording
@@ -943,7 +930,7 @@ export class WorkspaceSystem extends createSystem({
 
   private async send(app: Entity, starter?: string): Promise<void> {
     if (this.attachments.loading) return this.say('Wait for attachments to finish loading.');
-    if (this.aiRequest || this.voiceRequest || this.cameraRequest) return;
+    if (this.aiRequest || this.voiceRequest || this.photoCamera.busy) return;
     this.playback.stop();
     const config = loadAIConfig();
     const live = isLiveAI(config);
@@ -1262,7 +1249,12 @@ export class WorkspaceSystem extends createSystem({
           }
           if (action.kind === 'openCamera') {
             if (!workspacePreferences().camera) return 'Enable Camera in headset Settings first.';
-            if (this.aiRequest || this.voiceRequest || this.cameraRequest || app.getValue(AppState, 'workspaceMarking'))
+            if (
+              this.aiRequest ||
+              this.voiceRequest ||
+              this.photoCamera.busy ||
+              app.getValue(AppState, 'workspaceMarking')
+            )
               return 'Finish the current request first.';
             app.setValue(AppState, 'workspaceOpen', true);
             app.setValue(AppState, 'tool', Tool.Workspace);
@@ -1562,7 +1554,7 @@ export class WorkspaceSystem extends createSystem({
 
   /** Busy with something that a new request, recording or attachment must wait for. */
   private get busy(): boolean {
-    return !!this.aiRequest || !!this.voiceRequest || !!this.cameraRequest || this.attachments.loading;
+    return !!this.aiRequest || !!this.voiceRequest || this.photoCamera.busy || this.attachments.loading;
   }
 
   private paintPhotos(): void {
@@ -1575,20 +1567,8 @@ export class WorkspaceSystem extends createSystem({
     this.paintPhotos();
   }
 
-  private stopCameraPreview(): void {
-    this.cameraPreview?.abort();
-    this.cameraPreview = undefined;
-    this.cameraVideo = undefined;
-    this.cameraPreviewReady = undefined;
-    this.viewfinder.setVideo(undefined);
-  }
-
   private cancelCamera(): void {
-    this.stopCameraPreview();
-    this.cameraRequest?.abort();
-    this.cameraRequest = null;
-    this.cameraTracker.reset();
-    this.viewfinder.mesh.visible = false;
+    this.photoCamera.cancel();
     this.queries.app.entities.values().next().value?.setValue(AppState, 'workspaceCamera', false);
   }
 
@@ -1603,23 +1583,12 @@ export class WorkspaceSystem extends createSystem({
       this.say(message);
       return;
     }
-    if (this.cameraRequest || this.aiRequest || this.voiceRequest || app.getValue(AppState, 'workspaceMarking')) return;
+    if (this.photoCamera.busy || this.aiRequest || this.voiceRequest || app.getValue(AppState, 'workspaceMarking'))
+      return;
     this.keyboard?.blur();
-    this.cameraTracker.reset();
-    this.flashUntil = 0;
     setPanelActive(this.panel, false);
     app.setValue(AppState, 'workspaceCamera', true);
-    this.stopCameraPreview();
-    const preview = (this.cameraPreview = new AbortController());
-    this.cameraPreviewReady = captureService
-      .openPhotoPreview(preview.signal)
-      .then((video) => {
-        if (preview.signal.aborted || this.cameraPreview !== preview) return undefined;
-        this.cameraVideo = video;
-        this.viewfinder.setVideo(video);
-        return video;
-      })
-      .catch(() => undefined);
+    this.photoCamera.open();
   }
 
   private photoContext(): AIPhotoContext {
@@ -1642,59 +1611,26 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private async capturePhoto(app: Entity): Promise<void> {
-    const request = new AbortController();
-    this.cameraRequest = request;
-    feedback.emit('shutter');
-    this.flashUntil = performance.now() + 140;
-    let status = 'Photo attached.';
-    let statusKind: 'info' | 'error' = 'info';
-    let photo: WorkspacePhoto | undefined;
-    try {
-      let context = this.photoContext();
-      const video = this.cameraVideo ?? (await this.cameraPreviewReady);
-      request.signal.throwIfAborted();
-      const blob = await captureService.takePhoto(
-        request.signal,
-        (ctx) => {
-          // Read the head pose at the actual camera frame, not the hand ray.
-          context = this.photoContext();
-          drawFrameMarks(
-            ctx,
-            this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera,
-            appContext().transform,
-            this.markings.marks,
-          );
-        },
-        video,
-      );
-      request.signal.throwIfAborted();
-      photo = await makeWorkspacePhoto(blob, context, request.signal);
-      const remaining = this.flashUntil - performance.now();
-      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
-      request.signal.throwIfAborted();
-      this.attachments.photos.push(photo);
-      photo = undefined;
-      status = `${this.attachments.photos.length}/4 photos attached. Add another angle or send your request.`;
-    } catch {
-      if (!request.signal.aborted)
-        status = 'The browser could not provide a camera frame. Check camera permission and try again.';
-      statusKind = 'error';
-    } finally {
-      if (photo) disposeWorkspacePhoto(photo);
-      if (this.cameraRequest === request) {
-        this.stopCameraPreview();
-        this.cameraRequest = null;
-        this.cameraMode = false;
-        this.keyboard?.setEnabled(!this.aiRequest && !this.voiceRequest);
-        this.cameraTracker.reset();
-        app.setValue(AppState, 'workspaceCamera', false);
-        this.viewfinder.mesh.visible = false;
-        this.paintPhotos();
-        if (this.open) {
-          setPanelActive(this.panel, true);
-          this.say(status, statusKind);
-        }
-      }
-    }
+    const shot = await this.photoCamera.take(
+      () => this.photoContext(),
+      (ctx) =>
+        // Read the head pose at the actual camera frame, not the hand ray.
+        drawFrameMarks(
+          ctx,
+          this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera,
+          appContext().transform,
+          this.markings.marks,
+        ),
+    );
+    if (shot.photo) this.attachments.photos.push(shot.photo);
+    if (!shot.current) return;
+    this.keyboard?.setEnabled(!this.aiRequest && !this.voiceRequest);
+    app.setValue(AppState, 'workspaceCamera', false);
+    this.paintPhotos();
+    if (!this.open) return;
+    setPanelActive(this.panel, true);
+    if (shot.photo)
+      this.say(`${this.attachments.photos.length}/4 photos attached. Add another angle or send your request.`);
+    else this.say('The browser could not provide a camera frame. Check camera permission and try again.', 'error');
   }
 }

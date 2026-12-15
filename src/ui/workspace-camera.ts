@@ -1,0 +1,146 @@
+import type { Object3D, XRInputManager } from '@iwsdk/core';
+import { captureService } from '../capture/capture-service.js';
+import { feedback } from '../input/feedback.js';
+import { RightSelectTracker } from '../input/right-select.js';
+import type { AIPhotoContext } from '../core/aiContext.js';
+import { CameraViewfinder } from './camera-viewfinder.js';
+import { disposeWorkspacePhoto, makeWorkspacePhoto, type WorkspacePhoto } from './workspace-photos.js';
+
+/** How one shutter press ended. current is false when the camera was closed meanwhile. */
+export type Shot = { photo?: WorkspacePhoto; current: boolean };
+
+/**
+ * The workspace camera: the viewfinder on the right hand, its live preview,
+ * the shutter (a right select released off the UI) and taking the photo with
+ * the head pose of the frame. What to do with the photo is the workspace's.
+ */
+export class WorkspaceCamera {
+  readonly viewfinder = new CameraViewfinder();
+  /** Whether the camera tool is on, as last seen by the workspace. */
+  mode = false;
+  private readonly shutter = new RightSelectTracker();
+  private flashUntil = 0;
+  private request: AbortController | null = null;
+  private preview?: AbortController;
+  private video?: HTMLVideoElement;
+  private previewReady?: Promise<HTMLVideoElement | undefined>;
+
+  /** A photo is being taken. */
+  get busy(): boolean {
+    return !!this.request;
+  }
+
+  /** Start the live preview in the viewfinder. */
+  open(): void {
+    this.shutter.reset();
+    this.flashUntil = 0;
+    this.stopPreview();
+    const preview = (this.preview = new AbortController());
+    this.previewReady = captureService
+      .openPhotoPreview(preview.signal)
+      .then((video) => {
+        if (preview.signal.aborted || this.preview !== preview) return undefined;
+        this.video = video;
+        this.viewfinder.setVideo(video);
+        return video;
+      })
+      .catch(() => undefined);
+  }
+
+  stopPreview(): void {
+    this.preview?.abort();
+    this.preview = undefined;
+    this.video = undefined;
+    this.previewReady = undefined;
+    this.viewfinder.setVideo(undefined);
+  }
+
+  /** Drop a photo in progress, if any. */
+  abortShot(): void {
+    this.request?.abort();
+    this.request = null;
+  }
+
+  /** Close everything: preview, any photo in progress, the shutter and the viewfinder. */
+  cancel(): void {
+    this.stopPreview();
+    this.abortShot();
+    this.shutter.reset();
+    this.viewfinder.mesh.visible = false;
+  }
+
+  resetShutter(): void {
+    this.shutter.reset();
+  }
+
+  hide(head: Object3D): void {
+    this.viewfinder.update(head, false, false);
+  }
+
+  /**
+   * Draw the viewfinder (on the right grip when it is tracked) and watch the
+   * shutter. True when it was pressed and released off the UI.
+   */
+  update(
+    head: Object3D,
+    grip: Object3D | undefined,
+    delta: number,
+    input: XRInputManager,
+    session: XRSession | null,
+  ): boolean {
+    this.viewfinder.update(head, true, performance.now() < this.flashUntil, grip, delta);
+    const event = this.shutter.update(input, session);
+    return !!event && !event.pressedUi && !this.request;
+  }
+
+  /**
+   * Take a photo. context is read again at the camera frame, so the photo
+   * carries the head pose it was taken with; annotate draws on the frame.
+   */
+  async take(context: () => AIPhotoContext, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Shot> {
+    const request = new AbortController();
+    this.request = request;
+    feedback.emit('shutter');
+    this.flashUntil = performance.now() + 140;
+    let photo: WorkspacePhoto | undefined;
+    let taken: WorkspacePhoto | undefined;
+    try {
+      let at = context();
+      const video = this.video ?? (await this.previewReady);
+      request.signal.throwIfAborted();
+      const blob = await captureService.takePhoto(
+        request.signal,
+        (ctx) => {
+          at = context();
+          annotate(ctx);
+        },
+        video,
+      );
+      request.signal.throwIfAborted();
+      photo = await makeWorkspacePhoto(blob, at, request.signal);
+      // Let the flash finish before the photo shows up.
+      const remaining = this.flashUntil - performance.now();
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+      request.signal.throwIfAborted();
+      taken = photo;
+      photo = undefined;
+    } catch {
+      // No photo: aborted, or the browser gave no frame.
+    } finally {
+      if (photo) disposeWorkspacePhoto(photo);
+    }
+    const current = this.request === request;
+    if (current) {
+      this.stopPreview();
+      this.request = null;
+      this.mode = false;
+      this.shutter.reset();
+      this.viewfinder.mesh.visible = false;
+    }
+    return { photo: taken, current };
+  }
+
+  dispose(): void {
+    this.viewfinder.dispose();
+  }
+}
