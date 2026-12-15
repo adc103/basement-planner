@@ -13,6 +13,8 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   RGBAFormat,
+  RGBAIntegerFormat,
+  UnsignedIntType,
   ShaderMaterial,
   type WebGLRenderer,
   Vector2,
@@ -20,7 +22,7 @@ import {
 import {HIDDEN_CLIP_GLSL,hiddenClip} from './hidden-portals.js';
 import { CLIP_DECLS, revealClip } from './reveal-clip.js';
 import { REVEAL_ORDER, testOpeningStencil,HIDDEN_ORDER,testHiddenStencil } from './reveal-pass.js';
-import { FLOATS_PER_SPLAT } from '../core/cutSplatData.js';
+import { FLOATS_PER_SPLAT, PACKED_UINTS_PER_SPLAT, packSplats } from '../core/cutSplatData.js';
 import { splatWork } from '../app/perf-probe.js';
 import { splatSettings } from './splat-settings.js';
 
@@ -42,8 +44,14 @@ const vertexShader = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+precision highp usampler2D;
 
+#if PACKED
+// Two texels a splat (see packSplats): centre (float bits) + opacity and scale x (halves); the rest in halves.
+uniform usampler2D splatData;
+#else
 uniform sampler2D splatData;
+#endif
 uniform vec2 renderSize;
 
 out vec4 vRgba;
@@ -54,6 +62,22 @@ ${CLIP_DECLS}
 ${HIDDEN_CLIP_GLSL}
 uniform bool hiddenMode;
 uniform bool snapshotMode;
+
+// The rest of a splat's data: rotation t1 (xyzw), scales, colour t3.rgb.
+#if PACKED
+#define READ_REST \
+    uvec4 p1 = texelFetch(splatData, at + ivec2(1, 0), 0); \
+    vec2 h0 = unpackHalf2x16(p1.x), h1 = unpackHalf2x16(p1.y), h2 = unpackHalf2x16(p1.z), h3 = unpackHalf2x16(p1.w); \
+    vec3 scales = vec3(alphaScaleX.y, h0); \
+    vec4 t3 = vec4(h1, h2.x, 0.0); \
+    vec3 qxyz = vec3(h2.y, h3); \
+    vec4 t1 = vec4(qxyz, sqrt(max(0.0, 1.0 - dot(qxyz, qxyz))));
+#else
+#define READ_REST \
+    vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0); \
+    vec3 scales = texelFetch(splatData, at + ivec2(2, 0), 0).xyz; \
+    vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
+#endif
 
 mat3 quatToMat3(vec4 q) {
     float x = q.x, y = q.y, z = q.z, w = q.w;
@@ -71,16 +95,23 @@ void main() {
     vRgba = vec4(0.0);
     vSplatUv = vec2(0.0);
     vCenterLength = 1.0;
+#if PACKED
+    int base = gl_InstanceID * 2;
+    ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
+    uvec4 p0 = texelFetch(splatData, at, 0);
+    vec3 center = uintBitsToFloat(p0.xyz);
+    vec2 alphaScaleX = unpackHalf2x16(p0.w);
+    float alpha = alphaScaleX.x;
+#else
     int base = gl_InstanceID * 4;
     ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
     vec4 t0 = texelFetch(splatData, at, 0);
     vec3 center = t0.xyz;
     float alpha = t0.w;
+#endif
     vec3 viewCenter = (modelViewMatrix * vec4(center, 1.0)).xyz;
     if (snapshotMode) {
-      vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
-      vec3 scales = texelFetch(splatData, at + ivec2(2, 0), 0).xyz;
-      vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
+      READ_REST
       mat3 R=mat3(modelViewMatrix)*quatToMat3(t1);
       vec3 x=R[0]*scales.x,y=R[1]*scales.y,z=R[2]*scales.z;
       float a=x.x*x.x+y.x*y.x+z.x*z.x,b=x.x*x.y+y.x*y.y+z.x*z.y,d=x.y*x.y+y.y*y.y+z.y*z.y;
@@ -111,9 +142,7 @@ void main() {
 #else
     {
 #endif
-    vec4 t1 = texelFetch(splatData, at + ivec2(1, 0), 0);
-    vec3 scales = texelFetch(splatData, at + ivec2(2, 0), 0).xyz;
-    vec4 t3 = texelFetch(splatData, at + ivec2(3, 0), 0);
+    READ_REST
 
     // RayQuadratic, as Hyperscape, in view space.
     // The splat's rotation into this eye's view: R; R^T takes view vectors into the splat's frame.
@@ -135,7 +164,8 @@ void main() {
     float angle = (abs(a - d) + abs(b) > 1e-16) ? 0.5 * atan(2.0 * b, a - d) : 0.0;
     float ca = cos(angle), sa = sin(angle);
     vec3 qa = u * ca + w * sa, qb = -u * sa + w * ca;
-    float k = 9.0 - 9.0 / (255.0 * max(splatOpacity, 1e-6));
+    // The quad reaches where the splat fades to ALPHA_CUTOFF/255 (1 by default): a higher cutoff, smaller quads.
+    float k = 9.0 - 9.0 * (float(ALPHA_CUTOFF) / 255.0) / max(splatOpacity, 1e-6);
     keep = keep && k > 0.0 && c * c > k;
     float extent = sqrt(max(k * c * c / max(c * c - k, 1e-6), 0.0));
     if (splatOpacity < 0.20) splatOpacity *= 1.0 - clamp((-viewCenter.z - 5.0) / 4.0, 0.0, 1.0);
@@ -171,7 +201,7 @@ void main() {
     float radial = dot(vSplatUv, vSplatUv), c2 = vCenterLength * vCenterLength;
     float d = radial / (1.0 + radial / c2);
     float alpha = vRgba.a * (1.0 - d / 9.0);
-    if (alpha < 1.0 / 255.0) discard;
+    if (alpha < float(ALPHA_CUTOFF) / 255.0) discard;
     fragColor = vec4(vRgba.rgb * alpha, alpha);
 }
 `;
@@ -182,19 +212,35 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
   readonly bytes: number;
   private readonly texture: DataTexture;
 
-  constructor(data: Float32Array,hidden=false) {
-    const count = data.length / FLOATS_PER_SPLAT;
-    const texels = Math.max(4, count * 4);
+  /**
+   * data: the set as cutSplatData builds it (FLOATS_PER_SPLAT floats a splat),
+   * or already packed (a Uint32Array, see packSplats). Float data is packed
+   * here when `packed`.
+   */
+  constructor(data: Float32Array | Uint32Array, hidden = false, packed = data instanceof Uint32Array || splatSettings.packed > 0) {
+    const count = data instanceof Uint32Array ? data.length / PACKED_UINTS_PER_SPLAT : data.length / FLOATS_PER_SPLAT;
+    const texels = Math.max(4, count * (packed ? 2 : 4));
     const height = Math.ceil(texels / DATA_WIDTH);
-    const pixels = new Float32Array(DATA_WIDTH * height * 4);
-    pixels.set(data);
-    const texture = new DataTexture(pixels, DATA_WIDTH, height, RGBAFormat, FloatType);
+    let pixels: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
+    let texture: DataTexture;
+    if (packed) {
+      pixels = new Uint32Array(DATA_WIDTH * height * 4);
+      if (data instanceof Uint32Array) pixels.set(data);
+      else packSplats(data, pixels);
+      texture = new DataTexture(pixels, DATA_WIDTH, height, RGBAIntegerFormat, UnsignedIntType);
+      texture.internalFormat = 'RGBA32UI';
+    } else {
+      if (data instanceof Uint32Array) throw new Error('packed splat data needs the packed renderer');
+      pixels = new Float32Array(DATA_WIDTH * height * 4);
+      pixels.set(data);
+      texture = new DataTexture(pixels, DATA_WIDTH, height, RGBAFormat, FloatType);
+    }
     texture.minFilter = texture.magFilter = NearestFilter;
     texture.generateMipmaps = false;
     texture.needsUpdate = true;
     // Once on the GPU, the copy here is not needed again (nothing re-uploads it): let it go.
     texture.onUpdate = () => {
-      (texture.image as { data: Float32Array | null }).data = null;
+      (texture.image as { data: Float32Array | Uint32Array | null }).data = null;
     };
 
     const geometry = new InstancedBufferGeometry();
@@ -205,7 +251,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     const material = new ShaderMaterial({
       ...(hidden?testHiddenStencil:testOpeningStencil),
       glslVersion: GLSL3,
-      defines: { EARLY_REJECT: splatSettings.early ? 1 : 0 },
+      defines: { EARLY_REJECT: splatSettings.early ? 1 : 0, PACKED: packed ? 1 : 0, ALPHA_CUTOFF: splatSettings.cutoff },
       vertexShader,
       fragmentShader,
       // The clip uniforms are shared with the RevealSystem (same value objects).
