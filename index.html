@@ -129,6 +129,15 @@
               <input id="import-capture" type="file" accept=".zip,application/zip" hidden />
               <button id="remove-capture" type="button" hidden>Remove capture</button>
             </div>
+            <div id="scan-resolution-row" hidden>
+              <label for="scan-resolution">Scan resolution in see-through cuts</label>
+              <select id="scan-resolution">
+                <option value="1">Full</option>
+                <option value="0.85">85%</option>
+                <option value="0.7">70%: about half the work, looks the same</option>
+                <option value="0.5">50%: fastest, a little softer</option>
+              </select>
+            </div>
           </div>
           <details class="companion-card">
             <summary>Diagnostics</summary>

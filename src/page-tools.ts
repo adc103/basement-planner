@@ -1,4 +1,5 @@
 import type { PlanSession } from './app/planSession.js';
+import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
 import { captureService } from './capture/capture-service.js';
 import { buildReport, debugLog } from './app/debug-report.js';
 import { devOverlayRequested, devToggle } from './dev-stats.js';
@@ -128,7 +129,18 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     }
   };
   const onRemove = () => void captureService.remove();
+  // Scan resolution: how sharp the scan is drawn through cuts, against frame rate (see LowResSplats).
+  const resolutionRow = doc.getElementById('scan-resolution-row');
+  const resolution = doc.getElementById('scan-resolution') as HTMLSelectElement | null;
+  if (resolution) {
+    resolution.value = String(scanResolution());
+    resolution.disabled = scanResolutionFromAddress;
+    if (scanResolutionFromAddress) resolution.title = 'Set by ?splat=lowres in the address';
+  }
+  const onResolution = () => resolution && setScanResolution(Number(resolution.value));
+  resolution?.addEventListener('change', onResolution);
   const unsub = captureService.subscribe((c, status) => {
+    if (resolutionRow) resolutionRow.hidden = !c;
     say(status);
     if (removeBtn) removeBtn.hidden = !c;
   });
@@ -182,6 +194,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   return () => {
     unsub();
     captureInput?.removeEventListener('change', onCapture);
+    resolution?.removeEventListener('change', onResolution);
     removeBtn?.removeEventListener('click', onRemove);
     exportBtn?.removeEventListener('click', onExport);
     fpsBtn?.removeEventListener('click', onFps);

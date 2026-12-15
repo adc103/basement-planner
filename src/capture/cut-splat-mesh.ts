@@ -208,6 +208,8 @@ void main() {
 
 export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
   readonly count: number;
+  /** The pixel size to draw for, when drawn somewhere other than the eye (see LowResSplats). */
+  renderSizeOverride: Vector2 | null = null;
   /** GPU memory its data texture takes, bytes. */
   readonly bytes: number;
   private readonly texture: DataTexture;
@@ -281,6 +283,10 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     splatWork.draws++;
     splatWork.splatsDrawn += this.count;
     const size = this.material.uniforms.renderSize!.value as Vector2;
+    if (this.renderSizeOverride) {
+      size.copy(this.renderSizeOverride);
+      return;
+    }
     const cams = (camera as Camera & { cameras?: (Camera & { viewport?: { z: number; w: number } })[] }).cameras;
     const vp = cams?.[0]?.viewport;
     if (vp && vp.z > 0) size.set(vp.z, vp.w);

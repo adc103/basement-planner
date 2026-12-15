@@ -56,6 +56,12 @@ page with **Import capture**, then line it up with **Align photo capture**
   space with the scan, or with the planned finishes if there is no scan. With
   an image model connected, gaps the scan never saw can be filled in.
 
+**Scan resolution** (under Photo capture, once a capture is imported) draws
+the scan in cut-outs at a lower resolution: 70% is about half the work for
+the headset's GPU and looks the same on a real scan; 50% is faster and a
+little softer. It matters most standing close to a cut, where the scan fills
+the view. `?splat=lowres:0.7` sets it from the address instead.
+
 The scan is optional. Everything else works without one.
 
 ### Ask AI
@@ -171,6 +177,15 @@ IWER is IWSDK's in-browser XR emulator, so most work can be tested without a
 headset. To try it on a Quest, run `npm run dev` and open the network URL it
 prints in the Quest Browser on the same Wi-Fi, then accept the local
 certificate warning.
+
+**Splat benchmark.** `scripts/bench/cutout.html` (run with
+`scripts/bench-cutout.mjs` in the managed browser) draws cut-out splats with
+the app's own set builder, pruner and renderer from five eye positions, timed
+with GPU queries, with exact fragment counts and an image diff between
+variants. It uses a synthetic basement by default, or a real scan kept out of
+git in `local-data/` (`?scan=/local-data/scan.spz&toplan=…&win=…`); `?free=`
+renders a whole scan from one pose to compare with the hyperscape-spz-tools
+viewer.
 
 `iwsdk.config.json` is the project authority (scene, assets, XR features).
 See `AGENTS.md` for the IWSDK conventions this project follows.

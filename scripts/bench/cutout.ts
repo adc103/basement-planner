@@ -10,10 +10,17 @@
  * dev server; results land in window.benchResult (see scripts/bench-cutout.mjs).
  */
 import {
+  Matrix4,
   CustomBlending,
   FloatType,
+  HalfFloatType,
+  LinearFilter,
+  Mesh,
   OneFactor,
+  OneMinusSrcAlphaFactor,
+  OrthographicCamera,
   PerspectiveCamera,
+  PlaneGeometry,
   Scene,
   ShaderMaterial,
   WebGLRenderer,
@@ -22,15 +29,18 @@ import {
 import { CutSplatMesh } from '../../src/capture/cut-splat-mesh';
 import { revealClip, writeClipUniforms, type ClipWindow } from '../../src/capture/reveal-clip';
 import { buildCutData, FLOATS_PER_SPLAT } from '../../src/core/cutSplatData';
+import { addSh, shBasis } from '../../src/core/shBake';
 import { applyPruneMask, Pruner } from '../../src/core/cutPrune';
-import type { DecodedSplats } from '../../src/core/hyperscapeSpz';
+import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../../src/core/hyperscapeSpz';
 import type { VisRegion, VisWindow } from '../../src/core/splatVisibility';
 
-type Variant = { name: string; defines: Record<string, number>; packed?: boolean };
+/** share: the pruner's bar (see cutPrune's PRUNE_MIN_SHARE), in 255ths; default 1. scale: splats drawn offscreen at this share of each side, then laid over the frame. */
+type Variant = { name: string; defines: Record<string, number>; packed?: boolean; share?: number; scale?: number };
 declare global {
   interface Window {
     benchResult?: unknown;
     benchVariants?: Variant[];
+    benchImages?: Record<string, string>;
   }
 }
 
@@ -173,53 +183,229 @@ function makeScan(): DecodedSplats {
 }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-// The wall along x at z 0: o at x -3, d +x, n = (-d.z, d.x) = +z, so "across" is z. Eyes are on +z.
-const outline =
-  CUT === 'wall'
-    ? [
-        { u: 0, v: 0 },
-        { u: 6, v: 0 },
-        { u: 6, v: 2.4 },
-        { u: 0, v: 2.4 },
-      ]
-    : [
-        { u: 2.55, v: 0 },
-        { u: 3.45, v: 0 },
-        { u: 3.45, v: 2.03 },
-        { u: 2.55, v: 2.03 },
-      ];
-const clipWindow: ClipWindow = { ox: -3, oz: 0, dx: 1, dz: 0, b0: -0.1, b1: 0.1, a0: -0.08, a1: 0.08, outline };
-const region: VisRegion = { minX: -3, maxX: 3, minY: 0.7, maxY: 2.1, minZ: 0.1, maxZ: 5 };
+/**
+ * A real scan: ?scan=/local-data/scan.spz (a Hyperscape SPZ, z up) is turned
+ * into plan space (y up, plan z = -scan y), as the app does once a capture is placed.
+ */
+const SCAN_URL = q.get('scan');
+const Z_UP_TO_PLAN = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+// ?toplan=16 numbers (column-major): the scan's placement, as the app's splatToPlan gives it.
+const TO_PLAN = q.get('toplan')?.split(',').map(Number) ?? (SCAN_URL ? Z_UP_TO_PLAN : IDENTITY);
+
+/**
+ * The cut: ?win=ox,oz,dx,dz,u0,u1,top (plan-space metres): a wall line from
+ * (ox, oz) along (dx, dz), the hole from u0 to u1 along it and from the floor
+ * to top. Eyes stand on the left of the line (+(-dz, dx)). Defaults: the
+ * synthetic room's doorway, or its whole wall with cut=wall.
+ */
+const [ox, oz, wdx, wdz, u0, u1, top, bottom = 0] = (
+  q.get('win') ?? (CUT === 'wall' ? '-3,0,1,0,0,6,2.4' : '-3,0,1,0,2.55,3.45,2.03')
+)
+  .split(',')
+  .map(Number) as number[];
+// The wall's thickness (?thick=, metres): its two faces bound the hole.
+const half = Number(q.get('thick') ?? 0.16) / 2;
+const len = Math.hypot(wdx!, wdz!);
+const tx = wdx! / len,
+  tz = wdz! / len;
+const outline = [
+  { u: u0!, v: bottom },
+  { u: u1!, v: bottom },
+  { u: u1!, v: top! },
+  { u: u0!, v: top! },
+];
+const clipWindow: ClipWindow = {
+  ox: ox!,
+  oz: oz!,
+  dx: tx,
+  dz: tz,
+  b0: -half - 0.03,
+  b1: half + 0.03,
+  a0: -half,
+  a1: half,
+  outline,
+};
+// Plan-space helpers: a point at `along` the wall and `out` metres to the eye side.
+const nx = -tz,
+  nz = tx;
+const mid = (u0! + u1!) / 2;
+const at = (along: number, out: number, y: number): [number, number, number] => [
+  ox! + tx * along + nx * out,
+  y,
+  oz! + tz * along + nz * out,
+];
+// The eye side: 3 m either way along the wall and 0.1 to 5 m out, as an axis-aligned box.
+const corners = [at(mid - 3, 0.1, 0), at(mid + 3, 0.1, 0), at(mid - 3, 5, 0), at(mid + 3, 5, 0)];
+const region: VisRegion = {
+  minX: Math.min(...corners.map((c) => c[0])),
+  maxX: Math.max(...corners.map((c) => c[0])),
+  minY: 0.7,
+  maxY: 2.1,
+  minZ: Math.min(...corners.map((c) => c[2])),
+  maxZ: Math.max(...corners.map((c) => c[2])),
+};
 const visWindow: VisWindow = { ...clipWindow, eyeSide: 1, eyeRegion: region };
 
-/** Eye positions and where they look. */
+/** Eye positions and where they look, around the cut. */
 const VIEWS: { name: string; eye: [number, number, number]; at: [number, number, number] }[] = [
-  { name: 'straight 1.5 m', eye: [0, 1.6, 1.5], at: [0, 1.2, -3] },
-  { name: 'straight 3 m', eye: [0, 1.6, 3], at: [0, 1.2, -3] },
-  { name: 'oblique 45deg 2 m', eye: [1.5, 1.6, 1.5], at: [-1, 1.2, -1] },
-  { name: 'cut at edge of view', eye: [0, 1.6, 2], at: [2.2, 1.4, 0] },
-  { name: 'close 0.6 m', eye: [0.2, 1.5, 0.6], at: [0, 1.2, -3] },
+  { name: 'straight 1.5 m', eye: at(mid, 1.5, 1.6), at: at(mid, -3, 1.2) },
+  { name: 'straight 3 m', eye: at(mid, 3, 1.6), at: at(mid, -3, 1.2) },
+  { name: 'oblique 45deg 2 m', eye: at(mid + 1.5, 1.5, 1.6), at: at(mid - 1, -1, 1.2) },
+  { name: 'cut at edge of view', eye: at(mid, 2, 1.6), at: at(mid + 2.2, 0, 1.4) },
+  { name: 'close 0.6 m', eye: at(mid + 0.2, 0.6, 1.5), at: at(mid, -3, 1.2) },
 ];
+
+async function loadScan(url: string): Promise<DecodedSplats> {
+  let raw = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  if (!isHyperscapeSpz(raw)) raw = await gunzip(raw);
+  // As the app's cut-out sets: up to degree-3 colour, baked toward the hole.
+  return decodeHyperscapeSpz(raw, 3);
+}
+
+/**
+ * ?free=ex,ey,ez,yaw,pitch,hfov: no cut. The whole scan from that eye, in the
+ * scan's own z-up frame, posed as the hyperscape-spz-tools viewer's setPose
+ * (degrees; forward = (cos p cos y, cos p sin y, sin p), fov horizontal), to
+ * compare a frame with that viewer. Colour is evaluated for the direction from
+ * the eye, splats are sorted back to front by distance from it.
+ */
+function subset(s: DecodedSplats, keep: number[]): DecodedSplats {
+  const pick = (a: Float32Array, k: number) => {
+    const out = new Float32Array(keep.length * k);
+    keep.forEach((i, j) => out.set(a.subarray(i * k, i * k + k), j * k));
+    return out;
+  };
+  return {
+    ...s,
+    count: keep.length,
+    centers: pick(s.centers, 3),
+    scales: pick(s.scales, 3),
+    quats: pick(s.quats, 4),
+    opacity: pick(s.opacity, 1),
+    rgb: pick(s.rgb, 3),
+    sh: s.sh.map((band, b) => pick(band, [9, 15, 21][b]!)),
+  };
+}
+
+async function freeView(log: (t: string) => void): Promise<void> {
+  const [ex, ey, ez, yawDeg, pitchDeg, hfovDeg] = q.get('free')!.split(',').map(Number) as number[];
+  let scan = await loadScan(SCAN_URL!);
+  // ?beyond=1: only splats past the cut's wall (more than half its thickness on the far side), for a cut's ground truth.
+  if (q.get('beyond')) {
+    const m = TO_PLAN,
+      keep: number[] = [];
+    for (let i = 0; i < scan.count; i++) {
+      const x = scan.centers[i * 3]!,
+        y = scan.centers[i * 3 + 1]!,
+        z = scan.centers[i * 3 + 2]!;
+      const px = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
+        pz = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+      if ((px - ox!) * nx + (pz - oz!) * nz < -half) keep.push(i);
+    }
+    scan = subset(scan, keep);
+  }
+  const n = scan.count;
+  const eye = [ex!, ey!, ez!];
+  const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++)
+    dist[i] = Math.hypot(
+      scan.centers[i * 3]! - eye[0]!,
+      scan.centers[i * 3 + 1]! - eye[1]!,
+      scan.centers[i * 3 + 2]! - eye[2]!,
+    );
+  const order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => dist[b]! - dist[a]!);
+  const data = new Float32Array(n * FLOATS_PER_SPLAT);
+  const w = new Float64Array(15);
+  const at = [0, 0, 0];
+  for (let o = 0; o < n; o++) {
+    const i = order[o]!,
+      c = i * 3,
+      f = o * FLOATS_PER_SPLAT;
+    data.set([scan.centers[c]!, scan.centers[c + 1]!, scan.centers[c + 2]!, scan.opacity[i]!], f);
+    data.set(scan.quats.subarray(i * 4, i * 4 + 4), f + 4);
+    data.set(scan.scales.subarray(c, c + 3), f + 8);
+    data.set(scan.rgb.subarray(c, c + 3), f + 12);
+    if (scan.sh.length) {
+      const d = dist[i]! || 1;
+      shBasis(
+        (scan.centers[c]! - eye[0]!) / d,
+        (scan.centers[c + 1]! - eye[1]!) / d,
+        (scan.centers[c + 2]! - eye[2]!) / d,
+        w,
+      );
+      ((at[0] = i * 9), (at[1] = i * 15), (at[2] = i * 21));
+      addSh(data, f + 12, scan.sh, at, w);
+    }
+    for (let k = 12; k < 15; k++) data[f + k] = Math.max(0, data[f + k]!);
+  }
+  log(`free view: ${n.toLocaleString()} splats sorted and coloured for the eye`);
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  const renderer = new WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.setClearColor(0x000000, 1);
+  const scene = new Scene();
+  const mesh = new CutSplatMesh(data, false, false);
+  mesh.material.stencilWrite = false;
+  mesh.material.depthTest = false;
+  scene.add(mesh);
+  writeClipUniforms(revealClip, []);
+  const r = Math.PI / 180,
+    yaw = yawDeg! * r,
+    pitch = pitchDeg! * r;
+  const vfov = (2 * Math.atan(Math.tan((hfovDeg! * r) / 2) * (H / W))) / r;
+  const camera = new PerspectiveCamera(vfov, W / H, 0.1, 1500);
+  camera.up.set(0, 0, 1);
+  camera.position.set(ex!, ey!, ez!);
+  camera.lookAt(ex! + Math.cos(pitch) * Math.cos(yaw), ey! + Math.cos(pitch) * Math.sin(yaw), ez! + Math.sin(pitch));
+  camera.updateMatrixWorld();
+  // ?viaplan=1: the same frame drawn through the placement (mesh in plan space, camera moved with it), to test that path.
+  if (q.get('viaplan')) {
+    const m = new Matrix4().fromArray(TO_PLAN);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(m);
+    mesh.matrixWorldNeedsUpdate = true;
+    camera.matrixAutoUpdate = false;
+    camera.matrix.premultiply(m);
+    camera.matrixWorldNeedsUpdate = true;
+    camera.updateMatrixWorld(true);
+  }
+  renderer.render(scene, camera);
+  window.benchImages = { bench: canvas.toDataURL('image/png') };
+  window.benchResult = { free: true, splats: n };
+}
 
 async function main() {
   const log = (t: string) => ((document.getElementById('log')!.textContent += t + '\n'), console.info('[bench] ' + t));
   let t0 = performance.now();
-  const scan = makeScan();
+  const scan = SCAN_URL ? await loadScan(SCAN_URL) : makeScan();
   log(`scan: ${scan.count.toLocaleString()} splats in ${Math.round(performance.now() - t0)} ms`);
   t0 = performance.now();
-  let data = buildCutData(scan, IDENTITY, [visWindow], region);
+  let data = buildCutData(scan, TO_PLAN, [visWindow], region);
   const full = data.length / FLOATS_PER_SPLAT;
   log(`set: ${full.toLocaleString()} splats in ${Math.round(performance.now() - t0)} ms`);
+  // Pruned once; each bar (share, in 255ths) is a different keep mask over the same shares.
+  const pruned = new Map<number, Float32Array>();
+  let pruner: Pruner | null = null;
   if (PRUNE) {
     t0 = performance.now();
-    const pruner = new Pruner(data, IDENTITY, [visWindow], region);
+    pruner = new Pruner(data, TO_PLAN, [visWindow], region);
     while (!pruner.step());
-    const { keep, eyes } = pruner.result();
-    if (keep) data = applyPruneMask(data, keep);
-    log(
-      `pruned: ${(data.length / FLOATS_PER_SPLAT).toLocaleString()} kept from ${eyes} eyes in ${Math.round(performance.now() - t0)} ms`,
-    );
+    log(`pruned from ${pruner.result().eyes} eyes in ${Math.round(performance.now() - t0)} ms`);
   }
+  const prunedAt = (share: number): Float32Array => {
+    if (!pruner) return data;
+    let d = pruned.get(share);
+    if (!d) {
+      const { keep } = pruner.result(share / 255);
+      d = keep ? applyPruneMask(data, keep) : data;
+      pruned.set(share, d);
+      log(`bar ${share}/255: ${(d.length / FLOATS_PER_SPLAT).toLocaleString()} splats kept`);
+    }
+    return d;
+  };
+  data = prunedAt(1);
   const count = data.length / FLOATS_PER_SPLAT;
 
   const canvas = document.createElement('canvas');
@@ -234,41 +420,96 @@ async function main() {
     GPU_DISJOINT_EXT: number;
   } | null;
   const scene = new Scene();
-  // One mesh per data format, alone (without the app's stencil mask and depth passes).
-  const meshes = [false, true].map((packed) => {
-    const t = performance.now();
-    const m = new CutSplatMesh(data.slice(), false, packed);
-    log(
-      `${packed ? 'packed' : 'float'} mesh: ${(m.bytes / 1048576).toFixed(1)} MB, made in ${Math.round(performance.now() - t)} ms`,
-    );
-    m.material.stencilWrite = false;
-    m.material.depthTest = false;
-    m.visible = false;
-    scene.add(m);
+  // One mesh per data format and pruning bar, alone (without the app's stencil mask and depth passes).
+  const meshes = new Map<string, CutSplatMesh>();
+  const meshFor = (v: Variant): CutSplatMesh => {
+    const key = `${v.packed ? 1 : 0}|${v.share ?? 1}`;
+    let m = meshes.get(key);
+    if (!m) {
+      const d = prunedAt(v.share ?? 1);
+      const t = performance.now();
+      m = new CutSplatMesh(d.slice(), false, !!v.packed);
+      log(
+        `${key}: ${(d.length / FLOATS_PER_SPLAT).toLocaleString()} splats, ${(m.bytes / 1048576).toFixed(1)} MB, made in ${Math.round(performance.now() - t)} ms`,
+      );
+      // The set stays in the scan's frame (as in the app, where the mesh hangs under it).
+      m.matrixAutoUpdate = false;
+      m.matrix.fromArray(TO_PLAN);
+      // Without this, three keeps the identity world matrix (matrixAutoUpdate is off).
+      m.matrixWorldNeedsUpdate = true;
+      m.material.stencilWrite = false;
+      m.material.depthTest = false;
+      m.visible = false;
+      scene.add(m);
+      meshes.set(key, m);
+    }
     return m;
-  });
-  let mesh = meshes[0]!;
-  writeClipUniforms(revealClip, [clipWindow]);
+  };
+  let mesh!: CutSplatMesh;
+  // ?noclip=1: no per-splat clip, to tell the clip from the set (debugging).
+  writeClipUniforms(revealClip, q.get('noclip') ? [] : [clipWindow]);
   // Quest 3 eye: 52 x 48 degree half-angles.
   const camera = new PerspectiveCamera(96, Math.tan((52 * Math.PI) / 180) / Math.tan((48 * Math.PI) / 180), 0.05, 50);
+  const live = { EARLY_REJECT: 1, ALPHA_CUTOFF: 1 };
   const variants: Variant[] = window.benchVariants ?? [
-    { name: 'full kernel for every splat', defines: { EARLY_REJECT: 0, ALPHA_CUTOFF: 1 } },
-    { name: 'early skip', defines: { EARLY_REJECT: 1, ALPHA_CUTOFF: 1 } },
-    { name: 'early skip, 32 bytes', defines: { EARLY_REJECT: 1, ALPHA_CUTOFF: 1 }, packed: true },
-    { name: 'early skip, cutoff 2/255', defines: { EARLY_REJECT: 1, ALPHA_CUTOFF: 2 } },
-    { name: 'early skip, cutoff 4/255', defines: { EARLY_REJECT: 1, ALPHA_CUTOFF: 4 } },
+    { name: 'live', defines: live, packed: true },
+    { name: 'splats at 70%', defines: live, packed: true, scale: 0.7 },
+    { name: 'splats at 50%', defines: live, packed: true, scale: 0.5 },
   ];
+
+  // Low-resolution pass: the splats into a transparent half-float target (same premultiplied blending,
+  // so colour and coverage are exactly what they would add to the frame), then laid over the frame.
+  const lowTargets = new Map<number, WebGLRenderTarget>();
+  const quadScene = new Scene();
+  const quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadMaterial = new ShaderMaterial({
+    uniforms: { map: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }',
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    depthTest: false,
+    depthWrite: false,
+  });
+  quadScene.add(new Mesh(new PlaneGeometry(2, 2), quadMaterial));
+  let scale = 1;
+  const draw = () => {
+    if (scale >= 1) return renderer.render(scene, camera);
+    let target = lowTargets.get(scale);
+    if (!target) {
+      target = new WebGLRenderTarget(Math.round(W * scale), Math.round(H * scale), {
+        type: HalfFloatType,
+        minFilter: LinearFilter,
+        magFilter: LinearFilter,
+        depthBuffer: false,
+      });
+      lowTargets.set(scale, target);
+    }
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    quadMaterial.uniforms.map!.value = target.texture;
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(quadScene, quadCamera);
+    renderer.autoClear = auto;
+  };
 
   const timeFrame = async (): Promise<number> => {
     if (!timer) {
       const t = performance.now();
-      renderer.render(scene, camera);
+      draw();
       gl.finish();
       return performance.now() - t;
     }
     const query = gl.createQuery()!;
     gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
-    renderer.render(scene, camera);
+    draw();
     gl.endQuery(timer.TIME_ELAPSED_EXT);
     gl.finish();
     for (let i = 0; i < 400 && !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE); i++)
@@ -302,15 +543,22 @@ void main() {
     c.blendDst = OneFactor;
     return c;
   };
-  const countFragments = (): { shaded: number; blended: number } => {
+  const countTargets = new Map<number, WebGLRenderTarget>([[1, countTarget]]);
+  const countFragments = (at = 1): { shaded: number; blended: number } => {
+    let target = countTargets.get(at);
+    if (!target)
+      countTargets.set(
+        at,
+        (target = new WebGLRenderTarget(Math.round(W * at), Math.round(H * at), { type: FloatType })),
+      );
     const real = mesh.material;
     mesh.material = countMaterial(real);
-    renderer.setRenderTarget(countTarget);
+    renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(scene, camera);
-    const px = new Float32Array(W * H * 4);
-    renderer.readRenderTargetPixels(countTarget, 0, 0, W, H, px);
+    const px = new Float32Array(target.width * target.height * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, px);
     renderer.setRenderTarget(null);
     renderer.setClearColor(0x000000, 1);
     mesh.material.dispose();
@@ -338,9 +586,10 @@ void main() {
     // Alternate the variants frame by frame, so drift (other work on the machine) hits all of them alike.
     const times = variants.map(() => [] as number[]);
     const use = (v: Variant) => {
-      mesh.visible = false;
-      mesh = meshes[v.packed ? 1 : 0]!;
+      if (mesh) mesh.visible = false;
+      mesh = meshFor(v);
       mesh.visible = true;
+      scale = v.scale ?? 1;
       Object.assign(mesh.material.defines, v.defines);
       mesh.material.needsUpdate = true;
     };
@@ -361,7 +610,8 @@ void main() {
       const img = pixels();
       let maxDiff = 0,
         diffPixels = 0,
-        lit = 0;
+        lit = 0,
+        sq = 0;
       for (let p = 0; p < img.length; p += 4) {
         if (img[p]! + img[p + 1]! + img[p + 2]! > 6) lit++;
         if (!baseline) continue;
@@ -371,13 +621,33 @@ void main() {
           Math.abs(img[p + 2]! - baseline[p + 2]!),
         );
         if (d > 2) diffPixels++;
+        for (let c = 0; c < 3; c++) sq += (img[p + c]! - baseline[p + c]!) ** 2;
         maxDiff = Math.max(maxDiff, d);
       }
       baseline ??= img;
-      const { shaded, blended } = countFragments();
+      if (q.get('images') && view.name === q.get('images'))
+        (window.benchImages ??= {})[v.name] = canvas.toDataURL('image/png');
+      const counted = countFragments(scale);
+      // Laying the low-resolution image over the frame costs one more fragment per pixel it covers.
+      const shaded = counted.shaded + (scale < 1 ? lit : 0),
+        blended = counted.blended;
       const sorted = times[k]!.sort((x, y) => x - y);
       const ms = sorted[Math.floor(sorted.length / 2)]!;
-      results.push({ view: view.name, variant: v.name, ms, maxDiff, diffPixels, lit: lit / (W * H), shaded, blended });
+      // PSNR over the lit pixels (dB; higher is closer, 40+ is hard to tell apart).
+      const mse = sq / Math.max(1, lit * 3);
+      const psnr = baseline === img ? 99 : mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse);
+      results.push({
+        view: view.name,
+        variant: v.name,
+        ms,
+        maxDiff,
+        diffPixels,
+        lit: lit / (W * H),
+        shaded,
+        blended,
+        splats: mesh.geometry.instanceCount,
+        psnr,
+      });
       log(
         `${view.name} | ${v.name}: ${ms.toFixed(1)} ms (median of ${sorted.length}), lit ${((100 * lit) / (W * H)).toFixed(1)}%, max diff ${maxDiff}, ${diffPixels} px differ`,
       );
@@ -395,6 +665,9 @@ void main() {
   };
 }
 
-main().catch((e) => {
+(q.get('free')
+  ? freeView((t) => ((document.getElementById('log')!.textContent += t + '\n'), console.info('[bench] ' + t)))
+  : main()
+).catch((e) => {
   window.benchResult = { error: String(e?.stack ?? e) };
 });
