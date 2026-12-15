@@ -13,6 +13,14 @@ describe('splat settings from the page address', () => {
   });
   it('overrides single keys and ignores junk', () => {
     const s = parseSplatSettings('?splat=prune:0,nope:3,hz:-1').settings;
-    expect(s).toEqual({ prune: 0, hz: DEFAULT_SPLAT_SETTINGS.hz });
+    expect(s).toEqual({ prune: 0, hz: DEFAULT_SPLAT_SETTINGS.hz, early: DEFAULT_SPLAT_SETTINGS.early });
+  });
+});
+
+describe('early skip switch', () => {
+  it('is on by default, off in stock and with early:0', () => {
+    expect(DEFAULT_SPLAT_SETTINGS.early).toBe(1);
+    expect(parseSplatSettings('?splat=stock').settings.early).toBe(0);
+    expect(parseSplatSettings('?splat=early:0').settings).toEqual({ ...DEFAULT_SPLAT_SETTINGS, early: 0 });
   });
 });
