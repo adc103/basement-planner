@@ -56,11 +56,14 @@ page with **Import capture**, then line it up with **Align photo capture**
   space with the scan, or with the planned finishes if there is no scan. With
   an image model connected, gaps the scan never saw can be filled in.
 
-**Scan resolution** (under Photo capture, once a capture is imported) draws
-the scan in cut-outs at a lower resolution: 70% is about half the work for
-the headset's GPU and looks the same on a real scan; 50% is faster and a
-little softer. It matters most standing close to a cut, where the scan fills
-the view. `?splat=lowres:0.7` sets it from the address instead.
+**Scan resolution** (under Photo capture on the page, and in the headset's
+Settings, once a capture is imported) draws the scan in cut-outs at a lower
+resolution. 70%, the default, is about half the work for the headset's GPU and
+looks the same on a real scan; 50% is faster and a little softer. It matters
+most standing close to a cut, where the scan fills the view. Below Full the
+headset runs at 90 Hz while the scan shows; at Full it holds 72 Hz.
+`?splat=lowres:0.7` sets the resolution from the address instead, and
+`?splat=hz:72` the rate.
 
 The scan is optional. Everything else works without one.
 

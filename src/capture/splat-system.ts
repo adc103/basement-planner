@@ -7,7 +7,7 @@ import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, planSpace, roomState } from '../app/plan-space.js';
-import { describeSplatSettings, scanResolution, splatSettings } from './splat-settings.js';
+import { describeSplatSettings, scanFrameRate, scanResolution, splatSettings } from './splat-settings.js';
 import { CutSplats } from './cut-splats.js';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
@@ -71,7 +71,8 @@ export class SplatSystem extends createSystem({
   /** The frame this system last set the splat's visibility and pose. */
   private appliedFrame = -1;
   /** The frame rate asked for while the scan shows (and what to go back to). */
-  private rateShown: boolean | null = null;
+  /** The rate last asked for: the scan's (Hz) while it shows, 0 for the headset's fastest; null = not yet. */
+  private rateShown: number | null = null;
   private rateSession: XRSession | null = null;
   private readonly foveation = new SplatFoveation();
   private readonly restoreFoveation = () => this.foveation.restore();
@@ -200,10 +201,11 @@ export class SplatSystem extends createSystem({
   }
 
   /**
-   * A steady rate while the scan is drawn (splatSettings.hz, 72 by default),
+   * A steady rate while the scan is drawn (scanFrameRate: 90 by default, 72 at Full resolution),
    * the headset's fastest otherwise. Only on a change; the browser may refuse.
    */
   private frameRate(shown: boolean): void {
+    const hz = scanFrameRate(splatSettings, scanResolution());
     const session = this.world.renderer.xr.getSession() as
       (XRSession & { supportedFrameRates?: Float32Array; updateTargetFrameRate?: (r: number) => Promise<void> }) | null;
     if (session !== this.rateSession) {
@@ -211,15 +213,14 @@ export class SplatSystem extends createSystem({
       this.rateSession = session;
       this.rateShown = null;
     }
-    if (shown === this.rateShown || !splatSettings.hz) return;
+    if (!hz) return;
+    const key = shown ? hz : 0;
+    if (key === this.rateShown) return;
     if (!session?.updateTargetFrameRate || !session.supportedFrameRates?.length) return;
-    this.rateShown = shown;
+    this.rateShown = key;
     const rates = [...session.supportedFrameRates];
     const want = shown
-      ? rates.reduce(
-          (best, r) => (Math.abs(r - splatSettings.hz) < Math.abs(best - splatSettings.hz) ? r : best),
-          rates[0]!,
-        )
+      ? rates.reduce((best, r) => (Math.abs(r - hz) < Math.abs(best - hz) ? r : best), rates[0]!)
       : Math.max(...rates);
     session.updateTargetFrameRate(want).then(
       () => (debugLog.live.frameRate = `${want} Hz${shown ? ' (scan showing)' : ''}`),

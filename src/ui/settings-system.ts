@@ -18,6 +18,13 @@ import { setWholeFloorFinish } from '../core/flooring.js';
 import { saveShowPrefs } from '../app/show-layers.js';
 import { setPanelActive } from './panel-active.js';
 import { placePanelInFront } from './spatial-panel.js';
+import { captureService } from '../capture/capture-service.js';
+import {
+  SCAN_RESOLUTIONS,
+  scanResolution,
+  scanResolutionFromAddress,
+  setScanResolution,
+} from '../capture/splat-settings.js';
 
 const PLACEMENT = { distance: 0.72, elevation: 0.01 };
 const DEPTH_KEY = 'bp:depth-occlusion';
@@ -149,6 +156,16 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
         feedback.emit('commit');
         this.say('Floor finish saved. Undo restores the previous finish.');
       });
+    for (const value of SCAN_RESOLUTIONS)
+      on('settings-scan-' + Math.round(value * 100), () => {
+        if (scanResolutionFromAddress) return this.say('Scan resolution is set by ?splat=lowres in the address.');
+        setScanResolution(value);
+        this.say(
+          value < 1
+            ? `Scan drawn at ${Math.round(value * 100)}% in cuts, 90 Hz.`
+            : 'Scan drawn at full resolution in cuts, 72 Hz.',
+        );
+      });
     this.cleanupFuncs.push(() => {
       this.playback.dispose();
       setPanelActive(this.panel, false);
@@ -196,24 +213,20 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       ?.setProperties({ disabled: !choice?.plan || choice.id === variants.active });
     const config = loadAIConfig(),
       prefs = workspacePreferences();
-    this.doc
-      ?.getElementById<UIKit.Text>('settings-model-label')
-      ?.setProperties({
-        text:
-          'Model: ' +
-          (config.provider === 'demo'
-            ? 'Local demo'
-            : (MODEL_PRESETS[config.provider].find((p) => p.id === config.model)?.label ??
-              formatModelSlug(config.model))),
-      });
+    this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({
+      text:
+        'Model: ' +
+        (config.provider === 'demo'
+          ? 'Local demo'
+          : (MODEL_PRESETS[config.provider].find((p) => p.id === config.model)?.label ??
+            formatModelSlug(config.model))),
+    });
     const toggle = (id: string, label: string, value: boolean) => {
       this.doc?.getElementById('settings-' + id)?.setProperties({ variant: 'secondary' });
-      this.doc
-        ?.getElementById('settings-' + id + '-track')
-        ?.setProperties({
-          backgroundColor: value ? '#288c70' : '#62656a',
-          justifyContent: value ? 'flex-end' : 'flex-start',
-        });
+      this.doc?.getElementById('settings-' + id + '-track')?.setProperties({
+        backgroundColor: value ? '#288c70' : '#62656a',
+        justifyContent: value ? 'flex-end' : 'flex-start',
+      });
       this.doc?.getElementById<UIKit.Text>('settings-' + id + '-label')?.setProperties({ text: label });
     };
     toggle('voice', 'Voice replies', prefs.voiceReplies);
@@ -228,6 +241,13 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       ?.setProperties({ text: 'Scene brightness: ' + Math.round(brightness * 100) + '%' });
     this.doc?.getElementById('settings-brightness-less')?.setProperties({ disabled: brightness <= 0.5 });
     this.doc?.getElementById('settings-brightness-more')?.setProperties({ disabled: brightness >= 1.5 });
+    this.doc?.getElementById('settings-scan')?.setProperties({ display: captureService.current ? 'flex' : 'none' });
+    const resolution = scanResolution();
+    for (const value of SCAN_RESOLUTIONS)
+      this.doc?.getElementById('settings-scan-' + Math.round(value * 100))?.setProperties({
+        variant: value === resolution ? 'primary' : 'secondary',
+        disabled: scanResolutionFromAddress,
+      });
     const finish = editTarget().plan.settings.defaultFloorFinish;
     for (const value of FINISHES)
       this.doc
