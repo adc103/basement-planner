@@ -227,13 +227,13 @@ describe('design assistant service', () => {
     const store = new PlanStore(createEmptyPlan());
     const wall = store.edit('Wall', (d) => addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4.5 }))!;
     const plan = store.plan;
-    const first = { reply: 'I drafted an edit.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: 'missing', height: 90 }] } };
-    const corrected = { reply: 'Drafted a 90-inch wall.', proposal: { summary: 'Adjust wall', changes: [{ kind: 'wallHeight', id: wall, height: 90 }] } };
+    const first = { reply: 'I drafted an edit.', proposal: { summary: 'Adjust wall', changes: [{ kind:'patchWall',id:'missing',patch:{height:90}}] } };
+    const corrected = { reply: 'Drafted a 90-inch wall.', proposal: { summary: 'Adjust wall', changes: [{ kind:'patchWall',id:wall,patch:{height:90}}] } };
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(model(first)).mockResolvedValueOnce(model(corrected));
     const onProgress = vi.fn();
     const result = await aiService.ask({
       config, plan, onProgress, selection: { kind: 'wall', id: wall }, marks: [], prompt: 'Make it shorter.',
-      activeProposal: { summary: 'Raise the wall', changes: [{ kind: 'wallHeight', id: wall, height: 100 }] },
+      activeProposal: { summary: 'Raise the wall', changes: [{ kind:'patchWall',id:wall,patch:{height:100}}] },
       history: Array.from({ length: 8 }, (_, i) => ({ prompt: `Question ${i}`, reply: `Answer ${i}` })),
     }, { fetch });
     expect(result).toEqual(corrected);
@@ -248,13 +248,13 @@ describe('design assistant service', () => {
     expect(initial.messages[1]).toMatchObject({ content: 'Question 2' });
     expect(initial.messages.at(-1).content).toContain('Raise the wall');
     expect(initial.messages.at(-1).content).toContain('Make it shorter.');
-    expect(retry.messages.at(-1).content).toContain('Choose a wall that is staying and unlocked.');
+    expect(retry.messages.at(-1).content).toContain('Choose a wall that exists and is unlocked.');
   });
 
   it('uses at most two hidden repairs, including malformed JSON and invalid operation IDs', async () => {
-    const good={reply:'Floors updated.',proposal:{summary:'Floor finish',changes:[{kind:'setDefaultFloorFinish',finish:'lvp',applyToRooms:true}]}};
+    const good={reply:'Floors updated.',proposal:{summary:'Floor finish',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:true}}]}};
     const fetch=vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(completion('not json'))
-      .mockResolvedValueOnce(model({reply:'Wall edit',proposal:{summary:'Fix',changes:[{kind:'wallHeight',id:'missing',height:100}]}}))
+      .mockResolvedValueOnce(model({reply:'Wall edit',proposal:{summary:'Fix',changes:[{kind:'patchWall',id:'missing',patch:{height:100}}]}}))
       .mockResolvedValueOnce(model(good));
     const result=await aiService.ask({config,plan:createEmptyPlan(),selection:null,marks:[],prompt:'Flooring'},{fetch});
     expect(result).toEqual(good);

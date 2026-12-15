@@ -99,11 +99,11 @@ describe('proposal operations and payload', () => {
       changes: [
         { kind: 'addWall', ref: 'partition', a: { x: 0, y: 72 }, b: { x: 144, y: 72 } },
         { kind: 'addOpening', opening: { type: 'door', wallId: 'partition', offset: 50, width: 32, height: 80 } },
-        { kind: 'setWallPaint', id: 'partition', paint: 'gray' },
-        { kind: 'markWallForRemoval', id: wall },
+        { kind:'patchWall',id:'partition',patch:{paint:'gray'}},
+        { kind:'patchWall',id:wall,patch:{demolish:true}},
         { kind: 'placeFixture', fixture: fixtureBox },
-        { kind: 'moveFixture', id: 'bench', move: { x: 42, y: 92, z: 2 } },
-        { kind: 'resizeFixture', id: 'bench', size: { height: 20 } },
+        { kind:'patchFixture',id:'bench',patch:{ x: 42, y: 92, z: 2 }},
+        { kind:'patchFixture',id:'bench',patch:{ height: 20 }},
       ],
     });
     const after = review.effectivePlan(base);
@@ -125,13 +125,13 @@ describe('proposal operations and payload', () => {
     store.edit('Opening', (d) => { addOpening(d, { type: 'door', wallId: wall, offset: 50, width: 30, height: 80 }); });
     const before = store.plan;
     expect(() => applyProposal(before, { summary: 'Invalid', changes: [
-      { kind: 'setWallPaint', id: wall, paint: 'white' },
+      { kind:'patchWall',id:wall,patch:{paint:'white'}},
       { kind: 'addOpening', opening: { type: 'door', wallId: wall, offset: 55, width: 30, height: 80 } },
     ] })).toThrow(/does not fit/);
     expect(before.walls[0]?.paint).toBeNull();
     store.edit('Lock', (d) => { d.walls[0]!.locked = true; });
-    expect(() => applyProposal(store.plan, { summary: 'Paint', changes: [{ kind: 'setWallPaint', id: wall, paint: 'white' }] })).toThrow(/locked/);
-    expect(() => applyProposal(before, { summary: 'Resize', changes: [{ kind: 'resizeFixture', id: 'bench', size: { width: 0 } }] })).toThrow();
+    expect(() => applyProposal(store.plan, { summary: 'Paint', changes: [{ kind:'patchWall',id:wall,patch:{paint:'white'}}] })).toThrow(/locked/);
+    expect(() => applyProposal(before, { summary: 'Resize', changes: [{ kind:'patchFixture',id:'bench',patch:{ width: 0 }}] })).toThrow();
   });
 
   it('serializes a deterministic inch-based payload with marks, bounds and clearances', () => {

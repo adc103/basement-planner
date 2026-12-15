@@ -92,7 +92,7 @@ it('rolls up older chat and omits source from unchanged proposals and repair mes
   for (let i = 0; i < 20; i++) olderHistory = rememberOlderTurn(olderHistory,{prompt:'Question number '+i,reply:'A concise answer '.repeat(10)});
   expect(olderHistory.length).toBeLessThanOrEqual(1600);
   expect(olderHistory).toContain('Question number 19');
-  const invalid = {...proposal,changes:[...proposal.changes,{kind:'wallHeight',id:'unknown',height:88}]};
+  const invalid = {...proposal,changes:[...proposal.changes,{kind:'patchWall',id:'unknown',patch:{height:88}}]};
   const content = (value: unknown) => Response.json({choices:[{message:{content:JSON.stringify(value)}}]});
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(content({reply:'A draft',proposal:invalid})).mockResolvedValueOnce(content({reply:'Ready.'}));
   await aiService.ask({config:defaultAIConfig('custom'),plan:createEmptyPlan(),selection:null,marks:[],

@@ -210,9 +210,12 @@ export function materialProposal(plan: Plan, target: SurfaceTarget, material: Su
   const summary = 'Preview ' + material.label;
   if (material.finish) {
     if (target.kind === 'default-floor')
-      return { summary, changes: [{ kind: 'setDefaultFloorFinish', finish: material.finish, applyToRooms: false }] };
+      return {
+        summary,
+        changes: [{ kind: 'patchSettings', patch: { defaultFloorFinish: material.finish, applyToRooms: false } }],
+      };
     if (target.kind === 'room-floor')
-      return { summary, changes: [{ kind: 'floorFinish', id: target.id, finish: material.finish }] };
+      return { summary, changes: [{ kind: 'patchRoom', id: target.id, patch: { finish: material.finish } }] };
     throw Error('Choose a floor for this finish.');
   }
   const changes: Proposal['changes'] = [];
