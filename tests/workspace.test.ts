@@ -496,7 +496,7 @@ it('moves attachments out of the composer on send, restores them on Stop, and di
   const dispose=vi.spyOn(texture,'dispose'),photo={image,texture,blob:new Blob(['image']),context:undefined};
   const file={kind:'text',name:'takeoff.csv',size:12,text:'Wall,Length'};
   const attachments=new WorkspaceAttachments();attachments.photos.push(photo as never);attachments.files.push(file as never);
-  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,attachments,pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
+  const system=Object.assign(Object.create(WorkspaceSystem.prototype),{doc,attachments,photoCamera:{busy:false},pendingDraft:null,transcript:'Hold',retryDraft:null,playback:{stop:vi.fn()},refreshChatControls:vi.fn()});
   system.paintPhotos();expect(image.parent).toBe(slots.get('ai-photo-thumb-0'));
   const pending=system.takePendingDraft('Hold');
   expect(pending.photos[0]).toBe(photo);expect(pending.files[0]).toBe(file);
