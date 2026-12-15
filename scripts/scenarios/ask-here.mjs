@@ -7,6 +7,7 @@ import {
   cli,
   clickUi,
   enterXR,
+  ensureSession,
   errorsSinceReload,
   freshApp,
   makeChecker,
