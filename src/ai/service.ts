@@ -271,7 +271,7 @@ function repairContext(raw: string): string {
 
 /** Problems as result fields: the sentences, and the fixtures they are about. */
 function flagged(problems: readonly PlanProblem[]): Pick<AIResult, 'warnings' | 'warningFixtures'> {
-  return { warnings: problems.map((p) => p.text), warningFixtures: [...new Set(problems.map((p) => p.fixtureId))] };
+  return { warnings: problems.map((p) => p.text), warningFixtures: [...new Set(problems.map((p) => p.fixtureId).filter(Boolean))] };
 }
 
 export const aiService = {

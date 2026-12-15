@@ -17,6 +17,8 @@ const configSchema = z.object({
   sttModel: z.string().trim().max(256).optional(),
   ttsModel: z.string().trim().max(256).optional(),
   ttsVoice: z.string().trim().max(256).optional(),
+  /** OpenRouter reasoning effort: quick (low, the default) or thorough (the model's own default). */
+  thinking: z.enum(['quick', 'thorough']).optional(),
 });
 export type AIConfig = z.infer<typeof configSchema>;
 type ConfigStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -24,9 +26,9 @@ type ConfigStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export const MODEL_PRESETS: Record<AIProvider, readonly { id: string; label: string }[]> = {
   demo: [],
   openrouter: [
-    { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash' },
     { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5' },
     { id: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+    { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash' },
   ],
   openai: [
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini' },
@@ -57,8 +59,8 @@ function localHost(hostname: string): boolean {
 export function normalizeAIConfig(input: unknown): AIConfig {
   const parsed = configSchema.safeParse(input);
   if (!parsed.success) throw new Error('Enter a valid provider, model, and endpoint.');
-  const { provider, model, voiceModel, apiKey, baseUrl, sttModel, ttsModel, ttsVoice,imageModel } = parsed.data;
-  const voice = { ...(voiceModel ? { voiceModel } : {}), ...(imageModel||provider==='openrouter'?{imageModel:imageModel||DEFAULT_IMAGE_MODEL}:{}), ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
+  const { provider, model, voiceModel, apiKey, baseUrl, sttModel, ttsModel, ttsVoice,imageModel, thinking } = parsed.data;
+  const voice = { ...(thinking === 'thorough' ? { thinking } : {}), ...(voiceModel ? { voiceModel } : {}), ...(imageModel||provider==='openrouter'?{imageModel:imageModel||DEFAULT_IMAGE_MODEL}:{}), ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
   if (provider === 'demo') return defaultAIConfig();
   if (!model) throw new Error('Enter the provider’s Model ID.');
   if (apiKey && /[^!-~]/.test(apiKey)) throw new Error('Enter the API key without spaces or line breaks.');

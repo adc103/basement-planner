@@ -35,6 +35,22 @@ describe('proposal plan check', () => {
     expect(check([box('rug', 130, 84, { width: 96, depth: 60, height: 0.5 })])).toEqual([]);
     expect(check([box('chair', 200, 130)])).toEqual([]);
   });
+  it('lets furniture take the spot of a real piece hidden in the preview', () => {
+    const hide = { kind: 'hideRealRegion', region: HiddenRegionSchema.parse({ id: 'h', label: 'Couch', x: 130, y: 84, z: 0, width: 84, depth: 36, height: 34, yaw: -Math.PI / 2, fixtureId: 'couch' }) } as const;
+    expect(check([box('sectional', 130, 84)])).toEqual(['The sectional overlaps the couch.']);
+    expect(check([hide, box('sectional', 130, 84)])).toEqual([]);
+  });
+  it('finds a new or moved door swinging into furniture that stays put', () => {
+    const door = (offset: number, swing: 'left' | 'right' = 'left'): Proposal['changes'][number] => ({
+      kind: 'addOpening',
+      opening: { type: 'door', wallId: 'partition', offset, width: 32, height: 80, swing, sill: 0, hinge: 'a', kind: 'new' },
+    });
+    // The office table is at y 105-135, west of the partition.
+    expect(check([door(120)])).toEqual(["The door's swing hits the table."]);
+    expect(check([door(120, 'right')])).toEqual([]);
+    expect(check([door(40)])).toEqual([]);
+    expect(check([{ kind: 'patchOpening', id: 'door', patch: { offset: 40 } }])).toEqual([]);
+  });
   it('finds furniture through a wall and in a door swing', () => {
     expect(check([box('cabinet', 238, 130)])).toEqual(['The cabinet runs into a wall.']);
     // The south door is centred 156 in along the south wall and swings into the room.

@@ -111,12 +111,13 @@ function setupAIConnection(doc: Document, activate: () => void): void {
   const tts = doc.querySelector<HTMLInputElement>('#ai-tts-model');
   const voiceId = doc.querySelector<HTMLInputElement>('#ai-tts-voice');
   const preset = doc.querySelector<HTMLSelectElement>('#ai-model-preset');
+  const thinking = doc.querySelector<HTMLSelectElement>('#ai-thinking');
   const reveal = doc.querySelector<HTMLButtonElement>('#ai-reveal-key');
   const test = doc.querySelector<HTMLButtonElement>('#ai-test-connection');
   const signIn = doc.querySelector<HTMLButtonElement>('#ai-openrouter-sign-in');
   const status = doc.getElementById('ai-connection-status');
   const win = doc.defaultView;
-  if (!form || !provider || !key || !model || !voiceModel || !image || !stt || !tts || !voiceId || !url || !preset || !reveal || !test || !signIn || !status || !win) return;
+  if (!form || !provider || !key || !model || !voiceModel || !image || !stt || !tts || !voiceId || !url || !preset || !thinking || !reveal || !test || !signIn || !status || !win) return;
   let current = loadAIConfig();
   let lastDefaultVoice = '';
   let request: AbortController | null = null;
@@ -144,6 +145,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     voiceId.value = voice.ttsVoice;
     lastDefaultVoice = voiceModels({ ...config, ttsVoice: undefined }).ttsVoice;
     url.value = config.baseUrl;
+    thinking.value = config.thinking ?? 'quick';
     maskKey();
     const options = [{ id: '', label: 'Custom model ID' }, ...MODEL_PRESETS[config.provider]];
     preset.replaceChildren(...options.map(({ id, label }) => {
@@ -154,6 +156,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     }));
     preset.value = MODEL_PRESETS[config.provider].some((option) => option.id === config.model) ? config.model : '';
     show('ai-openrouter', config.provider === 'openrouter');
+    show('ai-thinking-row', config.provider === 'openrouter');
     show('ai-custom-endpoint', config.provider === 'custom');
     show('ai-live-settings', config.provider !== 'demo');
     test.hidden = config.provider === 'demo';
@@ -164,7 +167,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     test.disabled = false;
   };
   const draft = (): AIConfig => {
-    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, voiceModel: voiceModel.value, baseUrl: url.value, imageModel:image.value, sttModel: stt.value, ttsModel: tts.value, ttsVoice: voiceId.value });
+    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, voiceModel: voiceModel.value, baseUrl: url.value, imageModel:image.value, sttModel: stt.value, ttsModel: tts.value, ttsVoice: voiceId.value, thinking: thinking.value });
     if (next.provider === 'custom' && current.provider === 'custom' && next.baseUrl !== current.baseUrl && next.apiKey === current.apiKey) {
       return { ...next, apiKey: undefined };
     }
@@ -181,6 +184,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     render(choice === current.provider ? current : defaultAIConfig(choice));
     say('Save AI settings to use this configuration in the headset.');
   });
+  thinking.addEventListener('change', cancelTest);
   for (const field of [url, model, voiceModel, key, image, stt, tts, voiceId]) field.addEventListener('input', () => {
     cancelTest();
     if (field === model && preset.value !== model.value) preset.value = '';
