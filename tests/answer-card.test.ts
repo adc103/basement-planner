@@ -16,10 +16,16 @@ describe('Ask here answer card', () => {
     const atFocus = answerSurface({ proposal: proposal as never, focus: [{ kind: 'fixture', id: 'couch' }] }, null);
     expect(atFocus.anchor).toEqual({ kind: 'element', targetKind: 'fixture', id: 'couch' });
     expect(atFocus.title.length).toBeLessThanOrEqual(48);
-    expect(atFocus.blocks[0]).toMatchObject({ kind: 'actions', items: [{ label: 'Apply' }, { label: 'Discard' }] });
+    expect(atFocus.blocks[0]).toMatchObject({
+      kind: 'actions',
+      items: [{ label: 'Apply' }, { label: 'Discard' }, { label: 'Chat', action: { kind: 'openChat' } }],
+    });
     expect(answerSurface({}, { x: 10, y: 20, z: -1 }).anchor).toEqual({ kind: 'point', x: 10, y: 20, z: 0 });
     const plain = answerSurface({}, null);
     expect(plain.anchor).toEqual({ kind: 'viewer' });
-    expect(plain.blocks[0]).toMatchObject({ kind: 'actions', items: [{ label: 'OK', action: { kind: 'dismiss' } }] });
+    expect(plain.blocks[0]).toMatchObject({
+      kind: 'actions',
+      items: [{ label: 'OK', action: { kind: 'dismiss' } }, { label: 'Chat' }],
+    });
   });
 });
