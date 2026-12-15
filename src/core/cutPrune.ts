@@ -208,11 +208,12 @@ export class Pruner {
     return this.next >= this.work.length;
   }
 
-  result(): { keep: Uint8Array | null; eyes: number } {
+  /** Which splats to keep: those that ever make up minShare of a pixel's colour. */
+  result(minShare = PRUNE_MIN_SHARE): { keep: Uint8Array | null; eyes: number } {
     // Seen from nowhere (no eye could look through some hole): keep everything rather than guess.
     if (this.eyes === 0 || this.windows.some((w) => !this.looked.has(w))) return { keep: null, eyes: this.eyes };
     const keep = new Uint8Array(Math.ceil(this.n / 8));
-    for (let i = 0; i < this.n; i++) if (this.share[i]! >= PRUNE_MIN_SHARE) keep[i >> 3]! |= 1 << (i & 7);
+    for (let i = 0; i < this.n; i++) if (this.share[i]! >= minShare) keep[i >> 3]! |= 1 << (i & 7);
     return { keep, eyes: this.eyes };
   }
 }

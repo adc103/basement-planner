@@ -7,7 +7,7 @@ import { appContext } from '../app/context.js';
 import { debugLog } from '../app/debug-report.js';
 import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, planSpace, roomState } from '../app/plan-space.js';
-import { describeSplatSettings, splatSettings } from './splat-settings.js';
+import { describeSplatSettings, scanResolution, splatSettings } from './splat-settings.js';
 import { CutSplats } from './cut-splats.js';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
@@ -92,7 +92,7 @@ export class SplatSystem extends createSystem({
       this.foveation.restore();
       this.cuts.unload();
     });
-    debugLog.live.splatSettings = describeSplatSettings(splatSettings);
+    debugLog.live.splatSettings = describeSplatSettings(splatSettings, scanResolution());
   }
 
   /** reveal: shown behind see-through windows (the RevealSystem's mask depth). off: not drawn. */

@@ -9,10 +9,11 @@ import { INCH_M } from '../core/units.js';
 import type { Plan } from '../core/plan.js';
 import { LatestJob } from './latest-job.js';
 import { CutSplatMesh } from './cut-splat-mesh.js';
+import { LowResSplats } from './low-res-splats.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { cutWindows } from './cut-windows.js';
 import { debugLog } from '../app/debug-report.js';
-import { splatSettings } from './splat-settings.js';
+import { describeSplatSettings, scanResolution, splatSettings } from './splat-settings.js';
 
 /**
  * GPU memory the cut-out sets may hold together (64 bytes a splat). Past it,
@@ -61,8 +62,13 @@ export class CutSplats {
   private lastShown = new Map<string, number>();
   private frame = 0;
 
+  /** Draws the shown set at the Scan resolution choice in XR, when it is below full. */
+  private readonly lowRes = new LowResSplats(1);
+
   /** The parent the meshes hang under: the scan's upright frame. */
-  constructor(private parent: Group) {}
+  constructor(private parent: Group) {
+    parent.add(this.lowRes.quad);
+  }
 
   get loaded(): boolean {
     return this.count > 0;
@@ -154,6 +160,10 @@ export class CutSplats {
     this.frame++;
     if (set) this.lastShown.set(combo, this.frame);
     for (const [c, m] of this.sets) m.visible = !!set && c === combo;
+    const scale = scanResolution();
+    if (scale !== this.lowRes.scale) debugLog.live.splatSettings = describeSplatSettings(splatSettings, scale);
+    this.lowRes.scale = scale;
+    this.lowRes.show(set ?? null, this.lowRes.scale < 1 && !!this.renderer?.xr.isPresenting);
     this.shown = set ? { combo, count: set.count } : { combo: '', count: 0 };
     if (set) debugLog.live.splatCut = this.notes.get(combo) ?? '';
   }

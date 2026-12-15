@@ -49,3 +49,6 @@ artifacts/
 tests/scans/
 *.spz
 public/test/capture-real*.zip
+
+# Private local test data (real scans, plans): never committed
+local-data/
