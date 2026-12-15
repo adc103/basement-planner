@@ -1,3 +1,4 @@
+import { WorkspaceMarks } from './ui/workspace-marks.js';
 import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
 import { attachmentKind, readAttachment, MAX_FILES, type AIFileAttachment } from './ai/attachments.js';
@@ -9,7 +10,6 @@ import { statusBus } from './app/status-bus.js';
 import { feedback } from './input/feedback.js';
 import { editTarget } from './app/edit-target.js';
 import { registerSpatialTool, type ToolContext } from './tools/tool-host.js';
-import { resolveFixtureModel } from './core/builtinModels.js';
 import { isLiveAI, loadAIConfig, redactAISecrets } from './ai/config.js';
 import {
   aiService,
@@ -22,16 +22,9 @@ import {
 import { captureService } from './capture/capture-service.js';
 import { drawFrameMarks } from './capture/mark-frame.js';
 import {
-  BufferAttribute,
-  BufferGeometry,
   createSystem,
-  DoubleSide,
   Euler,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
   Quaternion,
-  RingGeometry,
   Vector3,
   XRPlane,
   XRMesh,
@@ -43,24 +36,15 @@ import {
   type UIKitMLAsset,
 } from '@iwsdk/core';
 import { AppState, Tool } from './app-state-component.js';
-import { layerShown } from './app/show-layers.js';
 import { appContext } from './app/context.js';
 import type { PlanSession } from './app/planSession.js';
-import { planSpace, roomState } from './app/plan-space.js';
+import { roomState } from './app/plan-space.js';
 import { saveWorkspacePreferences, workspacePreferences } from './app/workspace-preferences.js';
-import type { Fixture, Plan } from './core/plan.js';
 import { buildPhotoContext, buildViewerContext, type AIPhotoContext } from './core/aiContext.js';
 import { VoiceRecorder, VoicePlayback, recordingToWav, transcribe } from './ai/voice.js';
-import { planToWorld, worldToPlan } from './core/alignment.js';
-import { clampFloorMark, pickDesignSurface, pickRecordedMarkSurface, type Ray3 } from './core/pick.js';
-import { pointMarkFromHit, type MarkPoint, type SpatialMark } from './core/marks.js';
 import { faceAt, findRoomFaces } from './core/rooms.js';
-import { INCH_M } from './core/units.js';
 import { RightSelectTracker } from './input/right-select.js';
-import { surfaceProbe } from './tools/surface-probe.js';
 import { headsetText } from './ui/chat-format.js';
-import { RibbonStroke } from './ui/ribbon-stroke.js';
-import { markStrokePositions } from './ui/mark-stroke.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceKeyboard } from './ui/workspace-keyboard.js';
@@ -88,8 +72,6 @@ const PROGRESS: Record<AIProgress, string> = {
   compiling: 'Building 3D model',
   repairing: 'Rechecking changes',
 };
-type PointMark = Extract<SpatialMark, { kind: 'point' }>;
-type SurfaceHit = { p: Ray3['origin']; n: Ray3['dir'] };
 
 export class WorkspaceSystem extends createSystem({
   app: { required: [AppState] },
@@ -101,36 +83,8 @@ export class WorkspaceSystem extends createSystem({
   private panel?: Entity;
   private following = false;
   private doc?: UIKitMLAsset;
-  private readonly rayOrigin = new Vector3();
-  private readonly rayDirection = new Vector3();
-  private readonly markRay = { origin: this.rayOrigin, dir: this.rayDirection };
-  private markPlan?: Plan;
-  private markBoxes = false;
-  private markRects = false;
-  private markSoffits = false;
-  private readonly acceptsMarkFixture = (f: Fixture) =>
-    f.shape === 'rect'
-      ? this.markRects && (this.markBoxes || !f.assetId || !resolveFixtureModel(this.markPlan!.models, f.assetId))
-      : f.shape === 'box' && (f.category === 'soffit' ? this.markSoffits : this.markBoxes);
-  private readonly hit = { p: new Vector3(), n: new Vector3() };
-  private readonly tracker = new RightSelectTracker();
-  private readonly marks: SpatialMark[] = [];
-  private readonly path: MarkPoint[] = [];
-  private readonly overlay = new Group();
-  private readonly material = new MeshBasicMaterial({ color: 0x46e2bc, side: DoubleSide });
-  private readonly savedStrokes = new Mesh(new BufferGeometry(), this.material);
-  private readonly traceRibbon = new RibbonStroke(192);
-  private readonly traceVectors = Array.from({ length: 192 }, () => new Vector3());
-  private readonly tracePoints: Vector3[] = [];
-  private readonly traceNormal = new Vector3();
-  private readonly activeStroke = new Mesh(this.traceRibbon.geometry, this.material);
-  private readonly reticle = new Mesh(new RingGeometry(0.035, 0.047, 32), this.material);
-  private readonly reticleNormal = new Vector3();
-  private readonly reticleZ = new Vector3(0, 0, 1);
-  private readonly reticleQ = new Quaternion();
-  private start: PointMark | null = null;
+  private markings!: WorkspaceMarks;
   private baseId = '';
-  private serial = 0;
   private open = false;
   private marking = false;
   private readonly cameraTracker = new RightSelectTracker();
@@ -214,11 +168,15 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['workspace-mark'], {
         id: 'workspace-mark',
-        onUpdate: (ctx) => this.updateMark(ctx),
+        onUpdate: ({ app }) =>
+          this.markings.update(
+            app,
+            this.input.xr,
+            this.world.renderer.xr.getSession(),
+            !!this.aiRequest || !!this.voiceRequest,
+          ),
         onExit: (ctx) => {
-          this.tracker.reset();
-          this.clearTrace();
-          this.reticle.visible = false;
+          this.markings.exit();
           if (!roomState.ready) ctx.app.setValue(AppState, 'workspaceMarking', false);
         },
       }),
@@ -257,16 +215,7 @@ export class WorkspaceSystem extends createSystem({
         copy: (snapshot) => this.placeArtifactCopy(snapshot),
       });
     setPanelActive(this.panel, false);
-    this.overlay.name = 'AI spatial context';
-    this.activeStroke.frustumCulled = false;
-    this.savedStrokes.name = 'AI saved marks';
-    this.activeStroke.name = 'AI active mark';
-    this.savedStrokes.visible = this.activeStroke.visible = false;
-    this.reticle.name = 'AI mark reticle';
-    this.reticle.visible = false;
-    this.reticle.frustumCulled = false;
-    this.overlay.add(this.savedStrokes, this.activeStroke, this.reticle);
-    planSpace.add(this.overlay);
+    this.markings = new WorkspaceMarks();
     this.world.createTransformEntity(this.viewfinder.mesh);
     const on = (id: string, handler: (app: Entity) => void) => {
       const target = this.doc?.getElementById(id);
@@ -341,10 +290,7 @@ export class WorkspaceSystem extends createSystem({
     });
     on('ai-close', (app) => this.closeWorkspace(app));
     on('ai-mark', (app) => this.beginMark(app));
-    on('ai-clear', () => {
-      this.marks.pop();
-      this.draw();
-    });
+    on('ai-clear', () => this.markings.pop());
     on('ai-demo', (app) => {
       if (!isLiveAI(loadAIConfig())) this.propose(app);
     });
@@ -451,11 +397,7 @@ export class WorkspaceSystem extends createSystem({
       this.stopInput();
       this.chat?.clear();
       this.viewfinder.dispose();
-      this.overlay.removeFromParent();
-      this.savedStrokes.geometry.dispose();
-      this.traceRibbon.dispose();
-      this.reticle.geometry.dispose();
-      this.material.dispose();
+      this.markings.dispose();
     });
   }
 
@@ -467,7 +409,7 @@ export class WorkspaceSystem extends createSystem({
     const current = session.store.plan;
     if (session.review.activeProposal && !session.review.isCurrent(current)) {
       session.review.discard();
-      this.draw();
+      this.markings.draw();
       this.say('The plan changed. Create a fresh proposal.', 'error');
     }
     const xrSession = this.world.renderer.xr.getSession();
@@ -475,7 +417,7 @@ export class WorkspaceSystem extends createSystem({
     const inXR = xrSession !== null;
     if (!inXR && (this.open || session.review.activeProposal || app.getValue(AppState, 'tool') === Tool.Workspace)) {
       session.review.discard();
-      this.marks.length = 0;
+      this.markings.marks.length = 0;
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'workspaceCamera', false);
@@ -483,7 +425,7 @@ export class WorkspaceSystem extends createSystem({
     }
     if (this.baseId !== current.createdAt) {
       this.baseId = current.createdAt;
-      this.clearMarks();
+      this.markings.clear();
     }
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const pressed = this.input.xr.getSelectState('right').active || this.input.xr.getSelectState('left').active;
@@ -556,14 +498,14 @@ export class WorkspaceSystem extends createSystem({
         this.refreshChatControls(isLiveAI(loadAIConfig()));
         this.setText('ai-demo-label', session.review.activeProposal ? 'Try alternative' : 'Preview demo');
       } else {
-        this.clearTrace();
+        this.markings.clearTrace();
         this.hideInput();
       }
     }
     if (marking !== this.marking) {
       this.keyboard?.setEnabled(!marking && !camera && !this.aiRequest && !this.voiceRequest);
       this.marking = marking;
-      this.clearTrace();
+      this.markings.clearTrace();
       setPanelActive(this.panel, show && !marking && !camera);
     }
     if (camera !== this.cameraMode) {
@@ -581,15 +523,14 @@ export class WorkspaceSystem extends createSystem({
     }
     if (app.getValue(AppState, 'workspaceClearMarks')) {
       app.setValue(AppState, 'workspaceClearMarks', false);
-      this.clearMarks();
+      this.markings.clear();
     }
     if (!camera || !show) this.viewfinder.update(this.player.head, false, false);
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.photos.length)
       app.setValue(AppState, 'workspacePhotoCount', this.photos.length);
-    if (app.getValue(AppState, 'workspaceMarkCount') !== this.marks.length)
-      app.setValue(AppState, 'workspaceMarkCount', this.marks.length);
-    this.overlay.visible = !camera && inXR && roomState.ready && (this.marks.length > 0 || this.start !== null);
-    this.reticle.visible = false;
+    if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
+      app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
+    this.markings.show(!camera && inXR && roomState.ready);
     const mic = !!this.voiceRequest && !this.transcribing;
     if (mic !== this.micShown) {
       this.micShown = mic;
@@ -654,13 +595,13 @@ export class WorkspaceSystem extends createSystem({
     if (
       id !== this.selectedId ||
       kind !== this.selectedKind ||
-      this.paintedMarks !== this.marks.length ||
+      this.paintedMarks !== this.markings.marks.length ||
       this.paintedPhotoCount !== this.photos.length ||
       this.paintedFileCount !== this.files.length
     ) {
       this.selectedId = id;
       this.selectedKind = kind;
-      this.paintedMarks = this.marks.length;
+      this.paintedMarks = this.markings.marks.length;
       this.paintedPhotoCount = this.photos.length;
       this.paintedFileCount = this.files.length;
       const context: string[] = [];
@@ -668,11 +609,12 @@ export class WorkspaceSystem extends createSystem({
         context.push(
           'Selected ' + (session.review.effectivePlan(current).fixtures.find((f) => f.id === id)?.category ?? kind),
         );
-      if (this.marks.length) context.push(this.marks.length + (this.marks.length === 1 ? ' mark' : ' marks'));
+      if (this.markings.marks.length)
+        context.push(this.markings.marks.length + (this.markings.marks.length === 1 ? ' mark' : ' marks'));
       if (this.photos.length) context.push(this.photos.length + (this.photos.length === 1 ? ' photo' : ' photos'));
       if (this.files.length) context.push(this.files.length + (this.files.length === 1 ? ' file' : ' files'));
       this.setText('ai-context', context.join(' / '));
-      this.doc?.getElementById('ai-clear')?.setProperties({ display: this.marks.length ? 'flex' : 'none' });
+      this.doc?.getElementById('ai-clear')?.setProperties({ display: this.markings.marks.length ? 'flex' : 'none' });
     }
   }
 
@@ -703,181 +645,19 @@ export class WorkspaceSystem extends createSystem({
       void this.capturePhoto(app);
   }
 
-  private updateMark({ app }: ToolContext): void {
-    this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
-    if (!this.aiRequest && !this.voiceRequest) {
-      const input = this.input.xr;
-      const select = input.getSelectState('right');
-      const hit = interaction.roomPointerActive ? this.markSurface(app) : null;
-      if (hit) {
-        this.reticle.visible = this.overlay.visible = true;
-        planSpace.worldToLocal(this.reticle.position.copy(hit.p));
-        planSpace.getWorldQuaternion(this.reticleQ).invert();
-        this.reticleNormal.copy(hit.n).applyQuaternion(this.reticleQ).normalize();
-        this.reticle.position.addScaledVector(this.reticleNormal, 0.015);
-        this.reticle.quaternion.setFromUnitVectors(this.reticleZ, this.reticleNormal);
-      }
-      const event = this.tracker.update(input, this.world.renderer.xr.getSession(), () => {
-        this.path.length = 0;
-        this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
-        if (this.start) {
-          this.path.push([this.start.x, this.start.y, this.start.z]);
-          this.drawTrace();
-        }
-      });
-      if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
-      if (event) {
-        if (this.start && !event.pressedUi && interaction.roomPointerActive) {
-          if (hit && this.path.length < 96) this.samplePath(hit);
-          const s = this.start;
-          this.marks.push(
-            this.path.length < 3
-              ? s
-              : { id: s.id, surface: s.surface, kind: 'area', points: [...this.path], normal: s.normal! },
-          );
-          this.draw();
-        }
-        this.clearTrace();
-      }
-    } else if (this.start) this.clearTrace();
-  }
-
-  private markSurface(app: Entity): SurfaceHit | null {
-    this.rayOrigin.copy(interaction.ray.origin);
-    this.rayDirection.copy(interaction.ray.direction);
-    const { session, transform } = appContext();
-    const plan = session.review.effectivePlan(session.store.plan);
-    this.markPlan = plan;
-    this.markBoxes = layerShown(app, 'fixtures');
-    this.markRects = layerShown(app, 'pictures');
-    this.markSoffits = layerShown(app, 'ceilings');
-    const start = this.start;
-    // During a floor stroke, project the ray onto the original floor plane
-    // and clip every segment at the nearest real/planned wall face.
-    if (start?.surface === 'floor' && Math.abs(start.z) < 3) {
-      const floorDistance = this.rayDirection.y < -0.0001 ? -this.rayOrigin.y / this.rayDirection.y : Infinity;
-      if (floorDistance <= 0 || floorDistance > 15) return null;
-      this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, floorDistance);
-      const raw = worldToPlan(transform, this.hit.p),
-        last = this.path.at(-1);
-      const radial = clampFloorMark(plan, start, raw);
-      const point = last ? clampFloorMark(plan, { x: last[0], y: last[1] }, radial) : radial;
-      const world = planToWorld(transform, point);
-      this.hit.p.set(world.x, 0, world.z);
-      this.hit.n.set(0, 1, 0);
-      return this.hit;
-    }
-    const picked = pickDesignSurface(
-      plan,
-      transform,
-      this.markRay,
-      layerShown(app, 'planWalls'),
-      this.acceptsMarkFixture,
-    );
-    const recorded = pickRecordedMarkSurface(plan, transform, this.markRay);
-    const surface = picked && (!recorded || picked.distance < recorded.distance) ? picked : recorded;
-    if (surfaceProbe.hit && (!surface || surfaceProbe.p.distanceTo(this.rayOrigin) < surface.distance - 0.015)) {
-      this.hit.p.copy(surfaceProbe.p);
-      this.hit.n.copy(surfaceProbe.n);
-    } else if (surface) {
-      this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, surface.distance);
-      this.hit.n.copy(surface.normal);
-    } else return null;
-    if (this.hit.n.y > 0.5 && Math.abs(this.hit.p.y) < 0.0762) {
-      const point = clampFloorMark(plan, worldToPlan(transform, this.rayOrigin), worldToPlan(transform, this.hit.p));
-      const world = planToWorld(transform, point);
-      this.hit.p.set(world.x, 0, world.z);
-    }
-    return this.hit;
-  }
-
-  private samplePath(hit: SurfaceHit): void {
-    const p = worldToPlan(appContext().transform, hit.p);
-    const z = hit.p.y / INCH_M;
-    const last = this.path.at(-1)!;
-    if (Math.hypot(last[0] - p.x, last[1] - p.y, last[2] - z) < 2) return;
-    const s = this.start!;
-    const n = s.normal!;
-    const off = (p.x - s.x) * n[0] + (p.y - s.y) * n[1] + (z - s.z) * n[2];
-    if (Math.abs(off) < 3) {
-      this.path.push([p.x - off * n[0], p.y - off * n[1], z - off * n[2]]);
-      this.drawTrace();
-    }
-  }
-
-  private draw(): void {
-    this.setStroke(this.savedStrokes, markStrokePositions(this.marks));
-  }
-
-  private drawTrace(): void {
-    const normal = this.start?.normal;
-    if (!normal || !this.path.length) return;
-    const n = this.traceNormal.set(normal[0], normal[2], normal[1]).normalize();
-    const path = this.path;
-    this.tracePoints.length = 0;
-    if (path.length < 3) {
-      for (const p of path) this.traceVertex(p[0], p[1], p[2], n);
-    } else {
-      const first = path[0]!;
-      this.traceVertex(first[0], first[1], first[2], n);
-      for (let i = 0; i < path.length - 1; i++) {
-        const a = path[i]!,
-          b = path[i + 1]!;
-        const dx = b[0] - a[0],
-          dy = b[1] - a[1],
-          dz = b[2] - a[2];
-        const distance = Math.hypot(dx, dy, dz),
-          t = distance > 8 ? 2 / distance : 0.25;
-        this.traceVertex(a[0] + dx * t, a[1] + dy * t, a[2] + dz * t, n);
-        this.traceVertex(b[0] - dx * t, b[1] - dy * t, b[2] - dz * t, n);
-      }
-      const last = path[path.length - 1]!;
-      this.traceVertex(last[0], last[1], last[2], n);
-    }
-    this.traceRibbon.reset();
-    this.traceRibbon.append(this.tracePoints, 0.012, false, n);
-    this.traceRibbon.finish();
-    this.activeStroke.visible = true;
-  }
-
-  private traceVertex(x: number, y: number, z: number, normal: Vector3): void {
-    const p = this.traceVectors[this.tracePoints.length]!;
-    this.tracePoints.push(p.set(x, z, y).multiplyScalar(INCH_M).addScaledVector(normal, 0.014));
-  }
-
   private beginMark(app: Entity): void {
     if (this.aiRequest || this.voiceRequest || app.getValue(AppState, 'workspaceCamera')) return;
     this.keyboard?.blur();
-    this.clearTrace();
+    this.markings.clearTrace();
     app.setValue(AppState, 'workspaceMarking', true);
     say(app, 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
-  }
-
-  private clearMarks(): void {
-    this.clearTrace();
-    if (!this.marks.length) return;
-    this.marks.length = 0;
-    this.draw();
-  }
-
-  private clearTrace(): void {
-    if (!this.start) return;
-    this.start = null;
-    this.path.length = 0;
-    this.activeStroke.visible = false;
-  }
-
-  private setStroke(mesh: Mesh<BufferGeometry, MeshBasicMaterial>, positions: Float32Array): void {
-    mesh.geometry.dispose();
-    mesh.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
-    mesh.visible = positions.length > 0;
   }
 
   private propose(app: Entity): void {
     const { store, review } = appContext().session;
     const plan = store.plan;
     const id = app.getValue(AppState, 'selectedId');
-    const marked = this.marks.at(-1);
+    const marked = this.markings.marks.at(-1);
     const faces = findRoomFaces(plan);
     const p =
       marked?.kind === 'point'
@@ -915,7 +695,7 @@ export class WorkspaceSystem extends createSystem({
         return this.say(
           'For this demo, select a planned wall or a named room. You can also mark a point in a named room.',
         );
-      this.draw();
+      this.markings.draw();
       this.chat?.append('assistant', review.activeProposal!.summary);
       this.refreshChatControls(false);
       this.say('Review the proposed changes below');
@@ -1173,7 +953,7 @@ export class WorkspaceSystem extends createSystem({
     const id = this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
     this.inspectorSelection = undefined;
     const request = new AbortController();
-    const marks = structuredClone(this.marks);
+    const marks = structuredClone(this.markings.marks);
     const head = this.player.head;
     const orientation = head.getWorldQuaternion(new Quaternion());
     const gaze = {
@@ -1779,7 +1559,7 @@ export class WorkspaceSystem extends createSystem({
             ctx,
             this.world.renderer.xr.getCamera().cameras[0] ?? this.world.camera,
             appContext().transform,
-            this.marks,
+            this.markings.marks,
           );
         },
         video,
