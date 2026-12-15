@@ -1,3 +1,4 @@
+import { proposalProblems } from '../core/proposal-check.js';
 import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
 import { z } from 'zod';
 import { SpatialSurfaceSchema, resolveSpatialSurface, type SpatialSurface } from '../core/spatialUI.js';
@@ -47,6 +48,8 @@ export type AIResult = {
   proposal?: Proposal;
   surface?: SpatialSurface;
   issue?: string;
+  /** What the deterministic check still finds wrong with the proposal (see proposalProblems). */
+  warnings?: string[];
 };
 export interface AIRequest {
   hasCapture?: boolean;
@@ -361,12 +364,15 @@ export const aiService = {
     messages.push(user);
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
+    // A valid proposal sent back once for its problems; returned as is if the fix fails.
+    let checked: AIResult | undefined;
     for (let attempt = 0; attempt <= 2; attempt++) {
       onProgress?.(attempt ? 'repairing' : 'waiting');
       let raw: string;
       try {
         raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought);
       } catch (error) {
+        if (checked && !signal?.aborted) return checked;
         if (signal?.aborted || !lastReply) throw error;
         return {
           reply: lastReply,
@@ -389,7 +395,20 @@ export const aiService = {
             }
           }
           signal?.throwIfAborted();
-          return result;
+          const problems = result.proposal ? proposalProblems(plan, applyProposal(plan, result.proposal)) : [];
+          if (problems.length && !checked && attempt < 2) {
+            // One round to fix what the plan check finds; then it ships with warnings.
+            checked = { ...result, warnings: problems };
+            messages.push(
+              { role: 'assistant', content: repairContext(raw) },
+              {
+                role: 'user',
+                content: `The plan check found problems with that proposal:\n- ${problems.join('\n- ')}\nReturn a complete corrected replacement, or return the same proposal and say in reply why it is right as asked. Return only the JSON object.`,
+              },
+            );
+            continue;
+          }
+          return problems.length ? { ...result, warnings: problems } : result;
         } catch (error) {
           signal?.throwIfAborted();
           const message = redactAISecrets(error instanceof Error ? error.message : 'Invalid model.');
@@ -407,6 +426,7 @@ export const aiService = {
           },
         );
     }
+    if (checked) return checked;
     if (!lastReply)
       throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');
     return { reply: lastReply, issue: `The proposal could not be applied after two repair attempts. ${reason}` };

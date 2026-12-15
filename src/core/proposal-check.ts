@@ -1,0 +1,81 @@
+import { fixtureFootprint, fixtureTop } from './fixtures.js';
+import { wallEnds } from './ops.js';
+import type { Fixture, Plan } from './plan.js';
+import { dragClearanceWarning } from './takeoff.js';
+
+type Pt = { x: number; y: number };
+
+/** Whether two convex polygons overlap by more than `slack` inches (separating axis test). */
+function overlaps(a: readonly Pt[], b: readonly Pt[], slack = 0.5): boolean {
+  for (const poly of [a, b])
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!,
+        q = poly[(i + 1) % poly.length]!;
+      const nx = q.y - p.y,
+        ny = p.x - q.x,
+        len = Math.hypot(nx, ny);
+      if (len < 1e-9) continue;
+      const project = (pts: readonly Pt[]) => pts.map((v) => (v.x * nx + v.y * ny) / len);
+      const pa = project(a),
+        pb = project(b);
+      if (Math.min(...pa) >= Math.max(...pb) - slack || Math.min(...pb) >= Math.max(...pa) - slack) return false;
+    }
+  return true;
+}
+
+/** Thin things (rugs, mats) may lie under furniture. */
+const solid = (f: Fixture) =>
+  f.shape === 'box' && f.attachment.kind === 'floor' && f.category !== 'soffit' && f.height >= 2;
+const name = (f: Fixture) => (f.label || f.category).toLowerCase();
+
+/**
+ * What a proposal would leave wrong with the furniture it adds or moves:
+ * overlapping other furniture, running through a wall, blocking a door's
+ * swing or narrowing a hallway. Plain sentences, at most four; empty when
+ * nothing is wrong. Only checks what the proposal changed.
+ */
+export function proposalProblems(before: Plan, after: Plan): string[] {
+  const problems: string[] = [];
+  const changed = after.fixtures.filter((f) => {
+    const old = before.fixtures.find((b) => b.id === f.id);
+    return solid(f) && (!old || JSON.stringify(old) !== JSON.stringify(f));
+  });
+  const walls = after.walls
+    .filter((w) => !w.demolish)
+    .map((w) => {
+      const { a, b } = wallEnds(after, w);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = ((a.y - b.y) / len) * (w.thickness / 2),
+        ny = ((b.x - a.x) / len) * (w.thickness / 2);
+      return {
+        wall: w,
+        poly: [
+          { x: a.x + nx, y: a.y + ny },
+          { x: b.x + nx, y: b.y + ny },
+          { x: b.x - nx, y: b.y - ny },
+          { x: a.x - nx, y: a.y - ny },
+        ],
+      };
+    });
+  const reported = new Set<string>();
+  for (const f of changed) {
+    const foot = fixtureFootprint(after, f);
+    const top = fixtureTop(after, f);
+    for (const other of after.fixtures) {
+      if (other.id === f.id || !solid(other) || reported.has([other.id, f.id].sort().join())) continue;
+      const otherTop = fixtureTop(after, other);
+      if (f.z >= otherTop || other.z >= top) continue;
+      if (overlaps(foot, fixtureFootprint(after, other))) {
+        reported.add([other.id, f.id].sort().join());
+        problems.push(`The ${name(f)} overlaps the ${name(other)}.`);
+      }
+    }
+    if (walls.some(({ wall, poly }) => f.z < wall.height && overlaps(foot, poly, 1)))
+      problems.push(`The ${name(f)} runs into a wall.`);
+    const clearance = dragClearanceWarning(after, 'fixture', f.id);
+    if (clearance === 'Door swing blocked') problems.push(`The ${name(f)} blocks a door's swing.`);
+    else if (clearance)
+      problems.push(`The ${name(f)} leaves a tight hallway (${clearance.replace(/^Tight clearance: /, '')}).`);
+  }
+  return [...new Set(problems)].slice(0, 4);
+}

@@ -1109,7 +1109,8 @@ export class WorkspaceSystem extends createSystem({
           ? result.focus.map((focus) => ({ ...focus, id: review.resolveReference(focus.kind, focus.id) }))
           : result.focus,
       );
-    const reply = result.issue ? `${result.reply}\n\n${result.issue}` : result.reply;
+    const check = result.warnings?.length ? `Check: ${result.warnings.join(' ')}` : '';
+    const reply = [result.reply, result.issue, check].filter(Boolean).join('\n\n');
     this.chat?.finishAssistantTurn(
       reply,
       (performance.now() - this.startedAt) / 1000,
@@ -1146,7 +1147,8 @@ export class WorkspaceSystem extends createSystem({
     const asked = this.askedHere;
     this.askedHere = undefined;
     if (asked && !warning) {
-      const note = cardNote(result.issue ? `${result.reply} ${result.issue}` : result.reply);
+      // Problems lead, so they survive the card's length limit.
+      const note = cardNote([check, result.reply, result.issue].filter(Boolean).join(' '));
       const binding = { owner: review.isCurrent(store.plan) ? review.activeProposal : null };
       if (result.surface) this.showSurface(result.surface, binding, note);
       else {
