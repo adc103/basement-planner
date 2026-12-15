@@ -6,6 +6,8 @@ import { coveredByHiddenRegion } from './hidden-regions.js';
 import type { AIDetectedObject } from './aiContext.js';
 
 type Pt = { x: number; y: number };
+/** One problem: a sentence, and the fixture it is about (to point it out in the room). */
+export type PlanProblem = { text: string; fixtureId: string };
 
 /** Whether two convex polygons overlap by more than `slack` inches (separating axis test). */
 function overlaps(a: readonly Pt[], b: readonly Pt[], slack = 0.5): boolean {
@@ -38,8 +40,11 @@ const name = (f: Fixture) => (f.label || f.category).toLowerCase();
  * Plain sentences, at most four; empty when nothing is wrong. Only checks
  * what the proposal changed.
  */
-export function proposalProblems(before: Plan, after: Plan, real: readonly AIDetectedObject[] = []): string[] {
-  const problems: string[] = [];
+export function proposalProblems(before: Plan, after: Plan, real: readonly AIDetectedObject[] = []): PlanProblem[] {
+  const problems: PlanProblem[] = [];
+  const add = (fixtureId: string, text: string) => {
+    if (!problems.some((p) => p.text === text)) problems.push({ text, fixtureId });
+  };
   const changed = after.fixtures.filter((f) => {
     const old = before.fixtures.find((b) => b.id === f.id);
     return solid(f) && (!old || JSON.stringify(old) !== JSON.stringify(f));
@@ -71,7 +76,7 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
       if (f.z >= otherTop || other.z >= top) continue;
       if (overlaps(foot, fixtureFootprint(after, other))) {
         reported.add([other.id, f.id].sort().join());
-        problems.push(`The ${name(f)} overlaps the ${name(other)}.`);
+        add(f.id, `The ${name(f)} overlaps the ${name(other)}.`);
       }
     }
     for (const object of real) {
@@ -86,14 +91,14 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
         { x: cx - w / 2, y: cy + d / 2 },
       ];
       if (overlaps(foot, box, 2))
-        problems.push(`The ${name(f)} overlaps a real ${object.label.toLowerCase()} in the room.`);
+        add(f.id, `The ${name(f)} overlaps a real ${object.label.toLowerCase()} in the room.`);
     }
     if (walls.some(({ wall, poly }) => f.z < wall.height && overlaps(foot, poly, 1)))
-      problems.push(`The ${name(f)} runs into a wall.`);
+      add(f.id, `The ${name(f)} runs into a wall.`);
     const clearance = dragClearanceWarning(after, 'fixture', f.id);
-    if (clearance === 'Door swing blocked') problems.push(`The ${name(f)} blocks a door's swing.`);
+    if (clearance === 'Door swing blocked') add(f.id, `The ${name(f)} blocks a door's swing.`);
     else if (clearance)
-      problems.push(`The ${name(f)} leaves a tight hallway (${clearance.replace(/^Tight clearance: /, '')}).`);
+      add(f.id, `The ${name(f)} leaves a tight hallway (${clearance.replace(/^Tight clearance: /, '')}).`);
   }
-  return [...new Set(problems)].slice(0, 4);
+  return problems.slice(0, 4);
 }

@@ -382,6 +382,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           cancel(){clearTimeout(timer);delete window.plannerAIScenario.finishReasoning;}
         }),{headers:{'content-type':'text/event-stream'}});
       }
+      if (prompt === 'Stack two crates here') {
+        const [x,y] = context.plan.viewer.inFrontPoint;
+        const crate = (id) => ({kind:'placeFixture',fixture:{id,category:'crate',label:id==='crate-a'?'Crate A':'Crate B',kind:'new',shape:'box',x,y,z:0,width:20,depth:20,height:20,attachment:{kind:'floor'}}});
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Two crates, one on the other.',proposal:{summary:'Two crates',changes:[crate('crate-a'),crate('crate-b')]}})}}]});
+      }
       if (prompt === 'Put a table in front of me') {
         const [x,y] = context.plan.viewer.inFrontPoint;
         return Response.json({choices:[{message:{content:JSON.stringify({reply:'Here is a table in front of you.',proposal:{summary:'Place table nearby',changes:[{
