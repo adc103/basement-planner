@@ -33,7 +33,11 @@ const RIGHT: Record<string, unknown> = {
       ],
     },
   },
-  'Make the table 6 feet long': { reply: 'Done.', proposal: { summary: 'Longer table', changes: [{ kind: 'patchFixture', id: 'table', patch: { width: 72 } }] } },
+  // The office is 6 ft wide, so a 6 ft table turns to run north-south.
+  'Make the table 6 feet long': {
+    reply: 'Done.',
+    proposal: { summary: 'Longer table', changes: [{ kind: 'patchFixture', id: 'table', patch: { width: 72, yaw: Math.PI / 2 } }] },
+  },
   'Put a bookshelf in front of me': {
     reply: 'Done.',
     proposal: {
@@ -48,14 +52,15 @@ const RIGHT: Record<string, unknown> = {
   },
   'I want to take out this wall': { reply: 'Done.', proposal: { summary: 'Remove the west wall', changes: [{ kind: 'patchWall', id: 'west', patch: { demolish: true } }] } },
   'How tall is this wall?': { reply: "It is 8' 0\" tall." },
-  'How big is the family room?': { reply: 'About 165 sq ft.' },
+  'How big is the family room?': { reply: 'About 185 sq ft.' },
   'Turn the couch to face the north wall': { reply: 'Done.', proposal: { summary: 'Turn the couch', changes: [{ kind: 'patchFixture', id: 'couch', patch: { yaw: 0 } }] } },
 };
 
 const fakeProvider = (answers: Record<string, unknown>) =>
   vi.fn<typeof fetch>(async (_url, init) => {
     const request = JSON.parse(String(init?.body));
-    const text: string = request.messages.at(-1).content;
+    // The request is in the last message carrying one (a repair or plan-check round follows it).
+    const text: string = request.messages.findLast((m: { content: unknown }) => String(m.content).includes('User request:')).content;
     const prompt = text.split('\n\nUser request:\n')[1]!;
     return Response.json({ choices: [{ message: { content: JSON.stringify(answers[prompt] ?? { reply: 'I am not sure.' }) } }] });
   });

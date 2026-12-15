@@ -5,8 +5,9 @@ import type { AIViewer } from '../src/core/aiContext';
 
 /**
  * The basement every eval case starts from: a 20 x 14 ft real room with a
- * planned 8 ft partition making an office, a real door, a couch facing a TV
- * on the east wall and a table. Plan inches; x east, y north.
+ * planned 8 ft partition making a 6 ft wide office, a real door into the
+ * family room, a couch facing a TV on the east wall and a table in the office.
+ * Plan inches; x east, y north.
  */
 export function evalBasement() {
   const store = new PlanStore(createEmptyPlan());
@@ -16,13 +17,17 @@ export function evalBasement() {
   >;
   store.edit('eval basement', (d) => {
     const real = { height: 96, thickness: 6 };
-    ids.south = addWallBetween(d, { x: 0, y: 0 }, { x: 240, y: 0 }, real, 'south')!;
+    // Each wall segment is its own wall, so the partition splits nothing.
+    addWallBetween(d, { x: 0, y: 0 }, { x: 72, y: 0 }, real, 'south-office');
+    ids.south = addWallBetween(d, { x: 72, y: 0 }, { x: 240, y: 0 }, real, 'south')!;
     ids.east = addWallBetween(d, { x: 240, y: 0 }, { x: 240, y: 168 }, real, 'east')!;
-    ids.north = addWallBetween(d, { x: 240, y: 168 }, { x: 0, y: 168 }, real, 'north')!;
+    ids.north = addWallBetween(d, { x: 240, y: 168 }, { x: 72, y: 168 }, real, 'north')!;
+    addWallBetween(d, { x: 72, y: 168 }, { x: 0, y: 168 }, real, 'north-office');
     ids.west = addWallBetween(d, { x: 0, y: 168 }, { x: 0, y: 0 }, real, 'west')!;
-    for (const id of [ids.south, ids.east, ids.north, ids.west]) setWallKind(d, id, 'existing');
+    for (const w of d.walls) setWallKind(d, w.id, 'existing');
     ids.partition = addWallBetween(d, { x: 72, y: 0 }, { x: 72, y: 168 }, { height: 96, thickness: 4.5 }, 'partition')!;
-    ids.door = addOpening(d, { wallId: ids.south, type: 'door', offset: 156, width: 32, height: 80, kind: 'existing' }, true, 'door')!;
+    // In the family room's south wall, 156 in from the west, swinging into the room.
+    ids.door = addOpening(d, { wallId: ids.south, type: 'door', offset: 84, width: 32, height: 80, kind: 'existing' }, true, 'door')!;
     ids.family = upsertRoom(d, { x: 160, y: 84 }, { name: 'Family room', finish: 'carpet' }, undefined, 'family');
     ids.office = upsertRoom(d, { x: 36, y: 84 }, { name: 'Office', finish: 'none' }, undefined, 'office');
     ids.tv = placeFixture(

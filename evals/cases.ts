@@ -1,5 +1,6 @@
 import type { AIResult } from '../src/ai/service';
 import type { Plan } from '../src/core/plan';
+import { faceAt, findRoomFaces } from '../src/core/rooms';
 import type { evalBasement } from './basement';
 
 type Ids = ReturnType<typeof evalBasement>['ids'];
@@ -139,7 +140,12 @@ export const EVAL_CASES: EvalCase[] = [
   {
     id: 'question-area',
     prompt: 'How big is the family room?',
-    check: (r) => noEdit(r) || (/1[56]\d\s*(?:sq|square)|\d+\s*(?:'|ft).{0,8}(?:x|by)/i.test(r.reply) ? '' : 'reply gives no size'),
+    check: (r, after, _b, ids) => {
+      const room = after.rooms.find((x) => x.id === ids.family)!;
+      const area = faceAt(findRoomFaces(after), room.seed)!.areaSqFt;
+      const said = Number(/(\d+(?:\.\d+)?)\s*(?:sq|square)/i.exec(r.reply.replace(/,/g, ''))?.[1]);
+      return noEdit(r) || (Math.abs(said - area) <= area * 0.15 ? '' : `reply says ${said || 'no'} sq ft, room is ${Math.round(area)}`);
+    },
   },
   {
     id: 'turn-couch',
