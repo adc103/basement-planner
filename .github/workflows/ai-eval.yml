@@ -7,7 +7,7 @@ on:
       models:
         description: Model IDs to compare, comma separated
         required: true
-        default: anthropic/claude-sonnet-4.6,openai/gpt-4.1-mini
+        default: deepseek/deepseek-v4.1-flash,anthropic/claude-sonnet-5.5
       provider:
         description: openrouter, openai or custom
         required: true

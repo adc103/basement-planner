@@ -24,9 +24,9 @@ type ConfigStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export const MODEL_PRESETS: Record<AIProvider, readonly { id: string; label: string }[]> = {
   demo: [],
   openrouter: [
-    { id: 'openai/gpt-4.1-mini', label: 'GPT-4.1 mini' },
-    { id: '~google/gemini-flash-latest', label: 'Gemini Flash (latest)' },
-    { id: 'anthropic/claude-sonnet-4.6', label: 'Claude Sonnet 4.6' },
+    { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash' },
+    { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5' },
+    { id: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
   ],
   openai: [
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini' },

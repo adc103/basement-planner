@@ -9,7 +9,7 @@ vi.mock('../src/plan/model-sandbox', () => ({ prepareModelScript: async () => un
 /**
  * Real models against the eval cases. Needs a key, so it never runs in the
  * normal test suite:
- *   AI_EVAL_KEY=sk-... AI_EVAL_MODELS=anthropic/claude-sonnet-4.6,openai/gpt-4.1-mini npm run eval
+ *   AI_EVAL_KEY=sk-... AI_EVAL_MODELS=deepseek/deepseek-v4.1-flash,anthropic/claude-sonnet-5.5 npm run eval
  * AI_EVAL_PROVIDER is openrouter (default), openai or custom (with
  * AI_EVAL_BASE_URL). Reports go to artifacts/ai-eval/.
  */
