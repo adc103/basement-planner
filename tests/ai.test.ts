@@ -452,7 +452,8 @@ describe('voice-aware chat', () => {
     await aiService.ask({ ...input, voiceMode: true, activeProposal: { summary: 'Existing layout', changes: [] } }, { fetch });
     const calls = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
     expect(calls.map(call => call.model)).toEqual(['fast/chat', config.model, config.model, config.model, 'fast/chat', config.model, config.model, config.model]);
-    expect(calls[0].messages[0].content).toMatch(/spoken aloud.*one or two short.*raw hex codes/);
-    expect(calls[2].messages[0].content).not.toContain('Voice mode:');
+    const system = (m: { content: string | { text: string }[] }) => (typeof m.content === 'string' ? m.content : m.content[0]!.text);
+    expect(system(calls[0].messages[0])).toMatch(/spoken aloud.*one or two short.*raw hex codes/);
+    expect(system(calls[2].messages[0])).not.toContain('Voice mode:');
   });
 });

@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import { needsAPIKey, normalizeAIConfig, registerAISecret, redactAISecrets, type AIConfig } from './config.js';
 
-type Content = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } } | { type: 'file'; file: { filename: string; file_data: string } }>;
+type Content = string | Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } } | { type: 'image_url'; image_url: { url: string } } | { type: 'file'; file: { filename: string; file_data: string } }>;
 export type AIMessage = { role: 'system' | 'user' | 'assistant'; content: Content };
 export type ClientOptions = { fetch?: typeof fetch; origin?: string };
 
@@ -97,6 +97,20 @@ function thoughtText(delta: ThoughtDelta): string {
 
 export const AI_TOKEN_BUDGET = 16384;
 
+/**
+ * Mark the system prompt (the same every request, about 4,600 tokens) as a
+ * prompt-cache breakpoint. OpenRouter passes it to Claude, which caches only
+ * marked prompts, and translates it for other providers; OpenAI, Gemini and
+ * others also cache on their own. Later messages change every turn.
+ */
+export function cacheSystemPrompt(messages: readonly AIMessage[]): AIMessage[] {
+  return messages.map((m) =>
+    m.role === 'system' && typeof m.content === 'string'
+      ? { role: 'system', content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] }
+      : m,
+  );
+}
+
 export type ThoughtUpdate = (full: string, preview: string) => void;
 /** Keep the full provider reasoning, but publish only readable whole-word
  * snapshots. During a sentence, leave the previous complete sentence alone
@@ -182,7 +196,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
         if (timeout.aborted) throw new Error('The AI provider timed out. Retry your request.');
         const params = {
           model: config.model,
-          messages: messages as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+          messages: (config.provider === 'openrouter' ? cacheSystemPrompt(messages) : messages) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
           ...(config.provider === 'openai' ? { max_completion_tokens: limit } : { max_tokens: limit }),
           ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
         };
