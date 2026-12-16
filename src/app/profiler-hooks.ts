@@ -7,7 +7,7 @@ import {
   type World,
 } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
-import { formatProfile, profiler } from './frame-profiler.js';
+import { formatProfile, profiler, slowestFrames } from './frame-profiler.js';
 import { perfTest } from './perf-test.js';
 
 /**
@@ -207,6 +207,7 @@ export function installProfiler(world: World): void {
   debugLog.sections.push(() => {
     const now = performance.now();
     const clock = (t: number) => new Date(Date.now() - (now - t)).toISOString().slice(11, 19);
+    const clockMs = (t: number) => new Date(Date.now() - (now - t)).toISOString().slice(11, 23);
     const lines = [
       `Frame profile (main thread, ms per frame): ${REPORT_WINDOWS} windows of ${REPORT_WINDOW_MS / 1000} s, oldest first, by clock time (UTC, as in the timeline above).`,
       `  Timers are coarse (0.1 ms): read averages, not single frames. "between callbacks" is the time the app isn't running between frames; if it stays the same while the callback grows, the frame interval grows with the callback.`,
@@ -221,6 +222,14 @@ export function installProfiler(world: World): void {
         continue;
       }
       lines.push(`  ${name}, ${s.frames} frames:`, ...formatProfile(s).map((l) => `    ${l}`));
+      // A stutter is one long frame, which averages hide: what each of the longest was spent on.
+      lines.push('    longest frames (start to next start = callback + gap after; sections of 1 ms or more):');
+      for (const f of slowestFrames(profiler, from, to)) {
+        const where = f.sections.map((x) => `${x.path} ${x.ms.toFixed(1)}`).join('; ');
+        lines.push(
+          `      ${clockMs(f.at)} ${f.interval.toFixed(1)} = ${f.callback.toFixed(1)} + ${f.between.toFixed(1)}${where ? `: ${where}` : ''}`,
+        );
+      }
     }
     const h = heap();
     lines.push(
