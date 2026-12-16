@@ -124,6 +124,9 @@ const SYSTEM_NAMES = new Map<unknown, string>(
     RuntimeSettings: RuntimeSettingsSystem,
     Follow: FollowSystem,
     Gaze: GazeSystem,
+    NativePanelLayers: NativePanelLayersSystem,
+    FloatingPanelMotion: FloatingPanelMotionSystem,
+    GroundShadow: GroundShadowSystem,
   }).map(([name, cls]) => [cls, name]),
 );
 

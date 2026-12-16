@@ -137,10 +137,11 @@ it('hands off the moving wrist dock only after a native quad is active and fresh
     expect(layer.removeComponent).toHaveBeenCalledOnce();expect(layer.addComponent).toHaveBeenCalledTimes(2);expect(native).not.toBe(oldNative);
     entry.render();eyePass(true);
     session.renderState.layers.push(native);entry.render();eyePass(false);
-    // Lower/raise: release the old quad, remain interactive during recreation, then go sharp.
-    menu.visible=false;system.update();expect(layer.removeComponent).toHaveBeenCalledTimes(2);eyePass(false);
+    // Lower/raise: the quad stays allocated (IWSDK leaves it out of the session's layers while hidden);
+    // the live panel shows until the compositor has it again, then goes sharp.
+    menu.visible=false;system.update();expect(layer.removeComponent).toHaveBeenCalledOnce();eyePass(false);
     menu.visible=true;session.renderState.layers=[projection];system.update();
-    expect(layer.addComponent).toHaveBeenCalledTimes(3);entry.render();eyePass(true);
+    expect(layer.addComponent).toHaveBeenCalledTimes(2);entry.render();eyePass(true);
     session.renderState.layers.push(native);entry.render();eyePass(false);
   }finally{for(const cleanup of system.cleanupFuncs)cleanup();panelPointers.clear();setSharpTextLayers(old,storage);}
 });

@@ -212,10 +212,9 @@ export class NativePanelLayersSystem extends createSystem({}) {
       }
       const size = e.root.size.peek();
       if (!size || !size[0] || !size[1] || !panel.visible) {
+        // Hidden: IWSDK drops the quad from the session's layers and clears it, keeping the allocation, so
+        // raising the wrist again only adds it back (re-creating it each time was a 4-5 ms frame plus the browser's).
         object.visible = e.painted = false;
-        // Retire the hidden dock's native layer rather than reusing an old
-        // compositor allocation when the wrist re-enters the viewing cone.
-        if (e.id === 'menu' && e.layer.hasComponent(XRQuadLayer)) e.layer.removeComponent(XRQuadLayer);
         continue;
       }
       object.visible = true;
