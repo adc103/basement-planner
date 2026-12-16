@@ -108,9 +108,9 @@ wait) or Thorough (the model's own default, for tricky layouts).
 - **Diagnostics**: **Copy debug report** and **Show frame rate**. The
   report ends with a frame profile: where each frame's main-thread time goes
   (each system and its steps, before-render hooks, each draw call, and the
-  time between frames), as averages over two 5 s windows that end 2 s before
-  the report. Hold one way for the first window and another for the second
-  (still, then moving your hands, say) to compare them in one report.
+  time between frames), as averages over the last four 5 s windows, labelled
+  by clock time like the 2 s timeline, so what you did when can be matched up
+  however long it took to open the report.
 
 Your plan saves automatically on the headset and stays anchored to your room
 between visits (a persistent Quest anchor). The plan file format is version 3;

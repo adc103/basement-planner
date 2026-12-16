@@ -18,8 +18,8 @@
  * section reads 0 or 0.1 ms; averages over hundreds of frames are still right.
  */
 
-/** Frames kept (about 15 s at 90 Hz, 11 s at 120). */
-export const PROFILE_FRAMES = 1350;
+/** Frames kept (about 30 s at 90 Hz, 22 s at 120). */
+export const PROFILE_FRAMES = 2700;
 const MAX_DEPTH = 64;
 
 export class ProfileNode {
