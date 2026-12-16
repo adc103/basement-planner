@@ -8,6 +8,7 @@ import {
 } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
 import { formatProfile, profiler } from './frame-profiler.js';
+import { perfTest } from './perf-test.js';
 
 /**
  * The report's profiles: back-to-back windows this long covering the last REPORT_WINDOWS of them, each
@@ -59,6 +60,13 @@ export function installProfiler(world: World): void {
       profiler.frameStart();
       try {
         inner!(time, frame);
+        if (perfTest.cpuMs > 0) {
+          // The performance test's added main-thread work (see perf-test.ts).
+          const token = profiler.begin('performance test: added work');
+          const t = performance.now();
+          while (performance.now() - t < perfTest.cpuMs);
+          profiler.end(token);
+        }
       } finally {
         profiler.frameEnd();
       }
@@ -141,6 +149,7 @@ export function installProfiler(world: World): void {
   timeMethod(depth, 'updateOcclusionUniforms', 'occlusion uniforms');
 
   void probeGpuTiming(renderer.getContext() as WebGL2RenderingContext);
+  perfTest.install(world);
 
   // Work outside frames: long tasks (50 ms and up) and the JS heap.
   const outside = { longTasks: 0, longTaskMs: 0 };

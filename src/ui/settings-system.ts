@@ -19,6 +19,7 @@ import { saveShowPrefs } from '../app/show-layers.js';
 import { setPanelActive } from './panel-active.js';
 import { placePanelInFront } from './spatial-panel.js';
 import { captureService } from '../capture/capture-service.js';
+import { perfTest } from '../app/perf-test.js';
 import {
   SCAN_RESOLUTIONS,
   scanResolution,
@@ -166,6 +167,11 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
             : 'Scan drawn at full resolution in cuts, 72 Hz.',
         );
       });
+    on('settings-perf-test', (app) => {
+      if (perfTest.running) return this.say('The performance test is already running.');
+      perfTest.start(app);
+      this.say('Close Settings, look at the cut with your hands down, and hold still for about 35 s.');
+    });
     this.cleanupFuncs.push(() => {
       this.playback.dispose();
       setPanelActive(this.panel, false);
