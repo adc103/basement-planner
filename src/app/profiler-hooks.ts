@@ -79,14 +79,27 @@ export function installProfiler(world: World): void {
   xr.addEventListener('sessionstart', timeSession);
   timeSession();
 
-  // Before the ECS: three's XR frame setup (input sources, views) and IWSDK's loop up to world.update.
+  // Before the ECS: three's XR frame setup (views, input sources) up to IWSDK's render tick, then
+  // IWSDK's loop up to world.update.
   const w = world as unknown as {
     update: (delta: number, time: number) => void;
+    beginRenderTick?: () => unknown;
     runXRFrameCallbacks?: (...a: unknown[]) => void;
   };
+  let tickAt = -1;
+  const beginRenderTick = w.beginRenderTick;
+  if (beginRenderTick)
+    w.beginRenderTick = function () {
+      tickAt = profiler.sinceFrameStart();
+      profiler.add('three: XR frame setup (before IWSDK loop)', tickAt);
+      return beginRenderTick.call(this);
+    };
   const update = w.update;
   w.update = function (delta: number, time: number) {
-    profiler.add('before ecs (three XR frame setup, IWSDK loop)', profiler.sinceFrameStart());
+    const now = profiler.sinceFrameStart();
+    if (tickAt >= 0) profiler.add('IWSDK loop before ECS', now - tickAt);
+    else profiler.add('before ecs (three XR frame setup, IWSDK loop)', now);
+    tickAt = -1;
     const token = profiler.begin('ecs');
     try {
       update.call(this, delta, time);
@@ -99,8 +112,9 @@ export function installProfiler(world: World): void {
   // Render, and each draw call by what drew it.
   timeMethod(renderer, 'render', 'render');
   timeMethod(xr, 'updateCamera', 'xr camera update');
-  // three recomputes every object's world matrix each frame (scene.updateMatrixWorld, inside render).
-  timeMethod(world.scene, 'updateMatrixWorld', 'scene matrices (whole scene graph)');
+  // three recomputes every object's world matrix each frame (scene.updateMatrixWorld, inside render),
+  // timed per branch: each child of the scene and of the level root.
+  timeSceneMatrices(world);
   const labels = new WeakMap<object, string>();
   const drawLabel = (object: Object3D, material: Material): string => {
     let label = labels.get(object);
@@ -237,4 +251,50 @@ async function probeGpuTiming(gl: WebGL2RenderingContext): Promise<void> {
   }
   parts.push(`WebXR WebGPU binding: ${'XRGPUBinding' in globalThis ? 'yes' : 'no'}`);
   debugLog.live.gpuTiming = parts.join('; ');
+}
+
+/**
+ * scene.updateMatrixWorld as three does it (an object with matrixAutoUpdate
+ * recomposes its matrix, and once one changes every descendant is recomputed;
+ * three recurses into every child), with each child of the scene and of the
+ * level root timed as its own section, so the report names the branch that
+ * costs. Outside a frame it is three's own call.
+ */
+function timeSceneMatrices(world: World): void {
+  const scene = world.scene;
+  const original = scene.updateMatrixWorld;
+  const labels = new WeakMap<Object3D, string>();
+  const label = (o: Object3D) => {
+    let l = labels.get(o);
+    if (l === undefined) labels.set(o, (l = `matrices: ${o.name || o.type}`));
+    return l;
+  };
+  const own = (o: Object3D, force: boolean): boolean => {
+    if (o.matrixAutoUpdate) o.updateMatrix();
+    if (o.matrixWorldNeedsUpdate || force) {
+      if (o.matrixWorldAutoUpdate === true) {
+        if (o.parent === null) o.matrixWorld.copy(o.matrix);
+        else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+      }
+      o.matrixWorldNeedsUpdate = false;
+      return true;
+    }
+    return force;
+  };
+  const children = (o: Object3D, force: boolean, split: boolean) => {
+    const level = world.activeLevel.peek()?.object3D;
+    for (const child of o.children) {
+      const token = profiler.begin(label(child));
+      if (split && child === level) children(child, own(child, force), false);
+      else child.updateMatrixWorld(force);
+      profiler.end(token);
+    }
+  };
+  const token = 'scene matrices (whole scene graph)';
+  scene.updateMatrixWorld = function (this: Object3D, force = false) {
+    if (!profiler.active) return original.call(this, force);
+    const t = profiler.begin(token);
+    children(this, own(this, force), true);
+    profiler.end(t);
+  };
 }
