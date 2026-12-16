@@ -1,4 +1,4 @@
-import { Object3D, PokeInteractable, RayInteractable, type Entity } from '@iwsdk/core';
+import { Object3D, PokeHand, PokeInteractable, RayInteractable, type Entity } from '@iwsdk/core';
 
 /**
  * three's matrix update walks every object each frame, and it recurses into
@@ -15,7 +15,11 @@ function updateWhenShown(this: Object3D, force?: boolean): void {
  * poke targets, so they never swallow a click meant for something else, and
  * skip matrix updates (updateWhenShown).
  */
-export function setPanelActive(panel: Entity | undefined, on: boolean): void {
+export function setPanelActive(
+  panel: Entity | undefined,
+  on: boolean,
+  hand: (typeof PokeHand)[keyof typeof PokeHand] = PokeHand.Both,
+): void {
   if (!panel) return;
   if (panel.object3D) {
     panel.object3D.visible = on;
@@ -23,7 +27,7 @@ export function setPanelActive(panel: Entity | undefined, on: boolean): void {
   }
   if (on) {
     if (!panel.hasComponent(RayInteractable)) panel.addComponent(RayInteractable);
-    if (!panel.hasComponent(PokeInteractable)) panel.addComponent(PokeInteractable);
+    if (!panel.hasComponent(PokeInteractable)) panel.addComponent(PokeInteractable, { hand });
   } else {
     if (panel.hasComponent(RayInteractable)) panel.removeComponent(RayInteractable);
     if (panel.hasComponent(PokeInteractable)) panel.removeComponent(PokeInteractable);

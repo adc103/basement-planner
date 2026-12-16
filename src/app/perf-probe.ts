@@ -2,6 +2,7 @@ import { createSystem, VisibilityState, type Object3D } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
 import { systemTime } from './safe-systems.js';
 import { roomPoseWork, roomState } from './plan-space.js';
+import { menuWork } from '../menu.js';
 import { textSpriteWork } from '../ui/text-sprite.js';
 import { lighterSystems } from './lighter-systems.js';
 import { profiler } from './frame-profiler.js';
@@ -232,6 +233,7 @@ export class PerfProbeSystem extends createSystem({}) {
       `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame (1 = both eyes in one pass)` : ''}${sw.draws && sw.splatsDrawn ? `, ${Math.round(sw.splatsDrawn / sw.draws).toLocaleString()} splats/draw` : ''} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
+      `wrist menu holds ${menuWork.holds}, left-hand presses ignored ${menuWork.leftPresses} | ` +
       `flash: thin ${this.thinFrames}, undrawn ${this.unrenderedFrames}, twice ${this.doubleFrames}, calls ~${this.callsRef.toFixed(0)}, ` +
       `visibility flips ${this.flipSummary()}, xr visibility changes ${this.visChanges} | ` +
       `labels made ${textSpriteWork.created}, reused ${textSpriteWork.reused}, redrawn ${textSpriteWork.redrawn}, textures ${textSpriteWork.textures}`;
@@ -256,5 +258,6 @@ export class PerfProbeSystem extends createSystem({}) {
     revealWork.rebuilds = revealWork.ms = revealWork.worstMs = 0;
     roomPoseWork.moves = 0;
     roomPoseWork.worstJumpMm = 0;
+    menuWork.holds = menuWork.leftPresses = 0;
   }
 }
