@@ -1,13 +1,6 @@
 import { profiler } from './frame-profiler.js';
 import { skipInnerHitTests } from '../ui/panel-hit-tests.js';
-import {
-  PanelUISystem,
-  SceneUnderstandingSystem,
-  UIKitDocument,
-  type Entity,
-  type Object3D,
-  type World,
-} from '@iwsdk/core';
+import { PanelUISystem, SceneUnderstandingSystem, UIKitDocument, type Object3D, type World } from '@iwsdk/core';
 
 /** Frames between full scene walks for UIKit documents (a new scene-asset panel waits at most this long). */
 const DOCUMENT_REFRESH_FRAMES = 30;
@@ -88,29 +81,6 @@ export function lightenSystems(world: World): void {
       if (frame++ % SCENE_UNDERSTANDING_EVERY === 0) update.call(this, delta, time);
     };
   }
-}
-
-/**
- * three recomputes every object's world matrix every frame: an object whose
- * matrixAutoUpdate is on (the default, the scene and the level root included)
- * forces its whole subtree, so the closed panels (about 1,350 of the scene's
- * 1,500 objects) were recomputed every frame though nothing draws them (0.7 ms
- * a frame on Quest). The scene and the level root never move (IWSDK creates
- * the root at the origin), so they get a fixed matrix and stop forcing the
- * whole graph; setPanelActive then turns matrix updates off for a closed panel
- * and back on as it opens. Other hidden objects keep updating: some are kept
- * hidden on purpose and still read for their placement (Space Setup planes,
- * wall stand-ins).
- */
-export function pinStaticRoots(world: World): void {
-  const pin = (o: Object3D | undefined) => {
-    if (!o) return;
-    o.matrixAutoUpdate = false;
-    o.updateMatrix();
-  };
-  pin(world.scene);
-  pin(world.activeLevel.peek()?.object3D);
-  world.activeLevel.subscribe((level: Entity | null | undefined) => pin(level?.object3D));
 }
 
 /** The nearest name up the tree, for the profile. */
