@@ -139,6 +139,14 @@ export function installProfiler(world: World): void {
   timeMethod(world.scene, 'onBeforeRender', 'before-render hooks');
   timeMethod(world.scene, 'onAfterRender', 'after-render hooks');
 
+  // The browser's XR calls, wherever they are made (three's frame setup, input, room planes, depth, layers).
+  const xrApi = globalThis as unknown as Record<string, { prototype?: object } | undefined>;
+  for (const [cls, methods] of [
+    ['XRFrame', ['getViewerPose', 'getPose', 'getJointPose', 'fillPoses', 'fillJointRadii', 'getDepthInformation']],
+    ['XRWebGLBinding', ['getViewSubImage', 'getSubImage', 'getDepthInformation']],
+  ] as const)
+    for (const method of methods) timeMethod(xrApi[cls]?.prototype, method, `XR API: ${cls}.${method}`);
+
   // Inside the busiest IWSDK systems.
   const input = world.getSystem(InputSystem) as unknown as { input?: object } | undefined;
   timeMethod(input?.input, 'update', 'XR input (pointers, rays, hands)');
@@ -263,10 +271,13 @@ async function probeGpuTiming(gl: WebGL2RenderingContext): Promise<void> {
 function timeSceneMatrices(world: World): void {
   const scene = world.scene;
   const original = scene.updateMatrixWorld;
+  // Named branches that hold other objects (panels, the plan, the rig) get their own row; single objects
+  // and unnamed ones share one (each row costs a little to time).
   const labels = new WeakMap<Object3D, string>();
   const label = (o: Object3D) => {
+    if (!o.name || o.children.length === 0) return 'matrices: single or unnamed objects';
     let l = labels.get(o);
-    if (l === undefined) labels.set(o, (l = `matrices: ${o.name || o.type}`));
+    if (l === undefined) labels.set(o, (l = `matrices: ${o.name}`));
     return l;
   };
   const own = (o: Object3D, force: boolean): boolean => {
