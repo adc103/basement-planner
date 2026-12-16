@@ -124,6 +124,8 @@ export function installProfiler(world: World): void {
   timeMethod(depth, 'runMinMaxPreprocessing', 'depth preprocessing pass');
   timeMethod(depth, 'updateOcclusionUniforms', 'occlusion uniforms');
 
+  void probeGpuTiming(renderer.getContext() as WebGL2RenderingContext);
+
   // Work outside frames: long tasks (50 ms and up) and the JS heap.
   const outside = { longTasks: 0, longTaskMs: 0 };
   try {
@@ -175,4 +177,39 @@ export function installProfiler(world: World): void {
     longMsAtReport = outside.longTaskMs;
     return lines;
   });
+}
+
+/**
+ * Every way this browser could time GPU work, for the report: WebGL's timer
+ * queries (what the app's own renderer would need), and WebGPU with its
+ * timestamp-query feature and WebXR binding (which only time WebGPU work).
+ */
+async function probeGpuTiming(gl: WebGL2RenderingContext): Promise<void> {
+  const parts: string[] = [];
+  const webgl = ['EXT_disjoint_timer_query_webgl2', 'EXT_disjoint_timer_query'].filter((name) =>
+    gl.getSupportedExtensions()?.includes(name),
+  );
+  parts.push(`WebGL timer queries: ${webgl.length ? webgl.join(', ') : 'none'}`);
+  const gpu = (
+    navigator as Navigator & {
+      gpu?: {
+        requestAdapter(): Promise<{ features: Set<string>; info?: { vendor?: string; architecture?: string } } | null>;
+      };
+    }
+  ).gpu;
+  if (!gpu) parts.push('WebGPU: not available');
+  else {
+    try {
+      const adapter = await gpu.requestAdapter();
+      if (!adapter) parts.push('WebGPU: no adapter');
+      else
+        parts.push(
+          `WebGPU: yes (${[adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' ') || 'adapter'}), timestamp-query ${adapter.features.has('timestamp-query') ? 'yes' : 'no'}`,
+        );
+    } catch (err) {
+      parts.push(`WebGPU: adapter request failed (${(err as Error)?.message ?? err})`);
+    }
+  }
+  parts.push(`WebXR WebGPU binding: ${'XRGPUBinding' in globalThis ? 'yes' : 'no'}`);
+  debugLog.live.gpuTiming = parts.join('; ');
 }
