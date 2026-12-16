@@ -20,7 +20,7 @@ import { setPanelActive } from './panel-active.js';
 import { placePanelInFront } from './spatial-panel.js';
 import { captureService } from '../capture/capture-service.js';
 import { perfTest } from '../app/perf-test.js';
-import { renewUnbounded } from '../app/floor-space.js';
+import { restartXR } from '../app/restart-xr.js';
 import {
   SCAN_RESOLUTIONS,
   scanResolution,
@@ -173,12 +173,9 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       perfTest.start(app);
       this.say('Close Settings, look at the cut with your hands down, and hold still for about 35 s.');
     });
-    on('settings-boundary', () => {
-      this.say('Switching to a new unbounded space...');
-      renewUnbounded().then(
-        (ok) => this.say(ok ? 'New unbounded space in use. Is the boundary gone?' : 'This session has no unbounded space.'),
-        () => this.say('Quest refused a new unbounded space.'),
-      );
+    on('settings-restart-ar', () => {
+      this.say('Restarting AR...');
+      void restartXR(this.world);
     });
     this.cleanupFuncs.push(() => {
       this.playback.dispose();

@@ -206,13 +206,18 @@ if (part === 'geometry') {
   const status = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
   check('choosing 50% in the headset applies it, at 90 Hz', /50% in cuts, 90 Hz/.test(status ?? ''), status);
   await clickUi('settings-scan-70');
-  // Diagnostics: switch tracking to a fresh unbounded space (to hide a boundary Quest brought back).
-  const boundaryKey = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-boundary' }).result.elements[0];
-  check('Settings offer Hide boundary again, unclipped', boundaryKey && !boundaryKey.state?.clipped, JSON.stringify(boundaryKey?.state));
-  await clickUi('settings-boundary');
-  await sleep(1500);
-  const renewed = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
-  check('Hide boundary again switches to a new unbounded space', /New unbounded space in use/.test(renewed ?? ''), renewed);
+  // Restart AR: a new session (the only thing that hides Quest's boundary again), with the plan placed again.
+  const pressedAt = Date.now();
+  const starts = () => cli(['browser', 'logs'], { count: 200 }).result.filter((l) => l.timestamp >= pressedAt && String(l.message).includes('[xr] session features')).length;
+  const before = 0;
+  await clickUi('settings-restart-ar');
+  let xr = null;
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    xr = cli(['xr', 'status']).result;
+    if (xr.sessionActive && starts() > before) break;
+  }
+  check('Restart AR ends the session and starts a new one', xr.sessionActive && starts() > before, `active ${xr.sessionActive}, starts ${before} -> ${starts()}`);
   setState(app, 'settingsOpen', false);
   await sleep(300);
   const errors = errorsSinceReload();

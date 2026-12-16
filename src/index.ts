@@ -22,6 +22,7 @@ import {
   RuntimeSettingsSystem,
   FollowSystem,
   GazeSystem,
+  type Entity,
 } from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
 import { createAppContext } from './app/context.js';
@@ -66,7 +67,8 @@ import { ToolHostSystem } from './tools/tool-host.js';
 import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
-import { dropBoundaryRequests, installARResumeNudge, sessionMode, xrOffFeatures } from './app/no-boundary.js';
+import { dropBoundaryRequests, onARWake, sessionMode, xrOffFeatures } from './app/no-boundary.js';
+import { say } from './app/say.js';
 import { installXRSessionLog, logXRSession } from './app/xr-session-log.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 import { LightEstimationSystem } from './plan/light-estimation.js';
@@ -193,13 +195,14 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     world.camera.updateProjectionMatrix();
   }
   if (off.length || near > 0) debugLog.live.diagnostics = `xroff=${off.join(',') || '-'} near=${near > 0 ? near : 'default'}`;
+  let app: Entity | undefined;
   const onXRSessionStart = () => {
     const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
     console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
     if (session) {
       logXRSession(session, sessionMode(session));
-      installARResumeNudge(session, sessionMode(session));
+      onARWake(session, sessionMode(session), () => say(app, 'Boundary showing again? Settings > Restart AR hides it.'));
     }
   };
   world.renderer.xr.addEventListener('sessionstart', onXRSessionStart);
@@ -221,7 +224,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     }) as unknown;
   }
   world.createEntity().addComponent(DevStats, { enabled: devOverlayRequested() });
-  world.createEntity().addComponent(AppState);
+  app = world.createEntity().addComponent(AppState);
   // First, so every tool sees this frame's answer to "is the ray on a panel?".
   world.registerSystem(InteractionRouterSystem);
   world.registerSystem(FeedbackSystem);

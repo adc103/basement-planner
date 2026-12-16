@@ -11,38 +11,36 @@ import { xrLog } from './xr-session-log.js';
 
 const DROP = new Set(['bounded-floor']);
 // XRSession does not expose its request mode on every runtime. Remember it
-// from the request/offer so only immersive AR gets the resume nudge.
+// from the request/offer so only immersive AR offers Restart AR on wake.
 const sessionModes = new WeakMap<object, string>();
-const nudgedSessions = new WeakSet<XRSession>();
+const wakeSessions = new WeakSet<XRSession>();
 
 export function sessionMode(session: XRSession): string | undefined {
   return sessionModes.get(session);
 }
 
-/** Request (but do not adopt) an unbounded reference space on AR resume.
- * In particular, do not replace the floor-levelled tracking space or end
- * the session when the user switches to the companion browser. */
-export function installARResumeNudge(session: XRSession, mode: string | undefined): void {
-  if (mode !== 'immersive-ar' || nudgedSessions.has(session)) return;
-  nudgedSessions.add(session);
-  let suspended = session.visibilityState !== 'visible';
+/**
+ * Call `onWake` when an AR session comes back after being hidden (the headset
+ * slept or was taken off long enough). Quest shows its boundary again then and
+ * only a new session hides it (asking for a new unbounded space does not), so
+ * the app offers Restart AR.
+ */
+export function onARWake(session: XRSession, mode: string | undefined, onWake: () => void): void {
+  if (mode !== 'immersive-ar' || wakeSessions.has(session)) return;
+  wakeSessions.add(session);
+  let hidden = session.visibilityState === 'hidden';
   const onVisibility = () => {
-    if (session.visibilityState !== 'visible') {
-      suspended = true;
-      return;
+    if (session.visibilityState === 'hidden') hidden = true;
+    else if (session.visibilityState === 'visible' && hidden) {
+      hidden = false;
+      xrLog('visible again after hidden: offering Restart AR');
+      onWake();
     }
-    if (!suspended) return;
-    suspended = false;
-    // Older implementations don't expose enabledFeatures. Probe safely then.
-    const features = (session as XRSession & { enabledFeatures?: readonly string[] }).enabledFeatures;
-    if (features && !features.includes('unbounded')) return;
-    xrLog('visible again: asking for unbounded to keep the boundary hidden');
-    void session.requestReferenceSpace('unbounded').catch(() => {});
   };
   const onEnd = () => {
     session.removeEventListener('visibilitychange', onVisibility);
     session.removeEventListener('end', onEnd);
-    nudgedSessions.delete(session);
+    wakeSessions.delete(session);
   };
   session.addEventListener('visibilitychange', onVisibility);
   session.addEventListener('end', onEnd);
