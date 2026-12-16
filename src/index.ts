@@ -51,6 +51,7 @@ import { RoomsToolSystem } from './tools/rooms-tool.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 import { guardSystems } from './app/safe-systems.js';
+import { lightenSystems } from './app/lighter-systems.js';
 import { CeilingViewSystem } from './plan/ceiling-view.js';
 import { LabelScaleSystem } from './ui/label-scale.js';
 import { CaptureSystem } from './capture/capture-system.js';
@@ -257,5 +258,6 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(DiminishedViewSystem);
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);
+  lightenSystems(world);
   guardSystems(world, SYSTEM_NAMES);
 });

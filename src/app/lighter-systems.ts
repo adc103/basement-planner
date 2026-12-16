@@ -1,0 +1,76 @@
+import { PanelUISystem, SceneUnderstandingSystem, UIKitDocument, type Object3D, type World } from '@iwsdk/core';
+
+/** Frames between full scene walks for UIKit documents (a new scene-asset panel waits at most this long). */
+const DOCUMENT_REFRESH_FRAMES = 30;
+/** SceneUnderstanding reads the room's planes and meshes every this many frames. */
+const SCENE_UNDERSTANDING_EVERY = 3;
+
+/** Per-frame work the headset report showed as a steady cost, made cheaper. For the debug report. */
+export const lighterSystems = { documents: 0, documentsUpdated: 0 };
+
+/**
+ * Two of IWSDK's systems do steady main-thread work each frame that this app
+ * does not need at that rate (on Quest the main thread, not the GPU, sets the
+ * frame rate once the scan is drawn at reduced resolution):
+ *
+ * - PanelUI walks the whole scene and camera every frame to find UIKit
+ *   documents, then updates every one, hidden panels included. Here the
+ *   documents are found again every DOCUMENT_REFRESH_FRAMES frames (and when a
+ *   panel entity is added or one is disposed), and only shown ones update; a
+ *   hidden panel catches up on its first frame back.
+ * - SceneUnderstanding re-reads every detected plane and mesh each frame. The
+ *   app uses them to align and to read the room, never to hold something to an
+ *   anchor (no XRAnchor component), so every third frame is plenty.
+ *
+ * Call before guardSystems, which wraps the update in place.
+ */
+export function lightenSystems(world: World): void {
+  const panels = world.getSystem(PanelUISystem) as unknown as
+    | {
+        update: (delta: number) => void;
+        scene: Object3D;
+        camera: Object3D;
+        queries: { configuredPanels: { entities: Set<unknown> } };
+      }
+    | undefined;
+  if (panels) {
+    const docs: UIKitDocument[] = [];
+    const collect = (o: Object3D) => {
+      if (o instanceof UIKitDocument && !o.disposed) docs.push(o);
+    };
+    let frame = 0;
+    let panelCount = -1;
+    panels.update = function (delta: number) {
+      const count = this.queries.configuredPanels.entities.size;
+      if (frame++ % DOCUMENT_REFRESH_FRAMES === 0 || count !== panelCount || docs.some((d) => d.disposed)) {
+        panelCount = count;
+        docs.length = 0;
+        this.scene.traverse(collect);
+        this.camera.traverse(collect);
+        lighterSystems.documents = docs.length;
+      }
+      let updated = 0;
+      for (const doc of docs) {
+        if (doc.disposed || !shown(doc)) continue;
+        doc.rootElement.update?.(delta * 1000);
+        updated++;
+      }
+      lighterSystems.documentsUpdated = updated;
+    };
+  }
+  const scene = world.getSystem(SceneUnderstandingSystem) as unknown as
+    { update: (delta: number, time: number) => void } | undefined;
+  if (scene) {
+    const update = scene.update;
+    let frame = 0;
+    scene.update = function (delta: number, time: number) {
+      if (frame++ % SCENE_UNDERSTANDING_EVERY === 0) update.call(this, delta, time);
+    };
+  }
+}
+
+/** Visible all the way up (a hidden panel or a hidden parent). */
+function shown(o: Object3D): boolean {
+  for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
