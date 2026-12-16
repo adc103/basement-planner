@@ -67,6 +67,7 @@ import { CutoutToolSystem } from './tools/cutout-tool.js';
 
 import { installErrorLog, debugLog } from './app/debug-report.js';
 import { dropBoundaryRequests, installARResumeNudge, sessionMode, xrOffFeatures } from './app/no-boundary.js';
+import { installXRSessionLog, logXRSession } from './app/xr-session-log.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 import { LightEstimationSystem } from './plan/light-estimation.js';
 
@@ -133,6 +134,7 @@ const SYSTEM_NAMES = new Map<unknown, string>(
 installErrorLog();
 // Before World.create, which offers the session: no boundary prompt on Quest.
 dropBoundaryRequests();
+installXRSessionLog();
 const session = createPlanSession();
 createAppContext(session);
 void requestPersistentStorage();
@@ -195,7 +197,10 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
     console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
-    if (session) installARResumeNudge(session, sessionMode(session));
+    if (session) {
+      logXRSession(session, sessionMode(session));
+      installARResumeNudge(session, sessionMode(session));
+    }
   };
   world.renderer.xr.addEventListener('sessionstart', onXRSessionStart);
   // The native browser offer can be accepted while World.create is resolving.

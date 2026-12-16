@@ -7,6 +7,8 @@
  * a boundary, so the offer is taken out of every session request (Enter AR and
  * the browser's own Enter pill alike) before it reaches the browser.
  */
+import { xrLog } from './xr-session-log.js';
+
 const DROP = new Set(['bounded-floor']);
 // XRSession does not expose its request mode on every runtime. Remember it
 // from the request/offer so only immersive AR gets the resume nudge.
@@ -34,6 +36,7 @@ export function installARResumeNudge(session: XRSession, mode: string | undefine
     // Older implementations don't expose enabledFeatures. Probe safely then.
     const features = (session as XRSession & { enabledFeatures?: readonly string[] }).enabledFeatures;
     if (features && !features.includes('unbounded')) return;
+    xrLog('visible again: asking for unbounded to keep the boundary hidden');
     void session.requestReferenceSpace('unbounded').catch(() => {});
   };
   const onEnd = () => {
@@ -98,10 +101,14 @@ export function dropBoundaryRequests(): void {
   for (const name of ['requestSession', 'offerSession'] as const) {
     const original = xr[name] as ((mode: string, init?: SessionInit) => Promise<unknown>) | undefined;
     if (typeof original !== 'function') continue;
-    xr[name] = (mode: string, init?: SessionInit) => original.call(xr, mode, withOptionalLightEstimation(mode, init, xrOffFeatures())).then(session => {
+    xr[name] = (mode: string, init?: SessionInit) => {
+      const sent = withOptionalLightEstimation(mode, init, xrOffFeatures());
+      xrLog(`${name}(${mode}) required [${sent?.requiredFeatures?.join(',') ?? ''}] optional [${sent?.optionalFeatures?.join(',') ?? ''}]`);
+      return original.call(xr, mode, sent).then(session => {
       if (session && typeof session === 'object') sessionModes.set(session, mode);
       return session;
     });
+    };
   }
   (xr as { __noBoundary?: boolean }).__noBoundary = true;
 }
