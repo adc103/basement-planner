@@ -99,6 +99,8 @@ export function installProfiler(world: World): void {
   // Render, and each draw call by what drew it.
   timeMethod(renderer, 'render', 'render');
   timeMethod(xr, 'updateCamera', 'xr camera update');
+  // three recomputes every object's world matrix each frame (scene.updateMatrixWorld, inside render).
+  timeMethod(world.scene, 'updateMatrixWorld', 'scene matrices (whole scene graph)');
   const labels = new WeakMap<object, string>();
   const drawLabel = (object: Object3D, material: Material): string => {
     let label = labels.get(object);
@@ -137,6 +139,13 @@ export function installProfiler(world: World): void {
   timeMethod(xrInput, 'updateHandSelectFrameState', 'hand select state');
   timeMethod(xrInput, 'updatePointers', 'pointers (ray and touch hits, events)');
   timeMethod(xrInput, 'updateGazePointer', 'gaze pointer');
+  const multi = xrInput?.multiPointers as Record<string, object> | undefined;
+  for (const hand of ['left', 'right']) {
+    timeMethod(multi?.[hand], 'computeAllIntersections', 'hit tests');
+    const kinds = multi?.[hand] as Record<string, { pointer?: object }> | undefined;
+    for (const kind of ['ray', 'grab', 'touch']) timeMethod(kinds?.[kind]?.pointer, 'move', `${kind} pointer`);
+    timeMethod(multi?.[hand], 'processLifecycle', 'hover and press events (panel and app handlers)');
+  }
   const origin = xrInput?.xrOrigin as object | undefined;
   timeMethod(origin, 'updateHead', 'head pose');
   timeMethod(origin, 'updateMatrixWorld', 'XR origin matrices (hands, rays)');
