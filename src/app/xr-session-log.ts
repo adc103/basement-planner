@@ -6,20 +6,43 @@ import { debugLog } from './debug-report.js';
  * for and every tracking reset. Quest decides from these when to show the
  * boundary, so the report has to show them exactly.
  */
-const MAX = 60;
-const events: string[] = [];
+const MAX = 80;
+// Kept in this browser, so a reload (or Quest reloading the page after sleep) doesn't lose what came before it.
+const KEY = 'bp:xr-session-log';
+const events: string[] = load();
+
+function load(): string[] {
+  try {
+    const saved: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((e): e is string => typeof e === 'string').slice(-MAX) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function xrLog(text: string): void {
-  events.push(`${new Date().toISOString().slice(11, 23)} ${text}`);
+  events.push(`${new Date().toISOString().slice(5, 23).replace('T', ' ')} ${text}`);
   if (events.length > MAX) events.shift();
+  try {
+    globalThis.localStorage?.setItem(KEY, JSON.stringify(events));
+  } catch {
+    /* storage full or blocked: keep the in-memory log */
+  }
 }
 
 let installed = false;
 
 /** Record every reference-space request on any session, whoever makes it (the app, IWSDK, three). */
 export function installXRSessionLog(): void {
-  if (installed || typeof XRSession === 'undefined') return;
+  if (installed) return;
   installed = true;
+  // The page's own life: a reload, the headset sleeping (hidden) and waking (visible).
+  const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  xrLog(`page loaded${nav ? ` (${nav.type})` : ''}`);
+  document.addEventListener('visibilitychange', () => xrLog(`page ${document.visibilityState}`));
+  addEventListener('pagehide', () => xrLog('page closing or frozen'));
+  debugLog.sections.push(() => ['XR session events, across reloads (newest last; month-day UTC):', ...(events.length ? events : ['none']).map((e) => `  ${e}`)]);
+  if (typeof XRSession === 'undefined') return;
   const request = XRSession.prototype.requestReferenceSpace;
   XRSession.prototype.requestReferenceSpace = function (this: XRSession, type: XRReferenceSpaceType) {
     return request.call(this, type).then(
@@ -34,7 +57,6 @@ export function installXRSessionLog(): void {
       },
     );
   };
-  debugLog.sections.push(() => ['XR session events (newest last):', ...(events.length ? events : ['none']).map((e) => `  ${e}`)]);
 }
 
 /** A session started: its mode and features, then its visibility changes and end. */
