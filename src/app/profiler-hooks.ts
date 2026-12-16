@@ -7,7 +7,7 @@ import {
   type World,
 } from '@iwsdk/core';
 import { debugLog } from './debug-report.js';
-import { formatProfile, profiler, slowestFrames } from './frame-profiler.js';
+import { formatProfile, frameSections, profiler, slowestFrames } from './frame-profiler.js';
 import { perfTest } from './perf-test.js';
 
 /**
@@ -202,6 +202,19 @@ export function installProfiler(world: World): void {
   }
   let longTasksAtReport = 0,
     longMsAtReport = 0;
+  // Stalls anywhere in the session (entering AR, the room locking in), kept past the profile's last 20 s.
+  const STALL_MS = 50,
+    MAX_STALLS = 12;
+  const stalls: { at: number; ms: number; where: string }[] = [];
+  profiler.listeners.push((slot) => {
+    const ms = profiler.root.ms[slot]!;
+    if (ms < STALL_MS) return;
+    const where = frameSections(profiler, slot)
+      .map((x) => `${x.path} ${x.ms.toFixed(1)}`)
+      .join('; ');
+    stalls.push({ at: Date.now(), ms, where });
+    if (stalls.length > MAX_STALLS) stalls.shift();
+  });
   const heap = () => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
 
   debugLog.sections.push(() => {
@@ -211,6 +224,10 @@ export function installProfiler(world: World): void {
     const lines = [
       `Frame profile (main thread, ms per frame): ${REPORT_WINDOWS} windows of ${REPORT_WINDOW_MS / 1000} s, oldest first, by clock time (UTC, as in the timeline above).`,
       `  Timers are coarse (0.1 ms): read averages, not single frames. "between callbacks" is the time the app isn't running between frames; if it stays the same while the callback grows, the frame interval grows with the callback.`,
+      `  Stalls this session (frame callbacks of ${STALL_MS} ms or more; sections of 1 ms or more):`,
+      ...(stalls.length
+        ? stalls.map((x) => `    ${new Date(x.at).toISOString().slice(11, 23)} ${x.ms.toFixed(1)}: ${x.where}`)
+        : ['    none']),
     ];
     for (let i = REPORT_WINDOWS; i >= 1; i--) {
       const from = now - i * REPORT_WINDOW_MS,

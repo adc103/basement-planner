@@ -283,26 +283,31 @@ export function slowestFrames(p: FrameProfiler, from: number, to: number, n = 3,
   }
   frames.sort((a, b) => b.interval - a.interval).splice(n);
   for (const f of frames) {
-    const slot = f.at;
-    const walk = (node: ProfileNode, path: string) => {
-      let deeper = false,
-        inChildren = 0;
-      for (const child of node.children.values()) {
-        inChildren += child.ms[slot]!;
-        if (child.ms[slot]! >= minMs) {
-          deeper = true;
-          walk(child, path ? `${path} > ${child.label}` : child.label);
-        }
-      }
-      const own = node.ms[slot]! - inChildren;
-      if (!deeper && path) f.sections.push({ path, ms: node.ms[slot]! });
-      else if (deeper && own >= minMs) f.sections.push({ path: `${path || 'callback'} (self)`, ms: own });
-    };
-    walk(p.root, '');
-    f.sections.sort((a, b) => b.ms - a.ms);
-    f.at = p.startedAt[slot]!;
+    f.sections = frameSections(p, f.at, minMs);
+    f.at = p.startedAt[f.at]!;
   }
   return frames;
+}
+
+/** The deepest sections of at least minMs in one stored frame (plus a parent's own time when it is that big), longest first. */
+export function frameSections(p: FrameProfiler, slot: number, minMs = 1): { path: string; ms: number }[] {
+  const sections: { path: string; ms: number }[] = [];
+  const walk = (node: ProfileNode, path: string) => {
+    let deeper = false,
+      inChildren = 0;
+    for (const child of node.children.values()) {
+      inChildren += child.ms[slot]!;
+      if (child.ms[slot]! >= minMs) {
+        deeper = true;
+        walk(child, path ? `${path} > ${child.label}` : child.label);
+      }
+    }
+    const own = node.ms[slot]! - inChildren;
+    if (!deeper && path) sections.push({ path, ms: node.ms[slot]! });
+    else if (deeper && own >= minMs) sections.push({ path: `${path || 'callback'} (self)`, ms: own });
+  };
+  walk(p.root, '');
+  return sections.sort((a, b) => b.ms - a.ms);
 }
 
 function avgOf(node: ProfileNode, slots: number[]): number {
