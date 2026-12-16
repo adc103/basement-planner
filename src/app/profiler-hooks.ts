@@ -10,11 +10,14 @@ import { debugLog } from './debug-report.js';
 import { formatProfile, profiler } from './frame-profiler.js';
 
 /**
- * The report's profiles: two back-to-back windows this long, the later one ending REPORT_SKIP_MS before
- * the report (so opening the menu isn't in them). Hold one way for the first, another for the second.
+ * The report's profiles: back-to-back windows this long covering the last REPORT_WINDOWS of them, each
+ * labelled with its clock time (as the 2 s timeline is), so whatever you did when can be matched up,
+ * however long opening the menu took.
  */
 const REPORT_WINDOW_MS = 5_000;
-const REPORT_SKIP_MS = 2_000;
+const REPORT_WINDOWS = 4;
+/** Sections under this many ms per frame are folded, to keep four trees readable. */
+const REPORT_MIN_MS = 0.04;
 
 /** Wrap obj[method] so each call is a profiler section. Missing methods are left alone. */
 export function timeMethod(obj: object | undefined | null, method: string, label: string): void {
@@ -116,6 +119,19 @@ export function installProfiler(world: World): void {
   const input = world.getSystem(InputSystem) as unknown as { input?: object } | undefined;
   timeMethod(input?.input, 'update', 'XR input (pointers, rays, hands)');
   timeMethod(input, 'updateDescendantArrays', 'interactable lists');
+  // The XR part of input: sources, hand and controller poses and visuals, head, the forced matrix update
+  // of everything under the XR origin, and the pointers (ray and touch intersection, events).
+  timeMethod(input?.input, 'updateBrowserGamepads', 'browser gamepads');
+  timeMethod((input?.input as { actions?: object } | undefined)?.actions, 'update', 'input actions');
+  const xrInput = (input?.input as { xr?: Record<string, unknown> } | undefined)?.xr;
+  timeMethod(xrInput, 'updateActiveInputSources', 'input sources');
+  timeMethod(xrInput, 'updateControllersAndHands', 'controllers and hands (poses, visuals, gamepads)');
+  timeMethod(xrInput, 'updateHandSelectFrameState', 'hand select state');
+  timeMethod(xrInput, 'updatePointers', 'pointers (ray and touch hits, events)');
+  timeMethod(xrInput, 'updateGazePointer', 'gaze pointer');
+  const origin = xrInput?.xrOrigin as object | undefined;
+  timeMethod(origin, 'updateHead', 'head pose');
+  timeMethod(origin, 'updateMatrixWorld', 'XR origin matrices (hands, rays)');
   const scene = world.getSystem(SceneUnderstandingSystem);
   timeMethod(scene, 'updatePlanes', 'planes');
   timeMethod(scene, 'updateMeshes', 'meshes');
@@ -144,25 +160,16 @@ export function installProfiler(world: World): void {
 
   debugLog.sections.push(() => {
     const now = performance.now();
-    const end = now - REPORT_SKIP_MS;
+    const clock = (t: number) => new Date(Date.now() - (now - t)).toISOString().slice(11, 19);
     const lines = [
-      `Frame profile (main thread, ms per frame): two ${REPORT_WINDOW_MS / 1000} s windows, the second ending ${REPORT_SKIP_MS / 1000} s before this report (opening the menu is left out).`,
-      `  Timers are coarse (0.1 ms): read averages, not single frames. "between callbacks" near 0 means the main thread sets the pace; large means it waits (GPU, compositor, display).`,
+      `Frame profile (main thread, ms per frame): ${REPORT_WINDOWS} windows of ${REPORT_WINDOW_MS / 1000} s, oldest first, by clock time (UTC, as in the timeline above).`,
+      `  Timers are coarse (0.1 ms): read averages, not single frames. "between callbacks" is the time the app isn't running between frames; if it stays the same while the callback grows, the frame interval grows with the callback.`,
     ];
-    const windows: [string, number, number][] = [
-      [
-        `A: ${(REPORT_SKIP_MS + 2 * REPORT_WINDOW_MS) / 1000} to ${(REPORT_SKIP_MS + REPORT_WINDOW_MS) / 1000} s before the report`,
-        end - 2 * REPORT_WINDOW_MS,
-        end - REPORT_WINDOW_MS,
-      ],
-      [
-        `B: ${(REPORT_SKIP_MS + REPORT_WINDOW_MS) / 1000} to ${REPORT_SKIP_MS / 1000} s before the report`,
-        end - REPORT_WINDOW_MS,
-        end,
-      ],
-    ];
-    for (const [name, from, to] of windows) {
-      const s = profiler.summary(from, to);
+    for (let i = REPORT_WINDOWS; i >= 1; i--) {
+      const from = now - i * REPORT_WINDOW_MS,
+        to = now - (i - 1) * REPORT_WINDOW_MS;
+      const s = profiler.summary(from, to, REPORT_MIN_MS);
+      const name = `${clock(from)} to ${clock(to)}`;
       if (!s) {
         lines.push(`  ${name}: no XR frames`);
         continue;
