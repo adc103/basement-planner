@@ -31,6 +31,7 @@ import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { formatLength } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { debugLog } from '../app/debug-report.js';
+import { profiler } from '../app/frame-profiler.js';
 import { floorSpaceState } from '../app/floor-space.js';
 import { planSpace, roomState } from '../app/plan-space.js';
 import { RoomLock, type LockAnchor } from './room-lock.js';
@@ -161,6 +162,8 @@ export class AlignmentSystem extends createSystem({
     },
   });
   private seenResets = 0;
+  /** This session's GPU programs were built while the plan was hidden. */
+  private precompiled = false;
   private lockChanges = 0;
   private lockHistory: string[] = [];
   private lastStatus = '';
@@ -451,11 +454,34 @@ export class AlignmentSystem extends createSystem({
    * The lock's state for everything else (roomState: hide and hold the plan
    * until it is placed) and the start card; landmarks logged once placed.
    */
+  /**
+   * three builds a material's GPU program on its first draw, so the frame the room is placed
+   * and the whole plan appears used to stall for a quarter second. While the room is still being
+   * found, build every program in the scene (hidden plan included) in the background, inside the
+   * XR frame so they match its both-eyes target.
+   */
+  private precompile(): void {
+    const renderer = this.world.renderer;
+    if (!renderer.xr.isPresenting) {
+      this.precompiled = false;
+      return;
+    }
+    if (this.precompiled || this.lock.ready) return;
+    this.precompiled = true;
+    profiler.time('build GPU programs while the room is found', () => {
+      const t = performance.now();
+      void renderer.compileAsync(this.world.scene, this.world.camera).then(() => {
+        debugLog.live.precompile = `GPU programs built in ${Math.round(performance.now() - t)} ms before the plan showed`;
+      });
+    });
+  }
+
   private publish(app: Entity): void {
     const status = this.lock.status;
     roomState.ready = this.lock.ready;
     roomState.status = status;
     planSpace.visible = this.lock.ready;
+    this.precompile();
     // Test hook: make the saved room position unrestorable (the fallback path).
     if (app.getValue(AppState, 'anchorHandleBreak')) {
       app.setValue(AppState, 'anchorHandleBreak', false);
