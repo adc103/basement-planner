@@ -4,6 +4,7 @@ import { systemTime } from './safe-systems.js';
 import { roomPoseWork, roomState } from './plan-space.js';
 import { textSpriteWork } from '../ui/text-sprite.js';
 import { lighterSystems } from './lighter-systems.js';
+import { profiler } from './frame-profiler.js';
 
 /** Frames kept for the rolling numbers (about 10 s at 90 Hz). */
 const RING = 1024;
@@ -45,7 +46,6 @@ export class PerfProbeSystem extends createSystem({}) {
   private jsFrames = 0;
   /** The ECS update (systems plus the ECS's own work), inside the frame callback. */
   private ecsMs = 0;
-  private patchedSession: XRSession | null = null;
   private gpuMs = 0;
   private gpuSamples = 0;
   private frames = 0;
@@ -73,24 +73,16 @@ export class PerfProbeSystem extends createSystem({}) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
     debugLog.live.gpuTimer = this.timer ? 'yes' : 'no';
-    // The whole frame callback, not only systems and render: wrap the session's requestAnimationFrame,
-    // which three calls again each frame.
-    const xr = renderer.xr;
-    const onStart = () => this.timeFrames(xr.getSession());
-    xr.addEventListener('sessionstart', onStart);
-    this.cleanupFuncs.push(() => xr.removeEventListener('sessionstart', onStart));
-    this.timeFrames(xr.getSession());
-    const world = this.world as unknown as { update: (delta: number, time: number) => void };
-    const update = world.update;
-    world.update = (delta: number, time: number) => {
-      const t = performance.now();
-      try {
-        update.call(world, delta, time);
-      } finally {
-        this.ecsMs += performance.now() - t;
-      }
+    // The whole frame callback and the ECS update, from the frame profiler.
+    const listener = (slot: number) => {
+      const ms = profiler.root.ms[slot]!;
+      this.jsMs += ms;
+      this.jsFrames++;
+      if (ms > this.jsWorst) this.jsWorst = ms;
+      this.ecsMs += profiler.root.children.get('ecs')?.ms[slot] ?? 0;
     };
-    this.cleanupFuncs.push(() => (world.update = update));
+    profiler.listeners.push(listener);
+    this.cleanupFuncs.push(() => profiler.listeners.splice(profiler.listeners.indexOf(listener), 1));
     // Time the main scene's render (CPU submission, and GPU where possible)
     // from the scene's own before/after hooks, whichever path renders it.
     const scene = this.world.scene;
@@ -108,29 +100,6 @@ export class PerfProbeSystem extends createSystem({}) {
       this.callsThisFrame += renderer.info.render.calls;
       this.endGpu();
       this.renderMs += performance.now() - t0;
-    };
-  }
-
-  private timeFrames(session: XRSession | null): void {
-    if (!session || session === this.patchedSession) return;
-    this.patchedSession = session;
-    const raf = session.requestAnimationFrame.bind(session);
-    // One wrapper for the session's life; the callback three passes is the same function every frame.
-    let inner: XRFrameRequestCallback | null = null;
-    const timed: XRFrameRequestCallback = (time, frame) => {
-      const t0 = performance.now();
-      try {
-        inner!(time, frame);
-      } finally {
-        const ms = performance.now() - t0;
-        this.jsMs += ms;
-        this.jsFrames++;
-        if (ms > this.jsWorst) this.jsWorst = ms;
-      }
-    };
-    session.requestAnimationFrame = (callback: XRFrameRequestCallback) => {
-      inner = callback;
-      return raf(timed);
     };
   }
 

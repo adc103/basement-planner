@@ -1,3 +1,4 @@
+import { profiler } from './frame-profiler.js';
 import { PanelUISystem, SceneUnderstandingSystem, UIKitDocument, type Object3D, type World } from '@iwsdk/core';
 
 /** Frames between full scene walks for UIKit documents (a new scene-asset panel waits at most this long). */
@@ -35,6 +36,7 @@ export function lightenSystems(world: World): void {
     | undefined;
   if (panels) {
     const docs: UIKitDocument[] = [];
+    const labels = new WeakMap<UIKitDocument, string>();
     const collect = (o: Object3D) => {
       if (o instanceof UIKitDocument && !o.disposed) docs.push(o);
     };
@@ -43,16 +45,21 @@ export function lightenSystems(world: World): void {
     panels.update = function (delta: number) {
       const count = this.queries.configuredPanels.entities.size;
       if (frame++ % DOCUMENT_REFRESH_FRAMES === 0 || count !== panelCount || docs.some((d) => d.disposed)) {
+        const token = profiler.begin('find panels (scene walk)');
         panelCount = count;
         docs.length = 0;
         this.scene.traverse(collect);
         this.camera.traverse(collect);
         lighterSystems.documents = docs.length;
+        for (const doc of docs) if (!labels.has(doc)) labels.set(doc, `panel: ${panelName(doc)}`);
+        profiler.end(token);
       }
       let updated = 0;
       for (const doc of docs) {
         if (doc.disposed || !shown(doc)) continue;
+        const token = profiler.begin(labels.get(doc) ?? 'panel');
         doc.rootElement.update?.(delta * 1000);
+        profiler.end(token);
         updated++;
       }
       lighterSystems.documentsUpdated = updated;
@@ -67,6 +74,12 @@ export function lightenSystems(world: World): void {
       if (frame++ % SCENE_UNDERSTANDING_EVERY === 0) update.call(this, delta, time);
     };
   }
+}
+
+/** The nearest name up the tree, for the profile. */
+function panelName(o: Object3D): string {
+  for (let p: Object3D | null = o; p; p = p.parent) if (p.name) return p.name;
+  return 'unnamed';
 }
 
 /** Visible all the way up (a hidden panel or a hidden parent). */

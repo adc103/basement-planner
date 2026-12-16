@@ -1,4 +1,5 @@
 import type { World } from '@iwsdk/core';
+import { profiler } from './frame-profiler.js';
 
 /**
  * three.js asks for the next XR frame only after the frame callback returns,
@@ -19,6 +20,7 @@ export function guardSystems(world: World, names: Map<unknown, string> = new Map
     const name = names.get(system.constructor) ?? system.constructor.name;
     system.update = function guarded(delta: number, time: number) {
       const t0 = performance.now();
+      const token = profiler.begin(name);
       try {
         update.call(this, delta, time);
       } catch (err) {
@@ -27,6 +29,8 @@ export function guardSystems(world: World, names: Map<unknown, string> = new Map
           seen.add(msg);
           console.error('[guard]', msg, err);
         }
+      } finally {
+        profiler.end(token);
       }
       const ms = performance.now() - t0;
       systemTime.total += ms;

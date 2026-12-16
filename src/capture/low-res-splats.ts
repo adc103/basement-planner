@@ -19,6 +19,7 @@ import {
   type WebGLRenderer,
 } from '@iwsdk/core';
 import { debugLog } from '../app/debug-report.js';
+import { profiler } from '../app/frame-profiler.js';
 import type { CutSplatMesh } from './cut-splat-mesh.js';
 import { REVEAL_ORDER, testOpeningStencil } from './reveal-pass.js';
 
@@ -150,6 +151,15 @@ export class LowResSplats {
   prepare(renderer: WebGLRenderer, camera: Camera): void {
     const source = this.source;
     if (!source || !this.quad.visible) return;
+    const token = profiler.begin('scan eyes at reduced resolution');
+    try {
+      this.drawEyes(renderer, camera, source);
+    } finally {
+      profiler.end(token);
+    }
+  }
+
+  private drawEyes(renderer: WebGLRenderer, camera: Camera, source: CutSplatMesh): void {
     const xrCameras = renderer.xr.getCamera().cameras;
     const array = camera as Camera & {
       isArrayCamera?: boolean;
