@@ -70,6 +70,21 @@ export class FloorLeveller {
     if (this.base) this.deps.setReferenceSpace(this.base);
   };
 
+  /**
+   * Track in a fresh space (a newly requested 'unbounded' one) and level it
+   * again; until then the plan waits, as after a reset.
+   */
+  rebase(space: LevelSpace): void {
+    if (!this.session) return;
+    this.base?.removeEventListener('reset', this.onReset);
+    this.base = null;
+    this.deps.setReferenceSpace(space);
+    this.state.resets++;
+    this.state.ready = false;
+    this.done = false;
+    this.deps.status('new unbounded space; levelling again');
+  }
+
   /** Watch the space tracking is relative to for resets (once per session). */
   private listen(space: LevelSpace | null): void {
     if (!space || this.base) return;

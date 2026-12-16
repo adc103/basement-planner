@@ -113,4 +113,23 @@ describe('levelling the floor space', () => {
     leveller.update({ enabledFeatures: [], requestReferenceSpace: () => new Promise(() => undefined) }, null);
     expect(state.ready).toBe(true);
   });
+
+  it('rebasing onto a fresh unbounded space levels that space and waits until then', async () => {
+    const { leveller, state, offsets, current } = setup();
+    const floor = deferred<LevelSpace>();
+    const a = session(floor.promise);
+    leveller.update(a, null);
+    floor.resolve(space('floorA'));
+    await tick();
+    leveller.update(a, frameFor('floorA', -1.2));
+    expect(state.ready).toBe(true);
+    leveller.rebase(space('fresh'));
+    expect(state.ready).toBe(false);
+    expect(state.resets).toBe(1);
+    expect(nameOf(current())).toBe('fresh');
+    leveller.update(a, frameFor('floorA', -1.5));
+    expect(state.ready).toBe(true);
+    expect(offsets).toEqual(['unbounded+-1.2', 'fresh+-1.5']);
+    expect(nameOf(current())).toBe('levelled(fresh)');
+  });
 });
