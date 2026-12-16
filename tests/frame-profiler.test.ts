@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameProfiler, formatProfile } from '../src/app/frame-profiler';
+import { FrameProfiler, formatProfile, slowestFrames } from '../src/app/frame-profiler';
 
 /** A profiler on a clock the test moves by hand. */
 function setup() {
@@ -83,5 +83,24 @@ describe('frame profiler', () => {
     const labels = p.summary(-Infinity, Infinity)!.rows.map((r) => r.label);
     expect(labels).toContain('(2 smaller)');
     expect(labels).not.toContain('tiny a');
+  });
+
+  it('names what the longest frame was spent on', () => {
+    const { p, tick } = setup();
+    for (let f = 0; f < 6; f++) {
+      p.frameStart();
+      const ecs = p.begin('ecs');
+      p.time('PanelUI', () => p.time('panel: Menu', () => tick(f === 3 ? 17 : 0.2)));
+      tick(f === 3 ? 3 : 0.1); // the ECS's own time
+      p.end(ecs);
+      p.time('render', () => tick(2));
+      p.frameEnd();
+      tick(f === 3 ? 9 : 5); // the gap after the frame
+    }
+    const [worst] = slowestFrames(p, -Infinity, Infinity, 1);
+    expect(worst!.callback).toBeCloseTo(22);
+    expect(worst!.between).toBeCloseTo(9);
+    expect(worst!.interval).toBeCloseTo(31);
+    expect(worst!.sections.map((x) => x.path)).toEqual(['ecs > PanelUI > panel: Menu', 'ecs (self)', 'render']);
   });
 });

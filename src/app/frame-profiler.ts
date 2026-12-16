@@ -252,6 +252,59 @@ export class FrameProfiler {
   }
 }
 
+export interface SlowFrame {
+  /** When the frame started (the profiler's clock). */
+  at: number;
+  /** From this frame's start to the next one's: its callback, then the gap after it. */
+  interval: number;
+  callback: number;
+  between: number;
+  /** The deepest sections that took at least the threshold in this frame, as "a > b > c". */
+  sections: { path: string; ms: number }[];
+}
+
+/**
+ * The n frames in [from, to] that held the display longest (start to the next
+ * frame's start), each with the deepest sections of at least minMs in its
+ * callback and the gap before the next frame: what a single stutter was spent on.
+ */
+export function slowestFrames(p: FrameProfiler, from: number, to: number, n = 3, minMs = 1): SlowFrame[] {
+  const frames: SlowFrame[] = [];
+  for (const slot of p.slots(from, to)) {
+    const next = (slot + 1) % PROFILE_FRAMES;
+    if (next === p.head || !(p.interval[next]! > 0)) continue;
+    frames.push({
+      at: slot,
+      interval: p.interval[next]!,
+      callback: p.root.ms[slot]!,
+      between: p.between[next]!,
+      sections: [],
+    });
+  }
+  frames.sort((a, b) => b.interval - a.interval).splice(n);
+  for (const f of frames) {
+    const slot = f.at;
+    const walk = (node: ProfileNode, path: string) => {
+      let deeper = false,
+        inChildren = 0;
+      for (const child of node.children.values()) {
+        inChildren += child.ms[slot]!;
+        if (child.ms[slot]! >= minMs) {
+          deeper = true;
+          walk(child, path ? `${path} > ${child.label}` : child.label);
+        }
+      }
+      const own = node.ms[slot]! - inChildren;
+      if (!deeper && path) f.sections.push({ path, ms: node.ms[slot]! });
+      else if (deeper && own >= minMs) f.sections.push({ path: `${path || 'callback'} (self)`, ms: own });
+    };
+    walk(p.root, '');
+    f.sections.sort((a, b) => b.ms - a.ms);
+    f.at = p.startedAt[slot]!;
+  }
+  return frames;
+}
+
 function avgOf(node: ProfileNode, slots: number[]): number {
   let sum = 0;
   for (const s of slots) sum += node.ms[s]!;
