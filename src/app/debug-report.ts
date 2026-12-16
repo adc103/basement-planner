@@ -21,6 +21,8 @@ export const debugLog = {
   live: {} as Record<string, string | number | boolean>,
   /** Recent performance summaries (one every couple of seconds in AR), newest last. */
   perf: [] as string[],
+  /** More report sections, each read when the report is made (the frame profile). */
+  sections: [] as (() => string[])[],
 };
 
 function record(text: string): void {
@@ -86,6 +88,13 @@ export function buildReport(input: ReportInput, env: { userAgent: string; url: s
     `Live: ${Object.entries(debugLog.live).map(([k, v]) => `${k}=${v}`).join('  ') || '(none)'}`,
     `Performance (every 2 s, newest last; ms):`,
     ...(debugLog.perf.length ? debugLog.perf.map((l) => `  ${l}`) : ['  none yet (enter AR)']),
+    ...debugLog.sections.flatMap((section) => {
+      try {
+        return section();
+      } catch (err) {
+        return [`(a report section failed: ${describe(err)})`];
+      }
+    }),
     `Errors (${debugLog.errors.length}):`,
     ...(debugLog.errors.length ? debugLog.errors.map((e) => `  ${e.at} ${e.text}`) : ['  none']),
   ];
