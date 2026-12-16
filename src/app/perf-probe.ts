@@ -3,6 +3,7 @@ import { debugLog } from './debug-report.js';
 import { systemTime } from './safe-systems.js';
 import { roomPoseWork, roomState } from './plan-space.js';
 import { textSpriteWork } from '../ui/text-sprite.js';
+import { lighterSystems } from './lighter-systems.js';
 
 /** Frames kept for the rolling numbers (about 10 s at 90 Hz). */
 const RING = 1024;
@@ -42,6 +43,8 @@ export class PerfProbeSystem extends createSystem({}) {
   private jsMs = 0;
   private jsWorst = 0;
   private jsFrames = 0;
+  /** The ECS update (systems plus the ECS's own work), inside the frame callback. */
+  private ecsMs = 0;
   private patchedSession: XRSession | null = null;
   private gpuMs = 0;
   private gpuSamples = 0;
@@ -77,6 +80,17 @@ export class PerfProbeSystem extends createSystem({}) {
     xr.addEventListener('sessionstart', onStart);
     this.cleanupFuncs.push(() => xr.removeEventListener('sessionstart', onStart));
     this.timeFrames(xr.getSession());
+    const world = this.world as unknown as { update: (delta: number, time: number) => void };
+    const update = world.update;
+    world.update = (delta: number, time: number) => {
+      const t = performance.now();
+      try {
+        update.call(world, delta, time);
+      } finally {
+        this.ecsMs += performance.now() - t;
+      }
+    };
+    this.cleanupFuncs.push(() => (world.update = update));
     // Time the main scene's render (CPU submission, and GPU where possible)
     // from the scene's own before/after hooks, whichever path renders it.
     const scene = this.world.scene;
@@ -232,15 +246,20 @@ export class PerfProbeSystem extends createSystem({}) {
       .slice(0, 3)
       .map(([name, ms]) => `${name.replace(/System$/, '')} ${(ms / frames).toFixed(1)}`)
       .join(', ');
-    const js = this.jsFrames ? `${(this.jsMs / this.jsFrames).toFixed(1)} (worst ${this.jsWorst.toFixed(1)})` : 'n/a';
-    const sys = systemTime.total / frames;
     const ren = this.renderMs / frames;
+    const jsAvg = this.jsFrames ? this.jsMs / this.jsFrames : 0;
+    const ecs = this.ecsMs / frames;
+    // The rest of the callback: XR input sampling, camera and layer updates, three's own work outside the ECS.
+    const js = this.jsFrames
+      ? `${jsAvg.toFixed(1)} (worst ${this.jsWorst.toFixed(1)}; ecs ${ecs.toFixed(1)}, render ${ren.toFixed(1)}, other ${Math.max(0, jsAvg - ecs - ren).toFixed(1)})`
+      : 'n/a';
+    const sys = systemTime.total / frames;
     const gpu = this.gpuSamples ? (this.gpuMs / this.gpuSamples).toFixed(1) : 'n/a';
     const sw = splatWork;
     const line =
       `${new Date().toISOString().slice(11, 19)} [splat ${perfContext.splat}, cuts ${perfContext.cutsInView}/${perfContext.cuts} in view] ` +
       `frame ${avg.toFixed(1)} p95 ${p95.toFixed(1)} worst ${worst.toFixed(1)} spikes ${spikes} | ` +
-      `cpu frame ${js}, systems ${sys.toFixed(1)} (most: ${top}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
+      `cpu frame ${js}, systems ${sys.toFixed(1)} (most: ${top}), panels ${lighterSystems.documentsUpdated} of ${lighterSystems.documents} updated | gpu ${gpu} | ` +
       `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame (1 = both eyes in one pass)` : ''}${sw.draws && sw.splatsDrawn ? `, ${Math.round(sw.splatsDrawn / sw.draws).toLocaleString()} splats/draw` : ''} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
@@ -259,7 +278,7 @@ export class PerfProbeSystem extends createSystem({}) {
     if (this.lastVis.size > 6000) this.lastVis.clear(); // objects come and go; don't hold the dead ones forever
     this.thinFrames = this.unrenderedFrames = this.doubleFrames = this.visChanges = 0;
     this.renderMs = 0;
-    this.jsMs = this.jsWorst = this.jsFrames = 0;
+    this.jsMs = this.jsWorst = this.jsFrames = this.ecsMs = 0;
     this.gpuMs = 0;
     this.gpuSamples = 0;
     systemTime.total = 0;
