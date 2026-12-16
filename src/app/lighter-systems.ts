@@ -1,7 +1,6 @@
 import { profiler } from './frame-profiler.js';
 import { skipInnerHitTests } from '../ui/panel-hit-tests.js';
 import {
-  createSystem,
   PanelUISystem,
   SceneUnderstandingSystem,
   UIKitDocument,
@@ -97,30 +96,21 @@ export function lightenSystems(world: World): void {
  * forces its whole subtree, so the closed panels (about 1,350 of the scene's
  * 1,500 objects) were recomputed every frame though nothing draws them (0.7 ms
  * a frame on Quest). The scene and the level root never move (IWSDK creates
- * the root at the origin), so they keep a fixed matrix, and each top-level
- * object under them skips matrix updates while hidden. Runs after every other
- * system, so an object shown this frame is placed before it is drawn;
- * setPanelActive turns updates back on at once for the panel layers drawn
- * earlier in the frame.
+ * the root at the origin), so they get a fixed matrix and stop forcing the
+ * whole graph; setPanelActive then turns matrix updates off for a closed panel
+ * and back on as it opens. Other hidden objects keep updating: some are kept
+ * hidden on purpose and still read for their placement (Space Setup planes,
+ * wall stand-ins).
  */
-export class HiddenMatricesSystem extends createSystem({}) {
-  init(): void {
-    const pin = (o: Object3D | undefined) => {
-      if (!o) return;
-      o.matrixAutoUpdate = false;
-      o.updateMatrix();
-    };
-    pin(this.world.scene);
-    const pinLevel = (level: Entity | null | undefined) => pin(level?.object3D);
-    pinLevel(this.world.activeLevel.peek());
-    this.cleanupFuncs.push(this.world.activeLevel.subscribe(pinLevel));
-  }
-
-  update(): void {
-    for (const child of this.world.scene.children) child.matrixWorldAutoUpdate = child.visible;
-    const level = this.world.activeLevel.peek()?.object3D;
-    if (level) for (const child of level.children) child.matrixWorldAutoUpdate = child.visible;
-  }
+export function pinStaticRoots(world: World): void {
+  const pin = (o: Object3D | undefined) => {
+    if (!o) return;
+    o.matrixAutoUpdate = false;
+    o.updateMatrix();
+  };
+  pin(world.scene);
+  pin(world.activeLevel.peek()?.object3D);
+  world.activeLevel.subscribe((level: Entity | null | undefined) => pin(level?.object3D));
 }
 
 /** The nearest name up the tree, for the profile. */

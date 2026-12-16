@@ -51,7 +51,7 @@ import { RoomsToolSystem } from './tools/rooms-tool.js';
 import { WallsToolSystem } from './tools/walls-tool.js';
 import { WelcomePanelSystem } from './welcome-panel.js';
 import { guardSystems } from './app/safe-systems.js';
-import { HiddenMatricesSystem, lightenSystems } from './app/lighter-systems.js';
+import { lightenSystems, pinStaticRoots } from './app/lighter-systems.js';
 import { installProfiler } from './app/profiler-hooks.js';
 import { CeilingViewSystem } from './plan/ceiling-view.js';
 import { LabelScaleSystem } from './ui/label-scale.js';
@@ -259,8 +259,8 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(DiminishedViewSystem);
   world.registerSystem(RevealSystem);
   world.registerSystem(SplatSystem);
-  world.registerSystem(HiddenMatricesSystem, { priority: 100 });
   lightenSystems(world);
+  pinStaticRoots(world);
   guardSystems(world, SYSTEM_NAMES);
   installProfiler(world);
 });
