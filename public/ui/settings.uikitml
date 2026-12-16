@@ -53,6 +53,10 @@
       <Button id="settings-scan-50" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>50%</ButtonLabel></Button>
     </div>
   </div>
+  <div class="heading">Diagnostics</div>
+  <div class="row">
+    <Button class="tactile" id="settings-perf-test" variant="secondary"><ButtonLabel id="settings-perf-test-label">Run performance test (35 s)</ButtonLabel></Button>
+  </div>
   <div class="note" id="settings-status">Changes save here.</div>
     <div id="settings-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

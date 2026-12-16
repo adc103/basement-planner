@@ -79,6 +79,9 @@ const RESOLUTION_KEY = 'bp:scan-resolution:v1';
 export const scanResolutionFromAddress = /(^|,)\s*lowres:/.test(parsed.custom);
 let saved: number | null = null;
 
+/** Temporary changes for the performance test (see perf-test.ts); never saved. */
+export const perfOverride = { resolution: null as number | null, hideScan: false };
+
 /** The nearest offered resolution to v (full for anything invalid). */
 export function snapScanResolution(v: number): number {
   if (!Number.isFinite(v) || v <= 0) return 1;
@@ -87,6 +90,7 @@ export function snapScanResolution(v: number): number {
 
 /** Cut-out splat resolution now: ?splat=lowres when given, else the saved choice (70% by default). */
 export function scanResolution(): number {
+  if (perfOverride.resolution !== null) return perfOverride.resolution;
   if (scanResolutionFromAddress) return Math.min(1, Math.max(0.25, splatSettings.lowres));
   if (saved === null) {
     let raw: string | null = null;

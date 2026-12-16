@@ -110,7 +110,11 @@ wait) or Thorough (the model's own default, for tricky layouts).
   (each system and its steps, before-render hooks, each draw call, and the
   time between frames), as averages over the last four 5 s windows, labelled
   by clock time like the 2 s timeline, so what you did when can be matched up
-  however long it took to open the report.
+  however long it took to open the report. **Run performance test** in the
+  headset's Settings (Diagnostics) changes one thing at a time while you hold
+  still (2 ms more main-thread work, the scan at 50%, the scan hidden, depth
+  occlusion off) and puts each one's frame interval in the report, to tell
+  whether the main thread or the GPU sets the frame rate.
 
 Your plan saves automatically on the headset and stays anchored to your room
 between visits (a persistent Quest anchor). The plan file format is version 3;

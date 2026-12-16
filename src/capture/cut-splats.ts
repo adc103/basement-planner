@@ -22,7 +22,7 @@ import { LowResSplats } from './low-res-splats.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { cutWindows } from './cut-windows.js';
 import { debugLog } from '../app/debug-report.js';
-import { describeSplatSettings, scanResolution, splatSettings } from './splat-settings.js';
+import { describeSplatSettings, perfOverride, scanResolution, splatSettings } from './splat-settings.js';
 
 /**
  * GPU memory the cut-out sets may hold together (64 bytes a splat). Past it,
@@ -191,7 +191,7 @@ export class CutSplats {
         if (next) this.want(base, next);
       }
     }
-    const set = drawing && combo ? this.sets.get(combo) : undefined;
+    const set = drawing && combo && !perfOverride.hideScan ? this.sets.get(combo) : undefined;
     this.frame++;
     if (set) this.lastShown.set(combo, this.frame);
     for (const [c, m] of this.sets) m.visible = !!set && c === combo;
