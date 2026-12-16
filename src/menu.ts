@@ -9,7 +9,7 @@ import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
 import {
   createSystem,
-  Pressed,
+  PokeHand,
   Quaternion,
   UIKit,
   UIKitMLAsset,
@@ -30,6 +30,8 @@ import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 const ABOVE_WRIST_M = 0.14;
 /** The wrist menu holds still this long after a press ends, ms. */
 const PRESS_HOLD_MS = 200;
+/** Wrist menu holds (right-hand presses) and left-hand presses it ignored, per perf window. */
+export const menuWork = { holds: 0, leftPresses: 0 };
 /** The wrist menu faces this far below the middle of the eyes, meters. */
 const AIM_BELOW_EYES_M = 0.15;
 
@@ -140,7 +142,6 @@ export class MenuSystem extends createSystem({
   private readonly dockAnchor = new Vector3();
   private askAIActive = false;
   private holdUntil = 0;
-  private wasPressed = false;
   private statusText = '';
   private status: UIKit.Text | null | undefined;
   private displayLabel: UIKit.Text | null | undefined;
@@ -196,6 +197,19 @@ export class MenuSystem extends createSystem({
       hintEntity.dispose();
     });
     this.panel = this.world.getSceneEntity('menu');
+    // Hold still from the moment the right hand presses, so the press lands where it aimed. The left ray
+    // passes through its own wrist menu and its pinch flickers as the hand moves; it never holds the menu.
+    const left = this.input.xr.multiPointers.left;
+    const onDown = (e: { pointerId: number }) => {
+      if (e.pointerId === left.getPointer('ray').id || e.pointerId === left.getPointer('touch').id) {
+        menuWork.leftPresses++;
+        return;
+      }
+      menuWork.holds++;
+      this.holdUntil = performance.now() + PRESS_HOLD_MS;
+    };
+    this.panel?.object3D?.addEventListener('pointerdown', onDown);
+    this.cleanupFuncs.push(() => this.panel?.object3D?.removeEventListener('pointerdown', onDown));
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
@@ -673,14 +687,14 @@ export class MenuSystem extends createSystem({
     const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
-      setPanelActive(this.panel, visible);
+      // Only the right hand presses the wrist menu; the left fingertip sits right beside it.
+      setPanelActive(this.panel, visible, PokeHand.Right);
     }
     if (!visible) this.cancelStartOver();
     if (!inXR) {
       this.wasXR = false;
       this.placed = false;
       this.holdUntil = 0;
-      this.wasPressed = false;
       return this.hints.clearFrom(0);
     }
     if (!this.wasXR) {
@@ -892,9 +906,6 @@ export class MenuSystem extends createSystem({
     this.player.head.getWorldPosition(this.head);
     this.player.gripSpaces.left.getWorldPosition(this.grip);
     const now = performance.now();
-    const pressed = !!this.panel?.hasComponent(Pressed);
-    if (pressed && !this.wasPressed) this.holdUntil = now + PRESS_HOLD_MS;
-    this.wasPressed = pressed;
     if (this.grip.y > TRACKED_MIN_Y) {
       this.target.set(this.grip.x, this.grip.y + 0.035, this.grip.z);
     } else {
