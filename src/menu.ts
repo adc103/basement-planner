@@ -30,8 +30,8 @@ import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 const ABOVE_WRIST_M = 0.14;
 /** The wrist menu holds still this long after a press ends, ms. */
 const PRESS_HOLD_MS = 200;
-/** Wrist menu holds (right-hand presses) and left-hand presses it ignored, per perf window. */
-export const menuWork = { holds: 0, leftPresses: 0 };
+/** Wrist menu holds (presses), per perf window. */
+export const menuWork = { holds: 0 };
 /** The wrist menu faces this far below the middle of the eyes, meters. */
 const AIM_BELOW_EYES_M = 0.15;
 
@@ -197,14 +197,14 @@ export class MenuSystem extends createSystem({
       hintEntity.dispose();
     });
     this.panel = this.world.getSceneEntity('menu');
-    // Hold still from the moment the right hand presses, so the press lands where it aimed. The left ray
-    // passes through its own wrist menu and its pinch flickers as the hand moves; it never holds the menu.
+    // The wrist menu is the right hand's: the left ray passes through its own wrist menu and its pinch
+    // flickers as the hand moves, so left pointers neither hit-test, hover, press nor click it.
     const left = this.input.xr.multiPointers.left;
-    const onDown = (e: { pointerId: number }) => {
-      if (e.pointerId === left.getPointer('ray').id || e.pointerId === left.getPointer('touch').id) {
-        menuWork.leftPresses++;
-        return;
-      }
+    if (this.panel?.object3D)
+      this.panel.object3D.pointerEventsType = (id: number) =>
+        id !== left.getPointer('ray').id && id !== left.getPointer('touch').id;
+    // Hold still from the moment of a press, so it lands where it aimed.
+    const onDown = () => {
       menuWork.holds++;
       this.holdUntil = performance.now() + PRESS_HOLD_MS;
     };
