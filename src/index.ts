@@ -246,6 +246,9 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   world.registerSystem(DepthSensingSystem, {
     configData: { enableDepthTexture: true, enableOcclusion: true, useFloat32: true, blurRadius: 12 },
   });
+  // three adds its own full-screen depth plane to every render while depth sensing is on: a hard occluder for
+  // everything, drawn for both eyes each frame. DepthOccludable alone decides what real things hide.
+  world.renderer.xr.getDepthSensingMesh = () => null;
   world.registerSystem(SettingsSystem);
   world.registerSystem(LightEstimationSystem);
   world.registerSystem(CeilingViewSystem);

@@ -50,6 +50,7 @@ export function installProfiler(world: World): void {
   // The frame: three asks the session for the next frame from inside each one, so wrapping
   // the session's requestAnimationFrame times the whole callback.
   let patched: XRSession | null = null;
+  let setup = -1;
   const timeSession = () => {
     const session = xr.getSession();
     if (!session || session === patched) return;
@@ -58,6 +59,8 @@ export function installProfiler(world: World): void {
     let inner: XRFrameRequestCallback | null = null;
     const timed: XRFrameRequestCallback = (time, frame) => {
       profiler.frameStart();
+      // Closed when IWSDK's loop starts, so the browser XR calls three makes here show inside it.
+      setup = profiler.begin('three: XR frame setup (before IWSDK loop)');
       try {
         inner!(time, frame);
         if (perfTest.cpuMs > 0) {
@@ -87,18 +90,21 @@ export function installProfiler(world: World): void {
     runXRFrameCallbacks?: (...a: unknown[]) => void;
   };
   let tickAt = -1;
+  const endSetup = () => {
+    profiler.end(setup);
+    setup = -1;
+  };
   const beginRenderTick = w.beginRenderTick;
   if (beginRenderTick)
     w.beginRenderTick = function () {
+      endSetup();
       tickAt = profiler.sinceFrameStart();
-      profiler.add('three: XR frame setup (before IWSDK loop)', tickAt);
       return beginRenderTick.call(this);
     };
   const update = w.update;
   w.update = function (delta: number, time: number) {
-    const now = profiler.sinceFrameStart();
-    if (tickAt >= 0) profiler.add('IWSDK loop before ECS', now - tickAt);
-    else profiler.add('before ecs (three XR frame setup, IWSDK loop)', now);
+    endSetup();
+    if (tickAt >= 0) profiler.add('IWSDK loop before ECS', profiler.sinceFrameStart() - tickAt);
     tickAt = -1;
     const token = profiler.begin('ecs');
     try {
