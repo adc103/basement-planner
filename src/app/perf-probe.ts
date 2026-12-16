@@ -21,7 +21,10 @@ type TimerExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
 
 /**
  * Frame timing for measuring on the headset: frame intervals (average, 95th
- * percentile, worst, spikes), CPU in system updates and in the render call,
+ * percentile, worst, spikes), main-thread time in the whole XR frame callback
+ * ("cpu frame": close to the interval means the main thread sets the pace,
+ * well under it means the GPU or compositor does), CPU in system updates and
+ * in the render call,
  * GPU time where the browser gives timer queries, and the photo scan's work
  * (draws and splats submitted). Every two seconds in AR it writes
  * one tagged line (splat mode, cuts in view) to the debug report's
@@ -35,6 +38,11 @@ export class PerfProbeSystem extends createSystem({}) {
   private head = 0;
   private sinceSummary = 0;
   private renderMs = 0;
+  /** Main-thread JS in the XR frame callbacks (everything the app runs each frame), and how many. */
+  private jsMs = 0;
+  private jsWorst = 0;
+  private jsFrames = 0;
+  private patchedSession: XRSession | null = null;
   private gpuMs = 0;
   private gpuSamples = 0;
   private frames = 0;
@@ -62,6 +70,13 @@ export class PerfProbeSystem extends createSystem({}) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
     debugLog.live.gpuTimer = this.timer ? 'yes' : 'no';
+    // The whole frame callback, not only systems and render: wrap the session's requestAnimationFrame,
+    // which three calls again each frame.
+    const xr = renderer.xr;
+    const onStart = () => this.timeFrames(xr.getSession());
+    xr.addEventListener('sessionstart', onStart);
+    this.cleanupFuncs.push(() => xr.removeEventListener('sessionstart', onStart));
+    this.timeFrames(xr.getSession());
     // Time the main scene's render (CPU submission, and GPU where possible)
     // from the scene's own before/after hooks, whichever path renders it.
     const scene = this.world.scene;
@@ -79,6 +94,29 @@ export class PerfProbeSystem extends createSystem({}) {
       this.callsThisFrame += renderer.info.render.calls;
       this.endGpu();
       this.renderMs += performance.now() - t0;
+    };
+  }
+
+  private timeFrames(session: XRSession | null): void {
+    if (!session || session === this.patchedSession) return;
+    this.patchedSession = session;
+    const raf = session.requestAnimationFrame.bind(session);
+    // One wrapper for the session's life; the callback three passes is the same function every frame.
+    let inner: XRFrameRequestCallback | null = null;
+    const timed: XRFrameRequestCallback = (time, frame) => {
+      const t0 = performance.now();
+      try {
+        inner!(time, frame);
+      } finally {
+        const ms = performance.now() - t0;
+        this.jsMs += ms;
+        this.jsFrames++;
+        if (ms > this.jsWorst) this.jsWorst = ms;
+      }
+    };
+    session.requestAnimationFrame = (callback: XRFrameRequestCallback) => {
+      inner = callback;
+      return raf(timed);
     };
   }
 
@@ -165,7 +203,12 @@ export class PerfProbeSystem extends createSystem({}) {
     }
     top.sort((a, b) => b[1] - a[1]);
     this.flips.clear();
-    return total ? `${total} (${top.slice(0, 4).map(([k, n]) => `${k} ${n}`).join(', ')})` : '0';
+    return total
+      ? `${total} (${top
+          .slice(0, 4)
+          .map(([k, n]) => `${k} ${n}`)
+          .join(', ')})`
+      : '0';
   }
 
   private summarise(): void {
@@ -182,9 +225,14 @@ export class PerfProbeSystem extends createSystem({}) {
     const median = win[Math.floor(k / 2)]!;
     let spikes = 0;
     for (let i = 0; i < k; i++) if (win[i]! > median * 1.5 && win[i]! > 16) spikes++;
-    let top = '';
-    let topMs = 0;
-    for (const [name, ms] of systemTime.byName) if (ms > topMs) (topMs = ms), (top = name);
+    const tops: [string, number][] = [];
+    for (const [name, ms] of systemTime.byName) tops.push([name, ms]);
+    tops.sort((a, b) => b[1] - a[1]);
+    const top = tops
+      .slice(0, 3)
+      .map(([name, ms]) => `${name.replace(/System$/, '')} ${(ms / frames).toFixed(1)}`)
+      .join(', ');
+    const js = this.jsFrames ? `${(this.jsMs / this.jsFrames).toFixed(1)} (worst ${this.jsWorst.toFixed(1)})` : 'n/a';
     const sys = systemTime.total / frames;
     const ren = this.renderMs / frames;
     const gpu = this.gpuSamples ? (this.gpuMs / this.gpuSamples).toFixed(1) : 'n/a';
@@ -192,7 +240,7 @@ export class PerfProbeSystem extends createSystem({}) {
     const line =
       `${new Date().toISOString().slice(11, 19)} [splat ${perfContext.splat}, cuts ${perfContext.cutsInView}/${perfContext.cuts} in view] ` +
       `frame ${avg.toFixed(1)} p95 ${p95.toFixed(1)} worst ${worst.toFixed(1)} spikes ${spikes} | ` +
-      `cpu systems ${sys.toFixed(1)} (most: ${top.replace(/System$/, '')} ${(topMs / frames).toFixed(1)}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
+      `cpu frame ${js}, systems ${sys.toFixed(1)} (most: ${top}) render ${ren.toFixed(1)} | gpu ${gpu} | ` +
       `splat drawn ${sw.drawnFrames}/${frames} frames${perfContext.splatSet ? ` (${perfContext.splatSet})` : ''}${sw.drawnFrames ? `, ${(sw.draws / sw.drawnFrames).toFixed(1)} draws/frame (1 = both eyes in one pass)` : ''}${sw.draws && sw.splatsDrawn ? `, ${Math.round(sw.splatsDrawn / sw.draws).toLocaleString()} splats/draw` : ''} | ` +
       `cut rebuilds ${revealWork.rebuilds} (${revealWork.ms.toFixed(1)}, worst ${revealWork.worstMs.toFixed(1)}) | ` +
       `room pose moves ${roomPoseWork.moves} (worst ${roomPoseWork.worstJumpMm.toFixed(1)} mm) [${roomState.status}] | ` +
@@ -211,6 +259,7 @@ export class PerfProbeSystem extends createSystem({}) {
     if (this.lastVis.size > 6000) this.lastVis.clear(); // objects come and go; don't hold the dead ones forever
     this.thinFrames = this.unrenderedFrames = this.doubleFrames = this.visChanges = 0;
     this.renderMs = 0;
+    this.jsMs = this.jsWorst = this.jsFrames = 0;
     this.gpuMs = 0;
     this.gpuSamples = 0;
     systemTime.total = 0;
