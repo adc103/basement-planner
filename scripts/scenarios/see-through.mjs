@@ -206,6 +206,13 @@ if (part === 'geometry') {
   const status = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
   check('choosing 50% in the headset applies it, at 90 Hz', /50% in cuts, 90 Hz/.test(status ?? ''), status);
   await clickUi('settings-scan-70');
+  // Diagnostics: switch tracking to a fresh unbounded space (to hide a boundary Quest brought back).
+  const boundaryKey = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-boundary' }).result.elements[0];
+  check('Settings offer Hide boundary again, unclipped', boundaryKey && !boundaryKey.state?.clipped, JSON.stringify(boundaryKey?.state));
+  await clickUi('settings-boundary');
+  await sleep(1500);
+  const renewed = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
+  check('Hide boundary again switches to a new unbounded space', /New unbounded space in use/.test(renewed ?? ''), renewed);
   setState(app, 'settingsOpen', false);
   await sleep(300);
   const errors = errorsSinceReload();

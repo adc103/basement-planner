@@ -63,11 +63,19 @@ export function installXRSessionLog(): void {
 export function logXRSession(session: XRSession & { enabledFeatures?: readonly string[] }, mode: string | undefined): void {
   xrLog(`session started (${mode ?? 'mode unknown'}; ${(session.enabledFeatures ?? []).join(',') || 'features unknown'}), ${session.visibilityState}`);
   const onVisibility = () => xrLog(`visibility: ${session.visibilityState}`);
+  // Hands and controllers appear and disappear as the headset comes off and on.
+  const name = (s: XRInputSource) => `${s.handedness} ${s.hand ? 'hand' : 'controller'}`;
+  const onInputs = (e: XRInputSourcesChangeEvent) =>
+    xrLog(
+      `inputs:${e.added.length ? ` added ${[...e.added].map(name).join(', ')}` : ''}${e.removed.length ? ` removed ${[...e.removed].map(name).join(', ')}` : ''}`,
+    );
   const onEnd = () => {
     xrLog('session ended');
     session.removeEventListener('visibilitychange', onVisibility);
+    session.removeEventListener('inputsourceschange', onInputs);
     session.removeEventListener('end', onEnd);
   };
   session.addEventListener('visibilitychange', onVisibility);
+  session.addEventListener('inputsourceschange', onInputs);
   session.addEventListener('end', onEnd);
 }
