@@ -6,7 +6,11 @@ import { PokeInteractable, RayInteractable, type Entity } from '@iwsdk/core';
  */
 export function setPanelActive(panel: Entity | undefined, on: boolean): void {
   if (!panel) return;
-  if (panel.object3D) panel.object3D.visible = on;
+  if (panel.object3D) {
+    panel.object3D.visible = on;
+    // A hidden panel skips matrix updates (HiddenMatricesSystem); a panel shown now is placed this frame.
+    panel.object3D.matrixWorldAutoUpdate = on;
+  }
   if (on) {
     if (!panel.hasComponent(RayInteractable)) panel.addComponent(RayInteractable);
     if (!panel.hasComponent(PokeInteractable)) panel.addComponent(PokeInteractable);

@@ -1,6 +1,14 @@
 import { profiler } from './frame-profiler.js';
 import { skipInnerHitTests } from '../ui/panel-hit-tests.js';
-import { PanelUISystem, SceneUnderstandingSystem, UIKitDocument, type Object3D, type World } from '@iwsdk/core';
+import {
+  createSystem,
+  PanelUISystem,
+  SceneUnderstandingSystem,
+  UIKitDocument,
+  type Entity,
+  type Object3D,
+  type World,
+} from '@iwsdk/core';
 
 /** Frames between full scene walks for UIKit documents (a new scene-asset panel waits at most this long). */
 const DOCUMENT_REFRESH_FRAMES = 30;
@@ -80,6 +88,38 @@ export function lightenSystems(world: World): void {
     scene.update = function (delta: number, time: number) {
       if (frame++ % SCENE_UNDERSTANDING_EVERY === 0) update.call(this, delta, time);
     };
+  }
+}
+
+/**
+ * three recomputes every object's world matrix every frame: an object whose
+ * matrixAutoUpdate is on (the default, the scene and the level root included)
+ * forces its whole subtree, so the closed panels (about 1,350 of the scene's
+ * 1,500 objects) were recomputed every frame though nothing draws them (0.7 ms
+ * a frame on Quest). The scene and the level root never move (IWSDK creates
+ * the root at the origin), so they keep a fixed matrix, and each top-level
+ * object under them skips matrix updates while hidden. Runs after every other
+ * system, so an object shown this frame is placed before it is drawn;
+ * setPanelActive turns updates back on at once for the panel layers drawn
+ * earlier in the frame.
+ */
+export class HiddenMatricesSystem extends createSystem({}) {
+  init(): void {
+    const pin = (o: Object3D | undefined) => {
+      if (!o) return;
+      o.matrixAutoUpdate = false;
+      o.updateMatrix();
+    };
+    pin(this.world.scene);
+    const pinLevel = (level: Entity | null | undefined) => pin(level?.object3D);
+    pinLevel(this.world.activeLevel.peek());
+    this.cleanupFuncs.push(this.world.activeLevel.subscribe(pinLevel));
+  }
+
+  update(): void {
+    for (const child of this.world.scene.children) child.matrixWorldAutoUpdate = child.visible;
+    const level = this.world.activeLevel.peek()?.object3D;
+    if (level) for (const child of level.children) child.matrixWorldAutoUpdate = child.visible;
   }
 }
 
