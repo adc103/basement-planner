@@ -32,7 +32,7 @@ three groups:
 The **Inspector** panel shows whatever you selected. A wall offers exact length
 and height on a keypad, **Move by…**, **Thickness…**, **Make 2x6**,
 **Mark as real**, **Add door**, **Cut out** and **Remove wall**. A door or
-opening offers width, height, sill, **Flip** and **Make opening**. A room offers
+opening offers width, height, sill, **Swap hinge**, **Reverse swing** and **Make opening**. A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
 is, raised or lowered an inch at a time). A fixture offers its size, elevation
 and clearance. Every item can be locked against edits.
@@ -104,7 +104,10 @@ wait) or Thorough (the model's own default, for tricky layouts).
   totals, stud, plate and drywall estimates, and narrow-hallway warnings. Print,
   save as PDF or download as SVG.
 - **Plans & Variants**: export and import plan files, save and switch between
-  layout variants, restore a previous plan, start over.
+  layout variants, restore a previous plan, start over. **Export current layout**
+  saves only the open layout. **Back up all layouts** includes all variants.
+  Use **Import plan or backup** to restore them. Keep the photo capture ZIP
+  separately and reimport it when moving to another device.
 - **Diagnostics**: **Copy debug report** and **Show frame rate**. The
   report ends with a frame profile: where each frame's main-thread time goes
   (each system and its steps, before-render hooks, each draw call, and the

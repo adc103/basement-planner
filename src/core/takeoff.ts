@@ -4,7 +4,7 @@ import { findRoomFaces, resolveRooms, uniqueRoomFaces, type RoomFace } from './r
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
 import { fixtureFootprint } from './fixtures.js';
 import { pointInPolygon } from './poly.js';
-import { add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
+import { polygonArea as floorArea, add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
 import type { Plan, Wall } from './plan.js';
 
@@ -102,7 +102,7 @@ export function hitsSwing(poly: Vec2[], hinge: Vec2, closed: Vec2, open: Vec2, r
     clipped = next;
     if (clipped.length < 3) return false;
   }
-  return Math.abs(polygonArea(clipped)) > 1e-7 &&
+  return Math.abs(floorArea(clipped)) > 1e-7 &&
     clipped.some((p, i) => distToSegment(hinge, p, clipped[(i + 1) % clipped.length]) < radius - 1e-7);
 }
 
@@ -146,7 +146,7 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
       if (w.id === wall.id || w.demolish || (kind === 'wall' && w.id !== id && door.wallId !== id)) continue;
       const fp = walls.get(w.id);
       if (!fp) continue;
-      for (const prism of wallPrisms(fp, w, plan.openings.filter(o => o.wallId === w.id))) {
+      for (const prism of wallPrisms(fp, w, plan.openings)) {
         if (prism.z0 < door.sill + door.height && prism.z1 > door.sill &&
             hitsSwing(prism.poly, hinge, closed, open, door.width)) return 'Door swing blocked';
       }
