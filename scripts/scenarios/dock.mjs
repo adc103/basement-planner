@@ -195,6 +195,12 @@ await clickUi('ask-ai');
 await clickUi('ai-demo');
 check('only the full AI panel is available, with no alternate wrist voice controls',shown().has('ai-transcript')&&!shown().has('walk-mic')&&!shown().has('ai-tuck'));
 await clickUi('ai-close');
+{
+  // The top row (Select, Ask AI, Ask here, Undo, Redo) stays on one line: Redo used to wrap alone.
+  const top = ['tool-select', 'ask-ai', 'ask-here', 'undo', 'redo'].map((id) => dockLayout(`#${id}`).elements[0]);
+  const ys = top.map((e) => e?.layout?.relativeCenter?.[1]);
+  check('the dock top row holds Select, Ask AI, Ask here, Undo and Redo on one line', top.every(Boolean) && ys.every((y) => y === ys[0]), JSON.stringify(ys));
+}
 const reviewRows = [
   ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],
   ['review-secondary', ['proposal-save-variant', 'proposal-discard']],
@@ -204,8 +210,8 @@ for (const [row, ids] of reviewRows) {
   const layout = dockLayout(`#${row}`);
   const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
   const reviewTargets=shown();
-  check(`all ${row} review buttons fit inside the 420px dock`,
-    buttons.panel.computedSize?.width === 420 && fits(buttons, ids) && ids.every((id) => row==='review-history'?buttons.elements.find(e=>e.id===id)?.state.displayed:reviewTargets.has(id)),
+  check(`all ${row} review buttons fit inside the 440px dock`,
+    buttons.panel.computedSize?.width === 440 && fits(buttons, ids) && ids.every((id) => row==='review-history'?buttons.elements.find(e=>e.id===id)?.state.displayed:reviewTargets.has(id)),
     buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
 }
 check('wrist preview history is disabled before a manual edit', ['preview-undo','preview-redo'].every(id=>dockLayout('#'+id).elements[0]?.state.disabled===true));
