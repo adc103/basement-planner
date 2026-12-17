@@ -57,7 +57,7 @@ function mergeCollinearEdges(poly: Vec2[]): Vec2[] {
 
 /** Compare opposing runs in the clear floor outline, including turns in a passage.
  * A fixture only counts along the portion where the runs overlap. */
-export function passageWidth(outline: Vec2[], footprint?: Vec2[]): number {
+export function passageWidth(outline: Vec2[], footprint?: Vec2[], explicitHall = false): number {
   const points = mergeCollinearEdges(outline);
   let best = Infinity;
   for (let i = 0; i < points.length; i++) {
@@ -71,7 +71,10 @@ export function passageWidth(outline: Vec2[], footprint?: Vec2[]): number {
       const lo = Math.max(0, along(d)), hi = Math.min(along(b), along(c));
       if (hi - lo < 1) continue;
       const width = (across(c) + across(d)) / 2;
-      if (width <= 0 || width >= best && !footprint) continue;
+      if (width <= 0 || (width >= best && !footprint)) continue;
+      // A chair in an ordinary room need not leave a corridor on either side.
+      // Infer circulation strips up to five feet wide, or use an explicit hall.
+      if (footprint && !explicitHall && (width > 60 || hi - lo < width)) continue;
       const middle = add(a, add(scale(axis, (lo + hi) / 2), scale(normal, width / 2)));
       if (!pointInPolygon(middle, outline)) continue;
       if (!footprint) {
@@ -117,9 +120,12 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
     const fixture=plan.fixtures.find(f=>f.id===id);
     if(fixture?.shape==='box'&&fixture.attachment.kind==='floor'&&fixture.z<36){
       const footprint=fixtureFootprint(plan,fixture);
-      for (const face of findRoomFaces(plan)) {
+      const faces = findRoomFaces(plan);
+      const rooms = resolveRooms(plan, faces);
+      for (const face of faces) {
         if (!pointInPolygon(fixture, face.inner)) continue;
-        const clear = passageWidth(face.inner, footprint);
+        const explicitHall = rooms.some(r => r.face === face && /\b(hall|hallway|passage|corridor)\b/i.test(r.room.name));
+        const clear = passageWidth(face.inner, footprint, explicitHall);
         if(clear<36)return `Tight clearance: ${Math.round(clear)}" hallway (min 36")`;
       }
     }

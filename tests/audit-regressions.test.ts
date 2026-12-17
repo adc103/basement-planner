@@ -29,6 +29,8 @@ it('measures turns, unnamed areas and obstruction clearance', () => {
   expect(passageWidth(turn)).toBe(32);
   expect(passageWidth(points([[0,0],[48,0],[48,120],[0,120]]),
     points([[0,10],[16,10],[16,50],[0,50]]))).toBe(32);
+  expect(passageWidth(points([[0,0],[67,0],[67,160],[0,160]]),
+    points([[12,90],[55,90],[55,120],[12,120]]))).toBe(Infinity);
   const s = session();
   const p = points([[0,0],[36,0],[36,120],[0,120]]);
   s.store.edit('passage', d => {
@@ -96,7 +98,7 @@ it('defers queued redraws during XR and refreshes once on exit', () => {
   const doc = new EventTarget() as Document;
   const draw = vi.fn();
   const box = {set innerHTML(value: string) { draw(value); }};
-  doc.getElementById = id => (id === 'plan-svg' ? box : {}) as HTMLElement;
+  doc.getElementById = id => (id === 'plan-svg' ? box : new EventTarget()) as HTMLElement;
   const dispose = setupPlanPage(s,doc);
   try {
     s.store.edit('name', d => { d.name = 'First'; });
