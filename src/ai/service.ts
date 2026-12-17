@@ -36,6 +36,7 @@ export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
 export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
 const focusSchema = z.object({
+  guide: z.enum(['width','length','height','depth','thickness','swing','clearance']).optional().catch(undefined),
   kind: z.enum(['wall', 'door', 'cutout', 'fixture', 'room']),
   id: z.string(),
   label: z.string().trim().max(48).optional(),
@@ -201,6 +202,7 @@ export function parseAIResponse(
       if (target === plan) throw new Error('This proposal would make no changes.');
       result.proposal = parsed.data;
     }
+    const visible = result.proposal ? target : (preview ?? target);
     const focus: AIFocus[] = [];
     if (Array.isArray(rawFocus))
       for (const entry of rawFocus) {
@@ -210,14 +212,14 @@ export function parseAIResponse(
         const id = resolveProposalReference(references, f.kind, f.id);
         const items =
           f.kind === 'wall'
-            ? target.walls
+            ? visible.walls
             : f.kind === 'door'
-              ? target.openings
+              ? visible.openings
               : f.kind === 'cutout'
-                ? target.cutouts
+                ? visible.cutouts
                 : f.kind === 'fixture'
-                  ? target.fixtures
-                  : target.rooms;
+                  ? visible.fixtures
+                  : visible.rooms;
         if (items.some((item) => item.id === id) && !focus.some((item) => item.kind === f.kind && item.id === f.id))
           focus.push(f);
         if (focus.length === 4) break;

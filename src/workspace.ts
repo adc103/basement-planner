@@ -1,3 +1,4 @@
+import { explainSpace } from './core/ai-guides.js';
 import { general, startersFor } from './core/ai-starters.js';
 import { followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
@@ -975,7 +976,7 @@ export class WorkspaceSystem extends createSystem({
     const selection = direct ?? follow?.subject ??
       (!marks.length && !attached ? followUpSubject(visible,prompt,this.lastSubject) : null);
     const simple = !attached && (!marks.length || automatic);
-    const local = simple ? measureSubject(visible, selection, prompt) : undefined;
+    const local = simple ? measureSubject(visible, selection, prompt) ?? explainSpace(visible, selection, prompt) : undefined;
     const viewer = here?.viewer ?? (local ? null : this.captureViewer());
     this.presence.clearFocus();
     const mark = marks.at(-1);
@@ -1089,15 +1090,17 @@ export class WorkspaceSystem extends createSystem({
     }
     // What the answer is about, and what the plan check flags, pointed out in the room.
     const flagged = (result.warningFixtures ?? []).map((id) => ({ kind: 'fixture' as const, id, label: 'Check' }));
-    if ((result.focus || flagged.length) && !warning)
-      this.presence.setFocus(
-        [
-          ...flagged,
-          ...(result.proposal
-            ? (result.focus ?? []).map((focus) => ({ ...focus, id: review.resolveReference(focus.kind, focus.id) }))
-            : (result.focus ?? [])),
-        ].slice(0, 4),
-      );
+    if (!warning && (result.proposal || (store.plan === requestState.base && review.matchesRequest(store.plan,requestState)))) {
+      const shown = review.effectivePlan(store.plan);
+      const focus = (result.focus ?? []).map(f => result.proposal
+        ? {...f,id:review.resolveReference(f.kind,f.id)} : f);
+      const targets = [...flagged,...focus.filter(f=>!flagged.some(x=>x.kind===f.kind && x.id===f.id))];
+      if (!targets.length && result.proposal) {
+        const subject = singlePreviewSubject(shown,review);
+        if (subject?.kind==='fixture') targets.push({...subject,label:'Suggested placement'});
+      }
+      if (targets.length) this.presence.setFocus(targets,shown);
+    }
     const check = result.warnings?.length ? `Check: ${result.warnings.join(' ')}` : '';
     const removal = result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
       ? 'Visual removal only. Physical objects remain in place.' : '';

@@ -1,9 +1,20 @@
+import type { Plan, Wall } from './plan.js';
 import { footprintFacePoint } from './wallGeometry.js';
 import type { Vec2 } from './geom2d.js';
 import type { WallFootprint } from './wallGeometry.js';
 
 /** A point on a wall face: u along the wall from node a, v up from the floor (inches). */
 export type FacePoint = { u: number; v: number };
+export function wallHoles(plan: Plan, w: Wall): FacePoint[][] {
+  const holes: FacePoint[][] = plan.openings.filter(o => o.wallId === w.id).map(o => {
+    const l = o.offset - o.width / 2, r = l + o.width, v = o.sill, h = v + o.height;
+    return [{u:l,v}, {u:r,v}, {u:r,v:h}, {u:l,v:h}];
+  });
+  if (w.kind === 'existing')
+    for (const cut of plan.cutouts) if (cut.wallId === w.id) holes.push(cut.points);
+  return holes;
+}
+
 /** One vertex of the output: a plan point and a height (inches). */
 export type HoleVertex = { p: Vec2; h: number; holeIndex?: number };
 
