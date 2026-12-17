@@ -4,7 +4,7 @@ import { buildGuide } from '../core/ai-guides.js';
 import { validSubject } from '../core/ai-followup.js';
 import { proposalProblems } from '../core/proposal-check.js';
 import { applyProposal, ProposalReview, type Proposal } from '../core/proposal.js';
-import { materialProposal, SurfaceMaterialSchema, SurfaceTargetSchema, type SurfaceAction } from '../core/spatialUI.js';
+import { resolveSpatialSurface, materialProposal, SurfaceMaterialSchema, SurfaceTargetSchema, type SurfaceAction } from '../core/spatialUI.js';
 import type { Plan } from '../core/plan.js';
 import type { AIFocus, AIRequest, AIResult } from './service.js';
 import type { CallBatch, FunctionCall } from './client.js';
@@ -69,7 +69,8 @@ export class PlannerTurn {
   private readonly existing:boolean;
   private readonly before:boolean;
   private dirty=false;
-  private failure='';
+  private failure?:{name:string;detail:string;round:number};
+  private publishable=false;
   private readonly focus:AIFocus[]=[];
   private readonly ids=new Set<string>();
   private rounds=0;
@@ -88,7 +89,7 @@ export class PlannerTurn {
   get proposal() {return this.draft.activeProposal;}
   get edited() {return this.dirty;}
   get used() {return this.count>0;}
-  get pending() {return this.existing && this.dirty ? this.draft : undefined;}
+  get pending() {return this.publishable && this.existing && this.dirty ? this.draft : undefined;}
   get swatches() {return this.colors;}
   batch(calls:FunctionCall[]) {
     if (++this.rounds>5 || (this.count+=calls.length)>12) throw Error('AI tool limit reached. Try a smaller request.');
@@ -120,10 +121,16 @@ export class PlannerTurn {
     if (problems.length) throw Error(problems[0].text+' The step was rejected. Try another position.');
     this.draft=next;
     this.dirty=true;
-    this.failure='';
+    this.failure=undefined;
   }
   execute(call:FunctionCall, progress:(name:Name)=>void): unknown {
     const name=call.function.name as Name;
+    this.publishable=false;
+    const readOnly=['inspectPlan','measure','checkClearances','highlight'].includes(name);
+    // Do not let another call in a parallel batch silently clear a failed
+    // edit. The model must first see its error, then correct that operation.
+    if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
+      return {error:'Previous operation failed. Correct it before making any other edit.'};
     try {
       if (!Object.hasOwn(schemas,name)) throw Error('Unknown planner tool.');
       progress(name);
@@ -196,6 +203,8 @@ export class PlannerTurn {
         case 'previewMaterial': {
           const a=schemas.previewMaterial.parse(args);
           const current:Color={kind:'previewMaterial',...a};
+          resolveSpatialSurface({id:'tool',title:'Preview',anchor:{kind:'viewer'},
+            blocks:[{kind:'actions',items:[{label:'Preview',variant:'primary',action:current}]}]},plan);
           this.write(materialProposal(plan,a.target,a.material),current);
           const old=this.colors?.current;
           if (!old || JSON.stringify(old.material)!==JSON.stringify(current.material) ||
@@ -211,27 +220,36 @@ export class PlannerTurn {
           if (candidate.includesChange(index)) throw Error('Change is still required.');
           this.draft=candidate;
           this.dirty=true;
-          this.failure='';
+          this.failure=undefined;
           this.focus.length=0;
           return {changes:changes(candidate),kept:candidate.keptCount};
         }
       }
     } catch(error) {
-      const detail=error instanceof Error ? error.message.slice(0,480) : 'Invalid arguments.';
-      if (!['measure','inspectPlan','checkClearances','highlight'].includes(name)) this.failure=detail;
+      const detail=error instanceof z.ZodError ? 'Invalid parameters for this tool. Check the target and supplied fields.' :
+        error instanceof Error ? error.message.slice(0,480) : 'Invalid arguments.';
+      if (!readOnly) this.failure={name,detail,round:this.rounds};
       return {error:detail};
     }
   }
   finish(result:AIResult):AIResult {
     if (this.failure) {
       this.dirty=false;
-      return {reply:'I left the preview unchanged. '+this.failure};
+      return {reply:'I left the preview unchanged. '+this.failure.detail};
     }
     if (this.dirty && result.proposal) throw Error('Return a reply without a second proposal after tool edits.');
     if (this.dirty && !this.existing) result.proposal=this.proposal!;
     if (!result.proposal || this.dirty) {
       for (const f of result.focus ?? []) if (!this.focus.some(x=>x.id===f.id && x.kind===f.kind)) this.point(f);
       if (this.focus.length) result.focus=this.focus.slice();
+    }
+    if (this.dirty) {
+      const problems=proposalProblems(this.input.plan,this.plan,this.input.detectedObjects);
+      if (problems.length) {
+        result.warnings=problems.map(p=>p.text);
+        result.warningFixtures=[...new Set(problems.map(p=>p.fixtureId).filter(Boolean))];
+      }
+      this.publishable=true;
     }
     return result;
   }

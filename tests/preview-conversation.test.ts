@@ -155,8 +155,12 @@ it('rejects stale publication and discards pending edits on cancellation',async(
   await expect(aiService.ask({tools,plan:store.plan,marks:[],config,selection:desk,prompt:'Adjust',signal:controller.signal},
     {fetch:async()=>{if(tools.edited) controller.abort();return complete(null,[move]);}})).rejects.toThrow();
   expect(review.previewPlan).toBe(state.preview);
+  expect(tools.pending).toBeUndefined();
+  const stale=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  stale.execute(move,()=>{});
+  stale.finish({reply:'Moved.'});
   edit.edit('Manual resize',d=>{d.fixtures[0].width=48;});
-  expect(edit.publishPreview(tools.pending!,state,null)).toBe(false);
+  expect(edit.publishPreview(stale.pending!,state,null)).toBe(false);
   expect(review.previewPlan!.fixtures[0]).toMatchObject({width:48,y:80});
 });
 
@@ -173,4 +177,33 @@ it('falls back once on incompatible endpoints, without sending tool results to t
     }});
   expect(count).toBe(2);
   expect(result.reply).toBe('Ready.');
+});
+
+it('does not publish a partial batch after an invalid step or accept a second use of a call ID',()=>{
+  const {store,review}=setup();
+  review.propose(store.plan,{summary:'Desk',changes:[placement]});
+  const tools=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  const calls=[call('moveObject',{id:'desk',direction:'left',inches:4}),
+    call('modifyElement',{...desk,patch:{width:-1}},'bad'),
+    call('modifyElement',{...desk,patch:{width:42}},'late')];
+  tools.batch(calls);
+  const results=calls.map(c=>tools.execute(c,()=>{}));
+  expect(results[1]).toHaveProperty('error');
+  expect(results[2]).toHaveProperty('error');
+  expect(tools.finish({reply:'Done.'}).reply).toContain('unchanged');
+  expect(tools.pending).toBeUndefined();
+  expect(review.previewPlan!.fixtures[0]).toMatchObject({width:36,y:80});
+  expect(()=>tools.batch(calls)).toThrow(/duplicate/i);
+});
+
+it('starts an ordinary reviewable proposal from committed geometry and never applies it',()=>{
+  const {store,review,wall}=setup();
+  const turn=new PlannerTurn({plan:store.plan,marks:[]},review,[]);
+  turn.execute(call('modifyElement',{kind:'wall',id:wall,patch:{height:108}}),()=>{});
+  const measurement=turn.execute(call('measure',{kind:'wall',id:wall,dimension:'height'}),()=>{});
+  expect(measurement).toMatchObject({inches:108});
+  const result=turn.finish({reply:'Preview ready.'});
+  expect(result.proposal?.changes).toHaveLength(1);
+  expect(review.activeProposal).toBeNull();
+  expect(store.plan.walls[0].height).toBe(96);
 });

@@ -67,8 +67,11 @@ it('keeps one preview object as the subject while pointing at a destination, inc
   review.editPreview(plan,d=>{d.fixtures[0].width=66;});
   const current=review.effectivePlan(plan);
   const turn=new PlannerTurn({plan,marks:[mark]},review,[],undefined);
-  const move=(markId:string)=>turn.execute({id:'call',type:'function',function:{name:'moveObject',
-    arguments:JSON.stringify({id:'desk',direction:'point',markId})}},()=>{});
+  const move=(markId:string)=>{
+    const call={id:markId,type:'function' as const,function:{name:'moveObject',arguments:JSON.stringify({id:'desk',direction:'point',markId})}};
+    turn.batch([call]);
+    return turn.execute(call,()=>{});
+  };
   expect(move('stale')).toHaveProperty('error');
   expect(move(mark.id)).toMatchObject({x:50,y:90,width:66});
   expect(current.fixtures[0].x).toBe(60);
