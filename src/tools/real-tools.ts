@@ -233,7 +233,7 @@ export class RealToolsSystem extends createSystem({
     // Planned and traced walls count as surfaces too (not for Real wall,
     // which traces the real room).
     this.wallPoint =
-      tool === Tool.RealWall || tool === Tool.Ceiling || tool === Placing.soffit ? null : this.planWallHit(envHit);
+      tool === Tool.RealWall || tool === Tool.Ceiling || tool === Placing.soffit ? null : this.planWallHit(envHit, ctx);
     // Pointing at a panel: hide the dots and previews (the hit-test still runs).
     const onPanel = !interaction.roomPointerActive;
     this.reticleMat.visible = !onPanel;
@@ -268,7 +268,7 @@ export class RealToolsSystem extends createSystem({
   }
 
   /** The plan wall the ray hits, if nearer than the real surface (or there is none). */
-  private planWallHit(envHit: boolean): SurfaceHit | null {
+  private planWallHit(envHit: boolean, ctx: ToolContext): SurfaceHit | null {
     const { session, transform } = appContext();
     const plan = session.store.plan;
     const hit = pickWall(plan, transform, this.ray, 15);
@@ -284,11 +284,9 @@ export class RealToolsSystem extends createSystem({
       r.origin.y + r.dir.y * hit.distance,
       r.origin.z + r.dir.z * hit.distance,
     );
-    const { a, b } = wallEnds(plan, hit.wall);
-    const wa = planToWorld(transform, a);
-    const wb = planToWorld(transform, b);
-    const n = this.wallHitCache.n.set(-(wb.z - wa.z), 0, wb.x - wa.x).normalize();
+    const n = this.wallHitCache.n.set(hit.normal.x, 0, hit.normal.z);
     if (n.x * r.dir.x + n.z * r.dir.z > 0) n.negate();
+    if (interaction.roomPointerActive) ctx.contact?.aim(plan, hit, transform.theta);
     return this.wallHitCache;
   }
 

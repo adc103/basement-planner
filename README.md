@@ -27,6 +27,12 @@ three groups:
 | **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; pinch twice to finish), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (electrical, mechanical, structure and furnishing presets: outlets, panel, furnace, drains, posts, soffits, wall frames/TVs, couches, tables, storage, custom boxes), **Hide area**. |
 | **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 
+On existing walls, a small field of dots spreads from your pointer when
+measuring or aiming a door, pin or wall-mounted object. Dots stay on the
+wall as you move. They pause under frame pressure. For a headset comparison
+use `?wallfx=off` to disable the effect, then repeat the same movement with
+the normal URL. Compare the frame and GPU times in **Copy debug report**.
+
 ### Editing what you select
 
 The **Inspector** panel shows whatever you selected. A wall offers exact length
