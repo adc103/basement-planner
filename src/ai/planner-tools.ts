@@ -1,3 +1,5 @@
+import { combine, describeRegion, probe, region, span, type Frame } from '../core/photo-measure.js';
+import type { Anchor } from '../core/aiSpatial.js';
 import { z } from 'zod';
 import { elementAnchor } from '../core/aiSpatial.js';
 import { inspectSpace } from '../core/ai-neighborhood.js';
@@ -15,7 +17,17 @@ const element=z.enum(['wall','door','fixture','cutout','room']);
 const dimension=z.enum(['width','height','depth','length','thickness']);
 const number=z.number().finite();
 const reference=z.strictObject({kind:z.enum(['viewer','gaze','mark','wall','fixture','door','room','cutout']),id:id.optional()});
+const unit=number.min(0).max(1);
+const uv=z.tuple([unit,unit]);
+const index=z.number().int().min(0).max(3);
+const sample=z.strictObject({photoIndex:index,at:uv.optional()});
+const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measureId:id,end:z.enum(['a','b'])})]);
 const schemas={
+  measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
+  probeSurface:sample,
+  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),box:z.tuple([unit,unit,unit,unit]).optional()}),
+  inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
+  measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
   inspectPlan:z.strictObject({kind:element.optional(),id:id.optional()}),
   measure:z.strictObject({kind:element,id,dimension}),
@@ -35,6 +47,11 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
+  measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
+  probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
+  inspectPhotoRegion:'Estimate a connected visible surface around shutter target or at. Optional [left,top,right,bottom] crop for xr-view only.',
+  inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
+  measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Omit at for the shutter target.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
   inspectPlan:'Read a staged element by kind and id, or list review changes and recent edits. Door includes windows.',
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
@@ -52,7 +69,10 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
 });
 type Color = Extract<SurfaceAction,{kind:'previewMaterial'}>;
 type Choices = {current:Color;other?:Color};
-type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
+type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {
+  photos?:readonly {frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}[];
+  epoch?:number;
+  viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
 
 function getItem(p:Plan, kind:AIFocus['kind'], key:string) {
   const item=(kind==='wall'?p.walls:kind==='door'?p.openings:kind==='room'?p.rooms:
@@ -69,6 +89,35 @@ function changes(draft:ProposalReview) {
 
 /** One detached, bounded transaction. Only the workspace can publish it. */
 export class PlannerTurn {
+  ruler?:{a:Anchor;b:Anchor};
+  private sample(s:z.infer<typeof sample>,explicit=false){
+    const photo=this.input.photos?.[s.photoIndex],f=photo?.frame;
+    if(!f||!photo?.context?.depthView)throw Error('No depth snapshot. Use point marks or confirmed dimensions.');
+    if(f.epoch!==this.input.epoch)throw Error('Room alignment changed. Retake the photo.');
+    if((s.at||explicit)&&(!f.registered||photo.context.registration!=='xr-view'))
+      throw Error('Image is not registered. Omit coordinates to inspect the physical shutter target.');
+    return {f,at:s.at??photo.context.depthView.target};
+  }
+  private endpoint(e:z.infer<typeof endpoint>):Anchor{
+    if('photoIndex' in e){
+      const {f,at}=this.sample(e);
+      return probe(f,at).point;
+    }
+    if('markId' in e){
+      const mark=this.input.marks.find(m=>m.id===e.markId);
+      if(mark?.kind==='point')return {x:mark.x,y:mark.y,z:mark.z};
+    }else{
+      const measure=this.plan.measures.find(m=>m.id===e.measureId);
+      if(measure)return measure[e.end];
+    }
+    throw Error('Use a point mark or an existing measure endpoint.');
+  }
+  private line(a:Anchor,b:Anchor,source:string){
+    const result=span(a,b);
+    if(result.distanceIn<.01)throw Error('Select distinct endpoints.');
+    this.ruler={a,b};
+    return {...result,source};
+  }
   private draft: ProposalReview;
   private readonly existing:boolean;
   private readonly before:boolean;
@@ -130,7 +179,7 @@ export class PlannerTurn {
   execute(call:FunctionCall, progress:(name:Name)=>void): unknown {
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -141,6 +190,36 @@ export class PlannerTurn {
       const args=JSON.parse(call.function.arguments);
       const plan=this.plan;
       switch(name) {
+        case 'measurePhoto': {
+          const {photoIndex,start,end}=schemas.measurePhoto.parse(args);
+          const {f}=this.sample({photoIndex},true);
+          const a=probe(f,start),b=probe(f,end);
+          return {...this.line(a.point,b.point,'estimated XR depth'),samples:[a,b]};
+        }
+        case 'measureBetween': {
+          const {from,to}=schemas.measureBetween.parse(args);
+          return this.line(this.endpoint(from),this.endpoint(to),
+            'photoIndex' in from||'photoIndex' in to?'includes XR depth estimate':'plan or marked endpoint span');
+        }
+        case 'probeSurface': {
+          const {f,at}=this.sample(schemas.probeSurface.parse(args));
+          return {...probe(f,at),source:'estimated XR depth'};
+        }
+        case 'inspectPhotoRegion': {
+          const query=schemas.inspectPhotoRegion.parse(args);
+          const {f,at}=this.sample(query,!!query.box);
+          const observed=describeRegion(f,region(f,at,query.box));
+          if(!observed.clipped&&observed.across?.distanceIn)this.ruler=observed.across;
+          return observed;
+        }
+        case 'inspectObject': {
+          const {views,yaw}=schemas.inspectObject.parse(args);
+          if(new Set(views.map(v=>v.photoIndex)).size!==views.length)throw Error('Use distinct captures.');
+          return combine(views.map(v=>{
+            const {f,at}=this.sample(v);
+            return {f,r:region(f,at)};
+          }),yaw);
+        }
         case 'inspectSpace': return inspectSpace(plan,this.input,schemas.inspectSpace.parse(args));
         case 'inspectPlan': {
           const {kind,id}=schemas.inspectPlan.parse(args);

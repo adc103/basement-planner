@@ -63,6 +63,11 @@ import { setSpatialParam } from './app/spatial-surface-actions.js';
 const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
 
 const PROGRESS: Record<AIProgress, string> = {
+  measurePhoto: 'Measuring photo endpoints',
+  probeSurface: 'Checking the physical surface',
+  inspectPhotoRegion: 'Finding visible edges',
+  inspectObject: 'Comparing object dimensions',
+  measureBetween: 'Measuring between points',
   inspectSpace: 'Checking nearby objects',
   inspectPlan: 'Inspecting your layout',
   measure: 'Measuring dimensions',
@@ -1026,7 +1031,7 @@ export class WorkspaceSystem extends createSystem({
       const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform);
       const editor=editTarget();
       const side=review.previewCompareMode, fade=review.comparisonFade;
-      const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects},review,
+      const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects,photos:pending.photos,epoch:roomState.alignmentEpoch},review,
         editor.recentPreviewEdits(),this.conversation.choices(session));
       const result=await aiService.ask({
         tools,

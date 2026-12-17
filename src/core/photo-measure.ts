@@ -58,7 +58,17 @@ export function probe(f:Frame,at:UV){
   samples.sort((a,b)=>a-b);
   const median=samples[Math.floor(samples.length/2)];
   const point=reconstruct(f,uv(f,y*w+x),median);
-  return {point,support:samples.length,spreadMm:samples[samples.length-1]-samples[0],
+  let normal:number[]|undefined;
+  if(x>0&&y>0&&x+1<w&&y+1<f.height&&samples.length===9){
+    const i=y*w+x;
+    const at=(j:number)=>reconstruct(f,uv(f,j),f.mm[j]);
+    const a=at(i-1),b=at(i+1),c=at(i+w),d=at(i-w);
+    const u=[b.x-a.x,b.y-a.y,b.z-a.z],v=[d.x-c.x,d.y-c.y,d.z-c.z];
+    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const length=Math.hypot(...n);
+    if(length>0)normal=n.map(k=>round(k/length));
+  }
+  return {point,normal,support:samples.length,spreadMm:samples[samples.length-1]-samples[0],
     cellWidthIn:round(2*median/1000/(w*Math.abs(f.projection[0])*INCH_M))};
 }
 

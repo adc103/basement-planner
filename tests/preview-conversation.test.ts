@@ -138,7 +138,7 @@ it('streams fragmented native calls, feeds results back in order and publishes o
     adjustedPreviewPlan:review.previewPlan,onProgress:s=>stages.push(s)},{
     fetch:async(_url,init)=>{
       const body=JSON.parse(String(init?.body));
-      expect(body.tools).toHaveLength(9);
+      expect(body.tools).toHaveLength(14);
       expect(body.tools.some((t:{function:{name:string}})=>t.function.name==='inspectSpace')).toBe(true);
       expect(review.previewPlan).toBe(state.preview);
       if (++round===1) {

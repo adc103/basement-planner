@@ -1,0 +1,79 @@
+import { expect, it } from 'vitest';
+import { combine, describeRegion, probe, project, reconstruct, region, span, type Frame } from '../src/core/photo-measure';
+import { INCH_M } from '../src/core/units';
+import { PlannerTurn } from '../src/ai/planner-tools';
+import { createPlanSession } from '../src/app/planSession';
+import type { AIPhotoContext } from '../src/core/aiContext';
+
+function frame():Frame{
+  const f:Frame={width:101,height:101,mm:new Uint16Array(101*101).fill(3000),
+    projection:[2,0,0,0,0,2,0,0,0,0,-1,-1,0,0,-.1,0],
+    pose:[1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,1],
+    epoch:1,time:0,registered:true,transform:{theta:0,tx:0,tz:0}};
+  for(let y=30;y<=70;y++)f.mm.fill(2000,y*101+20,y*101+81);
+  return f;
+}
+it('reconstructs axial depth off axis, including asymmetric projection and rotated plan',()=>{
+  const f=frame();
+  f.projection[8]=.1;f.projection[9]=-.04;
+  f.transform={theta:Math.PI/2,tx:1,tz:2};
+  const a=reconstruct(f,[.2,.3],2000),b=reconstruct(f,[.8,.3],2000);
+  expect(a.x).toBeCloseTo(-4/INCH_M,2);
+  expect(a.z).toBeCloseTo(1.36/INCH_M,2);
+  expect(span(a,b).distanceIn).toBeCloseTo(1.2/INCH_M,1);
+  expect(project(f,a)![0]).toBeCloseTo(.2,3);
+  expect(project(f,a)![1]).toBeCloseTo(.3,3);
+  expect(project(f,{...a,x:500})).toBeUndefined();
+});
+it('isolates an object from its background and reports only visible spans',()=>{
+  const f=frame(),r=region(f,[.5,.5]);
+  expect(r.count).toBe(61*41);
+  expect(r.clipped).toBe(false);
+  const result=describeRegion(f,r);
+  expect(result.across?.distanceIn).toBeCloseTo(120/101/INCH_M,1);
+  expect(result.vertical?.distanceIn).toBeCloseTo(80/101/INCH_M,1);
+  expect(probe(f,[.5,.5]).normal).toEqual([0,1,0]);
+  expect(region(f,[.5,.5],[.3,.4,.7,.6]).clipped).toBe(true);
+});
+it('refuses invalid, missing and isolated samples',()=>{
+  const f=frame();
+  expect(()=>probe(f,[-.1,.2])).toThrow();
+  f.mm.fill(0);
+  expect(()=>probe(f,[.5,.5])).toThrow();
+  f.mm[5100]=2300;
+  expect(()=>probe(f,[.5,.5])).toThrow();
+});
+it('checks overlap, alignment and clipping across views',()=>{
+  const view=(f:Frame)=>({f,r:region(f,[.5,.5])});
+  const a=view(frame()),b=frame();
+  b.pose[12]=.1;
+  expect(combine([a,view(b)],0).observedExtentsIn[1]).toBe(0);
+  b.epoch=2;
+  expect(()=>combine([a,view(b)],0)).toThrow(/alignment/);
+  b.epoch=1;b.pose[12]=5;
+  expect(()=>combine([a,view(b)],0)).toThrow(/overlapping/);
+  expect(()=>combine([{f:b,r:region(b,[.1,.1])}],0)).toThrow(/boundary/);
+});
+it('restricts JPEG points to registered views and keeps raw depth out of tool results',()=>{
+  const {store,review}=createPlanSession({storage:null});
+  const f=frame();
+  const context:AIPhotoContext={registration:'head-direction-only',roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:101,height:101,target:[.5,.5],source:'view-center'}};
+  const turn=new PlannerTurn({plan:store.plan,marks:[{id:'p',kind:'point',surface:'wall',x:0,y:0,z:0}],
+    photos:[{context,frame:f}],epoch:1},review,[]);
+  const run=(name:string,args:unknown)=>turn.execute({id:'t',type:'function',function:{name,arguments:JSON.stringify(args)}},()=>{});
+  const line={photoIndex:0,start:[.25,.5],end:[.75,.5]};
+  expect(run('measurePhoto',line)).toHaveProperty('error');
+  expect(run('probeSurface',{photoIndex:0})).toHaveProperty('point');
+  expect(run('probeSurface',{photoIndex:1})).toHaveProperty('error');
+  expect(run('measureBetween',{from:{markId:'p'},to:{photoIndex:0}})).toHaveProperty('distanceIn');
+  context.registration='xr-view';
+  const result=run('measurePhoto',line);
+  expect(result).toHaveProperty('distanceIn');
+  expect(JSON.stringify(result)).not.toContain('"mm"');
+  expect(run('inspectObject',{views:[{photoIndex:0}],yaw:0})).toHaveProperty('observedExtentsIn');
+  expect(run('inspectPhotoRegion',{photoIndex:0})).toHaveProperty('across');
+  expect(turn.edited).toBe(false);
+  f.epoch++;
+  expect(run('measurePhoto',line)).toHaveProperty('error');
+});
