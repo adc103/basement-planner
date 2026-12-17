@@ -130,6 +130,12 @@ try {
     if(!reopen)throw Error('Missing chat recall card');
     await clickUi(reopen.name);
     check('chat card recalls the widget without sending a request',await waitUntil(()=>shown('spatial-swatch-2'))&&browser('status').calls.length===initialCalls);
+    await send('Try the other color');
+    check('a spoken-style follow-up recalls the previous swatch without a provider call',
+      await waitUntil(()=>browser('surface-state',id).previewColor==='#718477',6000) &&
+      browser('status').calls.length===initialCalls && browser('surface-state',id).committedColor===before.committedColor);
+    await send('Try the other color');
+    check('switching back preserves the original review',await waitUntil(()=>browser('surface-state',id).previewColor==='#223366',6000));
     await clickUi('spatial-apply-6');
     check('explicit Apply commits the selected color',await waitUntil(()=>browser('surface-state',id).committedColor==='#223366'&&!browser('surface-state',id).active));
     await clickUi('spatial-choice-4');

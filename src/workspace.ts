@@ -1,6 +1,7 @@
 import { explainSpace } from './core/ai-guides.js';
 import { general, startersFor } from './core/ai-starters.js';
-import { followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
+import { PreviewConversation } from './app/preview-conversation.js';
+import { previewCommand, followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
 import type { AISelection, AIViewer } from './core/aiContext.js';
@@ -56,7 +57,7 @@ import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
 import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
-import { previewSpatialMaterial, setSpatialParam } from './app/spatial-surface-actions.js';
+import { setSpatialParam } from './app/spatial-surface-actions.js';
 
 /** Left-controller buttons that, held, ask about what you point at. Menu only where the browser passes it on. */
 const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
@@ -85,6 +86,8 @@ export class WorkspaceSystem extends createSystem({
   private askListening = false;
   private askHeld = false;
   private askedHere?: { pointed: { x: number; y: number; z: number } | null };
+  private readonly conversation = new PreviewConversation();
+  private passiveSelection: AISelection | null = null;
   private lastSubject: AISelection | null = null;
   private baseId = '';
   private open = false;
@@ -141,6 +144,7 @@ export class WorkspaceSystem extends createSystem({
     const syncReview = () => {
       const {store,review} = appContext().session;
       this.presence.syncReview(store.plan,review);
+      if (!review.activeProposal) this.conversation.reset();
     };
     this.cleanupFuncs.push(appContext().session.review.subscribe(syncReview));
     syncReview();
@@ -377,6 +381,7 @@ export class WorkspaceSystem extends createSystem({
       () => xr.removeEventListener('sessionend', end),
       appContext().session.store.subscribe((_plan, reason) => {
         if (reason === 'load') {
+          this.conversation.reset();
           this.lastSubject = null;
           this.request.forget();
           if (this.request.busy) this.cancelAIRequest();
@@ -416,6 +421,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
+      this.conversation.reset();
       this.lastSubject = null;
       this.baseId = current.createdAt;
       this.markings.clear();
@@ -908,6 +914,8 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.request.forget();
+    this.conversation.reset();
+    this.passiveSelection = null;
     this.lastSubject = null;
     this.markings.clear();
     this.retryDraft = null;
@@ -971,6 +979,7 @@ export class WorkspaceSystem extends createSystem({
     const proposal = review.isCurrent(base) ? review.selectedProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
     const requestState = review.requestState(base);
+    const fromInspector = !!this.inspectorSelection;
     const kind = here ? here.selection?.kind : this.inspectorSelection?.kind ?? app.getValue(AppState, 'selectedKind');
     const id = here ? here.selection?.id : this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
     this.inspectorSelection = undefined;
@@ -981,10 +990,15 @@ export class WorkspaceSystem extends createSystem({
     const automatic = !!here?.pointId && marks.length === 1 && marks[0].id === here.pointId;
     const follow = automatic && !attached
       ? pointedFollowUp(visible,prompt,this.lastSubject,direct,marks[0]) : null;
-    const selection = direct ?? follow?.subject ??
-      (!marks.length && !attached ? followUpSubject(visible,prompt,this.lastSubject) : null);
-    const simple = !attached && (!marks.length || automatic);
-    const local = simple ? measureSubject(visible, selection, prompt) ?? explainSpace(visible, selection, prompt) : undefined;
+    const plain = !attached && (!marks.length || automatic);
+    const command = plain && review.isCurrent(base) ? previewCommand(prompt) : undefined;
+    const remembered = plain && (!here || command?.kind==='nudge' && (!marks.length || marks[0].kind==='point' && marks[0].surface==='floor'))
+      ? followUpSubject(visible,prompt,this.lastSubject) : null;
+    // A selection left behind by the previous turn is not a new point.
+    const passive = !here && !fromInspector && direct && direct.id===this.passiveSelection?.id &&
+      direct.kind===this.passiveSelection.kind;
+    const selection = (passive && remembered ? remembered : direct) ?? follow?.subject ?? remembered;
+    const local = plain ? measureSubject(visible, selection, prompt) ?? explainSpace(visible, selection, prompt) : undefined;
     const viewer = here?.viewer ?? (local ? null : this.captureViewer());
     this.presence.clearFocus();
     const mark = marks.at(-1);
@@ -1000,17 +1014,21 @@ export class WorkspaceSystem extends createSystem({
           : selection
             ? elementAnchor(visible, selection.kind, selection.id)
             : undefined;
-    if (!local && viewer) this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
+    if (!local && !command && viewer) this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
     const request = this.request.start(session, userMessage);
     const pending = this.takePendingDraft(draft);
     this.clearTranscript();
     this.refreshChatControls(true);
     this.chat?.beginAssistantTurn();
-    if (!local) this.setProgress('prepare');
+    if (!local && !command) this.setProgress('prepare');
     const voiceMode = this.voiceReplies;
     let openCamera = false;
     try {
-      const result: AIResult = local ?? await aiService.ask({
+      const revision = command && viewer ? this.conversation.revise(session,editTarget(),command,
+        passive && command.kind==='door' && selection?.kind!=='door' ? null :
+          passive && command.kind==='color' ? this.lastSubject : selection,viewer,
+        command.kind==='nudge' ? this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform) : []) : undefined;
+      const result: AIResult = local ?? revision ?? await aiService.ask({
         askHere: !!here && (!marks.length || automatic),
         destinationMarkId: follow?.destination,
         config,
@@ -1040,7 +1058,8 @@ export class WorkspaceSystem extends createSystem({
       });
       if (!this.request.current(request)) return;
       const beforeReply = review.activeProposal;
-      const response = this.finishAIReply(session, result, requestState);
+      const response = this.finishAIReply(session, result, revision ? review.requestState(base) : requestState);
+      this.passiveSelection = here || fromInspector ? null : direct;
       this.request.remember(prompt, response);
       const focus = result.focus;
       const current = review.effectivePlan(session.store.plan);
@@ -1204,7 +1223,9 @@ export class WorkspaceSystem extends createSystem({
             // A saved surface never silently edits a different active proposal.
             if (review.isCurrent(store.plan) && binding.owner !== review.activeProposal)
               return 'A different preview is open. Apply or discard it first.';
-            const message = previewSpatialMaterial(session, editTarget(), action);
+            const message = this.conversation.swatch(session, editTarget(), action);
+            this.lastSubject = 'id' in action.target ? validSubject(review.previewPlan ?? store.plan,action.target) : null;
+            this.passiveSelection = {kind:app.getValue(AppState,'selectedKind') ?? '',id:app.getValue(AppState,'selectedId') ?? ''};
             binding.owner = review.activeProposal;
             if (action.target.kind === 'room-floor' || action.target.kind === 'default-floor')
               app.setValue(AppState, 'showFloorFinishes', true);
@@ -1216,6 +1237,10 @@ export class WorkspaceSystem extends createSystem({
             if (review.isCurrent(store.plan) && binding.owner !== review.activeProposal)
               return 'A different preview is open. Apply or discard it first.';
             const message = setSpatialParam(session, editTarget(), action);
+            if (action.bind.kind==='fixture') {
+              this.lastSubject = validSubject(review.previewPlan ?? store.plan,action.bind);
+              this.passiveSelection = {kind:app.getValue(AppState,'selectedKind') ?? '',id:app.getValue(AppState,'selectedId') ?? ''};
+            }
             binding.owner = review.activeProposal;
             if (action.bind.kind === 'hidden-region') app.setValue(AppState, 'showHiddenRegions', true);
             return message;
