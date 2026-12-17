@@ -286,7 +286,14 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       }
       if (url !== baseUrl + '/chat/completions') return originalFetch(url, options);
       const request = JSON.parse(options.body);
-      const content = request.messages.at(-1).content;
+      const last=request.messages.at(-1);
+      if (last.role==='tool') {
+        const result=JSON.parse(last.content);
+        if (!result.previewed || last.tool_call_id!=='color-call') throw Error('Invalid swatch tool response');
+        calls.at(-1).toolResult=result.previewed;
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Previewing '+result.previewed})}}]});
+      }
+      const content = last.content;
       const text = typeof content === 'string' ? content : content.find(p=>p.type==='text').text;
       const images = typeof content === 'string' ? [] : content.filter(p=>p.type==='image_url').map(p=>p.image_url.url);
       const [rawContext, prompt] = text.split('\n\nUser request:\n');
@@ -311,6 +318,13 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         canceled: false,
       };
       calls.push(call);
+      if (prompt==='Try the other color' || prompt==='Switch back to the one I just had') {
+        if (!request.tools?.some(t=>t.function.name==='previewMaterial')) throw Error('Missing planner tools');
+        const {target,material}=context.review.swatches.other;
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[
+          {type:'function',id:'color-call',function:{name:'previewMaterial',arguments:JSON.stringify({target,material})}}
+        ]}}]});
+      }
       const retryStopped = prompt === 'Hold this request until Stop' && calls.some((item) => item.prompt === prompt && item.canceled);
       if (prompt.startsWith('Hold this request') && !retryStopped) {
         return new Promise((_, reject) => options.signal.addEventListener('abort', () => {

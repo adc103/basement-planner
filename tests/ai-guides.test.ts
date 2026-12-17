@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseAIResponse } from '../src/ai/service';
-import { buildGuide, explainSpace } from '../src/core/ai-guides';
-import { measureSubject } from '../src/core/ai-followup';
+import { buildGuide } from '../src/core/ai-guides';
 import { createEmptyPlan, HiddenRegionSchema, FixtureSchema, WallSchema, OpeningSchema, CutoutSchema } from '../src/core/plan';
 
 const door={kind:'door',id:'d',guide:'swing'};
@@ -22,7 +21,7 @@ it('draws a true quarter circle and checks both handings and vertical overlap',(
   expect(g.lines[0][0].x).toBe(34);
   expect(g.lines[25][0].y).toBeCloseTo(32);
   expect(g.blocker?.id).toBe('f');
-  expect(explainSpace(p,door,'Check the door swing')?.reply).toContain('table');
+  expect(buildGuide(p,door)?.reply).toContain('table');
   p.hiddenRegions.push(HiddenRegionSchema.parse({id:'hidden',label:'Hide table',fixtureId:'f',x:50,y:20,z:0,width:12,depth:8,height:30}));
   expect(buildGuide(p,door)?.warning).toBe(false);
   expect(buildGuide(p,fixture)).toBeUndefined();
@@ -38,7 +37,7 @@ it('draws a true quarter circle and checks both handings and vertical overlap',(
   expect(other.warning).toBe(false);
   p.openings[0].type='window';
   expect(buildGuide(p,door)).toBeUndefined();
-  expect(explainSpace(p,door,'Check the door swing and move it')).toBeUndefined();
+  expect(buildGuide(p,door)).toBeUndefined();
 });
 
 it('respects the full leaf height through a cut and skips demolished walls',()=>{
@@ -60,9 +59,9 @@ it('respects the full leaf height through a cut and skips demolished walls',()=>
 
 it('measures rotated edges and the nearest solid wall at mid-height',()=>{
   const p=scene();
-  const focus=measureSubject(p,fixture,'How wide is it?')!.focus[0];
+  const focus={...fixture,guide:'width'};
   const width=buildGuide(p,focus)!;
-  expect(width.label).toBe(focus.label);
+  expect(width.label).toBe('1\' 0"');
   expect(width.lines[0][1].y-width.lines[0][0].y).toBeCloseTo(12);
   const gap=buildGuide(p,fixture)!;
   expect(gap.anchor.z).toBe(15);
