@@ -1,3 +1,4 @@
+import { ArchitectureMotion } from '../src/plan/architecture-motion';
 import { openingGeometry, shapeKey } from '../src/capture/reveal-system';
 import { revealShapes } from '../src/core/reveal';
 import type { Plan } from '../src/core/plan';
@@ -56,7 +57,7 @@ describe('visible proposal finishes',()=>{
   expect(mask).toBe(3);
   const meshes:Mesh[]=[],parent=new Group();
   const world={createTransformEntity:(object:Group|Mesh)=>{if(object instanceof Mesh)meshes.push(object);parent.add(object);return {object3D:object,addComponent:vi.fn(),hasComponent:()=>false,dispose:()=>object.removeFromParent()};}};
-  const view=Object.assign(Object.create(PlanViewSystem.prototype),{customWalls:[],wallMaterials:new ProceduralMaterialCache(),paintMaterials:new Map(),display:'ghost',inXR:true,world});
+  const view=Object.assign(Object.create(PlanViewSystem.prototype),{motion:new ArchitectureMotion(),customWalls:[],wallMaterials:new ProceduralMaterialCache(),paintMaterials:new Map(),display:'ghost',inXR:true,world});
   const app={getValue:(_c:unknown,key:string)=>key==='tool'?Tool.Workspace:key==='selectedKind'?Selection.Wall:key==='selectedId'?planned:false};
   try{
    view.drawCustomWalls(plan,app,!!(mask&1),!!(mask&2));

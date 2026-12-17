@@ -1,3 +1,7 @@
+import { ArchitectureMotion } from '../src/plan/architecture-motion.js';
+import { revealSweep, CapSweep } from '../src/plan/surface-sweep.js';
+import { BufferAttribute, BufferGeometry, Mesh, LineSegments } from '@iwsdk/core';
+import { planSpace } from '../src/app/plan-space.js';
 import { prismEdges, prismPositions } from '../src/core/prismMesh.js';
 import { IDENTITY } from '../src/core/alignment.js';
 import { describe, expect, it } from 'vitest';
@@ -83,4 +87,51 @@ it('isolates every block of a new wall from its neighbor in both merged buffers'
     expect(from).toBe(build([adjacent],IDENTITY).length);
     expect(all.slice(from,to)).toEqual(build(blocks,IDENTITY));
   }
+});
+
+it('restores both borrowed geometry buffers when an undo interrupts the rise',()=>{
+  const motion=new ArchitectureMotion();
+  const plan=fixture('new'), empty={...plan,walls:[]};
+  const step=(p:typeof plan)=>motion.begin(p,1/90,90,true,'solid',true,true,true,true);
+  const layer={mesh:new Mesh(),edges:new LineSegments()};
+  const coords=[1,3,1,1,0,1,2,2,2];
+  for (const obj of [layer.mesh,layer.edges]) {
+    obj.geometry.setAttribute('position',new BufferAttribute(new Float32Array(coords),3));
+    obj.geometry.userData.wallRanges=new Map([['w',[0,6]]]);
+  }
+  step(empty);
+  motion.bind(step(plan)!,layer,[]);
+  motion.tick(1/90);
+  expect(layer.mesh.geometry.getAttribute('position').getY(0)).toBeLessThan(3);
+  expect(layer.edges.geometry.getAttribute('position').getY(2)).toBe(2);
+  step(empty);
+  for (const obj of [layer.mesh,layer.edges]) {
+    expect(Array.from(obj.geometry.getAttribute('position').array)).toEqual(coords);
+    obj.geometry.dispose();
+  }
+  motion.reset();
+});
+
+it('keeps hidden real outlines off and restores full caps on late frames',()=>{
+  const motion=new ArchitectureMotion(), p=fixture('existing');
+  const removed={...p,walls:[{...p.walls[0],demolish:true}]};
+  const step=(plan:typeof p,dt=1/90)=>motion.begin(plan,dt,90,true,'solid',true,false,true,true);
+  const before=planSpace.children.length;
+  step(p);
+  step(removed);
+  motion.tick(.22);
+  expect(planSpace.children.length).toBe(before);
+  expect(revealSweep.plan).toBe(removed);
+  expect(revealSweep.progress).toBeGreaterThan(0);
+  expect(revealSweep.progress).toBeLessThan(1);
+  const cap=new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array([0,0,0,2,0,0,0,2,0]),3));
+  const sweep=new CapSweep();
+  expect(sweep.slice(cap,1).drawRange.count).toBe(6);
+  expect(cap.getAttribute('position').count).toBe(3);
+  for(let i=0;i<3;i++) step(removed,.021);
+  expect(revealSweep.plan).toBeNull();
+  expect(revealSweep.progress).toBe(1);
+  cap.dispose();
+  sweep.geometry.dispose();
+  motion.reset();
 });
