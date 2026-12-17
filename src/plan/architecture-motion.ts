@@ -11,6 +11,7 @@ import { planSpace, roomState } from '../app/plan-space.js';
 import { displayedWallHeight, RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import { FloorSweep, revealSweep } from './surface-sweep.js';
 
+type Surface = Mesh<BufferGeometry, MeshStandardMaterial>;
 type Floor = Mesh<BufferGeometry, MeshStandardMaterial[]>;
 type Layer = {mesh: Mesh; edges: LineSegments};
 
@@ -21,7 +22,7 @@ function span(geometry: BufferGeometry, id: string): [number,number] | undefined
 function custom(walls: Entity[], id: string) {
   for (const entity of walls) {
     const m=entity.object3D;
-    if (m instanceof Mesh && (m.name==='PaintedWall:'+id || m.name==='CustomWallMaterial:'+id)) return m;
+    if (m instanceof Mesh && (m.name==='PaintedWall:'+id || m.name==='CustomWallMaterial:'+id)) return m as Surface;
   }
 }
 
@@ -58,10 +59,10 @@ export class ArchitectureMotion {
   private trace?: LineSegments<BufferGeometry,LineBasicMaterial>;
   private path?: Float32Array;
   private distances?: Float32Array;
-  private fade?: Mesh;
+  private fade?: Surface;
   private fadeBase=1;
   private release?: () => void;
-  private incoming?: Mesh;
+  private incoming?: Surface;
 
   reset() {
     this.previous=undefined;
@@ -95,7 +96,7 @@ export class ArchitectureMotion {
     real: boolean, planned: boolean, floors: boolean) {
     if (!this.enabled) return;
     const old=this.previous;
-    const allow=eligible && roomState.ready && this.budget.step(dt,hz);
+    const allow=eligible && roomState.ready && (!xr || this.budget.step(dt,hz));
     const stable=this.epoch===roomState.alignmentEpoch && display===this.display && xr===this.xr &&
       real===this.real && planned===this.planned && floors===this.floors;
     if (old!==plan || !allow || !stable) this.stop();
@@ -110,10 +111,16 @@ export class ArchitectureMotion {
     const edit=architecturalEdit(old,plan);
     if (!edit) return;
     if (edit.kind==='floor') {
-      if (!floors || old.materials!==plan.materials) return;
+      if (!floors) return;
+      if (old.materials!==plan.materials && Object.keys(old.materials).some(id =>
+          old.materials[id]!==plan.materials[id])) return;
     } else if (edit.wall.kind==='existing' ? !real : !planned) {
       // A physical opening is still a valid portal with wall overlays off.
       if (edit.kind!=='trace' || edit.wall.kind!=='existing' || edit.reverse) return;
+    }
+    if ((edit.kind==='finish' || edit.kind==='remove') && old.materials!==plan.materials) {
+      const id=old.walls.find(w=>w.id===edit.wall.id)?.materialId;
+      if (id && old.materials[id]!==plan.materials[id]) return;
     }
     this.elapsed=0;
     this.current=edit;
@@ -237,11 +244,20 @@ export class ArchitectureMotion {
     if (!line || !path || !dist) return;
     const attr=line.geometry.getAttribute('position');
     const length=dist[dist.length-1]*(edit.reverse ? 1-ease : Math.min(1,t/0.48));
+    // Let the two highlighted edges settle onto their jamb faces after
+    // the trace. Only move along the normal, never widen the opening.
+    const settle=edit.reverse ? 0 : 0.16*(1-fill)**3;
     let i=0;
     for (; i<dist.length-1 && dist[i]<length; i++) {
       const f=Math.min(1,(length-dist[i])/(dist[i+1]-dist[i] || 1));
-      for (let j=i*12; j<i*12+12; j+=6)
-        for (let k=j; k<j+3; k++) attr.array[k+3]=path[k]+(path[k+3]-path[k])*f;
+      for (let j=i*12; j<i*12+12; j+=6) {
+        const across=j===i*12 ? 6 : -6;
+        for (let k=j; k<j+3; k++) {
+          const offset=settle*(path[k]-path[k+across]);
+          attr.array[k]=path[k]+offset;
+          attr.array[k+3]=path[k]+(path[k+3]-path[k])*f+offset;
+        }
+      }
     }
     attr.needsUpdate=true;
     line.geometry.setDrawRange(0,i*4);
