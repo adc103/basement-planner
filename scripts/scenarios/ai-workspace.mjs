@@ -657,7 +657,8 @@ try {
     check('in-flight photo request immediately clears the composer tray',state(app).workspacePhotoCount===0&&!shown('ai-photo-remove-0')&&inspect(workspace,'#ai-photos')?.state.displayed===false&&spatial().photoThumbnails.length===0);
     check('live request includes two distinct JPEGs and matching head-gaze metric contexts',
       photoCall.images.length===2 && photoCall.images[0]!==photoCall.images[1] && photoCall.images.every(i=>i.startsWith('data:image/jpeg;base64,')) &&
-      photoCall.photos.length===2 && photoCall.photos.every((p,i)=>p.index===i && p.cameraPosition.length===3 && p.lookDirection.length===2) &&
+      photoCall.photos.length===2 && photoCall.photos.every((p,i)=>p.index===i && p.cameraPosition.length===3 && p.lookDirection.length===2 &&
+        p.registration==='head-direction-only' && p.gazeDirection.length===3 && p.framePixels.length===2 && p.framePixels.every(n=>Number.isFinite(n)&&n>0)) &&
       Math.hypot(photoCall.photos[0].lookDirection[0]-photoCall.photos[1].lookDirection[0],photoCall.photos[0].lookDirection[1]-photoCall.photos[1].lookDirection[1])>.1,
       JSON.stringify(photoCall.photos));
     await clickUi('ai-stop');

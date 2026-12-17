@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { elementAnchor } from '../core/aiSpatial.js';
+import { inspectSpace } from '../core/ai-neighborhood.js';
 import { buildGuide } from '../core/ai-guides.js';
 import { validSubject } from '../core/ai-followup.js';
 import { proposalProblems } from '../core/proposal-check.js';
@@ -13,7 +14,9 @@ const id=z.string().min(1).max(160);
 const element=z.enum(['wall','door','fixture','cutout','room']);
 const dimension=z.enum(['width','height','depth','length','thickness']);
 const number=z.number().finite();
+const reference=z.strictObject({kind:z.enum(['viewer','gaze','mark','wall','fixture','door','room','cutout']),id:id.optional()});
 const schemas={
+  inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
   inspectPlan:z.strictObject({kind:element.optional(),id:id.optional()}),
   measure:z.strictObject({kind:element,id,dimension}),
   checkClearances:z.strictObject({kind:z.enum(['fixture','door']).optional(),id:id.optional()}),
@@ -32,6 +35,7 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
+  inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
   inspectPlan:'Read a staged element by kind and id, or list review changes and recent edits. Door includes windows.',
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
   checkClearances:'Check staged edits for conflicts. With kind and id check door swing or nearest fixture gap at mid-height.',
@@ -48,7 +52,7 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
 });
 type Color = Extract<SurfaceAction,{kind:'previewMaterial'}>;
 type Choices = {current:Color;other?:Color};
-type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {viewer?:Pick<NonNullable<AIRequest['viewer']>,'forward'|'right'> | null};
+type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
 
 function getItem(p:Plan, kind:AIFocus['kind'], key:string) {
   const item=(kind==='wall'?p.walls:kind==='door'?p.openings:kind==='room'?p.rooms:
@@ -126,7 +130,7 @@ export class PlannerTurn {
   execute(call:FunctionCall, progress:(name:Name)=>void): unknown {
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -137,6 +141,7 @@ export class PlannerTurn {
       const args=JSON.parse(call.function.arguments);
       const plan=this.plan;
       switch(name) {
+        case 'inspectSpace': return inspectSpace(plan,this.input,schemas.inspectSpace.parse(args));
         case 'inspectPlan': {
           const {kind,id}=schemas.inspectPlan.parse(args);
           if (!kind && !id) return {...this.context,changes:changes(this.draft),swatches:this.colors};

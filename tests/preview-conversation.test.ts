@@ -10,7 +10,7 @@ import type { AIDetectedObject } from '../src/core/aiContext';
 function call(name:string,args:unknown,id='one') {
   return {id,type:'function' as const,function:{name,arguments:JSON.stringify(args)}};
 }
-import { addOpening, addWallBetween } from '../src/core/ops';
+import { addCutout, addOpening, addWallBetween } from '../src/core/ops';
 
 const viewer={forward:[1,0],right:[0,1]};
 const desk={kind:'fixture',id:'desk'};
@@ -40,6 +40,26 @@ function setup() {
   };
   return {session,store,review,edit,chat,door,wall,ask};
 }
+
+it('distinguishes point spans from design intersections at a chosen height',()=>{
+  const {store,review,wall}=setup();
+  store.edit('Cut',d=>{addCutout(d,wall,[{u:80,v:10},{u:120,v:10},{u:100,v:60}]);});
+  const check=(x:number,heightIn:number)=>{
+    const turn=new PlannerTurn({plan:store.plan,viewer,marks:[
+      {kind:'point',surface:'floor',id:'a',x,y:-20,z:0},
+      {kind:'point',surface:'wall',id:'b',x,y:20,z:30}
+    ]},review,[]);
+    const result=turn.execute(call('inspectSpace',{from:{kind:'mark',id:'a'},to:{kind:'mark',id:'b'},heightIn}),()=>{});
+    expect(turn.edited).toBe(false);
+    return result;
+  };
+  expect(check(40,30)).toMatchObject({anchorSpan:{straightIn:50,horizontalIn:40,riseIn:30,rightIn:40,forwardIn:0},totalTouches:0});
+  expect(check(40,90)).toMatchObject({planSliceTouches:[{kind:'wall',id:wall}]});
+  expect(check(90,20)).toMatchObject({totalTouches:0});
+  expect(check(90,50)).toMatchObject({totalTouches:1});
+  store.edit('Remove',d=>{d.walls[0].demolish=true;});
+  expect(check(90,50)).toMatchObject({totalTouches:0,nearestPlanFootprints:[]});
+});
 
 it('moves relative to the user from the adjusted pose, preserving other operations and undo',()=>{
   const {store,review,edit,ask}=setup();
@@ -118,7 +138,8 @@ it('streams fragmented native calls, feeds results back in order and publishes o
     adjustedPreviewPlan:review.previewPlan,onProgress:s=>stages.push(s)},{
     fetch:async(_url,init)=>{
       const body=JSON.parse(String(init?.body));
-      expect(body.tools).toHaveLength(8);
+      expect(body.tools).toHaveLength(9);
+      expect(body.tools.some((t:{function:{name:string}})=>t.function.name==='inspectSpace')).toBe(true);
       expect(review.previewPlan).toBe(state.preview);
       if (++round===1) {
         const move=call('moveObject',{id:'desk',direction:'left',inches:7});

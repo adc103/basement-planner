@@ -32,7 +32,7 @@ function ruler(a: Anchor, b: Anchor, axis: Vec2): Guide {
 
 // A single elevation for a horizontal gap, or project the solid portions
 // of every vertical band crossed by the full door leaf onto the floor.
-function* obstacles(plan: Plan, low: number, high: number, skipWall?: string, skipItem?: string): Generator<Obstacle> {
+export function* obstacles(plan: Plan, low: number, high: number, skipWall?: string, skipItem?: string): Generator<Obstacle> {
   const hidden = new Set(plan.hiddenRegions.map(r=>r.fixtureId));
   for (const f of plan.fixtures) {
     if (f.id === skipItem || f.shape === 'point' || f.z > high || fixtureTop(plan,f) <= low ||
