@@ -1,0 +1,144 @@
+import type { WebGLRenderer } from '@iwsdk/core';
+import { debugLog } from '../app/debug-report.js';
+import { roomState } from '../app/plan-space.js';
+import { surfaceProbe } from '../tools/surface-probe.js';
+import { worldToPlan, type PlanTransform } from '../core/alignment.js';
+import { INCH_M } from '../core/units.js';
+import { distance, project, probe, type Frame, type UV } from '../core/photo-measure.js';
+import type { AIPhotoContext } from '../core/aiContext.js';
+import { readTexture } from './depth-readback.js';
+
+type Camera={width:number;height:number};
+type Binding={
+  getDepthInformation?:(view:XRView)=>{texture:WebGLTexture;textureType?:string;imageIndex?:number;
+    width:number;height:number;normDepthBufferFromNormView:XRRigidTransform;rawValueToMeters:number}|null;
+  getCameraImage?:(camera:Camera)=>WebGLTexture|null;
+};
+export type Snapshot={frame:Frame;image?:Blob};
+const live=debugLog.live;
+
+async function rawImage(g:WebGL2RenderingContext,b:Binding,c:Camera,signal:AbortSignal){
+  const texture=b.getCameraImage?.(c);
+  if(!texture)return;
+  const w=Math.min(c.width,768),h=Math.round(w*c.height/c.width);
+  if(!w||!h||h>1536)return;
+  const data=await readTexture(g,texture,w,h,signal);
+  if(!data.some((v,i)=>i%4!==3&&v>0))return;
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)return;
+  const img=ctx.createImageData(w,h);
+  img.data.set(data);ctx.putImageData(img,0,0);
+  const blob=await new Promise<Blob|null>(r=>canvas.toBlob(r,'image/jpeg',.84));
+  return blob?{blob,w,h}:undefined;
+}
+
+function checkSurface(f:Frame,ctx:AIPhotoContext){
+  const hit=ctx.physicalHit;
+  if(!hit)return;
+  const a={x:hit.point[0],y:hit.point[1],z:hit.point[2]};
+  const at=project(f,a);
+  if(!at)return;
+  let observed;
+  try{observed=probe(f,at).point;}catch{
+    hit.depthCheck='mixed';
+    delete hit.objectSizeIn;delete hit.semanticLabel;
+    return;
+  }
+  const conflict=distance(a,observed)>Math.max(4,hit.distanceIn*.08);
+  hit.depthCheck=conflict?'conflict':'consistent';
+  if(conflict){
+    delete hit.objectSizeIn;delete hit.semanticLabel;
+    hit.point=[observed.x,observed.y,observed.z];
+    const [x,y,z]=ctx.cameraPosition;
+    hit.distanceIn=Math.round(distance({x,y,z},observed)*100)/100;
+    hit.source='depth';
+    ctx.centerHit=ctx.planHit&&ctx.planHit.distanceIn<hit.distanceIn?ctx.planHit:hit;
+  }
+}
+
+// Called synchronously inside the active XR frame. Keep depth buffers out of
+// AIPhotoContext, which is serialized for the provider and the retry draft.
+export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
+  signal:AbortSignal,allowRaw:boolean):Promise<Snapshot|undefined>{
+  const start=performance.now();
+  live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
+  live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
+  live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
+  live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
+  try{
+    const xr=renderer.xr,session=xr.getSession(),frame=xr.getFrame(),ref=xr.getReferenceSpace();
+    if(!session||!frame||!ref||!roomState.ready)return;
+    const view=frame.getViewerPose(ref)?.views[0];
+    if(!view)return;
+    const projection=Array.from(view.projectionMatrix),pose=Array.from(view.transform.matrix);
+    if(!projection[0]||!projection[5]||!projection.every(Number.isFinite)||!pose.every(Number.isFinite))return;
+    live.photoProjection=true;
+    const camera=(view as unknown as {camera?:Camera}).camera;
+    live.photoRaw=!!camera;
+    const mode=session.depthUsage,format=session.depthDataFormat;
+    live.photoDepth=String(mode)+' '+String(format);
+    const g=renderer.getContext() as WebGL2RenderingContext;
+    const binding=(xr as unknown as {getBinding?:()=>Binding|null}).getBinding?.();
+    const gpu=mode==='gpu-optimized'?binding?.getDepthInformation?.(view):null;
+    const cpu=mode==='cpu-optimized'?frame.getDepthInformation?.(view):null;
+    const info=gpu??cpu;
+    if(!info)return;
+    live.photoDepthSize=info.width+'×'+info.height;
+    const width=Math.min(info.width,256),height=Math.min(info.height,256);
+    if(!width||!height)return;
+    const f:Frame={width,height,mm:new Uint16Array(width*height),projection,pose,
+      transform:{...t},epoch:roomState.alignmentEpoch,time:start,registered:false};
+    const pointer=surfaceProbe.hit?{...worldToPlan(t,surfaceProbe.p),z:surfaceProbe.p.y/INCH_M}:undefined;
+    const read=gpu&&format==='float32'?readTexture(g,gpu.texture,width,height,signal,{
+      matrix:gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
+      array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
+    }):undefined;
+    if(!read&&!cpu)return;
+    const rgb=allowRaw&&binding&&camera?rawImage(g,binding,camera,signal).catch(()=>undefined):undefined;
+    if(cpu){
+      // The CPU buffer is only valid during this frame. Copy once, then
+      // resample after yielding instead of calling getDepthInMeters per pixel.
+      const mat=cpu.normDepthBufferFromNormView.matrix.slice(),scale=cpu.rawValueToMeters;
+      const data=format==='float32'?new Float32Array(cpu.data.slice(0)):new Uint16Array(cpu.data.slice(0));
+      const w=cpu.width,h=cpu.height;
+      live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
+      await new Promise(r=>setTimeout(r,0));
+      for(let i=0;i<f.mm.length;i++){
+        const u=(i%width+.5)/width,v=(Math.floor(i/width)+.5)/height;
+        const x=Math.floor((mat[0]*u+mat[4]*v+mat[12])*w),y=Math.floor((mat[1]*u+mat[5]*v+mat[13])*h);
+        if(x<0||x>=w||y<0||y>=h)continue;
+        const d=data[y*w+x]*scale;
+        if(d>0&&d<15)f.mm[i]=Math.round(d*1000);
+      }
+    }else if(read){
+      live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
+      const pixels=await read;
+      for(let i=0;i<f.mm.length;i++)f.mm[i]=pixels[4*i]+256*pixels[4*i+1];
+    }
+    live.photoReadbackMs=Math.round(performance.now()-start);
+    const image=await rgb;
+    if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch||!f.mm.some(Boolean))return;
+    checkSurface(f,ctx);
+    let target:UV=[.5,.5];
+    if(pointer){
+      const at=project(f,pointer);
+      if(at)try{
+        const error=distance(pointer,probe(f,at).point);
+        live.photoPointerErrorIn=Math.round(error*100)/100;
+        if(error<3)target=at;
+      }catch{ /* no reliable point */ }
+    }
+    if(image){
+      ctx.registration='xr-view';ctx.framePixels=[image.w,image.h];f.registered=true;
+      live.photoRegistration='xr-view';
+    }
+    ctx.depthView={width,height,target,source:target[0]===.5&&target[1]===.5?'view-center':'physical-pointer'};
+    live.photoDepth=mode+' '+format+' captured';
+    return {frame:f,image:image?.blob};
+  }catch{
+    live.photoDepth=String(live.photoDepth)+' (capture failed)';
+    return;
+  }
+}

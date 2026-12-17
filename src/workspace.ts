@@ -1,3 +1,4 @@
+import { spatialFrame } from './capture/spatial-frame.js';
 import { PlannerTurn } from './ai/planner-tools.js';
 import { general, startersFor } from './core/ai-starters.js';
 import { PreviewConversation } from './app/preview-conversation.js';
@@ -28,7 +29,6 @@ import {
   Vector3,
   XRPlane,
   XRMesh,
-  DepthSensingSystem,
   Follower,
   InputComponent,
   FollowBehavior,
@@ -1626,8 +1626,6 @@ export class WorkspaceSystem extends createSystem({
       this.headDirection,
       transform,
       this.queries.meshes.entities,
-      this.world.getSystem(DepthSensingSystem)?.cpuDepthData[0],
-      this.world.renderer.xr.getCamera().cameras[0],
     );
     return buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
   }
@@ -1643,6 +1641,7 @@ export class WorkspaceSystem extends createSystem({
           appContext().transform,
           this.markings.marks,
         ),
+      (ctx,signal)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length),
     );
     if (shot.photo) this.attachments.photos.push(shot.photo);
     if (!shot.current) return;

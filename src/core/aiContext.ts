@@ -113,7 +113,8 @@ export interface AIDetectedObject {
 }
 export interface AIPhotoContext {
   /** Approximate head pose, never an intrinsic/extrinsic RGB calibration. */
-  registration?: 'head-direction-only';
+  registration?: 'head-direction-only'|'xr-view';
+  depthView?:{width:number;height:number;target:[number,number];source:'view-center'|'physical-pointer'};
   framePixels?: [number,number];
   gazeDirection?: [number,number,number];
   physicalHit?: AIPhotoSurfaceHit | null;
