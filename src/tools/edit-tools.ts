@@ -119,7 +119,7 @@ import { footprintFacePoint, wallFootprints } from '../core/wallGeometry.js';
 import { interaction } from '../input/interaction-router.js';
 import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
-import { computeFootprints, footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
+import { footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
@@ -586,6 +586,8 @@ export class EditToolsSystem extends createSystem({
       this.snapVis.hide();
       this.hud?.clearFrom(0);
     } else {
+      if ((tool === Tool.Doors || tool === Placing.rect) && this.wallHit && !this.drag)
+        ctx.contact?.aim(plan, this.wallHit, transform.theta);
       if (tool === Tool.Doors) this.drawHover(tool);
       else this.setHighlight('', null);
       if (!this.drag) this.aimPointer();
@@ -2234,7 +2236,7 @@ export class EditToolsSystem extends createSystem({
 
   private openingPrism(wallId: string, offset: number, width: number, height: number): WallPrism | null {
     const plan = editTarget().plan;
-    const fp = computeFootprints(plan).get(wallId);
+    const fp = wallFootprints(plan).get(wallId);
     if (!fp) return null;
     const pad = 0.5; // a hair thicker than the wall so it shows on both faces
     const poly = footprintPoly(fp, offset - width / 2, offset + width / 2).map((p, i, arr) => {

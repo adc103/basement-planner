@@ -1,3 +1,4 @@
+import { WallContact } from '../ui/wall-contact.js';
 import { activeTool, Placing, type ActiveTool } from '../app/active-tool.js';
 import { createSystem, type Entity, type World } from '@iwsdk/core';
 import { AppState, Tool, type ToolId } from '../app-state-component.js';
@@ -5,7 +6,7 @@ import { roomState } from '../app/plan-space.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 
 export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'hide-area'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'real-surface';
-export interface ToolContext { app: Entity; tool: ActiveTool; mode: ToolMode; dimensionHud: DimensionHUD }
+export interface ToolContext { app: Entity; tool: ActiveTool; mode: ToolMode; dimensionHud: DimensionHUD; contact?: WallContact }
 export interface SpatialTool {
   readonly id: string;
   onEnter?(ctx: ToolContext): void;
@@ -80,25 +81,29 @@ export function registerSurfaceProbe(world: World, probe: (ctx: ToolContext) => 
 
 export class ToolHostSystem extends createSystem({ app: { required: [AppState] } }) {
   private hud!: DimensionHUD;
+  private contact?: WallContact;
   private lifecycle?: ToolLifecycle;
   private routes!: Registry;
   init(): void {
     this.hud = new DimensionHUD();
+    if (new URLSearchParams(location.search).get('wallfx') !== 'off') this.contact = new WallContact(this.world);
     const entity = this.world.createTransformEntity(this.hud.root);
     this.routes = registry(this.world);
-    this.lifecycle = new ToolLifecycle({ app: this.queries.app.entities.values().next().value!, tool: Tool.None, mode: 'inactive', dimensionHud: this.hud });
+    this.lifecycle = new ToolLifecycle({ app: this.queries.app.entities.values().next().value!, tool: Tool.None, mode: 'inactive', dimensionHud: this.hud, contact: this.contact });
     this.cleanupFuncs.push(() => {
       this.lifecycle?.stop();
       // The sprite geometry belongs to Three's shared sprite quad, not to the HUD.
+      this.contact?.dispose();
       this.hud.dispose();
       entity.dispose();
     });
   }
   update(dt: number): void {
     const app = this.queries.app.entities.values().next().value;
-    if (!app) { this.lifecycle?.stop(); return; }
+    if (!app) { this.contact?.hide(); this.lifecycle?.stop(); return; }
     const tool = (app.getValue(AppState, 'tool') ?? Tool.None) as ToolId;
-    const inXR = this.world.renderer.xr.getSession() !== null;
+    const session = this.world.renderer.xr.getSession();
+    const inXR = session !== null;
     const mode = resolveToolMode(
       inXR, roomState.ready && !app.getValue(AppState, 'settingsOpen'), tool,
       !!app.getValue(AppState, 'workspaceMarking'), !!app.getValue(AppState, 'workspaceCamera'),
@@ -106,7 +111,9 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     // Wall pictures and boxes are placed by the edit tools; pins and soffits by the surface tools.
     const active = activeTool(tool, app.getValue(AppState, 'objectPreset'));
     const route = mode === 'real-surface' && (active === Placing.box || active === Placing.rect) ? active : mode;
+    this.contact?.begin(dt, (session as {frameRate?: number} | null)?.frameRate ?? 90);
     this.lifecycle!.step(app, mode, active, this.routes.tools.get(route), dt, this.routes.probe);
+    this.contact?.end();
     this.hud.updateScale(this.player.head);
     app.setValue(AppState,'activeToolMode',mode);
     app.setValue(AppState,'dimensionHudCount',this.hud.visibleCount);

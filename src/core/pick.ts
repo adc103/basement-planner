@@ -1,7 +1,7 @@
 import { insideOutline } from './wallFace.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { IDENTITY, planToWorld, worldToPlan, type PlanTransform } from './alignment.js';
-import { wallEnds } from './ops.js';
+import { nodeById } from './ops.js';
 import type { Fixture, Measure, Opening, Plan, Wall } from './plan.js';
 import { INCH_M } from './units.js';
 
@@ -46,15 +46,20 @@ export interface NodePick {
  * still count. Plan in inches, ray in room meters.
  */
 export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 20, includeRemoved = false, surfaceOnly?: (wall: Wall) => boolean): WallPick | null {
-  let best: WallPick | null = null;
-  // Work in plan space: convert the ray origin and a second point.
-  const o = worldToPlan(t, { x: ray.origin.x, z: ray.origin.z });
-  const f = worldToPlan(t, { x: ray.origin.x + ray.dir.x, z: ray.origin.z + ray.dir.z });
-  const dx = f.x - o.x; // inches per meter of ray travel
-  const dy = f.y - o.y;
+  // Transform the direction directly. Keep candidates scalar until the winner
+  // is known: this runs on every pointer frame, including on large scans.
+  const cos = Math.cos(t.theta), sin = Math.sin(t.theta);
+  const ox = ray.origin.x - t.tx, oz = ray.origin.z - t.tz;
+  const x = (cos * ox + sin * oz) / INCH_M;
+  const y = (-sin * ox + cos * oz) / INCH_M;
+  const dx = (cos * ray.dir.x + sin * ray.dir.z) / INCH_M;
+  const dy = (-sin * ray.dir.x + cos * ray.dir.z) / INCH_M;
+  let picked: Wall | undefined, op: Opening | undefined;
+  let distance = maxDistance, u = 0, v = 0, span = 0, normalX = 0, normalZ = 0;
   for (const wall of plan.walls) {
     if ((wall.demolish && !includeRemoved) || (surfaceOnly && !surfaceOnly(wall))) continue;
-    const { a, b } = wallEnds(plan, wall);
+    const a = nodeById(plan, wall.a), b = nodeById(plan, wall.b);
+    if (!a || !b) continue;
     const ex = b.x - a.x;
     const ey = b.y - a.y;
     const length = Math.hypot(ex, ey);
@@ -67,34 +72,38 @@ export function pickWall(plan: Plan, t: PlanTransform, ray: Ray3, maxDistance = 
     const denom = dx * nx + dy * ny;
     const half = wall.thickness / 2;
     // Distance (meters along the ray) to each face; take the nearer face.
-    const candidates: Array<{ distance: number; side: number }> = [];
-    if (Math.abs(denom) > 1e-9) {
-      const off = (o.x - a.x) * nx + (o.y - a.y) * ny;
-      for (const side of [1, -1]) candidates.push({ distance: (half * side - off) / denom, side });
-    }
-    for (const { distance: s, side } of candidates) {
-      if (s <= 0 || s > maxDistance) continue;
-      const px = o.x + dx * s;
-      const py = o.y + dy * s;
-      const along = (px - a.x) * ux + (py - a.y) * uy;
+    if (Math.abs(denom) <= 1e-9) continue;
+    const off = (x - a.x) * nx + (y - a.y) * ny;
+    for (let side = 1; side >= -1; side -= 2) {
+      const s = (half * side - off) / denom;
+      if (s <= 0 || s > distance || (picked && s === distance)) continue;
+      const along = (x + dx * s - a.x) * ux + (y + dy * s - a.y) * uy;
       if (along < -half || along > length + half) continue;
       const height = (ray.origin.y + ray.dir.y * s) / INCH_M;
       if (height < 0 || height > wall.height) continue;
-      if (!best || s < best.distance) {
-        const clamped = Math.min(length, Math.max(0, along));
-        const opening = plan.openings.find(
-          (op) =>
-            op.wallId === wall.id &&
-            Math.abs(op.offset - clamped) <= op.width / 2 &&
-            height >= op.sill &&
-            height <= op.sill + op.height,
-        );
-        if (surfaceOnly && (opening || plan.cutouts.some((cut) => cut.wallId === wall.id && insideOutline({ u: clamped, v: height }, cut.points)))) continue;
-        best = { wall, distance: s, normal: worldNormal(t, nx * side, 0, ny * side), along: clamped, height, length, opening };
+      const clamped = Math.min(length, Math.max(0, along));
+      let opening: Opening | undefined;
+      for (const item of plan.openings) {
+        if (item.wallId === wall.id && Math.abs(item.offset - clamped) <= item.width / 2 &&
+            height >= item.sill && height <= item.sill + item.height) {
+          opening = item;
+          break;
+        }
       }
+      if (surfaceOnly && (opening || plan.cutouts.some(cut => cut.wallId === wall.id &&
+          insideOutline({ u: clamped, v: height }, cut.points)))) continue;
+      picked = wall;
+      op = opening;
+      distance = s;
+      u = clamped;
+      v = height;
+      span = length;
+      normalX = nx * side;
+      normalZ = ny * side;
     }
   }
-  return best;
+  return picked ? { wall: picked, distance, normal: worldNormal(t, normalX, 0, normalZ),
+    along: u, height: v, length: span, opening: op } : null;
 }
 
 /**
