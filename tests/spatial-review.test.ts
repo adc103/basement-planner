@@ -49,12 +49,14 @@ it('locates the original dropped wall after dependent operations disappear, then
   expect(review.keptCount).toBe(2);
 });
 
-it('keeps demolition out of the proposed wireframe and follows cutout vertices on removal',()=>{
+it('marks the removed cutout at its old position without adding editing wires or demolished walls',()=>{
   const {base,review}=setup();
   base.cutouts.push(CutoutSchema.parse({id:'c',wallId:'w',points:[{u:10,v:10},{u:40,v:10},{u:24,v:36}]}));
   review.propose(base,{summary:'Remove cutout',changes:[{kind:'deleteCutout',id:'c'}]});
-  expect(proposalHighlightPositions(base,review,review.previewPlan!)).toHaveLength(36);
-  expect(reviewBadges(base,review.previewPlan!,review)[0].after.label).toContain('Removed cutout');
+  expect(proposalHighlightPositions(base,review,review.previewPlan!)).toHaveLength(0);
+  expect(reviewBadges(base,review.previewPlan!,review)[0].after).toMatchObject({
+    label:'After · Removed cutout',anchor:{x:25,y:0,z:36}
+  });
   review.propose(base,{summary:'Demolition',changes:[{kind:'patchWall',id:'w',patch:{demolish:true}}]});
   expect(proposalHighlightPositions(review.previewPlan!,review)).toHaveLength(0);
   expect(proposalHighlightPositions(base,review,review.previewPlan!)).toHaveLength(0);

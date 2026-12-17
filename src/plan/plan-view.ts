@@ -1114,13 +1114,8 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
       });
   }
   const edges = Array.from(prismEdges(prisms, PLAN_SPACE));
-  for (const cut of plan.cutouts) {
-    if (!includes(cut.id,review.changedCutouts,remaining?.cutouts)) continue;
-    const fp = footprints.get(cut.wallId);
-    if (!fp || !plan.walls.some(w=>w.id===cut.wallId && w.kind==='existing' && !w.demolish)) continue;
-    for (const segment of holeOutlineSegments(fp,cut.points))
-      for (const v of segment) edges.push(v.p.x*INCH_M,v.h*INCH_M,v.p.y*INCH_M);
-  }
+  // Cutouts use their own trim and tool-only outlines. Review labels
+  // identify changed cuts without exposing an editing wireframe.
   if (review.changedRooms.size)
     for (const { room, face } of resolveRooms(plan)) {
       if (!face || !includes(room.id, review.changedRooms, remaining?.rooms)) continue;

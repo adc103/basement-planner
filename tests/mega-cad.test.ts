@@ -141,3 +141,41 @@ it('shows new focus targets on the same plan after the initial empty update and 
     expect(mesh.rotation.y).toBe(0);
   }finally{presence.dispose();}
 });
+
+it('shows the actual review decision even for the last dropped item and retires it on timeout or discard',()=>{
+  const {store,review}=createPlanSession({storage:null});
+  let text='';
+  const ctx={measureText:()=>({width:130}),clearRect(){},beginPath(){},roundRect(){},fill(){},stroke(){},fillText(value:string){text=value;}};
+  const doc={createElement:()=>({width:0,height:0,getContext:()=>ctx})} as unknown as Document;
+  const presence=new SpatialAIPresence(doc);
+  const unsubscribe=review.subscribe(()=>presence.syncReview(store.plan,review));
+  const badge=presence.root.getObjectByName('DimensionHUD-5')!;
+  const update=(now:number)=>presence.update(store.plan,review,IDENTITY,true,'',false,now);
+  try {
+    review.propose(store.plan,{summary:'Wall',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:100,y:0}}]});
+    update(0);
+    expect(text).toBe('After · Planned wall');
+    const height=badge.position.y;
+    update(300);
+    expect(badge.position.y).toBeGreaterThan(height);
+    review.previewCompareMode='before';
+    update(400);
+    expect(text).toBe('Before · No wall');
+    const previous=review.previewPlan!, target=review.changeTarget(0)!;
+    review.toggleChange(store.plan,0,false);
+    const empty=review.previewPlan!;
+    presence.showDecision(store.plan,previous,empty,target,false,500);
+    update(501);
+    expect(text).toBe('Dropped · wall change');
+    expect(badge.visible).toBe(true);
+    update(2400);
+    expect(badge.visible).toBe(false);
+    review.toggleChange(store.plan,0,true);
+    presence.showDecision(store.plan,empty,review.previewPlan!,review.changeTarget(0)!,true,2500);
+    update(2501);
+    expect(text).toBe('Kept · wall change');
+    review.discard();
+    update(2502);
+    expect(badge.visible).toBe(false);
+  } finally { unsubscribe(); presence.dispose(); }
+});
