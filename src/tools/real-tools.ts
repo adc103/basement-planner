@@ -209,7 +209,7 @@ export class RealToolsSystem extends createSystem({
   private syncProbe(ctx: ToolContext): void {
     surfaceProbe.hit = false;
     const probing =
-      this.world.renderer.xr.getSession() !== null && (ctx.tool === Tool.Scan || ctx.mode === 'workspace-mark');
+      this.world.renderer.xr.getSession() !== null && (ctx.tool === Tool.Scan || ctx.mode === 'workspace-mark' || ctx.mode === 'workspace-camera');
     const active =
       ctx.mode === 'measure' ||
       (ctx.mode === 'real-surface' && ctx.tool !== Placing.rect && ctx.tool !== Placing.box);

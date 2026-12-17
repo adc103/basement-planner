@@ -101,6 +101,11 @@ export function dropBoundaryRequests(): void {
     if (typeof original !== 'function') continue;
     xr[name] = (mode: string, init?: SessionInit) => {
       const sent = withOptionalLightEstimation(mode, init, xrOffFeatures());
+      // Raw camera access is opt-in during headset calibration. The normal
+      // browser video flow must not request camera permission on AR entry.
+      if(sent && mode==='immersive-ar' && typeof location!=='undefined' &&
+          new URLSearchParams(location.search).get('xrphoto')==='1' && !xrOffFeatures().has('camera-access'))
+        sent.optionalFeatures=[...new Set([...(sent.optionalFeatures??[]),'camera-access'])];
       xrLog(`${name}(${mode}) required [${sent?.requiredFeatures?.join(',') ?? ''}] optional [${sent?.optionalFeatures?.join(',') ?? ''}]`);
       return original.call(xr, mode, sent).then(session => {
       if (session && typeof session === 'object') sessionModes.set(session, mode);

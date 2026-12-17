@@ -97,12 +97,14 @@ export class WorkspaceCamera {
    * Take a photo. context is read again at the camera frame, so the photo
    * carries the head pose it was taken with; annotate draws on the frame.
    */
-  async take(context: () => AIPhotoContext | undefined, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Shot> {
+  async take(context: () => AIPhotoContext | undefined, annotate: (ctx: CanvasRenderingContext2D) => void,
+    snapshot?: (at:AIPhotoContext, signal:AbortSignal)=>Promise<import('../capture/spatial-frame.js').Snapshot|undefined>): Promise<Shot> {
     const request = new AbortController();
     this.request = request;
     feedback.emit('shutter');
     this.flashUntil = performance.now() + 140;
     let photo: WorkspacePhoto | undefined;
+    let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;
     let taken: WorkspacePhoto | undefined;
     try {
       let at: AIPhotoContext | undefined;
@@ -114,11 +116,15 @@ export class WorkspaceCamera {
           at = context();
           if (at) at.framePixels=[ctx.canvas.width,ctx.canvas.height];
           annotate(ctx);
+          if(at)spatial=snapshot?.(at,request.signal);
         },
         video,
       );
       request.signal.throwIfAborted();
-      photo = await makeWorkspacePhoto(blob, at, request.signal);
+      const captured=await spatial;
+      request.signal.throwIfAborted();
+      photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal);
+      photo.frame=captured?.frame;
       // Let the flash finish before the photo shows up.
       const remaining = this.flashUntil - performance.now();
       if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));

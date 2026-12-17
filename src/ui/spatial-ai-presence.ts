@@ -1,4 +1,4 @@
-import { buildGuide } from '../core/ai-guides.js';
+import { buildGuide, ruler } from '../core/ai-guides.js';
 import {
   Group,
   Mesh,
@@ -49,7 +49,7 @@ export class SpatialAIPresence {
   private readonly visuals = Array.from({ length: 4 }, (_, i) => new SelectionVisuals('AI focus ' + i));
   private readonly pos = new Vector3();
   private target?: Anchor;
-  private readonly focus: AIFocus[] = [];
+  private readonly focus: (AIFocus|null)[] = [];
   private focusBadges: (Badge | undefined)[] = [];
   private focusPlan?: Plan;
   private focusAt = -1;
@@ -95,13 +95,21 @@ export class SpatialAIPresence {
       this.hud.hide(i + 1);
     }
   }
+  showSpan(a:Anchor,b:Anchor,plan:Plan){
+    this.clearFocus();
+    const guide=ruler(a,b);
+    this.focus.push(null);
+    this.focusPlan=plan;
+    this.visuals[0].prepareGuide(guide);
+    this.focusBadges[0]={anchor:guide.anchor,label:'≈ '+guide.label,guide:true};
+  }
   setFocus(focus: readonly AIFocus[], plan: Plan): void {
     this.clearFocus();
     const items = this.focus;
     items.push(...focus.slice(0,4));
     this.focusPlan = plan;
     for (let i=0;i<items.length;i++) {
-      const f=items[i];
+      const f=items[i]!;
       const wallId = f.kind==='wall' ? f.id : f.kind==='door' ? plan.openings.find(x=>x.id===f.id)?.wallId :
         f.kind==='cutout' ? plan.cutouts.find(x=>x.id===f.id)?.wallId : undefined;
       if ((wallId && plan.walls.some(w=>w.id===wallId && w.demolish)) ||
@@ -111,7 +119,7 @@ export class SpatialAIPresence {
         this.visuals[i].prepareGuide(guide);
         this.focusBadges[i]={anchor:guide.anchor,label:guide.label,guide:true};
         const hit=guide.blocker;
-        if (hit && items.length<4 && !items.some(x=>x.kind===hit.kind && x.id===hit.id))
+        if (hit && items.length<4 && !items.some(x=>x?.kind===hit.kind && x.id===hit.id))
           items.push({kind:hit.kind,id:hit.id,label:'Obstruction'});
       } else {
         const anchor=elementAnchor(plan,f.kind,f.id);
@@ -178,10 +186,10 @@ export class SpatialAIPresence {
     for (let i = 0; i < this.focus.length; i++) {
       const f = this.focus[i],
         b = this.focusBadges[i];
-      if (f && b) {
+      if (b && (f || b.guide)) {
         const visual = this.visuals[i];
         if (b.guide) visual.showGuide(t, Math.min(1, age/260));
-        else visual.show(shown,t,f.kind,f.id,b.warning ? SELECTION_COLOR.grabbed : SELECTION_COLOR.snapped);
+        else if(f) visual.show(shown,t,f.kind,f.id,b.warning ? SELECTION_COLOR.grabbed : SELECTION_COLOR.snapped);
         const opacity = Math.min(1,(12000-age)/350);
         visual.mesh.material.opacity = opacity;
         this.hud.setOpacity(i+1,opacity);

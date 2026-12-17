@@ -112,8 +112,9 @@ export interface AIDetectedObject {
   size: [number, number, number];
 }
 export interface AIPhotoContext {
-  /** Approximate head pose, never an intrinsic/extrinsic RGB calibration. */
-  registration?: 'head-direction-only';
+  /** Pose is the headset. Only a paired XR view image has registered pixels. */
+  registration?: 'head-direction-only'|'xr-view';
+  depthView?:{width:number;height:number;target:[number,number];source:'view-center'|'physical-pointer'|'head-direction';pointer?:[number,number]};
   framePixels?: [number,number];
   gazeDirection?: [number,number,number];
   physicalHit?: AIPhotoSurfaceHit | null;

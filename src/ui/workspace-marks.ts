@@ -6,13 +6,13 @@ import {
   Mesh,
   MeshBasicMaterial,
   Quaternion,
-  RingGeometry,
+  RingGeometry, SphereGeometry, LineBasicMaterial, LineSegments, Points, PointsMaterial,
   Vector3,
   type Entity,
 } from '@iwsdk/core';
 import type { XRInputManager } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
-import { planSpace } from '../app/plan-space.js';
+import { planSpace, roomState } from '../app/plan-space.js';
 import { layerShown } from '../app/show-layers.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
@@ -20,6 +20,8 @@ import { pointMarkFromHit, type MarkPoint, type SpatialMark } from '../core/mark
 import { clampFloorMark, pickMarkTarget, type Ray3 } from '../core/pick.js';
 import type { Fixture, Plan } from '../core/plan.js';
 import { INCH_M } from '../core/units.js';
+import { reconstruct, type Frame } from '../core/photo-measure.js';
+import type { DimensionHUD } from './dimension-hud.js';
 import { interaction } from '../input/interaction-router.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
@@ -73,6 +75,107 @@ export class WorkspaceMarks {
   private readonly reticleQ = new Quaternion();
   private start: PointMark | null = null;
   private serial = 0;
+  private endpoints?:[PointMark,PointMark];
+  private epoch=-1;
+  private cloud?:Points<BufferGeometry,PointsMaterial>;
+  private until=0;
+  private cloudEpoch=0;
+  private readonly mid=new Vector3();
+  private lastLength=-1;
+  private lengthLabel='';
+  showCalibration(f:Frame){
+    this.clearCalibration();
+    if(typeof location==='undefined'||new URLSearchParams(location.search).get('xrphoto')!=='1')return;
+    const points:number[]=[];
+    for(let v=2;v<f.height;v+=5)for(let u=2;u<f.width;u+=5){
+      const mm=f.mm[v*f.width+u];
+      if(!mm)continue;
+      const p=reconstruct(f,[(u+.5)/f.width,(v+.5)/f.height],mm);
+      points.push(p.x*INCH_M,p.z*INCH_M,p.y*INCH_M);
+    }
+    this.cloud=new Points(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(points),3)),
+      new PointsMaterial({color:0x58ffde,size:.012,depthWrite:false,transparent:true,opacity:.8}));
+    this.cloudEpoch=f.epoch;
+    this.until=performance.now()+3500;
+    planSpace.add(this.cloud);
+  }
+  private clearCalibration(){
+    if(!this.cloud)return;
+    this.cloud.removeFromParent();this.cloud.geometry.dispose();this.cloud.material.dispose();this.cloud=undefined;
+  }
+  rulerLabel(hud:DimensionHUD){
+    if(!this.guideGroup.visible){hud.hide(0);return;}
+    const a=this.handles[0].position,b=this.handles[1].position;
+    const length=Math.round(a.distanceTo(b)/INCH_M*10);
+    if(length!==this.lastLength){this.lastLength=length;this.lengthLabel='≈ '+length/10+' in';}
+    planSpace.localToWorld(this.mid.lerpVectors(a,b,.5));
+    this.mid.y+=.08;
+    hud.show(0,this.lengthLabel,this.mid,.055);
+  }
+  private dragging=-1;
+  private readonly cursor=new Vector3();
+  private readonly guideGroup=new Group();
+  private readonly handles=[new Mesh(new SphereGeometry(.026,12,8),this.material),new Mesh(new SphereGeometry(.026,12,8),this.material)];
+  private readonly line=new LineSegments(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(6),3)),
+    new LineBasicMaterial({color:0x72ffe0,depthTest:false,transparent:true,depthWrite:false}));
+
+  setRuler(line?:{a:{x:number;y:number;z:number};b:{x:number;y:number;z:number}}){
+    this.dragging=-1;
+    this.guideGroup.visible=false;
+    this.epoch=roomState.alignmentEpoch;
+    this.endpoints=line?[line.a,line.b].map(p=>({
+      id:'ruler-'+(++this.serial),kind:'point',surface:'wall',x:p.x,y:p.y,z:p.z
+    })) as [PointMark,PointMark]:undefined;
+    if(this.endpoints)this.positionHandles();
+  }
+  get hasRuler(){return !!this.endpoints&&this.epoch===roomState.alignmentEpoch;}
+  private positionHandles(){
+    const attr=this.line.geometry.getAttribute('position');
+    for(let i=0;i<2;i++){
+      const p=this.endpoints![i],h=this.handles[i].position;
+      h.set(p.x,p.z,p.y).multiplyScalar(INCH_M);
+      attr.setXYZ(i,h.x,h.y,h.z);
+    }
+    attr.needsUpdate=true;
+  }
+  private grabHandle(){
+    if(!this.hasRuler||!interaction.roomPointerActive)return false;
+    let best=.075;
+    for(let i=0;i<2;i++){
+      const ray=interaction.ray;
+      const v=this.cursor.copy(this.handles[i].position).applyMatrix4(planSpace.matrixWorld).sub(ray.origin);
+      const along=v.dot(ray.direction);
+      if(along<0)continue;
+      const d=v.addScaledVector(ray.direction,-along).length();
+      if(d<best){this.dragging=i;best=d;}
+    }
+    return this.dragging>=0;
+  }
+  private adjustHandle(release:boolean,blocked:boolean){
+    if(!this.endpoints)return;
+    const valid=surfaceProbe.hit&&interaction.roomPointerActive&&!blocked;
+    const i=this.dragging;
+    if(valid){
+      const h=planSpace.worldToLocal(this.handles[i].position.copy(surfaceProbe.p));
+      const attr=this.line.geometry.getAttribute('position');
+      attr.setXYZ(i,h.x,h.y,h.z);attr.needsUpdate=true;
+      if(release){
+        const p=pointMarkFromHit(this.endpoints[i].id,appContext().transform,surfaceProbe.p,surfaceProbe.n);
+        const other=this.endpoints[1-i];
+        if(Math.hypot(p.x-other.x,p.y-other.y,p.z-other.z)>.1){
+          this.endpoints[i]=p;
+        }
+      }
+    }
+    if(release){this.dragging=-1;this.positionHandles();}
+  }
+  correctedSpan(){
+    if(!this.hasRuler||!this.endpoints)return;
+    const [a,b]=this.endpoints;
+    if(!a.normal&&!b.normal)return;
+    return {a:{x:a.x,y:a.y,z:a.z},b:{x:b.x,y:b.y,z:b.z},
+      adjusted:[!!a.normal,!!b.normal],distanceIn:Math.round(100*Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z))/100};
+  }
 
   constructor() {
     this.overlay.name = 'AI spatial context';
@@ -84,10 +187,18 @@ export class WorkspaceMarks {
     this.reticle.visible = false;
     this.reticle.frustumCulled = false;
     this.overlay.add(this.savedStrokes, this.activeStroke, this.reticle);
-    planSpace.add(this.overlay);
+    this.line.frustumCulled=false;
+    this.guideGroup.name='AI ruler handles';
+    this.guideGroup.add(this.line,...this.handles);
+    this.guideGroup.visible=false;
+    planSpace.add(this.overlay,this.guideGroup);
   }
 
   dispose(): void {
+    this.clearCalibration();
+    this.guideGroup.removeFromParent();
+    this.line.geometry.dispose();this.line.material.dispose();
+    for(const h of this.handles)h.geometry.dispose();
     this.overlay.removeFromParent();
     this.savedStrokes.geometry.dispose();
     this.traceRibbon.dispose();
@@ -97,12 +208,16 @@ export class WorkspaceMarks {
 
   /** Marks show in the room while there are any, or one is being drawn. */
   show(visible: boolean): void {
+    if(this.cloud&&(!visible||this.cloudEpoch!==roomState.alignmentEpoch||performance.now()>this.until))this.clearCalibration();
     this.overlay.visible = visible && (this.marks.length > 0 || this.start !== null);
     this.reticle.visible = false;
   }
 
   /** The Mark tool was put away (or is paused for a request). */
   exit(): void {
+    this.guideGroup.visible=false;
+    this.dragging=-1;
+    if(this.endpoints)this.positionHandles();
     this.tracker.reset();
     this.clearTrace();
     this.reticle.visible = false;
@@ -140,6 +255,8 @@ export class WorkspaceMarks {
    * to keep. While a request or recording is busy nothing new starts.
    */
   update(app: Entity, input: XRInputManager, session: XRSession | null, busy: boolean): void {
+    if(this.endpoints&&!this.hasRuler)this.setRuler();
+    this.guideGroup.visible=this.hasRuler&&!busy;
     this.activeStroke.visible = this.start !== null && interaction.roomPointerActive;
     if (!busy) {
       const select = input.getSelectState('right');
@@ -153,6 +270,7 @@ export class WorkspaceMarks {
         this.reticle.quaternion.setFromUnitVectors(this.reticleZ, this.reticleNormal);
       }
       const event = this.tracker.update(input, session, () => {
+        if(this.grabHandle())return;
         this.path.length = 0;
         this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
         if (this.start) {
@@ -160,6 +278,11 @@ export class WorkspaceMarks {
           this.drawTrace();
         }
       });
+      if(this.dragging>=0){
+        this.adjustHandle(!!event,event?.pressedUi??false);
+        this.reticle.visible=false;
+        return;
+      }
       if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
       if (event) {
         if (this.start && !event.pressedUi && interaction.roomPointerActive) {
@@ -283,6 +406,8 @@ export class WorkspaceMarks {
 
   /** Forget every mark (a new plan, or a new conversation). */
   clear(): void {
+    this.clearCalibration();
+    this.setRuler();
     this.clearTrace();
     if (!this.marks.length) return;
     this.marks.length = 0;
