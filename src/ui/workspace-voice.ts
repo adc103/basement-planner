@@ -36,6 +36,7 @@ export class WorkspaceVoice {
    * transcribing fails. busy is true from the call until it settles.
    */
   async listen(config: AIConfig, hold: boolean, onTranscribing?: () => void): Promise<string | null> {
+    this.playback.stop();
     const controller = new AbortController();
     this.request = controller;
     const current = () => !controller.signal.aborted && this.request === controller;

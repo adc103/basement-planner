@@ -1,7 +1,6 @@
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
-import { pickFixture, pickWall } from './core/pick.js';
-import { layerShown } from './app/show-layers.js';
+import type { AISelection, AIViewer } from './core/aiContext.js';
 import { WorkspaceMarks, type AimRay } from './ui/workspace-marks.js';
 import { say } from './app/say.js';
 import { NO_SCAN_HINT, alignedCapture } from './plan/diminished-view.js';
@@ -130,6 +129,7 @@ export class WorkspaceSystem extends createSystem({
   private presence!: SpatialAIPresence;
   private tapDown = false;
   init(): void {
+    this.voiceReplies = workspacePreferences().voiceReplies;
     this.presence = new SpatialAIPresence();
     const presenceEntity = this.world.createTransformEntity(this.presence.root);
     this.voice.playback.enableSpatial();
@@ -880,7 +880,24 @@ export class WorkspaceSystem extends createSystem({
     this.say('');
   }
 
-  private async send(app: Entity, starter?: string): Promise<void> {
+  private captureViewer(): AIViewer {
+    const { session } = appContext();
+    const visible = session.review.effectivePlan(session.store.plan);
+    const head = this.player.head;
+    const orientation = head.getWorldQuaternion(new Quaternion());
+    const gaze = {
+      origin: head.getWorldPosition(new Vector3()),
+      dir: new Vector3(0, 0, -1).applyQuaternion(orientation),
+    };
+    const heading = new Euler().setFromQuaternion(orientation, 'YXZ').y;
+    return buildViewerContext(visible, appContext().transform, gaze, {
+      x: -Math.sin(heading),
+      y: 0,
+      z: -Math.cos(heading),
+    });
+  }
+
+  private async send(app: Entity, starter?: string, here?: { viewer: AIViewer; selection: AISelection | null }): Promise<void> {
     if (this.attachments.loading) return this.say('Wait for attachments to finish loading.');
     if (this.request.busy || this.voice.busy || this.photoCamera.busy) return;
     this.voice.playback.stop();
@@ -915,22 +932,11 @@ export class WorkspaceSystem extends createSystem({
     const proposal = review.isCurrent(base) ? review.selectedProposal : null;
     const adjustedPreviewPlan = proposal ? review.previewPlan : null;
     const requestState = review.requestState(base);
-    const kind = this.inspectorSelection?.kind ?? app.getValue(AppState, 'selectedKind');
-    const id = this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
+    const kind = here ? here.selection?.kind : this.inspectorSelection?.kind ?? app.getValue(AppState, 'selectedKind');
+    const id = here ? here.selection?.id : this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
     this.inspectorSelection = undefined;
     const marks = structuredClone(this.markings.marks);
-    const head = this.player.head;
-    const orientation = head.getWorldQuaternion(new Quaternion());
-    const gaze = {
-      origin: head.getWorldPosition(new Vector3()),
-      dir: new Vector3(0, 0, -1).applyQuaternion(orientation),
-    };
-    const heading = new Euler().setFromQuaternion(orientation, 'YXZ').y;
-    const viewer = buildViewerContext(base, appContext().transform, gaze, {
-      x: -Math.sin(heading),
-      y: 0,
-      z: -Math.cos(heading),
-    });
+    const viewer = here?.viewer ?? this.captureViewer();
     this.presence.clearFocus();
     const mark = marks.at(-1);
     const anchor =
@@ -943,7 +949,7 @@ export class WorkspaceSystem extends createSystem({
               z: mark.points.reduce((n, p) => n + p[2], 0) / mark.points.length,
             }
           : kind && id
-            ? elementAnchor(base, kind, id)
+            ? elementAnchor(review.effectivePlan(base), kind, id)
             : undefined;
     this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
     const request = this.request.start(session, userMessage);
@@ -982,12 +988,12 @@ export class WorkspaceSystem extends createSystem({
         },
       });
       if (!this.request.current(request)) return;
-      this.request.remember(prompt, result.issue ? `${result.reply} ${result.issue}` : result.reply);
-      this.finishAIReply(session, result, requestState);
+      const response = this.finishAIReply(session, result, requestState);
+      this.request.remember(prompt, response);
       this.disposePendingDraft();
       this.paintPhotos();
       openCamera = result.action === 'openCamera';
-      if (voiceMode) void this.voice.playback.play(config, result.reply);
+      if (voiceMode && this.voiceReplies) void this.voice.playback.play(config, response);
     } catch (error) {
       if (this.request.current(request)) {
         this.chat?.popPendingTurn(this.request.message);
@@ -1011,7 +1017,7 @@ export class WorkspaceSystem extends createSystem({
     session: Pick<PlanSession, 'store' | 'review'>,
     result: AIResult,
     requestState: ProposalRequestState,
-  ): void {
+  ): string {
     const { store, review } = session;
     let artifact = result.proposal;
     let warning = '';
@@ -1039,7 +1045,9 @@ export class WorkspaceSystem extends createSystem({
         ].slice(0, 4),
       );
     const check = result.warnings?.length ? `Check: ${result.warnings.join(' ')}` : '';
-    const reply = [result.reply, result.issue, check].filter(Boolean).join('\n\n');
+    const removal = result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
+      ? 'Visual removal only. Physical objects remain in place.' : '';
+    const reply = result.issue || [check, removal, result.reply].filter(Boolean).join('\n\n');
     this.chat?.finishAssistantTurn(
       reply,
       this.request.seconds,
@@ -1059,7 +1067,7 @@ export class WorkspaceSystem extends createSystem({
             (kind, id) => review.resolveReference(kind, id),
             review.changeCount,
           );
-          this.showSurface(snapshot, binding);
+          this.showSurface(snapshot, binding, this.askedHere ? cardNote(reply) : undefined);
         } catch {
           warning = 'The spatial panel target changed. Re-open it or ask again.';
         }
@@ -1077,14 +1085,13 @@ export class WorkspaceSystem extends createSystem({
     this.askedHere = undefined;
     if (asked && !warning) {
       // Problems lead, so they survive the card's length limit.
-      const note = cardNote([check, result.reply, result.issue].filter(Boolean).join(' '));
+      const note = cardNote(reply);
       const binding = { owner: review.isCurrent(store.plan) ? review.activeProposal : null };
-      if (result.surface) this.showSurface(result.surface, binding, note);
-      else {
+      if (!result.surface) {
         const focus = result.focus?.map((f) => ({ kind: f.kind, id: review.resolveReference(f.kind, f.id) }));
         this.showSurface(
           answerSurface(
-            { proposal: result.proposal && binding.owner ? binding.owner : undefined, focus },
+            { proposal: result.proposal && binding.owner ? binding.owner : undefined, focus, camera: result.action === 'openCamera' },
             asked.pointed,
           ),
           binding,
@@ -1102,6 +1109,7 @@ export class WorkspaceSystem extends createSystem({
             ? 'Review the proposed changes below'
             : ''),
     );
+    return warning || reply;
   }
 
   private showSurface(surface: SpatialSurface, binding: { owner: Proposal | null }, note?: string): void {
@@ -1301,10 +1309,13 @@ export class WorkspaceSystem extends createSystem({
     this.voice.playback.unlock();
     // What the right hand points at; with the hand on the wrist button, where you look.
     const aim = interaction.roomPointerActive ? interaction.ray : this.gazeRay();
-    const element = this.pointedElement(app, aim);
-    const markId = this.markings.markAtRay(app, aim);
-    const mark = this.markings.marks.find((m) => m.id === markId);
-    const pointed = mark?.kind === 'point' ? { x: mark.x, y: mark.y, z: mark.z } : null;
+    const { session } = appContext();
+    const visible = session.review.effectivePlan(session.store.plan);
+    const epoch = roomState.alignmentEpoch;
+    const viewer = this.captureViewer();
+    const target = this.markings.markAtRay(app, aim);
+    const mark = target?.mark;
+    const pointed = mark ? { x: mark.x, y: mark.y, z: mark.z } : null;
     this.askListening = true;
     this.askHeld = hold;
     // Typed text needs no recording; busy until it is sent.
@@ -1322,9 +1333,12 @@ export class WorkspaceSystem extends createSystem({
       this.askListening = false;
       if (!text) return say(app, "Didn't catch that. Try again.", 'error');
       say(app, `"${text}"`);
-      this.inspectorSelection = element ?? undefined;
+      if (!roomState.ready || epoch !== roomState.alignmentEpoch || session !== appContext().session ||
+          visible !== session.review.effectivePlan(session.store.plan)) {
+        return say(app, 'The room changed while listening. Point again and repeat your request.', 'error');
+      }
       this.askedHere = { pointed };
-      await this.send(app, text);
+      await this.send(app, text, { viewer, selection: target?.selection ?? null });
     } catch (error) {
       say(
         app,
@@ -1337,7 +1351,7 @@ export class WorkspaceSystem extends createSystem({
       this.askListening = false;
       this.askHeld = false;
       this.askedHere = undefined;
-      if (markId) this.markings.remove(markId);
+      if (mark) this.markings.remove(mark.id);
       this.refreshChatControls(isLiveAI(loadAIConfig()));
     }
   }
@@ -1348,25 +1362,6 @@ export class WorkspaceSystem extends createSystem({
     head.getWorldPosition(this.headPosition);
     this.headDirection.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(this.headRotation));
     return { origin: this.headPosition, direction: this.headDirection };
-  }
-
-  /** The wall, door or fixture along a ray, if any. */
-  private pointedElement(app: Entity, aim: AimRay): { kind: string; id: string } | null {
-    const { session, transform } = appContext();
-    const plan = session.review.effectivePlan(session.store.plan);
-    const ray = { origin: aim.origin, dir: aim.direction };
-    const wall = pickWall(
-      plan,
-      transform,
-      ray,
-      15,
-      false,
-      layerShown(app, 'planWalls') ? undefined : (w) => w.kind === 'existing',
-    );
-    const fixture = pickFixture(plan, transform, ray, wall?.distance ?? 15, (f) => f.shape !== 'point');
-    if (fixture) return { kind: 'fixture', id: fixture.fixture.id };
-    if (wall?.opening) return { kind: 'door', id: wall.opening.id };
-    return wall ? { kind: 'wall', id: wall.wall.id } : null;
   }
 
   openFromInspector(app: Entity, mode: 'ask' | 'speak' | 'prompt', prompt?: string): void {
@@ -1515,7 +1510,7 @@ export class WorkspaceSystem extends createSystem({
       this.queries.meshes.entities,
       this.world.getSystem(DepthSensingSystem)?.cpuDepthData[0],
     );
-    return buildPhotoContext(session.store.plan, transform, this.headGaze, this.headHeading, env);
+    return buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
   }
 
   private async capturePhoto(app: Entity): Promise<void> {
