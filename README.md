@@ -106,7 +106,7 @@ wait) or Thorough (the model's own default, for tricky layouts).
 - **Plans & Variants**: export and import plan files, save and switch between
   layout variants, restore a previous plan, start over. **Export current layout**
   saves only the open layout. **Back up all layouts** includes all variants.
-  Use **Import plan or backup** to restore them. Keep the photo capture ZIP
+  Use **Import plan** to restore them. Keep the photo capture ZIP
   separately and reimport it when moving to another device.
 - **Diagnostics**: **Copy debug report** and **Show frame rate**. The
   report ends with a frame profile: where each frame's main-thread time goes
