@@ -33,6 +33,12 @@ wall as you move. They pause under frame pressure. For a headset comparison
 use `?wallfx=off` to disable the effect, then repeat the same movement with
 the normal URL. Compare the frame and GPU times in **Copy debug report**.
 
+After a successful Space Setup import, a brief triangular pattern rises over
+the detected wall faces. This illustrates the saved scan. It skips very
+large rooms and stops if frames run late. Planned furniture casts a lighter,
+wider contact shadow as it lifts off the floor, fading out at ten inches.
+Use `?roomfx=off` for the old shadows and no import reveal.
+
 ### Editing what you select
 
 The **Inspector** panel shows whatever you selected. A wall offers exact length
