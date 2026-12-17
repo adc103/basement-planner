@@ -1,3 +1,4 @@
+import { debugLog } from '../app/debug-report.js';
 import type { Object3D, XRInputManager } from '@iwsdk/core';
 import { captureService } from '../capture/capture-service.js';
 import { feedback } from '../input/feedback.js';
@@ -102,7 +103,11 @@ export class WorkspaceCamera {
     const request = new AbortController();
     this.request = request;
     feedback.emit('shutter');
-    this.flashUntil = performance.now() + 140;
+    const start=performance.now(),live=debugLog.live;
+    this.flashUntil = start + 180;
+    let frame:HTMLCanvasElement|undefined;
+    let drawn=start;
+    live.photoWaitMs=live.photoContextMs=live.photoEncodeMs=live.photoThumbMs=live.photoTotalMs=0;
     let photo: WorkspacePhoto | undefined;
     let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;
     let taken: WorkspacePhoto | undefined;
@@ -110,20 +115,28 @@ export class WorkspaceCamera {
       let at: AIPhotoContext | undefined;
       const video = this.video ?? (await this.previewReady);
       request.signal.throwIfAborted();
+      live.photoWaitMs=Math.round(performance.now()-start);
       const blob = await captureService.takePhoto(
         request.signal,
         (ctx) => {
+          const begin=performance.now();
+          frame=ctx.canvas;
           at = context();
           if (at) at.framePixels=[ctx.canvas.width,ctx.canvas.height];
           annotate(ctx);
           if(at)spatial=snapshot?.(at,request.signal);
+          drawn=performance.now();
+          live.photoContextMs=Math.round(drawn-begin);
         },
         video,
       );
       request.signal.throwIfAborted();
+      live.photoEncodeMs=Math.round(performance.now()-drawn);
       const captured=await spatial;
       request.signal.throwIfAborted();
-      photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal);
+      const thumb=performance.now();
+      photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal,captured?.image?undefined:frame);
+      live.photoThumbMs=Math.round(performance.now()-thumb);
       photo.frame=captured?.frame;
       // Let the flash finish before the photo shows up.
       const remaining = this.flashUntil - performance.now();
@@ -134,6 +147,7 @@ export class WorkspaceCamera {
     } catch {
       // No photo: aborted, or the browser gave no frame.
     } finally {
+      live.photoTotalMs=Math.round(performance.now()-start);
       if (photo) disposeWorkspacePhoto(photo);
     }
     const current = this.request === request;

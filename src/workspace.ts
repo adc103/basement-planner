@@ -654,7 +654,12 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
-    this.cameraBounds.update(this.queries.meshes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
+    this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
+    if(this.photoCamera.busy){
+      this.headPosition.copy(this.photoCamera.viewfinder.mesh.position);
+      this.headPosition.y+=.095;
+      dimensionHud.show(1,'Capturing…',this.headPosition,.029);
+    }else dimensionHud.hide(1);
     const xr = this.world.renderer.xr;
     const session = xr.getSession(),
       frame = xr.getFrame(),
@@ -1680,6 +1685,7 @@ export class WorkspaceSystem extends createSystem({
       const hit=shot.photo.context?.physicalHit;
       const size=hit?.objectSizeIn;
       const hint=size ? 'Scan near aim (W × D × H) ≈ '+size.map(n=>Math.round(n)+'″').join(' × ') :
+        hit?.surfaceSizeIn?'Tabletop ≈ '+hit.surfaceSizeIn.map(n=>Math.round(n)+'″').join(' × '):
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
