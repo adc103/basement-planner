@@ -98,7 +98,8 @@
   <div class="content">
     <div id="ai-background" class="groups" style="display: none">
       <div id="ai-background-status" class="status"></div>
-      <Button class="tactile" id="ai-background-stop" size="sm" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
+      <Button class="tactile" id="ai-background-finish" size="sm" variant="primary" style="display: none"><ButtonLabel>Finish</ButtonLabel></Button>
+      <Button class="tactile" id="ai-background-stop" size="sm" variant="secondary"><ButtonLabel id="ai-background-stop-label">Stop</ButtonLabel></Button>
     </div>
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
@@ -243,6 +244,7 @@
         <Button class="tactile dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-history">
+        <Button class="tactile dock-button" id="preview-ask-here" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Ask here</ButtonLabel></Button>
         <Button class="tactile dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
         <Button class="tactile dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
       </div>
