@@ -66,7 +66,8 @@ export function probe(f:Frame,at:UV){
     const u=[b.x-a.x,b.y-a.y,b.z-a.z],v=[d.x-c.x,d.y-c.y,d.z-c.z];
     const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
     const length=Math.hypot(...n);
-    if(length>0)normal=n.map(k=>round(k/length));
+    // Swapping world Y/Z for plan coordinates reverses handedness.
+    if(length>0)normal=n.map(k=>round(-k/length)||0);
   }
   return {point,normal,support:samples.length,spreadMm:samples[samples.length-1]-samples[0],
     cellWidthIn:round(2*median/1000/(w*Math.abs(f.projection[0])*INCH_M))};

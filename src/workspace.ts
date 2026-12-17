@@ -1,3 +1,4 @@
+import { CameraBounds } from './ui/camera-bounds.js';
 import { spatialFrame } from './capture/spatial-frame.js';
 import { PlannerTurn } from './ai/planner-tools.js';
 import { general, startersFor } from './core/ai-starters.js';
@@ -106,6 +107,7 @@ export class WorkspaceSystem extends createSystem({
   private baseId = '';
   private open = false;
   private marking = false;
+  private readonly cameraBounds=new CameraBounds();
   private readonly photoCamera = new WorkspaceCamera();
   private readonly headSurfaces = new HeadGazeSurfaces();
   private readonly headPosition = new Vector3();
@@ -172,13 +174,15 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['workspace-mark'], {
         id: 'workspace-mark',
-        onUpdate: ({ app }) =>
+        onUpdate: ({ app,dimensionHud }) =>{
           this.markings.update(
             app,
             this.input.xr,
             this.world.renderer.xr.getSession(),
             this.request.busy || this.voice.busy,
-          ),
+          );
+          this.markings.rulerLabel(dimensionHud);
+        },
         onExit: (ctx) => {
           this.markings.exit();
           if (!roomState.ready) ctx.app.setValue(AppState, 'workspaceMarking', false);
@@ -221,6 +225,8 @@ export class WorkspaceSystem extends createSystem({
     setPanelActive(this.panel, false);
     this.markings = new WorkspaceMarks();
     this.world.createTransformEntity(this.photoCamera.viewfinder.mesh);
+    const boundsEntity=this.world.createTransformEntity(this.cameraBounds.root);
+    this.cleanupFuncs.push(()=>{this.cameraBounds.dispose();boundsEntity.dispose();});
     const on = (id: string, handler: (app: Entity) => void) => {
       const target = this.doc?.getElementById(id);
       if (!target) return;
@@ -647,7 +653,8 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private updateCamera({ app }: ToolContext, delta: number): void {
+  private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
+    this.cameraBounds.update(this.queries.meshes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
     const xr = this.world.renderer.xr;
     const session = xr.getSession(),
       frame = xr.getFrame(),
@@ -675,6 +682,7 @@ export class WorkspaceSystem extends createSystem({
     this.keyboard?.blur();
     this.markings.clearTrace();
     app.setValue(AppState, 'workspaceMarking', true);
+    if(this.markings.hasRuler)return say(app,'Drag either ruler end onto a real surface. Raise your wrist to finish.');
     say(app, 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
   }
 
@@ -1031,10 +1039,12 @@ export class WorkspaceSystem extends createSystem({
       const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform);
       const editor=editTarget();
       const side=review.previewCompareMode, fade=review.comparisonFade;
+      const requestEpoch=roomState.alignmentEpoch;
       const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects,photos:pending.photos,epoch:roomState.alignmentEpoch},review,
         editor.recentPreviewEdits(),this.conversation.choices(session));
       const result=await aiService.ask({
         tools,
+        correctedSpan:this.markings.correctedSpan(),
         lastSubject:validSubject(visible,this.lastSubject),
         passiveSelection:passive,
         askHere: !!here && (!marks.length || automatic),
@@ -1085,6 +1095,13 @@ export class WorkspaceSystem extends createSystem({
           this.lastSubject = validSubject(current, {kind, id:review.resolveReference(kind,id)});
         } else if (!focus?.length) {
           this.lastSubject = result.proposal ? singlePreviewSubject(current,review) : validSubject(current,selection);
+        }
+      }
+      if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
+        this.markings.setRuler(tools.ruler);
+        if(tools.ruler&&!result.focus?.length&&!result.proposal){
+          this.presence.showSpan(tools.ruler.a,tools.ruler.b,current);
+          this.say('Use Mark to adjust either endpoint.');
         }
       }
       this.disposePendingDraft();
@@ -1593,6 +1610,7 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private cancelCamera(): void {
+    this.cameraBounds.hide();
     this.photoCamera.cancel();
     this.queries.app.entities.values().next().value?.setValue(AppState, 'workspaceCamera', false);
   }
@@ -1656,10 +1674,13 @@ export class WorkspaceSystem extends createSystem({
     if (!this.open) return;
     setPanelActive(this.panel, true);
     if (shot.photo) {
+      if(shot.photo.frame)this.markings.showCalibration(shot.photo.frame);
       const hit=shot.photo.context?.physicalHit;
       const size=hit?.objectSizeIn;
       const hint=size ? 'Scan near aim (W × D × H) ≈ '+size.map(n=>Math.round(n)+'″').join(' × ') :
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
+        shot.photo.frame?.registered?'Aligned depth captured.':
+        shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'view center.'):
         'No scan size. Mark the edges or give a measurement.';
       this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
     }

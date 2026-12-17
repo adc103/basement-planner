@@ -22,7 +22,7 @@ export type Guide = {
 
 const at = (p: Vec2, z: number): Anchor => ({ x:p.x, y:p.y, z });
 
-function ruler(a: Anchor, b: Anchor, axis: Vec2): Guide {
+export function ruler(a: Anchor, b: Anchor, axis: Vec2 = dist(a,b)>.001?perp(norm(sub(b,a))):{x:1,y:0}): Guide {
   const length = Math.hypot(dist(a,b), b.z-a.z);
   const tick = scale(axis, 1.5);
   const lines: Guide['lines'] = [[a,b]];
