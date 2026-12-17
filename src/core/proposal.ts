@@ -766,6 +766,18 @@ export class ProposalReview {
         }
       : null;
   }
+  /** Detached transaction for a provider turn. Frozen plans are shared,
+   * mutable replay state is copied and no UI subscribers are inherited. */
+  forkPreview(base: Plan): ProposalReview {
+    const draft = new ProposalReview();
+    if (!this.isCurrent(base)) return draft;
+    draft.base = base;
+    draft.activeProposal = this.activeProposal;
+    draft.dependencies = this.dependencies.map(row=>row.slice());
+    if (!draft.restoreEditState(base,this.captureEditState()!)) throw Error('Invalid preview snapshot.');
+    return draft;
+  }
+
   restoreEditState(base: Plan, state: PreviewEditState): boolean {
     if (!this.isCurrent(base)) return false;
     try {

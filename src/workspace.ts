@@ -1,7 +1,7 @@
-import { explainSpace } from './core/ai-guides.js';
+import { PlannerTurn } from './ai/planner-tools.js';
 import { general, startersFor } from './core/ai-starters.js';
 import { PreviewConversation } from './app/preview-conversation.js';
-import { previewCommand, followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
+import { singlePreviewSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
 import type { AISelection, AIViewer } from './core/aiContext.js';
@@ -63,6 +63,14 @@ import { setSpatialParam } from './app/spatial-surface-actions.js';
 const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
 
 const PROGRESS: Record<AIProgress, string> = {
+  inspectPlan: 'Inspecting your layout',
+  measure: 'Measuring dimensions',
+  checkClearances: 'Checking clearances',
+  highlight: 'Locating the item',
+  moveObject: 'Testing placement',
+  modifyElement: 'Adjusting the preview',
+  previewMaterial: 'Trying a finish',
+  revertChange: 'Restoring the original',
   prepare: 'Preparing context',
   waiting: 'Thinking...',
   checking: 'Checking clearances',
@@ -985,21 +993,11 @@ export class WorkspaceSystem extends createSystem({
     this.inspectorSelection = undefined;
     const marks = structuredClone(this.markings.marks);
     const visible = review.effectivePlan(base);
-    const attached = this.attachments.photos.length > 0 || this.attachments.files.length > 0;
-    const direct = kind && kind !== 'none' && id ? {kind,id} : null;
-    const automatic = !!here?.pointId && marks.length === 1 && marks[0].id === here.pointId;
-    const follow = automatic && !attached
-      ? pointedFollowUp(visible,prompt,this.lastSubject,direct,marks[0]) : null;
-    const plain = !attached && (!marks.length || automatic);
-    const command = plain && review.isCurrent(base) ? previewCommand(prompt) : undefined;
-    const remembered = plain && (!here || command?.kind==='nudge' && (!marks.length || marks[0].kind==='point' && marks[0].surface==='floor'))
-      ? followUpSubject(visible,prompt,this.lastSubject) : null;
-    // A selection left behind by the previous turn is not a new point.
-    const passive = !here && !fromInspector && direct && direct.id===this.passiveSelection?.id &&
-      direct.kind===this.passiveSelection.kind;
-    const selection = (passive && remembered ? remembered : direct) ?? follow?.subject ?? remembered;
-    const local = plain ? measureSubject(visible, selection, prompt) ?? explainSpace(visible, selection, prompt) : undefined;
-    const viewer = here?.viewer ?? (local ? null : this.captureViewer());
+    const selection = kind && kind !== 'none' && id ? {kind,id} : null;
+    const automatic = !!here?.pointId && marks.length===1 && marks[0].id===here.pointId;
+    const passive = !here && !fromInspector && !!selection && selection.id===this.passiveSelection?.id &&
+      selection.kind===this.passiveSelection.kind;
+    const viewer = here?.viewer ?? this.captureViewer();
     this.presence.clearFocus();
     const mark = marks.at(-1);
     const anchor =
@@ -1014,23 +1012,26 @@ export class WorkspaceSystem extends createSystem({
           : selection
             ? elementAnchor(visible, selection.kind, selection.id)
             : undefined;
-    if (!local && !command && viewer) this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
+    this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
     const request = this.request.start(session, userMessage);
     const pending = this.takePendingDraft(draft);
     this.clearTranscript();
     this.refreshChatControls(true);
     this.chat?.beginAssistantTurn();
-    if (!local && !command) this.setProgress('prepare');
+    this.setProgress('prepare');
     const voiceMode = this.voiceReplies;
     let openCamera = false;
     try {
-      const revision = command && viewer ? this.conversation.revise(session,editTarget(),command,
-        passive && command.kind==='door' && selection?.kind!=='door' ? null :
-          passive && command.kind==='color' ? this.lastSubject : selection,viewer,
-        command.kind==='nudge' ? this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform) : []) : undefined;
-      const result: AIResult = local ?? revision ?? await aiService.ask({
+      const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform);
+      const editor=editTarget();
+      const side=review.previewCompareMode, fade=review.comparisonFade;
+      const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects},review,
+        editor.recentPreviewEdits(),this.conversation.choices(session));
+      const result=await aiService.ask({
+        tools,
+        lastSubject:validSubject(visible,this.lastSubject),
+        passiveSelection:passive,
         askHere: !!here && (!marks.length || automatic),
-        destinationMarkId: follow?.destination,
         config,
         voiceMode,
         plan: base,
@@ -1039,7 +1040,7 @@ export class WorkspaceSystem extends createSystem({
         prompt,
         viewer,
         hasCapture: !!captureService.current?.meta.hasSplat && !!captureService.current?.meta.pose && roomState.ready,
-        detectedObjects: this.headSurfaces.detectedObjects(this.queries.meshes.entities, appContext().transform),
+        detectedObjects,
         history: this.request.history,
         olderHistory: this.request.olderHistory,
         activeProposal: proposal,
@@ -1058,8 +1059,16 @@ export class WorkspaceSystem extends createSystem({
       });
       if (!this.request.current(request)) return;
       const beforeReply = review.activeProposal;
-      const response = this.finishAIReply(session, result, revision ? review.requestState(base) : requestState);
-      this.passiveSelection = here || fromInspector ? null : direct;
+      if (tools.used && (session.store.plan!==base || review.previewCompareMode!==side ||
+          review.comparisonFade!==fade || !review.matchesRequest(base,requestState))) {
+        throw Error('The plan or preview changed. Your edits were preserved.');
+      }
+      if (tools.pending && !editor.publishPreview(tools.pending,requestState,fade))
+        throw Error('The preview changed. Your edits were preserved.');
+      const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState);
+      if (tools.edited && tools.swatches && review.isCurrent(base))
+        this.conversation.remember(session,tools.swatches);
+      this.passiveSelection = here || fromInspector ? null : selection;
       this.request.remember(prompt, response);
       const focus = result.focus;
       const current = review.effectivePlan(session.store.plan);

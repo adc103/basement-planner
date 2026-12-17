@@ -2,7 +2,14 @@ import { expect, it } from 'vitest';
 import { createPlanSession } from '../src/app/planSession';
 import { PlanEditTarget } from '../src/app/edit-target';
 import { PreviewConversation } from '../src/app/preview-conversation';
-import { followUpSubject, previewCommand } from '../src/core/ai-followup';
+import { PlannerTurn } from '../src/ai/planner-tools';
+import { aiService } from '../src/ai/service';
+import { defaultAIConfig } from '../src/ai/config';
+import type { AIDetectedObject } from '../src/core/aiContext';
+
+function call(name:string,args:unknown,id='one') {
+  return {id,type:'function' as const,function:{name,arguments:JSON.stringify(args)}};
+}
 import { addOpening, addWallBetween } from '../src/core/ops';
 
 const viewer={forward:[1,0],right:[0,1]};
@@ -20,8 +27,17 @@ function setup() {
     wall=addWallBetween(d,{x:0,y:0},{x:180,y:0},{kind:'existing',height:96,thickness:4})!;
     door=addOpening(d,{wallId:wall,type:'door',offset:40,width:32,height:80})!;
   });
-  const ask=(text:string,selection:typeof desk|null=desk)=>
-    chat.revise(session,edit,previewCommand(text)!,selection,viewer,[]);
+  const ask=(name:string,args:unknown,detectedObjects:AIDetectedObject[]=[])=>{
+    const request=review.requestState(store.plan);
+    const turn=new PlannerTurn({plan:store.plan,marks:[],viewer,detectedObjects},review,edit.recentPreviewEdits(),chat.choices(session));
+    const result=turn.execute(call(name,args),()=>{});
+    turn.finish({reply:'Done'});
+    if(turn.pending) {
+      expect(edit.publishPreview(turn.pending,request,review.comparisonFade)).toBe(true);
+      if(turn.swatches) chat.remember(session,turn.swatches);
+    }
+    return result;
+  };
   return {session,store,review,edit,chat,door,wall,ask};
 }
 
@@ -29,11 +45,9 @@ it('moves relative to the user from the adjusted pose, preserving other operatio
   const {store,review,edit,ask}=setup();
   review.propose(store.plan,{summary:'Office',changes:[placement,{kind:'patchSettings',patch:{defaultFloorFinish:'lvp'}}]});
   edit.edit('Resize',d=>{d.fixtures[0].width=44;d.fixtures[0].y=72;});
-  const prompt='Move that a little farther left.';
-  expect(followUpSubject(review.previewPlan!,prompt,desk)).toEqual(desk);
-  expect(ask(prompt).reply).toContain('6" left');
+  expect(ask('moveObject',{id:'desk',direction:'left',inches:6})).toMatchObject({y:66});
   expect(review.previewPlan!.fixtures[0]).toMatchObject({x:80,y:66,width:44});
-  ask('Another 1 foot forward');
+  ask('moveObject',{id:'desk',direction:'forward',inches:12});
   expect(review.previewPlan!.fixtures[0].x).toBe(92);
   edit.undo();
   expect(review.previewPlan!.fixtures[0]).toMatchObject({x:80,y:66,width:44});
@@ -46,14 +60,11 @@ it('refuses ambiguous, blocked and Before edits and leaves compound requests for
   const {session,review,store,chat,edit,ask}=setup();
   review.propose(store.plan,{summary:'Office',changes:[placement]});
   const old=review.previewPlan;
-  expect(previewCommand('Move that left and paint it blue')).toBeUndefined();
-  expect(previewCommand('Move that 20 meters left')).toBeUndefined();
-  ask('Move that left',null);
-  const result=chat.revise(session,edit,previewCommand('Move it 24 inches left')!,desk,viewer,
-    [{label:'cabinet',center:[80,56,15],size:[20,18,30]}]);
-  expect(result.reply).toContain('unchanged');
+  expect(ask('moveObject',{direction:'left'})).toHaveProperty('error');
+  expect(ask('moveObject',{id:'desk',direction:'left',inches:24},
+    [{label:'cabinet',center:[80,56,15],size:[20,18,30]}])).toHaveProperty('error');
   review.setComparisonFade(0);
-  ask('Move it left');
+  expect(ask('moveObject',{id:'desk',direction:'left',inches:6})).toHaveProperty('error');
   expect(review.previewPlan).toBe(old);
   expect(edit.canUndo).toBe(false);
   expect(store.plan.fixtures).toHaveLength(0);
@@ -63,7 +74,7 @@ it.each(['patchOpening','deleteOpening'])('restores just the original door after
   const {store,review,door,edit,ask}=setup();
   review.propose(store.plan,{summary:'Options',changes:[placement,{kind,id:door,patch:{width:36}}]});
   const before=review.previewPlan;
-  expect(ask('Actually, keep the original door.',null).reply).toContain('Restored');
+  expect(ask('revertChange',{index:1})).toMatchObject({kept:1});
   expect(review.previewPlan!.openings[0].width).toBe(32);
   expect(review.previewPlan!.fixtures[0].id).toBe('desk');
   expect(review.keptCount).toBe(1);
@@ -80,15 +91,119 @@ it('switches between two distinct tapped swatches only on their current preview'
   tap('Navy','#223366');
   tap('Navy','#223366');
   const old=review.previewPlan;
-  ask('Try the other color',desk);
+  const other=()=>{const {material,target}=chat.choices(session)!.other!;return ask('previewMaterial',{target,material});};
   expect(review.previewPlan).toBe(old);
-  expect(ask('Try the other color',target).reply).toContain('Sage');
-  expect(ask('Try the other color',target).reply).toContain('Navy');
+  expect(other()).toMatchObject({previewed:'Sage'});
+  expect(other()).toMatchObject({previewed:'Navy'});
   expect(Object.keys(review.previewPlan!.materials)).toHaveLength(1);
   expect(store.plan.walls[0].materialId).toBeUndefined();
   review.discard();
   review.propose(store.plan,{summary:'Replacement',changes:[placement]});
   const next=review.previewPlan;
-  ask('Try the other color',target);
+  expect(chat.choices(session)).toBeUndefined();
   expect(review.previewPlan).toBe(next);
+});
+
+const config={...defaultAIConfig('openrouter'),apiKey:'test-only-key'};
+const complete=(content:string|null,tool_calls?:unknown[])=>Response.json({choices:[{message:{content,tool_calls}}]});
+
+it('streams fragmented native calls, feeds results back in order and publishes one undo step',async()=>{
+  const {store,review,edit}=setup();
+  review.propose(store.plan,{summary:'Office',changes:[placement]});
+  const state=review.requestState(store.plan);
+  const tools=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  let round=0;
+  const stages:string[]=[];
+  await aiService.ask({tools,plan:store.plan,marks:[],config,selection:desk,prompt:'Give me a bit more elbow room',
+    adjustedPreviewPlan:review.previewPlan,onProgress:s=>stages.push(s)},{
+    fetch:async(_url,init)=>{
+      const body=JSON.parse(String(init?.body));
+      expect(body.tools).toHaveLength(8);
+      expect(review.previewPlan).toBe(state.preview);
+      if (++round===1) {
+        const move=call('moveObject',{id:'desk',direction:'left',inches:7});
+        const args=move.function.arguments;
+        move.function.arguments=args.slice(0,6);
+        const parts=[[{...move,index:0}],[{index:0,function:{arguments:args.slice(6)}},
+          {...call('measure',{...desk,dimension:'width'},'two'),index:1}]];
+        return new Response(parts.map(tool_calls=>'data: '+JSON.stringify({choices:[{delta:{tool_calls}}]})+'\n\n').join('')+'data: [DONE]\n\n',
+          {headers:{'Content-Type':'text/event-stream'}});
+      }
+      if (round===2) {
+        expect(body.messages.slice(-2).map((m:{tool_call_id:string})=>m.tool_call_id)).toEqual(['one','two']);
+        expect(JSON.parse(body.messages.at(-2).content).y).toBe(73);
+        expect(JSON.parse(body.messages.at(-1).content).inches).toBeCloseTo(36);
+        return complete(null,[call('modifyElement',{...desk,patch:{width:42}},'three')]);
+      }
+      return complete('{"reply":"Ready to review."}');
+    }});
+  expect(round).toBe(3);
+  expect(stages).toEqual(expect.arrayContaining(['moveObject','measure','modifyElement']));
+  expect(edit.publishPreview(tools.pending!,state,null)).toBe(true);
+  expect(review.previewPlan!.fixtures[0]).toMatchObject({width:42,y:73});
+  edit.undo();
+  expect(review.previewPlan).toBe(state.preview);
+  expect(edit.canUndo).toBe(false);
+});
+
+it('rejects stale publication and discards pending edits on cancellation',async()=>{
+  const {store,review,edit}=setup();
+  review.propose(store.plan,{summary:'Office',changes:[placement]});
+  const state=review.requestState(store.plan), controller=new AbortController();
+  const tools=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  const move=call('moveObject',{id:'desk',direction:'left',inches:4});
+  await expect(aiService.ask({tools,plan:store.plan,marks:[],config,selection:desk,prompt:'Adjust',signal:controller.signal},
+    {fetch:async()=>{if(tools.edited) controller.abort();return complete(null,[move]);}})).rejects.toThrow();
+  expect(review.previewPlan).toBe(state.preview);
+  expect(tools.pending).toBeUndefined();
+  const stale=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  stale.execute(move,()=>{});
+  stale.finish({reply:'Moved.'});
+  edit.edit('Manual resize',d=>{d.fixtures[0].width=48;});
+  expect(edit.publishPreview(stale.pending!,state,null)).toBe(false);
+  expect(review.previewPlan!.fixtures[0]).toMatchObject({width:48,y:80});
+});
+
+it('falls back once on incompatible endpoints, without sending tool results to them',async()=>{
+  const {store,review}=setup();
+  const tools=new PlannerTurn({plan:store.plan,marks:[]},review,[]);
+  let count=0;
+  const result=await aiService.ask({tools,plan:store.plan,marks:[],config,selection:null,prompt:'Help'},
+    {fetch:async(_url,init)=>{
+      const body=JSON.parse(String(init?.body));
+      if (++count===1) return Response.json({error:{message:'Tools are unsupported'}},{status:400});
+      expect(body.tools).toBeUndefined();
+      return complete('{"reply":"Ready."}');
+    }});
+  expect(count).toBe(2);
+  expect(result.reply).toBe('Ready.');
+});
+
+it('does not publish a partial batch after an invalid step or accept a second use of a call ID',()=>{
+  const {store,review}=setup();
+  review.propose(store.plan,{summary:'Desk',changes:[placement]});
+  const tools=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  const calls=[call('moveObject',{id:'desk',direction:'left',inches:4}),
+    call('modifyElement',{...desk,patch:{width:-1}},'bad'),
+    call('modifyElement',{...desk,patch:{width:42}},'late')];
+  tools.batch(calls);
+  const results=calls.map(c=>tools.execute(c,()=>{}));
+  expect(results[1]).toHaveProperty('error');
+  expect(results[2]).toHaveProperty('error');
+  expect(tools.finish({reply:'Done.'}).reply).toContain('unchanged');
+  expect(tools.pending).toBeUndefined();
+  expect(review.previewPlan!.fixtures[0]).toMatchObject({width:36,y:80});
+  expect(()=>tools.batch(calls)).toThrow(/duplicate/i);
+});
+
+it('starts an ordinary reviewable proposal from committed geometry and never applies it',()=>{
+  const {store,review,wall}=setup();
+  const turn=new PlannerTurn({plan:store.plan,marks:[]},review,[]);
+  turn.execute(call('modifyElement',{kind:'wall',id:wall,patch:{height:108}}),()=>{});
+  const measurement=turn.execute(call('measure',{kind:'wall',id:wall,dimension:'height'}),()=>{});
+  expect(measurement).toMatchObject({inches:108});
+  const result=turn.finish({reply:'Preview ready.'});
+  expect(result.proposal?.changes).toHaveLength(1);
+  expect(review.activeProposal).toBeNull();
+  expect(store.plan.walls[0].height).toBe(96);
 });

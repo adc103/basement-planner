@@ -1,7 +1,9 @@
 import { ProposalReview } from '../src/core/proposal';
-import { pointedFollowUp, singlePreviewSubject } from '../src/core/ai-followup';
+import { singlePreviewSubject } from '../src/core/ai-followup';
 import { expect, it } from 'vitest';
-import { followUpSubject, measureSubject, validSubject } from '../src/core/ai-followup';
+import { buildGuide } from '../src/core/ai-guides';
+import { PlannerTurn } from '../src/ai/planner-tools';
+import { validSubject } from '../src/core/ai-followup';
 import { createEmptyPlan, FixtureSchema, WallSchema, OpeningSchema } from '../src/core/plan';
 import { recordingDetector, spokenText } from '../src/ai/voice';
 
@@ -16,30 +18,27 @@ const wall={kind:'wall',id:'w'};
 
 it('reads the visible geometry again for follow-ups and keeps fractions pronounceable',()=>{
   const plan=room();
-  const answer=measureSubject(plan,wall,'How long is this wall?')!;
-  expect(answer.focus[0].label).toBe(`10' 4 1/2"`);
-  expect(spokenText(answer.reply)).toContain('10 feet 4.5 inches');
+  const length=buildGuide(plan,{...wall,guide:'length'})!;
+  expect(length.label).toBe(`10' 4 1/2"`);
+  expect(spokenText('Wall '+length.label)).toContain('10 feet 4.5 inches');
   plan.walls[0].height=90;
-  const next=followUpSubject(plan,'And the height?',wall);
-  expect(measureSubject(plan,next,'And the height?')?.reply).toContain(`7' 6"`);
-  expect(measureSubject(plan,next,'How thick is it?')?.reply).toContain('5 1/2"');
+  expect(buildGuide(plan,{...wall,guide:'height'})?.label).toBe(`7' 6"`);
+  expect(buildGuide(plan,{...wall,guide:'thickness'})?.label).toBe('5 1/2"');
   plan.walls[0].demolish=true;
-  expect(followUpSubject(plan,'How tall is it?',wall)).toBeNull();
+  expect(validSubject(plan,wall)).toBeNull();
   expect(validSubject(plan,{kind:'door',id:'d'})).toBeNull();
 });
 
-it('answers literal opening and fixture questions only',()=>{
+it('uses validated dimensions only for compatible targets',()=>{
   const plan=room(), door={kind:'door',id:'d'}, fixture={kind:'fixture',id:'f'};
   plan.fixtures.push(FixtureSchema.parse({id:'f',kind:'new',shape:'box',category:'table',attachment:{kind:'floor'},
     x:60,y:60,z:0,width:60,depth:36,height:30}));
-  expect(measureSubject(plan,door,'How wide is this door?')?.reply).toContain(`2' 8"`);
-  expect(measureSubject(plan,fixture,'How deep is it?')?.reply).toContain(`3' 0"`);
-  expect(measureSubject(plan,fixture,'How wide is this door?')).toBeUndefined();
-  expect(measureSubject(plan,wall,'How tall is it and can you shorten it?')).toBeUndefined();
-  expect(measureSubject(plan,wall,'How tall is it in meters?')).toBeUndefined();
-  expect(followUpSubject(plan,'What about this room?',wall)).toBeNull();
+  expect(buildGuide(plan,{...door,guide:'width'})?.label).toBe(`2' 8"`);
+  expect(buildGuide(plan,{...fixture,guide:'depth'})?.label).toBe(`3' 0"`);
+  expect(buildGuide(plan,{...door,guide:'depth'})).toBeUndefined();
+  expect(buildGuide(plan,{...wall,guide:'width'})).toBeUndefined();
   plan.fixtures=[];
-  expect(followUpSubject(plan,'Rotate it',fixture)).toBeNull();
+  expect(validSubject(plan,fixture)).toBeNull();
 });
 
 it('shortens only automatic wrist questions, leaving dictation and push-to-talk alone',()=>{
@@ -67,15 +66,17 @@ it('keeps one preview object as the subject while pointing at a destination, inc
   expect(singlePreviewSubject(plan,review)).toBeNull();
   review.editPreview(plan,d=>{d.fixtures[0].width=66;});
   const current=review.effectivePlan(plan);
-  expect(pointedFollowUp(current,'Could you move it over here?',subject,null,mark))
-    .toEqual({subject,destination:mark.id});
-  const dimensions=pointedFollowUp(current,'And the width?',subject,null,mark);
-  expect(measureSubject(current,dimensions!.subject,'And the width?')?.reply).toContain(`5' 6"`);
-  expect(pointedFollowUp(current,'Move it here',subject,wall,mark)).toBeNull();
-  expect(pointedFollowUp(current,'Move it here',subject,null,{...mark,z:32})).toBeNull();
-  expect(pointedFollowUp(current,'Put this here',subject,null,mark)).toBeNull();
+  const turn=new PlannerTurn({plan,marks:[mark]},review,[],undefined);
+  const move=(markId:string)=>{
+    const call={id:markId,type:'function' as const,function:{name:'moveObject',arguments:JSON.stringify({id:'desk',direction:'point',markId})}};
+    turn.batch([call]);
+    return turn.execute(call,()=>{});
+  };
+  expect(move('stale')).toHaveProperty('error');
+  expect(move(mark.id)).toMatchObject({x:50,y:90,width:66});
+  expect(current.fixtures[0].x).toBe(60);
   review.discard();
-  expect(pointedFollowUp(review.effectivePlan(plan),'Move it here',subject,null,mark)).toBeNull();
+  expect(validSubject(review.effectivePlan(plan),subject)).toBeNull();
 });
 
 it('never guesses between several changed fixtures or repositions real or locked ones',()=>{
@@ -87,6 +88,8 @@ it('never guesses between several changed fixtures or repositions real or locked
   expect(singlePreviewSubject(review.previewPlan!,review)).toBeNull();
   const mark={kind:'point' as const,id:'m',surface:'floor' as const,x:50,y:90,z:0};
   for(const fixture of [{...f,locked:true},{...f,kind:'real' as const}]) {
-    expect(pointedFollowUp({...plan,fixtures:[fixture]},'Move it here',{kind:'fixture',id:'one'},null,mark)).toBeNull();
+    const turn=new PlannerTurn({plan:{...plan,fixtures:[fixture]},marks:[mark]},new ProposalReview(),[]);
+    expect(turn.execute({id:'test',type:'function',function:{name:'moveObject',
+      arguments:JSON.stringify({id:fixture.id,direction:'point',markId:'m'})}},()=>{})).toHaveProperty('error');
   }
 });

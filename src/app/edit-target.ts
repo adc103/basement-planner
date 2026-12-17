@@ -1,6 +1,6 @@
 import type { Draft } from 'immer';
 import type { Plan } from '../core/plan.js';
-import type { PreviewEditState } from '../core/proposal.js';
+import type { PreviewEditState, ProposalRequestState, ProposalReview } from '../core/proposal.js';
 import type { SurfaceTarget, SurfaceMaterial } from '../core/spatialUI.js';
 import { appContext } from './context.js';
 import type { PlanSession } from './planSession.js';
@@ -36,6 +36,41 @@ export class PlanEditTarget {
     if (stack.length >= HISTORY_LIMIT) stack.shift();
     stack.push(plan);
   }
+  /** Expose recent preview history as bounded changes, never entire snapshots. */
+  recentPreviewEdits() {
+    if (!this.syncOwner()) return [];
+    const history=this.previewUndo.slice(-5);
+    const current=this.session.review.captureEditState()!;
+    return history.map((old,i)=>{
+      const next=history[i+1] ?? current;
+      const changed: {kind:string;id:string;before?:unknown;after?:unknown}[]=[];
+      for (const kind of ['fixtures','walls','nodes','openings','rooms','cutouts','hiddenRegions'] as const) {
+        const items=new Map<string, {id:string}>();
+        for (const item of old.after[kind]) items.set(item.id,item);
+        for (const item of next.after[kind]) {
+          const before=items.get(item.id);
+          if (before!==item && changed.length<6 && JSON.stringify(before)!==JSON.stringify(item))
+            changed.push({kind,id:item.id,before,after:item});
+          items.delete(item.id);
+        }
+        for (const [id,before] of items) if (changed.length<6) changed.push({kind,id,before});
+      }
+      return {changed, toggled:next.included.flatMap((kept,index)=>old.included[index]===kept?[]:[{index,kept}])};
+    });
+  }
+
+  publishPreview(draft: ProposalReview, request: ProposalRequestState, fade: number | null): boolean {
+    const {store,review}=this.session;
+    if (this.group || store.plan!==request.base || !review.matchesRequest(store.plan,request) ||
+        !review.isEditingPreview(store.plan) || review.comparisonFade!==fade ||
+        draft.activeProposal!==review.activeProposal || !this.syncOwner()) return false;
+    const old=review.captureEditState(), next=draft.captureEditState();
+    if (!old || !next || !review.restoreEditState(store.plan,next)) return false;
+    this.push(this.previewUndo,old);
+    this.previewRedo.length=0;
+    return true;
+  }
+
   get canUndo(): boolean { return this.syncOwner() ? this.previewUndo.length > 0 : this.session.store.canUndo; }
   get canRedo(): boolean { return this.syncOwner() ? this.previewRedo.length > 0 : this.session.store.canRedo; }
   edit<T>(label: string, recipe: (draft: Draft<Plan>) => T): T {

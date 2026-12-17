@@ -1,5 +1,4 @@
 import type { Anchor } from './aiSpatial.js';
-import type { AISelection } from './aiContext.js';
 import type { Plan } from './plan.js';
 import { validSubject } from './ai-followup.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
@@ -153,15 +152,3 @@ export function buildGuide(plan: Plan, target: Target): Guide | undefined {
     reply:(blocker ? 'The door swing hits the '+blocker.name+'.' : 'I found no modeled obstruction in the 90-degree door swing.')+caution};
 }
 
-export function explainSpace(plan: Plan, item: AISelection | null, prompt: string) {
-  const target=validSubject(plan,item);
-  if (!target) return;
-  const text=prompt.trim().toLowerCase().replace(/[?!.]+$/, '');
-  const swing=target.kind==='door' && /^(?:(?:check|show) (?:the |this |its )?(?:door )?swing|can (?:this door|it) open|is (?:the |this )?door swing blocked|check clearances?)$/.test(text);
-  const gap=target.kind==='fixture' && /^(?:check the space around (?:this|it)|(?:check|show) (?:the |its )?clearances?|how much space is around it)$/.test(text);
-  if (!swing && !gap) return;
-  const guide=swing ? 'swing' as const : 'clearance' as const;
-  const g=buildGuide(plan,{...target,guide});
-  if (!g?.reply) return;
-  return {reply:g.reply,focus:[{...target,guide,label:g.label}]};
-}

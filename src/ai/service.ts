@@ -1,3 +1,5 @@
+import { plannerDefinitions, type PlannerTurn, type ToolName } from './planner-tools.js';
+import type { CallBatch } from './client.js';
 import { proposalProblems, type PlanProblem } from '../core/proposal-check.js';
 import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
 import { z } from 'zod';
@@ -34,7 +36,7 @@ import { AI_SYSTEM_PROMPT, SPOKEN_REPLY_GUIDANCE } from './prompt.js';
 
 export const HISTORY_LIMIT = 6;
 export type AITurn = { prompt: string; reply: string };
-export type AIProgress = 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
+export type AIProgress = ToolName | 'prepare' | 'waiting' | 'checking' | 'compiling' | 'repairing';
 const focusSchema = z.object({
   guide: z.enum(['width','length','height','depth','thickness','swing','clearance']).optional().catch(undefined),
   kind: z.enum(['wall', 'door', 'cutout', 'fixture', 'room']),
@@ -55,6 +57,9 @@ export type AIResult = {
   warningFixtures?: string[];
 };
 export interface AIRequest {
+  tools?: PlannerTurn;
+  lastSubject?: AISelection | null;
+  passiveSelection?: boolean;
   hasCapture?: boolean;
   voiceMode?: boolean;
   /** A temporary point created for this single Ask Here utterance. */
@@ -349,6 +354,9 @@ export const aiService = {
       files: files.map((f) => (f.kind === 'text' ? f : { kind: f.kind, name: f.name, size: f.size })),
       plan: currentContext,
       destinationMarkId: input.destinationMarkId,
+      previousSubject: input.lastSubject ?? undefined,
+      selectionCarriedOver: input.passiveSelection,
+      review: input.tools?.context,
       activeProposal: activeProposal ? JSON.parse(JSON.stringify(activeProposal, omitModelSource)) : undefined,
       olderConversation: olderHistory || undefined,
       previousProposalOutcome: input.previousProposalOutcome,
@@ -377,6 +385,8 @@ export const aiService = {
       );
     }
     messages.push(user);
+    const tools=input.tools;
+    const batch:CallBatch|undefined=tools ? {definitions:plannerDefinitions,calls:[]} : undefined;
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
     // A valid proposal sent back once for its problems; returned as is if the fix fails.
@@ -385,8 +395,24 @@ export const aiService = {
       onProgress?.(attempt ? 'repairing' : 'waiting');
       let raw: string;
       try {
-        raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought);
+        for (;;) {
+          if (batch) batch.calls=[];
+          raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought, batch);
+          signal?.throwIfAborted();
+          if (!tools || !batch?.calls.length) break;
+          tools.batch(batch.calls);
+          messages.push({role:'assistant',content:redactAISecrets(raw),tool_calls:batch.calls});
+          for (const call of batch.calls) {
+            signal?.throwIfAborted();
+            const output=tools.execute(call,name=>onProgress?.(name));
+            const content=JSON.stringify(output,(_key,v)=>typeof v==='string'?redactAISecrets(v):v);
+            messages.push({role:'tool',tool_call_id:call.id,content:content.length<=24000?content:
+              '{"error":"Result too large. Inspect one element by ID."}'});
+          }
+          signal?.throwIfAborted();
+        }
       } catch (error) {
+        if (tools?.used) throw error;
         if (checked && !signal?.aborted) return checked;
         if (signal?.aborted || !lastReply) throw error;
         return {
@@ -395,10 +421,15 @@ export const aiService = {
         };
       }
       onProgress?.('checking');
-      let parsed = parseAIResponse(raw, plan, input.adjustedPreviewPlan, input.activeProposal);
+      let parsed = parseAIResponse(raw, plan, tools?.plan ?? input.adjustedPreviewPlan, tools?.proposal ?? input.activeProposal);
       if (parsed.result) {
         const { result } = parsed;
         try {
+          if (tools?.used) {
+            const completed=tools.finish(result);
+            if (completed!==result) return completed;
+            if (tools.edited) return result;
+          }
           for (const change of result.proposal?.changes ?? []) {
             if (change.kind === 'defineModel' && isScriptModel(change.model)) {
               onProgress?.('compiling');
@@ -443,6 +474,7 @@ export const aiService = {
           },
         );
     }
+    if (tools?.used) throw Error('The tool response could not be validated. The preview is unchanged.');
     if (checked) return checked;
     if (!lastReply)
       throw new Error('The model did not return usable JSON after two repair attempts. Retry your request.');

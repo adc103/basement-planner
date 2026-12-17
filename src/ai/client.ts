@@ -3,12 +3,32 @@ import { z } from 'zod';
 import { needsAPIKey, normalizeAIConfig, registerAISecret, redactAISecrets, type AIConfig } from './config.js';
 
 type Content = string | Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } } | { type: 'image_url'; image_url: { url: string } } | { type: 'file'; file: { filename: string; file_data: string } }>;
-export type AIMessage = { role: 'system' | 'user' | 'assistant'; content: Content };
+const callSchema = z.object({
+  id:z.string().min(1).max(512), type:z.literal('function'),
+  function:z.object({name:z.string().min(1).max(64),arguments:z.string().max(16384)}),
+});
+export type FunctionCall = z.infer<typeof callSchema>;
+export type CallBatch = {
+  definitions: OpenAI.Chat.Completions.ChatCompletionTool[];
+  calls: FunctionCall[];
+  unavailable?: boolean;
+};
+export type AIMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: Content;
+  tool_calls?: FunctionCall[]; tool_call_id?: string };
+
+function collect(batch: CallBatch | undefined, calls: unknown) {
+  if (calls == null) return;
+  const items=z.array(callSchema).max(8).parse(calls);
+  if (!items.length) return;
+  if (!batch || batch.unavailable || new Set(items.map(c=>c.id)).size!==items.length)
+    throw Error('Invalid or unexpected AI tool calls.');
+  batch.calls.push(...items);
+}
 export type ClientOptions = { fetch?: typeof fetch; origin?: string };
 
 const completionSchema = z.object({ choices: z.array(z.object({
   finish_reason: z.string().nullable().optional(),
-  message: z.object({ content: z.string().nullable(), refusal: z.string().nullable().optional() }),
+  message: z.object({ content: z.string().nullable().optional(), tool_calls:z.unknown().optional(), refusal: z.string().nullable().optional() }),
 })).min(1) });
 
 function responseFormatRejected(status: number, body: unknown): boolean {
@@ -160,12 +180,13 @@ export class ThoughtBuffer {
   }
 }
 
-function completionText(body: unknown): string {
+function completionText(body: unknown, batch?: CallBatch): string {
   const parsed = completionSchema.safeParse(body);
   if (!parsed.success) throw new Error('The endpoint did not return a Chat Completions response. Check OpenAI compatibility.');
   const response = parsed.data.choices[0]!;
   if (response.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
   if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
+  collect(batch,response.message.tool_calls);
   return response.message.content ?? '';
 }
 
@@ -186,7 +207,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
 
   return {
     sdk,
-    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate): Promise<string> {
+    async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate, batch?: CallBatch): Promise<string> {
       let partial = false;
       let retried = false;
       const timeout = AbortSignal.timeout(120_000);
@@ -198,16 +219,18 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           model: config.model,
           messages: (config.provider === 'openrouter' ? cacheSystemPrompt(messages) : messages) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
           ...(config.provider === 'openai' ? { max_completion_tokens: limit } : { max_tokens: limit }),
+          ...(batch && !batch.unavailable ? {tools:batch.definitions} : {}),
           ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
           // Low effort about halves the wait on reasoning models (Sonnet 5.5: 5 s
           // median instead of 11 on the evals); models that do not reason ignore it.
           ...(config.provider === 'openrouter' && config.thinking !== 'thorough' ? { reasoning: { effort: 'low' } } : {}),
         };
         try {
-          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }));
+          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }),batch);
           const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal: lifetime }).withResponse();
           // Some compatible endpoints return JSON even when stream:true.
-          if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json());
+          if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json(),batch);
+          const calls: FunctionCall[] = [];
           let reply = '';
           const thoughts = onThought ? new ThoughtBuffer(onThought) : null;
           for await (const chunk of data) {
@@ -218,10 +241,21 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
             if (!choice?.delta) continue;
             partial = true;
             if (choice.delta.refusal || choice.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
+            for (const fragment of choice.delta.tool_calls ?? []) {
+              const i=fragment.index;
+              if (!Number.isInteger(i) || i<0 || i>=8) throw Error('Invalid AI tool call index.');
+              const call=calls[i] ??= {id:'',type:'function',function:{name:'',arguments:''}};
+              call.id+=fragment.id ?? '';
+              call.function.name+=fragment.function?.name ?? '';
+              call.function.arguments+=fragment.function?.arguments ?? '';
+              if (call.function.arguments.length>16384) throw Error('AI tool arguments too large.');
+            }
             reply += choice.delta.content ?? '';
             const fragment = thoughtText(choice.delta as ThoughtDelta);
             if (fragment) thoughts?.push(fragment, performance.now());
           }
+          lifetime.throwIfAborted();
+          collect(batch,calls);
           thoughts?.finish();
           return reply;
         } catch (error) {
@@ -231,6 +265,11 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           const status = (error as { status?: number })?.status;
           const body = (error as { error?: unknown })?.error ?? (error instanceof Error ? error.message : String(error));
           if (!partial && status && jsonMode && responseFormatRejected(status, body)) { jsonMode = false; continue; }
+          if (!partial && batch && !batch.unavailable && !messages.some(m=>m.role==='tool') &&
+              status && [400,404,422,501].includes(status) && /\btools?\b|function.calling/i.test(JSON.stringify(body))) {
+            batch.unavailable=true;
+            continue;
+          }
           if (!partial && streaming && config.provider === 'custom' && status && [400, 405, 415, 422, 501].includes(status)
               && /stream/i.test(JSON.stringify(body))) { streaming = false; continue; }
           if (!partial && !retried && status && (status === 429 || status >= 500)) {
