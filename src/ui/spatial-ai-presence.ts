@@ -57,7 +57,7 @@ export class SpatialAIPresence {
   private readonly visuals = Array.from({ length: 4 }, (_, i) => new SelectionVisuals('AI focus ' + i));
   private readonly pos = new Vector3();
   private target?: Anchor;
-  private focus: readonly AIFocus[] = [];
+  private readonly focus: AIFocus[] = [];
   private focusBadges: (Badge | undefined)[] = [];
   private focusPlan?: Plan;
   private focusAt = -1;
@@ -89,8 +89,8 @@ export class SpatialAIPresence {
   }
   clearFocus(): void {
     if (!this.focus.length) return;
-    this.focus = [];
-    this.focusBadges = [];
+    this.focus.length = 0;
+    this.focusBadges.length = 0;
     this.focusAt = -1;
     this.focusPlan = undefined;
     for (let i = 0; i < 4; i++) {
@@ -100,8 +100,8 @@ export class SpatialAIPresence {
   }
   setFocus(focus: readonly AIFocus[], plan: Plan): void {
     this.clearFocus();
-    const items = focus.slice(0,4);
-    this.focus = items;
+    const items = this.focus;
+    items.push(...focus.slice(0,4));
     this.focusPlan = plan;
     for (let i=0;i<items.length;i++) {
       const f=items[i];

@@ -34,9 +34,11 @@ function ruler(a: Anchor, b: Anchor, axis: Vec2): Guide {
 // A single elevation for a horizontal gap, or project the solid portions
 // of every vertical band crossed by the full door leaf onto the floor.
 function* obstacles(plan: Plan, low: number, high: number, skipWall?: string, skipItem?: string): Generator<Obstacle> {
+  const hidden = new Set(plan.hiddenRegions.map(r=>r.fixtureId));
   for (const f of plan.fixtures) {
     if (f.id === skipItem || f.shape === 'point' || f.z > high || fixtureTop(plan,f) <= low ||
-        (high > low && f.z === high) || !validSubject(plan,{kind:'fixture',id:f.id})) continue;
+        (high > low && f.z === high) || hidden.has(f.id) ||
+        (f.shape==='rect' && !plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish))) continue;
     const poly = fixtureFootprint(plan,f);
     if (poly.length) yield { kind:'fixture', id:f.id, name:f.label || f.category, poly };
   }

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { parseAIResponse } from '../src/ai/service';
 import { buildGuide, explainSpace } from '../src/core/ai-guides';
 import { measureSubject } from '../src/core/ai-followup';
-import { createEmptyPlan, FixtureSchema, WallSchema, OpeningSchema, CutoutSchema } from '../src/core/plan';
+import { createEmptyPlan, HiddenRegionSchema, FixtureSchema, WallSchema, OpeningSchema, CutoutSchema } from '../src/core/plan';
 
 const door={kind:'door',id:'d',guide:'swing'};
 const fixture={kind:'fixture',id:'f',guide:'clearance'};
@@ -23,6 +23,10 @@ it('draws a true quarter circle and checks both handings and vertical overlap',(
   expect(g.lines[25][0].y).toBeCloseTo(32);
   expect(g.blocker?.id).toBe('f');
   expect(explainSpace(p,door,'Check the door swing')?.reply).toContain('table');
+  p.hiddenRegions.push(HiddenRegionSchema.parse({id:'hidden',label:'Hide table',fixtureId:'f',x:50,y:20,z:0,width:12,depth:8,height:30}));
+  expect(buildGuide(p,door)?.warning).toBe(false);
+  expect(buildGuide(p,fixture)).toBeUndefined();
+  p.hiddenRegions=[];
   p.fixtures[0].z=80;
   expect(buildGuide(p,door)?.warning).toBe(false);
   p.fixtures[0].z=0;
