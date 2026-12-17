@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Group, Vector3, XRMesh, type Entity } from '@iwsdk/core';
+import { Group, Vector3, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
 import { HeadGazeSurfaces } from '../src/capture/head-gaze';
 import { roomState } from '../src/app/plan-space';
 import { spaceSetupView } from '../src/plan/space-setup';
@@ -22,6 +22,20 @@ function mesh(label = 'couch', bounded = true, position = new Vector3(0, 0, -3))
 afterEach(() => { roomState.ready = true; spaceSetupView.hidden = false; });
 
 describe('physical scene grounding', () => {
+  it('uses labelled table bounds without the flag and separates tabletop extents from full size',()=>{
+    const surfaces=new HeadGazeSurfaces();
+    expect(surfaces.hit([],gaze.origin,gaze.dir,IDENTITY,[mesh('table',false)])?.semanticLabel).toBe('table');
+    const object3D=new Group();object3D.position.set(0,.75,0);
+    const raw={semanticLabel:'table',polygon:[{x:-1,z:-.5},{x:1,z:-.5},{x:1,z:.5},{x:-1,z:.5}]};
+    const table={object3D,getValue:(c:unknown)=>c===XRPlane?raw:null} as unknown as Entity;
+    const dir=new Vector3(0,-1,0);
+    const hit=surfaces.hit([table],gaze.origin,dir,IDENTITY);
+    const photo=buildPhotoContext(createEmptyPlan(),IDENTITY,{origin:gaze.origin,dir},gaze.dir,hit);
+    expect(photo.physicalHit?.surfaceSizeIn).toEqual([78.74,39.37]);
+    expect(photo.physicalHit?.objectSizeIn).toBeUndefined();
+    expect(surfaces.hit([table],gaze.origin,dir,IDENTITY,[],{getDepthInMeters:()=>.4})?.surfaceSizeIn).toBeUndefined();
+  });
+
   it('picks the nearest bounded mesh in local coordinates with exact width/depth/height', () => {
     const box = mesh(), farther = mesh('table', true, new Vector3(0, 0, -5));
     const global = mesh('global', false, new Vector3(0, 0, -1));

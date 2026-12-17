@@ -43,13 +43,13 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
   let observed;
   try{observed=probe(f,at).point;}catch{
     hit.depthCheck='mixed';
-    delete hit.objectSizeIn;delete hit.semanticLabel;
+    delete hit.objectSizeIn;delete hit.surfaceSizeIn;delete hit.semanticLabel;
     return;
   }
   const conflict=distance(a,observed)>Math.max(4,hit.distanceIn*.08);
   hit.depthCheck=conflict?'conflict':'consistent';
   if(conflict){
-    delete hit.objectSizeIn;delete hit.semanticLabel;
+    delete hit.objectSizeIn;delete hit.surfaceSizeIn;delete hit.semanticLabel;
     hit.point=[observed.x,observed.y,observed.z];
     const [x,y,z]=ctx.cameraPosition;
     hit.distanceIn=Math.round(distance({x,y,z},observed)*100)/100;
@@ -65,6 +65,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
+  live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -92,11 +93,15 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const f:Frame={width,height,mm:new Uint16Array(width*height),projection,pose,
       transform:{...t},epoch:roomState.alignmentEpoch,time:start,registered:false};
     const pointer=surfaceProbe.hit?{...worldToPlan(t,surfaceProbe.p),z:surfaceProbe.p.y/INCH_M}:undefined;
-    const read=gpu&&format==='float32'?readTexture(g,gpu.texture,width,height,signal,{
+    if(gpu){
+      live.photoTexture=String(gpu.textureType)+' layer '+(gpu.imageIndex??0);
+      live.photoMetersPerUnit=gpu.rawValueToMeters;
+    }
+    const read=gpu&&(format==='float32'||format==='unsigned-short')?readTexture(g,gpu.texture,width,height,signal,{
       matrix:gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
-      array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
+      integer:format==='unsigned-short',array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
     }):undefined;
-    if(!read&&!cpu)return;
+    if(!read&&!cpu){live.photoDepth+=' (unsupported format)';return;}
     const rgb=allowRaw&&binding&&camera?rawImage(g,binding,camera,signal).catch(()=>undefined):undefined;
     if(cpu){
       // The CPU buffer is only valid during this frame. Copy once, then
@@ -120,7 +125,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }
     live.photoReadbackMs=Math.round(performance.now()-start);
     const image=await rgb;
-    if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch||!f.mm.some(Boolean))return;
+    if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch){live.photoDepth+=' (cancelled or realigned)';return;}
+    if(!f.mm.some(Boolean)){live.photoDepth+=' (no valid samples)';return;}
     checkSurface(f,ctx);
     let target:UV=[.5,.5],pointerUV:UV|undefined;
     let source:NonNullable<AIPhotoContext['depthView']>['source']='view-center';

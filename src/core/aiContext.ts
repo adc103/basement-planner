@@ -104,6 +104,7 @@ export type AIPhotoSurfaceHit = {
   point: [number, number, number];
   distanceIn: number;
   semanticLabel?: string;
+  surfaceSizeIn?: [number,number];
   objectSizeIn?: [number, number, number];
 };
 export interface AIDetectedObject {
@@ -156,8 +157,10 @@ export function buildPhotoContext(
   } : null;
   let physicalHit: AIPhotoSurfaceHit|null=null;
   if (envHit && Number.isFinite(envHit.distanceIn) && envHit.distanceIn>0 && envHit.point.every(Number.isFinite)) {
-    const {objectSizeIn,...surface}=envHit;
+    const {objectSizeIn,surfaceSizeIn,...surface}=envHit;
     physicalHit={...surface,point:envHit.point.map(inches) as [number,number,number],distanceIn:inches(envHit.distanceIn)};
+    if(surfaceSizeIn?.every(n=>Number.isFinite(n)&&n>0)&&surface.source==='scan-plane'&&surface.depthCheck!=='mixed'&&surface.depthCheck!=='conflict')
+      physicalHit.surfaceSizeIn=[inches(surfaceSizeIn[0]),inches(surfaceSizeIn[1])];
     if (objectSizeIn?.every(x=>Number.isFinite(x) && x>0) && surface.source==='scan-box' &&
         surface.depthCheck!=='conflict' && surface.depthCheck!=='mixed')
       physicalHit.objectSizeIn=objectSizeIn.map(inches) as [number,number,number];

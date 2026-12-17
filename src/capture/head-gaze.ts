@@ -24,6 +24,33 @@ function depthPatch(depth:Depth, u:number, v:number): number | 'mixed' | undefin
   } catch { return undefined; } // expired frame
 }
 
+// Some runtimes supply labelled table bounds without the bounded flag.
+// Never interpret an unlabelled scene mesh as furniture.
+export function readObjectBox(entity:Entity,box:Box3):boolean{
+  if(!entity.object3D||(!entity.getValue(XRMesh,'isBounded3D')&&
+    !/^table$/i.test(entity.getValue(XRMesh,'semanticLabel')||'')))return false;
+  box.min.fromArray(entity.getVectorView(XRMesh,'min'));
+  box.max.fromArray(entity.getVectorView(XRMesh,'max'));
+  const a=box.min,b=box.max;
+  return Number.isFinite(a.x+a.y+a.z+b.x+b.y+b.z)&&b.x>a.x&&b.y>a.y&&b.z>a.z;
+}
+
+type PlaneData={semanticLabel?:string;polygon?:readonly DOMPointReadOnly[]};
+export function planeData(entity:Entity){
+  return (entity.getValue(XRPlane,'_plane' as never)??entity.getValue(XRPlane,'plane' as never)) as unknown as PlaneData|undefined;
+}
+export function tableBounds(raw:PlaneData|undefined,box:Box3){
+  if(!raw?.polygon||raw.polygon.length<3||!/^table$/i.test(raw.semanticLabel??''))return false;
+  box.makeEmpty();
+  for(let i=0;i<raw.polygon.length;i++){
+    const p=raw.polygon[i];
+    box.min.x=Math.min(box.min.x,p.x);box.min.z=Math.min(box.min.z,p.z);
+    box.max.x=Math.max(box.max.x,p.x);box.max.z=Math.max(box.max.z,p.z);
+  }
+  box.min.y=-.003;box.max.y=.003;
+  return box.max.x>box.min.x&&box.max.z>box.min.z&&Number.isFinite(box.max.x+box.min.x+box.max.z+box.min.z);
+}
+
 /** Intersect the head center ray with the bounded polygons from Space Setup.
  * No right-hand hit-test is used. XR plane polygons live in local X/Z. */
 export class HeadGazeSurfaces {
@@ -38,12 +65,9 @@ export class HeadGazeSurfaces {
   private readonly dimensions = new Vector3();
 
   private bounded(entity: Entity): boolean {
-    if (!entity.getValue(XRMesh, 'isBounded3D') || !entity.object3D) return false;
-    this.bounds.min.fromArray(entity.getVectorView(XRMesh, 'min'));
-    this.bounds.max.fromArray(entity.getVectorView(XRMesh, 'max'));
-    this.dimensions.fromArray(entity.getVectorView(XRMesh, 'dimensions'));
-    return !this.bounds.isEmpty() && [this.bounds.min,this.bounds.max].every(p=>Number.isFinite(p.x+p.y+p.z)) && this.dimensions.x > 0 && this.dimensions.y > 0 && this.dimensions.z > 0 &&
-      Number.isFinite(this.dimensions.x + this.dimensions.y + this.dimensions.z);
+    if(!readObjectBox(entity,this.bounds))return false;
+    this.bounds.getSize(this.dimensions);
+    return true;
   }
 
   private sizeIn(matrix: Matrix4): [number, number, number] {
@@ -77,6 +101,7 @@ export class HeadGazeSurfaces {
     // wall outlines. The hidden flag is an emulator hook for missing scan data.
     if (!roomState.ready) return null;
     let best = 15;
+    let top:[number,number]|undefined;
     let label: string | undefined;
     let size: [number, number, number] | undefined;
     if (!spaceSetupView.hidden) for (const entity of meshes) {
@@ -97,7 +122,7 @@ export class HeadGazeSurfaces {
       }
     }
     if (!spaceSetupView.hidden) for (const entity of planes) {
-      const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as { polygon?: DOMPointReadOnly[] } | undefined;
+      const raw=planeData(entity);
       const polygon = raw?.polygon;
       const object = entity.object3D;
       if (!object || !polygon || polygon.length < 3) continue;
@@ -118,7 +143,15 @@ export class HeadGazeSurfaces {
       if (!inside) continue;
       this.point.applyMatrix4(object.matrixWorld);
       const meters = this.point.distanceTo(origin);
-      if (meters < best) { best = meters; this.bestPoint.copy(this.point); label = undefined; size = undefined; }
+      if(meters<best){
+        if(size&&label?.toLowerCase()==='table'&&raw?.semanticLabel?.toLowerCase()==='table'&&best-meters<.025)continue;
+        best=meters;this.bestPoint.copy(this.point);label=undefined;size=undefined;top=undefined;
+        if(tableBounds(raw,this.bounds)){
+          this.bounds.getSize(this.dimensions);
+          const [width,depth]=this.sizeIn(object.matrixWorld);
+          if(width>0&&depth>0&&Number.isFinite(width+depth))top=[width,depth];
+        }
+      }
     }
     let source: NonNullable<AIPhotoSurfaceHit['source']> = size ? 'scan-box' : 'scan-plane';
     let agreement: AIPhotoSurfaceHit['depthCheck']='unavailable';
@@ -153,6 +186,7 @@ export class HeadGazeSurfaces {
     if (size && (!size.every(n=>Number.isFinite(n) && n>0) ||
         shell.test(label ?? ''))) size=undefined;
     return {kind:'surface',source,depthCheck:agreement,point:[p.x,p.y,this.bestPoint.y/INCH_M],distanceIn:best/INCH_M,
+      ...(top&&source==='scan-plane'&&agreement!=='mixed'?{semanticLabel:'table',surfaceSizeIn:top}:{}),
       ...(size ? {semanticLabel:label,objectSizeIn:size} : {})};
   }
 }

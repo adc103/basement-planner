@@ -15,22 +15,28 @@ export async function makeWorkspacePhoto(
   blob: Blob,
   context: AIPhotoContext | undefined,
   signal: AbortSignal,
+  frame?: HTMLCanvasElement,
 ): Promise<WorkspacePhoto> {
-  const url = URL.createObjectURL(blob);
+  const url = frame ? undefined : URL.createObjectURL(blob);
   let texture: CanvasTexture | undefined;
   try {
-    const source = document.createElement('img');
-    source.src = url;
-    await source.decode();
+    let source:HTMLCanvasElement|HTMLImageElement;
+    if(frame)source=frame;
+    else{
+      const img=document.createElement('img');
+      img.src=url!;
+      await img.decode();
+      source=img;
+    }
     signal.throwIfAborted();
     const canvas = document.createElement('canvas');
     canvas.width = 168;
     canvas.height = 104;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Photo preview unavailable.');
-    const scale = Math.max(canvas.width / source.naturalWidth, canvas.height / source.naturalHeight);
-    const w = source.naturalWidth * scale,
-      h = source.naturalHeight * scale;
+    const scale = Math.max(canvas.width / source.width, canvas.height / source.height);
+    const w = source.width * scale,
+      h = source.height * scale;
     ctx.drawImage(source, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
     texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
@@ -48,7 +54,7 @@ export async function makeWorkspacePhoto(
     texture?.dispose();
     throw error;
   } finally {
-    URL.revokeObjectURL(url);
+    if(url)URL.revokeObjectURL(url);
   }
 }
 

@@ -8,7 +8,7 @@ void main(){
 }`;
 
 export function readTexture(g:WebGL2RenderingContext, source:WebGLTexture, w:number,h:number,
-  signal:AbortSignal, depth?:{matrix:Float32Array;scale:number;array:boolean;layer:number}):Promise<Uint8Array> {
+  signal:AbortSignal, depth?:{matrix:Float32Array;scale:number;array:boolean;layer:number;integer?:boolean}):Promise<Uint8Array> {
   const target=depth?.array?g.TEXTURE_2D_ARRAY:g.TEXTURE_2D;
   const state={
     read:g.getParameter(g.READ_FRAMEBUFFER_BINDING),draw:g.getParameter(g.DRAW_FRAMEBUFFER_BINDING),
@@ -28,7 +28,7 @@ export function readTexture(g:WebGL2RenderingContext, source:WebGLTexture, w:num
     if (!p||!tex||!fb||!vao||!sampler||!buffer) throw Error('GPU allocation');
     const fragment=`#version 300 es
 precision highp float;
-uniform highp ${depth?.array?'sampler2DArray':'sampler2D'} src;
+uniform highp ${depth?.integer?'u':''}${depth?.array?'sampler2DArray':'sampler2D'} src;
 uniform mat4 transform;
 uniform float scale;
 uniform float layer;
@@ -37,7 +37,7 @@ out vec4 outColor;
 void main(){
   ${depth?`vec2 q=(transform*vec4(uv,0.,1.)).xy;
   if(any(lessThan(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))){outColor=vec4(0.);return;}
-  float mm=floor(texture(src,${depth.array?'vec3(q,layer)':'q'}).r*scale*1000.+.5);
+  float mm=floor(float(texture(src,${depth.array?'vec3(q,layer)':'q'}).r)*scale*1000.+.5);
   if(!(mm>0. && mm<15000.)) mm=0.;
   outColor=vec4(mod(mm,256.),floor(mm/256.),0.,255.)/255.;`
   :'outColor=texture(src,vec2(uv.x,1.-uv.y));'}

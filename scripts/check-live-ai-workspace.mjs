@@ -20,9 +20,18 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       g.activeTexture(g.TEXTURE1);
       const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
       const runs=[];
+      const integer=g.createTexture(),stereo=g.createTexture();
+      g.activeTexture(g.TEXTURE0);
+      const raw=new Uint16Array([500,1000,2500,0]);
+      g.bindTexture(g.TEXTURE_2D,integer);
+      g.texImage2D(g.TEXTURE_2D,0,g.R16UI,2,2,0,g.RED_INTEGER,g.UNSIGNED_SHORT,raw);
+      g.bindTexture(g.TEXTURE_2D_ARRAY,stereo);
+      g.texImage3D(g.TEXTURE_2D_ARRAY,0,g.R16UI,2,2,2,0,g.RED_INTEGER,g.UNSIGNED_SHORT,new Uint16Array([0,0,0,0,...raw]));
+      g.bindTexture(g.TEXTURE_2D,texture);g.bindTexture(g.TEXTURE_2D_ARRAY,array);g.activeTexture(g.TEXTURE1);
       try{
-        for(const layered of [false,true]){
-          const bytes=await readTexture(g,layered?array:texture,2,2,signal,{matrix,scale:1,array:layered,layer:1});
+        for(const uint of [false,true])for(const layered of [false,true]){
+          const src=uint?(layered?stereo:integer):(layered?array:texture);
+          const bytes=await readTexture(g,src,2,2,signal,{matrix,scale:uint?.001:1,array:layered,layer:1,integer:uint});
           runs.push([0,4,8,12].map(i=>bytes[i]+256*bytes[i+1]));
         }
         const restored=g.getParameter(g.ACTIVE_TEXTURE)===g.TEXTURE1&&g.isEnabled(g.SCISSOR_TEST)&&
@@ -30,7 +39,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         g.activeTexture(g.TEXTURE0);
         return {runs,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
       } finally {
-        g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
+        g.deleteTexture(integer);g.deleteTexture(stereo);g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
       }
     }
     if (action === 'surface-state') {

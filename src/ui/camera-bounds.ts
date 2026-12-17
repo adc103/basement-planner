@@ -1,5 +1,6 @@
 import { Box3,BufferAttribute,BufferGeometry,Group,LineBasicMaterial,LineSegments,Matrix4,Mesh,
   MeshBasicMaterial,Ray,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
+import { planeData,readObjectBox,tableBounds } from '../capture/head-gaze.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { interaction } from '../input/interaction-router.js';
 import type { DimensionHUD } from './dimension-hud.js';
@@ -39,7 +40,7 @@ export class CameraBounds{
     this.root.add(this.brackets,this.dot);
   }
   hide(){this.root.visible=false;this.target=undefined;this.next=0;}
-  update(meshes:Iterable<Entity>,head:Object3D,hud:DimensionHUD,flash:boolean){
+  update(meshes:Iterable<Entity>,planes:Iterable<Entity>,head:Object3D,hud:DimensionHUD,flash:boolean){
     this.root.visible=interaction.roomPointerActive;
     if(!this.root.visible){hud.hide(0);this.hide();return;}
     const now=performance.now();
@@ -53,11 +54,10 @@ export class CameraBounds{
       let nearest=12,best:Entity|undefined;
       if(!spaceSetupView.hidden)for(const entity of meshes){
         const o=entity.object3D;
-        if(!o||!entity.getValue(XRMesh,'isBounded3D'))continue;
+        if(!o||!readObjectBox(entity,this.box))continue;
         const label=entity.getValue(XRMesh,'semanticLabel')||'';
         if(/^(wall|wall_face|global|global_mesh|floor|ceiling|room)$/i.test(label))continue;
-        this.box.min.fromArray(entity.getVectorView(XRMesh,'min'));
-        this.box.max.fromArray(entity.getVectorView(XRMesh,'max'));
+
         o.updateWorldMatrix(true,false);
         this.inverse.copy(o.matrixWorld).invert();
         this.ray.origin.copy(this.origin).applyMatrix4(this.inverse);
@@ -68,16 +68,30 @@ export class CameraBounds{
         if(!(d<nearest)||comparePointer&&Math.abs(d-this.origin.distanceTo(surfaceProbe.p))>.12)continue;
         best=entity;nearest=d;
       }
+      let tabletop=false;
+      if(!spaceSetupView.hidden)for(const entity of planes){
+        const o=entity.object3D;
+        if(!o||!tableBounds(planeData(entity),this.box))continue;
+        o.updateWorldMatrix(true,false);
+        this.inverse.copy(o.matrixWorld).invert();
+        this.ray.origin.copy(this.origin).applyMatrix4(this.inverse);
+        this.ray.direction.copy(this.direction).transformDirection(this.inverse);
+        if(!this.ray.intersectBox(this.box,this.hit))continue;
+        const d=this.hit.applyMatrix4(o.matrixWorld).distanceTo(this.origin);
+        if(d>=nearest-.025||comparePointer&&Math.abs(d-this.origin.distanceTo(surfaceProbe.p))>.12)continue;
+        nearest=d;best=entity;tabletop=true;
+      }
       if(this.target!==best){this.target=best;this.since=now;this.label='';}
       if(best){
         const o=best.object3D!;
-        this.box.min.fromArray(best.getVectorView(XRMesh,'min'));
-        this.box.max.fromArray(best.getVectorView(XRMesh,'max'));
+        if(tabletop)tableBounds(planeData(best),this.box);
+        else readObjectBox(best,this.box);
         this.box.getCenter(this.brackets.position).applyMatrix4(o.matrixWorld);
         o.getWorldQuaternion(this.brackets.quaternion);
         this.box.getSize(this.size).multiply(this.temp.setFromMatrixScale(o.matrixWorld));
         this.labelAt.copy(this.brackets.position);
         this.labelAt.y+=this.size.y*.5+.09;
+        if(!this.label&&tabletop)this.label='Top ≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' in';
         if(!this.label)this.label='Scan ≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' × '+Math.round(this.size.y/INCH_M)+' in';
       }
     }

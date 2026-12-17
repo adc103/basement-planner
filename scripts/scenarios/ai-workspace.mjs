@@ -64,8 +64,8 @@ try {
   browser('install');
   if(part==='camera'){
     const readback=browser('depth-roundtrip');
-    check('float depth and stereo array readback preserve GL state and millimeters',
-      readback.restored&&!readback.error&&readback.runs.every(r=>r.join(',')==='500,1000,2500,0'),JSON.stringify(readback));
+    check('float and unsigned-short depth with 2D and stereo array readback preserve GL state and millimeters',
+      readback.restored&&!readback.error&&readback.runs.length===4&&readback.runs.every(r=>r.join(',')==='500,1000,2500,0'),JSON.stringify(readback));
   }
   if (part === 'artifacts') {
     const isolated = browser('check-sandbox');
