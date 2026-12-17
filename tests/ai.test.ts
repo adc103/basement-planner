@@ -470,3 +470,19 @@ it('routes simple pointed questions to the configured voice model and keeps edit
   expect(fetch.mock.calls.map(([,init])=>JSON.parse(String(init?.body)).model))
     .toEqual(['fast/chat',config.model,config.model,config.model]);
 });
+
+it('sends a distinct subject and destination in the validated main-model request', async()=>{
+  const fetch=vi.fn<typeof globalThis.fetch>().mockImplementation(async()=>model({reply:'Ready.'}));
+  const plan=createEmptyPlan();
+  const selection={kind:'fixture',id:'desk'};
+  const mark={id:'there',kind:'point' as const,surface:'floor' as const,x:48,y:72,z:0};
+  await aiService.ask({config:{...config,voiceModel:'fast/chat'},askHere:true,voiceMode:true,
+    plan,selection,marks:[mark],destinationMarkId:mark.id,prompt:'Move it here.'},{fetch});
+  const body=JSON.parse(String(fetch.mock.calls[0][1]?.body));
+  expect(body.model).toBe(config.model);
+  const content=body.messages.at(-1).content;
+  const context=JSON.parse(content.slice(content.indexOf('{'),content.lastIndexOf('}')+1));
+  expect(context.destinationMarkId).toBe('there');
+  expect(context.plan.selection).toEqual(selection);
+  expect(context.plan.marks[0].point).toEqual([48,72,0]);
+});

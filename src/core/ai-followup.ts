@@ -1,3 +1,5 @@
+import type { ProposalReview } from './proposal.js';
+import type { SpatialMark } from './marks.js';
 import type { AISelection } from './aiContext.js';
 import { fixtureTop } from './fixtures.js';
 import { wallLength } from './ops.js';
@@ -76,4 +78,37 @@ export function measureSubject(plan: Plan, item: AISelection | null, prompt: str
   const unit = { height:'tall', length:'long along its centerline', thickness:'thick', width:'wide', depth:'deep' };
   return { reply: 'In the plan, the ' + name + ' is ' + size + ' ' + unit[dimension] + '.',
     focus: [{...target, label: size}] };
+}
+
+// An AI turn may create one object without returning a focus callout.
+// Use the actual preview diff, including IDs allocated by the plan engine.
+export function singlePreviewSubject(plan: Plan, review: ProposalReview) {
+  if (review.previewPlan !== plan || review.changedRooms.size || review.changedCutouts.size ||
+      review.changedHiddenRegions.size || review.changedDefaultFloor ||
+      review.changedFixtures.size + review.changedWalls.size + review.changedOpenings.size !== 1) return null;
+  for (const id of review.changedFixtures) return validSubject(plan,{kind:'fixture',id});
+  for (const id of review.changedWalls) return validSubject(plan,{kind:'wall',id});
+  for (const id of review.changedOpenings) return validSubject(plan,{kind:'door',id});
+  return null;
+}
+
+// Distinguish the thing being discussed from a newly pointed destination.
+// Never infer a move from a generic pronoun or an old saved mark.
+export function pointedFollowUp(plan: Plan, prompt: string, last: AISelection | null,
+  pointed: AISelection | null, mark: SpatialMark) {
+  if (mark.kind !== 'point') return null;
+  const subject = followUpSubject(plan,prompt,last);
+  if (!subject) return null;
+  const text = clean(prompt).replace(/^(?:(?:can|could|would|will) you )?(?:please )?/, '');
+  if (subject.kind === 'fixture' &&
+      /^(?:move|put|place|slide|shift) (?:it|that one|the same one) (?:over |right )?(?:here|there|at this spot|to this spot)$/.test(text) &&
+      plan.fixtures.some(f => f.id === subject.id && f.kind === 'new' && f.shape === 'box' &&
+        f.attachment.kind === 'floor' && !f.locked) && mark.surface === 'floor' && Math.abs(mark.z) < 3 && !pointed) {
+    return { subject, destination: mark.id };
+  }
+  // A floor hit is incidental for a dimension follow-up. A different
+  // targeted item always wins and an area drawing is never implicit.
+  if (!pointed && mark.surface === 'floor' && measureSubject(plan, subject, prompt))
+    return { subject, destination: undefined };
+  return null;
 }

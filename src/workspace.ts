@@ -1,4 +1,4 @@
-import { followUpSubject, measureSubject, validSubject } from './core/ai-followup.js';
+import { followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
 import type { AISelection, AIViewer } from './core/aiContext.js';
@@ -910,7 +910,7 @@ export class WorkspaceSystem extends createSystem({
     });
   }
 
-  private async send(app: Entity, starter?: string, here?: { viewer: AIViewer; selection: AISelection | null }): Promise<void> {
+  private async send(app: Entity, starter?: string, here?: { viewer: AIViewer; selection: AISelection | null; pointId?: string }): Promise<void> {
     if (this.attachments.loading) return this.say('Wait for attachments to finish loading.');
     if (this.request.busy || this.voice.busy || this.photoCamera.busy) return;
     this.voice.playback.stop();
@@ -952,8 +952,12 @@ export class WorkspaceSystem extends createSystem({
     const visible = review.effectivePlan(base);
     const attached = this.attachments.photos.length > 0 || this.attachments.files.length > 0;
     const direct = kind && kind !== 'none' && id ? {kind,id} : null;
-    const selection = direct ?? (!marks.length && !attached ? followUpSubject(visible,prompt,this.lastSubject) : null);
-    const simple = !attached && (!marks.length || (here && marks.length === 1 && marks[0].kind === 'point'));
+    const automatic = !!here?.pointId && marks.length === 1 && marks[0].id === here.pointId;
+    const follow = automatic && !attached
+      ? pointedFollowUp(visible,prompt,this.lastSubject,direct,marks[0]) : null;
+    const selection = direct ?? follow?.subject ??
+      (!marks.length && !attached ? followUpSubject(visible,prompt,this.lastSubject) : null);
+    const simple = !attached && (!marks.length || automatic);
     const local = simple ? measureSubject(visible, selection, prompt) : undefined;
     const viewer = here?.viewer ?? (local ? null : this.captureViewer());
     this.presence.clearFocus();
@@ -981,7 +985,8 @@ export class WorkspaceSystem extends createSystem({
     let openCamera = false;
     try {
       const result: AIResult = local ?? await aiService.ask({
-        askHere: !!here,
+        askHere: !!here && (!marks.length || automatic),
+        destinationMarkId: follow?.destination,
         config,
         voiceMode,
         plan: base,
@@ -1018,8 +1023,8 @@ export class WorkspaceSystem extends createSystem({
         if (focus?.length === 1) {
           const {kind,id} = focus[0];
           this.lastSubject = validSubject(current, {kind, id:review.resolveReference(kind,id)});
-        } else if (!focus?.length && !result.proposal) {
-          this.lastSubject = validSubject(current,selection);
+        } else if (!focus?.length) {
+          this.lastSubject = result.proposal ? singlePreviewSubject(current,review) : validSubject(current,selection);
         }
       }
       this.disposePendingDraft();
@@ -1370,7 +1375,7 @@ export class WorkspaceSystem extends createSystem({
         return say(app, 'The room changed while listening. Point again and repeat your request.', 'error');
       }
       this.askedHere = { pointed };
-      await this.send(app, text, { viewer, selection: target?.selection ?? null });
+      await this.send(app, text, { viewer, selection: target?.selection ?? null, pointId: mark?.id });
     } catch (error) {
       say(
         app,

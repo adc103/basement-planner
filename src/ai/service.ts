@@ -58,6 +58,7 @@ export interface AIRequest {
   voiceMode?: boolean;
   /** A temporary point created for this single Ask Here utterance. */
   askHere?: boolean;
+  destinationMarkId?: string;
   config: AIConfig;
   plan: Plan;
   marks: readonly SpatialMark[];
@@ -345,6 +346,7 @@ export const aiService = {
     const context = {
       files: files.map((f) => (f.kind === 'text' ? f : { kind: f.kind, name: f.name, size: f.size })),
       plan: currentContext,
+      destinationMarkId: input.destinationMarkId,
       activeProposal: activeProposal ? JSON.parse(JSON.stringify(activeProposal, omitModelSource)) : undefined,
       olderConversation: olderHistory || undefined,
       previousProposalOutcome: input.previousProposalOutcome,
