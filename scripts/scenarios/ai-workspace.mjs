@@ -445,8 +445,9 @@ try {
       shown('ai-proposal-apply') && shown('ai-proposal-compare') && shown('ai-proposal-discard'));
     const before = browser('phase-two');
     check('Show before restores the committed model and ceiling', before.modelParts === 0 && before.ceilingVertices === 0);
+    check('Before retains spatial comparison labels at the affected locations',browser('presence').diff);
     await clickUi('ai-proposal-compare');
-    check('Show after restores the same preview', browser('phase-two').modelParts === 1);
+    check('Show after restores the same preview', browser('phase-two').modelParts === 1 && browser('presence').diff);
     await clickUi('ai-proposal-compare');
     await clickUi('ai-proposal-save-variant');
     const savedVariant = browser('phase-two');

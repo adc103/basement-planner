@@ -12,24 +12,16 @@ import {
 import { DimensionHUD } from './dimension-hud.js';
 import { SelectionVisuals, SELECTION_COLOR } from './selection-visuals.js';
 import { elementAnchor, type Anchor } from '../core/aiSpatial.js';
-import type { Plan, Finish } from '../core/plan.js';
+import { MotionBudget } from '../core/contact-motion.js';
+import { reviewBadges, decisionBadge, type ReviewBadge, type ReviewTarget } from '../core/review-badges.js';
+import type { Plan } from '../core/plan.js';
 import type { PlanTransform } from '../core/alignment.js';
 import type { ProposalReview } from '../core/proposal.js';
 import type { AIFocus } from '../ai/service.js';
-import { INCH_M, formatLength } from '../core/units.js';
+import { INCH_M } from '../core/units.js';
 
 type Badge = { anchor: Anchor; label: string; guide?: boolean; warning?: boolean };
-const FLOOR_DIFF: Record<Finish, string> = {
-  none: 'Unfinished floor',
-  lvp: 'LVP floor',
-  tile: 'Tile floor',
-  carpet: 'Carpet floor',
-  concrete: 'Concrete floor',
-  epoxy: 'Epoxy floor',
-};
-export function floorDiffLabel(finish: Finish): string {
-  return FLOOR_DIFF[finish];
-}
+export { floorDiffLabel } from '../core/review-badges.js';
 
 /** All meshes, ribbons and HUD textures are allocated once, outside update. */
 export class SpatialAIPresence {
@@ -62,7 +54,12 @@ export class SpatialAIPresence {
   private focusPlan?: Plan;
   private focusAt = -1;
   private diffPlan?: Plan;
-  private diffs: Badge[] = [];
+  private diffs: ReviewBadge[] = [];
+  private decision?: ReturnType<typeof decisionBadge>;
+  private decisionAt = 0;
+  private side?: 'before' | 'after';
+  private entered = 0;
+  private readonly budget = new MotionBudget();
   private readonly transform = new Vector3(Infinity, Infinity, Infinity);
   constructor(doc: Document = document) {
     this.hud = new DimensionHUD(9, doc);
@@ -128,54 +125,24 @@ export class SpatialAIPresence {
       s = Math.sin(t.theta);
     return this.pos.set(t.tx + (p.x * c - p.y * s) * INCH_M, height, t.tz + (p.x * s + p.y * c) * INCH_M);
   }
-  private rebuildDiffs(base: Plan, review: ProposalReview, after: Plan): void {
-    this.diffs = [];
-    const add = (
-      kind: string,
-      ids: Set<string>,
-      before: readonly { id: string }[],
-      next: readonly { id: string }[],
-    ) => {
-      for (const id of ids) {
-        if (this.diffs.length >= 4) return;
-        const old = before.find((x) => x.id === id),
-          item = next.find((x) => x.id === id);
-        const anchor = elementAnchor(item ? after : base, kind, id);
-        if (!anchor) continue;
-        let label = (old ? (item ? 'Changed ' : 'Removed ') : 'New ') + kind;
-        if (kind === 'hidden-region') {
-          const r = (item ? after : base).hiddenRegions.find((r) => r.id === id);
-          if (r) label = (item ? 'Hide: ' : 'Restore: ') + r.label;
-        }
-        if (kind === 'fixture') {
-          const f = after.fixtures.find((x) => x.id === id);
-          if (f) label = (old ? 'Updated ' : 'New ') + (f.label || f.category);
-        }
-        if (kind === 'wall' && old && item) {
-          const a = base.walls.find((x) => x.id === id)!,
-            b = after.walls.find((x) => x.id === id)!;
-          if (a.height !== b.height)
-            label = 'Wall ' + (b.height > a.height ? '+' : '−') + formatLength(Math.abs(b.height - a.height));
-        }
-        if (kind === 'room' && item) {
-          const r = after.rooms.find((x) => x.id === id)!;
-          label = floorDiffLabel(r.finish);
-        }
-        this.diffs.push({ anchor, label: label.slice(0, 48) });
-      }
-    };
-    add('hidden-region', review.changedHiddenRegions, base.hiddenRegions, after.hiddenRegions);
-    add('fixture', review.changedFixtures, base.fixtures, after.fixtures);
-    add('wall', review.changedWalls, base.walls, after.walls);
-    add('door', review.changedOpenings, base.openings, after.openings);
-    add('cutout', review.changedCutouts, base.cutouts, after.cutouts);
-    add('room', review.changedRooms, base.rooms, after.rooms);
-    if (review.changedDefaultFloor && this.diffs.length < 4) {
-      const n = after.nodes[0];
-      if (n)
-        this.diffs.push({ anchor: { x: n.x, y: n.y, z: 0 }, label: floorDiffLabel(after.settings.defaultFloorFinish) });
-    }
+  syncReview(base: Plan, review: ProposalReview): void {
+    const next = review.isCurrent(base) ? review.previewPlan : null;
+    if (this.diffPlan === (next ?? undefined)) return;
+    this.diffPlan = next ?? undefined;
+    this.decision = undefined;
+    if (!next) {
+      this.diffs.length = 0;
+      this.side = undefined;
+    } else this.diffs = reviewBadges(base,next,review);
   }
+
+  showDecision(base: Plan, previous: Plan, next: Plan, target: ReviewTarget, kept: boolean, now: number): void {
+    if (next !== this.diffPlan) return;
+    this.decision = decisionBadge(previous,next,base,target,kept);
+    this.decisionAt = now;
+    this.entered = now;
+  }
+
   update(
     base: Plan,
     review: ProposalReview,
@@ -185,10 +152,14 @@ export class SpatialAIPresence {
     dragging: boolean,
     now: number,
     head?: Object3D,
+    delta = 0,
+    hz = 90,
   ): void {
     this.root.visible = visible;
     if (!visible) {
       this.clearFocus();
+      this.decision = undefined;
+      this.side = undefined;
       this.beaconAlpha = this.fadeTarget = this.fadeFrom = 0;
       this.fadeAt = now;
       this.beaconStage = '';
@@ -224,20 +195,37 @@ export class SpatialAIPresence {
         this.hud.hide(i + 1);
       }
     }
-    const after = review.activeProposal && review.previewCompareMode === 'after' ? review.previewPlan : null;
-    if (after && after !== this.diffPlan) {
-      this.diffPlan = after;
-      this.rebuildDiffs(base, review, after);
+    const active = this.diffPlan && this.diffPlan === review.previewPlan && review.isCurrent(base);
+    const side = review.previewCompareMode;
+    if (!active || dragging || side==='before' || now-this.decisionAt >= 1800) this.decision = undefined;
+    if (active && this.side !== side) {
+      this.entered = now;
+      this.side = side;
     }
-    if (!after) {
-      this.diffPlan = undefined;
+    const motion = active && this.budget.step(delta,hz) && review.comparisonFade === null;
+    if (!motion || dragging) this.entered = now-250;
+    const decision = this.decision;
+    let slot = 0;
+    if (active && !dragging) {
+      if (decision) {
+        const fade = motion ? Math.min(1,(1800-now+this.decisionAt)/200) : 1;
+        this.drawBadge(t,slot++,decision,now,this.decisionAt,fade,!!motion);
+      }
+      for (let i=0;i<this.diffs.length && slot<4;i++) {
+        const pair=this.diffs[i];
+        if (decision && pair.kind===decision.kind && pair.id===decision.id) continue;
+        this.drawBadge(t,slot++,pair[side],now,this.entered,1,!!motion);
+      }
     }
-    for (let i = 0; i < 4; i++) {
-      const b = this.diffs[i];
-      if (after && !dragging && b) this.hud.show(i + 5, b.label, this.world(t, b.anchor, b.anchor.z * INCH_M + 0.22));
-      else this.hud.hide(i + 5);
-    }
+    while (slot<4) this.hud.hide(5+slot++);
     if (head) this.hud.updateScale(head);
+  }
+  private drawBadge(transform: PlanTransform, slot: number, badge: Badge, now: number, start: number, opacity: number, motion: boolean): void {
+    const t = motion ? Math.min(1,Math.max(0,(now-start-slot*24)/170)) : 1;
+    const ease = 1-(1-t)**3;
+    const p = badge.anchor;
+    this.hud.setOpacity(5+slot,opacity*(.35+.65*ease));
+    this.hud.show(5+slot,badge.label,this.world(transform,p,p.z*INCH_M+.22-.035*(1-ease)));
   }
   private hideBeacon(): void {
     this.ring.visible = this.ripple.visible = this.stem.visible = false;

@@ -138,6 +138,12 @@ export class WorkspaceSystem extends createSystem({
   init(): void {
     this.voiceReplies = workspacePreferences().voiceReplies;
     this.presence = new SpatialAIPresence();
+    const syncReview = () => {
+      const {store,review} = appContext().session;
+      this.presence.syncReview(store.plan,review);
+    };
+    this.cleanupFuncs.push(appContext().session.review.subscribe(syncReview));
+    syncReview();
     const presenceEntity = this.world.createTransformEntity(this.presence.root);
     this.voice.playback.enableSpatial();
     this.cleanupFuncs.push(() => {
@@ -387,7 +393,7 @@ export class WorkspaceSystem extends createSystem({
     });
   }
 
-  update(): void {
+  update(delta = 0): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     if (this.resetChatUntil && performance.now() > this.resetChatUntil) this.resetNewChatButton();
@@ -474,6 +480,8 @@ export class WorkspaceSystem extends createSystem({
       interaction.objectDrag,
       performance.now(),
       this.player.head,
+      delta,
+      (xrSession as {frameRate?:number} | null)?.frameRate ?? 90,
     );
     if (this.panel?.object3D) this.voice.follow(this.panel.object3D, this.player.head);
     const camera = show && !!app.getValue(AppState, 'workspaceCamera');
@@ -1214,21 +1222,20 @@ export class WorkspaceSystem extends createSystem({
           }
           if (action.kind === 'toggleProposalChange') {
             if (!binding.owner || review.activeProposal !== binding.owner) return 'No matching active proposal.';
+            const index = action.changeIndex;
             const before = review.keptCount;
-            editTarget().toggleChange(action.changeIndex, action.checked);
-            const dependentDrops = before - review.keptCount - 1;
-            return (
-              review.keptCount +
-              ' of ' +
-              review.changeCount +
-              ' changes kept.' +
-              (dependentDrops > 0
-                ? ' ' +
-                  dependentDrops +
-                  ' dependent ' +
-                  (dependentDrops === 1 ? 'change also dropped.' : 'changes also dropped.')
-                : '')
-            );
+            const previous = review.previewPlan;
+            const target = review.changeTarget(index);
+            editTarget().toggleChange(index, action.checked);
+            const kept = review.includesChange(index);
+            const resolved = target ?? review.changeTarget(index);
+            if (previous && review.previewPlan && previous !== review.previewPlan && resolved)
+              this.presence.showDecision(store.plan,previous,review.previewPlan,resolved,kept,performance.now());
+            const extra = Math.abs(before - review.keptCount) - 1;
+            const actionText = kept ? 'Kept' : 'Dropped';
+            return actionText + ' change ' + (index+1) +
+              (extra>0 ? ' and '+extra+' related '+(extra===1 ? 'change' : 'changes') : '') +
+              '. ' + review.keptCount + ' of ' + review.changeCount + ' changes kept.';
           }
           if (action.kind === 'applyProposal' || action.kind === 'discardProposal') {
             if (!binding.owner || review.activeProposal !== binding.owner) return 'No matching active preview.';

@@ -1,3 +1,4 @@
+import { MotionBudget } from '../core/contact-motion.js';
 import { ArchitectureMotion } from './architecture-motion.js';
 import { ProceduralMaterialCache, applyPhysicalUV, physicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
@@ -144,8 +145,11 @@ export class PlanViewSystem extends createSystem({
   private revealWalls?: Plan['walls'];
   private revealOpenings?: Plan['openings'];
   private wallsCanReveal = false;
-  private highlightInputs: readonly unknown[] = [];
-  private highlightFade = false;
+  private highlightPreview?: Plan;
+  private removalVertices = 0;
+  private reviewBefore?: boolean;
+  private reviewAge = 1;
+  private readonly reviewBudget = new MotionBudget();
   private fixtureFill!: Mesh<BufferGeometry, MeshStandardMaterial>;
   private fixtureEdges!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private removedHighlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
@@ -310,6 +314,31 @@ export class PlanViewSystem extends createSystem({
     this.highlights.renderOrder = RENDER_ORDER.proposalHighlight;
     this.highlights.frustumCulled = false;
     this.removedHighlights.frustumCulled = false;
+    this.highlights.visible = this.removedHighlights.visible = false;
+    const syncHighlights = () => {
+      const { store, review } = appContext().session;
+      const base = store.plan;
+      const preview = review.isCurrent(base) ? review.previewPlan : null;
+      if (this.highlightPreview === (preview ?? undefined)) return;
+      this.highlightPreview = preview ?? undefined;
+      if (!preview) {
+        this.highlights.visible = this.removedHighlights.visible = false;
+        this.reviewBefore = undefined;
+        return;
+      }
+      // Keep removals first in the original buffer. Binary compares and
+      // slider scrubbing need only a draw range, color and opacity change.
+      const removed = proposalHighlightPositions(base,review,preview);
+      const edited = proposalHighlightPositions(base,review,preview,true);
+      const original = new Float32Array(removed.length + edited.length);
+      original.set(removed);
+      original.set(edited,removed.length);
+      this.removalVertices = removed.length/3;
+      this.drawEdges(this.removedHighlights, original);
+      this.drawEdges(this.highlights, proposalHighlightPositions(preview,review));
+    };
+    this.cleanupFuncs.push(appContext().session.review.subscribe(syncHighlights));
+    syncHighlights();
     this.fixtureModels = new FixtureModels(this.world, parent);
     planSpace.add(
       this.fixtureFill,
@@ -500,33 +529,28 @@ export class PlanViewSystem extends createSystem({
         ? 1
         : 0,
     );
-    const activeProposal = review.isCurrent(base) ? review.activeProposal : null;
-    const highlightedPlan = activeProposal ? plan : null;
-    // The normal scene stays depth-correct. Intermediate comparison values
-    // crossfade changed before/after wire silhouettes rather than duplicating
-    // the entire room or breaking the cutout stencil path.
-    const fade = review.comparisonFade;
-    const blending = !!activeProposal && fade !== null && fade > 0 && fade < 1;
-    if (
-      this.highlightInputs[0] !== activeProposal ||
-      this.highlightInputs[1] !== highlightedPlan ||
-      this.highlightFade !== blending
-    ) {
-      this.highlightInputs = [activeProposal, highlightedPlan];
-      this.highlightFade = blending;
-      this.drawEdges(
-        this.highlights,
-        activeProposal && plan !== base ? proposalHighlightPositions(plan, review) : new Float32Array(),
-      );
-      this.drawEdges(
-        this.removedHighlights,
-        activeProposal && plan !== base
-          ? proposalHighlightPositions(base, review, blending ? undefined : plan)
-          : new Float32Array(),
-      );
+    if (this.highlightPreview && review.isCurrent(base)) {
+      const before = review.previewCompareMode === 'before';
+      const fade = review.comparisonFade;
+      const blending = fade !== null && fade > 0 && fade < 1;
+      const allow = this.reviewBudget.step(delta,hz) && fade === null;
+      if (before !== this.reviewBefore) {
+        this.reviewBefore = before;
+        this.reviewAge = 0;
+      }
+      this.reviewAge = allow ? Math.min(1,this.reviewAge+delta/.22) : 1;
+      const alpha = .95 - .65*(1-this.reviewAge)**2;
+      const old = this.removedHighlights;
+      const count = before || blending ? old.geometry.getAttribute('position').count : this.removalVertices;
+      old.geometry.setDrawRange(0,count);
+      old.visible = count > 0;
+      old.material.color.setHex(before ? 0x85caff : 0xff8d82);
+      old.material.opacity = blending ? .95*(1-fade!) : alpha;
+      this.highlights.visible = !before && this.highlights.geometry.getAttribute('position').count > 0;
+      this.highlights.material.opacity = blending ? .95*fade! : alpha;
+    } else {
+      this.highlights.visible = this.removedHighlights.visible = false;
     }
-    this.highlights.material.opacity = blending ? 0.95 * fade! : 0.95;
-    this.removedHighlights.material.opacity = blending ? 0.95 * (1 - fade!) : 0.95;
     this.floor.visible =
       floorLayerVisible(layerShown(app, 'floors'), review, base) &&
       !!this.floor.geometry.getAttribute('position')?.count;
@@ -1054,18 +1078,23 @@ function openingPolygon(opening: Plan['openings'][number]): FacePoint[] {
   ];
 }
 
-export function proposalHighlightPositions(plan: Plan, review: ProposalReview, remaining?: Plan): Float32Array {
+export function proposalHighlightPositions(plan: Plan, review: ProposalReview, remaining?: Plan, retained = false): Float32Array {
   const includes = (id: string, changed: ReadonlySet<string>, items?: readonly { id: string }[]) =>
-    changed.has(id) && !items?.some((item) => item.id === id);
-  const footprints = computeFootprints(plan);
+    changed.has(id) && (!items || items.some((item) => item.id === id) === retained);
+  const footprints = wallFootprints(plan);
   const prisms: WallPrism[] = [];
   for (const wall of plan.walls) {
     const fp = footprints.get(wall.id);
-    if (fp && includes(wall.id, review.changedWalls, remaining?.walls)) prisms.push(...wallPrisms(fp, wall, []));
+    if (!fp || wall.demolish || !review.changedWalls.has(wall.id)) continue;
+    // Demolition stays in the plan with the same ID. Only show its
+    // original outline in Before, never a full cage over the removed wall.
+    if (!includes(wall.id,review.changedWalls,remaining?.walls)) continue;
+    prisms.push(...wallPrisms(fp, wall, plan.openings));
   }
   for (const opening of plan.openings) {
     const fp = footprints.get(opening.wallId);
-    if (fp && includes(opening.id, review.changedOpenings, remaining?.openings))
+    if (fp && !plan.walls.some(w=>w.id===opening.wallId && w.demolish) &&
+        includes(opening.id, review.changedOpenings, remaining?.openings))
       prisms.push({
         wallId: opening.wallId,
         poly: footprintPoly(fp, opening.offset - opening.width / 2, opening.offset + opening.width / 2),
@@ -1074,7 +1103,9 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
       });
   }
   for (const fixture of plan.fixtures) {
-    if (includes(fixture.id, review.changedFixtures, remaining?.fixtures))
+    if (includes(fixture.id, review.changedFixtures, remaining?.fixtures) &&
+        !plan.hiddenRegions.some(r=>r.fixtureId===fixture.id) &&
+        !(fixture.shape==='rect' && plan.walls.some(w=>w.id===fixture.attachment.wallId && w.demolish)))
       prisms.push({
         wallId: fixture.id,
         poly: fixtureFootprint(plan, fixture),
@@ -1083,6 +1114,13 @@ export function proposalHighlightPositions(plan: Plan, review: ProposalReview, r
       });
   }
   const edges = Array.from(prismEdges(prisms, PLAN_SPACE));
+  for (const cut of plan.cutouts) {
+    if (!includes(cut.id,review.changedCutouts,remaining?.cutouts)) continue;
+    const fp = footprints.get(cut.wallId);
+    if (!fp || !plan.walls.some(w=>w.id===cut.wallId && w.kind==='existing' && !w.demolish)) continue;
+    for (const segment of holeOutlineSegments(fp,cut.points))
+      for (const v of segment) edges.push(v.p.x*INCH_M,v.h*INCH_M,v.p.y*INCH_M);
+  }
   if (review.changedRooms.size)
     for (const { room, face } of resolveRooms(plan)) {
       if (!face || !includes(room.id, review.changedRooms, remaining?.rooms)) continue;
