@@ -144,6 +144,7 @@ export class WorkspaceSystem extends createSystem({
     const syncReview = () => {
       const {store,review} = appContext().session;
       this.presence.syncReview(store.plan,review);
+      if (!review.activeProposal) this.conversation.reset();
     };
     this.cleanupFuncs.push(appContext().session.review.subscribe(syncReview));
     syncReview();
