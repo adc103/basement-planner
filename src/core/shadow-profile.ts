@@ -10,5 +10,5 @@ export function shadowOpacity(z: number): number {
 
 export function shadowSpan(span: number, z: number): number {
   const t = Math.max(0, Math.min(1, z / SHADOW_LIMIT));
-  return span * 1.10 + Math.min(span * 0.22, 0.08) * t;
+  return span * 1.15 + Math.min(span * 0.22, 0.08) * t;
 }

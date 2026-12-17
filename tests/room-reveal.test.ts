@@ -58,5 +58,6 @@ it('widens and lightens floor shadows continuously through the old two-inch cuto
     expect(shadowSpan(1,z)).toBeGreaterThan(shadowSpan(1,z-1));
   }
   expect(shadowOpacity(SHADOW_LIMIT)).toBe(0);
-  expect(shadowSpan(1,20)).toBeCloseTo(1.18);
+  expect(shadowSpan(1,0)).toBeCloseTo(1.15);
+  expect(shadowSpan(1,20)).toBeCloseTo(1.23);
 });
