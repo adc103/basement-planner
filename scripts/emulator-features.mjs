@@ -5,9 +5,10 @@
 export default async function emulatorFeatures({ page, frame }) {
   const off = process.env.BP_XROFF ?? '';
   return (frame ?? page).evaluate((value) => {
-    // A fresh app starts with no saved layouts: the local browser keeps them between runs (CI does not),
-    // and an old 'Headset test layout' or the 20-layout limit changed what the dock scenario tested.
-    localStorage.removeItem('bp:plan-variants:v1');
+    // A fresh app starts with no saved layouts and no AI connection: the local browser keeps them between
+    // runs (CI does not), and an old 'Headset test layout', the 20-layout limit or a test AI provider left by
+    // an interrupted run changed what the dock scenario tested.
+    for (const key of ['bp:plan-variants:v1', 'bp:ai-config:v1', 'bp:ai-workspace']) localStorage.removeItem(key);
     if (value) localStorage.setItem('bp:xroff', value);
     else localStorage.removeItem('bp:xroff');
     return localStorage.getItem('bp:xroff') ?? '';

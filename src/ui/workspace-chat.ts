@@ -5,6 +5,17 @@ import type { Proposal } from '../core/proposal.js';
 import type { SpatialSurface } from '../core/spatialUI.js';
 import { chatBlocks, headsetText, reasoningSteps, type InlineRun, type ThinkingStep } from './chat-format.js';
 
+// These classes only name chat parts so they can be found (the style is set inline). UIKit warns about a
+// class missing from its global stylesheet once per element, flooding the console on every message, so
+// they are registered as empty styles.
+for (const name of [
+  'chat-artifact', 'chat-artifact-chip', 'chat-artifact-preview', 'chat-artifact-status',
+  'chat-assistant-bubble', 'chat-assistant-copy', 'chat-markdown-table', 'chat-photo-badge',
+  'chat-thought-copy', 'chat-thought-dot', 'chat-thought-label', 'chat-thought-pill', 'chat-thought-step',
+  'chat-thought-step-copy', 'chat-thought-toggle-label', 'chat-user-bubble', 'chat-user-copy',
+])
+  UIKit.StyleSheet[name] ??= {};
+
 type Role = 'user' | 'assistant';
 type StepRow = {
   root: UIKit.Container;

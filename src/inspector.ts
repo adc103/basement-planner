@@ -74,6 +74,8 @@ import { CURVE_SEGMENTS, writePointerCurve } from './ui/snap-visuals.js';
 import { previewStatus } from './capture/preview-status.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
+/** How far (radians) the Inspector may open from where you look, toward what it describes. */
+const MAX_OFF_GAZE = (15 * Math.PI) / 180;
 /** Finished thickness (stud plus drywall both sides) for each stud size, inches. */
 const THICKNESS = { '2x4': 4.5, '2x6': 6.5 };
 const HEIGHT_STEP = 6;
@@ -1209,8 +1211,20 @@ export class InspectorSystem extends createSystem({
     const dz = this.anchor.z - this.head.z;
     const flat = Math.hypot(dx, dz);
     if (flat < 0.3) return this.placeInFront();
-    const ux = dx / flat;
-    const uz = dz / flat;
+    let ux = dx / flat;
+    let uz = dz / flat;
+    // Toward the selection, but never more than MAX_OFF_GAZE from where you look: a wall's anchor can be
+    // far along it, and the panel followed it out of view.
+    this.player.head.getWorldQuaternion(this.quat);
+    this.offset.set(0, 0, -1).applyQuaternion(this.quat);
+    const gaze = Math.atan2(this.offset.x, -this.offset.z);
+    let off = Math.atan2(ux, -uz) - gaze;
+    off = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.hypot(this.offset.x, this.offset.z) > 0.2 && Math.abs(off) > MAX_OFF_GAZE) {
+      const yaw = gaze + Math.sign(off) * MAX_OFF_GAZE;
+      ux = Math.sin(yaw);
+      uz = -Math.cos(yaw);
+    }
     const reach = Math.min(Math.max(flat - 0.35, 0.6), 0.9);
     // Your right, across the line of sight (the dock is on your left hand).
     const rx = -uz;
