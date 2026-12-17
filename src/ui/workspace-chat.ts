@@ -90,6 +90,7 @@ export class WorkspaceChat {
   private messageSerial = 0;
   private thoughtSerial = 0;
   private pending?: Message;
+  private scrollable = false;
   private earlier?: boolean;
   private later?: boolean;
   private readonly pulseProperties = { opacity: 1 };
@@ -830,6 +831,10 @@ export class WorkspaceChat {
     const current = this.thread.scrollPosition.peek();
     const y = Math.max(0, Math.min(max, current[1]));
     if (current[0] !== 0 || current[1] !== y) this.setScroll(y);
+    if (this.scrollable !== (max > 1)) {
+      this.scrollable = max > 1;
+      this.doc.getElementById('ai-scroll-actions')?.setProperties({ display: this.scrollable ? 'flex' : 'none' });
+    }
     const earlier = y > 1;
     const later = y < max - 1;
     if (earlier !== this.earlier)

@@ -1,3 +1,4 @@
+import { general, startersFor } from './core/ai-starters.js';
 import { followUpSubject, measureSubject, pointedFollowUp, singlePreviewSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
@@ -109,6 +110,9 @@ export class WorkspaceSystem extends createSystem({
   private resetChatUntil = 0;
   private readonly attachments = new WorkspaceAttachments();
   private compact = false;
+  private optionsOpen = false;
+  private starterPlan?: Parameters<typeof startersFor>[0];
+  private starters = general;
   private refineVisible = false;
   private reviewCountKey = '';
   private shownBrief?: string;
@@ -206,6 +210,7 @@ export class WorkspaceSystem extends createSystem({
     };
     this.setCompact(workspacePreferences().compact);
     this.voice.bindMeter(this.doc);
+    on('ai-more', () => this.setOptions(!this.optionsOpen));
     on('ai-size-toggle', () => {
       this.setCompact(!this.compact);
       saveWorkspacePreferences({ compact: this.compact });
@@ -318,14 +323,11 @@ export class WorkspaceSystem extends createSystem({
         this.keyboard?.focus(this.transcript);
       });
     }
-    const starters = [
-      ['furnish', 'Furnish this room'],
-      ['clearances', 'Check clearances'],
-      ['takeoff', 'Material takeoff'],
-    ] as const;
-    for (const [key, prompt] of starters)
+    for (const [index, key] of ['furnish', 'clearances', 'takeoff'].entries())
       on(`ai-start-${key}`, (app) => {
-        void this.send(app, prompt);
+        if (this.busy || this.chat?.hasMessages) return;
+        if (this.transcript.trim()) return this.say('Send or clear your draft first.');
+        void this.send(app, this.starters.actions[index]);
       });
     for (const action of PROPOSAL_ACTIONS)
       on(`ai-proposal-${action}`, (app) => {
@@ -429,15 +431,19 @@ export class WorkspaceSystem extends createSystem({
           : '';
     if (app.getValue(AppState, 'workspaceVoiceState') !== voiceState)
       app.setValue(AppState, 'workspaceVoiceState', voiceState);
-    const background = !show && this.request.busy ? PROGRESS[this.request.progress ?? 'waiting'] : '';
+    const background = show ? '' : this.voice.busy
+      ? this.voice.transcribing ? 'Transcribing...' : 'Listening...'
+      : this.request.busy ? PROGRESS[this.request.progress ?? 'waiting']
+      : this.voice.playback.active ? 'Speaking...' : '';
     if (app.getValue(AppState, 'workspaceAIProgress') !== background)
       app.setValue(AppState, 'workspaceAIProgress', background);
     const command = app.getValue(AppState, 'workspaceVoiceCommand');
     if (command) {
       app.setValue(AppState, 'workspaceVoiceCommand', '');
+      if (command === 'finish' && this.voice.busy && !this.voice.transcribing) this.voice.finish();
       if (command === 'stop') {
         this.cancelVoice();
-        this.cancelAIRequest();
+        if (this.request.busy) this.cancelAIRequest();
       }
       // ask-here:<text> asks with typed text in place of speech (scenarios, debugging).
       if (command === 'ask-here' || command.startsWith('ask-here:'))
@@ -479,6 +485,7 @@ export class WorkspaceSystem extends createSystem({
     this.syncFollower(this.following && show && !marking && !camera);
     if (show !== this.open) {
       this.open = show;
+      if (!show) this.setOptions(false);
       setPanelActive(this.panel, show && !marking && !camera);
       if (show) {
         this.ensurePlacement();
@@ -549,7 +556,7 @@ export class WorkspaceSystem extends createSystem({
       this.setText(
         'ai-brief-label',
         current.designBrief
-          ? 'Brief: ' + headsetText(current.designBrief).replace(/\s+/g, ' ').slice(0, 40)
+          ? 'Edit design brief'
           : 'Add a design brief',
       );
     }
@@ -579,17 +586,22 @@ export class WorkspaceSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
     if (
+      this.starterPlan !== session.review.effectivePlan(current) ||
       id !== this.selectedId ||
       kind !== this.selectedKind ||
       this.paintedMarks !== this.markings.marks.length ||
       this.paintedPhotoCount !== this.attachments.photos.length ||
       this.paintedFileCount !== this.attachments.files.length
     ) {
+      this.starterPlan = session.review.effectivePlan(current);
       this.selectedId = id;
       this.selectedKind = kind;
       this.paintedMarks = this.markings.marks.length;
       this.paintedPhotoCount = this.attachments.photos.length;
       this.paintedFileCount = this.attachments.files.length;
+      this.starters = startersFor(this.starterPlan, kind, id, this.paintedPhotoCount, this.paintedFileCount, this.paintedMarks);
+      this.setText('ai-empty-title', this.starters.title);
+      for (let i=0; i<3; i++) this.setText('ai-starter-' + i, this.starters.actions[i]);
       const context: string[] = [];
       if (id && kind !== 'none')
         context.push(
@@ -601,7 +613,7 @@ export class WorkspaceSystem extends createSystem({
         context.push(this.attachments.photos.length + (this.attachments.photos.length === 1 ? ' photo' : ' photos'));
       if (this.attachments.files.length)
         context.push(this.attachments.files.length + (this.attachments.files.length === 1 ? ' file' : ' files'));
-      this.setText('ai-context', context.join(' / '));
+      this.setText('ai-context', context.join(' / ') || 'Current plan');
       this.doc?.getElementById('ai-clear')?.setProperties({ display: this.markings.marks.length ? 'flex' : 'none' });
     }
   }
@@ -747,7 +759,7 @@ export class WorkspaceSystem extends createSystem({
   private refreshChatControls(live: boolean): void {
     const busy = this.request.busy;
     const recording = this.voice.busy;
-    this.setText('ai-voice-label', this.voiceReplies ? 'Voice on' : 'Voice off');
+    this.setText('ai-voice-label', this.voiceReplies ? 'Read aloud on' : 'Read aloud off');
     this.doc?.getElementById('ai-voice-mute')?.setProperties({ display: this.voiceReplies ? 'none' : 'flex' });
     this.doc?.getElementById('ai-voice-unmute')?.setProperties({ display: this.voiceReplies ? 'flex' : 'none' });
     const config = loadAIConfig();
@@ -759,6 +771,10 @@ export class WorkspaceSystem extends createSystem({
       ?.getElementById('ai-voice-send')
       ?.setProperties({ display: recording && !this.voice.transcribing ? 'flex' : 'none' });
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({ display: recording ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-starters')?.setProperties({ display: live ? 'flex' : 'none' });
+    this.setText('ai-empty-hint', live
+      ? 'Choose a question to send, or point and hold Y to ask in the room.'
+      : 'Local demo. Choose Preview demo below, or connect a provider in AI Setup.');
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
     this.paintRetry(live);
@@ -878,6 +894,7 @@ export class WorkspaceSystem extends createSystem({
   private resetConversation(): void {
     this.world.getSystem(SpatialSurfaceSystem)?.dismiss();
     this.resetNewChatButton();
+    this.setOptions(false);
     this.presence.clearFocus();
     this.cancelAIRequest();
     this.cancelVoice();
@@ -1452,10 +1469,28 @@ export class WorkspaceSystem extends createSystem({
     });
   }
 
+  private setOptions(open: boolean): void {
+    if (this.optionsOpen === open) return;
+    this.optionsOpen = open;
+    if (!open && this.resetChatUntil) {
+      this.resetNewChatButton();
+      this.say('');
+    }
+    this.doc?.getElementById('ai-more')?.setProperties({ variant: open ? 'primary' : 'tertiary' });
+    this.doc?.getElementById('ai-options')?.setProperties({ display: open ? 'flex' : 'none' });
+    this.resizeThread();
+  }
+
+  private resizeThread(): void {
+    // Options row plus the 8px body gap. The composer stays at the same height.
+    const height = (this.compact ? 352 : 432) - (this.optionsOpen ? 48 : 0);
+    this.doc?.getElementById('ai-thread')?.setProperties({ height });
+  }
+
   private setCompact(compact: boolean): void {
     this.compact = compact;
     this.doc?.getElementById('workspace-root')?.setProperties({ width: compact ? 700 : 920 });
-    this.doc?.getElementById('ai-thread')?.setProperties({ height: compact ? 310 : 390 });
+    this.resizeThread();
     this.setText('ai-size-label', compact ? 'Wide' : 'Compact');
     this.doc?.getElementById('ai-size-compact')?.setProperties({ display: compact ? 'none' : 'flex' });
     this.doc?.getElementById('ai-size-wide')?.setProperties({ display: compact ? 'flex' : 'none' });

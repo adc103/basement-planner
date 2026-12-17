@@ -149,11 +149,14 @@ try {
   // second replay of the color/dismiss/recall flow. Keep every assertion.
   if (part === 'surface-review') {
     const id=state(app).selectedId;
+    await clickUi('ai-more');
     await clickUi('ai-brief');
+
     const brief='Warm oak, keep the sofa';
     check('shared VR keyboard edits the design brief',browser('type',brief).typed===brief&&shown('key-send'));
     await clickUi('key-send');
     check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
+    await clickUi('ai-more');
     await send('Review a layout with sliders');
     check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
@@ -203,6 +206,11 @@ try {
   }
 
   if (part === 'conversation') {
+    check('starts with a planned wall question and secondary controls tucked away',
+      inspect(workspace,'#ai-starter-0')?.text==='How long is this wall?' && !shown('ai-follow') && !shown('ai-earlier'));
+    const initialComposer=inspect(workspace,'#ai-transcript').layout.relativeCenter[1];
+    await clickUi('ai-more');
+    check('More keeps the composer steady',Math.abs(inspect(workspace,'#ai-transcript').layout.relativeCenter[1]-initialComposer)<2);
     check('Follow is off by default', !hasFollower() && followLabel() === 'Follow off');
     await clickUi('ai-follow');
     check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Follow on' &&
@@ -210,6 +218,7 @@ try {
     await clickUi('ai-follow');
     check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Follow off');
     await clickUi('ai-follow');await clickUi('ai-close');await wrist();await clickUi('ask-ai');
+    await clickUi('ai-more');
     check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Follow on'));await clickUi('ai-follow');
     const panel = layout(workspace, '#ai-body').panel.computedSize;
     const body = inspect(workspace, '#ai-body');
@@ -220,6 +229,7 @@ try {
     check('compact mode fits 700 px', await waitUntil(()=>layout(workspace,'#ai-body').panel.computedSize?.width===700));
     await clickUi('ai-size-toggle');
     check('wide mode restores 920 px', await waitUntil(()=>layout(workspace,'#ai-body').panel.computedSize?.width===920));
+    await clickUi('ai-more');
     const emptyHeight = cardHeight();
     await aim(targets().find(({ name }) => name === 'ai-transcript').position);
     check('aiming at Ask AI takes priority over the room pointer', state(app).hoveredPanel === 'workspace' && !state(app).roomPointerActive);
@@ -260,15 +270,18 @@ try {
         && calls[0].model === 'mock-vision' && calls[0].authenticated && calls[0].jsonMode
         && calls[0].stream && calls[0].viewer?.position.length===3 && calls[0].selected === 'wall' && calls[0].height === 96 && calls[0].marks.join() === 'point,area');
     check('after preview shows spatial delta badges',browser('presence').diff);
+    await clickUi('ai-more');
     check('Send shows the reply, clears the input and opens proposal review',
       replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
     check('single workspace remains open with review controls',shown('ai-send')&&shown('ai-proposal-apply')&&!shown('walk-mic')&&!shown('ai-tuck'));
     if(browser('status').voiceReplies)await clickUi('ai-voice');
-    const headerActions=['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].map(id=>inspect(workspace,'#'+id));
+    const headerActions=['ai-voice','ai-more','ai-close'].map(id=>inspect(workspace,'#'+id));
+    check('Follow, size, brief and new chat are available in More', ['ai-follow','ai-size-toggle','ai-brief','ai-new-chat'].every(shown));
     check('Ask AI action row fits without wrapping or clipping',headerActions.every(el=>el?.state.visible&&!el.state.clipped&&Math.abs(el.layout.relativeCenter[1]-headerActions[0].layout.relativeCenter[1])<2)&&!inspect(workspace,'#ai-title').state.clipped);
     await clickUi('ai-size-toggle');
-    check('compact header actions remain within the panel',await waitUntil(()=>['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
+    check('compact header actions remain within the panel',await waitUntil(()=>['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-brief','ai-more','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
     await clickUi('ai-size-toggle');
+    await clickUi('ai-more');
     const userBubble = inspect(workspace, '.chat-user-bubble');
     check('user messages align right and the assistant wraps without horizontal clipping', userBubble.layout.relativeCenter[0] > 0 &&
       replies()[0]?.state.clipped === false, JSON.stringify(userBubble.layout));
@@ -283,6 +296,7 @@ try {
     check('tapping the sent user message reopens the keyboard with the original prompt', recalled.focused && recalled.transcript === 'Make this wall 106 inches');
     browser('type', '');
     await clickUi('ai-close');
+    check('wrist review keeps Ask here within reach',shown('preview-ask-here'));
     check('the dock keeps the proposal summary after Close', summary() === 'Set wall to 106 inches', summary());
     await clickUi('proposal-revise');
     await clickUi('ai-mark');
@@ -302,11 +316,12 @@ try {
     check('Apply commits the revision as an undoable change', /^Proposal applied/.test(state(app).message) && state(app).canUndo);
 
     check('applying proposal hides spatial delta badges',!browser('presence').diff);
+    await clickUi('ai-more');
     check('inline Apply keeps the chat available', shown('ai-new-chat') && !shown('ai-proposal-apply'));
     await clickUi('ai-new-chat');
     check('New chat asks before clearing', shown('ai-new-chat') && replies().length > 0);
     await clickUi('ai-new-chat');
-    check('Confirming New chat clears the thread', !shown('ai-new-chat') && replies().length === 0);
+    check('Confirming New chat clears the thread and closes options', !shown('ai-new-chat') && !shown('ai-size-toggle') && replies().length === 0);
     await send('How tall is the wall now?');
     ({ calls, transcript } = browser('status'));
     check('a fresh question reads the committed height and produces only a reply',
@@ -676,6 +691,7 @@ try {
     cli(['xr','look-at'],{device:'headset',target:{x:0,y:1.5,z:-2}});
     await wrist();
     await sleep(300);
+    await clickUi('ai-more');
     if (!hands) {
       await clickUi('ai-follow');
       await clickUi('ai-transcript');

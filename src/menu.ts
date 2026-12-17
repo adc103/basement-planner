@@ -387,9 +387,11 @@ export class MenuSystem extends createSystem({
         openWorkspace();
       }),
     );
+    on('ai-background-finish', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'finish')));
     on('ai-background-stop', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'stop')));
     // Ask here: talk about what the right hand points at; a pause sends. (Controllers: hold left Y.)
-    on('ask-here', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'ask-here')));
+    for (const id of ['ask-here', 'preview-ask-here'])
+      on(id, () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'ask-here')));
     on('hide-area', () =>
       this.withApp((app) => {
         this.setTool(app, Tool.HideArea);
@@ -681,6 +683,11 @@ export class MenuSystem extends createSystem({
     const backgroundAI = app.getValue(AppState, 'workspaceAIProgress') ?? '';
     if (backgroundAI !== this.backgroundAI) {
       this.backgroundAI = backgroundAI;
+      const recording = app.getValue(AppState, 'workspaceVoiceState') === 'recording';
+      this.doc?.getElementById('ai-background-finish')?.setProperties({ display: recording ? 'flex' : 'none' });
+      this.doc?.getElementById<UIKit.Text>('ai-background-stop-label')?.setProperties({
+        text: recording || backgroundAI === 'Transcribing...' ? 'Cancel' : 'Stop',
+      });
       this.doc?.getElementById('ai-background')?.setProperties({ display: backgroundAI ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({ text: backgroundAI });
     }
