@@ -47,12 +47,9 @@ export class CameraBounds{
     if(surfaceProbe.hit)this.dot.position.copy(surfaceProbe.p).addScaledVector(surfaceProbe.n,.008);
     if(now>=this.next){
       this.next=now+125;
-      if(surfaceProbe.hit){
-        this.origin.copy(interaction.ray.rawOrigin);
-        this.direction.copy(interaction.ray.rawDirection);
-      }else{
-        head.getWorldPosition(this.origin);head.getWorldDirection(this.direction).negate();
-      }
+      head.getWorldPosition(this.origin);head.getWorldQuaternion(this.brackets.quaternion);
+      this.direction.set(0,0,-1).applyQuaternion(this.brackets.quaternion);
+      const comparePointer=surfaceProbe.hit&&this.temp.copy(surfaceProbe.p).sub(this.origin).normalize().dot(this.direction)>.997;
       let nearest=12,best:Entity|undefined;
       if(!spaceSetupView.hidden)for(const entity of meshes){
         const o=entity.object3D;
@@ -68,7 +65,7 @@ export class CameraBounds{
         if(!this.ray.intersectBox(this.box,this.hit))continue;
         this.hit.applyMatrix4(o.matrixWorld);
         const d=this.hit.distanceTo(this.origin);
-        if(!(d<nearest)||surfaceProbe.hit&&this.hit.distanceTo(surfaceProbe.p)>.12)continue;
+        if(!(d<nearest)||comparePointer&&Math.abs(d-this.origin.distanceTo(surfaceProbe.p))>.12)continue;
         best=entity;nearest=d;
       }
       if(this.target!==best){this.target=best;this.since=now;this.label='';}

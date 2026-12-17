@@ -624,6 +624,9 @@ try {
 
     }
     if (part === 'camera') {
+    const readback=browser('depth-roundtrip');
+    check('float depth and stereo array readback preserve GL state and millimeters',
+      readback.restored&&!readback.error&&readback.runs.every(r=>r.join(',')==='500,1000,2500,0'),JSON.stringify(readback));
     const selectedBefore = state(app).selectedId;
     const selectionBefore = state(app).selectionInfo;
     const takePhoto = async (button, gazeTarget) => {

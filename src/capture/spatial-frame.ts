@@ -75,7 +75,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const projection=Array.from(view.projectionMatrix),pose=Array.from(view.transform.matrix);
     if(!projection[0]||!projection[5]||!projection.every(Number.isFinite)||!pose.every(Number.isFinite))return;
     live.photoProjection=true;
-    const camera=(view as unknown as {camera?:Camera}).camera;
+    let camera:Camera|undefined;
+    try{camera=(view as unknown as {camera?:Camera}).camera;}catch{ /* optional camera permission */ }
     live.photoRaw=!!camera;
     const mode=session.depthUsage,format=session.depthDataFormat;
     live.photoDepth=String(mode)+' '+String(format);
@@ -121,20 +122,40 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const image=await rgb;
     if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch||!f.mm.some(Boolean))return;
     checkSurface(f,ctx);
-    let target:UV=[.5,.5];
+    let target:UV=[.5,.5],pointerUV:UV|undefined;
+    let source:NonNullable<AIPhotoContext['depthView']>['source']='view-center';
+    const [x,y,z]=ctx.cameraPosition;
+    if(ctx.gazeDirection){
+      const [dx,dy,dz]=ctx.gazeDirection;
+      const range=ctx.physicalHit?.distanceIn??80;
+      const aim=project(f,{x:x+dx*range,y:y+dy*range,z:z+dz*range});
+      if(aim){target=aim;source='head-direction';}
+    }
     if(pointer){
       const at=project(f,pointer);
       if(at)try{
         const error=distance(pointer,probe(f,at).point);
         live.photoPointerErrorIn=Math.round(error*100)/100;
-        if(error<3)target=at;
+        if(error<3){
+          pointerUV=at;
+          // A hand pressing the shutter may be far from the subject.
+          // Keep the head aim unless the two rays corroborate each other.
+          if(Math.hypot(at[0]-target[0],at[1]-target[1])<.08){target=at;source='physical-pointer';}
+        }
       }catch{ /* no reliable point */ }
     }
     if(image){
       ctx.registration='xr-view';ctx.framePixels=[image.w,image.h];f.registered=true;
       live.photoRegistration='xr-view';
     }
-    ctx.depthView={width,height,target,source:target[0]===.5&&target[1]===.5?'view-center':'physical-pointer'};
+    ctx.depthView={width,height,target,source,pointer:pointerUV};
+    if(!ctx.physicalHit)try{
+      const a=probe(f,target).point;
+      const hit:NonNullable<AIPhotoContext['physicalHit']>={kind:'surface',source:'depth',depthCheck:'depth-only',
+        point:[a.x,a.y,a.z],distanceIn:Math.round(distance(a,{x,y,z})*100)/100};
+      ctx.physicalHit=hit;
+      if(!ctx.planHit||ctx.planHit.distanceIn>hit.distanceIn)ctx.centerHit=hit;
+    }catch{ /* retain the snapshot even if the target has no depth */ }
     live.photoDepth=mode+' '+format+' captured';
     return {frame:f,image:image?.blob};
   }catch{

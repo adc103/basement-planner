@@ -1,3 +1,6 @@
+import { spatialFrame } from '../src/capture/spatial-frame';
+import { surfaceProbe } from '../src/tools/surface-probe';
+import { roomState } from '../src/app/plan-space';
 import { expect, it } from 'vitest';
 import { combine, describeRegion, probe, project, reconstruct, region, span, type Frame } from '../src/core/photo-measure';
 import { INCH_M } from '../src/core/units';
@@ -76,4 +79,35 @@ it('restricts JPEG points to registered views and keeps raw depth out of tool re
   expect(turn.edited).toBe(false);
   f.epoch++;
   expect(run('measurePhoto',line)).toHaveProperty('error');
+});
+
+it('copies the active CPU frame, rejects a hidden scan and separates hand aim from the shutter',async()=>{
+  const f=frame();
+  const data=new Float32Array(f.mm.length).fill(2);
+  const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+  const view={projectionMatrix:f.projection,transform:{matrix:f.pose}};
+  const xr={getSession:()=>({depthUsage:'cpu-optimized',depthDataFormat:'float32'}),
+    getReferenceSpace:()=>({}),getFrame:()=>({getViewerPose:()=>({views:[view]}),
+      getDepthInformation:()=>({width:f.width,height:f.height,rawValueToMeters:1,data:data.buffer,normDepthBufferFromNormView:{matrix}})})};
+  const renderer={xr,getContext:()=>({})} as unknown as Parameters<typeof spatialFrame>[0];
+  const ctx:AIPhotoContext={registration:'head-direction-only',cameraPosition:[0,0,1/INCH_M],lookDirection:[0,-1],
+    gazeDirection:[0,-1,0],centerHit:null,roomId:null,
+    physicalHit:{kind:'surface',source:'scan-box',point:[0,-3/INCH_M,1/INCH_M],distanceIn:3/INCH_M,objectSizeIn:[45,46,47]}};
+  const signal=new AbortController().signal;
+  surfaceProbe.hit=true;
+  surfaceProbe.p.set(.5,1,-2);
+  const old=roomState.ready;
+  roomState.ready=true;
+  try{
+    const shot=spatialFrame(renderer,f.transform,ctx,signal,false);
+    data.fill(0);
+    const result=await shot;
+    expect(result?.frame.mm[5100]).toBe(2000);
+    expect(ctx.physicalHit?.depthCheck).toBe('conflict');
+    expect(ctx.physicalHit?.objectSizeIn).toBeUndefined();
+    expect(ctx.depthView?.target).toEqual([.5,.5]);
+    expect(ctx.depthView?.pointer).toBeDefined();
+    expect(JSON.stringify(ctx)).not.toContain('"mm"');
+    expect(await spatialFrame(renderer,f.transform,ctx,signal,false)).toBeUndefined();
+  }finally{surfaceProbe.hit=false;roomState.ready=old;}
 });

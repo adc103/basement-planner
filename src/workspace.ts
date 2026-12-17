@@ -1074,6 +1074,8 @@ export class WorkspaceSystem extends createSystem({
         },
       });
       if (!this.request.current(request)) return;
+      if(tools.used&&pending.photos.some(p=>!!p.frame)&&(!roomState.ready||roomState.alignmentEpoch!==requestEpoch))
+        throw Error('Room alignment changed. Retake the spatial photo.');
       const beforeReply = review.activeProposal;
       if (tools.used && (session.store.plan!==base || review.previewCompareMode!==side ||
           review.comparisonFade!==fade || !review.matchesRequest(base,requestState))) {
@@ -1680,7 +1682,7 @@ export class WorkspaceSystem extends createSystem({
       const hint=size ? 'Scan near aim (W × D × H) ≈ '+size.map(n=>Math.round(n)+'″').join(' × ') :
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
-        shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'view center.'):
+        shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
         'No scan size. Mark the edges or give a measurement.';
       this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
     }

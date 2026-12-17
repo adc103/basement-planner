@@ -4,6 +4,35 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
   const action = process.env.BP_SCENARIO_AI_ACTION;
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
   return (frame ?? page).evaluate(async ({ action, prompt }) => {
+    if(action==='depth-roundtrip'){
+      // Exercise the production shader, fence, readback and state restoration
+      // with real WebGL2. IWER itself runs with depth disabled in CI.
+      const {readTexture}=await import('/src/capture/depth-readback.ts');
+      const g=document.createElement('canvas').getContext('webgl2');
+      const signal=new AbortController().signal;
+      const texture=g.createTexture(),array=g.createTexture();
+      const data=new Float32Array([.5,1,2.5,0]);
+      g.bindTexture(g.TEXTURE_2D,texture);
+      g.texImage2D(g.TEXTURE_2D,0,g.R32F,2,2,0,g.RED,g.FLOAT,data);
+      g.bindTexture(g.TEXTURE_2D_ARRAY,array);
+      g.texImage3D(g.TEXTURE_2D_ARRAY,0,g.R32F,2,2,2,0,g.RED,g.FLOAT,new Float32Array([0,0,0,0,...data]));
+      g.enable(g.SCISSOR_TEST);g.enable(g.BLEND);g.viewport(1,2,13,17);
+      g.activeTexture(g.TEXTURE1);
+      const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+      const runs=[];
+      try{
+        for(const layered of [false,true]){
+          const bytes=await readTexture(g,layered?array:texture,2,2,signal,{matrix,scale:1,array:layered,layer:1});
+          runs.push([0,4,8,12].map(i=>bytes[i]+256*bytes[i+1]));
+        }
+        const restored=g.getParameter(g.ACTIVE_TEXTURE)===g.TEXTURE1&&g.isEnabled(g.SCISSOR_TEST)&&
+          g.isEnabled(g.BLEND)&&g.getParameter(g.VIEWPORT).join(',')==='1,2,13,17'&&!g.getParameter(g.PIXEL_PACK_BUFFER_BINDING);
+        g.activeTexture(g.TEXTURE0);
+        return {runs,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
+      } finally {
+        g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }
     if (action === 'surface-state') {
       const {appContext}=await import('/src/app/context.ts');
       const {store,review}=appContext().session;

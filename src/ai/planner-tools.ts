@@ -20,12 +20,12 @@ const reference=z.strictObject({kind:z.enum(['viewer','gaze','mark','wall','fixt
 const unit=number.min(0).max(1);
 const uv=z.tuple([unit,unit]);
 const index=z.number().int().min(0).max(3);
-const sample=z.strictObject({photoIndex:index,at:uv.optional()});
+const sample=z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional()});
 const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measureId:id,end:z.enum(['a','b'])})]);
 const schemas={
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
-  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),box:z.tuple([unit,unit,unit,unit]).optional()}),
+  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
@@ -96,6 +96,11 @@ export class PlannerTurn {
     if(f.epoch!==this.input.epoch)throw Error('Room alignment changed. Retake the photo.');
     if((s.at||explicit)&&(!f.registered||photo.context.registration!=='xr-view'))
       throw Error('Image is not registered. Omit coordinates to inspect the physical shutter target.');
+    if(s.pointer){
+      const at=photo.context.depthView.pointer;
+      if(!at||s.at)throw Error('A verified pointer target is required, without at.');
+      return {f,at};
+    }
     return {f,at:s.at??photo.context.depthView.target};
   }
   private endpoint(e:z.infer<typeof endpoint>):Anchor{
