@@ -828,6 +828,33 @@ export class ProposalReview {
   includesChange(index: number): boolean {
     return this.included[index] === true;
   }
+  /** Resolve while the operation is included, before dropping its references. */
+  changeTarget(index: number): { kind: ProposalTarget | 'hidden-region' | 'floor'; id: string } | undefined {
+    const c = this.activeProposal?.changes[index];
+    if (!c || !this.includesChange(index)) return;
+    const target = (kind: ProposalTarget, id?: string) =>
+      id ? {kind, id: this.resolveReference(kind,id)} : undefined;
+    const created = this.creationIds.get(index);
+    switch (c.kind) {
+      case 'addWall': return target('wall', created);
+      case 'addOpening': return target('door', created);
+      case 'addCutout': return target('cutout', created);
+      case 'patchWall': case 'deleteWall': return target('wall', c.id);
+      case 'patchOpening': case 'deleteOpening': return target('door', c.id);
+      case 'patchCutout': case 'deleteCutout': return target('cutout', c.id);
+      case 'placeFixture': return {kind:'fixture', id:c.fixture.id};
+      case 'patchFixture': case 'deleteFixture': return {kind:'fixture', id:c.id};
+      case 'patchRoom': return target('room', c.id);
+      case 'upsertRoom': return target('room', c.id ?? c.ref ??
+        this.after?.rooms.find(r=>r.seed.x===c.seed.x && r.seed.y===c.seed.y)?.id ?? created);
+      case 'hideRealRegion': return {kind:'hidden-region', id:c.region.id};
+      case 'restoreRealRegion': return {kind:'hidden-region', id:c.id};
+      case 'patchSettings': return c.patch.defaultFloorFinish ? {kind:'floor',id:''} : undefined;
+      case 'setSurfaceMaterial':
+        if (c.target==='default-floor') return {kind:'floor',id:''};
+        return target(c.target==='wall' ? 'wall' : c.target==='fixture' ? 'fixture' : 'room',c.id);
+    }
+  }
   get selectedProposal(): Proposal | null {
     return this.activeProposal && this.keptCount
       ? {
