@@ -482,6 +482,8 @@ export function replaceExistingWalls(
     seenSide?: Vec2;
   }>,
   height: number,
+  // A scan segment can match several independently edited pieces.
+  imported?: Map<string, number>,
 ): number {
   /** How far a wall may sit from its new line and still be the same wall, inches. */
   const MATCH_IN = 8;
@@ -577,6 +579,7 @@ export function replaceExistingWalls(
     const sg = segments[m.seg]!;
     for (const w of m.walls) {
       const dw = d.walls.find((x) => x.id === w.id)!;
+      imported?.set(dw.id, m.seg);
       dw.height = height;
       // A thickness you set yourself stays; otherwise the scan's, and where it came from.
       if (dw.thicknessFrom !== 'manual') {
@@ -627,6 +630,7 @@ export function replaceExistingWalls(
       source: 'scan',
     });
     if (!id) continue;
+    imported?.set(id, i);
     markThicknessSource(
       d,
       d.walls.find((x) => x.id === id)!,

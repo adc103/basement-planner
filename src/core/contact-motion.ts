@@ -43,11 +43,21 @@ export class ContactMotion {
   }
 
   update(plan: Plan, hit: WallPick, dt: number): boolean {
+    if (hit.wall.kind !== 'existing' || hit.wall.demolish || hit.opening) {
+      this.reset();
+      return true;
+    }
     if (this.wall !== hit.wall.id || !this.plan) this.age = 0;
+    this.wall = hit.wall.id;
+    // Check the actual aim before the stationary-grid shortcut. Crossing a
+    // narrow cut boundary must remove the whole halo immediately.
+    if (!this.solid(plan, hit.along, hit.height, 0)) {
+      this.reset();
+      return true;
+    }
     if (this.age >= 0.28 && this.plan === plan && Math.abs(this.u - hit.along) < 0.12 &&
         Math.abs(this.v - hit.height) < 0.12) return false;
     this.plan = plan;
-    this.wall = hit.wall.id;
     this.u = hit.along;
     this.v = hit.height;
     this.age += Math.min(0.033, dt);
@@ -67,7 +77,7 @@ export class ContactMotion {
         if (behind <= 0) continue;
         const crest = Math.max(0, 1 - Math.abs(behind - 0.6) * 1.4);
         const radius = (0.096 + 0.05 * crest) * (1 - r2 / 19) * Math.min(1, behind * 2);
-        if (radius < 0.022 || !this.solid(plan, u, v)) continue;
+        if (radius < 0.022 || !this.solid(plan, u, v, radius)) continue;
         const k = this.count++ * 3;
         this.dots[k] = u;
         this.dots[k+1] = v;
@@ -77,17 +87,26 @@ export class ContactMotion {
     return true;
   }
 
-  private solid(plan: Plan, u: number, v: number): boolean {
+  private solid(plan: Plan, u: number, v: number, margin: number): boolean {
     for (let i = 0; i < plan.openings.length; i++) {
       const o = plan.openings[i];
-      if (o.wallId === this.wall && Math.abs(u - o.offset) <= o.width / 2 + 0.15 &&
-          v >= o.sill - 0.15 && v <= o.sill + o.height + 0.15) return false;
+      if (o.wallId === this.wall && Math.abs(u - o.offset) <= o.width / 2 + margin &&
+          v >= o.sill - margin && v <= o.sill + o.height + margin) return false;
     }
     this.point.u = u;
     this.point.v = v;
     for (let i = 0; i < plan.cutouts.length; i++) {
       const c = plan.cutouts[i];
-      if (c.wallId === this.wall && insideOutline(this.point, c.points)) return false;
+      if (c.wallId !== this.wall) continue;
+      if (insideOutline(this.point, c.points)) return false;
+      // Account for the full dot radius on diagonal and concave edges.
+      for (let j=0; j<c.points.length; j++) {
+        const a = c.points[j], b = c.points[(j+1)%c.points.length];
+        const x = u-a.u, y = v-a.v, dx = b.u-a.u, dy = b.v-a.v;
+        const t = Math.max(0, Math.min(1, (x*dx+y*dy)/(dx*dx+dy*dy || 1)));
+        const ex = x-t*dx, ey = y-t*dy;
+        if (ex*ex + ey*ey <= margin*margin) return false;
+      }
     }
     return true;
   }

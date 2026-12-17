@@ -286,7 +286,13 @@ export class RealToolsSystem extends createSystem({
     );
     const n = this.wallHitCache.n.set(hit.normal.x, 0, hit.normal.z);
     if (n.x * r.dir.x + n.z * r.dir.z > 0) n.negate();
-    if (interaction.roomPointerActive) ctx.contact?.aim(plan, hit, transform.theta);
+    if (interaction.roomPointerActive && layerShown(ctx.app,'realWalls')) {
+      const shown = session.review.effectivePlan(plan);
+      // The measurement picker targets the base plan. Never light a different
+      // preview wall using the base hit, even if the two still share an ID.
+      if (shown.walls === plan.walls && shown.nodes === plan.nodes)
+        ctx.contact?.aim(shown, hit, transform.theta);
+    }
     return this.wallHitCache;
   }
 
