@@ -356,7 +356,7 @@ export class AlignmentSystem extends createSystem({
         this.refRings[i]!.position.set(p.x, 0.004, p.z);
         this.refRings[i]!.scale.setScalar(next ? 1.4 : 1);
         this.refLabels[i]!.position.set(p.x, 0.3, p.z);
-        this.refLabels[i]!.material.opacity = next ? 1 : 0.55;
+        this.refLabels[i]!.userData.alpha = next ? 1 : 0.55;
       });
     }
     const first = this.picks[0];

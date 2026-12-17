@@ -111,12 +111,20 @@ export function scaleReadable(head: { x: number; y: number; z: number }): void {
   for (const s of READABLE) {
     if (!s.parent) continue;
     const p = s.getWorldPosition(tmp);
-    const k = Math.min(4, Math.max(1, Math.hypot(p.x - head.x, p.y - head.y, p.z - head.z) / 1.2));
+    const dist = Math.hypot(p.x - head.x, p.y - head.y, p.z - head.z);
+    const k = Math.min(4, Math.max(1, dist / 1.2));
     const b = s.userData.base as { x: number; y: number };
     s.scale.set(b.x * k, b.y * k, 1);
+    // Labels across the basement (seen through ghost walls) fade out: the rooms around you keep theirs.
+    // An owner dims its own label with userData.alpha (0-1).
+    const fade = Math.min(1, Math.max(0, (FADE_OUT_M - dist) / (FADE_OUT_M - FADE_FROM_M)));
+    s.material.opacity = fade * ((s.userData.alpha as number | undefined) ?? 1);
   }
   declutter(head);
 }
+/** Labels start fading this far from you (metres) and are gone at FADE_OUT_M. */
+const FADE_FROM_M = 6;
+const FADE_OUT_M = 8;
 const tmp = new Vector3();
 
 /**
@@ -131,7 +139,7 @@ const order: Sprite[] = [];
 function declutter(head: { x: number; y: number; z: number }): void {
   order.length = 0;
   for (const s of READABLE) {
-    if (!s.parent || !s.visible) continue;
+    if (!s.parent || !s.visible || s.material.opacity < 0.05) continue;
     // Where its owner put it (our last nudge is undone first).
     const nudge = (s.userData.nudge as number | undefined) ?? 0;
     if (s.userData.nudgedY !== undefined && s.position.y !== s.userData.nudgedY) s.userData.nudge = 0;
