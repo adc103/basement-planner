@@ -1,4 +1,4 @@
-import { plannerDefinitions, type PlannerTurn, type ToolName } from './planner-tools.js';
+import type { PlannerTurn, ToolName } from './planner-tools.js';
 import type { CallBatch } from './client.js';
 import { proposalProblems, type PlanProblem } from '../core/proposal-check.js';
 import { MAX_FILES, MAX_PDF_BYTES, MAX_TEXT_BYTES, type AIFileAttachment } from './attachments.js';
@@ -388,7 +388,7 @@ export const aiService = {
     }
     messages.push(user);
     const tools=input.tools;
-    const batch:CallBatch|undefined=tools ? {definitions:plannerDefinitions,calls:[]} : undefined;
+    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[]} : undefined;
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
     // A valid proposal sent back once for its problems; returned as is if the fix fails.

@@ -65,12 +65,14 @@ it('restricts JPEG points to registered views and keeps raw depth out of tool re
   const turn=new PlannerTurn({plan:store.plan,marks:[{id:'p',kind:'point',surface:'wall',x:0,y:0,z:0}],
     photos:[{context,frame:f}],epoch:1},review,[]);
   const run=(name:string,args:unknown)=>turn.execute({id:'t',type:'function',function:{name,arguments:JSON.stringify(args)}},()=>{});
+  expect(turn.definitions).toHaveLength(13);
   const line={photoIndex:0,start:[.25,.5],end:[.75,.5]};
   expect(run('measurePhoto',line)).toHaveProperty('error');
   expect(run('probeSurface',{photoIndex:0})).toHaveProperty('point');
   expect(run('probeSurface',{photoIndex:1})).toHaveProperty('error');
   expect(run('measureBetween',{from:{markId:'p'},to:{photoIndex:0}})).toHaveProperty('distanceIn');
   context.registration='xr-view';
+  expect(turn.definitions).toHaveLength(14);
   const result=run('measurePhoto',line);
   expect(result).toHaveProperty('distanceIn');
   expect(JSON.stringify(result)).not.toContain('"mm"');

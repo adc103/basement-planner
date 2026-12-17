@@ -94,9 +94,12 @@ void main(){
   const sync=fence, deadline=performance.now()+750;
   return new Promise<Uint8Array>((resolve,reject)=>{
     const poll=()=>{
-      if(signal.aborted||g.isContextLost()||performance.now()>deadline)return reject(Error('Readback expired'));
+      if(signal.aborted||g.isContextLost())return reject(Error('Readback expired'));
       const status=g.clientWaitSync(sync,0,0);
-      if(status===g.TIMEOUT_EXPIRED){setTimeout(poll,8);return;}
+      if(status===g.TIMEOUT_EXPIRED){
+        if(performance.now()>deadline)return reject(Error('Readback expired'));
+        setTimeout(poll,8);return;
+      }
       if(status===g.WAIT_FAILED)return reject(Error('Readback failed'));
       const previous=g.getParameter(g.PIXEL_PACK_BUFFER_BINDING);
       try{

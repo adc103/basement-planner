@@ -143,6 +143,17 @@ export class PlannerTurn {
     this.context={view:this.before?'before':this.existing?'after':'committed',changes:changes(this.draft),
       recentEdits:history,swatches:colors};
   }
+  get definitions(){
+    const frames=this.input.photos;
+    const hasDepth=frames?.some(p=>p.frame&&p.frame.epoch===this.input.epoch);
+    const aligned=hasDepth&&frames?.some(p=>p.frame?.registered&&p.context?.registration==='xr-view'&&p.frame.epoch===this.input.epoch);
+    return plannerDefinitions.filter(d=>{
+      if(d.type!=='function')return true;
+      const name=d.function.name;
+      if(name==='measurePhoto')return aligned;
+      return hasDepth||!['probeSurface','inspectObject','inspectPhotoRegion'].includes(name);
+    });
+  }
   get plan() {return this.before ? this.input.plan : this.draft.previewPlan ?? this.input.plan;}
   get proposal() {return this.draft.activeProposal;}
   get edited() {return this.dirty;}
