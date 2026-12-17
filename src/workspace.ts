@@ -1,3 +1,4 @@
+import { followUpSubject, measureSubject, validSubject } from './core/ai-followup.js';
 import { WorkspaceAttachments, type AttachmentSet } from './ui/workspace-attachments.js';
 import { answerSurface, cardNote } from './core/answer-card.js';
 import type { AISelection, AIViewer } from './core/aiContext.js';
@@ -82,6 +83,7 @@ export class WorkspaceSystem extends createSystem({
   private askListening = false;
   private askHeld = false;
   private askedHere?: { pointed: { x: number; y: number; z: number } | null };
+  private lastSubject: AISelection | null = null;
   private baseId = '';
   private open = false;
   private marking = false;
@@ -272,7 +274,7 @@ export class WorkspaceSystem extends createSystem({
       if (now > this.resetChatUntil) {
         this.resetChatUntil = now + 4500;
         this.setText('ai-new-chat-label', 'Tap again');
-        this.say('Tap New chat again to clear this conversation and its attachments.');
+        this.say('Tap again to clear chat, marks and attachments. The current preview stays.');
         return;
       }
       this.resetConversation();
@@ -364,6 +366,14 @@ export class WorkspaceSystem extends createSystem({
     xr.addEventListener('sessionend', end);
     this.cleanupFuncs.push(
       () => xr.removeEventListener('sessionend', end),
+      appContext().session.store.subscribe((_plan, reason) => {
+        if (reason === 'load') {
+          this.lastSubject = null;
+          this.request.forget();
+          if (this.request.busy) this.cancelAIRequest();
+          this.markings.clear();
+        }
+      }),
       appContext().session.onStartOver(() => this.resetConversation()),
     );
     this.cleanupFuncs.push(() => {
@@ -397,6 +407,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.None);
     }
     if (this.baseId !== current.createdAt) {
+      this.lastSubject = null;
       this.baseId = current.createdAt;
       this.markings.clear();
     }
@@ -871,6 +882,8 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.request.forget();
+    this.lastSubject = null;
+    this.markings.clear();
     this.retryDraft = null;
     this.cancelCamera();
     this.clearPhotos();
@@ -936,7 +949,13 @@ export class WorkspaceSystem extends createSystem({
     const id = here ? here.selection?.id : this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
     this.inspectorSelection = undefined;
     const marks = structuredClone(this.markings.marks);
-    const viewer = here?.viewer ?? this.captureViewer();
+    const visible = review.effectivePlan(base);
+    const attached = this.attachments.photos.length > 0 || this.attachments.files.length > 0;
+    const direct = kind && kind !== 'none' && id ? {kind,id} : null;
+    const selection = direct ?? (!marks.length && !attached ? followUpSubject(visible,prompt,this.lastSubject) : null);
+    const simple = !attached && (!marks.length || (here && marks.length === 1 && marks[0].kind === 'point'));
+    const local = simple ? measureSubject(visible, selection, prompt) : undefined;
+    const viewer = here?.viewer ?? (local ? null : this.captureViewer());
     this.presence.clearFocus();
     const mark = marks.at(-1);
     const anchor =
@@ -948,25 +967,26 @@ export class WorkspaceSystem extends createSystem({
               y: mark.points.reduce((n, p) => n + p[1], 0) / mark.points.length,
               z: mark.points.reduce((n, p) => n + p[2], 0) / mark.points.length,
             }
-          : kind && id
-            ? elementAnchor(review.effectivePlan(base), kind, id)
+          : selection
+            ? elementAnchor(visible, selection.kind, selection.id)
             : undefined;
-    this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
+    if (!local && viewer) this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
     const request = this.request.start(session, userMessage);
     const pending = this.takePendingDraft(draft);
     this.clearTranscript();
     this.refreshChatControls(true);
     this.chat?.beginAssistantTurn();
-    this.setProgress('prepare');
+    if (!local) this.setProgress('prepare');
     const voiceMode = this.voiceReplies;
     let openCamera = false;
     try {
-      const result = await aiService.ask({
+      const result: AIResult = local ?? await aiService.ask({
+        askHere: !!here,
         config,
         voiceMode,
         plan: base,
         marks,
-        selection: kind && kind !== 'none' && id ? { kind, id } : null,
+        selection,
         prompt,
         viewer,
         hasCapture: !!captureService.current?.meta.hasSplat && !!captureService.current?.meta.pose && roomState.ready,
@@ -988,8 +1008,20 @@ export class WorkspaceSystem extends createSystem({
         },
       });
       if (!this.request.current(request)) return;
+      const beforeReply = review.activeProposal;
       const response = this.finishAIReply(session, result, requestState);
       this.request.remember(prompt, response);
+      const focus = result.focus;
+      const current = review.effectivePlan(session.store.plan);
+      this.lastSubject = null;
+      if (!result.issue && !result.warnings?.length && (!result.proposal || review.activeProposal !== beforeReply && review.isCurrent(session.store.plan))) {
+        if (focus?.length === 1) {
+          const {kind,id} = focus[0];
+          this.lastSubject = validSubject(current, {kind, id:review.resolveReference(kind,id)});
+        } else if (!focus?.length && !result.proposal) {
+          this.lastSubject = validSubject(current,selection);
+        }
+      }
       this.disposePendingDraft();
       this.paintPhotos();
       openCamera = result.action === 'openCamera';
@@ -1321,7 +1353,7 @@ export class WorkspaceSystem extends createSystem({
     // Typed text needs no recording; busy until it is sent.
     const listening =
       typed === undefined
-        ? this.voice.listen(config, hold, () => say(app, 'Transcribing...'))
+        ? this.voice.listen(config, hold, () => say(app, 'Transcribing...'), true)
         : Promise.resolve(typed.trim());
     this.refreshChatControls(true);
     if (pointed) this.presence.think(pointed);

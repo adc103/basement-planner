@@ -81,6 +81,12 @@ export class SilenceDetector {
     return elapsedMs >= this.maximumMs || (this.speech && elapsedMs - this.lastSpeech >= this.silenceMs);
   }
 }
+/** Dictation allows time to compose. Wrist questions can finish earlier.
+ * Held controller input always waits for release or the safety cap. */
+export function recordingDetector(hold: boolean, askHere: boolean) {
+  return new SilenceDetector(0.015, hold ? Infinity : askHere ? 900 : 1300);
+}
+
 export class VoiceRecorder {
   level = 0;
   private recorder: MediaRecorder | null = null;
@@ -93,7 +99,7 @@ export class VoiceRecorder {
    * Record until a pause after speech (or 30 s). With hold, a pause does not
    * end it: finish() does, as when a held talk button is released.
    */
-  async record(signal: AbortSignal, { hold = false } = {}): Promise<Blob> {
+  async record(signal: AbortSignal, { hold = false, askHere = false } = {}): Promise<Blob> {
     this.finishRequested = false;
     if (
       !navigator.mediaDevices?.getUserMedia ||
@@ -127,7 +133,7 @@ export class VoiceRecorder {
       this.recorder = recorder;
       const chunks: Blob[] = [];
       return await new Promise<Blob>((resolve, reject) => {
-        const detector = hold ? new SilenceDetector(0.015, Infinity) : new SilenceDetector(),
+        const detector = recordingDetector(hold, askHere),
           buffer = new Float32Array(analyser.fftSize),
           started = performance.now();
         abort = () => {
@@ -248,6 +254,9 @@ export function spokenText(text: string): string {
     .filter((block) => block.kind !== 'code')
     .map((b) => b.text.replace(/^[-*]\s+/, ''))
     .join('. ')
+    // Expand architectural fractions before the general feet/inches rules.
+    .replace(/(?:(\d+) )?(\d+)\/(2|4|8|16)"/g, (_m, whole, n, d) =>
+      (Number(whole ?? 0) + Number(n) / Number(d)) + '"')
     .replace(
       /(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)\s*"/g,
       (_m, f, i) => `${f} ${Number(f) === 1 ? 'foot' : 'feet'} ${i} ${Number(i) === 1 ? 'inch' : 'inches'}`,

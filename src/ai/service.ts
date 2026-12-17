@@ -56,6 +56,8 @@ export type AIResult = {
 export interface AIRequest {
   hasCapture?: boolean;
   voiceMode?: boolean;
+  /** A temporary point created for this single Ask Here utterance. */
+  askHere?: boolean;
   config: AIConfig;
   plan: Plan;
   marks: readonly SpatialMark[];
@@ -84,12 +86,12 @@ const EDIT_VERB =
 
 function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number): string | undefined {
   if (
-    !input.voiceMode ||
+    (!input.voiceMode && !input.askHere) ||
     !input.config.voiceModel ||
     photoCount ||
     fileCount ||
     input.activeProposal ||
-    input.marks.length
+    (input.marks.length && (!input.askHere || input.marks.length !== 1 || input.marks[0].kind !== 'point'))
   )
     return;
   const request = input.prompt
@@ -99,6 +101,8 @@ function voiceModelFor(input: AIRequest, photoCount: number, fileCount: number):
       '',
     );
   if (
+    (input.askHere && (!/^(?:what|how|which|where|why|is|are|does|do|would|will)\b/i.test(request) ||
+      /\b(?:add|build|change|create|delete|design|edit|furnish|generate|hide|install|make|move|paint|place|put|remove|replace|resize|rotate|set|show|swap|turn|update)\b/i.test(request))) ||
     EDIT_VERB.test(request) ||
     /\b(?:design|create|generate|propose|model|build|furnish) (?:me )?(?:a|an|the|this|my|our) (?:new |different )?(?:3d |floor )?(?:model|layout|plan|room|basement|furniture)\b/i.test(
       request,

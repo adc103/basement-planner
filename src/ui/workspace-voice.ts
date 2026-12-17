@@ -35,14 +35,14 @@ export class WorkspaceVoice {
    * Resolves to the text, or null when cancelled; throws when recording or
    * transcribing fails. busy is true from the call until it settles.
    */
-  async listen(config: AIConfig, hold: boolean, onTranscribing?: () => void): Promise<string | null> {
+  async listen(config: AIConfig, hold: boolean, onTranscribing?: () => void, askHere = false): Promise<string | null> {
     this.playback.stop();
     const controller = new AbortController();
     this.request = controller;
     const current = () => !controller.signal.aborted && this.request === controller;
     try {
       const recorder = (this.recorder = new VoiceRecorder());
-      const recorded = await recorder.record(controller.signal, { hold });
+      const recorded = await recorder.record(controller.signal, { hold, askHere });
       if (!current()) return null;
       this.transcribing = true;
       onTranscribing?.();
