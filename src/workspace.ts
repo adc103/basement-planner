@@ -63,6 +63,7 @@ import { setSpatialParam } from './app/spatial-surface-actions.js';
 const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
 
 const PROGRESS: Record<AIProgress, string> = {
+  inspectSpace: 'Checking nearby objects',
   inspectPlan: 'Inspecting your layout',
   measure: 'Measuring dimensions',
   checkClearances: 'Checking clearances',
@@ -1610,7 +1611,8 @@ export class WorkspaceSystem extends createSystem({
     this.photoCamera.open();
   }
 
-  private photoContext(): AIPhotoContext {
+  private photoContext(): AIPhotoContext | undefined {
+    if (!roomState.ready) return;
     const { session, transform } = appContext();
     const head = this.player.head;
     head.getWorldPosition(this.headPosition);
@@ -1625,6 +1627,7 @@ export class WorkspaceSystem extends createSystem({
       transform,
       this.queries.meshes.entities,
       this.world.getSystem(DepthSensingSystem)?.cpuDepthData[0],
+      this.world.renderer.xr.getCamera().cameras[0],
     );
     return buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
   }
@@ -1648,8 +1651,14 @@ export class WorkspaceSystem extends createSystem({
     this.paintPhotos();
     if (!this.open) return;
     setPanelActive(this.panel, true);
-    if (shot.photo)
-      this.say(`${this.attachments.photos.length}/4 photos attached. Add another angle or send your request.`);
+    if (shot.photo) {
+      const hit=shot.photo.context?.physicalHit;
+      const size=hit?.objectSizeIn;
+      const hint=size ? 'Scan near aim (W × D × H) ≈ '+size.map(n=>Math.round(n)+'″').join(' × ') :
+        hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
+        'No scan size. Mark the edges or give a measurement.';
+      this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
+    }
     else this.say('The browser could not provide a camera frame. Check camera permission and try again.', 'error');
   }
 }

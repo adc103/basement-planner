@@ -1,11 +1,30 @@
-import { Box3, Matrix4, Ray, Vector3, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
+import { Box3, Matrix4, Ray, Vector3, XRMesh, XRPlane, type Camera, type Entity } from '@iwsdk/core';
 import { worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
 import type { AIDetectedObject, AIPhotoSurfaceHit } from '../core/aiContext.js';
 import { roomState } from '../app/plan-space.js';
 import { spaceSetupView } from '../plan/space-setup.js';
 
-/** Intersect the camera center ray with the bounded polygons from Space Setup.
+type Depth = Pick<XRCPUDepthInformation,'getDepthInMeters'>;
+
+const shell=/^(wall|wall_face|floor|ceiling|global|global_mesh|room)$/i;
+
+// Sample the XR view only at capture. A mixed foreground/background edge
+// cannot corroborate a scan. The RGB stream has no registered pixel mapping.
+function depthPatch(depth:Depth, u:number, v:number): number | 'mixed' | undefined {
+  if (!(u>.01 && u<.99 && v>.01 && v<.99)) return;
+  try {
+    const samples=[depth.getDepthInMeters(u,v),depth.getDepthInMeters(u-.006,v),
+      depth.getDepthInMeters(u+.006,v),depth.getDepthInMeters(u,v-.006),depth.getDepthInMeters(u,v+.006)]
+      .filter(n=>Number.isFinite(n) && n>0 && n<15).sort((a,b)=>a-b);
+    if (!samples.length) return;
+    const median=samples[Math.floor(samples.length/2)];
+    if (samples.length<3 || samples.at(-1)!-samples[0]>Math.max(.08,median*.06)) return 'mixed';
+    return median;
+  } catch { return undefined; } // expired frame
+}
+
+/** Intersect the head center ray with the bounded polygons from Space Setup.
  * No right-hand hit-test is used. XR plane polygons live in local X/Z. */
 export class HeadGazeSurfaces {
   private readonly inverse = new Matrix4();
@@ -23,12 +42,13 @@ export class HeadGazeSurfaces {
     this.bounds.min.fromArray(entity.getVectorView(XRMesh, 'min'));
     this.bounds.max.fromArray(entity.getVectorView(XRMesh, 'max'));
     this.dimensions.fromArray(entity.getVectorView(XRMesh, 'dimensions'));
-    return !this.bounds.isEmpty() && this.dimensions.x > 0 && this.dimensions.y > 0 && this.dimensions.z > 0 &&
+    return !this.bounds.isEmpty() && [this.bounds.min,this.bounds.max].every(p=>Number.isFinite(p.x+p.y+p.z)) && this.dimensions.x > 0 && this.dimensions.y > 0 && this.dimensions.z > 0 &&
       Number.isFinite(this.dimensions.x + this.dimensions.y + this.dimensions.z);
   }
 
-  private sizeIn(): [number, number, number] {
-    return [this.dimensions.x / INCH_M, this.dimensions.z / INCH_M, this.dimensions.y / INCH_M];
+  private sizeIn(matrix: Matrix4): [number, number, number] {
+    const s=this.localDir.setFromMatrixScale(matrix);
+    return [this.dimensions.x*s.x / INCH_M, this.dimensions.z*s.z / INCH_M, this.dimensions.y*s.y / INCH_M];
   }
 
   /** Snapshot bounded physical objects only when sending a request (not every frame). */
@@ -42,15 +62,17 @@ export class HeadGazeSurfaces {
       this.bounds.getCenter(this.point).applyMatrix4(object.matrixWorld);
       const p = worldToPlan(transform, this.point);
       if (!Number.isFinite(p.x + p.y + this.point.y)) continue;
-      objects.push({ label: entity.getValue(XRMesh, 'semanticLabel') || 'object',
-        center: [p.x, p.y, this.point.y / INCH_M], size: this.sizeIn() });
+      const label=entity.getValue(XRMesh,'semanticLabel') || 'object';
+      const size=this.sizeIn(object.matrixWorld);
+      if (shell.test(label) || !size.every(n=>Number.isFinite(n) && n>0)) continue;
+      objects.push({ label, center:[p.x,p.y,this.point.y / INCH_M], size });
       if (objects.length >= 64) break;
     }
     return objects;
   }
 
   hit(planes: Iterable<Entity>, origin: Vector3, direction: Vector3, transform: PlanTransform, meshes: Iterable<Entity> = [],
-      depth?: Pick<XRCPUDepthInformation, 'getDepthInMeters'> | null): AIPhotoSurfaceHit | null {
+      depth?: Depth | null, eye?: Camera): AIPhotoSurfaceHit | null {
     // Grounding needs a trustworthy room-to-plan transform, not visible
     // wall outlines. The hidden flag is an emulator hook for missing scan data.
     if (!roomState.ready) return null;
@@ -67,23 +89,12 @@ export class HeadGazeSurfaces {
       if (!this.ray.intersectBox(this.bounds, this.point)) continue;
       this.point.applyMatrix4(object.matrixWorld);
       const meters = this.point.distanceTo(origin);
-      if (meters < best) {
+      if (meters > 0 && meters < best) {
         best = meters;
         this.bestPoint.copy(this.point);
         label = entity.getValue(XRMesh, 'semanticLabel') || 'object';
-        size = this.sizeIn();
+        size = this.sizeIn(object.matrixWorld);
       }
-    }
-    // Depth can report an unscanned object in front of a recorded plane.
-    // A bounded mesh hit carries its own dimensions, so keep it when present.
-    if (!size && depth) {
-      try {
-        const meters = depth.getDepthInMeters(0.5, 0.5);
-        if (Number.isFinite(meters) && meters > 0 && meters < best) {
-          best = meters;
-          this.bestPoint.copy(origin).addScaledVector(direction, meters);
-        }
-      } catch { /* depth can become invalid when the XR frame expires */ }
     }
     if (!spaceSetupView.hidden) for (const entity of planes) {
       const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as { polygon?: DOMPointReadOnly[] } | undefined;
@@ -109,9 +120,39 @@ export class HeadGazeSurfaces {
       const meters = this.point.distanceTo(origin);
       if (meters < best) { best = meters; this.bestPoint.copy(this.point); label = undefined; size = undefined; }
     }
-    if (best === 15) return null;
-    const p = worldToPlan(transform, this.bestPoint);
-    return { kind: 'surface', point: [p.x, p.y, this.bestPoint.y / INCH_M], distanceIn: best / INCH_M,
-      ...(size ? { semanticLabel: label, objectSizeIn: size } : {}) };
+    let source: NonNullable<AIPhotoSurfaceHit['source']> = size ? 'scan-box' : 'scan-plane';
+    let agreement: AIPhotoSurfaceHit['depthCheck']='unavailable';
+    if (depth) {
+      let u=.5,v=.5;
+      if (eye) {
+        // XR projection can be asymmetric. Project the head direction into
+        // the eye whose depth data we sample, not into the video canvas.
+        this.point.copy(direction).transformDirection(eye.matrixWorldInverse).applyMatrix4(eye.projectionMatrix);
+        u=(1+this.point.x)/2;
+        v=(1-this.point.y)/2;
+      }
+      const sample=depthPatch(depth,u,v);
+      if (sample==='mixed') {
+        agreement='mixed';
+        size=undefined;
+      } else if (sample!==undefined) {
+        const conflict=best<15 && Math.abs(sample-best)>Math.max(.1,.08*best);
+        agreement=conflict ? 'conflict' : best<15 ? 'consistent' : 'depth-only';
+        if (conflict || best===15) {
+          source='depth';
+          best=sample;
+          this.bestPoint.copy(origin).addScaledVector(direction,best);
+          label=undefined;
+          size=undefined;
+        }
+      }
+    }
+    if (best===15) return null;
+    const p=worldToPlan(transform,this.bestPoint);
+    if (!Number.isFinite(p.x+p.y+this.bestPoint.y)) return null;
+    if (size && (!size.every(n=>Number.isFinite(n) && n>0) ||
+        shell.test(label ?? ''))) size=undefined;
+    return {kind:'surface',source,depthCheck:agreement,point:[p.x,p.y,this.bestPoint.y/INCH_M],distanceIn:best/INCH_M,
+      ...(size ? {semanticLabel:label,objectSizeIn:size} : {})};
   }
 }

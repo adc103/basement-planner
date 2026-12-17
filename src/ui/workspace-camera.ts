@@ -97,7 +97,7 @@ export class WorkspaceCamera {
    * Take a photo. context is read again at the camera frame, so the photo
    * carries the head pose it was taken with; annotate draws on the frame.
    */
-  async take(context: () => AIPhotoContext, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Shot> {
+  async take(context: () => AIPhotoContext | undefined, annotate: (ctx: CanvasRenderingContext2D) => void): Promise<Shot> {
     const request = new AbortController();
     this.request = request;
     feedback.emit('shutter');
@@ -105,13 +105,14 @@ export class WorkspaceCamera {
     let photo: WorkspacePhoto | undefined;
     let taken: WorkspacePhoto | undefined;
     try {
-      let at = context();
+      let at: AIPhotoContext | undefined;
       const video = this.video ?? (await this.previewReady);
       request.signal.throwIfAborted();
       const blob = await captureService.takePhoto(
         request.signal,
         (ctx) => {
           at = context();
+          if (at) at.framePixels=[ctx.canvas.width,ctx.canvas.height];
           annotate(ctx);
         },
         video,

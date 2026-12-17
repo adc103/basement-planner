@@ -5,7 +5,7 @@ import { roomState } from '../src/app/plan-space';
 import { spaceSetupView } from '../src/plan/space-setup';
 import { IDENTITY } from '../src/core/alignment';
 import { buildAIContext, buildPhotoContext } from '../src/core/aiContext';
-import { createEmptyPlan } from '../src/core/plan';
+import { createEmptyPlan, FixtureSchema } from '../src/core/plan';
 import { INCH_M } from '../src/core/units';
 
 const gaze = { origin: new Vector3(0, 1.5, 0), dir: new Vector3(0, 0, -1) };
@@ -25,16 +25,44 @@ describe('physical scene grounding', () => {
   it('picks the nearest bounded mesh in local coordinates with exact width/depth/height', () => {
     const box = mesh(), farther = mesh('table', true, new Vector3(0, 0, -5));
     const global = mesh('global', false, new Vector3(0, 0, -1));
-    const depth = { getDepthInMeters: vi.fn(() => 1) };
+    const depth = { getDepthInMeters: vi.fn(() => 2.5) };
     const surfaces = new HeadGazeSurfaces();
     const hit = surfaces.hit([], gaze.origin, gaze.dir, IDENTITY, [global, farther, box], depth)!;
     expect(hit.semanticLabel).toBe('couch');
     expect(hit.objectSizeIn).toEqual([2 / INCH_M, 1 / INCH_M, 2 / INCH_M]);
     expect(hit.distanceIn).toBeCloseTo(2.5 / INCH_M);
     expect(hit.point[2]).toBeCloseTo(1.5 / INCH_M);
-    expect(depth.getDepthInMeters).not.toHaveBeenCalled();
+    expect(depth.getDepthInMeters).toHaveBeenCalledTimes(5);
+    expect(hit.depthCheck).toBe('consistent');
     const photo = buildPhotoContext(createEmptyPlan(), IDENTITY, gaze, gaze.dir, hit);
     expect(photo.centerHit).toMatchObject({ kind: 'surface', semanticLabel: 'couch', objectSizeIn: [78.74, 39.37, 78.74] });
+  });
+
+  it('withholds scan sizes at depth boundaries and occlusions',()=>{
+    const sample=(getDepthInMeters:()=>number)=>new HeadGazeSurfaces().hit([],gaze.origin,gaze.dir,IDENTITY,[mesh()],{getDepthInMeters})!;
+    const closer=sample(()=>1);
+    expect(closer).toMatchObject({source:'depth',depthCheck:'conflict'});
+    expect(closer.distanceIn).toBeCloseTo(1/INCH_M);
+    expect(closer.semanticLabel).toBeUndefined();
+    expect(closer.objectSizeIn).toBeUndefined();
+    let i=0;
+    const mixed=sample(()=>i++===0?1:2.5);
+    expect(mixed.depthCheck).toBe('mixed');
+    expect(mixed.objectSizeIn).toBeUndefined();
+    expect(sample(()=>{throw Error('expired');}).depthCheck).toBe('unavailable');
+  });
+
+  it('keeps physical bounds behind virtual furniture separate and respects world scale',()=>{
+    const plan=createEmptyPlan();
+    plan.fixtures.push(FixtureSchema.parse({kind:'new',id:'virtual',category:'shelf',shape:'box',
+      width:24,depth:12,height:80,x:0,y:-40,z:0,attachment:{kind:'floor'}}));
+    const box=mesh();
+    box.object3D!.scale.x=.5;
+    const hit=new HeadGazeSurfaces().hit([],gaze.origin,gaze.dir,IDENTITY,[box]);
+    const photo=buildPhotoContext(plan,IDENTITY,gaze,gaze.dir,hit);
+    expect(photo.planHit).toMatchObject({origin:'planned',id:'virtual',fixtureSizeIn:[24,12,80]});
+    expect(photo.physicalHit).toMatchObject({objectSizeIn:[39.37,39.37,78.74],depthCheck:'unavailable'});
+    expect(photo.registration).toBe('head-direction-only');
   });
 
   it('falls back to valid center depth and never invents dimensions', () => {

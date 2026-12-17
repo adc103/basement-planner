@@ -67,7 +67,9 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
   const floorDistance = gaze.dir.y < -0.0001 && gaze.origin.y >= 0 ? -gaze.origin.y / gaze.dir.y : Infinity;
   const max = Math.min(15, floorDistance);
   const wall = pickWall(plan, transform, gaze, max, false, () => true);
-  const fixture = pickFixture(plan, transform, gaze, wall?.distance ?? max);
+  const fixture = pickFixture(plan, transform, gaze, wall?.distance ?? max, f =>
+    f.shape!=='point' && !plan.hiddenRegions.some(r=>r.fixtureId===f.id) &&
+    (f.shape!=='rect' || plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish)));
   const distance = fixture?.distance ?? wall?.distance ?? floorDistance;
   let lookingAt: AIViewer['lookingAt'] = null;
   if (distance >= 0 && distance <= 15) {
@@ -96,6 +98,8 @@ export function buildViewerContext(plan: Plan, transform: PlanTransform, gaze: R
 }
 
 export type AIPhotoSurfaceHit = {
+  source?: 'scan-box'|'scan-plane'|'depth';
+  depthCheck?: 'consistent'|'conflict'|'mixed'|'depth-only'|'unavailable';
   kind: 'surface';
   point: [number, number, number];
   distanceIn: number;
@@ -108,6 +112,15 @@ export interface AIDetectedObject {
   size: [number, number, number];
 }
 export interface AIPhotoContext {
+  /** Approximate head pose, never an intrinsic/extrinsic RGB calibration. */
+  registration?: 'head-direction-only';
+  framePixels?: [number,number];
+  gazeDirection?: [number,number,number];
+  physicalHit?: AIPhotoSurfaceHit | null;
+  planHit?: {
+    kind: 'fixture'|'wall'|'floor'; id?:string; point:[number,number,number]; distanceIn:number;
+    origin:'planned'|'existing'|'assumed-floor'; fixtureSizeIn?:[number,number,number];
+  } | null;
   cameraPosition: [number, number, number];
   lookDirection: [number, number];
   roomId: string | null;
@@ -122,7 +135,7 @@ export interface AIPhotoContext {
   } | null;
 }
 
-/** Metric grounding of the camera center ray. Environment hits are in plan inches. */
+/** Keep the model and physical sensing separate even when a planned item intersects the head ray. */
 export function buildPhotoContext(
   plan: Plan,
   transform: PlanTransform,
@@ -133,36 +146,26 @@ export function buildPhotoContext(
   const viewer = buildViewerContext(plan, transform, gaze, heading);
   const hit = viewer.lookingAt;
   const fixture = hit?.kind === 'fixture' ? plan.fixtures.find((f) => f.id === hit.id) : undefined;
-  let centerHit: AIPhotoContext['centerHit'] = hit
-    ? {
-        ...hit,
-        point: hit.point as [number, number, number],
-        ...(fixture
-          ? {
-              fixtureSizeIn: [
-                inches(fixture.width),
-                inches(fixture.depth),
-                inches(fixtureTop(plan, fixture) - fixture.z),
-              ] as [number, number, number],
-            }
-          : {}),
-      }
-    : null;
-  if (
-    envHit &&
-    Number.isFinite(envHit.distanceIn) &&
-    envHit.distanceIn >= 0 &&
-    envHit.point.every(Number.isFinite) &&
-    (!centerHit || envHit.distanceIn < centerHit.distanceIn)
-  ) {
-    centerHit = {
-      ...envHit,
-      point: envHit.point.map(inches) as [number, number, number],
-      distanceIn: inches(envHit.distanceIn),
-      ...(envHit.objectSizeIn ? { objectSizeIn: envHit.objectSizeIn.map(inches) as [number, number, number] } : {}),
-    };
+  const wall = hit?.kind==='wall' ? plan.walls.find(w=>w.id===hit.id) : undefined;
+  const planHit: AIPhotoContext['planHit'] = hit ? {
+    ...hit, point:hit.point as [number,number,number],
+    origin:hit.kind==='floor'?'assumed-floor':(fixture ?? wall)?.kind==='new'?'planned':'existing',
+    ...(fixture ? {fixtureSizeIn:[inches(fixture.width),inches(fixture.depth),
+      inches(fixtureTop(plan,fixture)-fixture.z)] as [number,number,number]} : {})
+  } : null;
+  let physicalHit: AIPhotoSurfaceHit|null=null;
+  if (envHit && Number.isFinite(envHit.distanceIn) && envHit.distanceIn>0 && envHit.point.every(Number.isFinite)) {
+    const {objectSizeIn,...surface}=envHit;
+    physicalHit={...surface,point:envHit.point.map(inches) as [number,number,number],distanceIn:inches(envHit.distanceIn)};
+    if (objectSizeIn?.every(x=>Number.isFinite(x) && x>0) && surface.source==='scan-box' &&
+        surface.depthCheck!=='conflict' && surface.depthCheck!=='mixed')
+      physicalHit.objectSizeIn=objectSizeIn.map(inches) as [number,number,number];
   }
+  const centerHit = physicalHit && (!planHit || physicalHit.distanceIn<planHit.distanceIn) ? physicalHit : planHit;
+  const c=Math.cos(transform.theta), s=Math.sin(transform.theta);
   return {
+    registration:'head-direction-only', physicalHit, planHit,
+    gazeDirection:[gaze.dir.x*c+gaze.dir.z*s,gaze.dir.z*c-gaze.dir.x*s,gaze.dir.y],
     cameraPosition: viewer.position as [number, number, number],
     lookDirection: viewer.forward as [number, number],
     roomId: viewer.roomId,
