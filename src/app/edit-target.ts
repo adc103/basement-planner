@@ -56,6 +56,18 @@ export class PlanEditTarget {
     if (this.group === 'preview') return undefined as T;
     return store.edit(label, recipe);
   }
+  toggleChange(index: number, checked: boolean): void {
+    this.end();
+    const { store, review } = this.session;
+    this.syncOwner();
+    const previous = review.captureEditState();
+    review.toggleChange(store.plan, index, checked);
+    const next = review.captureEditState();
+    if (previous && next && previous.requested.some((value, i) => value !== next.requested[i])) {
+      this.push(this.previewUndo, previous);
+      this.previewRedo.length = 0;
+    }
+  }
   previewMaterial(target:SurfaceTarget,material:SurfaceMaterial):void{
     const {store,review}=this.session;
     this.syncOwner();

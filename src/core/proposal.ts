@@ -708,6 +708,11 @@ export function changedIds<T extends { id: string }>(before: readonly T[], after
 }
 
 export type PreviewEditState = {
+  requested: boolean[];
+  included: boolean[];
+  references: ProposalReferences;
+  creationIds: Map<number, string>;
+  geometryIds: Map<string, string>;
   after: Plan;
   unadjusted: Plan;
   swatches: Map<string, { target: SurfaceTarget; material: SurfaceMaterial }>;
@@ -748,6 +753,11 @@ export class ProposalReview {
   captureEditState(): PreviewEditState | null {
     return this.after && this.unadjusted
       ? {
+          requested: this.requested.slice(),
+          included: this.included.slice(),
+          references: new Map(this.references),
+          creationIds: new Map(this.creationIds),
+          geometryIds: new Map(this.geometryIds),
           after: this.after,
           unadjusted: this.unadjusted,
           swatches: new Map(this.swatches),
@@ -763,6 +773,12 @@ export class ProposalReview {
     } catch {
       return false;
     }
+    this.requested = state.requested.slice();
+    this.included = state.included.slice();
+    this.kept = this.included.filter(Boolean).length;
+    this.references = new Map(state.references);
+    this.creationIds = new Map(state.creationIds);
+    this.geometryIds = new Map(state.geometryIds);
     this.after = state.after;
     this.unadjusted = state.unadjusted;
     this.swatches = new Map(state.swatches);
@@ -908,7 +924,7 @@ export class ProposalReview {
     this.swatchIds = swatchIds;
     this.unadjusted = next;
     this.after = adjusted;
-    this.previewRevision++;
+    this.editRevision++;
     this.comparisonFade = null;
     this.previewCompareMode = 'after';
     this.refreshDiff(plan, adjusted);

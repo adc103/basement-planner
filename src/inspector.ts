@@ -472,7 +472,12 @@ export class InspectorSystem extends createSystem({
     on(
       this.doc,
       'door-flip',
-      edit('Flip door', (id) => store().edit('Flip door', (d) => flipOpening(d, id))),
+      edit('Swap hinge', (id) => store().edit('Swap hinge', (d) => flipOpening(d, id, 'hinge'))),
+    );
+    on(
+      this.doc,
+      'door-swing',
+      edit('Reverse swing', (id) => store().edit('Reverse swing', (d) => flipOpening(d, id, 'swing'))),
     );
     on(
       this.doc,
@@ -1174,6 +1179,8 @@ export class InspectorSystem extends createSystem({
       text('door-height-value', 'Height ' + formatLength(o.height));
       text('door-sill-value', 'Sill ' + formatLength(o.sill));
       only('door-row', 'door-width-row', 'door-size-row');
+      show('door-flip', o.type === 'door');
+      show('door-swing', o.type === 'door');
       show('door-sill-val', o.type !== 'door');
       show('door-kind', onReal);
     }

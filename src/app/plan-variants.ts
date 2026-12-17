@@ -1,6 +1,28 @@
+import { z } from 'zod';
 import { parsePlan, type Plan } from '../core/plan.js';
 
 export const VARIANT_LIMIT = 20;
+
+const layout = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  plan: z.unknown(),
+});
+
+/** File imports must reject a broken sibling instead of silently dropping it. */
+export function parseLayoutSet(input: unknown): Variants {
+  const { active, list } = z.object({
+    active: z.string().min(1),
+    list: z.array(layout).min(1).max(VARIANT_LIMIT),
+  }).parse(input);
+  if (new Set(list.map(item => item.id)).size !== list.length ||
+      !list.some(item => item.id === active && item.plan === null)) {
+    throw Error('Invalid layout IDs or active layout.');
+  }
+  return { active, list: list.map(item => ({
+    id: item.id, name: variantName(item.name), plan: item.id === active ? null : parsePlan(item.plan),
+  })) };
+}
 
 export type Variant = { id: string; name: string; plan: Plan | null };
 export type Variants = { active: string; list: Variant[] };
