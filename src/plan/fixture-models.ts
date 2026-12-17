@@ -689,7 +689,9 @@ export class FixtureModels {
     }
     item.used = true;
     const { group, entity } = item;
-    const shadow = this.castsShadow(fixture);
+    // Only an entity with a native floor shadow needs a floor-level parent.
+    // Standalone previews keep their elevation on the group itself.
+    const shadow = !!entity && this.castsShadow(fixture);
     group.position.set(x * INCH_M, shadow ? 0 : fixture.z * INCH_M, y * INCH_M);
     group.rotation.y = -yaw;
     // Keep the transform unscaled so ContactShadow's size is in real meters.
