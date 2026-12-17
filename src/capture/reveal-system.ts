@@ -1,3 +1,4 @@
+import { CapSweep, revealSweep } from '../plan/surface-sweep.js';
 import { say } from '../app/say.js';
 import {
   AlwaysDepth,
@@ -57,6 +58,7 @@ const JAMB_COLOR = [0.8, 0.77, 0.71] as const;
 
 /** A window through the real room: the opening at the wall's own faces, drawn four ways (see RevealSystem). */
 interface Window {
+  motionId?: string;
   /** The two caps (the outline at each wall face), the inside edges (jambs, head, sill), and all of it. */
   caps: BufferGeometry;
   sides: BufferGeometry;
@@ -118,6 +120,7 @@ export class RevealSystem extends createSystem({
   private clipDirty = true;
   private windows: Window[] = [];
   private key = '';
+  private readonly sweep = new CapSweep();
   private maskMat!: MeshBasicMaterial;
   private maskInsideMat!: MeshBasicMaterial;
   private jambMat!: MeshBasicMaterial;
@@ -170,6 +173,7 @@ export class RevealSystem extends createSystem({
       side: BackSide,
     });
     this.cleanupFuncs.push(() => {
+      this.sweep.geometry.dispose();
       this.clear();
       for (const mat of [this.maskMat, this.maskInsideMat, this.jambMat, this.backdropMat, this.plugMat]) mat.dispose();
     });
@@ -240,7 +244,10 @@ export class RevealSystem extends createSystem({
       this.toPlan(this.eye, this.eyePlan);
       for (const w of this.all()) {
         const inside = this.inside(w, this.eyePlan);
-        w.mask.geometry = inside ? w.prism : w.caps;
+        w.mask.geometry = inside ? w.prism :
+          revealSweep.plan === plan && w.motionId === revealSweep.id && revealSweep.progress < 1
+            ? this.sweep.slice(w.caps, w.center.y + (2 * revealSweep.progress - 1) * w.half.y)
+            : w.caps;
         w.mask.material = inside ? this.maskInsideMat : this.maskMat;
       }
     }
@@ -329,6 +336,7 @@ export class RevealSystem extends createSystem({
       const b0 = Math.min(band.b0, faces.f0 - FILTER_PAD_M),
         b1 = Math.max(band.b1, faces.f1 + FILTER_PAD_M);
       const w = this.makeWindow(`${shape.why}:${shape.wallId}`, shape.outline, faces.f0, faces.f1, shape.color);
+      w.motionId = shape.id;
       w.key = key;
       w.measured = band.measured;
       w.faces = faces.seen;
@@ -486,6 +494,7 @@ export class RevealSystem extends createSystem({
   }
 
   private dropWindow(w: Window): void {
+    w.mask.geometry = w.caps;
     w.maskEntity.dispose();
     for (const m of [w.jambs, w.backdrop, w.plug]) m.removeFromParent();
     for (const g of [w.caps, w.sides, w.prism]) g.dispose();
