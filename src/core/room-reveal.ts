@@ -1,9 +1,39 @@
+import type { Plan, Opening, Cutout } from './plan.js';
+import { insideOutline } from './wallFace.js';
 import type { ScanWall } from './roomScan.js';
 import { INCH_M } from './units.js';
 
 // One small, bounded batch. Abort a large reveal rather than showing half a room.
 export const MAX_EDGES = 512;
 const STRIDE = 10;
+
+type RevealWall = Omit<ScanWall, 'openings'> & {
+  openings?: Pick<Opening, 'offset'|'width'|'height'|'sill'>[];
+  cuts?: Cutout[];
+};
+
+/** The scan owns which faces were seen. The accepted plan owns the solid
+ * geometry, including edits on each piece of a split wall. */
+export function importedFaces(plan: Plan, scan: ScanWall[], imported: ReadonlyMap<string, number>): RevealWall[] {
+  const faces: RevealWall[] = [];
+  for (const wall of plan.walls) {
+    const index = imported.get(wall.id);
+    if (index === undefined || wall.kind !== 'existing' || wall.demolish) continue;
+    const source = scan[index];
+    const a = plan.nodes.find(n => n.id === wall.a), b = plan.nodes.find(n => n.id === wall.b);
+    if (!a || !b || !source) continue;
+    faces.push({a, b, thickness: wall.thickness, seenSide: source.seenSide, bothFaces: source.bothFaces,
+      openings: plan.openings.filter(o => o.wallId === wall.id),
+      cuts: plan.cutouts.filter(c => c.wallId === wall.id)});
+  }
+  return faces;
+}
+
+/** Check the same immutable geometry arrays used by the wall renderer.
+ * Furniture-only updates during import needn't interrupt the reveal. */
+export function sameWallGeometry(a: Plan, b: Plan): boolean {
+  return a.walls === b.walls && a.nodes === b.nodes && a.openings === b.openings && a.cutouts === b.cutouts;
+}
 export const REVEAL_SECONDS = 1.35;
 
 /** Wire lattice on the observed faces of the Space Setup walls, in plan metres.
@@ -14,6 +44,7 @@ export class RoomReveal {
   readonly positions = new Float32Array(MAX_EDGES * 12);
   readonly colors = new Uint8Array(MAX_EDGES * 16);
   count = 0;
+  private cuts?: Cutout[];
   private cell = 38;
   private height = 1;
   private x = 0;
@@ -21,7 +52,7 @@ export class RoomReveal {
   private dx = 0;
   private dz = 0;
 
-  build(walls: readonly ScanWall[], height: number): boolean {
+  build(walls: readonly RevealWall[], height: number): boolean {
     this.cell = 38;
     if (this.layout(walls, height)) return true;
     // Large basements use larger triangles, keeping the same buffer budget.
@@ -29,7 +60,7 @@ export class RoomReveal {
     return this.layout(walls, height);
   }
 
-  private layout(walls: readonly ScanWall[], height: number): boolean {
+  private layout(walls: readonly RevealWall[], height: number): boolean {
     this.count = 0;
     if (height <= 0 || walls.length > 64) return false;
     this.height = height * INCH_M;
@@ -41,6 +72,7 @@ export class RoomReveal {
       this.dz = dz / length;
       const seen = wall.seenSide;
       const face = seen && dx * (seen.y - wall.a.y) < dz * (seen.x - wall.a.x) ? -1 : 1;
+      this.cuts = wall.cuts;
       const holes = wall.openings?.slice().sort((a,b) => a.offset - b.offset);
       for (let i = 0; i < (wall.bothFaces ? 2 : 1); i++) {
         const offset = ((wall.thickness ?? 0) / 2 + 0.4) * (i ? -face : face);
@@ -86,6 +118,38 @@ export class RoomReveal {
   }
 
   private edge(u: number, y: number, end: number, top: number, outline: boolean): void {
+    if (this.count > MAX_EDGES) return;
+    if (this.cuts?.length) {
+      // Clip only at import, never during the animation. Partition the stroke
+      // at every polygon crossing, including multiple crossings of a concave cut.
+      const du = end-u, dv = top-y;
+      const stops = [0,1];
+      for (const {points} of this.cuts) {
+        for (let i=0; i<points.length; i++) {
+          const a = points[i], b = points[(i+1)%points.length];
+          const ex = b.u-a.u, ey = b.v-a.v;
+          const det = du*ey-dv*ex;
+          if (Math.abs(det)<1e-9) continue;
+          const t = ((a.u-u)*ey-(a.v-y)*ex)/det;
+          const s = ((a.u-u)*dv-(a.v-y)*du)/det;
+          if (t>0 && t<1 && s>=0 && s<=1) stops.push(t);
+        }
+      }
+      stops.sort((a,b)=>a-b);
+      const inset = 0.16/Math.hypot(du,dv);
+      for (let j=1; j<stops.length; j++) {
+        const lo = stops[j-1], hi = stops[j], mid = (lo+hi)/2;
+        const p = {u:u+du*mid, v:y+dv*mid};
+        if (this.cuts.some(c => insideOutline(p,c.points))) continue;
+        const a = lo>0 ? lo+inset : lo, b = hi<1 ? hi-inset : hi;
+        if (b>a) this.writeEdge(u+du*a,y+dv*a,u+du*b,y+dv*b,outline);
+      }
+      return;
+    }
+    this.writeEdge(u,y,end,top,outline);
+  }
+
+  private writeEdge(u: number, y: number, end: number, top: number, outline: boolean): void {
     if (this.count > MAX_EDGES) return;
     const k = this.count++ * STRIDE;
     if (k >= this.edges.length) return;

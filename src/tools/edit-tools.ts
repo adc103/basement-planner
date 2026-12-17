@@ -591,7 +591,7 @@ export class EditToolsSystem extends createSystem({
       this.snapVis.hide();
       this.hud?.clearFrom(0);
     } else {
-      if ((tool === Tool.Doors || tool === Placing.rect) && this.wallHit && !this.drag)
+      if ((tool === Tool.Doors || tool === Placing.rect) && this.wallHit && !this.drag && layerShown(app,'realWalls'))
         ctx.contact?.aim(plan, this.wallHit, transform.theta);
       if (tool === Tool.Doors) this.drawHover(tool);
       else this.setHighlight('', null);

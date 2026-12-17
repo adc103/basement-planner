@@ -1,3 +1,4 @@
+import { layerShown } from '../app/show-layers.js';
 import { ScanReveal } from './scan-reveal.js';
 import { say } from '../app/say.js';
 import { statusBus } from '../app/status-bus.js';
@@ -62,8 +63,11 @@ export class RoomImportSystem extends createSystem({
     this.elapsed += delta;
     const app = this.queries.app.entities.values().next().value;
     const xr = this.world.renderer.xr.getSession();
-    if (!app || !xr || !roomState.ready) this.reveal?.stop();
-    else this.reveal?.step(delta, (xr as { frameRate?: number }).frameRate ?? 90, appContext().session.store.plan);
+    if (!app || !xr || !roomState.ready || !layerShown(app,'realWalls')) this.reveal?.stop();
+    else {
+      const {store, review} = appContext().session;
+      this.reveal?.step(delta, (xr as { frameRate?: number }).frameRate ?? 90, review.effectivePlan(store.plan));
+    }
     if (!app) return;
     const requested = app.getValue(AppState, 'importRequested') ?? false;
     const settled = this.changedAt >= 0 && this.elapsed - this.changedAt > SETTLE_S;
@@ -178,8 +182,9 @@ export class RoomImportSystem extends createSystem({
     let count = 0;
     const refusedBefore = store.blocked.count;
     let wallFixtures = 0;
+    const imported = this.reveal && layerShown(app,'realWalls') ? new Map<string, number>() : undefined;
     store.edit('Import Space Setup', (d) => {
-      count = replaceExistingWalls(d, result.walls, height);
+      count = replaceExistingWalls(d, result.walls, height, imported);
       const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
       d.fixtures = reconcileScanFixtures(d, detected);
       wallFixtures = fixtureWallItems(d).length;
@@ -199,7 +204,8 @@ export class RoomImportSystem extends createSystem({
       );
       return;
     }
-    if (count && this.world.renderer.xr.getSession()) this.reveal?.start(result.walls, height, store.plan);
+    if (count && imported && this.world.renderer.xr.getSession())
+      this.reveal?.start(result.walls, height, session.review.effectivePlan(store.plan), imported);
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'wallItems', fixtureWallItems(store.plan).length);
     const attached = wallFixtures ? ` ${wallFixtures} wall fixture${wallFixtures === 1 ? '' : 's'} on them.` : '';

@@ -4,7 +4,7 @@ import {
 } from '@iwsdk/core';
 import { planSpaceEntity, roomState } from '../app/plan-space.js';
 import { MotionBudget } from '../core/contact-motion.js';
-import { MAX_EDGES, REVEAL_SECONDS, RoomReveal } from '../core/room-reveal.js';
+import { importedFaces, sameWallGeometry, MAX_EDGES, REVEAL_SECONDS, RoomReveal } from '../core/room-reveal.js';
 import type { ScanWall } from '../core/roomScan.js';
 import type { Plan } from '../core/plan.js';
 import { RENDER_ORDER } from './surface-style.js';
@@ -21,7 +21,7 @@ export class ScanReveal {
   });
   private readonly mesh = new Mesh(this.geometry, this.material);
   private readonly entity: Entity;
-  private walls?: Plan['walls'];
+  private plan?: Plan;
   private epoch = 0;
   private elapsed = 0;
   private allowed = true;
@@ -48,19 +48,19 @@ export class ScanReveal {
     this.entity.addComponent(DepthOccludable, {mode:OcclusionShadersMode.HardOcclusion});
   }
 
-  start(scan: ScanWall[], height: number, plan: Plan): void {
+  start(scan: ScanWall[], height: number, plan: Plan, imported: ReadonlyMap<string, number>): void {
     this.stop();
-    if (!this.allowed || !this.wire.build(scan,height)) return;
+    if (!this.allowed || !this.wire.build(importedFaces(plan,scan,imported),height)) return;
     this.epoch = roomState.alignmentEpoch;
-    this.walls = plan.walls;
+    this.plan = plan;
     this.elapsed = 0;
   }
 
   step(dt: number, hz: number, plan: Plan): void {
     this.allowed = this.budget.step(dt,hz);
-    if (!this.walls) return;
+    if (!this.plan) return;
     this.elapsed += dt;
-    if (!this.allowed || this.elapsed >= REVEAL_SECONDS || plan.walls !== this.walls ||
+    if (!this.allowed || this.elapsed >= REVEAL_SECONDS || !sameWallGeometry(this.plan,plan) ||
         !roomState.ready || this.epoch !== roomState.alignmentEpoch) return this.stop();
     const edges = this.wire.frame(this.elapsed);
     this.mesh.visible = edges > 0;
@@ -71,7 +71,7 @@ export class ScanReveal {
 
   stop(): void {
     this.mesh.visible = false;
-    this.walls = undefined;
+    this.plan = undefined;
   }
 
   dispose(): void {

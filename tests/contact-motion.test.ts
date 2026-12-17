@@ -72,3 +72,29 @@ it('keeps both wall normals, range limits, and surface-only opening rejection', 
   expect(pickWall(plan,IDENTITY,ray)?.opening?.id).toBe('o');
   expect(pickWall(plan,IDENTITY,ray,20,false,()=>true)).toBeNull();
 });
+
+it('retires the full halo on a planned wall, a demolition or an edited cut', () => {
+  const m = new ContactMotion(), plan = room();
+  for (const blocked of [{...wall,kind:'new' as const}, {...wall,demolish:true}]) {
+    m.update(plan,hit,1/60);
+    expect(m.count).toBeGreaterThan(0);
+    m.update(plan,{...hit,wall:blocked},1/60);
+    expect(m.count).toBe(0);
+  }
+  const cut = CutoutSchema.parse({id:'cut',wallId:wall.id,points:[
+    {u:45.05,v:40},{u:50,v:45},{u:45.05,v:50}]});
+  const after = {...plan, cutouts:[cut]};
+  for (let i=0;i<30;i++) m.update(after,hit,1/90);
+  expect(m.count).toBeGreaterThan(0);
+  for (let i=0;i<m.count;i++)
+    expect(m.dots[3*i]===45 && m.dots[3*i+1]===45).toBe(false);
+  m.update(after,{...hit,along:45.1},1/90);
+  expect(m.count).toBe(0);
+  m.update(plan,hit,1/90);
+  expect(m.count).toBeGreaterThan(0);
+  for (const kind of ['existing','new']) {
+    const opening = OpeningSchema.parse({id:'o',kind,wallId:wall.id,type:'opening',offset:45,width:32,height:80});
+    m.update({...plan,openings:[opening]},hit,1/90);
+    expect(m.count).toBe(0);
+  }
+});
