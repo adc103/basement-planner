@@ -457,3 +457,16 @@ describe('voice-aware chat', () => {
     expect(system(calls[2].messages[0])).not.toContain('Voice mode:');
   });
 });
+
+it('routes simple pointed questions to the configured voice model and keeps edits and extra marks on the main model', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => model({reply:'OK'}));
+  const point = { id:'here', kind:'point' as const, surface:'wall' as const, x:0, y:0, z:40 };
+  const input = { config:{ ...config, voiceModel:'fast/chat' }, askHere:true, plan:createEmptyPlan(),
+    marks:[point], selection:null, prompt:'What color would go well here?' };
+  await aiService.ask(input,{fetch});
+  await aiService.ask({...input,prompt:'Would you move this couch?'},{fetch});
+  await aiService.ask({...input,marks:[point,{...point,id:'b'}]},{fetch});
+  await aiService.ask({...input,askHere:false,voiceMode:true},{fetch});
+  expect(fetch.mock.calls.map(([,init])=>JSON.parse(String(init?.body)).model))
+    .toEqual(['fast/chat',config.model,config.model,config.model]);
+});
