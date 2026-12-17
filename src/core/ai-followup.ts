@@ -32,7 +32,7 @@ function clean(text: string) {
 // A new selection, point, drawing or attachment always takes precedence.
 export function followUpSubject(plan: Plan, prompt: string, last: AISelection | null) {
   const text = clean(prompt);
-  if (!/\b(?:it|its|that one|the same one)\b/.test(text) &&
+  if (previewCommand(text)?.kind!=='nudge' && !/\b(?:it|its|that one|the same one)\b/.test(text) &&
       !/^(?:and |what about |how about )?(?:the )?(?:height|width|depth|length|thickness)$/.test(text)) return null;
   return validSubject(plan,last);
 }
@@ -112,4 +112,25 @@ export function pointedFollowUp(plan: Plan, prompt: string, last: AISelection | 
   if (!pointed && mark.surface === 'floor' && measureSubject(plan, subject, prompt))
     return { subject, destination: undefined };
   return null;
+}
+
+// Exact, single-step commands only. Compound requests and measurements
+// with unsupported units stay on the normal AI path.
+export function previewNudge(prompt: string) {
+  const text = clean(prompt).replace(/^(?:can|could|would) you (?:please )?/, '');
+  const match = /^(?:(?:move|shift|slide|nudge) (?:it|that|that one|this|this one) |(?:move|shift|slide|nudge) |(?=another |a (?:little|bit) ))(?:(?:a little(?: bit)?|a bit|slightly) |(?:another )?(\d+(?:\.\d+)?)\s*(inches|inch|in|"|feet|foot|ft|') )?(?:(?:farther|further|more) )?(?:to (?:the |my )?)?(left|right|forward|back|backward|backwards)$/.exec(text);
+  if (!match) return;
+  const distance = match[1] ? Number(match[1]) * (/^(feet|foot|ft|')$/.test(match[2]) ? 12 : 1) : 6;
+  if (distance < .125 || distance > 120) return;
+  const direction = match[3].startsWith('back') ? 'back' : match[3];
+  return {kind:'nudge' as const, direction, distance};
+}
+
+export function previewCommand(prompt: string) {
+  const text = clean(prompt).replace(/^actually,?\s+/, '');
+  if (/^(?:try|use|show|switch to|go back to) (?:me )?the (?:other|previous|last) (?:color|colour|swatch)$/.test(text))
+    return {kind:'color' as const};
+  if (/^(?:keep|restore|bring back|go back to) (?:the |my )?original door$/.test(text))
+    return {kind:'door' as const};
+  return previewNudge(text);
 }
