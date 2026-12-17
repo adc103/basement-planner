@@ -113,7 +113,7 @@ export function holedWallTriangles(fp: WallFootprint, height: number, holes: Fac
 }
 
 /** The solid intervals [u0, u1] of the wall face at height v. */
-function solidAt(holes: FacePoint[][], L: number, v: number): [number, number][] {
+export function solidAt(holes: FacePoint[][], L: number, v: number): [number, number][] {
   const covered: [number, number][] = [];
   for (const h of holes) {
     const xs: number[] = [];
