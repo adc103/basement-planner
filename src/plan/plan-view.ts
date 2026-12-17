@@ -1,3 +1,4 @@
+import { ArchitectureMotion } from './architecture-motion.js';
 import { ProceduralMaterialCache, applyPhysicalUV, physicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
 import { floorTexture, FLOOR_TEXTURE_FINISHES } from './floor-texture.js';
@@ -151,7 +152,12 @@ export class PlanViewSystem extends createSystem({
   private highlights!: LineSegments<BufferGeometry, LineBasicMaterial>;
   private display: string | null = null;
 
+  private readonly motion = new ArchitectureMotion();
+
   init(): void {
+    this.cleanupFuncs.push(appContext().session.store.subscribe((_plan, reason) => {
+      if (reason === 'load') this.motion.reset();
+    }));
     this.plannedMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
     this.realMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
     this.edgeMat = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
@@ -248,6 +254,7 @@ export class PlanViewSystem extends createSystem({
     this.floor.visible = false;
     planSpace.add(this.floor);
     this.cleanupFuncs.push(() => {
+      this.motion.reset();
       this.floor.removeFromParent();
       this.floor.geometry.dispose();
       for (const material of this.builtinFloorMaterials) {
@@ -313,6 +320,7 @@ export class PlanViewSystem extends createSystem({
       this.removedHighlights,
     );
     this.cleanupFuncs.push(() => {
+      this.motion.reset();
       this.clearCustomWalls();
       this.wallMaterials.dispose();
       for (const material of this.paintMaterials.values()) material.dispose();
@@ -415,6 +423,17 @@ export class PlanViewSystem extends createSystem({
     const mask = after && review.changedWalls.size ? changedWallLayerMask(plan, review.changedWalls) : 0;
     const showReal = layerShown(app, 'realWalls') || !!(mask & 1);
     const showPlanned = layerShown(app, 'planWalls') || !!(mask & 2);
+    const hz = (this.world.renderer.xr.getSession() as {frameRate?: number} | null)?.frameRate ?? 90;
+    const motion = this.motion.begin(plan, delta, hz, !session.store.editing && !review.isCurrent(base),
+      display, inXR, showReal, showPlanned, layerShown(app, 'floors'));
+    if (motion) this.motion.outgoing(motion, this.planned, this.customWalls, mesh => {
+      const entity = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world) });
+      entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
+      return () => {
+        if (entity.hasComponent(DepthOccludable)) entity.removeComponent(DepthOccludable);
+        entity.dispose({ disposeResources: false });
+      };
+    });
     const outlines = `${cutOrRemoved}|${selectedOf(app, Selection.Wall)}|${outlineSelection}|${showReal}|${showPlanned}|${app.getValue(AppState, 'showHiddenRegions')}|${roomState.ready}`;
     if (
       this.floorInputs[0] !== plan.nodes ||
@@ -548,6 +567,7 @@ export class PlanViewSystem extends createSystem({
       key[9] !== hiddenDepth ||
       key[10] !== changedCuts
     ) {
+      if (!motion) this.motion.stop();
       this.updateWallGeometry(
         plan,
         [
@@ -571,6 +591,8 @@ export class PlanViewSystem extends createSystem({
         changedCuts,
       );
     }
+    if (motion) this.motion.bind(motion, this.planned, this.customWalls);
+    this.motion.tick(delta);
     app.setValue(AppState, 'walls', plan.walls.length);
     app.setValue(AppState, 'canUndo', editTarget().canUndo);
     app.setValue(AppState, 'canRedo', editTarget().canRedo);
@@ -775,7 +797,10 @@ export class PlanViewSystem extends createSystem({
       const mesh = entity.object3D;
       if (entity.hasComponent(DepthOccludable)) entity.removeComponent(DepthOccludable);
       entity.dispose({ disposeResources: false });
-      if (mesh instanceof Mesh) mesh.geometry.dispose();
+      if (mesh instanceof Mesh) {
+        mesh.geometry.dispose();
+        mesh.userData.isolatedFinish?.dispose();
+      }
     }
     this.customWalls.length = 0;
   }
@@ -838,7 +863,11 @@ export class PlanViewSystem extends createSystem({
         }
         material = cached;
       }
-      const mesh = new Mesh(geometry, material);
+      const isolated = this.motion.isolate(wall.id) ? material.clone() : undefined;
+      if (isolated) isolated.transparent = true;
+      const mesh = new Mesh(geometry, isolated ?? material);
+      mesh.userData.finishMaterial = material;
+      mesh.userData.isolatedFinish = isolated;
       mesh.name = (definition ? 'CustomWallMaterial:' : 'PaintedWall:') + wall.id;
       mesh.renderOrder = RENDER_ORDER.walls;
       mesh.frustumCulled = false;
@@ -906,13 +935,15 @@ export class PlanViewSystem extends createSystem({
       const count = positions.length / 3 - start;
       if (count) geometry.addGroup(start, count, index);
     }
+    const previous = this.floor.material;
     this.floor.material = materials;
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
     geometry.computeVertexNormals();
-    this.floor.geometry.dispose();
+    const old = this.floor.geometry;
     this.floor.geometry = geometry;
+    this.motion.changeFloor(this.floor, old, previous);
     this.floor.visible = positions.length > 0;
   }
 
@@ -923,11 +954,11 @@ export class PlanViewSystem extends createSystem({
     normal: number,
     outlineOnly: WallPrism[] = [],
   ): void {
-    const geo = coloredGeometry(prisms, prismPositions, paint, normal);
+    const geo = coloredGeometry(prisms, prismPositions, paint, normal, layer === this.planned);
     geo.computeVertexNormals();
     layer.mesh.geometry = geo;
     layer.mesh.userData.has = prisms.length > 0;
-    layer.edges.geometry = coloredGeometry([...prisms, ...outlineOnly], prismEdges, paint, 0x1f2937);
+    layer.edges.geometry = coloredGeometry([...prisms, ...outlineOnly], prismEdges, paint, 0x1f2937, layer === this.planned);
     layer.edges.visible = prisms.length + outlineOnly.length > 0;
     this.applyRealFill();
   }
@@ -984,8 +1015,10 @@ function coloredGeometry(
   vertices: typeof prismPositions,
   paints: Map<string, number>,
   fallback: number,
+  track = false,
 ) {
-  const positions = vertices(prisms, PLAN_SPACE);
+  const ranges = track ? new Map<string, [number, number]>() : undefined;
+  const positions = vertices(prisms, PLAN_SPACE, 0, ranges);
   const colors = new Float32Array(positions.length);
   const color = new Color();
   let offset = 0;
@@ -1001,9 +1034,11 @@ function coloredGeometry(
       for (; offset < end; offset += 3) colors.set(rgb, offset);
     }
   }
-  return new BufferGeometry()
+  const geometry = new BufferGeometry()
     .setAttribute('position', new BufferAttribute(positions, 3))
     .setAttribute('color', new BufferAttribute(colors, 3));
+  if (ranges) geometry.userData.wallRanges = ranges;
+  return geometry;
 }
 
 function openingPolygon(opening: Plan['openings'][number]): FacePoint[] {

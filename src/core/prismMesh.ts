@@ -69,10 +69,11 @@ export function triangulate(poly: Vec2[]): [number, number, number][] {
  * World-space triangle soup (x, y, z per vertex, y up, meters) for wall
  * prisms. Faces point outward so back-face culling works.
  */
-export function prismPositions(prisms: WallPrism[], t: PlanTransform, floorY = 0): Float32Array {
+export function prismPositions(prisms: WallPrism[], t: PlanTransform, floorY = 0, ranges?: Map<string, [number, number]>): Float32Array {
   const out: number[] = [];
   const push = (p: { x: number; z: number }, h: number) => out.push(p.x, floorY + h * INCH_M, p.z);
   for (const pr of prisms) {
+    const start = out.length;
     const poly = signedArea(pr.poly) < 0 ? [...pr.poly].reverse() : pr.poly;
     const w = poly.map((p) => planToWorld(t, p));
     // Plan (x, y) maps to world (x, z): counter-clockwise in plan is clockwise
@@ -95,15 +96,21 @@ export function prismPositions(prisms: WallPrism[], t: PlanTransform, floorY = 0
       push(q, pr.z1);
       push(q, pr.z0);
     }
+    if (ranges) {
+      const prior = ranges.get(pr.wallId);
+      if (prior) prior[1] = out.length;
+      else ranges.set(pr.wallId, [start, out.length]);
+    }
   }
   return new Float32Array(out);
 }
 
 /** Outline segments (pairs of points) for the visible edges of each prism. */
-export function prismEdges(prisms: WallPrism[], t: PlanTransform, floorY = 0): Float32Array {
+export function prismEdges(prisms: WallPrism[], t: PlanTransform, floorY = 0, ranges?: Map<string, [number, number]>): Float32Array {
   const out: number[] = [];
   const push = (p: { x: number; z: number }, h: number) => out.push(p.x, floorY + h * INCH_M, p.z);
   for (const pr of prisms) {
+    const start = out.length;
     const w = pr.poly.map((p) => planToWorld(t, p));
     for (let i = 0; i < w.length; i++) {
       const p = w[i];
@@ -114,6 +121,11 @@ export function prismEdges(prisms: WallPrism[], t: PlanTransform, floorY = 0): F
       push(q, pr.z0);
       push(p, pr.z0);
       push(p, pr.z1);
+    }
+    if (ranges) {
+      const prior = ranges.get(pr.wallId);
+      if (prior) prior[1] = out.length;
+      else ranges.set(pr.wallId, [start, out.length]);
     }
   }
   return new Float32Array(out);
