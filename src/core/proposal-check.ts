@@ -1,3 +1,4 @@
+import { solidAt, type FacePoint } from './wallHoles.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Plan } from './plan.js';
@@ -25,6 +26,66 @@ function overlaps(a: readonly Pt[], b: readonly Pt[], slack = 0.5): boolean {
       if (Math.min(...pa) >= Math.max(...pb) - slack || Math.min(...pb) >= Math.max(...pa) - slack) return false;
     }
   return true;
+}
+
+// A vertical box collides if its footprint meets any solid part of the
+// wall within its height. Split at corners and crossing edges. Within a band
+// each edge is linear. Include crossings of the contact span's boundaries
+// so a single slice between adjacent events represents the entire band.
+function hitsWall(foot: Pt[], low: number, high: number, holes: FacePoint[][], length: number,
+  a: Pt, b: Pt, nx: number, ny: number) {
+  // Project just the part within the slab. A rotated box may be much
+  // wider outside it. Match the existing one-inch lateral tolerance.
+  const half = Math.hypot(nx, ny);
+  const local = foot.map(p => ({
+    u: ((p.x-a.x)*(b.x-a.x) + (p.y-a.y)*(b.y-a.y)) / length,
+    n: ((p.y-a.y)*(b.x-a.x) - (p.x-a.x)*(b.y-a.y)) / length,
+  }));
+  let left = length, right = 0;
+  const include = (u: number) => {
+    left = Math.min(left,u);
+    right = Math.max(right,u);
+  };
+  for (let i = 0; i < local.length; i++) {
+    const p = local[i], q = local[(i+1)%local.length];
+    if (Math.abs(p.n) <= half) include(p.u);
+    for (const side of [-half,half]) {
+      if ((p.n < side) !== (q.n < side)) include(p.u + (q.u-p.u)*(side-p.n)/(q.n-p.n));
+    }
+  }
+  const inset = Math.min(1, (right-left)/4);
+  left += inset;
+  right -= inset;
+  if (right <= left) return false;
+  const levels = new Set([low, high]);
+  const edges: { hole: FacePoint[]; lo: number; hi: number; slope: number; intercept: number }[] = [];
+  for (const hole of holes) {
+    for (let i = 0; i < hole.length; i++) {
+      const p = hole[i], q = hole[(i + 1) % hole.length];
+      if (p.v > low && p.v < high) levels.add(p.v);
+      const lo = Math.max(low, Math.min(p.v, q.v)), hi = Math.min(high, Math.max(p.v, q.v));
+      if (lo >= hi) continue;
+      const slope = (q.u - p.u) / (q.v - p.v), intercept = p.u - slope * p.v;
+      if (slope) for (const u of [left,right]) {
+        const v = (u-intercept)/slope;
+        if (v > lo && v < hi) levels.add(v);
+      }
+      for (const other of edges) {
+        if (other.hole === hole || slope === other.slope) continue;
+        const v = (other.intercept - intercept) / (slope - other.slope);
+        if (v > lo && v < hi && v > other.lo && v < other.hi) levels.add(v);
+      }
+      edges.push({hole, lo, hi, slope, intercept});
+    }
+  }
+  const sorted = [...levels].sort((a,b) => a-b);
+  for (let i = 1; i < sorted.length; i++) {
+    const start = sorted[i-1], end = sorted[i];
+    if (end - start < 1e-6) continue;
+    const v = (start + end) / 2;
+    if (solidAt(holes, length, v).some(([l,r]) => l < right - 1e-6 && r > left + 1e-6)) return true;
+  }
+  return false;
 }
 
 /** Thin things (rugs, mats) may lie under furniture. */
@@ -57,8 +118,14 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = ((a.y - b.y) / len) * (w.thickness / 2),
         ny = ((b.x - a.x) / len) * (w.thickness / 2);
+      const holes: FacePoint[][] = after.openings.filter(o => o.wallId === w.id).map(o => {
+        const l = o.offset - o.width / 2, r = l + o.width, v = o.sill, h = v + o.height;
+        return [{u:l,v}, {u:r,v}, {u:r,v:h}, {u:l,v:h}];
+      });
+      if (w.kind === 'existing')
+        for (const cut of after.cutouts) if (cut.wallId === w.id) holes.push(cut.points);
       return {
-        wall: w,
+        wall: w, holes, a, b, len, nx, ny,
         poly: [
           { x: a.x + nx, y: a.y + ny },
           { x: b.x + nx, y: b.y + ny },
@@ -96,7 +163,11 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
       if (overlaps(foot, box, 2))
         add(f.id, `The ${name(f)} overlaps a real ${object.label.toLowerCase()} in the room.`);
     }
-    if (walls.some(({ wall, poly }) => f.z < wall.height && overlaps(foot, poly, 1)))
+    if (walls.some(({ wall, poly, holes, a, b, len, nx, ny }) => {
+      if (f.z >= wall.height || top <= 0 || !overlaps(foot, poly, 1)) return false;
+      if (!holes.length) return true;
+      return hitsWall(foot, Math.max(0,f.z), Math.min(top,wall.height), holes, len, a, b, nx, ny);
+    }))
       add(f.id, `The ${name(f)} runs into a wall.`);
     const clearance = dragClearanceWarning(after, 'fixture', f.id);
     if (clearance === 'Door swing blocked') add(f.id, `The ${name(f)} blocks a door's swing.`);

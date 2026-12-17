@@ -3,7 +3,7 @@ import { aiService } from '../src/ai/service';
 import { normalizeAIConfig } from '../src/ai/config';
 import { applyProposal, type Proposal } from '../src/core/proposal';
 import { proposalProblems } from '../src/core/proposal-check';
-import { FixtureSchema, HiddenRegionSchema } from '../src/core/plan';
+import { createEmptyPlan, WallSchema, OpeningSchema, CutoutSchema, FixtureSchema, HiddenRegionSchema } from '../src/core/plan';
 import { evalBasement, evalViewer } from '../evals/basement';
 
 const box = (id: string, x: number, y: number, extra: Record<string, unknown> = {}): Proposal['changes'][number] => ({
@@ -136,5 +136,52 @@ describe('plan check round', () => {
     const result = await ask(fetch);
     expect(result.proposal?.changes[0]).toMatchObject(bad.changes[0]!);
     expect(result.warnings).toEqual(['The ottoman overlaps the couch.']);
+  });
+});
+
+describe('wall openings in AI clearance checks', () => {
+  function setup(kind: 'existing' | 'new' = 'existing') {
+    const plan = createEmptyPlan();
+    plan.nodes.push({id:'a',x:0,y:0},{id:'b',x:120,y:0});
+    plan.walls.push(WallSchema.parse({id:'w',kind,a:'a',b:'b',height:96,thickness:6}));
+    const hits = (extra: Record<string, number> = {}) => {
+      const f = FixtureSchema.parse({id:'f',kind:'new',category:'desk',shape:'box',attachment:{kind:'floor'},
+        x:60,y:0,z:0,width:24,depth:24,height:32,yaw:0,...extra});
+      return proposalProblems(plan,{...plan,fixtures:[f]}).some(p=>p.text.includes('runs into a wall'));
+    };
+    return {plan,hits};
+  }
+
+  it.each(['existing','new'] as const)('checks the sides and header of a %s wall opening', kind => {
+    const {plan,hits} = setup(kind);
+    expect(hits()).toBe(true);
+    plan.openings.push(OpeningSchema.parse({id:'o',wallId:'w',offset:60,width:36,height:80,type:'opening'}));
+    expect(hits()).toBe(false);
+    expect(hits({height:80})).toBe(false);
+    expect(hits({height:81})).toBe(true);
+    expect(hits({x:72})).toBe(true);
+    expect(hits({width:60,depth:12,yaw:Math.PI/4})).toBe(false);
+    expect(hits({width:60,depth:12,yaw:0})).toBe(true);
+  });
+
+  it('respects window sills and removed real walls', () => {
+    const {plan,hits}=setup();
+    plan.openings.push(OpeningSchema.parse({id:'o',wallId:'w',offset:60,width:36,height:40,sill:30,type:'window'}));
+    expect(hits()).toBe(true);
+    expect(hits({z:30})).toBe(false);
+    expect(hits({z:29})).toBe(true);
+    plan.walls[0].demolish=true;
+    expect(hits()).toBe(false);
+  });
+
+  it('detects a narrow notch halfway up a cut and merges overlapping openings', () => {
+    const {plan,hits}=setup();
+    plan.cutouts.push(CutoutSchema.parse({id:'c',wallId:'w',points:[
+      {u:30,v:0},{u:90,v:0},{u:90,v:15},{u:60,v:16},{u:90,v:17},{u:90,v:80},{u:30,v:80}
+    ]}));
+    expect(hits({height:12})).toBe(false);
+    expect(hits()).toBe(true);
+    plan.openings.push(OpeningSchema.parse({id:'o',wallId:'w',offset:74,width:32,height:30,type:'opening'}));
+    expect(hits()).toBe(false);
   });
 });
