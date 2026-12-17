@@ -17,7 +17,8 @@ export function validSubject(plan: Plan, item?: AISelection | null): Subject | n
     const opening = plan.openings.find(o => o.id === id);
     if (opening && plan.walls.some(w => w.id === opening.wallId && !w.demolish)) return {kind,id};
   }
-  if (kind === 'fixture' && plan.fixtures.some(f => f.id === id && f.shape !== 'point') &&
+  if (kind === 'fixture' && plan.fixtures.some(f => f.id === id && f.shape !== 'point' &&
+      (f.shape !== 'rect' || plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish))) &&
       !plan.hiddenRegions.some(r => r.fixtureId === id)) return {kind,id};
   return null;
 }
@@ -77,7 +78,7 @@ export function measureSubject(plan: Plan, item: AISelection | null, prompt: str
   const size = formatLength(value,8);
   const unit = { height:'tall', length:'long along its centerline', thickness:'thick', width:'wide', depth:'deep' };
   return { reply: 'In the plan, the ' + name + ' is ' + size + ' ' + unit[dimension] + '.',
-    focus: [{...target, label: size}] };
+    focus: [{...target, label: size, guide: dimension}] };
 }
 
 // An AI turn may create one object without returning a focus callout.

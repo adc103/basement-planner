@@ -112,10 +112,32 @@ it('shows new focus targets on the same plan after the initial empty update and 
   const update=()=>presence.update(store.plan,review,IDENTITY,true,'',false,0);
   try{
     update();
-    presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}]);
+    presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}],store.plan);
     update();
     expect(presence.root.getObjectByName('AI focus 0')?.visible).toBe(true);
     presence.clearFocus();update();
     expect(presence.root.getObjectByName('AI focus 0')?.visible).toBe(false);
+    const guide = () => presence.setFocus([{kind:'wall',id:wall,guide:'length'}],store.plan);
+    const mesh=presence.root.getObjectByName('AI focus 0')!;
+    guide();
+    update();
+    presence.update(store.plan,review,{tx:2,tz:3,theta:.5},true,'',false,300);
+    expect(mesh.visible).toBe(true);
+    expect(mesh.position.toArray()).toEqual([2,0,3]);
+    expect(mesh.rotation.y).toBeCloseTo(-.5);
+    presence.update(store.plan,review,IDENTITY,true,'',false,12001);
+    expect(mesh.visible).toBe(false);
+    guide();
+    update();
+    store.edit('raise',d=>{d.walls[0].height=108;});
+    update();
+    expect(mesh.visible).toBe(false);
+    guide();
+    presence.update(store.plan,review,IDENTITY,true,'',true,0);
+    expect(mesh.visible).toBe(false);
+    presence.setFocus([{kind:'wall',id:wall}],store.plan);
+    update();
+    expect(mesh.visible).toBe(true);
+    expect(mesh.rotation.y).toBe(0);
   }finally{presence.dispose();}
 });

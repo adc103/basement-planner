@@ -1,3 +1,4 @@
+import type { Guide } from '../core/ai-guides.js';
 import { faceAt, findRoomFaces } from '../core/rooms.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from '@iwsdk/core';
@@ -30,6 +31,34 @@ export class SelectionVisuals {
   private id = '';
   private readonly pose = new Vector3(Infinity, Infinity, Infinity);
   private segments = 0;
+  private guideVertices = 0;
+
+  // AI rulers and arcs replace an outline in its existing draw slot.
+  prepareGuide(guide: Guide): void {
+    this.last = undefined;
+    this.ribbon.reset();
+    this.guideSegments = 0;
+    for (const [a,b] of guide.lines) {
+      if (a.x===b.x && a.y===b.y && a.z===b.z) continue;
+      this.guideSegments++;
+      this.edge[0].set(a.x,a.z,a.y).multiplyScalar(INCH_M);
+      this.edge[1].set(b.x,b.z,b.y).multiplyScalar(INCH_M);
+      this.ribbon.append(this.edge, .006);
+    }
+    this.ribbon.finish();
+    this.guideVertices = this.ribbon.geometry.drawRange.count;
+    this.mesh.material.color.setHex(guide.warning ? SELECTION_COLOR.grabbed : SELECTION_COLOR.snapped);
+  }
+  showGuide(t: PlanTransform, progress: number): void {
+    this.mesh.position.set(t.tx,0,t.tz);
+    this.mesh.rotation.y = -t.theta;
+    // Reveal complete segments, without touching vertex data.
+    const count = this.guideVertices;
+    const segment = count / Math.max(1,this.guideSegments);
+    this.ribbon.geometry.setDrawRange(0, Math.round(segment * Math.ceil(progress*this.guideSegments)));
+    this.mesh.visible = count > 0;
+  }
+  private guideSegments = 1;
   constructor(name: string) {
     this.mesh.name = name;
     this.mesh.frustumCulled = false;
@@ -57,6 +86,11 @@ export class SelectionVisuals {
       this.pose.y !== t.tx ||
       this.pose.z !== t.tz
     ) {
+      if (this.guideVertices) {
+        this.mesh.position.set(0,0,0);
+        this.mesh.rotation.y = 0;
+        this.guideVertices = 0;
+      }
       this.last = plan;
       this.kind = kind;
       this.id = id;

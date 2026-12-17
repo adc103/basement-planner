@@ -1,4 +1,4 @@
-import { solidAt, type FacePoint } from './wallHoles.js';
+import { solidAt, wallHoles, type FacePoint } from './wallHoles.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Plan } from './plan.js';
@@ -118,12 +118,7 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
       const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = ((a.y - b.y) / len) * (w.thickness / 2),
         ny = ((b.x - a.x) / len) * (w.thickness / 2);
-      const holes: FacePoint[][] = after.openings.filter(o => o.wallId === w.id).map(o => {
-        const l = o.offset - o.width / 2, r = l + o.width, v = o.sill, h = v + o.height;
-        return [{u:l,v}, {u:r,v}, {u:r,v:h}, {u:l,v:h}];
-      });
-      if (w.kind === 'existing')
-        for (const cut of after.cutouts) if (cut.wallId === w.id) holes.push(cut.points);
+      const holes = wallHoles(after, w);
       return {
         wall: w, holes, a, b, len, nx, ny,
         poly: [

@@ -6,7 +6,7 @@ import { fixtureFootprint } from './fixtures.js';
 import { pointInPolygon } from './poly.js';
 import { polygonArea as floorArea, add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
-import type { Plan, Wall } from './plan.js';
+import type { Opening, Plan, Wall } from './plan.js';
 
 function foundationGap(planned: Wall, existing: Wall, gap: number): boolean {
   return planned.kind === 'new' && existing.kind === 'existing' && gap <= planned.framing.foundationGap + 1;
@@ -109,6 +109,14 @@ export function hitsSwing(poly: Vec2[], hinge: Vec2, closed: Vec2, open: Vec2, r
     clipped.some((p, i) => distToSegment(hinge, p, clipped[(i + 1) % clipped.length]) < radius - 1e-7);
 }
 
+export function swingAxes(plan: Plan, wall: Wall, door: Opening) {
+  const { a, b } = wallEnds(plan, wall);
+  const axis = norm(sub(b, a)), sign = door.hinge === 'a' ? 1 : -1;
+  const hinge = add(a, scale(axis, door.offset - sign * door.width / 2));
+  const closed = scale(axis, sign), open = scale(perp(axis), door.swing === 'left' ? 1 : -1);
+  return { hinge, closed, open };
+}
+
 export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
   if(kind==='wall'){
     const wall = plan.walls.find(item => item.id === id);
@@ -135,10 +143,7 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
     if (door.type !== 'door' || (kind === 'door' && door.id !== id)) continue;
     const wall = plan.walls.find(w => w.id === door.wallId);
     if (!wall || wall.demolish || !wallLength(plan, wall)) continue;
-    const { a, b } = wallEnds(plan, wall);
-    const axis = norm(sub(b, a)), sign = door.hinge === 'a' ? 1 : -1;
-    const hinge = add(a, scale(axis, door.offset - sign * door.width / 2));
-    const closed = scale(axis, sign), open = scale(perp(axis), door.swing === 'left' ? 1 : -1);
+    const { hinge, closed, open } = swingAxes(plan, wall, door);
     if (kind !== 'wall' || door.wallId === id) {
       for (const f of plan.fixtures) {
         if (f.shape !== 'box' || f.attachment.kind !== 'floor' || f.z >= door.height + door.sill ||

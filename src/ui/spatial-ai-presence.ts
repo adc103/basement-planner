@@ -1,3 +1,4 @@
+import { buildGuide } from '../core/ai-guides.js';
 import {
   Group,
   Mesh,
@@ -17,7 +18,7 @@ import type { ProposalReview } from '../core/proposal.js';
 import type { AIFocus } from '../ai/service.js';
 import { INCH_M, formatLength } from '../core/units.js';
 
-type Badge = { anchor: Anchor; label: string };
+type Badge = { anchor: Anchor; label: string; guide?: boolean; warning?: boolean };
 const FLOOR_DIFF: Record<Finish, string> = {
   none: 'Unfinished floor',
   lvp: 'LVP floor',
@@ -56,9 +57,10 @@ export class SpatialAIPresence {
   private readonly visuals = Array.from({ length: 4 }, (_, i) => new SelectionVisuals('AI focus ' + i));
   private readonly pos = new Vector3();
   private target?: Anchor;
-  private focus: readonly AIFocus[] = [];
+  private readonly focus: AIFocus[] = [];
   private focusBadges: (Badge | undefined)[] = [];
   private focusPlan?: Plan;
+  private focusAt = -1;
   private diffPlan?: Plan;
   private diffs: Badge[] = [];
   private readonly transform = new Vector3(Infinity, Infinity, Infinity);
@@ -74,7 +76,10 @@ export class SpatialAIPresence {
     this.stem.name = 'AI thinking tether';
     this.stem.visible = false;
     this.root.add(this.hud.root, this.ring, this.ripple, this.stem);
-    for (const v of this.visuals) this.root.add(v.mesh);
+    for (const v of this.visuals) {
+      v.mesh.material.transparent = true;
+      this.root.add(v.mesh);
+    }
   }
   get hasTarget(): boolean {
     return !!this.target;
@@ -84,18 +89,39 @@ export class SpatialAIPresence {
   }
   clearFocus(): void {
     if (!this.focus.length) return;
-    this.focus = [];
-    this.focusBadges = [];
+    this.focus.length = 0;
+    this.focusBadges.length = 0;
+    this.focusAt = -1;
     this.focusPlan = undefined;
     for (let i = 0; i < 4; i++) {
       this.visuals[i]!.hide();
       this.hud.hide(i + 1);
     }
   }
-  setFocus(focus: readonly AIFocus[]): void {
+  setFocus(focus: readonly AIFocus[], plan: Plan): void {
     this.clearFocus();
-    this.focus = focus;
-    this.focusPlan = undefined;
+    const items = this.focus;
+    items.push(...focus.slice(0,4));
+    this.focusPlan = plan;
+    for (let i=0;i<items.length;i++) {
+      const f=items[i];
+      const wallId = f.kind==='wall' ? f.id : f.kind==='door' ? plan.openings.find(x=>x.id===f.id)?.wallId :
+        f.kind==='cutout' ? plan.cutouts.find(x=>x.id===f.id)?.wallId : undefined;
+      if ((wallId && plan.walls.some(w=>w.id===wallId && w.demolish)) ||
+          (f.kind==='fixture' && plan.hiddenRegions.some(r=>r.fixtureId===f.id))) continue;
+      const guide=buildGuide(plan,f);
+      if (guide) {
+        this.visuals[i].prepareGuide(guide);
+        this.focusBadges[i]={anchor:guide.anchor,label:guide.label,guide:true};
+        const hit=guide.blocker;
+        if (hit && items.length<4 && !items.some(x=>x.kind===hit.kind && x.id===hit.id))
+          items.push({kind:hit.kind,id:hit.id,label:'Obstruction'});
+      } else {
+        const anchor=elementAnchor(plan,f.kind,f.id);
+        if (anchor) this.focusBadges[i]={anchor,label:f.guide ? f.kind : f.label || f.kind,
+          warning:f.label==='Check' || f.label==='Obstruction'};
+      }
+    }
   }
   private world(t: PlanTransform, p: Anchor, height: number): Vector3 {
     const c = Math.cos(t.theta),
@@ -162,6 +188,7 @@ export class SpatialAIPresence {
   ): void {
     this.root.visible = visible;
     if (!visible) {
+      this.clearFocus();
       this.beaconAlpha = this.fadeTarget = this.fadeFrom = 0;
       this.fadeAt = now;
       this.beaconStage = '';
@@ -173,19 +200,20 @@ export class SpatialAIPresence {
     this.updateBeacon(t, stage, now);
     // Callouts point at what is shown: new items exist only in the preview.
     const shown = review.effectivePlan(base);
-    if (this.focusPlan !== shown) {
-      this.focusPlan = shown;
-      this.focusBadges = [];
-      for (const f of this.focus) {
-        const anchor = elementAnchor(shown, f.kind, f.id);
-        this.focusBadges.push(anchor ? { anchor, label: f.label || f.kind } : undefined);
-      }
-    }
-    for (let i = 0; i < 4; i++) {
+    if (this.focus.length && (this.focusPlan !== shown || dragging)) this.clearFocus();
+    if (this.focus.length && this.focusAt < 0) this.focusAt = now;
+    const age = now - this.focusAt;
+    if (this.focus.length && age >= 12000) this.clearFocus();
+    for (let i = 0; i < this.focus.length; i++) {
       const f = this.focus[i],
         b = this.focusBadges[i];
       if (f && b) {
-        this.visuals[i]!.show(shown, t, f.kind, f.id, SELECTION_COLOR.snapped);
+        const visual = this.visuals[i];
+        if (b.guide) visual.showGuide(t, Math.min(1, age/260));
+        else visual.show(shown,t,f.kind,f.id,b.warning ? SELECTION_COLOR.grabbed : SELECTION_COLOR.snapped);
+        const opacity = Math.min(1,(12000-age)/350);
+        visual.mesh.material.opacity = opacity;
+        this.hud.setOpacity(i+1,opacity);
         this.hud.show(
           i + 1,
           b.label,
