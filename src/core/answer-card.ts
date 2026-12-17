@@ -28,7 +28,7 @@ function title(text: string): string {
  * Discard; a plain answer gets OK. Both get Chat, for the whole reply.
  */
 export function answerSurface(
-  answer: { proposal?: Proposal; focus?: readonly { kind: FocusKind; id: string }[] },
+  answer: { camera?: boolean; proposal?: Proposal; focus?: readonly { kind: FocusKind; id: string }[] },
   pointed: Point | null,
 ): SpatialSurface {
   const focus = answer.focus?.[0];
@@ -49,6 +49,7 @@ export function answerSurface(
                 { label: 'Apply', variant: 'primary', action: { kind: 'applyProposal' } },
                 { label: 'Discard', variant: 'secondary', action: { kind: 'discardProposal' } },
               ]
+            : answer.camera ? [{ label: 'Camera', variant: 'primary', action: { kind: 'openCamera' } }]
             : [{ label: 'OK', variant: 'secondary', action: { kind: 'dismiss' } }]),
           // The card shows the reply's first sentences; the chat has all of it.
           { label: 'Chat', variant: 'secondary', action: { kind: 'openChat' } },

@@ -12,6 +12,8 @@ export interface Ray3 {
 }
 
 interface SurfacePick {
+  wall?: Wall;
+  fixture?: Fixture;
   distance: number;
   normal: Ray3['dir'];
 }
@@ -237,20 +239,28 @@ export function pickDesignSurface(plan: Plan, transform: PlanTransform, ray: Ray
 
 /** Fallback when the headset provides no physical-surface hit. Real and
  * planned solid wall faces block a floor mark, even when their overlay is hidden. */
-export function pickRecordedMarkSurface(plan: Plan, transform: PlanTransform, ray: Ray3): SurfacePick | null {
+export function pickRecordedMarkSurface(plan: Plan, transform: PlanTransform, ray: Ray3, planned = true): SurfacePick | null {
   const floorDistance = ray.dir.y < -0.0001 ? -ray.origin.y / ray.dir.y : Infinity;
-  const wall = pickWall(plan, transform, ray, Math.min(15, floorDistance > 0 ? floorDistance : 15), false, () => true);
+  const wall = pickWall(plan, transform, ray, Math.min(15, floorDistance > 0 ? floorDistance : 15), false, planned ? () => true : (w) => w.kind === 'existing');
   if (wall) return wall;
   return floorDistance > 0 && floorDistance <= 15 ? { distance: floorDistance, normal: { x: 0, y: 1, z: 0 } } : null;
+}
+
+/** A mark and its subject come from the same nearest visible surface.
+ * Physical walls still block when their outline layer is off. */
+export function pickMarkTarget(plan: Plan, transform: PlanTransform, ray: Ray3, planned: boolean,
+  accepts: (fixture: Fixture) => boolean): SurfacePick | null {
+  const surface = pickRecordedMarkSurface(plan, transform, ray, planned);
+  return pickFixture(plan, transform, ray, surface?.distance ?? 15, accepts) ?? surface;
 }
 
 /** Clamp a floor-plane stroke to the nearest solid wall face, in plan inches.
  * A small inset keeps the next continued sample from starting inside the wall.
  * Open doorways and demolished walls do not block it. */
-export function clampFloorMark(plan:Plan,from:{x:number;y:number},to:{x:number;y:number}):{x:number;y:number}{
+export function clampFloorMark(plan:Plan,from:{x:number;y:number},to:{x:number;y:number},planned=true):{x:number;y:number}{
   const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
   if(length<1e-6)return to;
-  const hit=pickWall(plan,IDENTITY,{origin:{x:from.x*INCH_M,y:.5*INCH_M,z:from.y*INCH_M},dir:{x:dx/length,y:0,z:dy/length}},length*INCH_M,false,()=>true);
+  const hit=pickWall(plan,IDENTITY,{origin:{x:from.x*INCH_M,y:.5*INCH_M,z:from.y*INCH_M},dir:{x:dx/length,y:0,z:dy/length}},length*INCH_M,false,planned ? ()=>true : w=>w.kind==='existing');
   if(!hit)return to;
   const t=Math.max(0,hit.distance/INCH_M-.15)/length;
   return {x:from.x+dx*t,y:from.y+dy*t};

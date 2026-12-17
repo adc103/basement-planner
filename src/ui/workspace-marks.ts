@@ -17,7 +17,7 @@ import { layerShown } from '../app/show-layers.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { pointMarkFromHit, type MarkPoint, type SpatialMark } from '../core/marks.js';
-import { clampFloorMark, pickDesignSurface, pickRecordedMarkSurface, type Ray3 } from '../core/pick.js';
+import { clampFloorMark, pickMarkTarget, type Ray3 } from '../core/pick.js';
 import type { Fixture, Plan } from '../core/plan.js';
 import { INCH_M } from '../core/units.js';
 import { interaction } from '../input/interaction-router.js';
@@ -45,10 +45,17 @@ export class WorkspaceMarks {
   private markBoxes = false;
   private markRects = false;
   private markSoffits = false;
-  private readonly acceptsMarkFixture = (f: Fixture) =>
-    f.shape === 'rect'
+  private hideRemoved = false;
+  private readonly acceptsMarkFixture = (f: Fixture) => {
+    if (this.hideRemoved && f.kind === 'real') {
+      const regions = this.markPlan!.hiddenRegions;
+      for (let i = 0; i < regions.length; i++) if (regions[i].fixtureId === f.id) return false;
+    }
+    return f.shape === 'rect'
       ? this.markRects && (this.markBoxes || !f.assetId || !resolveFixtureModel(this.markPlan!.models, f.assetId))
       : f.shape === 'box' && (f.category === 'soffit' ? this.markSoffits : this.markBoxes);
+  };
+  private subject: { kind: string; id: string } | null = null;
   private readonly hit = { p: new Vector3(), n: new Vector3() };
   private readonly tracker = new RightSelectTracker();
   private readonly path: MarkPoint[] = [];
@@ -103,15 +110,15 @@ export class WorkspaceMarks {
 
   /**
    * A point mark where a ray meets a surface now (Ask here: "here"): the
-   * right ray by default. Returns its id, or '' when the ray is on nothing.
+   * right ray by default. Returns the mark and subject, or null when the ray is on nothing.
    */
-  markAtRay(app: Entity, ray: AimRay = interaction.ray): string {
-    const hit = this.surface(app, ray);
-    if (!hit) return '';
+  markAtRay(app: Entity, ray: AimRay = interaction.ray) {
+    const hit = this.surface(app, ray, true);
+    if (!hit) return null;
     const mark = pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n);
     this.marks.push(mark);
     this.draw();
-    return mark.id;
+    return { mark, selection: this.subject };
   }
 
   /** Remove one mark by id (one Ask here added for its request). */
@@ -170,7 +177,7 @@ export class WorkspaceMarks {
     } else if (this.start) this.clearTrace();
   }
 
-  private surface(app: Entity, ray: AimRay = interaction.ray): SurfaceHit | null {
+  private surface(app: Entity, ray: AimRay = interaction.ray, asking = false): SurfaceHit | null {
     this.rayOrigin.copy(ray.origin);
     this.rayDirection.copy(ray.direction);
     const { session, transform } = appContext();
@@ -179,7 +186,8 @@ export class WorkspaceMarks {
     this.markBoxes = layerShown(app, 'fixtures');
     this.markRects = layerShown(app, 'pictures');
     this.markSoffits = layerShown(app, 'ceilings');
-    const start = this.start;
+    const planned = layerShown(app, 'planWalls');
+    const start = asking ? null : this.start;
     // During a floor stroke, project the ray onto the original floor plane
     // and clip every segment at the nearest real/planned wall face.
     if (start?.surface === 'floor' && Math.abs(start.z) < 3) {
@@ -188,31 +196,30 @@ export class WorkspaceMarks {
       this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, floorDistance);
       const raw = worldToPlan(transform, this.hit.p),
         last = this.path.at(-1);
-      const radial = clampFloorMark(plan, start, raw);
-      const point = last ? clampFloorMark(plan, { x: last[0], y: last[1] }, radial) : radial;
+      const radial = clampFloorMark(plan, start, raw, planned);
+      const point = last ? clampFloorMark(plan, { x: last[0], y: last[1] }, radial, planned) : radial;
       const world = planToWorld(transform, point);
       this.hit.p.set(world.x, 0, world.z);
       this.hit.n.set(0, 1, 0);
       return this.hit;
     }
-    const picked = pickDesignSurface(
-      plan,
-      transform,
-      this.markRay,
-      layerShown(app, 'planWalls'),
-      this.acceptsMarkFixture,
-    );
-    const recorded = pickRecordedMarkSurface(plan, transform, this.markRay);
-    const surface = picked && (!recorded || picked.distance < recorded.distance) ? picked : recorded;
-    if (surfaceProbe.hit && (!surface || surfaceProbe.p.distanceTo(this.rayOrigin) < surface.distance - 0.015)) {
+    this.hideRemoved = layerShown(app, 'hiddenRegions');
+    const surface = pickMarkTarget(plan, transform, this.markRay, planned, this.acceptsMarkFixture);
+    this.subject = null;
+    // The hardware probe belongs to the right ray, never to head gaze.
+    if (ray === interaction.ray && surfaceProbe.hit && (!surface || surfaceProbe.p.distanceTo(this.rayOrigin) < surface.distance - 0.015)) {
       this.hit.p.copy(surfaceProbe.p);
       this.hit.n.copy(surfaceProbe.n);
     } else if (surface) {
+      if (asking) {
+        if (surface.fixture) this.subject = { kind: 'fixture', id: surface.fixture.id };
+        else if (surface.wall) this.subject = { kind: 'wall', id: surface.wall.id };
+      }
       this.hit.p.copy(this.rayOrigin).addScaledVector(this.rayDirection, surface.distance);
       this.hit.n.copy(surface.normal);
     } else return null;
     if (this.hit.n.y > 0.5 && Math.abs(this.hit.p.y) < 0.0762) {
-      const point = clampFloorMark(plan, worldToPlan(transform, this.rayOrigin), worldToPlan(transform, this.hit.p));
+      const point = clampFloorMark(plan, worldToPlan(transform, this.rayOrigin), worldToPlan(transform, this.hit.p), planned);
       const world = planToWorld(transform, point);
       this.hit.p.set(world.x, 0, world.z);
     }
