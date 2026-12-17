@@ -57,7 +57,10 @@ export type BackupSource = (typeof BACKUP_SOURCES)[number];
  */
 export function saveBackup(plan: Plan, why: BackupSource, storage: KV | null = defaultStorage(), now = new Date()): boolean {
   try {
-    storage?.setItem(`${KEY}:before-${why}`, JSON.stringify({ savedAt: now.toISOString(), plan }));
+    storage?.setItem(`${KEY}:before-${why}`, JSON.stringify({
+      savedAt: now.toISOString(), plan,
+      variants: storage.getItem(VARIANTS_KEY) ?? 'null',
+    }));
     return !!storage;
   } catch {
     return false;
@@ -65,7 +68,7 @@ export function saveBackup(plan: Plan, why: BackupSource, storage: KV | null = d
 }
 
 /** A stored backup, read and checked like an imported file. `error` when it cannot be used. */
-export type Backup = { source: BackupSource; savedAt: string | null; plan: Plan | null; error: string | null };
+export type Backup = { variants?: string; source: BackupSource; savedAt: string | null; plan: Plan | null; error: string | null };
 
 /** The backups in storage, newest first. */
 export function readBackups(storage: KV | null = defaultStorage()): Backup[] {
@@ -80,9 +83,9 @@ export function readBackups(storage: KV | null = defaultStorage()): Backup[] {
     if (!raw) continue;
     let savedAt: string | null = null;
     try {
-      const data = JSON.parse(raw) as { savedAt?: string; plan?: unknown };
+      const data = JSON.parse(raw) as { savedAt?: string; variants?: string; plan?: unknown };
       savedAt = typeof data?.savedAt === 'string' ? data.savedAt : null;
-      out.push({ source, savedAt, plan: planFromJson(JSON.stringify(data.plan)), error: null });
+      out.push({ source, savedAt, variants: data.variants, plan: planFromJson(JSON.stringify(data.plan)), error: null });
     } catch (e) {
       out.push({ source, savedAt, plan: null, error: e instanceof Error ? e.message : String(e) });
     }

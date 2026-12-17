@@ -1,10 +1,11 @@
 import { generateFraming } from './framing.js';
 import { WASTE, finishTotals, floorRegions } from './flooring.js';
-import { resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
+import { findRoomFaces, resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
 import { fixtureFootprint } from './fixtures.js';
 import { pointInPolygon } from './poly.js';
-import type { Vec2 } from './geom2d.js';
+import { add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
+import { wallFootprints, wallPrisms } from './wallGeometry.js';
 import type { Plan, Wall } from './plan.js';
 
 function foundationGap(planned: Wall, existing: Wall, gap: number): boolean {
@@ -17,7 +18,8 @@ export function isConcreteBacked(plan: Plan, wall: Wall): boolean {
 }
 
 /** Planning quantities for new wall construction. Existing framing is excluded. */
-export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan), faces?: RoomFace[]) {
+export function materialTakeoff(plan: Plan, rooms?: ReturnType<typeof resolveRooms>, faces = findRoomFaces(plan)) {
+  rooms ??= resolveRooms(plan, faces);
   const planned = plan.walls.filter((wall) => wall.kind === 'new' && !wall.demolish);
   const framing = generateFraming(plan);
   let drywallIn2 = 0;
@@ -34,18 +36,11 @@ export function materialTakeoff(plan: Plan, rooms = resolveRooms(plan), faces?: 
     drywallSqFt: drywallIn2 / 144,
     drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
     flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? uniqueRoomFaces(rooms).map(({ room, face }) => ({ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt })) : floorRegions(plan, faces, rooms)),
-    narrowHallways: uniqueRoomFaces(rooms).flatMap(({ room, face }) => {
-      if (!/\b(?:hall|hallway|corridor)\b/i.test(room.name) || !face) return [];
-      const corners = mergeCollinearEdges(face.inner);
-      if (corners.length !== 4) return [];
-      const [a, b, c, d] = corners;
-      if (!a || !b || !c || !d) return [];
-      const ab = Math.hypot(b.x - a.x, b.y - a.y);
-      const bc = Math.hypot(c.x - b.x, c.y - b.y);
-      if (Math.abs(ab - Math.hypot(d.x - c.x, d.y - c.y)) > 1 || Math.abs(bc - Math.hypot(a.x - d.x, a.y - d.y)) > 1) return [];
-      if (Math.abs((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) > 0.02 * ab * bc) return [];
-      const clearIn = Math.min(ab, bc);
-      return clearIn < 36 ? [{ name: room.name, clearIn }] : [];
+    narrowHallways: faces.flatMap((face, index) => {
+      const clearIn = passageWidth(face.inner);
+      if (clearIn >= 36) return [];
+      const name = rooms.find(r => r.face?.key === face.key)?.room.name || `Unnamed area ${index + 1}`;
+      return [{ name, clearIn }];
     }),
   };
 }
@@ -60,8 +55,57 @@ function mergeCollinearEdges(poly: Vec2[]): Vec2[] {
   });
 }
 
-/** Lightweight, conservative swept-door and narrow parallel-wall checks.
- * Called only when an edited plan changes, never on unchanged drag frames. */
+/** Compare opposing runs in the clear floor outline, including turns in a passage.
+ * A fixture only counts along the portion where the runs overlap. */
+export function passageWidth(outline: Vec2[], footprint?: Vec2[]): number {
+  const points = mergeCollinearEdges(outline);
+  let best = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const axis = norm(sub(b, a)), normal = perp(axis);
+    const along = (p: Vec2) => dot(sub(p, a), axis);
+    const across = (p: Vec2) => dot(sub(p, a), normal);
+    for (let j = i + 2; j < points.length; j++) {
+      const c = points[j], d = points[(j + 1) % points.length];
+      if (dot(axis, norm(sub(d, c))) > -0.9998) continue;
+      const lo = Math.max(0, along(d)), hi = Math.min(along(b), along(c));
+      if (hi - lo < 1) continue;
+      const width = (across(c) + across(d)) / 2;
+      if (width <= 0 || width >= best && !footprint) continue;
+      const middle = add(a, add(scale(axis, (lo + hi) / 2), scale(normal, width / 2)));
+      if (!pointInPolygon(middle, outline)) continue;
+      if (!footprint) {
+        best = width;
+        continue;
+      }
+      if (Math.min(...footprint.map(along)) >= hi || Math.max(...footprint.map(along)) <= lo) continue;
+      const near = Math.min(...footprint.map(across)), far = Math.max(...footprint.map(across));
+      if (far <= 0 || near >= width) continue;
+      best = Math.min(best, Math.max(0, near, width - far));
+    }
+  }
+  return best;
+}
+
+/** Clip a convex obstacle to the door's quadrant, then test its closest
+ * point to the hinge. A tangent alone doesn't block motion. */
+export function hitsSwing(poly: Vec2[], hinge: Vec2, closed: Vec2, open: Vec2, radius: number): boolean {
+  let clipped = poly;
+  for (const axis of [closed, open]) {
+    const next: Vec2[] = [];
+    for (let i = 0; i < clipped.length; i++) {
+      const a = clipped[i], b = clipped[(i + 1) % clipped.length];
+      const u = dot(sub(a, hinge), axis), v = dot(sub(b, hinge), axis);
+      if (u >= 0) next.push(a);
+      if ((u < 0) !== (v < 0)) next.push(add(a, scale(sub(b, a), u / (u - v))));
+    }
+    clipped = next;
+    if (clipped.length < 3) return false;
+  }
+  return Math.abs(polygonArea(clipped)) > 1e-7 &&
+    clipped.some((p, i) => distToSegment(hinge, p, clipped[(i + 1) % clipped.length]) < radius - 1e-7);
+}
+
 export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
   if(kind==='wall'){
     const wall = plan.walls.find(item => item.id === id);
@@ -73,48 +117,38 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
     const fixture=plan.fixtures.find(f=>f.id===id);
     if(fixture?.shape==='box'&&fixture.attachment.kind==='floor'&&fixture.z<36){
       const footprint=fixtureFootprint(plan,fixture);
-      for(const {room,face} of resolveRooms(plan)){
-        if(!face||!/\b(?:hall|hallway|corridor)\b/i.test(room.name)||!pointInPolygon(fixture,face.inner))continue;
-        const corners=mergeCollinearEdges(face.inner);if(corners.length!==4)continue;
-        const a=corners[0],b=corners[1],c=corners[2];
-        const ab=Math.hypot(b.x-a.x,b.y-a.y),bc=Math.hypot(c.x-b.x,c.y-b.y);
-        if(ab<.5||bc<.5)continue;
-        const edgeA=ab<bc?a:b,edgeB=ab<bc?b:c,width=Math.min(ab,bc);
-        const dx=(edgeB.x-edgeA.x)/width,dy=(edgeB.y-edgeA.y)/width;
-        let lo=width,hi=0;
-        for(const p of footprint){const u=(p.x-edgeA.x)*dx+(p.y-edgeA.y)*dy;lo=Math.min(lo,u);hi=Math.max(hi,u);}
-        const clear=Math.max(0,lo,width-hi);
+      for (const face of findRoomFaces(plan)) {
+        if (!pointInPolygon(fixture, face.inner)) continue;
+        const clear = passageWidth(face.inner, footprint);
         if(clear<36)return `Tight clearance: ${Math.round(clear)}" hallway (min 36")`;
       }
     }
   }
-  for(const door of plan.openings){
-    if(door.type!=='door'||kind==='door'&&door.id!==id)continue;
-    const wall=plan.walls.find(w=>w.id===door.wallId);
-    if(!wall||wall.demolish)continue;
-    const {a,b}=wallEnds(plan,wall),len=wallLength(plan,wall);
-    if(!len)continue;
-    const dx=(b.x-a.x)/len,dy=(b.y-a.y)/len,side=door.swing==='left'?1:-1,sign=door.hinge==='a'?1:-1;
-    const u=door.offset-sign*door.width/2;
-    const hx=a.x+dx*u,hy=a.y+dy*u;
-    // Sample the sweep including the fully open and closed leaves.
-    for(let j=1;j<=12;j++){
-      const angle=j*Math.PI/24;
-      for(let k=1;k<=8;k++){
-        const distance=door.width*k/8;
-        const x=hx+distance*(dx*sign*Math.cos(angle)-dy*side*Math.sin(angle));
-        const y=hy+distance*(dy*sign*Math.cos(angle)+dx*side*Math.sin(angle));
-        for(const f of plan.fixtures){
-          if(f.shape!=='box'||f.attachment.kind!=='floor'||f.z>=door.height||kind==='fixture'&&f.id!==id||kind==='wall'&&door.wallId!==id)continue;
-          const c=Math.cos(f.yaw),s=Math.sin(f.yaw),px=x-f.x,py=y-f.y;
-          if(Math.abs(px*c+py*s)<f.width/2&&Math.abs(-px*s+py*c)<f.depth/2)return 'Door swing blocked';
-        }
-        for(const w of plan.walls){
-          if(kind==='fixture'||w.id===wall.id||w.demolish||kind==='wall'&&w.id!==id&&door.wallId!==id)continue;
-          const ends=wallEnds(plan,w),vx=ends.b.x-ends.a.x,vy=ends.b.y-ends.a.y;
-          const t=Math.max(0,Math.min(1,((x-ends.a.x)*vx+(y-ends.a.y)*vy)/(vx*vx+vy*vy||1)));
-          if(Math.hypot(x-ends.a.x-t*vx,y-ends.a.y-t*vy)<w.thickness/2)return 'Door swing blocked';
-        }
+  let walls: ReturnType<typeof wallFootprints> | undefined;
+  for (const door of plan.openings) {
+    if (door.type !== 'door' || (kind === 'door' && door.id !== id)) continue;
+    const wall = plan.walls.find(w => w.id === door.wallId);
+    if (!wall || wall.demolish || !wallLength(plan, wall)) continue;
+    const { a, b } = wallEnds(plan, wall);
+    const axis = norm(sub(b, a)), sign = door.hinge === 'a' ? 1 : -1;
+    const hinge = add(a, scale(axis, door.offset - sign * door.width / 2));
+    const closed = scale(axis, sign), open = scale(perp(axis), door.swing === 'left' ? 1 : -1);
+    if (kind !== 'wall' || door.wallId === id) {
+      for (const f of plan.fixtures) {
+        if (f.shape !== 'box' || f.attachment.kind !== 'floor' || f.z >= door.height + door.sill ||
+            f.z + f.height <= door.sill || (kind === 'fixture' && f.id !== id)) continue;
+        if (hitsSwing(fixtureFootprint(plan, f), hinge, closed, open, door.width)) return 'Door swing blocked';
+      }
+    }
+    if (kind === 'fixture') continue;
+    walls ??= wallFootprints(plan);
+    for (const w of plan.walls) {
+      if (w.id === wall.id || w.demolish || (kind === 'wall' && w.id !== id && door.wallId !== id)) continue;
+      const fp = walls.get(w.id);
+      if (!fp) continue;
+      for (const prism of wallPrisms(fp, w, plan.openings.filter(o => o.wallId === w.id))) {
+        if (prism.z0 < door.sill + door.height && prism.z1 > door.sill &&
+            hitsSwing(prism.poly, hinge, closed, open, door.width)) return 'Door swing blocked';
       }
     }
   }

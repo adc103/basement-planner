@@ -2,7 +2,7 @@ import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
-import { nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
+import { parseLayoutSet, nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
@@ -16,6 +16,7 @@ export interface PlanSession {
   flush(): void;
   /** Pretty JSON of the current plan, for a backup file. */
   exportJson(): string;
+  exportLayouts(): string;
   /**
    * Replace the plan with one read from a file, as an undoable step; the
    * previous plan is also kept in storage. Throws a readable error on bad
@@ -100,6 +101,23 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
   };
   /** Keep the plan about to be replaced, in case the replacement was a mistake. */
   const backup = (why: BackupSource) => (storage === undefined ? saveBackup(store.plan, why) : saveBackup(store.plan, why, storage));
+  // Update both storage slots before publishing a new layout family to the UI.
+  const replaceLayouts = (plan: Plan, layouts: Variants, why: BackupSource) => {
+    flush();
+    const target = layoutStorage();
+    if (!target || saveFailed || !backup(why)) throw Error('Could not back up current layouts. Nothing changed.');
+    const previous = target.getItem(VARIANTS_KEY);
+    target.setItem(VARIANTS_KEY, JSON.stringify(layouts));
+    if (!savePlan(plan, target)) {
+      target.setItem(VARIANTS_KEY, previous ?? 'null');
+      throw Error('Not enough space to restore these layouts. The current plan is still open.');
+    }
+    sessionReview.discard();
+    switchingLayout = true;
+    try { store.load(plan); } finally { switchingLayout = false; }
+    for (const fn of variantsListeners) fn(layouts);
+    return { plan, saved: true, backedUp: true };
+  };
   const listBackups = () => (storage === undefined ? readBackups() : readBackups(storage));
 
   const flush = () => {
@@ -127,7 +145,19 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       flush();
       return planToJson(store.plan);
     },
+    exportLayouts() {
+      flush();
+      const data = JSON.parse(layoutStorage()?.getItem(VARIANTS_KEY) ?? 'null');
+      const layouts = data === null ? readLayoutVariants(null) : parseLayoutSet(data);
+      return JSON.stringify({ format: 'basement-layouts', version: 1, plan: store.plan, layouts });
+    },
     importJson(text) {
+      let file;
+      try { file = JSON.parse(text); } catch { throw Error('That file is not JSON.'); }
+      if (file?.format === 'basement-layouts') {
+        if (file.version !== 1) throw Error('Unsupported layout backup version.');
+        return replaceLayouts(planFromJson(JSON.stringify(file.plan)), parseLayoutSet(file.layouts), 'import');
+      }
       const plan = planFromJson(text);
       const backedUp = backup('import');
       store.replace('Import plan', plan);
@@ -199,6 +229,12 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       const b = listBackups().find((x) => x.source === source);
       if (!b) throw new Error('That backup is no longer there.');
       if (!b.plan) throw new Error(`That backup cannot be read (${b.error}). Your current plan is unchanged.`);
+      if (b.variants !== undefined) {
+        const data = JSON.parse(b.variants);
+        const layouts = data === null ? readLayoutVariants(null) : parseLayoutSet(data);
+        if (layouts.list.length > 1 || readVariants().list.length > 1 || layouts.active !== readVariants().active)
+          return replaceLayouts(b.plan, layouts, 'restore');
+      }
       const backedUp = backup('restore');
       store.replace('Restore previous plan', b.plan);
       flush();

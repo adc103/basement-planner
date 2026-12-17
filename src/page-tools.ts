@@ -16,22 +16,37 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     if (status) status.textContent = text;
   };
 
-  const onExport = () => {
-    const blob = new Blob([session.exportJson()], { type: 'application/json' });
+  const layoutsBtn = doc.getElementById('export-layouts');
+  const download = (all: boolean) => {
+    let json;
+    try { json = all ? session.exportLayouts() : session.exportJson(); }
+    catch { return say('Unable to read all layouts. Export the current layout and check browser storage.'); }
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = doc.createElement('a');
     a.href = url;
-    a.download = `basement-plan-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `basement-${all ? "layouts" : "plan"}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    say('Plan exported.');
+    say(all ? 'Layouts exported. Keep the photo capture ZIP separately.' : 'Current layout exported.');
   };
 
+  const onExport = () => download(false);
+  const onLayouts = () => download(true);
+  layoutsBtn?.addEventListener('click', onLayouts);
   const onImport = async () => {
     const file = importInput?.files?.[0];
     if (!file) return;
     try {
-      const { saved, backedUp } = session.importJson(await file.text());
+      const text = await file.text();
+      const all = JSON.parse(text)?.format === 'basement-layouts';
+      if (all && !confirm('Replace the current layout and saved variants? Restore previous plan can bring them back.')) return;
+      const { saved, backedUp } = session.importJson(text);
+      if (all) {
+        refreshRestore();
+        say('Layouts restored. Import your photo capture separately if needed.');
+        return;
+      }
       say(
         !saved
           ? `Loaded ${file.name}, but this browser would not save it: export it before closing the page.`
@@ -196,6 +211,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     captureInput?.removeEventListener('change', onCapture);
     resolution?.removeEventListener('change', onResolution);
     removeBtn?.removeEventListener('click', onRemove);
+    layoutsBtn?.removeEventListener('click', onLayouts);
     exportBtn?.removeEventListener('click', onExport);
     fpsBtn?.removeEventListener('click', onFps);
     reportBtn?.removeEventListener('click', onReport);

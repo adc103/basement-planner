@@ -197,6 +197,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
   if (off.length || near > 0) debugLog.live.diagnostics = `xroff=${off.join(',') || '-'} near=${near > 0 ? near : 'default'}`;
   let app: Entity | undefined;
   const onXRSessionStart = () => {
+    document.dispatchEvent(new Event('planner-xr-start'));
     const session = world.renderer.xr.getSession() as (XRSession & { enabledFeatures?: string[] }) | null;
     debugLog.live.xrFeatures = (session?.enabledFeatures ?? []).join(',') || 'unknown';
     console.info(`[xr] session features: ${debugLog.live.xrFeatures}`);
@@ -206,6 +207,7 @@ World.create(document.getElementById('scene-container') as HTMLDivElement, proje
     }
   };
   world.renderer.xr.addEventListener('sessionstart', onXRSessionStart);
+  world.renderer.xr.addEventListener('sessionend', () => document.dispatchEvent(new Event('planner-xr-end')));
   // The native browser offer can be accepted while World.create is resolving.
   if (world.renderer.xr.getSession()) onXRSessionStart();
   // Diagnostics: ?sysoff=Name,Name skips those systems (names without "System", any case), to bisect a headset problem.

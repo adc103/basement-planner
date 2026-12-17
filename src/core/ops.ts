@@ -1091,12 +1091,12 @@ export function setOpeningWidth(d: Draft<Plan>, openingId: string, width: number
   return true;
 }
 
-/** Swap which end a door hinges on (its swing flips with it). */
-export function flipOpening(d: Draft<Plan>, openingId: string): void {
+/** Legacy callers can still reverse both properties together. */
+export function flipOpening(d: Draft<Plan>, openingId: string, part: 'hinge' | 'swing' | 'both' = 'both'): void {
   const o = d.openings.find((x) => x.id === openingId);
   if (!o) return;
-  o.hinge = o.hinge === 'a' ? 'b' : 'a';
-  o.swing = o.swing === 'left' ? 'right' : 'left';
+  if (part !== 'swing') o.hinge = o.hinge === 'a' ? 'b' : 'a';
+  if (part !== 'hinge') o.swing = o.swing === 'left' ? 'right' : 'left';
 }
 
 /**

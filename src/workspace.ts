@@ -1150,7 +1150,7 @@ export class WorkspaceSystem extends createSystem({
           if (action.kind === 'toggleProposalChange') {
             if (!binding.owner || review.activeProposal !== binding.owner) return 'No matching active proposal.';
             const before = review.keptCount;
-            review.toggleChange(store.plan, action.changeIndex, action.checked);
+            editTarget().toggleChange(action.changeIndex, action.checked);
             const dependentDrops = before - review.keptCount - 1;
             return (
               review.keptCount +

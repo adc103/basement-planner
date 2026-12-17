@@ -17,9 +17,15 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
   const svgBtn = doc.getElementById('download-svg');
   if (!drawer || !svgBox || !rooms) return () => {};
 
+  const tab = doc.getElementById('companion-plan');
+  let immersed = false;
+  let dirty = true;
+  const visible = () => !immersed && !doc.hidden && !tab?.hidden;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const render = () => {
+    if (timer !== null) clearTimeout(timer);
     timer = null;
+    dirty = false;
     const plan = session.store.plan;
     const faces = findRoomFaces(plan);
     const resolved = resolveRooms(plan, faces);
@@ -44,8 +50,12 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
       : '<p class="empty">No rooms named yet. Use Add &gt; Room name in AR.</p>';
   };
   const schedule = () => {
-    if (timer) return;
-    timer = setTimeout(render, 200);
+    dirty = true;
+    if (timer !== null || !visible()) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (visible()) render();
+    }, 200);
   };
 
   const onPrint = () => {
@@ -62,11 +72,23 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  render();
+  const refresh = () => { if (dirty && visible()) render(); };
+  const enter = () => { immersed = true; };
+  const exit = () => { immersed = false; refresh(); };
+  const observer = typeof MutationObserver !== 'undefined' && tab ? new MutationObserver(refresh) : null;
+  if (tab) observer?.observe(tab, { attributes: true, attributeFilter: ['hidden'] });
+  doc.addEventListener?.('visibilitychange', refresh);
+  doc.addEventListener?.('planner-xr-start', enter);
+  doc.addEventListener?.('planner-xr-end', exit);
+  refresh();
   printBtn?.addEventListener('click', onPrint);
   svgBtn?.addEventListener('click', onSvg);
   const unsubscribe = session.store.subscribe(schedule);
   return () => {
+    observer?.disconnect();
+    doc.removeEventListener?.('visibilitychange', refresh);
+    doc.removeEventListener?.('planner-xr-start', enter);
+    doc.removeEventListener?.('planner-xr-end', exit);
     printBtn?.removeEventListener('click', onPrint);
     svgBtn?.removeEventListener('click', onSvg);
     unsubscribe();

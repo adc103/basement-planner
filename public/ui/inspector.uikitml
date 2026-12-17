@@ -143,6 +143,9 @@
     </div>
     <div id="door-size-row" class="row">
       <Button class="tactile" id="door-height-val" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="door-swing" variant="secondary">
+        <ButtonLabel>Reverse swing</ButtonLabel>
+      </Button>
       <Button class="tactile" id="door-sill-val" variant="secondary"><ButtonLabel id="door-sill-value">Sill</ButtonLabel></Button>
     </div>
     <div id="cutout-size-row" class="row">
@@ -155,7 +158,7 @@
     </div>
     <div id="door-row" class="row">
       <Button class="tactile" id="door-flip" variant="secondary">
-        <ButtonLabel>Flip</ButtonLabel>
+        <ButtonLabel>Swap hinge</ButtonLabel>
       </Button>
       <Button class="tactile" id="door-type" variant="secondary">
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
