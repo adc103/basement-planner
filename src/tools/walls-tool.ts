@@ -25,6 +25,7 @@ import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
 import { addWallBetween, clearSpan } from '../core/ops.js';
 import { prismPositions } from '../core/prismMesh.js';
+import { SnapMotion } from '../core/edit-motion.js';
 import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
@@ -57,6 +58,7 @@ const LABEL_HEIGHT_M = 0.9;
 export class WallsToolSystem extends createSystem({
   app: { required: [AppState] },
 }) {
+  private readonly snapMotion = new SnapMotion();
   private cursor!: Mesh;
   private cursorMat!: MeshBasicMaterial;
   private band!: Mesh;
@@ -123,7 +125,7 @@ export class WallsToolSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['walls'], {
         id: 'walls',
-        onUpdate: (ctx) => this.onUpdate(ctx),
+        onUpdate: (ctx, dt) => this.onUpdate(ctx, dt),
         onExit: (ctx) => this.onExit(ctx),
       }),
     );
@@ -147,6 +149,7 @@ export class WallsToolSystem extends createSystem({
   }
 
   private onExit(ctx: ToolContext): void {
+    this.snapMotion.reset();
     feedback.edge('snap', null);
     this.select.reset();
     this.pending = null;
@@ -155,7 +158,7 @@ export class WallsToolSystem extends createSystem({
     this.hideAll();
   }
 
-  private onUpdate(ctx: ToolContext): void {
+  private onUpdate(ctx: ToolContext, dt: number): void {
     const { app, dimensionHud } = ctx;
     this.hud = dimensionHud;
     if (app.getValue(AppState, 'finishRequested')) {
@@ -174,12 +177,11 @@ export class WallsToolSystem extends createSystem({
     });
     if (ev && !ev.pressedUi) this.place(app);
 
-    feedback.edge(
-      'snap',
-      this.current && this.current.kind !== 'free' && this.current.kind !== 'grid'
-        ? (this.current.targetId ?? this.current.kind)
-        : null,
-    );
+    const target = this.current && this.current.kind !== 'free' && this.current.kind !== 'grid'
+      ? (this.current.targetId ?? this.current.kind) : null;
+    feedback.edge('snap', target);
+    const radius = this.snapMotion.step(target, dt);
+    if (this.cursor.scale.x !== radius) this.cursor.scale.setScalar(radius);
     this.drawPreview(app);
   }
 

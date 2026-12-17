@@ -1,3 +1,4 @@
+import { hoverScale, revealScale } from '../core/edit-motion.js';
 import { Placing } from '../app/active-tool.js';
 import { say } from '../app/say.js';
 import { pickHiddenRegion, type HiddenRegionHit } from '../core/hidden-regions.js';
@@ -386,6 +387,9 @@ export class EditToolsSystem extends createSystem({
   /** What was under the ray when the press began; acted on at release or as a drag. */
   private armed: ArmedPick | null = null;
   private handles: Handle[] = [];
+  private revealAge = 1;
+  private handleOwner = '';
+  private handlesAnimating = false;
   private handlesKey = '';
   private handlesPlan?: Plan;
   private handleGroup!: Group;
@@ -580,6 +584,7 @@ export class EditToolsSystem extends createSystem({
     }
 
     this.refreshSelectionVisuals(app, tool);
+    if (this.handlesAnimating) this.animateHandles(delta);
     this.handleGroup.visible = interaction.roomPointerActive;
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
@@ -1096,6 +1101,8 @@ export class EditToolsSystem extends createSystem({
     if (key === this.handlesKey && this.handlesPlan === plan) return;
     this.handlesPlan = plan;
     this.handlesKey = key;
+    if (id !== this.handleOwner || !this.handles.length) this.revealAge = 0;
+    this.handleOwner = id;
     this.setHandles(handlesFor(plan, kind, id, side));
     let info = '';
     let yaw = 0;
@@ -1127,49 +1134,73 @@ export class EditToolsSystem extends createSystem({
     while (this.handleGroup.children.length > handles.length) this.handleGroup.children.at(-1)!.removeFromParent();
     while (this.handleGroup.children.length < handles.length)
       this.handleGroup.add(this.handleMeshes[this.handleGroup.children.length]!);
-    handles.forEach((h, i) => {
-      const w = planToWorld(transform, h);
-      const m = this.handleGroup.children[i] as Mesh;
-      m.position.set(w.x, h.z * INCH_M, w.z);
+    const cos = Math.cos(transform.theta) * INCH_M, sin = Math.sin(transform.theta) * INCH_M;
+    const reveal = revealScale(this.revealAge);
+    for (let i = 0; i < handles.length; i++) {
+      const h = handles[i], m = this.handleMeshes[i];
+      m.position.set(transform.tx + cos * h.x - sin * h.y, h.z * INCH_M, transform.tz + sin * h.x + cos * h.y);
       // The wall's slide handle is a flatter disc-like blob so it reads differently from corners;
       // the turn handle is a wide flat puck.
       m.name = 'Handle:' + h.kind + (h.kind === 'aperture' ? ':' + h.edge : '');
-      if (h.kind === 'volume-rotate') m.scale.set(1.3, 0.45, 1.3);
-      else if (h.kind === 'object-move') m.scale.setScalar(1.5);
-      else m.scale.set(1, h.kind === 'wall' ? 0.6 : 1, 1);
-    });
-    this.setHover(this.hoverHandle && handles.includes(this.hoverHandle) ? this.hoverHandle : null);
+      m.material = this.handleMat;
+      if (reveal < 1 || !this.hoverHandle || this.hoverHandle.kind !== h.kind || this.drag)
+        this.scaleHandle(m, h, this.baseScale(h) * reveal);
+    }
+    this.hoverHandle = null;
+    this.handlesAnimating = handles.length > 0;
+  }
+
+  private baseScale(h: Handle): number {
+    return h.kind === 'node' ? 1.2 : h.kind === 'volume-rotate' ? 1.3 : h.kind === 'object-move' ? 1.5 : 1;
+  }
+
+  private scaleHandle(m: Mesh, h: Handle, size: number): void {
+    m.scale.set(size, (h.kind === 'wall' ? 0.6 : h.kind === 'volume-rotate' ? 0.35 : 1) * size, size);
+  }
+
+  private animateHandles(dt: number): void {
+    this.revealAge += dt;
+    const reveal = revealScale(this.revealAge);
+    this.handlesAnimating = reveal < 1;
+    for (let i = 0; i < this.handles.length; i++) {
+      const h = this.handles[i], mesh = this.handleMeshes[i];
+      const target = this.baseScale(h) * (h === this.hoverHandle ? 1.35 : 1);
+      if (mesh.scale.x === target && reveal === 1) continue;
+      const size = reveal < 1 ? this.baseScale(h) * reveal : hoverScale(mesh.scale.x, target, dt);
+      this.scaleHandle(mesh, h, size);
+      if (size !== target) this.handlesAnimating = true;
+    }
   }
 
   /** The handle the ray passes closest to, within reach (more forgiving far away). */
   private handleUnderRay(): Handle | null {
     const r = this.ray;
-    let best: { h: Handle; miss: number } | null = null;
-    this.handles.forEach((h, i) => {
-      const p = (this.handleGroup.children[i] as Mesh).position;
-      const vx = p.x - r.origin.x;
-      const vy = p.y - r.origin.y;
-      const vz = p.z - r.origin.z;
+    let best: Handle | null = null;
+    let closest = Infinity;
+    for (let i = 0; i < this.handles.length; i++) {
+      const p = this.handleMeshes[i].position;
+      const vx = p.x - r.origin.x, vy = p.y - r.origin.y, vz = p.z - r.origin.z;
       const t = vx * r.dir.x + vy * r.dir.y + vz * r.dir.z;
-      if (t <= 0) return;
-      const miss = Math.hypot(vx - r.dir.x * t, vy - r.dir.y * t, vz - r.dir.z * t);
+      if (t <= 0) continue;
+      const dx = vx - r.dir.x * t, dy = vy - r.dir.y * t, dz = vz - r.dir.z * t;
+      const miss = dx * dx + dy * dy + dz * dz;
       const reach = HANDLE_R_M * 1.6 + t * 0.02;
-      if (miss < reach && (!best || miss < best.miss)) best = { h, miss };
-    });
-    return (best as { h: Handle } | null)?.h ?? null;
+      if (miss < reach * reach && miss < closest) {
+        best = this.handles[i];
+        closest = miss;
+      }
+    }
+    return best;
   }
 
   private setHover(h: Handle | null): void {
+    if (h === this.hoverHandle) return;
+    const old = this.hoverHandle ? this.handles.indexOf(this.hoverHandle) : -1;
+    const next = h ? this.handles.indexOf(h) : -1;
+    if (old >= 0) this.handleMeshes[old].material = this.handleMat;
+    if (next >= 0) this.handleMeshes[next].material = this.handleHoverMat;
     this.hoverHandle = h;
-    this.handles.forEach((x, i) => {
-      const m = this.handleGroup.children[i] as Mesh | undefined;
-      if (!m) return;
-      m.material = x === h ? this.handleHoverMat : this.handleMat;
-      const s =
-        (x.kind === 'node' ? 1.2 : x.kind === 'volume-rotate' ? 1.3 : x.kind === 'object-move' ? 1.5 : 1) *
-        (x === h ? 1.35 : 1);
-      m.scale.set(s, (x.kind === 'wall' ? 0.6 : x.kind === 'volume-rotate' ? 0.35 : 1) * s, s);
-    });
+    this.handlesAnimating = true;
   }
 
   /** Thumbstick left/right moves the selected wall or door one inch, toward that side of your view. */
