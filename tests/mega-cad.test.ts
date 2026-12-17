@@ -37,7 +37,7 @@ it('duplicates and centers items and slides to exact clear gap',()=>{
   expect(slideWallTo(store,wall,gap.normal,0,gap.gap-60)).toBe(16);
   expect(nearestParallelWall(store.plan,wall)?.gap).toBe(60);
   const response=parseAIResponse(JSON.stringify({reply:'Look here',focus:[{kind:'wall',id:wall,label:'Real wall'},{kind:'wall',id:'unknown'},{kind:'bad',id:wall}]}),store.plan);
-  expect(response.result?.focus).toEqual([{kind:'wall',id:wall,label:'Real wall'}],store.plan);
+  expect(response.result?.focus).toEqual([{kind:'wall',id:wall,label:'Real wall'}]);
 });
 it('requires real WebXR layer capability and prioritizes routed or native grabs',()=>{
   expect(supportsPanelLayers(null,null)).toBe(false);
@@ -112,7 +112,7 @@ it('shows new focus targets on the same plan after the initial empty update and 
   const update=()=>presence.update(store.plan,review,IDENTITY,true,'',false,0);
   try{
     update();
-    presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}]);
+    presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}],store.plan);
     update();
     expect(presence.root.getObjectByName('AI focus 0')?.visible).toBe(true);
     presence.clearFocus();update();
