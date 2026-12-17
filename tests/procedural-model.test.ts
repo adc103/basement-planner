@@ -1,5 +1,5 @@
 import * as sandbox from '../src/plan/model-sandbox';
-import { Vector3 } from '@iwsdk/core';
+import { ContactShadow, Vector3, type Entity, type Group, type World } from '@iwsdk/core';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_MODELS } from '../src/core/builtinModels';
 import { OBJECT_PRESETS } from '../src/core/fixtures';
@@ -142,4 +142,36 @@ it('renders pending script bounds and reuses the placeholder through a move, the
     expect(solid.rotation.y).toBe(-1);
     expect(solid.children[0].scale.x).toBeCloseTo(32*.0254/24);
   } finally {models.dispose();prepare.mockRestore();prepared.mockRestore();}
+});
+
+it('keeps the fixture at its edited elevation across native shadow transitions', () => {
+  const plan = createEmptyPlan(), retain = createEmptyPlan();
+  const f = FixtureSchema.parse({id:'lift',kind:'new',shape:'box',category:'table',x:10,y:20,z:0,
+    width:24,depth:18,height:30,yaw:0,attachment:{kind:'floor'}});
+  plan.fixtures.push(f);
+  let group!: Group;
+  const components = new Map<unknown, Record<string, unknown>>();
+  const world = { createTransformEntity(object: Group) {
+    group = object;
+    return {
+      active:true, dispose() {},
+      hasComponent: (key: unknown) => components.has(key),
+      addComponent: (key: unknown, data: Record<string, unknown>) => components.set(key,data),
+      removeComponent: (key: unknown) => components.delete(key),
+      getVectorView: (key: unknown, name: string) => components.get(key)![name],
+      getValue: (key: unknown, name: string) => components.get(key)![name],
+      setValue(key: unknown, name: string, value: number) { components.get(key)![name] = value; },
+    };
+  }} as unknown as World;
+  const models = new FixtureModels(world, {} as Entity);
+  try {
+    for (const z of [0,3,9,12,3,0]) {
+      f.z = z;
+      models.rebuild(plan,retain,true);
+      const body = group.getObjectByName('Loading fixture fill')!;
+      expect(group.position.y + body.position.y).toBeCloseTo(z * 0.0254);
+      expect(components.has(ContactShadow)).toBe(z < 10);
+      if (z === 3) expect(components.get(ContactShadow)?.opacity).toBeCloseTo(0.2695);
+    }
+  } finally { models.dispose(); }
 });

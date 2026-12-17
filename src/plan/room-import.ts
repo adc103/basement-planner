@@ -1,3 +1,4 @@
+import { ScanReveal } from './scan-reveal.js';
 import { say } from '../app/say.js';
 import { statusBus } from '../app/status-bus.js';
 import { fixtureWallItems } from '../core/fixtures.js';
@@ -36,6 +37,7 @@ export class RoomImportSystem extends createSystem({
   planes: { required: [XRPlane] },
   meshes: { required: [XRMesh] },
 }) {
+  private reveal?: ScanReveal;
   private changedAt = -1;
   private elapsed = 0;
 
@@ -43,6 +45,10 @@ export class RoomImportSystem extends createSystem({
   private hinted = '';
 
   init(): void {
+    if (new URLSearchParams(location.search).get('roomfx') !== 'off') {
+      this.reveal = new ScanReveal(this.world);
+      this.cleanupFuncs.push(() => this.reveal?.dispose());
+    }
     const touch = () => {
       this.changedAt = this.elapsed;
     };
@@ -55,6 +61,9 @@ export class RoomImportSystem extends createSystem({
   update(delta: number): void {
     this.elapsed += delta;
     const app = this.queries.app.entities.values().next().value;
+    const xr = this.world.renderer.xr.getSession();
+    if (!app || !xr || !roomState.ready) this.reveal?.stop();
+    else this.reveal?.step(delta, (xr as { frameRate?: number }).frameRate ?? 90, appContext().session.store.plan);
     if (!app) return;
     const requested = app.getValue(AppState, 'importRequested') ?? false;
     const settled = this.changedAt >= 0 && this.elapsed - this.changedAt > SETTLE_S;
@@ -190,6 +199,7 @@ export class RoomImportSystem extends createSystem({
       );
       return;
     }
+    if (count && this.world.renderer.xr.getSession()) this.reveal?.start(result.walls, height, store.plan);
     const planned = store.plan.walls.some((w) => w.kind !== 'existing');
     app.setValue(AppState, 'wallItems', fixtureWallItems(store.plan).length);
     const attached = wallFixtures ? ` ${wallFixtures} wall fixture${wallFixtures === 1 ? '' : 's'} on them.` : '';

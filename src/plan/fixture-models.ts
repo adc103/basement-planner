@@ -1,3 +1,4 @@
+import { SHADOW_LIMIT, shadowOpacity, shadowSpan } from '../core/shadow-profile.js';
 import { ProceduralMaterialCache, applyPhysicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
@@ -319,6 +320,7 @@ type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; trans
 export class FixtureModels {
   readonly boxes = new Group();
   readonly rects = new Group();
+  private readonly softLift = typeof location === 'undefined' || new URLSearchParams(location.search).get('roomfx') !== 'off';
   private readonly materials = new Map<ModelFinish, Materials>();
   private readonly cache = new Map<string, CachedModel[]>();
   private readonly customMaterials = new ProceduralMaterialCache();
@@ -382,6 +384,11 @@ export class FixtureModels {
     }
   }
 
+  private castsShadow(fixture: Fixture): boolean {
+    return fixture.shape === 'box' && fixture.attachment.kind === 'floor' &&
+      fixture.z < (this.softLift && fixture.kind === 'new' ? SHADOW_LIMIT : 2);
+  }
+
   rebuild(plan: Plan, retain: Plan | null, preview = false, hiddenOn = false): void {
     for (const [id, instance] of this.instances) {
       const fixture = plan.fixtures.find((f) => f.id === id),
@@ -419,7 +426,7 @@ export class FixtureModels {
       )
         continue;
       const model = id ? resolveFixtureModel(plan.models, id) : null;
-      const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
+      const shadow = this.castsShadow(fixture);
       if (!model || !id) {
         if ((fixture.materialId && plan.materials[fixture.materialId]) || (fresh && fixture.shape === 'box'))
           this.updateInstance(plan, fixture, null, null, false, true, fresh);
@@ -682,7 +689,9 @@ export class FixtureModels {
     }
     item.used = true;
     const { group, entity } = item;
-    const shadow = fixture.shape === 'box' && fixture.attachment.kind === 'floor' && fixture.z < 2;
+    // Only an entity with a native floor shadow needs a floor-level parent.
+    // Standalone previews keep their elevation on the group itself.
+    const shadow = !!entity && this.castsShadow(fixture);
     group.position.set(x * INCH_M, shadow ? 0 : fixture.z * INCH_M, y * INCH_M);
     group.rotation.y = -yaw;
     // Keep the transform unscaled so ContactShadow's size is in real meters.
@@ -722,16 +731,19 @@ export class FixtureModels {
       }
     if (entity) {
       if (shadow) {
-        if (!entity.hasComponent(ContactShadow))
-          entity.addComponent(ContactShadow, {
-            size: [fixture.width * INCH_M * 1.15, fixture.depth * INCH_M * 1.15],
-            opacity: 0.55,
-            height: 0.002,
-          });
-        else {
+        const adjust = this.softLift && fixture.kind === 'new';
+        const width = fixture.width * INCH_M, depth = fixture.depth * INCH_M;
+        const sx = adjust ? shadowSpan(width, fixture.z) : width * 1.15;
+        const sy = adjust ? shadowSpan(depth, fixture.z) : depth * 1.15;
+        const opacity = adjust ? shadowOpacity(fixture.z) : 0.55;
+        if (!entity.hasComponent(ContactShadow)) {
+          entity.addComponent(ContactShadow, { size: [sx, sy], opacity, height: 0.002 });
+        } else {
           const size = entity.getVectorView(ContactShadow, 'size');
-          size[0] = fixture.width * INCH_M * 1.15;
-          size[1] = fixture.depth * INCH_M * 1.15;
+          if (size[0] !== Math.fround(sx)) size[0] = sx;
+          if (size[1] !== Math.fround(sy)) size[1] = sy;
+          if (entity.getValue(ContactShadow, 'opacity') !== Math.fround(opacity))
+            entity.setValue(ContactShadow, 'opacity', opacity);
         }
       } else if (entity.hasComponent(ContactShadow)) entity.removeComponent(ContactShadow);
     }
