@@ -1144,8 +1144,8 @@ export class WorkspaceSystem extends createSystem({
     session: Pick<PlanSession, 'store' | 'review'>,
     result: AIResult,
     requestState: ProposalRequestState,
-    photos: number,
-    measurements: readonly string[],
+    photos = 0,
+    measurements: readonly string[] = [],
   ): string {
     const { store, review } = session;
     let artifact = result.proposal;
