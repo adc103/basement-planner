@@ -240,7 +240,9 @@ function tableFrame(mode='complete'){
     const r=x*Math.cos(a)+y*Math.sin(a),s=y*Math.cos(a)-x*Math.sin(a);
     const inside=mode==='round'?Math.hypot(r,s)<18:Math.abs(s)<14&&r>=-20&&(mode==='cropped'||r<=20);
     const outside=r>20&&Math.abs(s)<18;
-    const depth=inside?d:outside&&mode==='missing'?0:outside&&mode==='blocked'?d*.8:d*(1+top);
+    const interior=r>3&&r<16&&Math.abs(s)<7;
+    const depth=interior&&mode==='clutter'?d*.8:interior&&mode==='hole'?0:
+      inside?d:outside&&mode==='missing'?0:outside&&mode==='blocked'?d*.8:d*(1+top);
     if(depth>0&&depth<15)f.mm[i]=Math.round(depth*1000);
   }
   return f;
@@ -362,6 +364,11 @@ it('requires both the physical hit and distributed floor evidence to recover rev
     return bytes;
   };
   const normal=pack(false),reversed=pack(true),patch=pack(true,true);
+  const middle=reconstruct(f,[.5,.5],f.mm[128*w+128]);
+  // The center ray alone agrees even with the rows reversed.
+  const center=decodeDepthComponent(f,reversed,.1,Infinity,middle);
+  expect(center.verification.reason).toBe('pointer and floor');
+  expect(inspectTop(f,[.5,.5]).estimate?.elevationIn).toBe(17);
   expect(decodeDepthComponent(f,normal,.1,Infinity,pointer).verification.reason).toBe('pointer');
   const recovered=decodeDepthComponent(f,reversed,.1,Infinity,pointer);
   expect(recovered.verification.reason).toBe('pointer and floor');
@@ -404,4 +411,23 @@ it('shares a full-view depth field across eyes without a pointer or scanned plan
     field.update({xr:{...xr,getDepthTexture:()=>null}} as unknown as typeof renderer,300);
     expect(field.points.visible).toBe(false);
   }finally{field.dispose();}
+});
+
+it('allows enclosed raised clutter but never counts blank interior depth as support',()=>{
+  const top=inspectTop(tableFrame('clutter'),[.5,.5]);
+  expect(top.estimate?.elevationIn).toBe(17);
+  expect(Math.abs(top.estimate!.longSideIn-40)).toBeLessThanOrEqual(2);
+  expect(Math.abs(top.estimate!.shortSideIn-28)).toBeLessThanOrEqual(2);
+  expect(inspectTop(tableFrame('hole'),[.5,.5]).estimate).toBeUndefined();
+});
+
+it('keeps an indicated tabletop separate when gaze lands on the floor',()=>{
+  const f=tableFrame(),{store,review}=createPlanSession({storage:null});
+  const context:AIPhotoContext={registration:'head-direction-only',roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.13,.7],pointer:[.5,.5],source:'head-direction'}};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[{context,frame:f}],epoch:1},review,[]);
+  const result=turn.execute({id:'t',type:'function',function:{name:'inspectPhotoRegion',arguments:'{"photoIndex":0}'}},()=>{});
+  expect(result).toHaveProperty('pointerTop.elevationIn',17);
+  expect(result).not.toHaveProperty('horizontalTop');
+  expect(turn.regionChecks.join(' ')).toContain('pointer four supported edges');
 });
