@@ -1,6 +1,7 @@
 import { debugLog } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
+import { collectPlanes } from './plan/space-setup.js';
 import { spatialFrame } from './capture/spatial-frame.js';
 import { PlannerTurn } from './ai/planner-tools.js';
 import { general, startersFor } from './core/ai-starters.js';
@@ -1675,7 +1676,8 @@ export class WorkspaceSystem extends createSystem({
           appContext().transform,
           this.markings.marks,
         ),
-      (ctx,signal)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length),
+      (ctx,signal)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
+        ()=>collectPlanes(this.queries.planes.entities)),
     );
     if (shot.photo) this.attachments.photos.push(shot.photo);
     if (!shot.current) return;

@@ -1,3 +1,4 @@
+import { verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
 import { distance,probe,project,type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 
@@ -28,8 +29,8 @@ export function decodePixels(f:Frame,rgba:Uint8Array,checkUnits:boolean,pointer?
 
 // A WebGL depth-component texture is sampled with a floating-point
 // sampler. Its normalized window depth requires the matching clip planes.
-// Accept a conversion only if independently corroborated at the hit test.
-export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor){
+// Accept a conversion only if independently corroborated by the pointer or room scan.
+export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor,planes:ScannedPlanes=[]){
   let lo=65535,hi=0,count=0;
   const valid=near>0&&far>near;
   const factor=1/65535;
@@ -43,15 +44,15 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     if(d>=.1&&d<15){f.mm[i]=Math.round(1000*d);count++;}
   }
   const rawRange=hi?lo+'–'+hi:'empty';
-  const at=pointer&&project(f,pointer);
-  const agrees=()=>{
-    if(!pointer||!at)return false;
-    try{
-      const s=probe(f,at);
-      return s.support>=5&&distance(s.point,pointer)<2;
-    }catch{return false;}
-  };
-  if(count&&agrees())return {rawRange,count,units:'projection checked by pointer'};
+  const verification=verifyDepth(f,pointer,planes,count);
+  const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='scanned surfaces';
+  if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
+  // A normalized window depth uses the packed channel. Do not mistake
+  // that same normalized value in the other channel for metric distance.
+  if(hi>0){
+    f.mm.fill(0);
+    return {rawRange,count:0,units:'unverified depth component',verification};
+  }
   // Some providers return linear meters in a floating texture instead.
   count=0;
   for(let i=0;i<f.mm.length;i++){
@@ -59,7 +60,8 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     f.mm[i]=mm>=100&&mm<15000?mm:0;
     if(f.mm[i])count++;
   }
-  if(count&&agrees())return {rawRange,count,units:'meters checked by pointer'};
+  const linear=verifyDepth(f,pointer,planes,count);
+  if(verified(linear))return {rawRange,count,units:'meters checked by '+linear.reason,verification:linear};
   f.mm.fill(0);
-  return {rawRange,count:0,units:'unverified depth component'};
+  return {rawRange,count:0,units:'unverified depth component',verification:linear};
 }
