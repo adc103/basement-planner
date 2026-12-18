@@ -77,7 +77,7 @@ export interface AIRequest {
   previousProposalOutcome?: ProposalOutcome;
   adjustedPreviewPlan?: Plan | null;
   photo?: Blob | null;
-  photos?: readonly { blob: Blob; context?: AIPhotoContext }[];
+  photos?: readonly { blob: Blob; guide?: Blob; context?: AIPhotoContext }[];
   files?: readonly AIFileAttachment[];
   signal?: AbortSignal;
   viewer?: AIViewer | null;
@@ -371,6 +371,7 @@ export const aiService = {
       photos.map((entry) => entry.blob),
       signal,
       files,
+      photos.map(entry=>'guide' in entry?entry.guide:undefined),
     );
     const messages: AIMessage[] = [
       { role: 'system', content: input.voiceMode ? AI_SYSTEM_PROMPT + SPOKEN_REPLY_GUIDANCE : AI_SYSTEM_PROMPT },

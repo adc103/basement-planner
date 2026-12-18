@@ -1,3 +1,6 @@
+import { measureTop } from '../src/core/photo-rectangle';
+import { paintGuide } from '../src/capture/depth-guide';
+import { jpegMessage } from '../src/ai/client';
 import { inspectTop } from '../src/core/photo-top';
 import { spatialFrame } from '../src/capture/spatial-frame';
 import { surfaceProbe } from '../src/tools/surface-probe';
@@ -430,4 +433,67 @@ it('keeps an indicated tabletop separate when gaze lands on the floor',()=>{
   expect(result).toHaveProperty('pointerTop.elevationIn',17);
   expect(result).not.toHaveProperty('horizontalTop');
   expect(turn.regionChecks.join(' ')).toContain('pointer four supported edges');
+});
+
+function outline(f:Frame,radius=20){
+  const a=Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+  return [[-radius,-14],[radius,-14],[radius,14],[-radius,14]].map(([r,t])=>
+    project(f,{x:r*c-t*s,y:r*s+t*c,z:17})!);
+}
+
+it('intersects imperfect visual corners with a level plane and refines rotated edges despite clutter',()=>{
+  for(const mode of ['complete','clutter','hole']){
+    const f=tableFrame(mode);
+    const top=measureTop(f,outline(f,18));
+    expect(top.elevationIn).toBe(17);
+    expect(Math.abs(top.longSideIn-40)).toBeLessThanOrEqual(1);
+    expect(Math.abs(top.shortSideIn-28)).toBeLessThanOrEqual(1);
+    expect(top.corners).toHaveLength(4);
+    expect(Math.min(...top.edgeSupportOfNine)).toBeGreaterThanOrEqual(7);
+  }
+});
+
+it('rejects false rectangles, missing sides, foreground occlusion and crossed points',()=>{
+  for(const mode of ['cropped','missing','blocked','round']){
+    const f=tableFrame(mode);
+    expect(()=>measureTop(f,outline(f))).toThrow();
+  }
+  const f=tableFrame(),[a,b,c,d]=outline(f);
+  expect(()=>measureTop(f,outline(f,12))).toThrow();
+  expect(()=>measureTop(f,[a,c,b,d])).toThrow();
+  f.mm.fill(0);
+  expect(()=>measureTop(f,[a,b,c,d])).toThrow();
+});
+
+it('keeps guide pixels in depth coordinates and pairs them with the correct color photo',async()=>{
+  const f=tableFrame(),buffer=new Uint8ClampedArray(4*f.mm.length);
+  f.mm[325]=0;
+  paintGuide(f,buffer);
+  expect([...buffer.slice(1300,1304)]).toEqual([0,0,0,255]);
+  expect(buffer[4*326]).toBeGreaterThan(0);
+  const jpeg=(s:string)=>new Blob([s],{type:'image/jpeg'});
+  const msg=await jpegMessage('test',[jpeg('a'),jpeg('b')],undefined,[],[undefined,jpeg('c')]);
+  const json=JSON.stringify(msg.content);
+  expect(json).toMatch(/Photo 0 color.*YQ==.*Photo 1 color.*Yg==.*Photo 1 depth-guide.*Yw==/);
+  expect(json).not.toContain('Photo 0 depth-guide');
+});
+
+it('gates corner coordinates on the actual view and epoch and produces a long edge ruler',()=>{
+  const f=tableFrame(),{store,review}=createPlanSession({storage:null});
+  const context:AIPhotoContext={registration:'head-direction-only',roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.5,.5],source:'view-center'}};
+  const photo={context,frame:f,guide:undefined as Blob|undefined};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[photo],epoch:1},review,[]);
+  const inspect=(view:string,extra={})=>turn.execute({id:'t',type:'function',function:{name:'inspectPhotoRegion',
+    arguments:JSON.stringify({photoIndex:0,corners:outline(f),view,...extra})}},()=>{});
+  expect(inspect('depth-guide')).toHaveProperty('error');
+  photo.guide=new Blob(['test'],{type:'image/jpeg'});
+  expect(inspect('photo')).toHaveProperty('error');
+  expect(inspect('depth-guide',{pointer:true})).toHaveProperty('error');
+  expect(inspect('depth-guide')).toHaveProperty('horizontalTop.elevationIn',17);
+  expect(turn.ruler).toBeDefined();
+  context.registration='xr-view'; f.registered=true;
+  expect(inspect('photo')).toHaveProperty('horizontalTop.elevationIn',17);
+  f.epoch++;
+  expect(inspect('photo')).toHaveProperty('error');
 });

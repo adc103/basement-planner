@@ -4,6 +4,7 @@ import type { AIPhotoContext } from '../core/aiContext.js';
 export const MAX_PHOTOS = 4;
 export type WorkspacePhoto = {
   blob: Blob;
+  guide?: Blob;
   frame?: import('../core/photo-measure.js').Frame;
   context: AIPhotoContext | undefined;
   texture: CanvasTexture;
@@ -60,6 +61,7 @@ export async function makeWorkspacePhoto(
 
 export function disposeWorkspacePhoto(photo: WorkspacePhoto): void {
   photo.frame=undefined;
+  photo.guide=undefined;
   photo.image.removeFromParent();
   photo.image.dispose();
   photo.texture.dispose();
