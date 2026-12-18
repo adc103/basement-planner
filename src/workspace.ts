@@ -1687,7 +1687,8 @@ export class WorkspaceSystem extends createSystem({
     if (!this.open) return;
     setPanelActive(this.panel, true);
     if (shot.photo) {
-      if(shot.photo.frame)this.markings.showCalibration(shot.photo.frame);
+      const depth=shot.photo.context?.depthView;
+      if(shot.photo.frame&&depth)this.markings.showCalibration(shot.photo.frame,depth.pointer??depth.target);
       const hand=shot.photo.context?.pointerHit;
       const head=shot.photo.context?.physicalHit;
       const hit=hand?.nearAim&&hand.scan&&!head?.objectSizeIn&&!head?.surfaceSizeIn&&head?.depthCheck!=='conflict'&&head?.depthCheck!=='mixed'?hand.scan:head;

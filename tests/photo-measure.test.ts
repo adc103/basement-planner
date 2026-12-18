@@ -2,7 +2,7 @@ import { spatialFrame } from '../src/capture/spatial-frame';
 import { surfaceProbe } from '../src/tools/surface-probe';
 import { roomState } from '../src/app/plan-space';
 import { expect, it } from 'vitest';
-import { combine, describeRegion, probe, project, reconstruct, region, span, type Frame } from '../src/core/photo-measure';
+import { calibrationPatch, combine, describeRegion, probe, project, reconstruct, region, span, type Frame } from '../src/core/photo-measure';
 import { INCH_M } from '../src/core/units';
 import { PlannerTurn } from '../src/ai/planner-tools';
 import { createPlanSession } from '../src/app/planSession';
@@ -193,4 +193,19 @@ it('never validates a cleared depth texture as a one-meter surface',async()=>{
   expect(result.verification.decoded).toBe(0);
   expect(result.count).toBe(0);
   expect(f.mm.some(Boolean)).toBe(false);
+});
+
+it('keeps calibration local to the measured patch and skips the background and gaps',()=>{
+  const f=frame(),target:[number,number]=[.5,.5];
+  const center=probe(f,target).point;
+  for(let y=0;y<f.height;y++)f.mm.fill(3000,y*101+54,(y+1)*101);
+  const dots=calibrationPatch(f,target);
+  expect(dots.length).toBeGreaterThan(5);
+  expect(dots.length).toBeLessThanOrEqual(113);
+  for(const p of dots){
+    expect(p.y).toBe(center.y);
+    expect(span(center,p).distanceIn).toBeLessThanOrEqual(8);
+  }
+  f.mm[5100]=0;
+  expect(calibrationPatch(f,target)).toEqual([]);
 });

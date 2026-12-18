@@ -102,8 +102,11 @@ export function openRoomKeyboard(
 ): (() => void) | undefined {
   return activeKeyboard?.roomName(anchor, text, { commit, close });
 }
+export function keyboardVisible(): boolean {
+  return activeKeyboard?.isVisible ?? false;
+}
 export function keyboardSnapshot() {
-  return { text: activeKeyboard?.editor.text ?? '', visible: activeKeyboard?.isVisible ?? false };
+  return { text: activeKeyboard?.editor.text ?? '', visible: keyboardVisible() };
 }
 export class WorkspaceKeyboard {
   readonly editor: DraftEditor;

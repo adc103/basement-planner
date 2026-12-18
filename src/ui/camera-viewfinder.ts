@@ -172,16 +172,18 @@ export class CameraViewfinder {
     this.corners.scale.set(scale,scale,1);
     this.corners.material.color.setHex(flash?0xffffff:0x60ffda);
     this.sweep.scale.x=this.videoMesh.scale.x*.96;
-    const progress=flash?shutter:phase;
+    this.sweep.visible=flash;
+    const progress=shutter;
     this.sweep.position.y=(.5-progress)*this.videoMesh.scale.y;
-    this.sweep.material.opacity=(flash?1:.65)*Math.sin(progress*Math.PI);
+    this.sweep.material.opacity=Math.sin(progress*Math.PI);
     this.videoMesh.material.opacity=flash?.42+.58*shutter:1;
-    const label=flash?'Saving photo…':this.status||'Aim at a surface';
+    const label=this.status;
+    this.badge.visible=!!label&&!flash&&label===this.painted;
     const canvas=this.badgeCanvas;
-    if(canvas&&label!==this.painted&&(flash!==this.wasFlash||now-this.lastPaint>=125||!this.painted)){
+    if(canvas&&label&&!flash&&label!==this.painted&&(flash!==this.wasFlash||now-this.lastPaint>=125||!this.painted)){
       const ctx=canvas.getContext('2d')!;
       ctx.fillStyle='#071e28';ctx.fillRect(0,0,768,112);
-      ctx.fillStyle=flash?'#ffffff':'#63ffdc';ctx.fillRect(0,0,9,112);
+      ctx.fillStyle='#63ffdc';ctx.fillRect(0,0,9,112);
       ctx.font='600 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.fillText(label,384,57,708);
       this.badge.material.map!.needsUpdate=true;

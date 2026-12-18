@@ -112,7 +112,7 @@ export class CameraBounds{
         this.labelAt.copy(this.brackets.position);
         this.labelAt.y+=this.size.y*.5+.09;
         if(!this.label&&tabletop)this.label='Top ≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' in';
-        if(!this.label)this.label='Scan ≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' × '+Math.round(this.size.y/INCH_M)+' in';
+        if(!this.label)this.label='≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' × '+Math.round(this.size.y/INCH_M)+' in';
       }
     }
     this.brackets.visible=!!this.target;
