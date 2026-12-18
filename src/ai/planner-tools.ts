@@ -1,3 +1,4 @@
+import { measureTop } from '../core/photo-rectangle.js';
 import { inspectTop } from '../core/photo-top.js';
 import { combine, describeRegion, probe, region, span, type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
@@ -26,7 +27,8 @@ const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measu
 const schemas={
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
-  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional()}),
+  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
+    corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
@@ -50,7 +52,7 @@ type Name=ToolName;
 const descriptions:Record<Name,string>={
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'Inspect a visible patch and check for a rectangular level top with four depth-supported edges. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only.',
+  inspectPhotoRegion:'Inspect a visible patch and check for a rectangular level top with four depth-supported edges. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -71,7 +73,7 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
 type Color = Extract<SurfaceAction,{kind:'previewMaterial'}>;
 type Choices = {current:Color;other?:Color};
 type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {
-  photos?:readonly {frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}[];
+  photos?:readonly {frame?:Frame;guide?:Blob;context?:import('../core/aiContext.js').AIPhotoContext}[];
   epoch?:number;
   viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
 
@@ -231,6 +233,17 @@ export class PlannerTurn {
         }
         case 'inspectPhotoRegion': {
           const query=schemas.inspectPhotoRegion.parse(args);
+          if(query.corners){
+            if(!query.view||query.at||query.pointer||query.box)throw Error('Use corners with view alone.');
+            const {f}=this.sample({photoIndex:query.photoIndex},query.view==='photo');
+            if(query.view==='depth-guide'&&(!this.input.photos?.[query.photoIndex]?.guide||f.registered))
+              throw Error('No depth guide for this photo.');
+            const top=measureTop(f,query.corners);
+            this.ruler={a:top.longEdge[0],b:top.longEdge[1]};
+            this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' corners '+top.longSideIn+'x'+top.shortSideIn+' in, edges '+top.edgeSupportOfNine.join('/'));
+            return {horizontalTop:top,scope:'Approximate tabletop only. Corners in plan inches. Elevation above floor. Hidden base dimensions unknown.'};
+          }
+          if(query.view)throw Error('view requires four corners.');
           const {f,at}=this.sample(query,!!query.box);
           const source=query.pointer?'pointer':query.at?'image':'aim';
           const top=query.box?{reason:'explicit crop',estimate:undefined}:inspectTop(f,at);

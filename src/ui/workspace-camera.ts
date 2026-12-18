@@ -1,3 +1,4 @@
+import { depthGuide } from '../capture/depth-guide.js';
 import { debugLog } from '../app/debug-report.js';
 import type { Object3D, XRInputManager } from '@iwsdk/core';
 import { captureService } from '../capture/capture-service.js';
@@ -141,6 +142,8 @@ export class WorkspaceCamera {
       photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal,captured?.image?undefined:frame);
       live.photoThumbMs=Math.round(performance.now()-thumb);
       photo.frame=captured?.frame;
+      if(photo.frame&&!photo.frame.registered&&at?.depthView)
+        photo.guide=await depthGuide(photo.frame,request.signal);
       // Let the flash finish before the photo shows up.
       const remaining = this.flashUntil - performance.now();
       if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));

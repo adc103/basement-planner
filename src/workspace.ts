@@ -1734,7 +1734,7 @@ export class WorkspaceSystem extends createSystem({
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
-      this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
+      this.say(this.attachments.photos.length+'/4 photos attached. '+(shot.photo.guide?'Depth guide included for AI. ':'')+hint);
     }
     else this.say('The browser could not provide a camera frame. Check camera permission and try again.', 'error');
   }
