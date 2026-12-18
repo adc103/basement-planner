@@ -64,13 +64,13 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 // Called synchronously inside the active XR frame. Keep depth buffers out of
 // AIPhotoContext, which is serialized for the provider and the retry draft.
 export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
-  signal:AbortSignal,allowRaw:boolean,scan?:()=>ScannedPlanes):Promise<Snapshot|undefined>{
+  signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string}):Promise<Snapshot|undefined>{
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
-  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoScanCoverage='not attempted';live.photoGeometry='eye';
+  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoScanCoverage='not attempted';live.photoPlaneSource='not attempted';live.photoPointerDepth='unavailable';live.photoGeometry='eye';
   live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -118,6 +118,14 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       live.photoGeometry='depth sensor';
     }
     live.photoSampler=normalized?'depth array '+near+'–'+far:'metric';
+    let planes:ScannedPlanes=[];
+    if(normalized&&scan){
+      try{
+        const captured=scan(frame,ref);
+        planes=captured.planes;
+        live.photoPlaneSource=captured.source;
+      }catch{live.photoPlaneSource='scan unavailable';}
+    }
     const read=gpu&&(format==='float32'||format==='unsigned-short')?readTexture(g,gpu.texture,width,height,signal,{
       matrix:native?new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]):gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
       integer:format==='unsigned-short'&&!normalized,normalized,array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
@@ -143,7 +151,6 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
       if(signal.aborted)return;
-      const planes=normalized?scan?.():undefined;
       const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
       if('verification' in result){
         const v=result.verification as import('./depth-validation.js').Verification;
@@ -151,6 +158,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
         live.photoVerification=v.reason;
         live.photoPointerErrorIn=v.pointerErrorIn??'unavailable';
         live.photoScanCoverage=v.scan;
+        live.photoPointerDepth=v.pointerDepth??'unavailable';
         live.photoScanChecks=v.matches+'/'+v.tested+' across '+v.planes+' planes';
       }
       live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;

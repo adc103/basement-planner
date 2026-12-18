@@ -4,7 +4,7 @@ import type { Anchor } from '../core/aiSpatial.js';
 
 type Plane={label:string;points:readonly {x:number;y:number;z:number}[]};
 type Reference={plane:number;at:UV;point:Anchor};
-export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string};
+export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string;pointerDepth?:string};
 
 // Use the actual polygon, including concave room outlines. Project onto
 // the most stable coordinate pair for an even-odd containment test.
@@ -41,12 +41,19 @@ function surface({points}:Plane){
 // nearby floor or wall filling the frame still supplies interior samples.
 function references(f:Frame,planes:readonly Plane[],result:Verification){
   const surfaces=[];
-  let eligible=0;
+  let eligible=0,floors=0,above=0;
   for(let i=0;i<Math.min(planes.length,96);i++){
     if(!['floor','ceiling','table','wall'].includes(planes[i].label))continue;
     eligible++;
     const s=surface(planes[i]);
-    if(s)surfaces.push(s);
+    if(!s)continue;
+    surfaces.push(s);
+    if(planes[i].label==='floor'&&Math.abs(s.y)>.9){
+      floors++;
+      const m=f.pose;
+      const y=(s.d-s.x*m[12]-s.z*m[14])/s.y;
+      if(y<m[13]&&s.contains(m[12],m[14]))above++;
+    }
   }
   const refs:Reference[]=[],m=f.pose,p=f.projection;
   const hit={x:0,y:0,z:0};
@@ -66,7 +73,7 @@ function references(f:Frame,planes:readonly Plane[],result:Verification){
     }
     if(plane>=0)refs.push({plane,at:[u,v],point:reconstruct(f,[u,v],nearest*1000)});
   }
-  result.scan=planes.length+' supplied, '+eligible+' eligible, '+surfaces.length+' valid polygons, '+refs.length+' in-view rays';
+  result.scan=planes.length+' supplied, '+eligible+' eligible, '+surfaces.length+' valid polygons, '+refs.length+' in-view rays, eye above '+above+'/'+floors+' floors';
   return refs;
 }
 
@@ -78,6 +85,9 @@ export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Pla
   if(pointer&&uv)try{
     const s=probe(f,uv),error=distance(s.point,pointer);
     result.pointerErrorIn=Math.round(error*100)/100;
+    const eye=reconstruct(f,[.5,.5],1);
+    result.pointerDepth='hit '+Math.round(distance(eye,pointer))+' in, depth '+Math.round(distance(eye,s.point))+
+      ' in, elevation '+Math.round(s.point.z)+' in, support '+s.support+'/9';
     result.reason=s.support<5?'unstable pointer':error<2?'pointer':'pointer mismatch';
     if(result.reason==='pointer')return result;
   }catch{result.reason='missing or mixed pointer depth';}

@@ -33,7 +33,7 @@ export const spaceSetupWork = { reconstructions: 0 };
 /** Give up waiting for a room scan to come back after this long, seconds. */
 const SCAN_WAIT_S = 180;
 
-type RawPlane = { semanticLabel?: string; polygon?: DOMPointReadOnly[] };
+type RawPlane = { planeSpace?: XRSpace; semanticLabel?: string; polygon?: DOMPointReadOnly[] };
 
 /**
  * Test hook mirrors: hidden (AppState.spaceSetupHidden) behaves as if Space
@@ -51,6 +51,33 @@ const v = new Vector3();
 function rawPlane(entity: Entity): RawPlane | undefined {
   return (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as
     RawPlane | undefined;
+}
+
+/** Copy physical planes while the shutter XRFrame is active. Do not mix
+ * scene and XR coordinates if only part of the room is tracked. */
+export function shutterPlanes(entities: Iterable<Entity>, frame: XRFrame, ref: XRReferenceSpace) {
+  if (spaceSetupView.hidden) return { planes: [], source: 'scan hidden' };
+  const planes: ScanPlane[] = [];
+  let tracked = 0;
+  const snapshot = Array.from(entities);
+  for (const entity of snapshot) {
+    const raw = rawPlane(entity);
+    if (!raw?.planeSpace || !raw.polygon || raw.polygon.length < 3) continue;
+    tracked++;
+    try {
+      const pose = frame.getPose(raw.planeSpace, ref);
+      if (!pose || pose.emulatedPosition) continue;
+      const m = pose.transform.matrix;
+      const points = raw.polygon.map(({ x, y, z }) => ({
+        x: m[0]*x + m[4]*y + m[8]*z + m[12],
+        y: m[1]*x + m[5]*y + m[9]*z + m[13],
+        z: m[2]*x + m[6]*y + m[10]*z + m[14],
+      }));
+      planes.push({ label: (raw.semanticLabel ?? '').toLowerCase(), points });
+    } catch { /* A removed plane may no longer have a pose. */ }
+  }
+  if (tracked) return { planes, source: 'XR shutter '+planes.length+'/'+tracked };
+  return { planes: collectPlanes(snapshot), source: 'scene at shutter' };
 }
 
 /** Space Setup's planes in world meters, with their raw labels (lower case). */
