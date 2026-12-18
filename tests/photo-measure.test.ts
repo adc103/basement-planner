@@ -323,7 +323,7 @@ it('shows a dotted physical reticle without a room scan and hides it when tracki
   const {interaction}=await import('../src/input/interaction-router');
   const camera=new CameraBounds(),old=interaction.roomPointerActive,hit=surfaceProbe.hit;
   const pos=surfaceProbe.p.clone(),normal=surfaceProbe.n.clone();
-  const hud={show(){},hide(){}} as unknown as Parameters<CameraBounds['update']>[3];
+  const hud={show(){},hide(){}} as unknown as Parameters<typeof camera.update>[3];
   try{
     Object.assign(interaction,{roomPointerActive:true});
     surfaceProbe.hit=true;
