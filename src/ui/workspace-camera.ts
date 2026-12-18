@@ -1,3 +1,4 @@
+import { questProfile, ShutterMotion } from '../core/quest-photo.js';
 import { depthGuide } from '../capture/depth-guide.js';
 import { debugLog } from '../app/debug-report.js';
 import type { Object3D, XRInputManager } from '@iwsdk/core';
@@ -20,6 +21,7 @@ export class WorkspaceCamera {
   readonly viewfinder = new CameraViewfinder();
   /** Whether the camera tool is on, as last seen by the workspace. */
   mode = false;
+  private readonly motion=new ShutterMotion();
   private readonly shutter = new RightSelectTracker();
   private flashUntil = 0;
   private request: AbortController | null = null;
@@ -51,6 +53,7 @@ export class WorkspaceCamera {
   }
 
   stopPreview(): void {
+    this.motion.reset();
     this.preview?.abort();
     this.preview = undefined;
     this.video = undefined;
@@ -91,6 +94,7 @@ export class WorkspaceCamera {
     input: XRInputManager,
     session: XRSession | null,
   ): boolean {
+    this.motion.record(head.matrixWorld.elements,performance.now());
     this.viewfinder.update(head, true, performance.now() < this.flashUntil, grip, delta);
     const event = this.shutter.update(input, session);
     return !!event && !event.pressedUi && !this.request;
@@ -101,7 +105,7 @@ export class WorkspaceCamera {
    * carries the head pose it was taken with; annotate draws on the frame.
    */
   async take(context: () => AIPhotoContext | undefined, annotate: (ctx: CanvasRenderingContext2D) => void,
-    snapshot?: (at:AIPhotoContext, signal:AbortSignal)=>Promise<import('../capture/spatial-frame.js').Snapshot|undefined>): Promise<Shot> {
+    snapshot?: (at:AIPhotoContext, signal:AbortSignal,side?:-1|0|1)=>Promise<import('../capture/spatial-frame.js').Snapshot|undefined>): Promise<Shot> {
     const request = new AbortController();
     this.request = request;
     feedback.emit('shutter');
@@ -128,7 +132,21 @@ export class WorkspaceCamera {
           at = context();
           if (at) at.framePixels=[ctx.canvas.width,ctx.canvas.height];
           annotate(ctx);
-          if(at)spatial=snapshot?.(at,request.signal);
+          let side:-1|0|1|undefined;
+          live.photoQuest='unsupported stream';
+          try{
+            const track=(video?.srcObject as MediaStream|null)?.getVideoTracks()[0];
+            if(video&&track){
+              side=questProfile(navigator.userAgent,track.label,track.getSettings().facingMode,video.videoWidth,video.videoHeight);
+              if(side!==undefined){
+                if(!this.motion.stable(begin)){
+                  live.photoQuest='hold still';
+                  side=undefined;
+                }else live.photoQuest='lens '+side;
+              }
+            }
+          }catch{ /* Optional track settings are unavailable on some browsers. */ }
+          if(at)spatial=snapshot?.(at,request.signal,side);
           drawn=performance.now();
           live.photoContextMs=Math.round(drawn-begin);
         },

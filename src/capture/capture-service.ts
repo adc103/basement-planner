@@ -44,7 +44,7 @@ class CaptureService {
   async openPhotoPreview(signal:AbortSignal):Promise<HTMLVideoElement>{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('No browser camera is available.');
     signal.throwIfAborted();
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:768}}});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960},aspectRatio:{ideal:4/3}}});
     const video=document.createElement('video');
     const stop=()=>{stream.getTracks().forEach(track=>track.stop());video.pause();video.srcObject=null;};
     try{

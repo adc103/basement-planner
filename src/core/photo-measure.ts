@@ -7,6 +7,7 @@ export type Frame={
   width:number; height:number; mm:Uint16Array;
   projection:number[]; pose:number[]; transform:PlanTransform;
   epoch:number; time:number; registered:boolean;
+  quest?:import("./quest-photo.js").QuestLens;
 };
 export type Region={seed:UV;left:UV;right:UV;top:UV;bottom:UV;bounds:Anchor[];clipped:boolean;count:number};
 const round=(n:number)=>Math.round(n*100)/100;

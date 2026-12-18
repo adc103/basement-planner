@@ -1,3 +1,4 @@
+import {questProfile,questTable,rgbCamera,ShutterMotion} from '../src/core/quest-photo';
 import { measureTop } from '../src/core/photo-rectangle';
 import { paintGuide } from '../src/capture/depth-guide';
 import { jpegMessage } from '../src/ai/client';
@@ -496,4 +497,69 @@ it('gates corner coordinates on the actual view and epoch and produces a long ed
   expect(inspect('photo')).toHaveProperty('horizontalTop.elevationIn',17);
   f.epoch++;
   expect(inspect('photo')).toHaveProperty('error');
+});
+
+function questSetup(side:-1|1,mode='complete'){
+  const f=tableFrame(mode);
+  const a=34*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  const viewer=[1,0,0,0,0,c,-s,0,0,s,c,0,.032,1+17*INCH_M,1,1];
+  f.quest={viewer,side};
+  const rgb=rgbCamera(f,viewer,side);
+  expect(rgb.pose[8]).toBeCloseTo(0);
+  expect(rgb.pose[9]).toBeCloseTo(.713,2);
+  expect(rgb.pose[12]).toBeCloseTo(.032+side*.03214);
+  return {f,corners:outline(rgb)};
+}
+
+it('fits both lenses against an independent tilted depth grid with imperfect corners',()=>{
+  for(const side of [-1,1] as const){
+    const {f,corners}=questSetup(side);
+    corners[0][0]+=.008;
+    for(const label of [side,0] as const){
+      f.quest!.side=label;
+      const top=questTable(f,corners);
+      expect(top.elevationIn).toBe(17);
+      expect(Math.abs(top.longSideIn-40)).toBeLessThanOrEqual(1);
+      expect(Math.abs(top.shortSideIn-28)).toBeLessThanOrEqual(1);
+      expect(f.registered).toBe(false);
+    }
+  }
+});
+it('rejects occluded edges, holes at an edge and misplaced outlines',()=>{
+  for(const mode of ['blocked','missing','complete']){
+    const {f,corners}=questSetup(-1,mode);
+    if(mode==='complete')for(const p of corners)p[0]+=.12;
+    expect(()=>questTable(f,corners)).toThrow();
+  }
+});
+it('limits the profile to supported outward streams',()=>{
+  expect(questProfile('OculusBrowser','camera2 0, facing back',undefined,1280,960)).toBe(0);
+  expect(questProfile('Quest 3','left','environment',640,480)).toBe(-1);
+  expect(questProfile('Quest 3','front','user',1280,960)).toBeUndefined();
+  expect(questProfile('Quest 3','back','environment',1280,1280)).toBeUndefined();
+  expect(questProfile('Android','back','environment',1280,960)).toBeUndefined();
+});
+it('requires a recent still interval and resets across camera opens',()=>{
+  const m=new ShutterMotion(),pose=frame().pose;
+  for(let i=1;i<=12;i++)m.record(pose,i*10);
+  expect(m.stable(120)).toBe(true);
+  pose[12]+=.03;
+  m.record(pose,130);
+  expect(m.stable(130)).toBe(false);
+  m.reset();
+  expect(m.stable(140)).toBe(false);
+});
+
+it('allows only the Quest corner tool and keeps the stale-room and arbitrary-pixel guards',()=>{
+  const {f,corners}=questSetup(-1),{store,review}=createPlanSession({storage:null});
+  const context:AIPhotoContext={registration:'head-direction-only',questTableCorners:true,roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.5,.5],source:'view-center'}};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[{context,frame:f}],epoch:1},review,[]);
+  const call=(args:object)=>turn.execute({id:'t',type:'function',function:{name:'inspectPhotoRegion',
+    arguments:JSON.stringify({photoIndex:0,...args})}},()=>{});
+  expect(call({view:'photo',corners})).toHaveProperty('horizontalTop.longSideIn',40);
+  expect(call({at:[.5,.5]})).toHaveProperty('error');
+  expect(call({view:'depth-guide',corners})).toHaveProperty('error');
+  f.epoch++;
+  expect(call({view:'photo',corners})).toHaveProperty('error');
 });

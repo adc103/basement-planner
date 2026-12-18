@@ -1,0 +1,127 @@
+import { project, reconstruct, distance, type Frame, type UV } from './photo-measure.js';
+import { measureTop } from './photo-rectangle.js';
+import { INCH_M } from './units.js';
+
+export type QuestLens={viewer:number[];side:-1|0|1};
+
+// Approximate 4:3 Quest 3 RGB camera. These are search priors, never
+// permission to read arbitrary photo pixels as depth samples.
+// Camera2 dump github gist sudotman/652995df8c18c819d095ba0289dbb6f0
+// Browser pitch cross-check github.com/maximekduval/quest-room-lab
+export function rgbCamera(f:Frame,viewer:number[],side:number):Frame{
+  const pose=viewer.slice(),pitch=-11.45*Math.PI/180,c=Math.cos(pitch),s=Math.sin(pitch);
+  for(let i=0;i<3;i++){
+    pose[4+i]=c*viewer[4+i]+s*viewer[8+i];
+    pose[8+i]=-s*viewer[4+i]+c*viewer[8+i];
+    // WebXR looks down -Z. Origin is the viewer, not the left eye.
+    pose[12+i]+=side*.03214*viewer[i]-.01737*viewer[4+i]-.06261*viewer[8+i];
+  }
+  const projection=f.projection.slice();
+  projection[0]=2*868.31/1280;
+  projection[5]=2*868.31/960;
+  projection[8]=1-2*640.18/1280;
+  projection[9]=2*482.07/960-1;
+  return {...f,projection,pose};
+}
+
+// Intersect RGB rays with a trial horizontal plane, then project into
+// the original sensor. Never fill holes or interpolate across depth edges.
+function transfer(rgb:Frame,f:Frame,uv:UV,z:number){
+  const eye=rgb.pose[13]/INCH_M;
+  const mm=1000*(z-eye)/(reconstruct(rgb,uv,1000).z-eye);
+  if(!(mm>0&&mm<15000))return;
+  return project(f,reconstruct(rgb,uv,mm));
+}
+
+function interior(rgb:Frame,f:Frame,corners:UV[]){
+  const heights:number[]=[];
+  const eye=rgb.pose[13]/INCH_M;
+  for(let i=2;i<=8;i++)for(let j=2;j<=8;j++){
+    const u=i/10,v=j/10;
+    const axis=(k:number)=>(1-v)*((1-u)*corners[0][k]+u*corners[1][k])+v*((1-u)*corners[3][k]+u*corners[2][k]);
+    const uv:UV=[axis(0),axis(1)];
+    // Iterate to account for translation between the lenses.
+    let z=eye*.45;
+    for(let pass=0;pass<3;pass++){
+      const at=transfer(rgb,f,uv,z);
+      if(!at)break;
+      const x=Math.floor(at[0]*f.width),y=Math.floor(at[1]*f.height);
+      if(x>=f.width||y>=f.height)break;
+      const d=f.mm[y*f.width+x];
+      if(!d||d>=15000)break;
+      z=reconstruct(f,[(x+.5)/f.width,(y+.5)/f.height],d).z;
+      if(pass===2&&z>=4&&z<eye-6)heights.push(z);
+    }
+  }
+  heights.sort((a,b)=>a-b);
+  const z=heights[Math.floor(heights.length/2)];
+  if(heights.filter(h=>Math.abs(h-z)<=1.25).length>=26)return z;
+}
+
+export function questTable(f:Frame,corners:UV[]){
+  const lens=f.quest;
+  if(!lens||f.registered||corners.length!==4||corners.some(p=>p.some(v=>!(v>0&&v<1))))
+    throw Error('Need four visible Quest photo corners.');
+  const fits:{top:ReturnType<typeof measureTop>;error:number}[]=[];
+  for(const side of lens.side?[lens.side]:[-1,1]){
+    const rgb=rgbCamera(f,lens.viewer,side);
+    const z=interior(rgb,f,corners);
+    if(z===undefined)continue;
+    const rays=corners.map(p=>transfer(rgb,f,p,z));
+    if(!rays.every((p):p is UV=>!!p))continue;
+    try{
+      // Physical edge search refines all four sides on this exposure.
+      const top=measureTop(f,rays);
+      if(Math.abs(top.elevationIn-z)>1.5)continue;
+      const errors=top.corners.map((p,i)=>{
+        const q=project(rgb,p);
+        return q?Math.hypot(q[0]-corners[i][0],.75*(q[1]-corners[i][1])):Infinity;
+      });
+      const error=Math.sqrt(errors.reduce((sum,n)=>sum+n*n,0)/4);
+      if(error<=.032&&Math.max(...errors)<=.05)fits.push({top,error});
+    }catch{ /* Unsupported geometry. Try the other camera if unidentified. */ }
+  }
+  fits.sort((a,b)=>a.error-b.error);
+  const [best,other]=fits;
+  if(!best)throw Error('Photo outline lacks matching depth edges. Try the depth guide or shutter target.');
+  if(other&&best.top.corners.some((p,i)=>distance(p,other.top.corners[i])>2))
+    throw Error('Ambiguous camera match. Try the depth guide.');
+  return {...best.top,outlineRmsPercent:Math.round(best.error*1000)/10};
+}
+
+// Bound video latency error without assuming that a video presentation
+// timestamp is an exposure timestamp. Only record while previewing.
+export class ShutterMotion{
+  private history=new Float64Array(24*17);
+  private next=0;
+  reset(){this.history.fill(0);this.next=0;}
+  record(m:ArrayLike<number>,now:number){
+    const k=this.next;
+    this.history[k]=now;
+    for(let i=0;i<16;i++)this.history[k+1+i]=m[i];
+    this.next=(k+17)%this.history.length;
+  }
+  stable(now:number){
+    const h=this.history,last=(this.next+h.length-17)%h.length;
+    if(!h[last]||now-h[last]>50)return false;
+    let covered=false;
+    for(let k=0;k<h.length;k+=17){
+      if(!h[k]||now-h[k]>160)continue;
+      if(now-h[k]>=95)covered=true;
+      let angle=0,translation=0;
+      for(let i=0;i<12;i++)angle+=(h[k+1+i]-h[last+1+i])**2;
+      for(let i=12;i<15;i++)translation+=(h[k+1+i]-h[last+1+i])**2;
+      if(!(angle<.00061&&translation<.000225))return false;
+    }
+    return covered;
+  }
+}
+
+export function questProfile(agent:string,label:string,facing:string|undefined,width:number,height:number){
+  if(!/Quest|OculusBrowser/i.test(agent)||/Quest[ _]?(?:2|Pro|3S)\b/i.test(agent)||
+    /avatar|selfie|front/i.test(label)||facing==='user'||
+    !(facing==='environment'||/back|environment|passthrough/i.test(label))||
+    !((width===1280&&height===960)||(width===640&&height===480)))return;
+  const side:-1|0|1=/left/i.test(label)?-1:/right/i.test(label)?1:0;
+  return side;
+}
