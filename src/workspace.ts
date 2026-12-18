@@ -1094,7 +1094,7 @@ export class WorkspaceSystem extends createSystem({
       if (tools.pending && !editor.publishPreview(tools.pending,requestState,fade))
         throw Error('The preview changed. Your edits were preserved.');
       const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState,
-        pending.photos.length, measurements);
+        pending.photos.length, measurements.concat(tools.regionChecks));
       if (tools.edited && tools.swatches && review.isCurrent(base))
         this.conversation.remember(session,tools.swatches);
       this.passiveSelection = here || fromInspector ? null : selection;
