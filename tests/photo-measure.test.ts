@@ -184,3 +184,13 @@ it('requires distributed agreement across independent physical surfaces without 
   expect(accepted.count).toBe(10201);
   expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[a,b]).count).toBe(0);
 });
+
+it('never validates a cleared depth texture as a one-meter surface',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),bytes=new Uint8Array(f.mm.length*4);
+  for(let i=0;i<f.mm.length;i++)bytes.set([232,3,255,255],i*4);
+  const result=decodeDepthComponent(f,bytes,.1,Infinity,reconstruct(f,[.5,.5],1000));
+  expect(result.verification.decoded).toBe(0);
+  expect(result.count).toBe(0);
+  expect(f.mm.some(Boolean)).toBe(false);
+});

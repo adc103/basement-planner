@@ -57,7 +57,10 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
   count=0;
   for(let i=0;i<f.mm.length;i++){
     const mm=rgba[i*4]+256*rgba[i*4+1];
-    f.mm[i]=mm>=100&&mm<15000?mm:0;
+    // A cleared depth texture (1.0) packs as 65535 and 1000 mm.
+    // It cannot establish a one-meter surface, even with a nearby hit.
+    const saturated=rgba[i*4+2]===255&&rgba[i*4+3]===255;
+    f.mm[i]=mm>=100&&mm<15000&&!(saturated&&mm===1000)?mm:0;
     if(f.mm[i])count++;
   }
   const linear=verifyDepth(f,pointer,planes,count);
