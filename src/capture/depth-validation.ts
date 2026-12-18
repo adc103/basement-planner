@@ -4,7 +4,7 @@ import type { Anchor } from '../core/aiSpatial.js';
 
 type Plane={label:string;points:readonly {x:number;y:number;z:number}[]};
 type Reference={plane:number;at:UV;point:Anchor};
-export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string;pointerDepth?:string;recent?:string};
+export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string;pointerDepth?:string;recent?:string;orientation?:string};
 
 // Use the actual polygon, including concave room outlines. Project onto
 // the most stable coordinate pair for an even-odd containment test.
@@ -137,6 +137,51 @@ export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Pla
   if(result.planes>=2&&result.matches>=8&&result.matches>=result.tested*.6&&right-left>.25&&bottom-top>.25)
     result.reason='scanned surfaces';
   return result;
+}
+
+// Compare the two row orders against actual depth observations at the
+// XR floor elevation. No room polygon, invented point or scale fitting.
+// Only use this to disambiguate row order, never to approve depth alone.
+function floorSupport(f:Frame,reverse:boolean){
+  const {width:w,height:h,mm,pose:m,projection:p}=f;
+  let matches=0,rows=0,cols=0;
+  for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+    const x=Math.floor((c+.5)*w/16),y=Math.floor((r+.5)*h/16);
+    const depth=mm[(reverse?h-1-y:y)*w+x];
+    if(!depth)continue;
+    const a=(2*(x+.5)/w-1+p[8])/p[0],b=(1-2*(y+.5)/h+p[9])/p[5];
+    const slope=m[1]*a+m[5]*b-m[9];
+    if(slope>=-.2||Math.abs(m[13]+slope*depth/1000)>=.0508)continue;
+    matches++;rows|=1<<r;cols|=1<<c;
+  }
+  const bits=(v:number)=>{let n=0;while(v){v&=v-1;n++;}return n;};
+  return {matches,spread:bits(rows)>=4&&bits(cols)>=6};
+}
+
+export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification){
+  if(f.width<32||f.height<32||f.pose[13]<.5)return;
+  const uv=project(f,pointer);
+  if(!uv)return;
+  const direct=floorSupport(f,false),reverse=floorSupport(f,true);
+  original.orientation='floor samples '+direct.matches+' normal, '+reverse.matches+' reversed';
+  // Test the same ray with the opposite source row. Do not search nearby
+  // pixels for a convenient match or use a single hit to flip the frame.
+  const row=Math.min(f.height-1,Math.floor(uv[1]*f.height));
+  const col=Math.min(f.width-1,Math.floor(uv[0]*f.width));
+  const mm=f.mm[(f.height-1-row)*f.width+col];
+  if(!mm)return;
+  const error=distance(pointer,reconstruct(f,[(col+.5)/f.width,(row+.5)/f.height],mm));
+  original.orientation+=', reversed hit error '+error.toFixed(2)+' in';
+  if(error>=2||!reverse.spread||reverse.matches<24||reverse.matches<3*direct.matches)return;
+  const flipped=new Uint16Array(f.mm.length);
+  for(let y=0;y<f.height;y++)
+    flipped.set(f.mm.subarray(y*f.width,(y+1)*f.width),(f.height-1-y)*f.width);
+  const check=verifyDepth({...f,mm:flipped},pointer,[],original.decoded);
+  if(check.reason!=='pointer')return;
+  f.mm.set(flipped);
+  check.orientation=original.orientation+', reversed rows accepted';
+  check.reason='pointer and floor';
+  return check;
 }
 
 export type ScannedPlanes=readonly Plane[];
