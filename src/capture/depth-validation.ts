@@ -1,47 +1,77 @@
 import type { Frame,UV } from '../core/photo-measure.js';
 import { project,probe,distance,reconstruct } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
-import { worldToPlan } from '../core/alignment.js';
-import { INCH_M } from '../core/units.js';
 
 type Plane={label:string;points:readonly {x:number;y:number;z:number}[]};
 type Reference={plane:number;at:UV;point:Anchor};
-export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number};
+export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string};
 
-// Take a sparse set of independent references on the physical scan. Stay
-// inside each convex patch. Never use the virtual design or assumed floor.
-function references(f:Frame,planes:readonly Plane[]){
-  const cells=new Map<number,Reference>();
-  const eye=reconstruct(f,[.5,.5],1);
-  for(let i=0;i<Math.min(planes.length,96);i++){
-    const {label,points}=planes[i];
-    if(!['floor','ceiling','table','wall'].includes(label))continue;
-    const closed=points.length===5&&points[0].x===points[4].x&&points[0].y===points[4].y&&points[0].z===points[4].z;
-    if(points.length!==4&&!closed)continue;
-    const [a,b,c,d]=points;
-    // Reject malformed or concave quads before interpolating.
-    const cross=(p:typeof a,q:typeof a,r:typeof a)=>{
-      const x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,u=r.x-q.x,v=r.y-q.y,w=r.z-q.z;
-      return [y*w-z*v,z*u-x*w,x*v-y*u];
-    };
-    const n=cross(a,b,c);
-    if([cross(b,c,d),cross(c,d,a),cross(d,a,b)].some(m=>m[0]*n[0]+m[1]*n[1]+m[2]*n[2]<=0))continue;
-    for(let x=1;x<=5;x++)for(let y=1;y<=5;y++){
-      const u=x/6,v=y/6;
-      const mix=(k:'x'|'y'|'z')=>(a[k]*(1-u)+b[k]*u)*(1-v)+(d[k]*(1-u)+c[k]*u)*v;
-      const point={...worldToPlan(f.transform,{x:mix('x'),z:mix('z')}),z:mix('y')/INCH_M};
-      const at=project(f,point);
-      if(!at||at[0]<.04||at[0]>.96||at[1]<.04||at[1]>.96)continue;
-      const cell=Math.floor(at[0]*10)+10*Math.floor(at[1]*10);
-      const previous=cells.get(cell);
-      if(!previous||distance(eye,previous.point)>distance(eye,point))cells.set(cell,{plane:i,at,point});
-    }
+// Use the actual polygon, including concave room outlines. Project onto
+// the most stable coordinate pair for an even-odd containment test.
+type Axis='x'|'y'|'z';
+function surface({points}:Plane){
+  const n=points.length;
+  if(n<3||n>512)return;
+  let x=0,y=0,z=0;
+  for(let i=0,j=n-1;i<n;j=i++){
+    const a=points[j],b=points[i];
+    x+=(a.y-b.y)*(a.z+b.z);
+    y+=(a.z-b.z)*(a.x+b.x);
+    z+=(a.x-b.x)*(a.y+b.y);
   }
-  return cells;
+  const length=Math.hypot(x,y,z);
+  if(!Number.isFinite(length)||length<.001)return;
+  x/=length;y/=length;z/=length;
+  const p=points[0],d=x*p.x+y*p.y+z*p.z;
+  if(points.some(q=>Math.abs(x*q.x+y*q.y+z*q.z-d)>.01))return;
+  const dropX=Math.abs(x)>=Math.max(Math.abs(y),Math.abs(z));
+  const u:Axis=dropX?'y':'x',v:Axis=dropX||Math.abs(y)>=Math.abs(z)?'z':'y';
+  function contains(a:number,b:number){
+    let inside=false;
+    for(let i=0,j=n-1;i<n;j=i++){
+      const r=points[j],s=points[i];
+      if((r[v]>b)!==(s[v]>b)&&a<(s[u]-r[u])*(b-r[v])/(s[v]-r[v])+r[u])inside=!inside;
+    }
+    return inside;
+  }
+  return {x,y,z,d,u,v,contains};
+}
+
+// At most 100 shutter-time comparisons. Cast through the depth view so a
+// nearby floor or wall filling the frame still supplies interior samples.
+function references(f:Frame,planes:readonly Plane[],result:Verification){
+  const surfaces=[];
+  let eligible=0;
+  for(let i=0;i<Math.min(planes.length,96);i++){
+    if(!['floor','ceiling','table','wall'].includes(planes[i].label))continue;
+    eligible++;
+    const s=surface(planes[i]);
+    if(s)surfaces.push(s);
+  }
+  const refs:Reference[]=[],m=f.pose,p=f.projection;
+  const hit={x:0,y:0,z:0};
+  for(let row=0;row<10;row++)for(let col=0;col<10;col++){
+    const u=(col+.5)/10,v=(row+.5)/10;
+    const a=(2*u-1+p[8])/p[0],b=(1-2*v+p[9])/p[5];
+    const dx=m[0]*a+m[4]*b-m[8],dy=m[1]*a+m[5]*b-m[9],dz=m[2]*a+m[6]*b-m[10];
+    let nearest=15,plane=-1;
+    for(let i=0;i<surfaces.length;i++){
+      const s=surfaces[i],den=s.x*dx+s.y*dy+s.z*dz;
+      if(Math.abs(den)<.01)continue;
+      const t=(s.d-s.x*m[12]-s.y*m[13]-s.z*m[14])/den;
+      if(!(t>=.1&&t<nearest))continue;
+      hit.x=m[12]+dx*t;hit.y=m[13]+dy*t;hit.z=m[14]+dz*t;
+      if(!s.contains(hit[s.u],hit[s.v]))continue;
+      nearest=t;plane=i;
+    }
+    if(plane>=0)refs.push({plane,at:[u,v],point:reconstruct(f,[u,v],nearest*1000)});
+  }
+  result.scan=planes.length+' supplied, '+eligible+' eligible, '+surfaces.length+' valid polygons, '+refs.length+' in-view rays';
+  return refs;
 }
 
 export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Plane[],decoded:number):Verification{
-  const result:Verification={reason:'no pointer',matches:0,tested:0,planes:0,decoded};
+  const result:Verification={reason:'no pointer',matches:0,tested:0,planes:0,decoded,scan:'not needed'};
   if(!decoded){result.reason='empty';return result;}
   const uv=pointer&&project(f,pointer);
   if(pointer&&!uv)result.reason='pointer outside depth view';
@@ -51,10 +81,10 @@ export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Pla
     result.reason=s.support<5?'unstable pointer':error<2?'pointer':'pointer mismatch';
     if(result.reason==='pointer')return result;
   }catch{result.reason='missing or mixed pointer depth';}
-  if(!planes.length)return result;
+  if(!planes.length){result.scan='no physical planes supplied';return result;}
   const counts=new Map<number,number>();
   let left=1,right=0,top=1,bottom=0;
-  for(const ref of references(f,planes).values()){
+  for(const ref of references(f,planes,result)){
     try{
       const s=probe(f,ref.at);
       if(s.support<5)continue;

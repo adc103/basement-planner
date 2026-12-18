@@ -209,3 +209,16 @@ it('keeps calibration local to the measured patch and skips the background and g
   f.mm[5100]=0;
   expect(calibrationPatch(f,target)).toEqual([]);
 });
+
+it('tests visible sections of large concave scan polygons and preserves their gaps',async()=>{
+  const {verifyDepth}=await import('../src/capture/depth-validation');
+  const f=frame();
+  f.mm.fill(2000);
+  const wall={label:'wall',points:[[-20,-20],[20,-20],[20,20],[0,20],[0,0],[-20,0]].map(([x,y])=>({x,y,z:-2}))};
+  const r=verifyDepth(f,undefined,[wall],f.mm.length);
+  expect(r.scan).toContain('1 valid polygons, 50 in-view rays');
+  expect(r.matches).toBe(50);
+  expect(r.reason).not.toBe('scanned surfaces');
+  expect(verifyDepth(f,undefined,[],f.mm.length).scan).toContain('no physical planes');
+  expect(verifyDepth(f,undefined,[{...wall,label:'planned'}],f.mm.length).tested).toBe(0);
+});

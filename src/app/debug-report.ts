@@ -25,6 +25,22 @@ export const debugLog = {
   sections: [] as (() => string[])[],
 };
 
+// Only the most recent displayed answer, in memory. Never retain the prompt,
+// attachments, raw tool arguments, or streamed reasoning here.
+let lastReply: string[] = [];
+export function clearDebugReply(): void {
+  lastReply = [];
+}
+
+export function recordDebugReply(reply: string, photos: number, measurements: readonly string[]): void {
+  const clean = redactReport(reply).replace(/data:[^\s,]+;base64,[A-Za-z0-9+\/=]+/gi, '[attachment]');
+  const body = clean.length > 8000 ? clean.slice(0, 8000) + '… [truncated]' : clean;
+  lastReply = [
+    `Latest AI reply (${new Date().toISOString()}, photos=${photos}, measurement calls=${measurements.join(', ') || 'none'})`,
+    ...body.split(/\r?\n/).map(line => '  | ' + line),
+  ];
+}
+
 function record(text: string): void {
   debugLog.errors.push({ at: new Date().toISOString().slice(11, 19), text: redactReport(text).slice(0, 400) });
   if (debugLog.errors.length > MAX_ERRORS) debugLog.errors.shift();
@@ -86,6 +102,7 @@ export function buildReport(input: ReportInput, env: { userAgent: string; url: s
     `Plan: ${input.plan.walls} walls (${input.plan.real} real, ${input.plan.removed} to remove), ${input.plan.openings} doors/openings, ${input.plan.rooms} rooms; saved ${input.plan.updatedAt}`,
     `Capture: ${input.capture}`,
     `Live: ${Object.entries(debugLog.live).map(([k, v]) => `${k}=${v}`).join('  ') || '(none)'}`,
+    ...lastReply,
     `Performance (every 2 s, newest last; ms):`,
     ...(debugLog.perf.length ? debugLog.perf.map((l) => `  ${l}`) : ['  none yet (enter AR)']),
     ...debugLog.sections.flatMap((section) => {

@@ -1,4 +1,4 @@
-import { debugLog } from './app/debug-report.js';
+import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
 import { collectPlanes } from './plan/space-setup.js';
@@ -407,6 +407,7 @@ export class WorkspaceSystem extends createSystem({
           this.conversation.reset();
           this.lastSubject = null;
           this.request.forget();
+          clearDebugReply();
           if (this.request.busy) this.cancelAIRequest();
           this.markings.clear();
         }
@@ -940,6 +941,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.request.forget();
+    clearDebugReply();
     this.conversation.reset();
     this.passiveSelection = null;
     this.lastSubject = null;
@@ -1033,6 +1035,7 @@ export class WorkspaceSystem extends createSystem({
     this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
     const request = this.request.start(session, userMessage);
     const pending = this.takePendingDraft(draft);
+    const measurements: string[] = [];
     this.clearTranscript();
     this.refreshChatControls(true);
     this.chat?.beginAssistantTurn();
@@ -1074,7 +1077,10 @@ export class WorkspaceSystem extends createSystem({
             this.chat?.updateThought(PROGRESS[this.request.progress ?? 'waiting'], this.request.shown, full, preview);
         },
         onProgress: (stage) => {
-          if (this.request.current(request)) this.setProgress(stage);
+          if (!this.request.current(request)) return;
+          if (['probeSurface','inspectPhotoRegion','inspectObject','measurePhoto','measureBetween','measure'].includes(stage))
+            measurements.push(stage);
+          this.setProgress(stage);
         },
       });
       if (!this.request.current(request)) return;
@@ -1087,7 +1093,8 @@ export class WorkspaceSystem extends createSystem({
       }
       if (tools.pending && !editor.publishPreview(tools.pending,requestState,fade))
         throw Error('The preview changed. Your edits were preserved.');
-      const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState);
+      const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState,
+        pending.photos.length, measurements);
       if (tools.edited && tools.swatches && review.isCurrent(base))
         this.conversation.remember(session,tools.swatches);
       this.passiveSelection = here || fromInspector ? null : selection;
@@ -1137,6 +1144,8 @@ export class WorkspaceSystem extends createSystem({
     session: Pick<PlanSession, 'store' | 'review'>,
     result: AIResult,
     requestState: ProposalRequestState,
+    photos = 0,
+    measurements: readonly string[] = [],
   ): string {
     const { store, review } = session;
     let artifact = result.proposal;
@@ -1176,6 +1185,7 @@ export class WorkspaceSystem extends createSystem({
       artifact,
       !warning && result.proposal ? review.previewPlan?.materials : store.plan.materials,
     );
+    recordDebugReply(reply, photos, measurements);
     if (result.surface) {
       // Preserve the card even when concurrent edits invalidate its anchor.
       const surface = result.surface;
