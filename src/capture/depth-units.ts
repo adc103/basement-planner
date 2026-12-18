@@ -1,4 +1,4 @@
-import { verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
+import { checkRowOrder,verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
 import { distance,probe,project,type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 
@@ -47,6 +47,10 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
   const verification=verifyDepth(f,pointer,planes,count,hits);
   const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='recent physical hits'||v.reason==='scanned surfaces';
   if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
+  if(count&&pointer&&verification.reason==='pointer mismatch'){
+    const corrected=checkRowOrder(f,pointer,verification);
+    if(corrected)return {rawRange,count,units:'projection checked by pointer and floor',verification:corrected};
+  }
   // A normalized window depth uses the packed channel. Do not mistake
   // that same normalized value in the other channel for metric distance.
   if(hi>0){

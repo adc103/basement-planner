@@ -72,7 +72,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
-  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoRecentChecks='not attempted';live.photoScanCoverage='not attempted';live.photoPlaneSource='not attempted';live.photoPointerDepth='unavailable';live.photoGeometry='eye';
+  live.photoRowCheck='not needed';live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoRecentChecks='not attempted';live.photoScanCoverage='not attempted';live.photoPlaneSource='not attempted';live.photoPointerDepth='unavailable';live.photoGeometry='eye';
   live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -156,6 +156,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes,hits):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
       if('verification' in result){
         const v=result.verification as import('./depth-validation.js').Verification;
+        live.photoRowCheck=v.orientation??'not needed';
         live.photoDecoded=v.decoded;
         live.photoVerification=v.reason;
         live.photoPointerErrorIn=v.pointerErrorIn??'unavailable';

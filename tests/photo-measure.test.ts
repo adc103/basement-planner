@@ -313,7 +313,9 @@ it('checks depth without any Space Setup planes using distinct recent hit-test p
   expect(result.count).toBe(f.mm.length);
   expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[],recent).count).toBe(0);
   expect(hits.snapshot(f.transform,2,1200)).toEqual([]);
-  expect(hits.snapshot(f.transform,1,3000)).toEqual([]);
+  for(let i=0;i<50;i++)hits.add({x:0,y:1,z:-2},1,1250+i*60);
+  expect(hits.snapshot(f.transform,1,4300)).toHaveLength(8);
+  expect(hits.snapshot(f.transform,1,9500)).toEqual([]);
   hits.clear();
   expect(hits.snapshot(f.transform,1,1200)).toEqual([]);
 });
@@ -341,4 +343,32 @@ it('shows a dotted physical reticle without a room scan and hides it when tracki
     Object.assign(interaction,{roomPointerActive:old});
     surfaceProbe.hit=hit;surfaceProbe.p.copy(pos);surfaceProbe.n.copy(normal);
   }
+});
+
+it('requires both the physical hit and distributed floor evidence to recover reversed depth rows',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=tableFrame(),w=f.width,h=f.height;
+  const col=128,row=106,i=row*w+col;
+  const at:[number,number]=[(col+.5)/w,(row+.5)/h];
+  const pointer=reconstruct(f,at,f.mm[i]);
+  const pack=(reverse:boolean,onlyPatch=false)=>{
+    const bytes=new Uint8Array(w*h*4);
+    for(let j=0;j<f.mm.length;j++){
+      if(!f.mm[j]||onlyPatch&&(Math.abs(j%w-col)>4||Math.abs(Math.floor(j/w)-row)>4))continue;
+      const raw=Math.round(65535*(1-100/f.mm[j]));
+      const k=4*(reverse?(h-1-Math.floor(j/w))*w+j%w:j);
+      bytes[k+2]=raw%256;bytes[k+3]=raw>>8;
+    }
+    return bytes;
+  };
+  const normal=pack(false),reversed=pack(true),patch=pack(true,true);
+  expect(decodeDepthComponent(f,normal,.1,Infinity,pointer).verification.reason).toBe('pointer');
+  const recovered=decodeDepthComponent(f,reversed,.1,Infinity,pointer);
+  expect(recovered.verification.reason).toBe('pointer and floor');
+  expect(recovered.verification.orientation).toContain('reversed rows accepted');
+  expect(inspectTop(f,at).estimate?.elevationIn).toBe(17);
+  expect(decodeDepthComponent(f,reversed,.2,Infinity,pointer).count).toBe(0);
+  expect(decodeDepthComponent(f,reversed,.1,Infinity).count).toBe(0);
+  expect(decodeDepthComponent(f,patch,.1,Infinity,pointer).count).toBe(0);
+  expect(f.mm.some(Boolean)).toBe(false);
 });
