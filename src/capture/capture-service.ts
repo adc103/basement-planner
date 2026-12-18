@@ -1,3 +1,4 @@
+import { photoJPEG } from './photo-jpeg.js';
 import { formatLength } from '../core/units.js';
 import { AssetManager, Group, Matrix4, Mesh, Vector3, type Object3D } from '@iwsdk/core';
 import { unzip } from 'fflate';
@@ -69,7 +70,7 @@ class CaptureService {
       if (!ctx || !canvas.width || !canvas.height) throw new Error('Camera frame unavailable.');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       annotate(ctx);
-      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+      const jpeg = await photoJPEG(canvas,signal);
       signal.throwIfAborted();
       if (!jpeg) throw new Error('Camera frame unavailable.');
       return jpeg;

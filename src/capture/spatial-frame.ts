@@ -6,6 +6,8 @@ import { worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
 import { distance, project, probe, type Frame, type UV } from '../core/photo-measure.js';
 import type { AIPhotoContext } from '../core/aiContext.js';
+import { photoJPEG } from './photo-jpeg.js';
+import { decodePixels } from './depth-units.js';
 import { readTexture } from './depth-readback.js';
 
 type Camera={width:number;height:number};
@@ -30,7 +32,7 @@ async function rawImage(g:WebGL2RenderingContext,b:Binding,c:Camera,signal:Abort
   if(!ctx)return;
   const img=ctx.createImageData(w,h);
   img.data.set(data);ctx.putImageData(img,0,0);
-  const blob=await new Promise<Blob|null>(r=>canvas.toBlob(r,'image/jpeg',.84));
+  const blob=await photoJPEG(canvas,signal,.84);
   return blob?{blob,w,h}:undefined;
 }
 
@@ -67,6 +69,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
+  live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
     const xr=renderer.xr,session=xr.getSession(),frame=xr.getFrame(),ref=xr.getReferenceSpace();
@@ -121,7 +124,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }else if(read){
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
-      for(let i=0;i<f.mm.length;i++)f.mm[i]=pixels[4*i]+256*pixels[4*i+1];
+      const result=decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
+      live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;
     }
     live.photoReadbackMs=Math.round(performance.now()-start);
     const image=await rgb;

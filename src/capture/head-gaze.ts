@@ -95,6 +95,25 @@ export class HeadGazeSurfaces {
     return objects;
   }
 
+  // The hardware probe can be on the table even when the head ray passes
+  // above it. Only associate scan dimensions when the two surfaces coincide.
+  pointed(planes:Iterable<Entity>,meshes:Iterable<Entity>,origin:Vector3,heading:Vector3,
+    point:Vector3,transform:PlanTransform,epoch:number){
+    if(!roomState.ready)return;
+    const dir=point.clone().sub(origin);
+    const d=dir.length();
+    if(!(d>.05&&d<15))return;
+    dir.normalize();
+    const nearAim=dir.dot(heading)>.965;
+    const p=worldToPlan(transform,point);
+    const round=(v:number)=>Math.round(v*100)/100;
+    const at:[number,number,number]=[round(p.x),round(p.y),round(point.y/INCH_M)];
+    if(!at.every(Number.isFinite))return;
+    const hit=this.hit(planes,origin,dir,transform,meshes);
+    const scan=hit&&Math.abs(hit.distanceIn*INCH_M-d)<.08&&(hit.objectSizeIn||hit.surfaceSizeIn)?hit:undefined;
+    return {point:at,epoch,nearAim,scan};
+  }
+
   hit(planes: Iterable<Entity>, origin: Vector3, direction: Vector3, transform: PlanTransform, meshes: Iterable<Entity> = [],
       depth?: Depth | null, eye?: Camera): AIPhotoSurfaceHit | null {
     // Grounding needs a trustworthy room-to-plan transform, not visible
