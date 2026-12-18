@@ -164,8 +164,11 @@ try {
     await clickUi('ai-brief');
 
     const brief='Warm oak, keep the sofa';
+    await wrist();
+    check('raised wrist stays clear while typing',shown('key-send')&&!shown('ask-ai'));
     check('shared VR keyboard edits the design brief',browser('type',brief).typed===brief&&shown('key-send'));
     await clickUi('key-send');
+    check('raised wrist returns when the keyboard closes',await waitUntil(()=>shown('ask-ai')&&!shown('key-send')));
     check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
     await clickUi('ai-more');
     await send('Review a layout with sliders');
@@ -615,10 +618,9 @@ try {
       state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
     check('live uncropped camera preview fits inside the compact monitor',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs(s.liveCamera.scale[0]/s.liveCamera.scale[1]-168/104)<.02&&s.liveCamera.scale[0]<=.24&&s.liveCamera.scale[1]<=.14;}));
     const first=spatial();
-    check('wrist camera draws animated corners, moving sweep and status without requiring depth',await waitUntil(()=>{
+    check('wrist camera draws animated corners without a continuous scanning sweep',await waitUntil(()=>{
       const s=spatial();
-      return s.aperture?.visible&&s.sweep?.visible&&s.badge?.visible&&s.apertureDraws>first.apertureDraws&&
-        Math.abs(s.sweep.position[1]-first.sweep.position[1])>.001;
+      return s.aperture?.visible&&s.sweep?.visible===false&&s.apertureDraws>first.apertureDraws;
     }));
     const oldMonitor=spatial().viewfinder.position;
     cli(['xr','set-transform'],{device:RIGHT,position:{x:.4,y:1.1,z:-.5}});

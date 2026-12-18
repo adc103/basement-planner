@@ -20,7 +20,7 @@ import { pointMarkFromHit, type MarkPoint, type SpatialMark } from '../core/mark
 import { clampFloorMark, pickMarkTarget, type Ray3 } from '../core/pick.js';
 import type { Fixture, Plan } from '../core/plan.js';
 import { INCH_M } from '../core/units.js';
-import { reconstruct, type Frame } from '../core/photo-measure.js';
+import { calibrationPatch, type Frame, type UV } from '../core/photo-measure.js';
 import type { DimensionHUD } from './dimension-hud.js';
 import { interaction } from '../input/interaction-router.js';
 import { RightSelectTracker } from '../input/right-select.js';
@@ -83,20 +83,17 @@ export class WorkspaceMarks {
   private readonly mid=new Vector3();
   private lastLength=-1;
   private lengthLabel='';
-  showCalibration(f:Frame){
+  showCalibration(f:Frame,target:UV){
     this.clearCalibration();
     if(typeof location==='undefined'||new URLSearchParams(location.search).get('xrphoto')!=='1')return;
+    const patch=calibrationPatch(f,target);
+    if(patch.length<5)return;
     const points:number[]=[];
-    for(let v=2;v<f.height;v+=5)for(let u=2;u<f.width;u+=5){
-      const mm=f.mm[v*f.width+u];
-      if(!mm)continue;
-      const p=reconstruct(f,[(u+.5)/f.width,(v+.5)/f.height],mm);
-      points.push(p.x*INCH_M,p.z*INCH_M,p.y*INCH_M);
-    }
+    for(const p of patch)points.push(p.x*INCH_M,p.z*INCH_M,p.y*INCH_M);
     this.cloud=new Points(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(points),3)),
-      new PointsMaterial({color:0x58ffde,size:.012,depthWrite:false,transparent:true,opacity:.8}));
+      new PointsMaterial({color:0x58ffde,size:.008,depthWrite:false,transparent:true,opacity:.8}));
     this.cloudEpoch=f.epoch;
-    this.until=performance.now()+3500;
+    this.until=performance.now()+1200;
     planSpace.add(this.cloud);
   }
   private clearCalibration(){
@@ -208,7 +205,11 @@ export class WorkspaceMarks {
 
   /** Marks show in the room while there are any, or one is being drawn. */
   show(visible: boolean): void {
-    if(this.cloud&&(!visible||this.cloudEpoch!==roomState.alignmentEpoch||performance.now()>this.until))this.clearCalibration();
+    if(this.cloud){
+      const remaining=this.until-performance.now();
+      if(!visible||this.cloudEpoch!==roomState.alignmentEpoch||remaining<=0)this.clearCalibration();
+      else this.cloud.material.opacity=.8*Math.min(1,remaining/450);
+    }
     this.overlay.visible = visible && (this.marks.length > 0 || this.start !== null);
     this.reticle.visible = false;
   }

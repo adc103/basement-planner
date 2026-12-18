@@ -1,3 +1,4 @@
+import { keyboardVisible } from './ui/workspace-keyboard.js';
 import { say } from './app/say.js';
 import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
@@ -691,7 +692,12 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('ai-background')?.setProperties({ display: backgroundAI ? 'flex' : 'none' });
       this.doc?.getElementById<UIKit.Text>('ai-background-status')?.setProperties({ text: backgroundAI });
     }
-    const visible = inXR && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
+    const typing = keyboardVisible();
+    if (typing) {
+      this.open = false;
+      this.holdUntil = 0;
+    }
+    const visible = inXR && !typing && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
       // Only the right hand presses the wrist menu; the left fingertip sits right beside it.
@@ -730,7 +736,7 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible
+    const chip = visible || typing
       ? ''
       : camera
         ? 'Camera - raise wrist to cancel'
@@ -739,7 +745,7 @@ export class MenuSystem extends createSystem({
           : toolNow === Tool.None
             ? 'Menu'
             : `${toolName}  -  menu`;
-    this.setChip(fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
+    this.setChip(!typing && fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
     if (debugLog.version !== this.errorsSeen && now - this.noticeAt > 30000) {

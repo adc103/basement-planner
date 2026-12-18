@@ -73,6 +73,37 @@ export function probe(f:Frame,at:UV){
     cellWidthIn:round(2*median/1000/(w*Math.abs(f.projection[0])*INCH_M))};
 }
 
+// Shutter-only calibration. Lay out a small metric disk on the local
+// tangent plane, then snap each dot to observed depth. Reject gaps,
+// background surfaces and grazing views rather than painting through them.
+export function calibrationPatch(f:Frame,target:UV):Anchor[]{
+  const dots:Anchor[]=[];
+  let sample:ReturnType<typeof probe>;
+  try{sample=probe(f,target);}catch{return dots;}
+  if(!sample.normal)return dots;
+  const {point:p,normal:[x,y,z]}=sample;
+  const len=Math.hypot(x,y,z);
+  if(!len)return dots;
+  const h=Math.hypot(x,y);
+  const a=h>0?[-y/h,x/h,0]:[1,0,0];
+  const b=[-z*a[1]/len,z*a[0]/len,(x*a[1]-y*a[0])/len];
+  const used=new Set<number>();
+  for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+    if(i*i+j*j>36)continue;
+    const offset=(k:number)=>1.25*(i*a[k]+j*b[k]);
+    const expected={x:p.x+offset(0),y:p.y+offset(1),z:p.z+offset(2)};
+    const at=project(f,expected);
+    if(!at||Math.hypot(at[0]-target[0],at[1]-target[1])>.15)continue;
+    const [u,v]=cell(f,at),index=v*f.width+u;
+    if(used.has(index)||!f.mm[index])continue;
+    const hit=reconstruct(f,uv(f,index),f.mm[index]);
+    if(distance(expected,hit)>1||distance(p,hit)>8)continue;
+    used.add(index);
+    dots.push(hit);
+  }
+  return dots;
+}
+
 // Grow a connected patch around a seed. Interrupt at occlusion boundaries,
 // reject thin specks, and limit drift on sloping backgrounds. This is a
 // visible surface extent, never evidence of an unseen back face.
