@@ -30,7 +30,7 @@ export function decodePixels(f:Frame,rgba:Uint8Array,checkUnits:boolean,pointer?
 // A WebGL depth-component texture is sampled with a floating-point
 // sampler. Its normalized window depth requires the matching clip planes.
 // Accept a conversion only if independently corroborated by the pointer or room scan.
-export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor,planes:ScannedPlanes=[]){
+export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor,planes:ScannedPlanes=[],hits:readonly Anchor[]=[]){
   let lo=65535,hi=0,count=0;
   const valid=near>0&&far>near;
   const factor=1/65535;
@@ -44,8 +44,8 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     if(d>=.1&&d<15){f.mm[i]=Math.round(1000*d);count++;}
   }
   const rawRange=hi?lo+'–'+hi:'empty';
-  const verification=verifyDepth(f,pointer,planes,count);
-  const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='scanned surfaces';
+  const verification=verifyDepth(f,pointer,planes,count,hits);
+  const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='recent physical hits'||v.reason==='scanned surfaces';
   if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
   // A normalized window depth uses the packed channel. Do not mistake
   // that same normalized value in the other channel for metric distance.
@@ -63,7 +63,7 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     f.mm[i]=mm>=100&&mm<15000&&!(saturated&&mm===1000)?mm:0;
     if(f.mm[i])count++;
   }
-  const linear=verifyDepth(f,pointer,planes,count);
+  const linear=verifyDepth(f,pointer,planes,count,hits);
   if(verified(linear))return {rawRange,count,units:'meters checked by '+linear.reason,verification:linear};
   f.mm.fill(0);
   return {rawRange,count:0,units:'unverified depth component',verification:linear};

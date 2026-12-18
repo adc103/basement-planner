@@ -294,3 +294,51 @@ it('copies tracked plane poses in the eye reference space, independent of scene 
   expect(wrong.reason).toBe('pointer mismatch');
   expect(wrong.pointerDepth).toContain('hit 39 in, depth 63 in');
 });
+
+it('checks depth without any Space Setup planes using distinct recent hit-test points',async()=>{
+  const {RecentHits}=await import('../src/capture/recent-hits');
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),hits=new RecentHits(),bytes=new Uint8Array(f.mm.length*4);
+  const raw=Math.round(.95*65535);
+  for(let i=0;i<f.mm.length;i++)bytes.set([0,0,raw%256,raw>>8],4*i);
+  for(let i=0;i<10;i++)hits.add({x:0,y:1,z:-2},1,i*60);
+  const still=hits.snapshot(f.transform,1,600);
+  expect(still).toHaveLength(1);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[],still).count).toBe(0);
+  for(let i=0;i<8;i++)hits.add({x:(i-4)*.12,y:1,z:-2},1,700+i*60);
+  const recent=hits.snapshot(f.transform,1,1200);
+  expect(recent).toHaveLength(8);
+  const result=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[],recent);
+  expect(result.verification.reason).toBe('recent physical hits');
+  expect(result.count).toBe(f.mm.length);
+  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[],recent).count).toBe(0);
+  expect(hits.snapshot(f.transform,2,1200)).toEqual([]);
+  expect(hits.snapshot(f.transform,1,3000)).toEqual([]);
+  hits.clear();
+  expect(hits.snapshot(f.transform,1,1200)).toEqual([]);
+});
+
+it('shows a dotted physical reticle without a room scan and hides it when tracking ends',async()=>{
+  const {CameraBounds}=await import('../src/ui/camera-bounds');
+  const {interaction}=await import('../src/input/interaction-router');
+  const camera=new CameraBounds(),old=interaction.roomPointerActive,hit=surfaceProbe.hit;
+  const pos=surfaceProbe.p.clone(),normal=surfaceProbe.n.clone();
+  const hud={show(){},hide(){}} as unknown as Parameters<CameraBounds['update']>[3];
+  try{
+    Object.assign(interaction,{roomPointerActive:true});
+    surfaceProbe.hit=true;
+    surfaceProbe.p.set(1,.45,-2);surfaceProbe.n.set(0,1,0);
+    camera.update([],[],camera.root,hud,false);
+    const dots=camera.root.getObjectByName('Camera surface dots')!;
+    expect(camera.root.visible&&dots.visible).toBe(true);
+    expect(dots.position.y).toBeCloseTo(.458);
+    expect(normal.clone().set(0,0,1).applyQuaternion(dots.quaternion).y).toBeCloseTo(1);
+    surfaceProbe.hit=false;
+    camera.update([],[],camera.root,hud,false);
+    expect(dots.visible).toBe(false);
+  }finally{
+    camera.dispose();
+    Object.assign(interaction,{roomPointerActive:old});
+    surfaceProbe.hit=hit;surfaceProbe.p.copy(pos);surfaceProbe.n.copy(normal);
+  }
+});
