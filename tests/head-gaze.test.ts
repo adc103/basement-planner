@@ -28,6 +28,10 @@ describe('physical scene grounding', () => {
     const object3D=new Group();object3D.position.set(0,.75,0);
     const raw={semanticLabel:'table',polygon:[{x:-1,z:-.5},{x:1,z:-.5},{x:1,z:.5},{x:-1,z:.5}]};
     const table={object3D,getValue:(c:unknown)=>c===XRPlane?raw:null} as unknown as Entity;
+    const tangent=new Vector3(0,.78,2);
+    const pick=(x:number)=>surfaces.pointed([table],[],tangent,gaze.dir,new Vector3(x,.78,0),IDENTITY,1);
+    expect(pick(0)?.scan?.surfaceSizeIn).toEqual([78.74,39.37]);
+    expect(pick(1.5)?.scan).toBeUndefined();
     const dir=new Vector3(0,-1,0);
     const hit=surfaces.hit([table],gaze.origin,dir,IDENTITY);
     const photo=buildPhotoContext(createEmptyPlan(),IDENTITY,{origin:gaze.origin,dir},gaze.dir,hit);

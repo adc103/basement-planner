@@ -35,6 +35,7 @@ export class WorkspaceCamera {
   open(): void {
     this.shutter.reset();
     this.flashUntil = 0;
+    this.viewfinder.status='';
     this.stopPreview();
     const preview = (this.preview = new AbortController());
     this.previewReady = captureService
@@ -107,6 +108,8 @@ export class WorkspaceCamera {
     this.flashUntil = start + 180;
     let frame:HTMLCanvasElement|undefined;
     let drawn=start;
+    live.photoOverlayDraws=this.viewfinder.mesh.getObjectByName('Camera focus corners')?.userData.draws??0;
+    live.photoOverlayLabel=this.viewfinder.status||'aim';
     live.photoWaitMs=live.photoContextMs=live.photoEncodeMs=live.photoThumbMs=live.photoTotalMs=0;
     let photo: WorkspacePhoto | undefined;
     let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;

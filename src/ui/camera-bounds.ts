@@ -1,6 +1,6 @@
 import { Box3,BufferAttribute,BufferGeometry,Group,LineBasicMaterial,LineSegments,Matrix4,Mesh,
-  MeshBasicMaterial,Ray,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
-import { planeData,readObjectBox,tableBounds } from '../capture/head-gaze.js';
+  MeshBasicMaterial,Ray,RingGeometry,DoubleSide,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
+import { touchedTable,planeData,readObjectBox,tableBounds } from '../capture/head-gaze.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { interaction } from '../input/interaction-router.js';
 import type { DimensionHUD } from './dimension-hud.js';
@@ -21,6 +21,9 @@ export class CameraBounds{
   readonly root=new Group();
   private readonly brackets=new LineSegments(corners(),new LineBasicMaterial({
     color:0x72ffe0,transparent:true,depthWrite:false,toneMapped:false}));
+  private readonly axis=new Vector3(0,0,1);
+  private readonly pulse=new Mesh(new RingGeometry(.026,.031,36),new MeshBasicMaterial({
+    color:0x63ffda,side:DoubleSide,depthWrite:false,transparent:true,toneMapped:false}));
   private readonly dot=new Mesh(new SphereGeometry(.009,10,6),new MeshBasicMaterial({color:0x72ffe0,toneMapped:false}));
   private readonly box=new Box3();
   private readonly ray=new Ray();
@@ -36,10 +39,12 @@ export class CameraBounds{
   private next=0;
   private label='';
   private pointHeight=NaN;
+  get status(){return this.target?this.label:surfaceProbe.hit?this.pointText:'';}
   private pointText='';
   constructor(){
     this.root.name='Camera scan target';this.root.visible=false;
-    this.root.add(this.brackets,this.dot);
+    this.pulse.name='Camera surface pulse';
+    this.root.add(this.brackets,this.dot,this.pulse);
   }
   hide(){this.root.visible=false;this.target=undefined;this.next=0;}
   update(meshes:Iterable<Entity>,planes:Iterable<Entity>,head:Object3D,hud:DimensionHUD,flash:boolean){
@@ -49,6 +54,14 @@ export class CameraBounds{
     this.dot.visible=surfaceProbe.hit;
     this.dot.scale.setScalar(flash?1.8:1);
     if(surfaceProbe.hit)this.dot.position.copy(surfaceProbe.p).addScaledVector(surfaceProbe.n,.008);
+    this.pulse.visible=surfaceProbe.hit;
+    if(surfaceProbe.hit){
+      const phase=(now%1200)/1200;
+      this.pulse.position.copy(this.dot.position);
+      this.pulse.quaternion.setFromUnitVectors(this.axis,surfaceProbe.n);
+      this.pulse.scale.setScalar(flash?2:1+phase*.75);
+      this.pulse.material.opacity=flash?1:.9*(1-phase*phase);
+    }
     if(now>=this.next){
       this.next=now+125;
       head.getWorldPosition(this.origin);head.getWorldQuaternion(this.brackets.quaternion);
@@ -84,6 +97,10 @@ export class CameraBounds{
         if(d>=nearest-.025||comparePointer&&Math.abs(d-this.origin.distanceTo(surfaceProbe.p))>.12)continue;
         nearest=d;best=entity;tabletop=true;
       }
+      if(surfaceProbe.hit){
+        const table=touchedTable(planes,surfaceProbe.p,this.box,this.inverse,this.hit);
+        if(table){best=table;tabletop=true;}
+      }
       if(this.target!==best){this.target=best;this.since=now;this.label='';}
       if(best){
         const o=best.object3D!;
@@ -118,6 +135,7 @@ export class CameraBounds{
     else hud.hide(0);
   }
   dispose(){
+    this.pulse.geometry.dispose();this.pulse.material.dispose();
     this.root.removeFromParent();this.brackets.geometry.dispose();this.brackets.material.dispose();
     this.dot.geometry.dispose();this.dot.material.dispose();
   }

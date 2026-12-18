@@ -1,5 +1,6 @@
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import {
+  CanvasTexture,
   BufferAttribute,
   BufferGeometry,
   Euler,
@@ -45,6 +46,20 @@ export class CameraViewfinder {
   private lastYaw = 0;
   private active = false;
   private usedGrip = false;
+  private readonly corners:Mesh<BufferGeometry,MeshBasicMaterial>;
+  private readonly sweep=new Mesh(new PlaneGeometry(1,.002),new MeshBasicMaterial({
+    transparent:true,depthTest:false,depthWrite:false,toneMapped:false,color:0x71ffdf
+  }));
+  private readonly badge=new Mesh(new PlaneGeometry(.224,.033),new MeshBasicMaterial({
+    transparent:true,depthTest:false,depthWrite:false,toneMapped:false
+  }));
+  private badgeCanvas?:HTMLCanvasElement;
+  private painted='';
+  private started=0;
+  private captured=0;
+  private lastPaint=0;
+  private wasFlash=false;
+  status='';
   private readonly videoMesh = new Mesh(
     new PlaneGeometry(1, 1),
     new MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false, transparent: true }),
@@ -88,7 +103,28 @@ export class CameraViewfinder {
     this.videoMesh.renderOrder = RENDER_ORDER.cameraViewfinder - 1;
     this.videoMesh.frustumCulled = false;
     this.videoMesh.visible = false;
-    this.mesh.add(this.videoMesh);
+    // Parent all feedback to the same transform as the visible video.
+    // The aperture indicates capture activity, never inferred object edges.
+    vertices.length=0;
+    for(const i of [-1,1])for(const j of [-1,1]){
+      rect(i===1?.029:-.045,j===1?.042:-.045,.016,.003);
+      rect(i===1?.042:-.045,j===1?.029:-.045,.003,.016);
+    }
+    this.corners=new Mesh(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(vertices),3)),
+      new MeshBasicMaterial({color:0x60ffda,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
+    this.corners.name='Camera focus corners';
+    this.sweep.name='Camera scan sweep';
+    this.badge.name='Camera measurement status';
+    this.badge.visible=false;
+    this.badge.position.y=-VIEWFINDER_HEIGHT/2-.018;
+    for(const part of [this.corners,this.sweep,this.badge]){
+      part.renderOrder=this.mesh.renderOrder+1;
+      part.frustumCulled=false;
+      part.position.z=.001;
+    }
+    this.corners.userData.draws=0;
+    this.corners.onAfterRender=()=>{this.corners.userData.draws++;};
+    this.mesh.add(this.videoMesh,this.corners,this.sweep,this.badge);
     this.resize(16, 9);
   }
 
@@ -104,6 +140,17 @@ export class CameraViewfinder {
     this.texture?.dispose();
     this.texture = undefined;
     this.video = video;
+    if(video&&!this.badgeCanvas&&typeof document!=='undefined'){
+      const canvas=document.createElement('canvas');
+      canvas.width=768;canvas.height=112;
+      if(canvas.getContext('2d')){
+        this.badgeCanvas=canvas;
+        const map=new CanvasTexture(canvas);
+        map.colorSpace=SRGBColorSpace;
+        this.badge.material.map=map;
+        this.badge.material.needsUpdate=true;
+      }
+    }
     if (video) {
       const texture = new VideoTexture(video);
       texture.colorSpace = SRGBColorSpace;
@@ -113,6 +160,36 @@ export class CameraViewfinder {
     this.videoMesh.material.needsUpdate = true;
     this.videoMesh.visible = !!video;
     this.resize(video?.videoWidth ?? 16, video?.videoHeight ?? 9);
+  }
+  private animate(now:number,flash:boolean){
+    if(!this.active){this.started=now;this.wasFlash=false;this.lastPaint=0;}
+    if(flash&&!this.wasFlash)this.captured=now;
+    const age=now-this.started;
+    const phase=(age%2200)/2200;
+    const shutter=Math.min(1,(now-this.captured)/180);
+    const lock=1-Math.min(1,age/390);
+    const scale=flash?1-.42*shutter:1+.38*lock*lock+.06*Math.sin(phase*Math.PI*2);
+    this.corners.scale.set(scale,scale,1);
+    this.corners.material.color.setHex(flash?0xffffff:0x60ffda);
+    this.sweep.scale.x=this.videoMesh.scale.x*.96;
+    const progress=flash?shutter:phase;
+    this.sweep.position.y=(.5-progress)*this.videoMesh.scale.y;
+    this.sweep.material.opacity=(flash?1:.65)*Math.sin(progress*Math.PI);
+    this.videoMesh.material.opacity=flash?.42+.58*shutter:1;
+    const label=flash?'Saving photo…':this.status||'Aim at a surface';
+    const canvas=this.badgeCanvas;
+    if(canvas&&label!==this.painted&&(flash!==this.wasFlash||now-this.lastPaint>=125||!this.painted)){
+      const ctx=canvas.getContext('2d')!;
+      ctx.fillStyle='#071e28';ctx.fillRect(0,0,768,112);
+      ctx.fillStyle=flash?'#ffffff':'#63ffdc';ctx.fillRect(0,0,9,112);
+      ctx.font='600 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(label,384,57,708);
+      this.badge.material.map!.needsUpdate=true;
+      this.badge.visible=true;
+      this.painted=label;
+      this.lastPaint=now;
+    }
+    this.wasFlash=flash;
   }
   update(head: Object3D, visible: boolean, flash: boolean, grip?: Object3D, delta = 1 / 72): void {
     this.mesh.visible = visible;
@@ -142,6 +219,7 @@ export class CameraViewfinder {
         )
         .add(this.headPosition);
     }
+    this.animate(performance.now(),flash);
     const reset = !this.active || tracked !== this.usedGrip || this.target.distanceToSquared(this.mesh.position) > 0.25;
     this.active = true;
     this.usedGrip = tracked;
@@ -171,6 +249,10 @@ export class CameraViewfinder {
 
   dispose(): void {
     this.setVideo(undefined);
+    this.badge.material.map?.dispose();
+    for(const part of [this.corners,this.sweep,this.badge]){
+      part.removeFromParent();part.geometry.dispose();part.material.dispose();
+    }
     this.videoMesh.removeFromParent();
     this.videoMesh.geometry.dispose();
     this.videoMesh.material.dispose();
