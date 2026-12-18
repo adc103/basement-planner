@@ -1,3 +1,4 @@
+import { RecentHits } from './capture/recent-hits.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -110,6 +111,7 @@ export class WorkspaceSystem extends createSystem({
   private baseId = '';
   private open = false;
   private marking = false;
+  private readonly cameraHits=new RecentHits();
   private readonly cameraBounds=new CameraBounds();
   private readonly photoCamera = new WorkspaceCamera();
   private readonly headSurfaces = new HeadGazeSurfaces();
@@ -567,7 +569,10 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceClearMarks', false);
       this.markings.clear();
     }
-    if (!camera || !show) this.photoCamera.hide(this.player.head);
+    if (!camera || !show) {
+      this.photoCamera.hide(this.player.head);
+      if(this.cameraBounds.root.visible)this.cameraBounds.hide();
+    }
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.attachments.photos.length)
       app.setValue(AppState, 'workspacePhotoCount', this.attachments.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
@@ -659,6 +664,8 @@ export class WorkspaceSystem extends createSystem({
 
   private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
     this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
+    if(this.cameraBounds.root.visible&&surfaceProbe.hit&&roomState.ready)
+      this.cameraHits.add(surfaceProbe.p,roomState.alignmentEpoch,performance.now());
     this.photoCamera.viewfinder.status=this.cameraBounds.status;
     const xr = this.world.renderer.xr;
     const session = xr.getSession(),
@@ -1647,6 +1654,8 @@ export class WorkspaceSystem extends createSystem({
     this.keyboard?.blur();
     setPanelActive(this.panel, false);
     app.setValue(AppState, 'workspaceCamera', true);
+    this.cameraHits.clear();
+    this.cameraBounds.dotDraws=0;
     this.photoCamera.open();
   }
 
@@ -1669,6 +1678,8 @@ export class WorkspaceSystem extends createSystem({
     const ctx=buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
     if(surfaceProbe.hit)ctx.pointerHit=this.headSurfaces.pointed(this.queries.planes.entities,this.queries.meshes.entities,
       this.headPosition,this.headDirection,surfaceProbe.p,transform,roomState.alignmentEpoch);
+    debugLog.live.photoAimDotDraws=this.cameraBounds.dotDraws;
+    debugLog.live.photoMeasuredDots=0;
     debugLog.live.photoPointerHeightIn=ctx.pointerHit?.point[2]??'none';
     debugLog.live.photoHeadSource=env?.semanticLabel??env?.source??'none';
     debugLog.live.photoHandSource=ctx.pointerHit?.scan?.semanticLabel??(ctx.pointerHit?'physical point':'none');
@@ -1687,7 +1698,8 @@ export class WorkspaceSystem extends createSystem({
           this.markings.marks,
         ),
       (ctx,signal)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
-        (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref)),
+        (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref),
+        this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now())),
     );
     if (shot.photo) this.attachments.photos.push(shot.photo);
     if (!shot.current) return;
@@ -1698,7 +1710,7 @@ export class WorkspaceSystem extends createSystem({
     setPanelActive(this.panel, true);
     if (shot.photo) {
       const depth=shot.photo.context?.depthView;
-      if(shot.photo.frame&&depth)this.markings.showCalibration(shot.photo.frame,depth.pointer??depth.target);
+      if(shot.photo.frame&&depth)debugLog.live.photoMeasuredDots=this.markings.showCalibration(shot.photo.frame,depth.pointer??depth.target);
       const hand=shot.photo.context?.pointerHit;
       const head=shot.photo.context?.physicalHit;
       const hit=hand?.nearAim&&hand.scan&&!head?.objectSizeIn&&!head?.surfaceSizeIn&&head?.depthCheck!=='conflict'&&head?.depthCheck!=='mixed'?hand.scan:head;

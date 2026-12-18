@@ -4,7 +4,7 @@ import type { Anchor } from '../core/aiSpatial.js';
 
 type Plane={label:string;points:readonly {x:number;y:number;z:number}[]};
 type Reference={plane:number;at:UV;point:Anchor};
-export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string;pointerDepth?:string};
+export type Verification={reason:string;pointerErrorIn?:number;matches:number;tested:number;planes:number;decoded:number;scan:string;pointerDepth?:string;recent?:string};
 
 // Use the actual polygon, including concave room outlines. Project onto
 // the most stable coordinate pair for an even-odd containment test.
@@ -77,7 +77,30 @@ function references(f:Frame,planes:readonly Plane[],result:Verification){
   return refs;
 }
 
-export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Plane[],decoded:number):Verification{
+// A stationary controller cannot corroborate itself repeatedly. Compare
+// separated physical hits to distinct image cells in the *current* frame.
+function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
+  const cells=new Set<number>();
+  let matches=0,minU=1,minV=1,maxU=0,maxV=0;
+  for(const h of hits){
+    const uv=project(f,h);
+    if(!uv)continue;
+    const cell=Math.floor(uv[0]*24)+25*Math.floor(uv[1]*24);
+    if(cells.has(cell))continue;
+    cells.add(cell);
+    try{
+      const s=probe(f,uv);
+      if(s.support<5||distance(s.point,h)>=2)continue;
+      matches++;
+      minU=Math.min(minU,uv[0]);maxU=Math.max(maxU,uv[0]);
+      minV=Math.min(minV,uv[1]);maxV=Math.max(maxV,uv[1]);
+    }catch{ /* missing depth counts against agreement */ }
+  }
+  result.recent=matches+'/'+cells.size+' cells from '+hits.length+' hits';
+  return matches>=6&&matches>=.8*cells.size&&Math.hypot(maxU-minU,maxV-minV)>.2;
+}
+
+export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Plane[],decoded:number,hits:readonly Anchor[]=[]):Verification{
   const result:Verification={reason:'no pointer',matches:0,tested:0,planes:0,decoded,scan:'not needed'};
   if(!decoded){result.reason='empty';return result;}
   const uv=pointer&&project(f,pointer);
@@ -91,6 +114,10 @@ export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Pla
     result.reason=s.support<5?'unstable pointer':error<2?'pointer':'pointer mismatch';
     if(result.reason==='pointer')return result;
   }catch{result.reason='missing or mixed pointer depth';}
+  if(hits.length&&recentAgreement(f,hits,result)){
+    result.reason='recent physical hits';
+    return result;
+  }
   if(!planes.length){result.scan='no physical planes supplied';return result;}
   const counts=new Map<number,number>();
   let left=1,right=0,top=1,bottom=0;

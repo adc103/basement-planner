@@ -1,11 +1,27 @@
 import { Box3,BufferAttribute,BufferGeometry,Group,LineBasicMaterial,LineSegments,Matrix4,Mesh,
-  MeshBasicMaterial,Ray,RingGeometry,DoubleSide,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
+  MeshBasicMaterial,Ray,DoubleSide,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
 import { touchedTable,planeData,readObjectBox,tableBounds } from '../capture/head-gaze.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { interaction } from '../input/interaction-router.js';
 import type { DimensionHUD } from './dimension-hud.js';
 import { INCH_M } from '../core/units.js';
 import { spaceSetupView } from '../plan/space-setup.js';
+
+// A small dotted reticle tangent to the live physical hit. Its outer
+// dots are aiming feedback only. Never feed this geometry to measurement.
+function surfaceDots(){
+  const vertices:number[]=[];
+  for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+    const d=Math.hypot(i,j);
+    if(!d||d>4.25)continue;
+    const x=i*.023,y=j*.023,r=.0048-.00045*d;
+    for(let k=0;k<8;k++){
+      const a=k*Math.PI/4,b=(k+1)*Math.PI/4;
+      vertices.push(x,y,0,x+r*Math.cos(a),y+r*Math.sin(a),0,x+r*Math.cos(b),y+r*Math.sin(b),0);
+    }
+  }
+  return new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(vertices),3));
+}
 
 function corners(){
   const vertices:number[]=[];
@@ -22,7 +38,7 @@ export class CameraBounds{
   private readonly brackets=new LineSegments(corners(),new LineBasicMaterial({
     color:0x72ffe0,transparent:true,depthWrite:false,toneMapped:false}));
   private readonly axis=new Vector3(0,0,1);
-  private readonly pulse=new Mesh(new RingGeometry(.026,.031,36),new MeshBasicMaterial({
+  private readonly pulse=new Mesh(surfaceDots(),new MeshBasicMaterial({
     color:0x63ffda,side:DoubleSide,depthWrite:false,transparent:true,toneMapped:false}));
   private readonly dot=new Mesh(new SphereGeometry(.009,10,6),new MeshBasicMaterial({color:0x72ffe0,toneMapped:false}));
   private readonly box=new Box3();
@@ -40,10 +56,12 @@ export class CameraBounds{
   private label='';
   private pointHeight=NaN;
   get status(){return this.target?this.label:surfaceProbe.hit?this.pointText:'';}
+  dotDraws=0;
   private pointText='';
   constructor(){
     this.root.name='Camera scan target';this.root.visible=false;
-    this.pulse.name='Camera surface pulse';
+    this.pulse.name='Camera surface dots';
+    this.pulse.onAfterRender=()=>{this.dotDraws++;};
     this.root.add(this.brackets,this.dot,this.pulse);
   }
   hide(){this.root.visible=false;this.target=undefined;this.next=0;}
@@ -59,8 +77,8 @@ export class CameraBounds{
       const phase=(now%1200)/1200;
       this.pulse.position.copy(this.dot.position);
       this.pulse.quaternion.setFromUnitVectors(this.axis,surfaceProbe.n);
-      this.pulse.scale.setScalar(flash?2:1+phase*.75);
-      this.pulse.material.opacity=flash?1:.9*(1-phase*phase);
+      this.pulse.scale.setScalar(flash?1.15:1);
+      this.pulse.material.opacity=flash?1:.8+.16*Math.cos(phase*2*Math.PI);
     }
     if(now>=this.next){
       this.next=now+125;

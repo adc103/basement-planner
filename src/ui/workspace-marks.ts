@@ -85,9 +85,8 @@ export class WorkspaceMarks {
   private lengthLabel='';
   showCalibration(f:Frame,target:UV){
     this.clearCalibration();
-    if(typeof location==='undefined'||new URLSearchParams(location.search).get('xrphoto')!=='1')return;
     const patch=calibrationPatch(f,target);
-    if(patch.length<5)return;
+    if(patch.length<5)return 0;
     const points:number[]=[];
     for(const p of patch)points.push(p.x*INCH_M,p.z*INCH_M,p.y*INCH_M);
     this.cloud=new Points(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(points),3)),
@@ -95,6 +94,7 @@ export class WorkspaceMarks {
     this.cloudEpoch=f.epoch;
     this.until=performance.now()+1200;
     planSpace.add(this.cloud);
+    return patch.length;
   }
   private clearCalibration(){
     if(!this.cloud)return;

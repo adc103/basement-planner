@@ -1,3 +1,4 @@
+import type { Anchor } from '../core/aiSpatial.js';
 import type { WebGLRenderer } from '@iwsdk/core';
 import { debugLog } from '../app/debug-report.js';
 import { roomState } from '../app/plan-space.js';
@@ -64,13 +65,14 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 // Called synchronously inside the active XR frame. Keep depth buffers out of
 // AIPhotoContext, which is serialized for the provider and the retry draft.
 export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
-  signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string}):Promise<Snapshot|undefined>{
+  signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string},
+  hits:readonly Anchor[]=[]):Promise<Snapshot|undefined>{
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
-  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoScanCoverage='not attempted';live.photoPlaneSource='not attempted';live.photoPointerDepth='unavailable';live.photoGeometry='eye';
+  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoRecentChecks='not attempted';live.photoScanCoverage='not attempted';live.photoPlaneSource='not attempted';live.photoPointerDepth='unavailable';live.photoGeometry='eye';
   live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -151,12 +153,13 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
       if(signal.aborted)return;
-      const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
+      const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes,hits):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
       if('verification' in result){
         const v=result.verification as import('./depth-validation.js').Verification;
         live.photoDecoded=v.decoded;
         live.photoVerification=v.reason;
         live.photoPointerErrorIn=v.pointerErrorIn??'unavailable';
+        live.photoRecentChecks=v.recent??'not needed or no hits';
         live.photoScanCoverage=v.scan;
         live.photoPointerDepth=v.pointerDepth??'unavailable';
         live.photoScanChecks=v.matches+'/'+v.tested+' across '+v.planes+' planes';
@@ -182,7 +185,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       if(at)try{
         const error=distance(pointer,probe(f,at).point);
         live.photoPointerErrorIn=Math.round(error*100)/100;
-        if(error<3){
+        if(error<2){
           pointerUV=at;
           // A hand pressing the shutter may be far from the subject.
           // Keep the head aim unless the two rays corroborate each other.
