@@ -70,7 +70,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
-  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoGeometry='eye';
+  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoScanCoverage='not attempted';live.photoGeometry='eye';
   live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -150,6 +150,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
         live.photoDecoded=v.decoded;
         live.photoVerification=v.reason;
         live.photoPointerErrorIn=v.pointerErrorIn??'unavailable';
+        live.photoScanCoverage=v.scan;
         live.photoScanChecks=v.matches+'/'+v.tested+' across '+v.planes+' planes';
       }
       live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;
