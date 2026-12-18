@@ -21,6 +21,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
       const runs=[];
       let unityScale=false;
+      const component=g.createTexture();
+      let projected=false;
       const integer=g.createTexture(),stereo=g.createTexture();
       g.activeTexture(g.TEXTURE0);
       const raw=new Uint16Array([500,1000,2500,0]);
@@ -37,12 +39,20 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         }
         const unity=await readTexture(g,stereo,2,2,signal,{matrix,scale:1,array:true,layer:1,integer:true});
         unityScale=[0,4,8,12].map(i=>unity[i+2]+256*unity[i+3]).join(',')==='500,1000,2500,0';
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D_ARRAY,component);
+        const depthValue=Math.round(65535*(1/.1-1/2)/(1/.1-1/100));
+        g.texImage3D(g.TEXTURE_2D_ARRAY,0,g.DEPTH_COMPONENT16,2,2,2,0,g.DEPTH_COMPONENT,g.UNSIGNED_SHORT,new Uint16Array(8).fill(depthValue));
+        g.bindTexture(g.TEXTURE_2D_ARRAY,array);
+        g.activeTexture(g.TEXTURE1);
+        const d16=await readTexture(g,component,2,2,signal,{matrix,scale:1,array:true,layer:0,normalized:true});
+        projected=[0,4,8,12].every(i=>Math.abs(d16[i+2]+256*d16[i+3]-depthValue)<=1);
         const restored=g.getParameter(g.ACTIVE_TEXTURE)===g.TEXTURE1&&g.isEnabled(g.SCISSOR_TEST)&&
           g.isEnabled(g.BLEND)&&g.getParameter(g.VIEWPORT).join(',')==='1,2,13,17'&&!g.getParameter(g.PIXEL_PACK_BUFFER_BINDING);
         g.activeTexture(g.TEXTURE0);
-        return {runs,unityScale,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
+        return {runs,unityScale,projected,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
       } finally {
-        g.deleteTexture(integer);g.deleteTexture(stereo);g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
+        g.deleteTexture(component);g.deleteTexture(integer);g.deleteTexture(stereo);g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
       }
     }
     if (action === 'surface-state') {

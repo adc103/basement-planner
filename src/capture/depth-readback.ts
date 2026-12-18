@@ -8,7 +8,7 @@ void main(){
 }`;
 
 export function readTexture(g:WebGL2RenderingContext, source:WebGLTexture, w:number,h:number,
-  signal:AbortSignal, depth?:{matrix:Float32Array;scale:number;array:boolean;layer:number;integer?:boolean}):Promise<Uint8Array> {
+  signal:AbortSignal, depth?:{matrix:Float32Array;scale:number;array:boolean;layer:number;integer?:boolean;normalized?:boolean}):Promise<Uint8Array> {
   const target=depth?.array?g.TEXTURE_2D_ARRAY:g.TEXTURE_2D;
   const state={
     read:g.getParameter(g.READ_FRAMEBUFFER_BINDING),draw:g.getParameter(g.DRAW_FRAMEBUFFER_BINDING),
@@ -41,7 +41,7 @@ void main(){
   float mm=floor(raw*scale*1000.+.5);
   if(!(mm>0. && mm<15000.)) mm=0.;
   // Preserve raw uint16 in BA before the metric range check discards it.
-  float bits=${depth.integer?'raw':'0.'};
+  float bits=${depth.integer?'raw':depth.normalized?'floor(clamp(raw,0.,1.)*65535.+.5)':'0.'};
   outColor=vec4(mod(mm,256.),floor(mm/256.),mod(bits,256.),floor(bits/256.))/255.;`
   :'outColor=texture(src,vec2(uv.x,1.-uv.y));'}
 }`;

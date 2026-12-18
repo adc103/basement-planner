@@ -51,6 +51,31 @@ export function tableBounds(raw:PlaneData|undefined,box:Box3){
   return box.max.x>box.min.x&&box.max.z>box.min.z&&Number.isFinite(box.max.x+box.min.x+box.max.z+box.min.z);
 }
 
+// Match the tracked point itself. A grazing ray from the eye can pass
+// above a thin tabletop even when the hand hits its top.
+export function touchedTable(planes:Iterable<Entity>,point:Vector3,box:Box3,inverse:Matrix4,local:Vector3){
+  if(spaceSetupView.hidden)return;
+  let best:Entity|undefined,error=.06;
+  for(const entity of planes){
+    const o=entity.object3D,raw=planeData(entity);
+    if(!o||!tableBounds(raw,box))continue;
+    o.updateWorldMatrix(true,false);
+    local.copy(point).applyMatrix4(inverse.copy(o.matrixWorld).invert());
+    const y=local.y;
+    local.y=0;
+    const polygon=raw!.polygon!;
+    let inside=false;
+    for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
+      const a=polygon[i],b=polygon[j];
+      if((a.z>local.z)!==(b.z>local.z)&&local.x<(b.x-a.x)*(local.z-a.z)/(b.z-a.z)+a.x)inside=!inside;
+    }
+    if(!inside||!Number.isFinite(y))continue;
+    const d=local.applyMatrix4(o.matrixWorld).distanceTo(point);
+    if(d<error){best=entity;error=d;}
+  }
+  return best;
+}
+
 /** Intersect the head center ray with the bounded polygons from Space Setup.
  * No right-hand hit-test is used. XR plane polygons live in local X/Z. */
 export class HeadGazeSurfaces {
@@ -109,6 +134,16 @@ export class HeadGazeSurfaces {
     const round=(v:number)=>Math.round(v*100)/100;
     const at:[number,number,number]=[round(p.x),round(p.y),round(point.y/INCH_M)];
     if(!at.every(Number.isFinite))return;
+    const table=touchedTable(planes,point,this.bounds,this.inverse,this.point);
+    if(table&&tableBounds(planeData(table),this.bounds)){
+      this.bounds.getSize(this.dimensions);
+      const [w,b]=this.sizeIn(table.object3D!.matrixWorld);
+      if(w>0&&b>0&&Number.isFinite(w+b)){
+        const scan:AIPhotoSurfaceHit={kind:'surface',point:at,distanceIn:round(d/INCH_M),source:'scan-plane',
+          semanticLabel:'table',surfaceSizeIn:[round(w),round(b)],depthCheck:'unavailable'};
+        return {point:at,epoch,nearAim,scan};
+      }
+    }
     const hit=this.hit(planes,origin,dir,transform,meshes);
     const scan=hit&&Math.abs(hit.distanceIn*INCH_M-d)<.08&&(hit.objectSizeIn||hit.surfaceSizeIn)?hit:undefined;
     return {point:at,epoch,nearAim,scan};

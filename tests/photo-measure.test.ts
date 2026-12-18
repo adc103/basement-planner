@@ -140,3 +140,16 @@ it('measures two tracked hits without camera registration or a depth frame',()=>
   photos[1].context.pointerHit!.epoch++;
   expect(run()).toHaveProperty('error');
 });
+
+it('accepts normalized depth only when the same point agrees with the physical hit test',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),pixels=new Uint8Array(f.mm.length*4);
+  const pointer=reconstruct(f,[.5,.5],2000);
+  const raw=Math.round(65535*(1/.1-1/2)/(1/.1-1/100));
+  for(let i=0;i<f.mm.length;i++)pixels.set([0,0,raw%256,raw>>8],i*4);
+  expect(decodeDepthComponent(f,pixels,.1,100,pointer).count).toBe(10201);
+  expect(Math.abs(f.mm[5100]-2000)).toBeLessThan(2);
+  expect(decodeDepthComponent(f,pixels,.05,100,pointer).count).toBe(0);
+  expect(decodeDepthComponent(f,pixels,.1,100).count).toBe(0);
+  expect(f.mm.some(Boolean)).toBe(false);
+});

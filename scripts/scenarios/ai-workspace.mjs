@@ -65,7 +65,7 @@ try {
   if(part==='camera'){
     const readback=browser('depth-roundtrip');
     check('float and unsigned-short depth with 2D and stereo array readback preserve GL state and millimeters',
-      readback.unityScale&&readback.restored&&!readback.error&&readback.runs.length===4&&readback.runs.every(r=>r.join(',')==='500,1000,2500,0'),JSON.stringify(readback));
+      readback.projected&&readback.unityScale&&readback.restored&&!readback.error&&readback.runs.length===4&&readback.runs.every(r=>r.join(',')==='500,1000,2500,0'),JSON.stringify(readback));
   }
   if (part === 'artifacts') {
     const isolated = browser('check-sandbox');
@@ -614,6 +614,12 @@ try {
     check('Camera opens a compact handheld viewfinder, hides chat, and exposes Cancel on wrist',
       state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
     check('live uncropped camera preview fits inside the compact monitor',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs(s.liveCamera.scale[0]/s.liveCamera.scale[1]-168/104)<.02&&s.liveCamera.scale[0]<=.24&&s.liveCamera.scale[1]<=.14;}));
+    const first=spatial();
+    check('wrist camera draws animated corners, moving sweep and status without requiring depth',await waitUntil(()=>{
+      const s=spatial();
+      return s.aperture?.visible&&s.sweep?.visible&&s.badge?.visible&&s.apertureDraws>first.apertureDraws&&
+        Math.abs(s.sweep.position[1]-first.sweep.position[1])>.001;
+    }));
     const oldMonitor=spatial().viewfinder.position;
     cli(['xr','set-transform'],{device:RIGHT,position:{x:.4,y:1.1,z:-.5}});
     check('monitor follows the right grip',await waitUntil(()=>{const p=spatial().viewfinder.position;return Math.hypot(p[0]-oldMonitor[0],p[1]-oldMonitor[1],p[2]-oldMonitor[2])>.08;}));

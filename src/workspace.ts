@@ -657,11 +657,7 @@ export class WorkspaceSystem extends createSystem({
 
   private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
     this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
-    if(this.photoCamera.busy){
-      this.headPosition.copy(this.photoCamera.viewfinder.mesh.position);
-      this.headPosition.y+=.095;
-      dimensionHud.show(1,'Capturing…',this.headPosition,.029);
-    }else dimensionHud.hide(1);
+    this.photoCamera.viewfinder.status=this.cameraBounds.status;
     const xr = this.world.renderer.xr;
     const session = xr.getSession(),
       frame = xr.getFrame(),
@@ -1662,6 +1658,7 @@ export class WorkspaceSystem extends createSystem({
     const ctx=buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
     if(surfaceProbe.hit)ctx.pointerHit=this.headSurfaces.pointed(this.queries.planes.entities,this.queries.meshes.entities,
       this.headPosition,this.headDirection,surfaceProbe.p,transform,roomState.alignmentEpoch);
+    debugLog.live.photoPointerHeightIn=ctx.pointerHit?.point[2]??'none';
     debugLog.live.photoHeadSource=env?.semanticLabel??env?.source??'none';
     debugLog.live.photoHandSource=ctx.pointerHit?.scan?.semanticLabel??(ctx.pointerHit?'physical point':'none');
     return ctx;
@@ -1700,7 +1697,7 @@ export class WorkspaceSystem extends createSystem({
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
-        hand?'Pointer saved. Capture the opposite edge for a span.':
+        hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
       this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
     }

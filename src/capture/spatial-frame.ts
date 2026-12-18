@@ -7,12 +7,12 @@ import { INCH_M } from '../core/units.js';
 import { distance, project, probe, type Frame, type UV } from '../core/photo-measure.js';
 import type { AIPhotoContext } from '../core/aiContext.js';
 import { photoJPEG } from './photo-jpeg.js';
-import { decodePixels } from './depth-units.js';
+import { decodePixels,decodeDepthComponent } from './depth-units.js';
 import { readTexture } from './depth-readback.js';
 
 type Camera={width:number;height:number};
 type Binding={
-  getDepthInformation?:(view:XRView)=>{texture:WebGLTexture;textureType?:string;imageIndex?:number;
+  getDepthInformation?:(view:XRView)=>{texture:WebGLTexture;textureType?:string;imageIndex?:number;depthNear?:number;depthFar?:number;
     width:number;height:number;normDepthBufferFromNormView:XRRigidTransform;rawValueToMeters:number}|null;
   getCameraImage?:(camera:Camera)=>WebGLTexture|null;
 };
@@ -100,9 +100,13 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       live.photoTexture=String(gpu.textureType)+' layer '+(gpu.imageIndex??0);
       live.photoMetersPerUnit=gpu.rawValueToMeters;
     }
+    const normalized=!!gpu&&gpu.textureType==='texture-array'&&format==='unsigned-short'&&gpu.rawValueToMeters===1;
+    const near=gpu?.depthNear||session.renderState?.depthNear||0;
+    const far=gpu?.depthFar||session.renderState?.depthFar||0;
+    live.photoSampler=normalized?'depth array '+near+'–'+far:'metric';
     const read=gpu&&(format==='float32'||format==='unsigned-short')?readTexture(g,gpu.texture,width,height,signal,{
       matrix:gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
-      integer:format==='unsigned-short',array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
+      integer:format==='unsigned-short'&&!normalized,normalized,array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
     }):undefined;
     if(!read&&!cpu){live.photoDepth+=' (unsupported format)';return;}
     const rgb=allowRaw&&binding&&camera?rawImage(g,binding,camera,signal).catch(()=>undefined):undefined;
@@ -124,7 +128,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }else if(read){
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
-      const result=decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
+      const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
       live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;
     }
     live.photoReadbackMs=Math.round(performance.now()-start);

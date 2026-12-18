@@ -25,3 +25,41 @@ export function decodePixels(f:Frame,rgba:Uint8Array,checkUnits:boolean,pointer?
   f.mm.fill(0);
   return {rawRange,count:0,units:'unverified'};
 }
+
+// A WebGL depth-component texture is sampled with a floating-point
+// sampler. Its normalized window depth requires the matching clip planes.
+// Accept a conversion only if independently corroborated at the hit test.
+export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor){
+  let lo=65535,hi=0,count=0;
+  const valid=near>0&&far>near;
+  const factor=1/65535;
+  for(let i=0;i<f.mm.length;i++){
+    const k=i*4,raw=rgba[k+2]+256*rgba[k+3];
+    f.mm[i]=0;
+    if(!raw||raw===65535)continue;
+    lo=Math.min(lo,raw);hi=Math.max(hi,raw);
+    if(!valid)continue;
+    const d=1/((1-raw*factor)/near+raw*factor/far);
+    if(d>=.1&&d<15){f.mm[i]=Math.round(1000*d);count++;}
+  }
+  const rawRange=hi?lo+'–'+hi:'empty';
+  const at=pointer&&project(f,pointer);
+  const agrees=()=>{
+    if(!pointer||!at)return false;
+    try{
+      const s=probe(f,at);
+      return s.support>=5&&distance(s.point,pointer)<2;
+    }catch{return false;}
+  };
+  if(count&&agrees())return {rawRange,count,units:'projection checked by pointer'};
+  // Some providers return linear meters in a floating texture instead.
+  count=0;
+  for(let i=0;i<f.mm.length;i++){
+    const mm=rgba[i*4]+256*rgba[i*4+1];
+    f.mm[i]=mm>=100&&mm<15000?mm:0;
+    if(f.mm[i])count++;
+  }
+  if(count&&agrees())return {rawRange,count,units:'meters checked by pointer'};
+  f.mm.fill(0);
+  return {rawRange,count:0,units:'unverified depth component'};
+}
