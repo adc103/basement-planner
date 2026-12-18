@@ -62,7 +62,36 @@ export function inspectTop(f:Frame,seed:UV):Check {
     }
   }
   const width=right-left,depth=far-near;
-  if(Math.min(width,depth)<8||count<area*.88)return {reason:'incomplete or nonrectangular surface'};
+  const fill=Math.round(count*100/area);
+  const incomplete={reason:'incomplete or nonrectangular surface ('+fill+'% level)'};
+  if(Math.min(width,depth)<8||count<area*.70)return incomplete;
+  if(count<area*.88){
+    // A cup or a book can hide the interior. Only credit higher observations
+    // enclosed by the measured surface. Never fill missing depth, depressions,
+    // open sides, or a notch connected to the exterior.
+    let minX=w,maxX=0,minY=w,maxY=0;
+    for(const i of boundary){
+      const x=i%w,y=Math.floor(i/w);
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+      minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    }
+    const start=(minY-1)*w+minX-1;
+    let n=1,covered=0;
+    queue[0]=start;seen[start]=3;
+    for(let k=0;k<n;k++){
+      const i=queue[k];
+      for(const step of steps){
+        const j=i+step,x=j%w,y=Math.floor(j/w);
+        if(x<minX-1||x>maxX+1||y<minY-1||y>maxY+1||seen[j]===1||seen[j]===3)continue;
+        seen[j]=3;queue[n++]=j;
+      }
+    }
+    for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
+      const state=seen[y*w+x];
+      if(state!==1&&state!==3&&delta(x-radius,y-radius)>1.25)covered++;
+    }
+    if(count+covered<area*.88)return incomplete;
+  }
 
   // Require measured support inside and a real drop outside every side.
   // A crop, nearby occluder, or the fit by itself cannot prove an edge.

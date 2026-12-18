@@ -46,11 +46,13 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
   const rawRange=hi?lo+'–'+hi:'empty';
   const verification=verifyDepth(f,pointer,planes,count,hits);
   const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='recent physical hits'||v.reason==='scanned surfaces';
-  if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
-  if(count&&pointer&&verification.reason==='pointer mismatch'){
+  // Near the image center the two row orders can agree at the pointer
+  // even when the rest of the room is upside down.
+  if(count&&pointer&&(verification.reason==='pointer mismatch'||verification.reason==='pointer')){
     const corrected=checkRowOrder(f,pointer,verification);
     if(corrected)return {rawRange,count,units:'projection checked by pointer and floor',verification:corrected};
   }
+  if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
   // A normalized window depth uses the packed channel. Do not mistake
   // that same normalized value in the other channel for metric distance.
   if(hi>0){

@@ -240,11 +240,23 @@ export class PlannerTurn {
             this.regionChecks.push(check+' '+size.longSideIn+'x'+size.shortSideIn+' in');
             return {horizontalTop:size,scope:'Approximate level rectangular surface with four measured drops. Confirm subject identity. Elevation is above floor.'};
           }
+          // Never substitute the hand target for an explicit image query.
+          // Keep a pointer-only estimate separate from the gaze patch.
+          const pointer=this.input.photos?.[query.photoIndex]?.context?.depthView?.pointer;
+          let pointerTop:ReturnType<typeof inspectTop>['estimate'];
+          if(pointer&&!query.pointer&&!query.at&&!query.box&&Math.hypot(at[0]-pointer[0],at[1]-pointer[1])>.01){
+            try{
+              const other=inspectTop(f,pointer);
+              pointerTop=other.estimate;
+              this.regionChecks.push('photo '+query.photoIndex+' pointer '+other.reason+
+                (pointerTop?' '+pointerTop.longSideIn+'x'+pointerTop.shortSideIn+' in':''));
+            }catch{this.regionChecks.push('pointer depth unavailable');}
+          }
           const observed=describeRegion(f,region(f,at,query.box));
           this.regionChecks.push(check+', patch samples='+observed.samples+', clipped='+observed.clipped+
             ', acrossIn='+(observed.across?.distanceIn??'unknown')+', verticalIn='+(observed.vertical?.distanceIn??'unknown'));
           if(!observed.clipped&&observed.across?.distanceIn)this.ruler=observed.across;
-          return {...observed,topCheck:top.reason};
+          return {...observed,topCheck:top.reason,pointerTop};
         }
         case 'inspectObject': {
           const {views,yaw}=schemas.inspectObject.parse(args);
