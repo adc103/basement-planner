@@ -1,3 +1,4 @@
+import { inspectTop } from '../src/core/photo-top';
 import { spatialFrame } from '../src/capture/spatial-frame';
 import { surfaceProbe } from '../src/tools/surface-probe';
 import { roomState } from '../src/app/plan-space';
@@ -221,4 +222,47 @@ it('tests visible sections of large concave scan polygons and preserves their ga
   expect(r.reason).not.toBe('scanned surfaces');
   expect(verifyDepth(f,undefined,[],f.mm.length).scan).toContain('no physical planes');
   expect(verifyDepth(f,undefined,[{...wall,label:'planned'}],f.mm.length).tested).toBe(0);
+});
+
+// Synthetic depth from a 45-degree downward view. The far edge is well
+// beyond the generic region grower's 14% axial depth limit.
+function tableFrame(mode='complete'){
+  const f=frame(),c=Math.SQRT1_2,top=17*INCH_M;
+  const w=256;
+  f.width=f.height=w;f.mm=new Uint16Array(w*w);
+  f.projection[0]=f.projection[5]=1.2;
+  f.pose=[1,0,0,0,0,c,-c,0,0,c,c,0,0,top+1,1,1];
+  f.registered=false;
+  const a=Math.PI/6;
+  for(let i=0;i<w*w;i++){
+    const u=(2*(i%w+.5)/w-1)/1.2,v=(1-2*(Math.floor(i/w)+.5)/w)/1.2;
+    const d=1/(c*(1-v)),x=u*d/INCH_M,y=(1-c*(1+v)*d)/INCH_M;
+    const r=x*Math.cos(a)+y*Math.sin(a),s=y*Math.cos(a)-x*Math.sin(a);
+    const inside=mode==='round'?Math.hypot(r,s)<18:Math.abs(s)<14&&r>=-20&&(mode==='cropped'||r<=20);
+    const outside=r>20&&Math.abs(s)<18;
+    const depth=inside?d:outside&&mode==='missing'?0:outside&&mode==='blocked'?d*.8:d*(1+top);
+    if(depth>0&&depth<15)f.mm[i]=Math.round(depth*1000);
+  }
+  return f;
+}
+
+it('returns a supported top through the unregistered pointer tool and reports the evidence',()=>{
+  const f=tableFrame(),{store,review}=createPlanSession({storage:null});
+  const context:AIPhotoContext={registration:'head-direction-only',roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.5,.5],pointer:[.5,.5],source:'physical-pointer'}};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[{context,frame:f}],epoch:1},review,[]);
+  const inspect=(args:object)=>turn.execute({id:'t',type:'function',function:{name:'inspectPhotoRegion',arguments:JSON.stringify(args)}},()=>{});
+  const result=inspect({photoIndex:0,pointer:true}) as {horizontalTop:{longSideIn:number;shortSideIn:number;elevationIn:number}};
+  expect(Math.abs(result.horizontalTop.longSideIn-40)).toBeLessThanOrEqual(2);
+  expect(Math.abs(result.horizontalTop.shortSideIn-28)).toBeLessThanOrEqual(2);
+  expect(result.horizontalTop.elevationIn).toBe(17);
+  expect(turn.regionChecks[0]).toContain('pointer four supported edges');
+  expect(inspect({photoIndex:0,at:[.5,.5]})).toHaveProperty('error');
+  expect(turn.regionChecks[1]).toContain('not registered');
+});
+
+it('withholds full dimensions for missing, cropped, occluded and nonrectangular edges',()=>{
+  for(const mode of ['missing','cropped','blocked','round'])
+    expect(inspectTop(tableFrame(mode),[.5,.5]).estimate,mode).toBeUndefined();
+  expect(inspectTop(frame(),[.5,.5]).estimate).toBeUndefined();
 });

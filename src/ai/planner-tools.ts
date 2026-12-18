@@ -1,3 +1,4 @@
+import { inspectTop } from '../core/photo-top.js';
 import { combine, describeRegion, probe, region, span, type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 import { z } from 'zod';
@@ -49,7 +50,7 @@ type Name=ToolName;
 const descriptions:Record<Name,string>={
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'Estimate a connected visible surface around shutter target or at. Optional [left,top,right,bottom] crop for xr-view only.',
+  inspectPhotoRegion:'Inspect a visible patch and check for a rectangular level top with four depth-supported edges. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -89,6 +90,7 @@ function changes(draft:ProposalReview) {
 
 /** One detached, bounded transaction. Only the workspace can publish it. */
 export class PlannerTurn {
+  readonly regionChecks:string[]=[];
   ruler?:{a:Anchor;b:Anchor};
   private sample(s:z.infer<typeof sample>,explicit=false){
     const photo=this.input.photos?.[s.photoIndex],f=photo?.frame;
@@ -230,9 +232,19 @@ export class PlannerTurn {
         case 'inspectPhotoRegion': {
           const query=schemas.inspectPhotoRegion.parse(args);
           const {f,at}=this.sample(query,!!query.box);
+          const source=query.pointer?'pointer':query.at?'image':'aim';
+          const top=query.box?{reason:'explicit crop',estimate:undefined}:inspectTop(f,at);
+          const size=top.estimate;
+          const check='photo '+query.photoIndex+' '+source+' '+top.reason;
+          if(size){
+            this.regionChecks.push(check+' '+size.longSideIn+'x'+size.shortSideIn+' in');
+            return {horizontalTop:size,scope:'Approximate level rectangular surface with four measured drops. Confirm subject identity. Elevation is above floor.'};
+          }
           const observed=describeRegion(f,region(f,at,query.box));
+          this.regionChecks.push(check+', patch samples='+observed.samples+', clipped='+observed.clipped+
+            ', acrossIn='+(observed.across?.distanceIn??'unknown')+', verticalIn='+(observed.vertical?.distanceIn??'unknown'));
           if(!observed.clipped&&observed.across?.distanceIn)this.ruler=observed.across;
-          return observed;
+          return {...observed,topCheck:top.reason};
         }
         case 'inspectObject': {
           const {views,yaw}=schemas.inspectObject.parse(args);
@@ -334,6 +346,7 @@ export class PlannerTurn {
     } catch(error) {
       const detail=error instanceof z.ZodError ? 'Invalid parameters for this tool. Check the target and supplied fields.' :
         error instanceof Error ? error.message.slice(0,480) : 'Invalid arguments.';
+      if(name==='inspectPhotoRegion')this.regionChecks.push('region error: '+(error instanceof SyntaxError?'invalid JSON':detail));
       if (!readOnly) this.failure={name,detail,round:this.rounds};
       return {error:detail};
     }
