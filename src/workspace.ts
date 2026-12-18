@@ -1,3 +1,4 @@
+import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
@@ -112,6 +113,7 @@ export class WorkspaceSystem extends createSystem({
   private open = false;
   private marking = false;
   private readonly cameraHits=new RecentHits();
+  private readonly depthField=new CameraDepthField();
   private readonly cameraBounds=new CameraBounds();
   private readonly photoCamera = new WorkspaceCamera();
   private readonly headSurfaces = new HeadGazeSurfaces();
@@ -230,6 +232,8 @@ export class WorkspaceSystem extends createSystem({
     setPanelActive(this.panel, false);
     this.markings = new WorkspaceMarks();
     this.world.createTransformEntity(this.photoCamera.viewfinder.mesh);
+    const depthEntity=this.world.createTransformEntity(this.depthField.points);
+    this.cleanupFuncs.push(()=>{this.depthField.dispose();depthEntity.dispose();});
     const boundsEntity=this.world.createTransformEntity(this.cameraBounds.root);
     this.cleanupFuncs.push(()=>{this.cameraBounds.dispose();boundsEntity.dispose();});
     const on = (id: string, handler: (app: Entity) => void) => {
@@ -572,6 +576,7 @@ export class WorkspaceSystem extends createSystem({
     if (!camera || !show) {
       this.photoCamera.hide(this.player.head);
       if(this.cameraBounds.root.visible)this.cameraBounds.hide();
+      if(this.depthField.points.visible)this.depthField.hide();
     }
     if (app.getValue(AppState, 'workspacePhotoCount') !== this.attachments.photos.length)
       app.setValue(AppState, 'workspacePhotoCount', this.attachments.photos.length);
@@ -663,7 +668,8 @@ export class WorkspaceSystem extends createSystem({
   }
 
   private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
-    this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy);
+    this.depthField.update(this.world.renderer,performance.now());
+    this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy,this.depthField.points.visible);
     if(this.cameraBounds.root.visible&&surfaceProbe.hit&&roomState.ready)
       this.cameraHits.add(surfaceProbe.p,roomState.alignmentEpoch,performance.now());
     this.photoCamera.viewfinder.status=this.cameraBounds.status;
@@ -1634,6 +1640,7 @@ export class WorkspaceSystem extends createSystem({
 
   private cancelCamera(): void {
     this.cameraBounds.hide();
+    this.depthField.hide();
     this.photoCamera.cancel();
     this.queries.app.entities.values().next().value?.setValue(AppState, 'workspaceCamera', false);
   }
@@ -1656,6 +1663,7 @@ export class WorkspaceSystem extends createSystem({
     app.setValue(AppState, 'workspaceCamera', true);
     this.cameraHits.clear();
     this.cameraBounds.dotDraws=0;
+    this.depthField.draws=0;
     this.photoCamera.open();
   }
 
@@ -1678,6 +1686,8 @@ export class WorkspaceSystem extends createSystem({
     const ctx=buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
     if(surfaceProbe.hit)ctx.pointerHit=this.headSurfaces.pointed(this.queries.planes.entities,this.queries.meshes.entities,
       this.headPosition,this.headDirection,surfaceProbe.p,transform,roomState.alignmentEpoch);
+    debugLog.live.photoField=this.depthField.status;
+    debugLog.live.photoFieldDraws=this.depthField.draws;
     debugLog.live.photoAimDotDraws=this.cameraBounds.dotDraws;
     debugLog.live.photoMeasuredDots=0;
     debugLog.live.photoPointerHeightIn=ctx.pointerHit?.point[2]??'none';

@@ -65,14 +65,14 @@ export class CameraBounds{
     this.root.add(this.brackets,this.dot,this.pulse);
   }
   hide(){this.root.visible=false;this.target=undefined;this.next=0;}
-  update(meshes:Iterable<Entity>,planes:Iterable<Entity>,head:Object3D,hud:DimensionHUD,flash:boolean){
+  update(meshes:Iterable<Entity>,planes:Iterable<Entity>,head:Object3D,hud:DimensionHUD,flash:boolean,fullField=false){
     this.root.visible=interaction.roomPointerActive;
     if(!this.root.visible){hud.hide(0);this.hide();return;}
     const now=performance.now();
     this.dot.visible=surfaceProbe.hit;
     this.dot.scale.setScalar(flash?1.8:1);
     if(surfaceProbe.hit)this.dot.position.copy(surfaceProbe.p).addScaledVector(surfaceProbe.n,.008);
-    this.pulse.visible=surfaceProbe.hit;
+    this.pulse.visible=surfaceProbe.hit&&!fullField;
     if(surfaceProbe.hit){
       const phase=(now%1200)/1200;
       this.pulse.position.copy(this.dot.position);
