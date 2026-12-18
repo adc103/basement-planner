@@ -266,3 +266,31 @@ it('withholds full dimensions for missing, cropped, occluded and nonrectangular 
     expect(inspectTop(tableFrame(mode),[.5,.5]).estimate,mode).toBeUndefined();
   expect(inspectTop(frame(),[.5,.5]).estimate).toBeUndefined();
 });
+
+it('copies tracked plane poses in the eye reference space, independent of scene transforms',async()=>{
+  const {shutterPlanes}=await import('../src/plan/space-setup');
+  const {verifyDepth}=await import('../src/capture/depth-validation');
+  const ref={} as XRReferenceSpace;
+  const space={},lost={};
+  const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,-2,1]);
+  const xr={getPose:(s:object,r:unknown)=>s===space&&r===ref?{transform:{matrix}}:null} as unknown as XRFrame;
+  function entity(planeSpace:object){
+    const polygon=[[-3,-3],[3,-3],[3,3],[-3,3]].map(([x,z])=>({x,y:0,z}));
+    return {getValue:()=>({semanticLabel:'FLOOR',planeSpace,polygon})};
+  }
+  const entities=[entity(space),entity(lost)] as unknown as Parameters<typeof shutterPlanes>[0];
+  const snapshot=shutterPlanes(entities,xr,ref);
+  expect(snapshot.source).toBe('XR shutter 1/2');
+  matrix[14]=42;
+  expect(snapshot.planes[0].points[0]).toEqual({x:-3,y:0,z:-5});
+  const f=frame();
+  f.pose=[1,0,0,0,0,0,-1,0,0,1,0,0,0,1.6,-2,1];
+  f.mm.fill(1600);
+  const r=verifyDepth(f,undefined,snapshot.planes,f.mm.length);
+  expect(r.scan).toContain('100 in-view rays, eye above 1/1 floors');
+  expect(r.matches).toBe(100);
+  expect(r.reason).not.toBe('scanned surfaces');
+  const wrong=verifyDepth(f,reconstruct(f,[.5,.5],980),snapshot.planes,f.mm.length);
+  expect(wrong.reason).toBe('pointer mismatch');
+  expect(wrong.pointerDepth).toContain('hit 39 in, depth 63 in');
+});
