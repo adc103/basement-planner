@@ -35,6 +35,8 @@ export class CameraBounds{
   private since=0;
   private next=0;
   private label='';
+  private pointHeight=NaN;
+  private pointText='';
   constructor(){
     this.root.name='Camera scan target';this.root.visible=false;
     this.root.add(this.brackets,this.dot);
@@ -45,6 +47,7 @@ export class CameraBounds{
     if(!this.root.visible){hud.hide(0);this.hide();return;}
     const now=performance.now();
     this.dot.visible=surfaceProbe.hit;
+    this.dot.scale.setScalar(flash?1.8:1);
     if(surfaceProbe.hit)this.dot.position.copy(surfaceProbe.p).addScaledVector(surfaceProbe.n,.008);
     if(now>=this.next){
       this.next=now+125;
@@ -96,7 +99,18 @@ export class CameraBounds{
       }
     }
     this.brackets.visible=!!this.target;
-    if(!this.target){hud.hide(0);return;}
+    if(!this.target){
+      if(!surfaceProbe.hit){hud.hide(0);return;}
+      const height=Math.round(surfaceProbe.p.y/INCH_M);
+      if(height!==this.pointHeight){
+        this.pointHeight=height;
+        this.pointText='Point • '+height+'″ above floor';
+      }
+      this.labelAt.copy(surfaceProbe.p);
+      this.labelAt.y+=.075;
+      hud.show(0,this.pointText,this.labelAt,.044);
+      return;
+    }
     const t=Math.min(1,(now-this.since)/180);
     this.brackets.material.opacity=flash?1:.85*t;
     this.brackets.scale.copy(this.size).multiplyScalar(flash?.98:1.01+.06*(1-t)*(1-t));

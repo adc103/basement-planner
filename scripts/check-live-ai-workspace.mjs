@@ -20,6 +20,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       g.activeTexture(g.TEXTURE1);
       const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
       const runs=[];
+      let unityScale=false;
       const integer=g.createTexture(),stereo=g.createTexture();
       g.activeTexture(g.TEXTURE0);
       const raw=new Uint16Array([500,1000,2500,0]);
@@ -34,10 +35,12 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           const bytes=await readTexture(g,src,2,2,signal,{matrix,scale:uint?.001:1,array:layered,layer:1,integer:uint});
           runs.push([0,4,8,12].map(i=>bytes[i]+256*bytes[i+1]));
         }
+        const unity=await readTexture(g,stereo,2,2,signal,{matrix,scale:1,array:true,layer:1,integer:true});
+        unityScale=[0,4,8,12].map(i=>unity[i+2]+256*unity[i+3]).join(',')==='500,1000,2500,0';
         const restored=g.getParameter(g.ACTIVE_TEXTURE)===g.TEXTURE1&&g.isEnabled(g.SCISSOR_TEST)&&
           g.isEnabled(g.BLEND)&&g.getParameter(g.VIEWPORT).join(',')==='1,2,13,17'&&!g.getParameter(g.PIXEL_PACK_BUFFER_BINDING);
         g.activeTexture(g.TEXTURE0);
-        return {runs,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
+        return {runs,unityScale,restored:restored&&g.getParameter(g.TEXTURE_BINDING_2D)===texture&&g.getParameter(g.TEXTURE_BINDING_2D_ARRAY)===array,error:g.getError()};
       } finally {
         g.deleteTexture(integer);g.deleteTexture(stereo);g.deleteTexture(texture);g.deleteTexture(array);g.getExtension('WEBGL_lose_context')?.loseContext();
       }
@@ -146,7 +149,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       ctx.fillStyle = ['#996633','#226699','#448855','#775599'][photoSerial++ % 4];
       ctx.fillRect(0,0,canvas.width,canvas.height);
       annotate(ctx);
-      const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.8));
+      const {photoJPEG}=await import('/src/capture/photo-jpeg.ts');
+      const blob=await photoJPEG(canvas,signal);
       signal.throwIfAborted();
       return blob;
     };

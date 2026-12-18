@@ -113,3 +113,30 @@ it('copies the active CPU frame, rejects a hidden scan and separates hand aim fr
     expect(await spatialFrame(renderer,f.transform,ctx,signal,false)).toBeUndefined();
   }finally{surfaceProbe.hit=false;roomState.ready=old;}
 });
+
+it('does not trust a unity scale on an unsigned-short frame without independent physical agreement',async()=>{
+  const {decodePixels}=await import('../src/capture/depth-units');
+  const f=frame(),pixels=new Uint8Array(f.mm.length*4);
+  const pointer=reconstruct(f,[.5,.5],2000);
+  for(let i=0;i<f.mm.length;i++)pixels.set([0,0,208,7],i*4);
+  expect(decodePixels(f,pixels,true,pointer).count).toBe(10201);
+  expect(f.mm[5100]).toBe(2000);
+  expect(decodePixels(f,pixels,true,{...pointer,y:pointer.y+6}).count).toBe(0);
+  expect(f.mm.some(Boolean)).toBe(false);
+  expect(decodePixels(f,pixels,true).count).toBe(0);
+  pixels.fill(0);
+  expect(decodePixels(f,pixels,true,pointer).rawRange).toBe('empty');
+});
+
+it('measures two tracked hits without camera registration or a depth frame',()=>{
+  const {store,review}=createPlanSession({storage:null});
+  const shot=(x:number):{context:AIPhotoContext}=>({context:{cameraPosition:[0,0,60],lookDirection:[0,-1],
+    roomId:null,centerHit:null,pointerHit:{point:[x,10,36],epoch:2,nearAim:true}}});
+  const photos=[shot(0),shot(48)];
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos,epoch:2},review,[]);
+  const run=()=>turn.execute({id:'r',type:'function',function:{name:'measureBetween',
+    arguments:JSON.stringify({from:{photoIndex:0,pointer:true},to:{photoIndex:1,pointer:true}})}},()=>{});
+  expect(run()).toMatchObject({distanceIn:48});
+  photos[1].context.pointerHit!.epoch++;
+  expect(run()).toHaveProperty('error');
+});

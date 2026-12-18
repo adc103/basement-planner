@@ -119,6 +119,7 @@ export interface AIPhotoContext {
   framePixels?: [number,number];
   gazeDirection?: [number,number,number];
   physicalHit?: AIPhotoSurfaceHit | null;
+  pointerHit?:{epoch:number;point:[number,number,number];nearAim:boolean;scan?:AIPhotoSurfaceHit};
   planHit?: {
     kind: 'fixture'|'wall'|'floor'; id?:string; point:[number,number,number]; distanceIn:number;
     origin:'planned'|'existing'|'assumed-floor'; fixtureSizeIn?:[number,number,number];

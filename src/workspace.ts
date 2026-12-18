@@ -1,3 +1,5 @@
+import { debugLog } from './app/debug-report.js';
+import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
 import { spatialFrame } from './capture/spatial-frame.js';
 import { PlannerTurn } from './ai/planner-tools.js';
@@ -1079,7 +1081,7 @@ export class WorkspaceSystem extends createSystem({
         },
       });
       if (!this.request.current(request)) return;
-      if(tools.used&&pending.photos.some(p=>!!p.frame)&&(!roomState.ready||roomState.alignmentEpoch!==requestEpoch))
+      if(tools.used&&pending.photos.some(p=>!!p.frame||!!p.context?.pointerHit)&&(!roomState.ready||roomState.alignmentEpoch!==requestEpoch))
         throw Error('Room alignment changed. Retake the spatial photo.');
       const beforeReply = review.activeProposal;
       if (tools.used && (session.store.plan!==base || review.previewCompareMode!==side ||
@@ -1657,7 +1659,12 @@ export class WorkspaceSystem extends createSystem({
       transform,
       this.queries.meshes.entities,
     );
-    return buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
+    const ctx=buildPhotoContext(session.review.effectivePlan(session.store.plan), transform, this.headGaze, this.headHeading, env);
+    if(surfaceProbe.hit)ctx.pointerHit=this.headSurfaces.pointed(this.queries.planes.entities,this.queries.meshes.entities,
+      this.headPosition,this.headDirection,surfaceProbe.p,transform,roomState.alignmentEpoch);
+    debugLog.live.photoHeadSource=env?.semanticLabel??env?.source??'none';
+    debugLog.live.photoHandSource=ctx.pointerHit?.scan?.semanticLabel??(ctx.pointerHit?'physical point':'none');
+    return ctx;
   }
 
   private async capturePhoto(app: Entity): Promise<void> {
@@ -1682,13 +1689,18 @@ export class WorkspaceSystem extends createSystem({
     setPanelActive(this.panel, true);
     if (shot.photo) {
       if(shot.photo.frame)this.markings.showCalibration(shot.photo.frame);
-      const hit=shot.photo.context?.physicalHit;
+      const hand=shot.photo.context?.pointerHit;
+      const head=shot.photo.context?.physicalHit;
+      const hit=hand?.nearAim&&hand.scan&&!head?.objectSizeIn&&!head?.surfaceSizeIn&&head?.depthCheck!=='conflict'&&head?.depthCheck!=='mixed'?hand.scan:head;
       const size=hit?.objectSizeIn;
+      debugLog.live.photoDimensions=size?'box':hit?.surfaceSizeIn?'top':'none';
+      debugLog.live.photoDepthCheck=head?.depthCheck??'none';
       const hint=size ? 'Scan near aim (W × D × H) ≈ '+size.map(n=>Math.round(n)+'″').join(' × ') :
         hit?.surfaceSizeIn?'Tabletop ≈ '+hit.surfaceSizeIn.map(n=>Math.round(n)+'″').join(' × '):
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
+        hand?'Pointer saved. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
       this.say(this.attachments.photos.length+'/4 photos attached. '+hint);
     }

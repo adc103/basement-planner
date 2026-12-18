@@ -51,7 +51,7 @@ const descriptions:Record<Name,string>={
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
   inspectPhotoRegion:'Estimate a connected visible surface around shutter target or at. Optional [left,top,right,bottom] crop for xr-view only.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
-  measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Omit at for the shutter target.',
+  measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
   inspectPlan:'Read a staged element by kind and id, or list review changes and recent edits. Door includes windows.',
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
@@ -105,6 +105,12 @@ export class PlannerTurn {
   }
   private endpoint(e:z.infer<typeof endpoint>):Anchor{
     if('photoIndex' in e){
+      const hit=this.input.photos?.[e.photoIndex]?.context?.pointerHit;
+      if(e.pointer&&hit&&!e.at){
+        if(hit.epoch!==this.input.epoch)throw Error('Room alignment changed. Retake both photos.');
+        const [x,y,z]=hit.point;
+        return {x,y,z};
+      }
       const {f,at}=this.sample(e);
       return probe(f,at).point;
     }
@@ -215,7 +221,7 @@ export class PlannerTurn {
         case 'measureBetween': {
           const {from,to}=schemas.measureBetween.parse(args);
           return this.line(this.endpoint(from),this.endpoint(to),
-            'photoIndex' in from||'photoIndex' in to?'includes XR depth estimate':'plan or marked endpoint span');
+            'photoIndex' in from||'photoIndex' in to?'includes physical hit-test or depth estimate':'plan or marked endpoint span');
         }
         case 'probeSurface': {
           const {f,at}=this.sample(schemas.probeSurface.parse(args));

@@ -36,6 +36,14 @@ describe('physical scene grounding', () => {
     expect(surfaces.hit([table],gaze.origin,dir,IDENTITY,[],{getDepthInMeters:()=>.4})?.surfaceSizeIn).toBeUndefined();
   });
 
+  it('associates only a coincident pointer hit with scan dimensions',()=>{
+    const s=new HeadGazeSurfaces();
+    const at=(z:number)=>s.pointed([],[mesh('table')],gaze.origin,gaze.dir,new Vector3(0,1.5,z),IDENTITY,4);
+    expect(at(-2.5)?.scan?.semanticLabel).toBe('table');
+    expect(at(-1)?.scan).toBeUndefined();
+    expect(at(-1)?.point).toEqual([0,-39.37,59.06]);
+  });
+
   it('picks the nearest bounded mesh in local coordinates with exact width/depth/height', () => {
     const box = mesh(), farther = mesh('table', true, new Vector3(0, 0, -5));
     const global = mesh('global', false, new Vector3(0, 0, -1));

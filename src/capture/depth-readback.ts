@@ -37,9 +37,12 @@ out vec4 outColor;
 void main(){
   ${depth?`vec2 q=(transform*vec4(uv,0.,1.)).xy;
   if(any(lessThan(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))){outColor=vec4(0.);return;}
-  float mm=floor(float(texture(src,${depth.array?'vec3(q,layer)':'q'}).r)*scale*1000.+.5);
+  float raw=float(texture(src,${depth.array?'vec3(q,layer)':'q'}).r);
+  float mm=floor(raw*scale*1000.+.5);
   if(!(mm>0. && mm<15000.)) mm=0.;
-  outColor=vec4(mod(mm,256.),floor(mm/256.),0.,255.)/255.;`
+  // Preserve raw uint16 in BA before the metric range check discards it.
+  float bits=${depth.integer?'raw':'0.'};
+  outColor=vec4(mod(mm,256.),floor(mm/256.),mod(bits,256.),floor(bits/256.))/255.;`
   :'outColor=texture(src,vec2(uv.x,1.-uv.y));'}
 }`;
     for (const [kind,code] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]] as const) {
