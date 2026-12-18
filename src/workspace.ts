@@ -1707,9 +1707,9 @@ export class WorkspaceSystem extends createSystem({
           appContext().transform,
           this.markings.marks,
         ),
-      (ctx,signal)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
+      (ctx,signal,side)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
         (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref),
-        this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now())),
+        this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now()),side),
     );
     if (shot.photo) this.attachments.photos.push(shot.photo);
     if (!shot.current) return;
@@ -1731,6 +1731,8 @@ export class WorkspaceSystem extends createSystem({
         hit?.surfaceSizeIn?'Tabletop ≈ '+hit.surfaceSizeIn.map(n=>Math.round(n)+'″').join(' × '):
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
+        shot.photo.context?.questTableCorners?'Depth captured. Ask about the tabletop.':
+        shot.photo.frame&&debugLog.live.photoQuest==='hold still'?'Depth guide saved. Hold still for photo corners.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';

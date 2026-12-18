@@ -113,6 +113,7 @@ export interface AIDetectedObject {
   size: [number, number, number];
 }
 export interface AIPhotoContext {
+  questTableCorners?:boolean;
   /** Pose is the headset. Only a paired XR view image has registered pixels. */
   registration?: 'head-direction-only'|'xr-view';
   depthView?:{width:number;height:number;target:[number,number];source:'view-center'|'physical-pointer'|'head-direction';pointer?:[number,number]};

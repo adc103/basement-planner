@@ -66,7 +66,7 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 // AIPhotoContext, which is serialized for the provider and the retry draft.
 export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
   signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string},
-  hits:readonly Anchor[]=[]):Promise<Snapshot|undefined>{
+  hits:readonly Anchor[]=[],side?:-1|0|1):Promise<Snapshot|undefined>{
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
@@ -78,7 +78,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   try{
     const xr=renderer.xr,session=xr.getSession(),frame=xr.getFrame(),ref=xr.getReferenceSpace();
     if(!session||!frame||!ref||!roomState.ready)return;
-    const view=frame.getViewerPose(ref)?.views[0];
+    const viewer=frame.getViewerPose(ref),view=viewer?.views[0];
     if(!view)return;
     const projection=Array.from(view.projectionMatrix),pose=Array.from(view.transform.matrix);
     if(!projection[0]||!projection[5]||!projection.every(Number.isFinite)||!pose.every(Number.isFinite))return;
@@ -99,6 +99,9 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     if(!width||!height)return;
     const f:Frame={width,height,mm:new Uint16Array(width*height),projection,pose,
       transform:{...t},epoch:roomState.alignmentEpoch,time:start,registered:false};
+    const viewerMatrix=viewer?.transform?.matrix;
+    if(allowRaw&&side!==undefined&&viewerMatrix?.length===16&&viewerMatrix.every(Number.isFinite))
+      f.quest={viewer:Array.from(viewerMatrix),side};
     const pointer=surfaceProbe.hit?{...worldToPlan(t,surfaceProbe.p),z:surfaceProbe.p.y/INCH_M}:undefined;
     if(gpu){
       live.photoTexture=String(gpu.textureType)+' layer '+(gpu.imageIndex??0);
@@ -196,7 +199,11 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }
     if(image){
       ctx.registration='xr-view';ctx.framePixels=[image.w,image.h];f.registered=true;
+      delete f.quest;
       live.photoRegistration='xr-view';
+    }else if(f.quest){
+      ctx.questTableCorners=true;
+      live.photoRegistration='Quest tabletop candidate';
     }
     ctx.depthView={width,height,target,source,pointer:pointerUV};
     if(!ctx.physicalHit)try{
