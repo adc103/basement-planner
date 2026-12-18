@@ -372,3 +372,36 @@ it('requires both the physical hit and distributed floor evidence to recover rev
   expect(decodeDepthComponent(f,patch,.1,Infinity,pointer).count).toBe(0);
   expect(f.mm.some(Boolean)).toBe(false);
 });
+
+it('shares a full-view depth field across eyes without a pointer or scanned planes',async()=>{
+  const {CameraDepthField}=await import('../src/ui/camera-depth-field');
+  const field=new CameraDepthField();
+  const texture={};
+  let reads=0;
+  const eye=field.points;
+  const xr={
+    getSession:()=>({depthUsage:'gpu-optimized',depthDataFormat:'unsigned-short'}),
+    getCamera:()=>({cameras:[eye]}),getDepthTexture:()=>texture,
+    getReferenceSpace:()=>({}),getFrame:()=>({getViewerPose:()=>({views:[{}]})}),
+    getBinding:()=>({getDepthInformation:()=>{reads++;return {textureType:'texture-array',
+      rawValueToMeters:1,depthNear:.1,depthFar:Infinity,imageIndex:0};}})
+  };
+  const renderer={xr} as unknown as Parameters<typeof field.update>[0];
+  try{
+    field.update(renderer,100);
+    field.update(renderer,200);
+    expect(reads).toBe(1);
+    expect(field.points.visible).toBe(true);
+    const grid=field.points.geometry.getAttribute('position');
+    expect(grid.count).toBe(96*96);
+    expect(grid.getX(0)).toBeLessThan(.01);
+    expect(grid.getY(grid.count-1)).toBeGreaterThan(.99);
+    expect(field.points.material.uniforms.invFar.value).toBe(0);
+    expect(field.points.material.uniforms.roomDepth.value).toBe(texture);
+    field.hide();
+    expect(field.points.visible).toBe(false);
+    expect(field.points.material.uniforms.roomDepth.value).toBeNull();
+    field.update({xr:{...xr,getDepthTexture:()=>null}} as unknown as typeof renderer,300);
+    expect(field.points.visible).toBe(false);
+  }finally{field.dispose();}
+});
