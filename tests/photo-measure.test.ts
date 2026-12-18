@@ -153,3 +153,44 @@ it('accepts normalized depth only when the same point agrees with the physical h
   expect(decodeDepthComponent(f,pixels,.1,100).count).toBe(0);
   expect(f.mm.some(Boolean)).toBe(false);
 });
+
+it('retains decoded counts and pointer error for a rejected Quest depth capture',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),bytes=new Uint8Array(f.mm.length*4),raw=Math.round(.95*65535);
+  for(let i=0;i<f.mm.length;i++)bytes.set([0,0,raw%256,raw>>8],i*4);
+  const result=decodeDepthComponent(f,bytes,.1,Infinity,reconstruct(f,[.5,.5],1500));
+  expect(result.count).toBe(0);
+  expect(result.verification.decoded).toBe(10201);
+  expect(result.verification.reason).toBe('pointer mismatch');
+  expect(result.verification.pointerErrorIn).toBeGreaterThan(19);
+  expect(f.mm.some(Boolean)).toBe(false);
+});
+
+it('requires distributed agreement across independent physical surfaces without a pointer',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),bytes=new Uint8Array(f.mm.length*4);
+  for(let i=0;i<f.mm.length;i++){
+    const raw=Math.round(65535*(1-.1/(i%101<50?2:3)));
+    bytes.set([0,0,raw%256,raw>>8],i*4);
+  }
+  const wall=(x:number,w:number,z:number)=>({label:'wall',points:[
+    {x,y:.1,z},{x:x+w,y:.1,z},{x:x+w,y:1.9,z},{x,y:1.9,z}]});
+  const a=wall(-.9,.8,-2),b=wall(.15,1.2,-3);
+  b.points.push(b.points[0]);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a]).count).toBe(0);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a,{...b,label:'planned'}]).count).toBe(0);
+  const accepted=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a,b]);
+  expect(accepted.verification.reason).toBe('scanned surfaces');
+  expect(accepted.count).toBe(10201);
+  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[a,b]).count).toBe(0);
+});
+
+it('never validates a cleared depth texture as a one-meter surface',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),bytes=new Uint8Array(f.mm.length*4);
+  for(let i=0;i<f.mm.length;i++)bytes.set([232,3,255,255],i*4);
+  const result=decodeDepthComponent(f,bytes,.1,Infinity,reconstruct(f,[.5,.5],1000));
+  expect(result.verification.decoded).toBe(0);
+  expect(result.count).toBe(0);
+  expect(f.mm.some(Boolean)).toBe(false);
+});

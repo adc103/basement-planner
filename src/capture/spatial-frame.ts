@@ -7,12 +7,13 @@ import { INCH_M } from '../core/units.js';
 import { distance, project, probe, type Frame, type UV } from '../core/photo-measure.js';
 import type { AIPhotoContext } from '../core/aiContext.js';
 import { photoJPEG } from './photo-jpeg.js';
+import type { ScannedPlanes } from './depth-validation.js';
 import { decodePixels,decodeDepthComponent } from './depth-units.js';
 import { readTexture } from './depth-readback.js';
 
 type Camera={width:number;height:number};
 type Binding={
-  getDepthInformation?:(view:XRView)=>{texture:WebGLTexture;textureType?:string;imageIndex?:number;depthNear?:number;depthFar?:number;
+  getDepthInformation?:(view:XRView)=>{texture:WebGLTexture;textureType?:string;imageIndex?:number;projectionMatrix?:Float32Array;transform?:XRRigidTransform;depthNear?:number;depthFar?:number;
     width:number;height:number;normDepthBufferFromNormView:XRRigidTransform;rawValueToMeters:number}|null;
   getCameraImage?:(camera:Camera)=>WebGLTexture|null;
 };
@@ -63,12 +64,13 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 // Called synchronously inside the active XR frame. Keep depth buffers out of
 // AIPhotoContext, which is serialized for the provider and the retry draft.
 export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
-  signal:AbortSignal,allowRaw:boolean):Promise<Snapshot|undefined>{
+  signal:AbortSignal,allowRaw:boolean,scan?:()=>ScannedPlanes):Promise<Snapshot|undefined>{
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
+  live.photoDecoded=0;live.photoVerification='not attempted';live.photoScanChecks='none';live.photoGeometry='eye';
   live.photoRawRange='none';live.photoSamples=0;live.photoUnits='unknown';
   live.photoPointer=surfaceProbe.hit;live.photoProjection=false;live.photoRaw=false;
   try{
@@ -103,13 +105,25 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const normalized=!!gpu&&gpu.textureType==='texture-array'&&format==='unsigned-short'&&gpu.rawValueToMeters===1;
     const near=gpu?.depthNear||session.renderState?.depthNear||0;
     const far=gpu?.depthFar||session.renderState?.depthFar||0;
+    // A runtime can expose a depth sensor with its own field of view
+    // and pose. Sample that grid in its native coordinates as a pair.
+    const sensor=gpu?.projectionMatrix,sensorPose=gpu?.transform?.matrix;
+    let native=false;
+    if(normalized&&sensor?.length===16&&sensorPose?.length===16&&sensor[0]>0&&sensor[5]>0&&
+      sensor.every(Number.isFinite)&&sensorPose.every(Number.isFinite)&&
+      ([0,5,8,9].some(k=>Math.abs(sensor[k]-projection[k])>1e-5)||sensorPose.some((v,i)=>Math.abs(v-pose[i])>1e-5))){
+      f.projection=Array.from(sensor);
+      f.pose=Array.from(sensorPose);
+      native=true;
+      live.photoGeometry='depth sensor';
+    }
     live.photoSampler=normalized?'depth array '+near+'–'+far:'metric';
     const read=gpu&&(format==='float32'||format==='unsigned-short')?readTexture(g,gpu.texture,width,height,signal,{
-      matrix:gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
+      matrix:native?new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]):gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
       integer:format==='unsigned-short'&&!normalized,normalized,array:gpu.textureType==='texture-array',layer:gpu.imageIndex??0
     }):undefined;
     if(!read&&!cpu){live.photoDepth+=' (unsupported format)';return;}
-    const rgb=allowRaw&&binding&&camera?rawImage(g,binding,camera,signal).catch(()=>undefined):undefined;
+    const rgb=!native&&allowRaw&&binding&&camera?rawImage(g,binding,camera,signal).catch(()=>undefined):undefined;
     if(cpu){
       // The CPU buffer is only valid during this frame. Copy once, then
       // resample after yielding instead of calling getDepthInMeters per pixel.
@@ -128,13 +142,22 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }else if(read){
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
-      const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
+      if(signal.aborted)return;
+      const planes=normalized?scan?.():undefined;
+      const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
+      if('verification' in result){
+        const v=result.verification as import('./depth-validation.js').Verification;
+        live.photoDecoded=v.decoded;
+        live.photoVerification=v.reason;
+        live.photoPointerErrorIn=v.pointerErrorIn??'unavailable';
+        live.photoScanChecks=v.matches+'/'+v.tested+' across '+v.planes+' planes';
+      }
       live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;
     }
     live.photoReadbackMs=Math.round(performance.now()-start);
     const image=await rgb;
     if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch){live.photoDepth+=' (cancelled or realigned)';return;}
-    if(!f.mm.some(Boolean)){live.photoDepth+=' (no valid samples)';return;}
+    if(!f.mm.some(Boolean)){live.photoDepth+=live.photoDecoded?' (unverified)':' (no valid samples)';return;}
     checkSurface(f,ctx);
     let target:UV=[.5,.5],pointerUV:UV|undefined;
     let source:NonNullable<AIPhotoContext['depthView']>['source']='view-center';
