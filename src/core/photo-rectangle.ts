@@ -23,16 +23,15 @@ export function measureTop(f:Frame, corners:UV[]){
     const mm=f.mm[y*f.width+x];
     return mm&&mm<15000?reconstruct(f,[(x+.5)/f.width,(y+.5)/f.height],mm).z:NaN;
   };
-  const groups:number[][]=[[],[],[],[]];
+  const heights:number[]=[];
   for(let i=1;i<=12;i++)for(let j=1;j<=12;j++){
     const u=i/13,v=j/13;
     const axis=(k:number)=>(1-v)*((1-u)*corners[0][k]+u*corners[1][k])+v*((1-u)*corners[3][k]+u*corners[2][k]);
     const h=sample([axis(0),axis(1)]);
-    if(Number.isFinite(h))groups[Number(i>6)+2*Number(j>6)].push(h);
+    if(Number.isFinite(h))heights.push(h);
   }
-  const z=median(groups.flat()),support=groups.map(g=>g.filter(h=>Math.abs(h-z)<=1.25).length);
-  if(!(z>=4&&z<f.pose[13]/INCH_M-6)||support.some(n=>n<15)||support.reduce((a,b)=>a+b)<96)
-    throw Error('Insufficient level interior across all four quadrants.');
+  const z=median(heights);
+  if(!(z>=4&&z<f.pose[13]/INCH_M-6))throw Error('No elevated top below the viewer.');
   const points=corners.map(uv=>{
     const eye=f.pose[13]/INCH_M;
     const mm=1000*(z-eye)/(reconstruct(f,uv,1000).z-eye);
@@ -71,6 +70,15 @@ export function measureTop(f:Frame, corners:UV[]){
   const x=(a[0]+a[3])/2,X=(a[1]+a[2])/2,y=(b[0]+b[1])/2,Y=(b[2]+b[3])/2;
   if(!(X-x>=8&&Math.abs(Y-y)>=8)||Math.max(Math.abs(a[0]-a[3]),Math.abs(a[1]-a[2]),
     Math.abs(b[0]-b[1]),Math.abs(b[2]-b[3]))>5)throw Error('Corners do not form a plausible rectangle.');
+  // Perspective gives nearby clutter disproportionate weight in image
+  // space. Validate coverage at uniform intervals on the actual plane.
+  const support=[0,0,0,0];
+  for(let i=1;i<=12;i++)for(let j=1;j<=12;j++){
+    const uv=project(f,point(x+(X-x)*i/13,y+(Y-y)*j/13));
+    if(uv&&Math.abs(sample(uv)-z)<=1.25)support[Number(i>6)+2*Number(j>6)]++;
+  }
+  if(support.some(n=>n<15)||support.reduce((a,b)=>a+b)<96)
+    throw Error('Insufficient level interior across all four quadrants.');
   const l=edge(x,X,y,Y,false),r=edge(X,x,y,Y,false),t=edge(y,Y,l,r,true),d=edge(Y,y,l,r,true);
   const w=r-l,h=Math.abs(d-t);
   if(Math.min(w,h)<8)throw Error('Surface too small.');
