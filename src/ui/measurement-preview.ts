@@ -17,6 +17,11 @@ export class MeasurementPreview{
   private readonly dot=new SphereGeometry(.021,12,8);
   private readonly rod=new CylinderGeometry(.0035,.0035,1,8);
   private readonly colors={depth:material(0x55cfff),adjusted:material(0x50ebb0),fitted:material(0xffbe57)};
+  private readonly outline=material(0x84eddf);
+  private readonly recent:MeasurementEdit[]=[];
+  private readonly reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):undefined;
+  private started=-1;
+  private readonly lengths=new Float32Array(limit);
   private readonly handles=Array.from({length:limit},()=>new Mesh(this.dot,this.colors.depth));
   private readonly lines=Array.from({length:limit},()=>new Mesh(this.rod,this.colors.depth));
   private readonly axis=new Vector3(0,1,0);
@@ -32,7 +37,7 @@ export class MeasurementPreview{
   private hover=-1;
   revision=0;
   constructor(){
-    this.root.name='AI ruler handles';
+    this.root.name='AI measurements';
     this.hud.root.name='AI measurement labels';
     this.root.add(...this.lines,...this.handles,this.hud.root);
     this.root.visible=false;
@@ -41,15 +46,36 @@ export class MeasurementPreview{
   get active(){return !!this.edit&&this.epoch===roomState.alignmentEpoch;}
   get changed(){return this.active&&!!this.edit?.changed;}
   get count(){return this.edit?.shape.edges.length??0;}
+  get subject(){return this.edit?.shape.subject;}
+  get available(){return this.epoch===roomState.alignmentEpoch?this.recent.length:0;}
+  reset(){
+    this.recent.length=0;
+    this.select();
+  }
   set(shape?:Measurement){
-    this.edit=shape?new MeasurementEdit(shape):undefined;
+    if(this.epoch!==roomState.alignmentEpoch)this.recent.length=0;
+    const edit=shape?new MeasurementEdit(shape):undefined;
+    if(edit){
+      this.recent.unshift(edit);
+      if(this.recent.length>5)this.recent.pop();
+    }
+    this.select(edit);
+  }
+  recall(){
+    if(!this.available)return;
+    const index=this.edit?this.recent.indexOf(this.edit):-1;
+    this.select(this.recent[(index+1)%this.available]);
+  }
+  private select(edit?:MeasurementEdit){
+    this.edit=edit;
+    this.started=-1;
     this.epoch=roomState.alignmentEpoch;
     this.drag=this.hover=-1;
     this.root.visible=false;
     this.hud.clearFrom(0);
     this.revision++;
     this.tenths.fill(-1);
-    if(shape)this.sync();
+    if(edit)this.sync();
   }
   private sync(){
     if(!this.edit)return;
@@ -64,15 +90,15 @@ export class MeasurementPreview{
   }
   private layout(){
     if(!this.edit)return;
-    const {edges,evidence,height}=this.edit.shape;
+    const {edges,height}=this.edit.shape;
     for(let i=0;i<edges.length;i++){
       const a=edges[i][0],b=edges[i][1],start=this.handles[a].position,end=this.handles[b].position;
       const line=this.lines[i],d=this.delta.subVectors(end,start).length();
       line.position.lerpVectors(start,end,.5);
+      this.lengths[i]=d;
       line.scale.y=d;
       if(d>0)line.quaternion.setFromUnitVectors(this.axis,this.delta.normalize());
-      const adjusted=evidence[a]==='adjusted'||evidence[b]==='adjusted';
-      line.material=adjusted?this.colors.adjusted:this.colors[evidence[a]];
+
       const n=Math.round(d/INCH_M*10);
       if(this.tenths[i]!==n){
         this.tenths[i]=n;
@@ -125,12 +151,27 @@ export class MeasurementPreview{
   }
   context(){return this.active?this.edit?.context():undefined;}
   update(visible:boolean,editing:boolean,head:Object3D){
-    if(this.edit&&!this.active)this.set();
+    if(this.recent.length&&!this.available)this.reset();
     this.root.visible=visible&&this.active;
     if(!this.root.visible||!this.edit)return;
     const {edges,height,points}=this.edit.shape;
     this.hover=editing?(this.drag>=0?this.drag:this.nearest()):-1;
-    for(let i=0;i<points.length;i++)this.handles[i].scale.setScalar(i===this.hover?1.5:editing?1:.52);
+    const now=performance.now();
+    if(this.started<0)this.started=now;
+    const elapsed=editing||this.reduced?.matches?500:now-this.started;
+    const reveal=1-Math.pow(1-Math.min(1,elapsed/240),3);
+    this.outline.opacity=.88*reveal;
+    for(let i=0;i<points.length;i++){
+      this.handles[i].visible=editing;
+      if(editing)this.handles[i].scale.setScalar(i===this.hover?1.5:1);
+    }
+    for(let i=0;i<edges.length;i++){
+      const a=edges[i][0],b=edges[i][1],sources=this.edit.shape.evidence;
+      const adjusted=sources[a]==='adjusted'||sources[b]==='adjusted';
+      this.lines[i].material=editing?this.colors[adjusted?'adjusted':sources[a]]:this.outline;
+      this.lines[i].scale.y=this.lengths[i]*reveal;
+    }
+    const fade=Math.max(0,Math.min(1,(elapsed-120)/200));
     // Label incident spans first. Skip dense neighbours and keep all edges
     // visible even when there are more segments than available label slots.
     let n=0;
@@ -145,13 +186,18 @@ export class MeasurementPreview{
       p.y+=edges[i][1]===height?.bottom?0:.065;
       let clear=true;
       for(let k=0;k<count;k++)if(this.anchors[k].distanceToSquared(p)<.048)clear=false;
-      if(clear)this.hud.show(count++,this.labels[i],p,.052);
+      if(clear){
+        p.y-=.022*(1-fade);
+        this.hud.show(count,this.labels[i],p,.052);
+        this.hud.setOpacity(count++,fade);
+      }
     }
     this.hud.clearFrom(count);
     this.hud.updateScale(head);
   }
   dispose(){
     this.root.removeFromParent();this.hud.dispose();
+    this.outline.dispose();this.recent.length=0;
     this.dot.dispose();this.rod.dispose();
     for(const m of Object.values(this.colors))m.dispose();
   }

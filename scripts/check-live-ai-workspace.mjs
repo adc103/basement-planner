@@ -11,7 +11,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const {measurementPath}=await import('/src/core/measurement.ts');
       const before=new Set(planSpace.children);
       const preview=new MeasurementPreview();
-      const group=planSpace.children.find(child=>!before.has(child)&&child.name==='AI ruler handles');
+      const group=planSpace.children.find(child=>!before.has(child)&&child.name==='AI measurements');
       try{
         const outline=[{x:0,y:0,z:18},{x:31,y:0,z:18},{x:32,y:30,z:18},{x:0,y:30,z:18}];
         preview.set(measurementPath(outline,true,'fitted',0));
@@ -19,11 +19,19 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const labels=group?.getObjectByName('AI measurement labels');
         if(!group?.visible||preview.count!==5||preview.context()?.heightIn!==18||
             labels?.children.filter(c=>c.visible).length!==5)throw Error('Missing outline or height labels');
+        const dots=group.children.filter(c=>c.geometry?.type==='SphereGeometry');
+        if(dots.length!==17||dots.some(c=>c.visible))throw Error('Unexpected edit dots');
         preview.set(measurementPath(outline.slice(0,2)));
         preview.update(true,true,planSpace);
         if(labels.children.filter(c=>c.visible).length!==1)throw Error('Stale measurement labels');
+        if(dots.filter(c=>c.visible).length!==2)throw Error('Missing adjustment handles');
+        preview.recall();
+        if(preview.context()?.heightIn!==18)throw Error('Lost earlier object');
         preview.set();
-        if(preview.active||group.visible)throw Error('Dismiss left a visible ruler');
+        if(preview.active||group.visible)throw Error('Hidden object still visible');
+        preview.reset();
+        preview.recall();
+        if(preview.active||preview.available)throw Error('Stale object after reset');
       }finally{preview.dispose();}
       if(group?.parent)throw Error('Detached preview still in scene');
       // Exercise the production shader, fence, readback and state restoration

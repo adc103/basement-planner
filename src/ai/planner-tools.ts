@@ -33,7 +33,7 @@ const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measu
 const schemas={
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
-  inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
+  inspectPhotoRegion:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28).optional(),at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
     face:z.boolean().optional(),outline:z.array(uv).min(3).max(16).optional(),support:uv.optional(),
     points:z.array(uv).min(1).max(16).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
@@ -59,7 +59,7 @@ type Name=ToolName;
 const descriptions:Record<Name,string>={
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
+  inspectPhotoRegion:'Name the object with subject (up to 28 characters). For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -101,7 +101,7 @@ function changes(draft:ProposalReview) {
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
   preview?:Measurement;
-  ruler?:{a:Anchor;b:Anchor};
+
   private sample(s:z.infer<typeof sample>,explicit=false){
     const photo=this.input.photos?.[s.photoIndex],f=photo?.frame;
     if(!f||!photo?.context?.depthView)throw Error('No depth snapshot. Use point marks or confirmed dimensions.');
@@ -138,7 +138,7 @@ export class PlannerTurn {
   private line(a:Anchor,b:Anchor,source:string){
     const result=span(a,b);
     if(result.distanceIn<.01)throw Error('Select distinct endpoints.');
-    this.ruler={a,b};this.preview=measurementPath([a,b]);
+    this.preview=measurementPath([a,b]);
     return {...result,source};
   }
   private draft: ProposalReview;
@@ -254,6 +254,10 @@ export class PlannerTurn {
         }
         case 'inspectPhotoRegion': {
           const query=schemas.inspectPhotoRegion.parse(args);
+          const display=(shape?:Measurement)=>{
+            if(shape)shape.subject=query.subject;
+            this.preview=shape;
+          };
           if(query.face&&(!query.outline||query.support))throw Error('Use face with an outline and no support point.');
           if(query.support&&!query.outline)throw Error('Support requires a level outline.');
           if(query.points||query.outline){
@@ -267,7 +271,7 @@ export class PlannerTurn {
             if(query.outline){
               if(query.face){
                 const {points,...face}=measureFace(f,query.outline,query.view,trace);
-                this.preview=measurementPath(points,true,'fitted');
+                display(measurementPath(points,true,'fitted'));
                 this.regionChecks.push('photo '+query.photoIndex+' flat face (in) '+face.sideSpansIn.join('/'));
                 return face;
               }
@@ -277,17 +281,15 @@ export class PlannerTurn {
                 const d=Math.hypot(x-query.support![0],y-query.support![1]);
                 if(d<best){best=d;nearest=i;}
               });
-              this.preview=measurementPath(points,true,'fitted',measured.supportElevationIn??undefined,nearest);
+              display(measurementPath(points,true,'fitted',measured.supportElevationIn??undefined,nearest));
               this.regionChecks.push('photo '+query.photoIndex+' sides (in) '+measured.sideSpansIn.join('/')+
                 ', top '+measured.topElevationIn+', support '+(measured.supportElevationIn??'?')+', height '+(measured.objectHeightIn??'?'));
               return measured;
             }
             const path=measurePath(f,query.points!,query.view,trace,(points,accepted)=>{
               const shape=measurementPath(points,false,f.quest?'fitted':'depth',undefined,0,accepted);
-              if(shape&&(!this.preview||shape.edges.length>=this.preview.edges.length))this.preview=shape;
+              if(shape&&(!this.preview||shape.edges.length>=this.preview.edges.length))display(shape);
             });
-            const a=path.landmarks[0],b=path.landmarks[1];
-            if(a&&b&&path.segments[0])this.ruler={a:a.point,b:b.point};
             this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' spans (in) '+path.segments.map(v=>v?.distanceIn??'?').join('/'));
             return path;
           }
@@ -299,8 +301,7 @@ export class PlannerTurn {
             if(query.view==='depth-guide'&&(!this.input.photos?.[query.photoIndex]?.guide||f.registered))
               throw Error('No depth guide for this photo.');
             const top=quest?questTable(f,query.corners,trace):measureTop(f,query.corners);
-            this.preview=measurementPath(top.corners,true,'fitted');
-            this.ruler={a:top.longEdge[0],b:top.longEdge[1]};
+            display(measurementPath(top.corners,true,'fitted'));
             this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' corners '+top.longSideIn+'x'+top.shortSideIn+' in, edges '+top.edgeSupportOfNine.join('/'));
             return {horizontalTop:top,scope:'Approximate tabletop only. Corners in plan inches. Elevation relative to virtual zero. Base and height unknown.'};
           }
@@ -329,7 +330,8 @@ export class PlannerTurn {
           const observed=describeRegion(f,region(f,at,query.box));
           this.regionChecks.push(check+', patch samples='+observed.samples+', clipped='+observed.clipped+
             ', acrossIn='+(observed.across?.distanceIn??'unknown')+', verticalIn='+(observed.vertical?.distanceIn??'unknown'));
-          if(!observed.clipped&&observed.across?.distanceIn)this.ruler=observed.across;
+          if(!this.preview&&!observed.clipped&&observed.across?.distanceIn)
+            display(measurementPath([observed.across.a,observed.across.b]));
           return {...observed,topCheck:top.reason,pointerTop};
         }
         case 'inspectObject': {

@@ -1,3 +1,4 @@
+import {measureSurface} from '../src/core/photo-surface';
 import {questProfile,questTable,rgbCamera,ShutterMotion} from '../src/core/quest-photo';
 import { measureTop } from '../src/core/photo-rectangle';
 import { paintGuide } from '../src/capture/depth-guide';
@@ -479,7 +480,7 @@ it('keeps guide pixels in depth coordinates and pairs them with the correct colo
   expect(json).not.toContain('Photo 0 depth-guide');
 });
 
-it('gates corner coordinates on the actual view and epoch and produces a long edge ruler',()=>{
+it('gates corner coordinates on the actual view and epoch and produces a complete perimeter',()=>{
   const f=tableFrame(),{store,review}=createPlanSession({storage:null});
   const context:AIPhotoContext={registration:'head-direction-only',roomId:null,cameraPosition:[0,0,0],
     lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.5,.5],source:'view-center'}};
@@ -492,7 +493,7 @@ it('gates corner coordinates on the actual view and epoch and produces a long ed
   expect(inspect('photo')).toHaveProperty('error');
   expect(inspect('depth-guide',{pointer:true})).toHaveProperty('error');
   expect(inspect('depth-guide')).toHaveProperty('horizontalTop.elevationIn',17);
-  expect(turn.ruler).toBeDefined();
+  expect(turn.preview?.edges).toHaveLength(4);
   context.registration='xr-view'; f.registered=true;
   expect(inspect('photo')).toHaveProperty('horizontalTop.elevationIn',17);
   f.epoch++;
@@ -594,4 +595,29 @@ it('publishes a complete preview for a fitted face and refuses a stale follow-up
   expect(turn.preview?.evidence).toEqual(Array(4).fill('fitted'));
   f.epoch++;
   expect(run()).toHaveProperty('error');
+});
+
+it('uses distributed boundary depth to resolve either camera and either winding',()=>{
+  for(const side of [-1,1] as const){
+    const {f,corners}=questSetup(side);
+    for(const polygon of [corners,corners.slice().reverse()]){
+      f.quest!.side=side;
+      const reference=measureSurface(f,polygon,'photo');
+      f.quest!.side=0;
+      const actual=measureSurface(f,polygon,'photo');
+      expect(actual.placement).toBe('supported');
+      expect(actual.points).toEqual(reference.points);
+      expect(f.quest!.side).toBe(0);
+    }
+  }
+});
+
+it('withholds ambiguous placement while preserving size when only parallel edges match',()=>{
+  const {f}=questSetup(1);
+  const narrow=outline(rgbCamera(f,f.quest!.viewer,1),8);
+  f.quest!.side=0;
+  const actual=measureSurface(f,narrow,'photo');
+  expect(actual.placement).toBe('size only');
+  expect(actual.points).toEqual([]);
+  expect(actual.sideSpansIn[0]).toBeCloseTo(16,0);
 });
