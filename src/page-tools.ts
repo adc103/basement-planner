@@ -1,3 +1,4 @@
+import {discardCapture,lastCapture} from './capture/photo-diagnostics.js';
 import type { PlanSession } from './app/planSession.js';
 import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
 import { captureService } from './capture/capture-service.js';
@@ -184,8 +185,32 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
 
   // Debug report: copy to the clipboard, or download it where copying is blocked.
   const reportBtn = doc.getElementById('copy-report');
+  const report=()=>buildReport(reportInput(session), { userAgent: navigator.userAgent, url: location.href, version: __APP_VERSION__ });
+  const zipBtn=doc.getElementById('export-photo-debug') as HTMLButtonElement|null;
+  const clearBtn=doc.getElementById('clear-photo-debug');
+  const clear=()=>{discardCapture();say('Debug capture cleared.');};
+  const downloadCapture=async()=>{
+    const record=lastCapture();
+    if(!record)return say('Take a camera photo in mixed reality first. Stay in this tab.');
+    if(!zipBtn||zipBtn.disabled)return;
+    zipBtn.disabled=true;
+    say('Preparing the capture ZIP…');
+    try{
+      const {exportCapture}=await import('./capture/photo-export.js');
+      const blob=await exportCapture(record,report());
+      if(record!==lastCapture())return;
+      const a=doc.createElement('a'),url=URL.createObjectURL(blob);
+      a.href=url;a.download='quest-capture-'+record.timestamp.replace(/[:.]/g,'-')+'.zip';
+      doc.body.appendChild(a);
+      try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      say(record.frame?'Capture ZIP prepared. Check Downloads.':'ZIP prepared without verified depth. Check Downloads.');
+    }catch{say('Could not create the ZIP. The debug capture is still in memory.');}
+    finally{zipBtn.disabled=false;}
+  };
+  zipBtn?.addEventListener('click',downloadCapture);
+  clearBtn?.addEventListener('click',clear);
   const onReport = async () => {
-    const text = buildReport(reportInput(session), { userAgent: navigator.userAgent, url: location.href, version: __APP_VERSION__ });
+    const text = report();
     try {
       await navigator.clipboard.writeText(text);
       say(`Debug report copied (${debugLog.errors.length} errors). Paste it in a message.`);
@@ -214,6 +239,9 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     layoutsBtn?.removeEventListener('click', onLayouts);
     exportBtn?.removeEventListener('click', onExport);
     fpsBtn?.removeEventListener('click', onFps);
+    zipBtn?.removeEventListener('click',downloadCapture);
+    clearBtn?.removeEventListener('click',clear);
+    discardCapture();
     reportBtn?.removeEventListener('click', onReport);
     importInput?.removeEventListener('change', onImport);
     startBtn?.removeEventListener('click', onStartOver);

@@ -1,5 +1,6 @@
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
+import { discardCapture,lastCapture } from './capture/photo-diagnostics.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -338,6 +339,7 @@ export class WorkspaceSystem extends createSystem({
         if (this.request.busy || this.voice.busy) return;
         const photo = this.attachments.photos.splice(i, 1)[0];
         if (photo) {
+          if(lastCapture()?.photo===photo.blob)discardCapture();
           disposeWorkspacePhoto(photo);
           this.paintPhotos();
         }
@@ -413,7 +415,7 @@ export class WorkspaceSystem extends createSystem({
           this.conversation.reset();
           this.lastSubject = null;
           this.request.forget();
-          clearDebugReply();
+          clearDebugReply();discardCapture();
           if (this.request.busy) this.cancelAIRequest();
           this.markings.clear();
         }
@@ -954,7 +956,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.request.forget();
-    clearDebugReply();
+    clearDebugReply();discardCapture();
     this.conversation.reset();
     this.passiveSelection = null;
     this.lastSubject = null;
@@ -1707,9 +1709,9 @@ export class WorkspaceSystem extends createSystem({
           appContext().transform,
           this.markings.marks,
         ),
-      (ctx,signal,side)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
+      (ctx,signal,side,evidence)=>spatialFrame(this.world.renderer,appContext().transform,ctx,signal,!this.markings.marks.length,
         (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref),
-        this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now()),side),
+        this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now()),side,evidence),
     );
     if (shot.photo) this.attachments.photos.push(shot.photo);
     if (!shot.current) return;
@@ -1731,7 +1733,7 @@ export class WorkspaceSystem extends createSystem({
         hit?.surfaceSizeIn?'Tabletop ≈ '+hit.surfaceSizeIn.map(n=>Math.round(n)+'″').join(' × '):
         hit?.depthCheck==='conflict'||hit?.depthCheck==='mixed' ? 'Depth uncertain. Try another angle.' :
         shot.photo.frame?.registered?'Aligned depth captured.':
-        shot.photo.context?.questTableCorners?'Depth captured. Ask about the tabletop.':
+        shot.photo.context?.questPhotoPoints?'Depth captured. Ask about visible sizes.':
         shot.photo.frame&&debugLog.live.photoQuest==='hold still'?'Depth guide saved. Hold still for photo corners.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':

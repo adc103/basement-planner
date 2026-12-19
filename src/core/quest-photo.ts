@@ -58,7 +58,7 @@ function interior(rgb:Frame,f:Frame,corners:UV[]){
   if(heights.filter(h=>Math.abs(h-z)<=1.25).length>=26)return z;
 }
 
-export function questTable(f:Frame,corners:UV[]){
+export function questTable(f:Frame,corners:UV[],trace?:unknown[]){
   const lens=f.quest;
   if(!lens||f.registered||corners.length!==4||corners.some(p=>p.some(v=>!(v>0&&v<1))))
     throw Error('Need four visible Quest photo corners.');
@@ -66,24 +66,30 @@ export function questTable(f:Frame,corners:UV[]){
   for(const side of lens.side?[lens.side]:[-1,1]){
     const rgb=rgbCamera(f,lens.viewer,side);
     const z=interior(rgb,f,corners);
-    if(z===undefined)continue;
+    const check:Record<string,unknown>={side,elevationIn:z};
+    trace?.push(check);
+    if(z===undefined){check.reason='No common height';continue;}
     const rays=corners.map(p=>transfer(rgb,f,p,z));
-    if(!rays.every((p):p is UV=>!!p))continue;
+    check.depthCoordinates=rays;
+    if(!rays.every((p):p is UV=>!!p)){check.reason='Outside depth';continue;}
     try{
       // Physical edge search refines all four sides on this exposure.
       const top=measureTop(f,rays);
-      if(Math.abs(top.elevationIn-z)>1.5)continue;
+      check.refined=top;
+      if(Math.abs(top.elevationIn-z)>1.5){check.reason='Height mismatch';continue;}
       const errors=top.corners.map((p,i)=>{
         const q=project(rgb,p);
         return q?Math.hypot(q[0]-corners[i][0],.75*(q[1]-corners[i][1])):Infinity;
       });
       const error=Math.sqrt(errors.reduce((sum,n)=>sum+n*n,0)/4);
+      check.errors=errors;
       if(error<=.032&&Math.max(...errors)<=.05)fits.push({top,error});
-    }catch{ /* Unsupported geometry. Try the other camera if unidentified. */ }
+      else check.reason="Reprojection mismatch";
+    }catch(e){check.reason=String(e);}
   }
   fits.sort((a,b)=>a.error-b.error);
   const [best,other]=fits;
-  if(!best)throw Error('Photo outline lacks matching depth edges. Try the depth guide or shutter target.');
+  if(!best)throw Error('Photo outline lacks matching depth edges. Measure individual sides with points or try the depth guide.');
   if(other&&best.top.corners.some((p,i)=>distance(p,other.top.corners[i])>2))
     throw Error('Ambiguous camera match. Try the depth guide.');
   return {...best.top,outlineRmsPercent:Math.round(best.error*1000)/10};
