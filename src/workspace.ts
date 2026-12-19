@@ -311,7 +311,10 @@ export class WorkspaceSystem extends createSystem({
       this.say('Recording cancelled.');
     });
     on('ai-close', (app) => this.closeWorkspace(app));
-    on('ai-adjust',app=>this.beginMark(app));
+    on('ai-adjust',app=>this.beginMark(app,true));
+    on('ai-recall',()=>{
+      if(!this.request.busy&&!this.voice.busy)this.markings.preview.recall();
+    });
     on('ai-measure-undo',()=>{
       if(!this.request.busy&&!this.voice.busy)this.markings.preview.undo();
     });
@@ -594,12 +597,16 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
     this.markings.show(!camera && inXR && roomState.ready);
     const measurement=this.markings.preview;
-    measurement.update(show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen'),marking,this.player.head);
+    measurement.update(show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen'),marking&&this.markings.adjusting,this.player.head);
     if(this.measurementRevision!==measurement.revision){
       this.measurementRevision=measurement.revision;
-      this.doc?.getElementById('ai-measurement')?.setProperties({display:measurement.active?'flex':'none'});
+      this.doc?.getElementById('ai-measurement')?.setProperties({display:measurement.available?'flex':'none'});
+      this.doc?.getElementById('ai-recall')?.setProperties({display:measurement.available>1||!measurement.active?'flex':'none'});
+      this.doc?.getElementById('ai-adjust')?.setProperties({display:measurement.active?'flex':'none'});
+      this.doc?.getElementById('ai-measure-hide')?.setProperties({display:measurement.active?'flex':'none'});
       this.doc?.getElementById('ai-measure-undo')?.setProperties({display:measurement.changed?'flex':'none'});
-      this.setText('ai-measurement-label',measurement.changed?'Adjusted in room':measurement.count+' estimated span'+(measurement.count===1?'':'s'));
+      const title=measurement.subject??(measurement.count+' span'+(measurement.count===1?'':'s'));
+      this.setText('ai-measurement-label',measurement.active?title+(measurement.changed?' · adjusted':' · estimate'):'Recent measurements');
     }
     this.voice.paintMeter(this.doc);
     if (!show) return;
@@ -713,12 +720,13 @@ export class WorkspaceSystem extends createSystem({
       void this.capturePhoto(app);
   }
 
-  private beginMark(app: Entity): void {
+  private beginMark(app: Entity,adjust=false): void {
     if (this.request.busy || this.voice.busy || app.getValue(AppState, 'workspaceCamera')) return;
     this.keyboard?.blur();
     this.markings.clearTrace();
+    this.markings.adjusting=adjust&&this.markings.preview.active;
     app.setValue(AppState, 'workspaceMarking', true);
-    if(this.markings.hasRuler)return say(app,'Drag a dot to a real surface. Green shows edits. Raise your wrist to finish.');
+    if(this.markings.adjusting)return say(app,'Drag a dot to a real surface. Green shows edits. Raise your wrist to finish.');
     say(app, 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
   }
 
@@ -1082,7 +1090,6 @@ export class WorkspaceSystem extends createSystem({
         editor.recentPreviewEdits(),this.conversation.choices(session));
       const result=await aiService.ask({
         tools,
-        correctedSpan:this.markings.correctedSpan(),
         visibleMeasurement:this.markings.preview.context(),
         lastSubject:validSubject(visible,this.lastSubject),
         passiveSelection:passive,
@@ -1143,10 +1150,8 @@ export class WorkspaceSystem extends createSystem({
         }
       }
       if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
-        if(tools.preview)this.markings.preview.set(tools.preview);
-        else if(tools.ruler||pending.photos.length)this.markings.setRuler(tools.ruler);
-        if((tools.preview||tools.ruler)&&!result.proposal)
-          this.say('Adjust to move dots. Blue uses depth, amber shows a fit.');
+        if(tools.preview||pending.photos.length)this.markings.preview.set(tools.preview);
+        if(tools.preview&&!result.proposal)this.say('Choose Adjust to fine-tune the outline.');
       }
       this.disposePendingDraft();
       this.paintPhotos();

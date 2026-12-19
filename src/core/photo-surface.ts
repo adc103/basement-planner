@@ -1,4 +1,4 @@
-import {consensusPoints} from './photo-consensus.js';
+import {resolveBoundary} from './photo-boundary.js';
 import {lenses,projectDepth} from './photo-path.js';
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
 import {INCH_M} from './units.js';
@@ -93,12 +93,16 @@ export function measureSurface(f:Frame,outline:UV[],view:'photo'|'depth-guide',s
   if(!a||fits.length>1&&(!b||Math.abs(a.surface.z-b.surface.z)>.75||
     a.sides.some((s,i)=>Math.abs(s-b.sides[i])>Math.max(.75,s*.04))))
     throw Error('No consistent level interior. Use individual points instead.');
-  const z=b?(a.surface.z+b.surface.z)/2:a.surface.z;
-  const contact=a.contact&&(!b||b.contact&&Math.abs(a.contact.z-b.contact.z)<.75)?
-    b?.contact?(a.contact.z+b.contact.z)/2:a.contact.z:undefined;
-  return {points:consensusPoints(a.points,b?.points),topElevationIn:round(z),supportElevationIn:contact===undefined?null:round(contact),
+  // Agreement on size alone does not establish where to draw the outline.
+  const index=b?resolveBoundary(f,a.points,b.points,trace):0;
+  const choice=index===0?a:index===1?b:undefined;
+  const z=choice?.surface.z??(a.surface.z+b!.surface.z)/2;
+  const contact=choice?choice.contact?.z:a.contact&&b?.contact&&Math.abs(a.contact.z-b.contact.z)<.75?
+    (a.contact.z+b.contact.z)/2:undefined;
+  return {points:choice?.points??[],placement:choice?'supported':'size only',
+    topElevationIn:round(z),supportElevationIn:contact===undefined?null:round(contact),
     objectHeightIn:contact===undefined?null:round(z-contact),
-    sideSpansIn:a.sides.map((s,i)=>round(b?(s+b.sides[i])/2:s)),
+    sideSpansIn:choice?choice.sides.map(round):a.sides.map((v,i)=>round((v+b!.sides[i])/2)),
     scope:'Estimates from the visual perimeter on a depth-supported level plane, including last to first. Elevations use virtual zero. Height requires the indicated surface to support the object. Null means unknown.'};
 }
 

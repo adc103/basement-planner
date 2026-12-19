@@ -123,17 +123,21 @@ to virtual zero and cannot establish object height by itself.
 
 ### Adjusting measurements in the room
 
-Ask for a visible outline, a flat face at any tilt, or distances between
-landmarks. Blue dots show depth samples. Amber dots show estimated
-positions from a fit or uncertain camera alignment. Gaps stay open when
-there is no reliable span. The overlay shows up to five labels at once.
+Ask for dimensions of a visible object. A thin outline draws in and the
+labels fade up. Reduced motion skips the reveal. When the Quest camera side
+is unknown, the app compares candidate level outlines against depth changes
+along the perimeter. If only size is supported, it can report a measurement
+without pinning a questionable outline to the room.
 
-Choose **Adjust** in Ask AI. Aim the right controller at a dot and hold
-the trigger to drag it onto a real surface. The bottom height handle moves
-vertically. Green marks an edit. Raise your wrist to return to chat and
-use **Undo move** to undo the last adjustment. Follow-up questions can use
-the current overlay. **Dismiss** removes it. This is a temporary preview
-and does not change saved plan dimensions.
+Choose **Adjust** to reveal handles. Blue marks depth, amber a fit, and green
+an edit. Drag with the right trigger, then raise your wrist to return.
+**Undo move** reverses a correction. **Mark** stays separate from editing.
+
+**Hide** puts the current outline away. **Recall** cycles through up to five
+recent measurements with their edits. The visible one supplies context for
+follow-up questions. This history holds geometry and labels in memory for
+the current alignment, with no images or changes to the saved plan. Starting
+a new chat, changing plans or ending the session clears it.
 
 ### Replaying a camera capture
 

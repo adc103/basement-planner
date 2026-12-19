@@ -3,6 +3,7 @@ import {distance,span} from './photo-measure.js';
 
 export type Evidence='depth'|'fitted'|'adjusted';
 export type Measurement={
+  subject?:string;
   points:Anchor[]; edges:[number,number][]; evidence:Evidence[];
   height?:{top:number;bottom:number};
 };
@@ -57,7 +58,7 @@ export class MeasurementEdit{
   }
   context(){
     const {points,edges,evidence,height}=this.shape;
-    return {points:points.map(p=>({...p})),evidence:evidence.slice(),edges:edges.map(([a,b])=>{
+    return {subject:this.shape.subject,points:points.map(p=>({...p})),evidence:evidence.slice(),edges:edges.map(([a,b])=>{
       const {distanceIn,riseIn,horizontalIn}=span(points[a],points[b]);
       return {a,b,distanceIn,riseIn,horizontalIn};
     }),heightIn:height?Math.round(100*(points[height.top].z-points[height.bottom].z))/100:undefined};

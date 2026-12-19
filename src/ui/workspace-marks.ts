@@ -1,4 +1,3 @@
-import type {Anchor as MarkPoint3} from '../core/aiSpatial.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -23,7 +22,6 @@ import type { Fixture, Plan } from '../core/plan.js';
 import { INCH_M } from '../core/units.js';
 import { calibrationPatch, type Frame, type UV } from '../core/photo-measure.js';
 import { MeasurementPreview } from './measurement-preview.js';
-import { measurementPath } from '../core/measurement.js';
 import { interaction } from '../input/interaction-router.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
@@ -78,6 +76,7 @@ export class WorkspaceMarks {
   private start: PointMark | null = null;
   private serial = 0;
   readonly preview=new MeasurementPreview();
+  adjusting=false;
   private cloud?:Points<BufferGeometry,PointsMaterial>;
   private until=0;
   private cloudEpoch=0;
@@ -98,16 +97,6 @@ export class WorkspaceMarks {
     if(!this.cloud)return;
     this.cloud.removeFromParent();this.cloud.geometry.dispose();this.cloud.material.dispose();this.cloud=undefined;
   }
-  get hasRuler(){return this.preview.active;}
-  setRuler(line?:{a:MarkPoint3;b:MarkPoint3}){
-    this.preview.set(line?measurementPath([line.a,line.b]):undefined);
-  }
-  correctedSpan(){
-    if(!this.preview.changed||this.preview.count!==1)return;
-    const state=this.preview.context()!;
-    return {a:state.points[0],b:state.points[1],adjusted:state.evidence.map(e=>e==='adjusted'),distanceIn:state.edges[0].distanceIn};
-  }
-
   constructor() {
     this.overlay.name = 'AI spatial context';
     this.activeStroke.frustumCulled = false;
@@ -144,6 +133,7 @@ export class WorkspaceMarks {
 
   /** The Mark tool was put away (or is paused for a request). */
   exit(): void {
+    this.adjusting=false;
     this.preview.exit();
     this.tracker.reset();
     this.clearTrace();
@@ -196,7 +186,7 @@ export class WorkspaceMarks {
         this.reticle.quaternion.setFromUnitVectors(this.reticleZ, this.reticleNormal);
       }
       const event = this.tracker.update(input, session, () => {
-        if(this.preview.begin())return;
+        if(this.adjusting){this.preview.begin();return;}
         this.path.length = 0;
         this.start = hit ? pointMarkFromHit(`mark-${++this.serial}`, appContext().transform, hit.p, hit.n) : null;
         if (this.start) {
@@ -209,6 +199,7 @@ export class WorkspaceMarks {
         this.reticle.visible=false;
         return;
       }
+      if(this.adjusting)return;
       if (this.start && hit && this.path.length < 96 && select.active) this.samplePath(hit);
       if (event) {
         if (this.start && !event.pressedUi && interaction.roomPointerActive) {
@@ -333,7 +324,7 @@ export class WorkspaceMarks {
   /** Forget every mark (a new plan, or a new conversation). */
   clear(): void {
     this.clearCalibration();
-    this.setRuler();
+    this.preview.reset();
     this.clearTrace();
     if (!this.marks.length) return;
     this.marks.length = 0;

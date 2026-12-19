@@ -83,13 +83,7 @@ export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace
     return a;
   });
   if(preview){
-    // Preserve uncertainty in the tool result. A midpoint is only a visual
-    // estimate, and never bridges a gap or contradicts a reported span.
-    const anchors=points.map((_,i)=>{
-      const a=samples[0][i]?.point,b=samples[1]?.[i]?.point;
-      if(!a||samples.length>1&&(!b||distance(a,b)>4))return null;
-      return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2}:a;
-    });
+    const anchors=landmarks.map(hit=>hit?.point??null);
     preview(anchors,segments.map((s,i)=>{
       const a=anchors[i],b=anchors[i+1];
       return !!(a&&b&&s&&Math.abs(distance(a,b)-s.distanceIn)<.5);
