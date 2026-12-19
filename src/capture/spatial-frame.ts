@@ -20,7 +20,7 @@ type Binding={
   getCameraImage?:(camera:Camera)=>WebGLTexture|null;
 };
 export type Snapshot={frame:Frame;image?:Blob};
-const live=debugLog.live;
+
 
 async function rawImage(g:WebGL2RenderingContext,b:Binding,c:Camera,signal:AbortSignal){
   const texture=b.getCameraImage?.(c);
@@ -65,11 +65,15 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 
 // Called synchronously inside the active XR frame. Keep depth buffers out of
 // AIPhotoContext, which is serialized for the provider and the retry draft.
-export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
+export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext|undefined,
   signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string},
   hits:readonly Anchor[]=[],side?:-1|0|1,evidence?:CaptureEvidence):Promise<Snapshot|undefined>{
+  // A depth recheck shares the shutter's calibration and verification,
+  // but never requests RGB, creates an attachment or rewrites its report.
+  const live:typeof debugLog.live=ctx?debugLog.live:{};
+  if(!ctx)allowRaw=false;
   const start=performance.now();
-  live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
+  live.photoDepth='unavailable';live.photoVideo=ctx?.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
   live.photoDepthSize='none';live.photoReadbackMs=0;live.photoSubmitMs=0;
@@ -185,6 +189,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const image=await rgb;
     if(signal.aborted||!roomState.ready||roomState.alignmentEpoch!==f.epoch){live.photoDepth+=' (cancelled or realigned)';return;}
     if(!f.mm.some(Boolean)){live.photoDepth+=live.photoDecoded?' (unverified)':' (no valid samples)';return;}
+    if(!ctx)return {frame:f};
     checkSurface(f,ctx);
     let target:UV=[.5,.5],pointerUV:UV|undefined;
     let source:NonNullable<AIPhotoContext['depthView']>['source']='view-center';

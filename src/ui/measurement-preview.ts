@@ -1,3 +1,6 @@
+import {ObjectMemory} from '../core/object-memory.js';
+import {OutlineCheck,perimeter} from '../core/outline-tracking.js';
+import type {Frame} from '../core/photo-measure.js';
 import {CylinderGeometry,Group,Mesh,MeshBasicMaterial,SphereGeometry,Vector3,type Object3D} from '@iwsdk/core';
 import {planSpace,roomState} from '../app/plan-space.js';
 import {interaction} from '../input/interaction-router.js';
@@ -32,6 +35,31 @@ export class MeasurementPreview{
   private readonly priority=new Int32Array(limit);
   private readonly anchors=Array.from({length:5},()=>new Vector3());
   private epoch=-1;
+  private memory?:ObjectMemory;
+  private check?:OutlineCheck;
+  private readonly correction=new Vector3();
+  private correctedAt=0;
+  usePlan(id:string){
+    let cache:Storage|undefined;
+    try{cache=localStorage;}catch{ /* storage disabled */ }
+    this.memory=id?new ObjectMemory(cache,id):undefined;
+  }
+  forget(){this.memory?.clear();this.reset();}
+  get rechecking(){return this.active&&!!this.check&&!this.check.done&&!this.changed;}
+  get recognized(){return this.edit?.recognized;}
+  get refined(){return this.edit?.refined;}
+  observe(frame:Frame){
+    if(!this.rechecking||!this.edit||frame.epoch!==this.epoch||this.dragging)return;
+    const delta=this.check!.observe(frame,this.edit.shape);
+    if(!delta)return;
+    for(const p of this.edit.shape.points){p.x+=delta.x;p.y+=delta.y;p.z+=delta.z;}
+    this.edit.refined=true;
+    this.memory?.remember(this.edit);
+    this.sync();
+    this.correction.set(-delta.x,-delta.z,-delta.y).multiplyScalar(INCH_M);
+    this.correctedAt=performance.now();
+    this.revision++;
+  }
   private edit?:MeasurementEdit;
   private drag=-1;
   private hover=-1;
@@ -52,14 +80,20 @@ export class MeasurementPreview{
     this.recent.length=0;
     this.select();
   }
-  set(shape?:Measurement){
+  set(shape?:Measurement,frame?:Frame){
     if(this.epoch!==roomState.alignmentEpoch)this.recent.length=0;
     const edit=shape?new MeasurementEdit(shape):undefined;
     if(edit){
+      edit.recognized=this.memory?.restore(edit)??false;
+      this.memory?.remember(edit);
       this.recent.unshift(edit);
       if(this.recent.length>5)this.recent.pop();
     }
     this.select(edit);
+    if(frame&&edit&&!edit.changed&&perimeter(edit.shape)){
+      this.check=new OutlineCheck();
+      this.observe(frame);
+    }
   }
   recall(){
     if(!this.available)return;
@@ -68,6 +102,9 @@ export class MeasurementPreview{
   }
   private select(edit?:MeasurementEdit){
     this.edit=edit;
+    this.check=undefined;
+    this.correction.setScalar(0);
+    this.root.position.setScalar(0);
     this.started=-1;
     this.epoch=roomState.alignmentEpoch;
     this.drag=this.hover=-1;
@@ -136,7 +173,11 @@ export class MeasurementPreview{
         const foot=this.handles[h.bottom].position;
         foot.x=pos.x;foot.z=pos.z;
       }
-      if(release&&this.edit.move(i,{x:pos.x/INCH_M,y:pos.z/INCH_M,z:pos.y/INCH_M}))this.revision++;
+      if(release&&this.edit.move(i,{x:pos.x/INCH_M,y:pos.z/INCH_M,z:pos.y/INCH_M})){
+        this.check=undefined;
+        this.memory?.remember(this.edit);
+        this.revision++;
+      }
       this.layout();
     }
     if(release)this.exit();
@@ -147,7 +188,7 @@ export class MeasurementPreview{
   }
   undo(){
     if(!this.changed)return;
-    this.edit!.undo();this.revision++;this.exit();
+    this.edit!.undo();this.memory?.remember(this.edit!);this.revision++;this.exit();
   }
   context(){return this.active?this.edit?.context():undefined;}
   update(visible:boolean,editing:boolean,head:Object3D){
@@ -158,6 +199,8 @@ export class MeasurementPreview{
     this.hover=editing?(this.drag>=0?this.drag:this.nearest()):-1;
     const now=performance.now();
     if(this.started<0)this.started=now;
+    const remaining=editing||this.reduced?.matches?0:Math.max(0,1-(now-this.correctedAt)/230);
+    this.root.position.copy(this.correction).multiplyScalar(remaining*remaining);
     const elapsed=editing||this.reduced?.matches?500:now-this.started;
     const reveal=1-Math.pow(1-Math.min(1,elapsed/240),3);
     this.outline.opacity=.88*reveal;

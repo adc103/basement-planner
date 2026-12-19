@@ -101,6 +101,7 @@ function changes(draft:ProposalReview) {
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
   preview?:Measurement;
+  previewFrame?:Frame;
 
   private sample(s:z.infer<typeof sample>,explicit=false){
     const photo=this.input.photos?.[s.photoIndex],f=photo?.frame;
@@ -138,6 +139,7 @@ export class PlannerTurn {
   private line(a:Anchor,b:Anchor,source:string){
     const result=span(a,b);
     if(result.distanceIn<.01)throw Error('Select distinct endpoints.');
+    this.previewFrame=undefined;
     this.preview=measurementPath([a,b]);
     return {...result,source};
   }
@@ -257,6 +259,7 @@ export class PlannerTurn {
           const display=(shape?:Measurement)=>{
             if(shape)shape.subject=query.subject;
             this.preview=shape;
+            this.previewFrame=shape?this.input.photos?.[query.photoIndex]?.frame:undefined;
           };
           if(query.face&&(!query.outline||query.support))throw Error('Use face with an outline and no support point.');
           if(query.support&&!query.outline)throw Error('Support requires a level outline.');
