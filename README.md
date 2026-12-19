@@ -134,10 +134,21 @@ an edit. Drag with the right trigger, then raise your wrist to return.
 **Undo move** reverses a correction. **Mark** stays separate from editing.
 
 **Hide** puts the current outline away. **Recall** cycles through up to five
-recent measurements with their edits. The visible one supplies context for
-follow-up questions. This history holds geometry and labels in memory for
-the current alignment, with no images or changes to the saved plan. Starting
-a new chat, changing plans or ending the session clears it.
+recent measurements with their edits for this session. The visible outline
+supplies context for follow-up questions.
+
+When you move about 6 inches while looking at a measured face, the app can
+check its placement from another angle. It takes up to four additional
+depth readings locally. Two distinct views must agree before the outline
+slides into place. It moves at most once, keeps all lengths intact and
+leaves manual edits alone. No new photos or AI calls are needed.
+
+This browser remembers up to five named outlines per plan, including edited
+points. A new session starts with nothing displayed. A fresh measurement
+must match the name and the 3D corners before a correction can return.
+Use **Undo move** to revert a restored correction or **New chat** to clear
+the current plan's measurement memory. No photos or depth maps are stored
+in this memory. It does not modify the saved plan.
 
 ### Replaying a camera capture
 

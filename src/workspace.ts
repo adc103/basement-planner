@@ -157,6 +157,37 @@ export class WorkspaceSystem extends createSystem({
   private selectedId = '';
   private paintedMarks = -1;
   private measurementRevision=-1;
+  private depthCheck?:AbortController;
+  private checkRevision=-1;
+  private readonly checkedFrom=new Vector3();
+  private checkAfter=0;
+  private attempts=0;
+
+  private checkOutline(enabled:boolean){
+    const preview=this.markings.preview;
+    if(!enabled||!preview.rechecking||this.checkRevision!==preview.revision){
+      this.depthCheck?.abort();
+      this.depthCheck=undefined;
+      if(!enabled||!preview.rechecking)return;
+      this.checkRevision=preview.revision;
+      this.player.head.getWorldPosition(this.checkedFrom);
+      this.attempts=0;
+      this.checkAfter=performance.now()+500;
+      return;
+    }
+    if(this.depthCheck||this.attempts>=4||performance.now()<this.checkAfter)return;
+    this.player.head.getWorldPosition(this.headPosition);
+    if(this.headPosition.distanceToSquared(this.checkedFrom)<.16*.16)return;
+    this.checkedFrom.copy(this.headPosition);
+    this.checkAfter=performance.now()+750;
+    this.attempts++;
+    const request=this.depthCheck=new AbortController(),revision=preview.revision;
+    void spatialFrame(this.world.renderer,appContext().transform,undefined,request.signal,false,
+      (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref)).then(snapshot=>{
+        if(snapshot&&!request.signal.aborted&&roomState.ready&&preview.revision===revision)
+          preview.observe(snapshot.frame);
+      }).finally(()=>{if(this.depthCheck===request)this.depthCheck=undefined;});
+  }
   private loadedDraft = '';
   private paintedPhotoCount = -1;
   private paintedFileCount = -1;
@@ -417,7 +448,7 @@ export class WorkspaceSystem extends createSystem({
       }
     });
     const xr = this.world.renderer.xr;
-    const end = () => this.hideInput();
+    const end = () => {this.depthCheck?.abort();this.markings.preview.reset();this.hideInput();};
     xr.addEventListener('sessionend', end);
     this.cleanupFuncs.push(
       () => xr.removeEventListener('sessionend', end),
@@ -437,6 +468,7 @@ export class WorkspaceSystem extends createSystem({
       this.stopInput();
       this.chat?.clear();
       this.photoCamera.dispose();
+      this.depthCheck?.abort();
       this.markings.dispose();
     });
   }
@@ -467,6 +499,7 @@ export class WorkspaceSystem extends createSystem({
       this.conversation.reset();
       this.lastSubject = null;
       this.baseId = current.createdAt;
+      this.markings.preview.usePlan(this.baseId);
       this.markings.clear();
     }
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
@@ -597,7 +630,9 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
     this.markings.show(!camera && inXR && roomState.ready);
     const measurement=this.markings.preview;
-    measurement.update(show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen'),marking&&this.markings.adjusting,this.player.head);
+    const showing=show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen');
+    measurement.update(showing,marking&&this.markings.adjusting,this.player.head);
+    this.checkOutline(showing&&!marking&&!this.request.busy&&!this.voice.busy&&!session.review.activeProposal);
     if(this.measurementRevision!==measurement.revision){
       this.measurementRevision=measurement.revision;
       this.doc?.getElementById('ai-measurement')?.setProperties({display:measurement.available?'flex':'none'});
@@ -606,7 +641,7 @@ export class WorkspaceSystem extends createSystem({
       this.doc?.getElementById('ai-measure-hide')?.setProperties({display:measurement.active?'flex':'none'});
       this.doc?.getElementById('ai-measure-undo')?.setProperties({display:measurement.changed?'flex':'none'});
       const title=measurement.subject??(measurement.count+' span'+(measurement.count===1?'':'s'));
-      this.setText('ai-measurement-label',measurement.active?title+(measurement.changed?' · adjusted':' · estimate'):'Recent measurements');
+      this.setText('ai-measurement-label',measurement.active?title+(measurement.changed?' · adjusted':measurement.refined?' · refined':measurement.recognized?' · recognized':' · estimate'):'Recent measurements');
     }
     this.voice.paintMeter(this.doc);
     if (!show) return;
@@ -985,6 +1020,7 @@ export class WorkspaceSystem extends createSystem({
     this.passiveSelection = null;
     this.lastSubject = null;
     this.markings.clear();
+    this.markings.preview.forget();
     this.retryDraft = null;
     this.cancelCamera();
     this.clearPhotos();
@@ -1150,7 +1186,7 @@ export class WorkspaceSystem extends createSystem({
         }
       }
       if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
-        if(tools.preview||pending.photos.length)this.markings.preview.set(tools.preview);
+        if(tools.preview||pending.photos.length)this.markings.preview.set(tools.preview,tools.previewFrame);
         if(tools.preview&&!result.proposal)this.say('Choose Adjust to fine-tune the outline.');
       }
       this.disposePendingDraft();

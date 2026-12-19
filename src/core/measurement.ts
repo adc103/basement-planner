@@ -34,6 +34,8 @@ export function measurementPath(input:readonly (Anchor|null)[],closed=false,kind
 // A single vertex belongs to both adjoining spans. Height is a vertical
 // projection of a support observation, never a diagonal to the floor.
 export class MeasurementEdit{
+  recognized=false;
+  refined=false;
   private history:{i:number;old:Anchor;source:Evidence}[]=[];
   constructor(readonly shape:Measurement){}
   get changed(){return this.history.length>0;}
@@ -58,7 +60,7 @@ export class MeasurementEdit{
   }
   context(){
     const {points,edges,evidence,height}=this.shape;
-    return {subject:this.shape.subject,points:points.map(p=>({...p})),evidence:evidence.slice(),edges:edges.map(([a,b])=>{
+    return {subject:this.shape.subject,recognized:this.recognized,refined:this.refined,points:points.map(p=>({...p})),evidence:evidence.slice(),edges:edges.map(([a,b])=>{
       const {distanceIn,riseIn,horizontalIn}=span(points[a],points[b]);
       return {a,b,distanceIn,riseIn,horizontalIn};
     }),heightIn:height?Math.round(100*(points[height.top].z-points[height.bottom].z))/100:undefined};

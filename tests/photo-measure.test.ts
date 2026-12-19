@@ -107,6 +107,10 @@ it('copies the active CPU frame, rejects a hidden scan and separates hand aim fr
   const old=roomState.ready;
   roomState.ready=true;
   try{
+    const extra=await spatialFrame(renderer,f.transform,undefined,signal,false);
+    expect(extra?.frame.mm[5100]).toBe(2000);
+    expect(extra?.image).toBeUndefined();
+    expect(ctx.depthView).toBeUndefined();
     const shot=spatialFrame(renderer,f.transform,ctx,signal,false);
     data.fill(0);
     const result=await shot;
