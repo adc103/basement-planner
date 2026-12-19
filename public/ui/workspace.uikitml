@@ -113,6 +113,12 @@
       <Button id="ai-retry" class="action tactile" variant="primary" style="display: none"><ButtonLabel>Retry</ButtonLabel></Button>
       <Button id="ai-stop" class="action tactile" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
     </div>
+    <div class="row" id="ai-measurement" style="display: none; flex-shrink: 0">
+      <div class="subject" id="ai-measurement-label" style="flex-grow: 1">Estimated spans</div>
+      <Button class="action tactile" id="ai-adjust" size="sm" variant="secondary"><ButtonLabel>Adjust</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-measure-undo" size="sm" variant="secondary"><ButtonLabel>Undo move</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-measure-hide" size="sm" variant="tertiary"><ButtonLabel>Dismiss</ButtonLabel></Button>
+    </div>
     <div id="ai-toolbar" class="row">
       <Button class="action tactile" id="ai-mark" size="sm" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel>Mark surface</ButtonLabel></Button>
       <Button class="action tactile" id="ai-look" size="sm" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>

@@ -580,3 +580,18 @@ it('routes freeform Quest spans without granting unrestricted pixel access',()=>
   f.epoch++;
   expect(run('depth-guide')).toHaveProperty('error');
 });
+
+it('publishes a complete preview for a fitted face and refuses a stale follow-up',()=>{
+  const {store,review}=createPlanSession({storage:null});
+  const f=frame();
+  const context:AIPhotoContext={registration:'xr-view',roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:f.width,height:f.height,target:[.5,.5],source:'view-center'}};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[{frame:f,context}],epoch:1},review,[]);
+  const run=()=>turn.execute({id:'fit',type:'function',function:{name:'inspectPhotoRegion',
+    arguments:JSON.stringify({photoIndex:0,view:'photo',face:true,outline:[[.25,.32],[.75,.32],[.75,.68],[.25,.68]]})}},()=>{});
+  expect(run()).toHaveProperty('sideSpansIn');
+  expect(turn.preview?.edges).toEqual([[0,1],[1,2],[2,3],[3,0]]);
+  expect(turn.preview?.evidence).toEqual(Array(4).fill('fitted'));
+  f.epoch++;
+  expect(run()).toHaveProperty('error');
+});

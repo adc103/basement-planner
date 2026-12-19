@@ -58,6 +58,7 @@ export type AIResult = {
 };
 export interface AIRequest {
   tools?: PlannerTurn;
+  visibleMeasurement?:ReturnType<import('../core/measurement.js').MeasurementEdit['context']>;
   correctedSpan?:{a:{x:number;y:number;z:number};b:{x:number;y:number;z:number};adjusted:boolean[];distanceIn:number};
   lastSubject?: AISelection | null;
   passiveSelection?: boolean;
@@ -356,6 +357,7 @@ export const aiService = {
       plan: currentContext,
       destinationMarkId: input.destinationMarkId,
       correctedSpan:input.correctedSpan,
+      visibleMeasurement:input.visibleMeasurement,
       previousSubject: input.lastSubject ?? undefined,
       selectionCarriedOver: input.passiveSelection,
       review: input.tools?.context,
