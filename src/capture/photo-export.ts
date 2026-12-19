@@ -21,7 +21,7 @@ function annotate(ctx:CanvasRenderingContext2D,r:CaptureRecord,view:string){
   const {width:w,height:h}=ctx.canvas;
   r.attempts.forEach(({args:a},i)=>{
     if((a.view??(r.frame?.registered?'photo':'depth-guide'))!==view)return;
-    const pts=a.points??a.corners??(a.at?[a.at]:a.start&&a.end?[a.start,a.end]:[]);
+    const pts=a.points??a.outline??a.corners??(a.at?[a.at]:a.start&&a.end?[a.start,a.end]:[]);
     ctx.strokeStyle=ctx.fillStyle='hsl('+((i*113+40)%360)+' 100% 62%)';
     ctx.lineWidth=2;ctx.font='bold 14px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=3;
     if(a.box){const [x,y,u,v]=a.box;ctx.strokeRect(x*w,y*h,(u-x)*w,(v-y)*h);}
@@ -30,8 +30,13 @@ function annotate(ctx:CanvasRenderingContext2D,r:CaptureRecord,view:string){
       ctx.lineTo(x*w,y*h);ctx.fillRect(x*w-3,y*h-3,6,6);
       ctx.fillText((i+1)+'.'+(j+1),x*w+4,y*h-4);
     });
-    if(a.corners)ctx.closePath();
+    if(a.corners||a.outline)ctx.closePath();
     ctx.stroke();
+    if(a.support){
+      const x=a.support[0]*w,y=a.support[1]*h;
+      ctx.beginPath();ctx.arc(x,y,6,0,2*Math.PI);ctx.stroke();
+      ctx.fillText((i+1)+' support',x+8,y);
+    }
   });
 }
 
