@@ -1,6 +1,7 @@
 // npx tsx scripts/replay-photo.ts path/to/quest-capture.zip
 import {readFileSync} from 'node:fs';
 import {unzipSync,strFromU8} from 'fflate';
+import {measureFace} from '../src/core/photo-face.js';
 import {measureSurface} from '../src/core/photo-surface.js';
 import {measurePath} from '../src/core/photo-path.js';
 import {probe,span,type Frame} from '../src/core/photo-measure.js';
@@ -18,6 +19,7 @@ const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
 const f:Frame={...meta.frame,mm:Uint16Array.from({length:n},(_,i)=>view.getUint16(i*2,true))};
 const report=meta.attempts.map(({name,args:a,result}:any)=>{
   const run=()=>{
+    if(a.outline&&a.face)return measureFace(f,a.outline,a.view);
     if(a.outline)return measureSurface(f,a.outline,a.view,a.support);
     if(a.points)return measurePath(f,a.points,a.view);
     if(a.corners)return a.view==='photo'&&!f.registered?questTable(f,a.corners):measureTop(f,a.corners);

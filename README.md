@@ -121,6 +121,20 @@ the object rests on. The assistant can subtract the nearby rug, countertop
 or shelf elevation from a level top. A single point gives elevation relative
 to virtual zero and cannot establish object height by itself.
 
+### Adjusting measurements in the room
+
+Ask for a visible outline, a flat face at any tilt, or distances between
+landmarks. Blue dots show depth samples. Amber dots show estimated
+positions from a fit or uncertain camera alignment. Gaps stay open when
+there is no reliable span. The overlay shows up to five labels at once.
+
+Choose **Adjust** in Ask AI. Aim the right controller at a dot and hold
+the trigger to drag it onto a real surface. The bottom height handle moves
+vertically. Green marks an edit. Raise your wrist to return to chat and
+use **Undo move** to undo the last adjustment. Follow-up questions can use
+the current overlay. **Dismiss** removes it. This is a temporary preview
+and does not change saved plan dimensions.
+
 ### Replaying a camera capture
 
 After the reply, leave mixed reality in the same tab and open **Plans &

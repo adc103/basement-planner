@@ -1,10 +1,11 @@
+import {consensusPoints} from './photo-consensus.js';
 import {lenses,projectDepth} from './photo-path.js';
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
 import {INCH_M} from './units.js';
 
 const round=(x:number)=>Math.round(x*10)/10||0;
 type Sample={u:number;v:number;z:number};
-function inside(poly:UV[],x:number,y:number){
+export function inside(poly:UV[],x:number,y:number){
   let hit=false;
   for(let i=0,j=poly.length-1;i<poly.length;j=i++){
     const a=poly[i],b=poly[j];
@@ -77,20 +78,13 @@ function estimate(f:Frame,camera:Frame,outline:UV[],support?:UV){
     });
     if(!close||surface.z-contact.z<1)contact=undefined;
   }
-  return {surface,contact,sides};
+  return {surface,contact,sides,points};
 }
 
 // The outline provides visual boundaries, not verified depth edges.
 // Heights are conditional on the caller identifying the support correctly.
 export function measureSurface(f:Frame,outline:UV[],view:'photo'|'depth-guide',support?:UV,trace?:unknown[]){
-  if(outline.length<3||outline.length>16||[...outline,...(support?[support]:[])].some(p=>p.some(v=>!(v>0&&v<1))))
-    throw Error('Use 3–16 visible perimeter points inside the image.');
-  const turn=(a:UV,b:UV,c:UV)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-  for(let i=0;i<outline.length;i++)for(let j=i+1;j<outline.length;j++){
-    const a=outline[i],b=outline[(i+1)%outline.length],c=outline[j],d=outline[(j+1)%outline.length];
-    if((a[0]===c[0]&&a[1]===c[1])||(turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0))
-      throw Error('Use distinct perimeter points in order without crossing.');
-  }
+  validateOutline(outline,support);
   const cameras=view==='photo'&&!f.registered?lenses(f).map(l=>l.camera):[f];
   if(!cameras.length)throw Error('No camera projection.');
   const fits=cameras.map(camera=>estimate(f,camera,outline,support));
@@ -102,8 +96,19 @@ export function measureSurface(f:Frame,outline:UV[],view:'photo'|'depth-guide',s
   const z=b?(a.surface.z+b.surface.z)/2:a.surface.z;
   const contact=a.contact&&(!b||b.contact&&Math.abs(a.contact.z-b.contact.z)<.75)?
     b?.contact?(a.contact.z+b.contact.z)/2:a.contact.z:undefined;
-  return {topElevationIn:round(z),supportElevationIn:contact===undefined?null:round(contact),
+  return {points:consensusPoints(a.points,b?.points),topElevationIn:round(z),supportElevationIn:contact===undefined?null:round(contact),
     objectHeightIn:contact===undefined?null:round(z-contact),
     sideSpansIn:a.sides.map((s,i)=>round(b?(s+b.sides[i])/2:s)),
     scope:'Estimates from the visual perimeter on a depth-supported level plane, including last to first. Elevations use virtual zero. Height requires the indicated surface to support the object. Null means unknown.'};
+}
+
+export function validateOutline(outline:UV[],support?:UV){
+  if(outline.length<3||outline.length>16||[...outline,...(support?[support]:[])].some(p=>p.some(v=>!(v>0&&v<1))))
+    throw Error('Use 3–16 visible perimeter points inside the image.');
+  const turn=(a:UV,b:UV,c:UV)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  for(let i=0;i<outline.length;i++)for(let j=i+1;j<outline.length;j++){
+    const a=outline[i],b=outline[(i+1)%outline.length],c=outline[j],d=outline[(j+1)%outline.length];
+    if((a[0]===c[0]&&a[1]===c[1])||(turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0))
+      throw Error('Use distinct perimeter points in order without crossing.');
+  }
 }

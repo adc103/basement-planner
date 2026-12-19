@@ -156,6 +156,7 @@ export class WorkspaceSystem extends createSystem({
   private selectedKind = '';
   private selectedId = '';
   private paintedMarks = -1;
+  private measurementRevision=-1;
   private loadedDraft = '';
   private paintedPhotoCount = -1;
   private paintedFileCount = -1;
@@ -182,14 +183,14 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['workspace-mark'], {
         id: 'workspace-mark',
-        onUpdate: ({ app,dimensionHud }) =>{
+        onUpdate: ({ app }) =>{
           this.markings.update(
             app,
             this.input.xr,
             this.world.renderer.xr.getSession(),
             this.request.busy || this.voice.busy,
           );
-          this.markings.rulerLabel(dimensionHud);
+
         },
         onExit: (ctx) => {
           this.markings.exit();
@@ -310,6 +311,13 @@ export class WorkspaceSystem extends createSystem({
       this.say('Recording cancelled.');
     });
     on('ai-close', (app) => this.closeWorkspace(app));
+    on('ai-adjust',app=>this.beginMark(app));
+    on('ai-measure-undo',()=>{
+      if(!this.request.busy&&!this.voice.busy)this.markings.preview.undo();
+    });
+    on('ai-measure-hide',()=>{
+      if(!this.request.busy&&!this.voice.busy)this.markings.preview.set();
+    });
     on('ai-mark', (app) => this.beginMark(app));
     on('ai-clear', () => this.markings.pop());
     on('ai-demo', (app) => {
@@ -446,7 +454,7 @@ export class WorkspaceSystem extends createSystem({
     const inXR = xrSession !== null;
     if (!inXR && (this.open || session.review.activeProposal || app.getValue(AppState, 'tool') === Tool.Workspace)) {
       session.review.discard();
-      this.markings.marks.length = 0;
+      this.markings.clear();
       app.setValue(AppState, 'workspaceOpen', false);
       app.setValue(AppState, 'workspaceMarking', false);
       app.setValue(AppState, 'workspaceCamera', false);
@@ -585,6 +593,14 @@ export class WorkspaceSystem extends createSystem({
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
     this.markings.show(!camera && inXR && roomState.ready);
+    const measurement=this.markings.preview;
+    measurement.update(show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen'),marking,this.player.head);
+    if(this.measurementRevision!==measurement.revision){
+      this.measurementRevision=measurement.revision;
+      this.doc?.getElementById('ai-measurement')?.setProperties({display:measurement.active?'flex':'none'});
+      this.doc?.getElementById('ai-measure-undo')?.setProperties({display:measurement.changed?'flex':'none'});
+      this.setText('ai-measurement-label',measurement.changed?'Adjusted in room':measurement.count+' estimated span'+(measurement.count===1?'':'s'));
+    }
     this.voice.paintMeter(this.doc);
     if (!show) return;
     if (camera) return;
@@ -702,7 +718,7 @@ export class WorkspaceSystem extends createSystem({
     this.keyboard?.blur();
     this.markings.clearTrace();
     app.setValue(AppState, 'workspaceMarking', true);
-    if(this.markings.hasRuler)return say(app,'Drag either ruler end onto a real surface. Raise your wrist to finish.');
+    if(this.markings.hasRuler)return say(app,'Drag a dot to a real surface. Green shows edits. Raise your wrist to finish.');
     say(app, 'Mark surfaces: point and pinch. Hold and drag to draw. Raise your wrist to finish.');
   }
 
@@ -1067,6 +1083,7 @@ export class WorkspaceSystem extends createSystem({
       const result=await aiService.ask({
         tools,
         correctedSpan:this.markings.correctedSpan(),
+        visibleMeasurement:this.markings.preview.context(),
         lastSubject:validSubject(visible,this.lastSubject),
         passiveSelection:passive,
         askHere: !!here && (!marks.length || automatic),
@@ -1126,11 +1143,10 @@ export class WorkspaceSystem extends createSystem({
         }
       }
       if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
-        this.markings.setRuler(tools.ruler);
-        if(tools.ruler&&!result.focus?.length&&!result.proposal){
-          this.presence.showSpan(tools.ruler.a,tools.ruler.b,current);
-          this.say('Use Mark to adjust either endpoint.');
-        }
+        if(tools.preview)this.markings.preview.set(tools.preview);
+        else if(tools.ruler||pending.photos.length)this.markings.setRuler(tools.ruler);
+        if((tools.preview||tools.ruler)&&!result.proposal)
+          this.say('Adjust to move dots. Blue uses depth, amber shows a fit.');
       }
       this.disposePendingDraft();
       this.paintPhotos();

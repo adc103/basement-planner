@@ -46,7 +46,7 @@ function correspond(f:Frame,camera:Frame,points:UV[]){
 
 // Ordered landmarks, with no assumption about orientation, connectivity or
 // shape. A failed point breaks its adjacent segments, never bridges a gap.
-export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace?:unknown[]){
+export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace?:unknown[],preview?:(points:(import('./aiSpatial.js').Anchor|null)[],accepted:boolean[])=>void){
   if(!points.length||points.length>16||points.some(p=>p.some(v=>!(v>=0&&v<=1))))throw Error('Use 1–16 normalized points.');
   const quest=view==='photo'&&!f.registered;
   const grids=quest?lenses(f).map(l=>correspond(f,l.camera,points)):[points];
@@ -82,6 +82,19 @@ export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace
     }
     return a;
   });
+  if(preview){
+    // Preserve uncertainty in the tool result. A midpoint is only a visual
+    // estimate, and never bridges a gap or contradicts a reported span.
+    const anchors=points.map((_,i)=>{
+      const a=samples[0][i]?.point,b=samples[1]?.[i]?.point;
+      if(!a||samples.length>1&&(!b||distance(a,b)>4))return null;
+      return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2}:a;
+    });
+    preview(anchors,segments.map((s,i)=>{
+      const a=anchors[i],b=anchors[i+1];
+      return !!(a&&b&&s&&Math.abs(distance(a,b)-s.distanceIn)<.5);
+    }));
+  }
   return {landmarks,segments,projection:quest?'approximate Quest RGB':view,
     scope:'Estimated straight spans between consecutive visible points in inches. Null means missing or ambiguous. Do not bridge gaps or infer hidden dimensions.'};
 }
