@@ -1,3 +1,4 @@
+import {copyMeshes,type CaptureEvidence} from './photo-diagnostics.js';
 import type { Anchor } from '../core/aiSpatial.js';
 import type { WebGLRenderer } from '@iwsdk/core';
 import { debugLog } from '../app/debug-report.js';
@@ -66,7 +67,7 @@ function checkSurface(f:Frame,ctx:AIPhotoContext){
 // AIPhotoContext, which is serialized for the provider and the retry draft.
 export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AIPhotoContext,
   signal:AbortSignal,allowRaw:boolean,scan?:(frame:XRFrame,ref:XRReferenceSpace)=>{planes:ScannedPlanes;source:string},
-  hits:readonly Anchor[]=[],side?:-1|0|1):Promise<Snapshot|undefined>{
+  hits:readonly Anchor[]=[],side?:-1|0|1,evidence?:CaptureEvidence):Promise<Snapshot|undefined>{
   const start=performance.now();
   live.photoDepth='unavailable';live.photoVideo=ctx.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
@@ -95,7 +96,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const info=gpu??cpu;
     if(!info)return;
     live.photoDepthSize=info.width+'×'+info.height;
-    const width=Math.min(info.width,256),height=Math.min(info.height,256);
+    const width=Math.min(info.width,384),height=Math.min(info.height,384);
     if(!width||!height)return;
     const f:Frame={width,height,mm:new Uint16Array(width*height),projection,pose,
       transform:{...t},epoch:roomState.alignmentEpoch,time:start,registered:false};
@@ -124,12 +125,20 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     }
     live.photoSampler=normalized?'depth array '+near+'–'+far:'metric';
     let planes:ScannedPlanes=[];
-    if(normalized&&scan){
+    if((normalized||evidence)&&scan){
       try{
         const captured=scan(frame,ref);
         planes=captured.planes;
         live.photoPlaneSource=captured.source;
       }catch{live.photoPlaneSource='scan unavailable';}
+    }
+    if(evidence){
+      evidence.grid=f;
+      evidence.sensor={projection,pose,viewer:viewerMatrix?Array.from(viewerMatrix):undefined,
+        mode,format,normalized,native,near,far:Number.isFinite(far)?far:'Infinity',width:info.width,height:info.height,
+        scale:info.rawValueToMeters,layer:gpu?.imageIndex??0,depthTransform:Array.from(info.normDepthBufferFromNormView.matrix),
+        pointer,hits,planes,time:frame.predictedDisplayTime,rawFormat:cpu?'native CPU '+format:'RGBA8 readback, RG metric mm LE, BA packed raw LE'};
+      if(live.photoPlaneSource!=='scan hidden')try{evidence.meshes=copyMeshes(frame,ref);}catch{ /* Optional mesh API */ }
     }
     const read=gpu&&(format==='float32'||format==='unsigned-short')?readTexture(g,gpu.texture,width,height,signal,{
       matrix:native?new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]):gpu.normDepthBufferFromNormView.matrix,scale:gpu.rawValueToMeters,
@@ -142,6 +151,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       // resample after yielding instead of calling getDepthInMeters per pixel.
       const mat=cpu.normDepthBufferFromNormView.matrix.slice(),scale=cpu.rawValueToMeters;
       const data=format==='float32'?new Float32Array(cpu.data.slice(0)):new Uint16Array(cpu.data.slice(0));
+      if(evidence)evidence.raw=new Uint8Array(data.buffer);
       const w=cpu.width,h=cpu.height;
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       await new Promise(r=>setTimeout(r,0));
@@ -156,6 +166,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       live.photoSubmitMs=Math.round((performance.now()-start)*100)/100;
       const pixels=await read;
       if(signal.aborted)return;
+      if(evidence)evidence.raw=pixels;
       const result=normalized?decodeDepthComponent(f,pixels,near,far,pointer,planes,hits):decodePixels(f,pixels,format==='unsigned-short'&&gpu?.rawValueToMeters===1,pointer);
       if('verification' in result){
         const v=result.verification as import('./depth-validation.js').Verification;
@@ -202,8 +213,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       delete f.quest;
       live.photoRegistration='xr-view';
     }else if(f.quest){
-      ctx.questTableCorners=true;
-      live.photoRegistration='Quest tabletop candidate';
+      ctx.questTableCorners=true;ctx.questPhotoPoints=true;
+      live.photoRegistration='Quest photo estimates';
     }
     ctx.depthView={width,height,target,source,pointer:pointerUV};
     if(!ctx.physicalHit)try{

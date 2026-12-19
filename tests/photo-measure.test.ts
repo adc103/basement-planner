@@ -563,3 +563,20 @@ it('allows only the Quest corner tool and keeps the stale-room and arbitrary-pix
   f.epoch++;
   expect(call({view:'photo',corners})).toHaveProperty('error');
 });
+
+it('routes freeform Quest spans without granting unrestricted pixel access',()=>{
+  const {f}=questSetup(-1),{store,review}=createPlanSession({storage:null});
+  const context:AIPhotoContext={registration:'head-direction-only',questPhotoPoints:true,roomId:null,cameraPosition:[0,0,0],
+    lookDirection:[0,-1],centerHit:null,depthView:{width:256,height:256,target:[.5,.5],source:'view-center'}};
+  const photo={context,frame:f,guide:new Blob()};
+  const turn=new PlannerTurn({plan:store.plan,marks:[],photos:[photo],epoch:1},review,[]);
+  const run=(view:string,extra={})=>turn.execute({id:'t',type:'function',function:{name:'inspectPhotoRegion',
+    arguments:JSON.stringify({photoIndex:0,points:[[.45,.5],[.55,.5]],view,...extra})}},()=>{});
+  expect(run('photo')).toHaveProperty('segments.0.distanceIn');
+  expect(run('depth-guide')).toHaveProperty('segments.0.distanceIn');
+  expect(run('photo',{pointer:true})).toHaveProperty('error');
+  context.questPhotoPoints=false;
+  expect(run('photo')).toHaveProperty('error');
+  f.epoch++;
+  expect(run('depth-guide')).toHaveProperty('error');
+});

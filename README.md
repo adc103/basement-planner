@@ -110,6 +110,31 @@ Ollama. With no provider connected, **Local demo** shows how a proposal works (*
 On OpenRouter, **Thinking** is Quick (low reasoning effort, about half the
 wait) or Thorough (the model's own default, for tricky layouts).
 
+### Measuring visible features
+
+For a Quest 3 photo, hold your head still for the shutter. Ask for distances
+between visible points on any shape. The assistant can sample an ordered
+outline, measure individual spans and use the separate depth guide when
+photo alignment is uncertain. Hidden surfaces need another angle. Treat
+the results as estimates.
+
+### Replaying a camera capture
+
+After the reply, leave mixed reality in the same tab and open **Plans &
+Variants → Diagnostics → Export capture ZIP**. Keep the ZIP private. It
+can include the camera image, room geometry, the debug report with the
+latest reply, and local measurement data. Only the latest shutter stays
+in memory. Clear it with **Clear debug capture**, a new chat or a reload.
+The standard clipboard report does not contain the archive.
+
+From a checkout with dependencies installed, run
+`npx tsx scripts/replay-photo.ts /path/to/quest-capture.zip` to compare
+recorded measurements with fresh point, span, surface and corner results
+using the saved depth grid. No API key or headset is needed. The ZIP
+contains capture.json with coordinate conventions and any missing
+previews. When camera side is unknown both lens overlays are hypotheses.
+Unverified depth is available for diagnosis only.
+
 ### On the flat page
 
 - **2D Plan & Takeoff**: a dimensioned floor plan with a room list, flooring

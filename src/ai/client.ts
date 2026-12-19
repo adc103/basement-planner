@@ -75,7 +75,7 @@ export async function jpegMessage(text: string, photos?: Blob | readonly Blob[] 
     await append(photo);
     const guide=guides[index];
     if(guide){
-      content.push({type:'text',text:'Photo '+index+' depth-guide view. Same capture, different projection. Black is missing. White highlights depth jumps. Use this image alone for depth-guide corners.'});
+      content.push({type:'text',text:'Photo '+index+' depth-guide view. Same capture, different projection. Black is missing. White highlights depth jumps. Use this image alone for depth-guide coordinates.'});
       await append(guide);
     }
   }

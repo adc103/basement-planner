@@ -1,3 +1,5 @@
+import {recordAttempt} from '../capture/photo-diagnostics.js';
+import {measurePath} from '../core/photo-path.js';
 import { questTable } from '../core/quest-photo.js';
 import { measureTop } from '../core/photo-rectangle.js';
 import { inspectTop } from '../core/photo-top.js';
@@ -29,7 +31,7 @@ const schemas={
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
   inspectPhotoRegion:z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
-    corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
+    points:z.array(uv).min(1).max(16).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
@@ -53,7 +55,7 @@ type Name=ToolName;
 const descriptions:Record<Name,string>={
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'Inspect a visible patch and check for a rectangular level top with four depth-supported edges. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
+  inspectPhotoRegion:'For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -204,6 +206,19 @@ export class PlannerTurn {
     this.failure=undefined;
   }
   execute(call:FunctionCall, progress:(name:Name)=>void): unknown {
+    const trace:unknown[]=[];
+    const result=this.run(call,progress,trace);
+    const name=call.function.name;
+    // Only schema-validated measurement arguments enter the private replay.
+    if(name==='inspectPhotoRegion'||name==='probeSurface'||name==='measurePhoto'){
+      try{
+        const args=schemas[name].parse(JSON.parse(call.function.arguments));
+        recordAttempt(this.input.photos?.[args.photoIndex]?.frame,{name,args,result,trace});
+      }catch{ /* Invalid arguments never enter the archive. */ }
+    }
+    return result;
+  }
+  private run(call:FunctionCall,progress:(name:Name)=>void,trace:unknown[]):unknown{
     const name=call.function.name as Name;
     this.publishable=false;
     const readOnly=['measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
@@ -234,6 +249,19 @@ export class PlannerTurn {
         }
         case 'inspectPhotoRegion': {
           const query=schemas.inspectPhotoRegion.parse(args);
+          if(query.points){
+            if(!query.view||query.corners||query.at||query.pointer||query.box)throw Error('Use points with view alone.');
+            const entry=this.input.photos?.[query.photoIndex];
+            const {f}=this.sample({photoIndex:query.photoIndex});
+            if(query.view==='depth-guide'&&(!entry?.guide||f.registered))throw Error('No paired depth guide.');
+            if(query.view==='photo'&&!(f.registered?entry?.context?.registration==='xr-view':entry?.context?.questPhotoPoints&&f.quest))
+              throw Error('No usable photo projection. Try the paired depth guide.');
+            const path=measurePath(f,query.points,query.view,trace);
+            const a=path.landmarks[0],b=path.landmarks[1];
+            if(a&&b&&path.segments[0])this.ruler={a:a.point,b:b.point};
+            this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' spans (in) '+path.segments.map(v=>v?.distanceIn??'?').join('/'));
+            return path;
+          }
           if(query.corners){
             if(!query.view||query.at||query.pointer||query.box)throw Error('Use corners with view alone.');
             const entry=this.input.photos?.[query.photoIndex];
@@ -241,7 +269,7 @@ export class PlannerTurn {
             const {f}=this.sample({photoIndex:query.photoIndex},query.view==='photo'&&!quest);
             if(query.view==='depth-guide'&&(!this.input.photos?.[query.photoIndex]?.guide||f.registered))
               throw Error('No depth guide for this photo.');
-            const top=quest?questTable(f,query.corners):measureTop(f,query.corners);
+            const top=quest?questTable(f,query.corners,trace):measureTop(f,query.corners);
             this.ruler={a:top.longEdge[0],b:top.longEdge[1]};
             this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' corners '+top.longSideIn+'x'+top.shortSideIn+' in, edges '+top.edgeSupportOfNine.join('/'));
             return {horizontalTop:top,scope:'Approximate tabletop only. Corners in plan inches. Elevation above floor. Hidden base dimensions unknown.'};

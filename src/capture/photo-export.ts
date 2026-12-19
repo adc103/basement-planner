@@ -1,0 +1,110 @@
+import {strToU8,zipSync} from 'fflate';
+import {lenses,projectDepth} from '../core/photo-path.js';
+import type {Frame,UV} from '../core/photo-measure.js';
+import type {CaptureRecord} from './photo-diagnostics.js';
+import {paintGuide} from './depth-guide.js';
+
+function surface(w:number,h:number){
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)throw Error('Canvas unavailable');
+  return ctx;
+}
+
+async function png(canvas:HTMLCanvasElement){
+  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG unavailable')),'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function annotate(ctx:CanvasRenderingContext2D,r:CaptureRecord,view:string){
+  const {width:w,height:h}=ctx.canvas;
+  r.attempts.forEach(({args:a},i)=>{
+    if((a.view??(r.frame?.registered?'photo':'depth-guide'))!==view)return;
+    const pts=a.points??a.corners??(a.at?[a.at]:a.start&&a.end?[a.start,a.end]:[]);
+    ctx.strokeStyle=ctx.fillStyle='hsl('+((i*113+40)%360)+' 100% 62%)';
+    ctx.lineWidth=2;ctx.font='bold 14px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=3;
+    if(a.box){const [x,y,u,v]=a.box;ctx.strokeRect(x*w,y*h,(u-x)*w,(v-y)*h);}
+    ctx.beginPath();
+    pts.forEach(([x,y]:UV,j)=>{
+      ctx.lineTo(x*w,y*h);ctx.fillRect(x*w-3,y*h-3,6,6);
+      ctx.fillText((i+1)+'.'+(j+1),x*w+4,y*h-4);
+    });
+    if(a.corners)ctx.closePath();
+    ctx.stroke();
+  });
+}
+
+export async function archiveFiles(r:CaptureRecord,report:string){
+  const files:Record<string,Uint8Array>={'report.txt':strToU8(report),'photo.jpg':new Uint8Array(await r.photo.arrayBuffer())};
+  const {raw,meshes,sensor,grid}=r.evidence;
+  const f=r.frame??grid;
+  if(raw)files['readback.bin']=raw;
+  if(r.guide)files['depth-guide.jpg']=new Uint8Array(await r.guide.arrayBuffer());
+  const room=meshes?.map(({label,matrix,vertices,indices},i)=>{
+    const positions='mesh/'+i+'.xyz.f32',triangles='mesh/'+i+'.indices.u32';
+    files[positions]=new Uint8Array(vertices.buffer,vertices.byteOffset,vertices.byteLength);
+    files[triangles]=new Uint8Array(indices.buffer,indices.byteOffset,indices.byteLength);
+    return {label,matrix,positions,triangles};
+  });
+  const cameras=r.frame?lenses(r.frame):[];
+  const meta=f?(( {mm,...rest}:Frame )=>rest)(f):undefined;
+  if(f){
+    const data=new Uint8Array(f.mm.length*2);
+    const dv=new DataView(data.buffer);
+    f.mm.forEach((d,i)=>dv.setUint16(2*i,d,true));
+    files['depth-mm.u16']=data;
+  }
+  const warnings:string[]=[];
+  async function optional(name:string,make:()=>Promise<Uint8Array>){
+    try{files[name]=await make();}catch{warnings.push(name+' unavailable');}
+  }
+  if(r.original)await optional('original.png',()=>png(r.original!));
+  if(f)await optional('depth.png',async()=>{
+    const ctx=surface(f.width,f.height),image=ctx.createImageData(f.width,f.height);
+    paintGuide(f,image.data);ctx.putImageData(image,0,0);
+    const out=surface(f.width*3,f.height*3);
+    out.imageSmoothingEnabled=false;out.drawImage(ctx.canvas,0,0,out.canvas.width,out.canvas.height);
+    if(!f.registered)annotate(out,r,'depth-guide');
+    return png(out.canvas);
+  });
+  await optional('landmarks.png',async()=>{
+    const image=await createImageBitmap(r.photo);
+    try{
+      const w=image.width,h=image.height,base=surface(w,h);
+      base.drawImage(image,0,0);
+      if(f&&r.frame){
+        for(const {side,camera} of f.registered?[{side:0,camera:f}]:cameras){
+          const name=side===0?'xr':side<0?'left':'right';
+          await optional('overlay-'+name+'.png',async()=>{
+            const ctx=surface(w,h);ctx.drawImage(image,0,0);
+            const layer=ctx.createImageData(w,h),z=new Float32Array(w*h).fill(Infinity);
+            projectDepth(f,camera,(i,u,v,d)=>{
+              const j=Math.floor(v*h)*w+Math.floor(u*w);
+              if(z[j]<=d)return;
+              z[j]=d;
+              const edge=i%f.width>0&&Math.abs(f.mm[i-1]-f.mm[i])>100;
+              layer.data[4*j]=edge?255:Math.max(0,255-d*75);
+              layer.data[4*j+1]=edge?60:210;
+              layer.data[4*j+2]=edge?50:Math.min(255,d*80);
+              layer.data[4*j+3]=230;
+            });
+            const dots=surface(w,h);dots.putImageData(layer,0,0);ctx.drawImage(dots.canvas,0,0);
+            annotate(ctx,r,'photo');
+            return png(ctx.canvas);
+          });
+        }
+      }
+      annotate(base,r,'photo');return png(base.canvas);
+    }finally{image.close();}
+  });
+  files['capture.json']=strToU8(JSON.stringify({version:1,timestamp:r.timestamp,verified:!!r.frame,frame:meta,
+    context:r.context,diagnostics:r.diagnostics,sensor,room,warnings,attempts:r.attempts,
+    lenses:cameras.map(({side,camera})=>({side,pose:camera.pose,projection:camera.projection})),
+    format:'depth-mm.u16 is axial mm, LE, top left, zero missing. readback.bin precedes depth validation and row correction. Matrices column-major, XR meters, plan inches. Room meshes are local XYZ float32 with uint32 indices. Overlays show candidate reprojections. Labels are attempt.point (1-based).'},null,2));
+  return files;
+}
+
+export async function exportCapture(r:CaptureRecord,report:string){
+  return new Blob([zipSync(await archiveFiles(r,report),{level:0}).slice().buffer],{type:'application/zip'});
+}

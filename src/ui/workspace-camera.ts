@@ -1,3 +1,4 @@
+import {rememberCapture,type CaptureEvidence} from '../capture/photo-diagnostics.js';
 import { questProfile, ShutterMotion } from '../core/quest-photo.js';
 import { depthGuide } from '../capture/depth-guide.js';
 import { debugLog } from '../app/debug-report.js';
@@ -105,13 +106,16 @@ export class WorkspaceCamera {
    * carries the head pose it was taken with; annotate draws on the frame.
    */
   async take(context: () => AIPhotoContext | undefined, annotate: (ctx: CanvasRenderingContext2D) => void,
-    snapshot?: (at:AIPhotoContext, signal:AbortSignal,side?:-1|0|1)=>Promise<import('../capture/spatial-frame.js').Snapshot|undefined>): Promise<Shot> {
+    snapshot?: (at:AIPhotoContext, signal:AbortSignal,side?:-1|0|1,evidence?:CaptureEvidence)=>Promise<import('../capture/spatial-frame.js').Snapshot|undefined>): Promise<Shot> {
     const request = new AbortController();
     this.request = request;
     feedback.emit('shutter');
     const start=performance.now(),live=debugLog.live;
     this.flashUntil = start + 180;
     let frame:HTMLCanvasElement|undefined;
+    const evidence:CaptureEvidence={};
+    let original:HTMLCanvasElement|undefined;
+    const timestamp=new Date().toISOString();
     let drawn=start;
     live.photoOverlayDraws=this.viewfinder.mesh.getObjectByName('Camera focus corners')?.userData.draws??0;
     live.photoOverlayLabel=this.viewfinder.status||'aim';
@@ -146,7 +150,14 @@ export class WorkspaceCamera {
               }
             }
           }catch{ /* Optional track settings are unavailable on some browsers. */ }
-          if(at)spatial=snapshot?.(at,request.signal,side);
+          if(at)spatial=snapshot?.(at,request.signal,side,evidence);
+          // Same task and video frame, before any asynchronous encoding.
+          if(video&&video.videoWidth*video.videoHeight<=4000000)try{
+            const raw=document.createElement('canvas');
+            raw.width=video.videoWidth;raw.height=video.videoHeight;
+            const dst=raw.getContext('2d');
+            if(dst){dst.drawImage(video,0,0);original=raw;}
+          }catch{ /* Preserve the AI JPEG if the full frame is unavailable. */ }
           drawn=performance.now();
           live.photoContextMs=Math.round(drawn-begin);
         },
@@ -166,6 +177,8 @@ export class WorkspaceCamera {
       const remaining = this.flashUntil - performance.now();
       if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
       request.signal.throwIfAborted();
+      if(this.request===request)rememberCapture({timestamp,photo:photo.blob,guide:photo.guide,context:at,
+        frame:photo.frame,evidence,original,attempts:[],diagnostics:Object.fromEntries(Object.entries(live).filter(([k])=>k.startsWith('photo')))});
       taken = photo;
       photo = undefined;
     } catch {
