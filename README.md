@@ -116,7 +116,10 @@ For a Quest 3 photo, hold your head still for the shutter. Ask for distances
 between visible points on any shape. The assistant can sample an ordered
 outline, measure individual spans and use the separate depth guide when
 photo alignment is uncertain. Hidden surfaces need another angle. Treat
-the results as estimates.
+the results as estimates. For height, show the top and some of the surface
+the object rests on. The assistant can subtract the nearby rug, countertop
+or shelf elevation from a level top. A single point gives elevation relative
+to virtual zero and cannot establish object height by itself.
 
 ### Replaying a camera capture
 
