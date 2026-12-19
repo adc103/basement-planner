@@ -5,6 +5,27 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
   const prompt = process.env.BP_SCENARIO_AI_PROMPT;
   return (frame ?? page).evaluate(async ({ action, prompt }) => {
     if(action==='depth-roundtrip'){
+      // Exercise the real scene graph and HUD canvases, including cleanup.
+      const {MeasurementPreview}=await import('/src/ui/measurement-preview.ts');
+      const {planSpace}=await import('/src/app/plan-space.ts');
+      const {measurementPath}=await import('/src/core/measurement.ts');
+      const before=new Set(planSpace.children);
+      const preview=new MeasurementPreview();
+      const group=planSpace.children.find(child=>!before.has(child)&&child.name==='AI ruler handles');
+      try{
+        const outline=[{x:0,y:0,z:18},{x:31,y:0,z:18},{x:32,y:30,z:18},{x:0,y:30,z:18}];
+        preview.set(measurementPath(outline,true,'fitted',0));
+        preview.update(true,false,planSpace);
+        const labels=group?.getObjectByName('AI measurement labels');
+        if(!group?.visible||preview.count!==5||preview.context()?.heightIn!==18||
+            labels?.children.filter(c=>c.visible).length!==5)throw Error('Missing outline or height labels');
+        preview.set(measurementPath(outline.slice(0,2)));
+        preview.update(true,true,planSpace);
+        if(labels.children.filter(c=>c.visible).length!==1)throw Error('Stale measurement labels');
+        preview.set();
+        if(preview.active||group.visible)throw Error('Dismiss left a visible ruler');
+      }finally{preview.dispose();}
+      if(group?.parent)throw Error('Detached preview still in scene');
       // Exercise the production shader, fence, readback and state restoration
       // with real WebGL2. IWER itself runs with depth disabled in CI.
       const {readTexture}=await import('/src/capture/depth-readback.ts');

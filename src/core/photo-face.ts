@@ -20,7 +20,7 @@ function fit(hits:Hit[]):Model|undefined{
   return {x:a,y:b,c:(z-a*x-b*y)/n};
 }
 function depth(m:Model,x:number,y:number){return 1/(m.x*x+m.y*y+m.c);}
-function agrees(m:Model,p:Hit){return Math.abs(depth(m,p.x,p.y)-p.d)<Math.max(.025,p.d*.016);}
+
 
 function solve(f:Frame,camera:Frame,poly:UV[]){
   const x0=Math.min(...poly.map(p=>p[0])),x1=Math.max(...poly.map(p=>p[0]));
@@ -31,6 +31,20 @@ function solve(f:Frame,camera:Frame,poly:UV[]){
     if(u>x0&&u<x1&&v>y0&&v<y1&&inside(poly,u,v))hits.push({x:(u-x0)/w,y:(v-y0)/h,d});
   });
   if(hits.length<40)return;
+  // Axial residuals grow with tilt. Evaluate orthogonal distance to
+  // A*X + B*Y + C*depth = 1, with a separate cap at grazing angles.
+  const k=camera.projection;
+  function supports(m:Model){
+    const a=m.x*k[0]/(2*w),b=-m.y*k[5]/(2*h);
+    const c=m.c+m.x*((1-k[8])/2-x0)/w+m.y*((1+k[9])/2-y0)/h;
+    const length=Math.hypot(a,b,c);
+    return (p:Hit)=>{
+      const predicted=depth(m,p.x,p.y);
+      const tolerance=Math.max(.025,p.d*.016);
+      return predicted>0&&Math.abs(predicted-p.d)<2*tolerance&&
+        Math.abs(1-p.d/predicted)<tolerance*length;
+    };
+  }
   const sample=hits.filter((_,i)=>i%Math.ceil(hits.length/1200)===0);
   let best=0,model:Model|undefined,seed=481;
   const pick=()=>sample[(seed=seed*16807%2147483647)%sample.length];
@@ -38,13 +52,14 @@ function solve(f:Frame,camera:Frame,poly:UV[]){
     const trial=fit([pick(),pick(),pick()]);
     if(!trial)continue;
     let count=0;
-    for(const p of sample)if(agrees(trial,p))count++;
+    const matches=supports(trial);
+    for(const p of sample)if(matches(p))count++;
     if(count>best){best=count;model=trial;}
   }
   if(!model||best<.7*sample.length)return;
-  const initial=model,refined=fit(sample.filter(p=>agrees(initial,p)));
+  const refined=fit(sample.filter(supports(model)));
   if(!refined)return;
-  const inliers=hits.filter(p=>agrees(refined,p));
+  const inliers=hits.filter(supports(refined));
   if(inliers.length<.75*hits.length)return;
   const points=[];
   for(const uv of poly){
