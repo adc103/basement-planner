@@ -19,6 +19,10 @@ export default async function checkCompanion({ page, frame }) {
     return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   });
   assert.ok(hitCanvas, 'The desktop canvas can receive pointer input');
+  if (await runtime.locator('.plan-start').isVisible()) {
+    assert.equal(await runtime.locator('#plan-exports').isVisible(), false, 'Empty plans hide exports');
+    assert.equal(await runtime.locator('#plan-takeoff').isVisible(), false, 'Empty plans hide zero quantities');
+  }
   await enter.click();
   await companion.waitFor({ state: 'visible' });
   await runtime.locator('body[data-immersive]').waitFor({ state: 'attached' });

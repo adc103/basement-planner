@@ -72,7 +72,7 @@
   <div class="panel-content">
     <div class="eyebrow">BASEMENT PLANNER</div>
     <div id="welcome-heading" class="heading">Plan walls in your real room</div>
-    <div id="welcome-body" class="body">Lay out new walls, doors and rooms in your real basement. Run Space Setup on the headset first and the app finds your walls.</div>
+    <div id="welcome-body" class="body">Use a room saved on your Quest or draw your own walls.</div>
     <div id="welcome-room" class="body" style="display: none">Space Setup knows this room's walls.</div>
     <div id="dev-stats" class="dev" style="display: none">-- fps</div>
   </div>
@@ -80,7 +80,7 @@
     <ButtonIcon>
       <House></House>
     </ButtonIcon>
-    <ButtonLabel class="button-label">Import Space Setup</ButtonLabel>
+    <ButtonLabel class="button-label">Use this room</ButtonLabel>
   </Button>
   <Button id="start-align" class="button" style="display: none">
     <ButtonLabel class="button-label">Align</ButtonLabel>
@@ -90,6 +90,9 @@
       <ScanLine></ScanLine>
     </ButtonIcon>
     <ButtonLabel class="button-label">Scan room</ButtonLabel>
+  </Button>
+  <Button id="start-draw" class="button" variant="secondary" style="display: none">
+    <ButtonLabel class="button-label">Draw walls manually</ButtonLabel>
   </Button>
   <Button id="start-ok" class="button" variant="secondary" style="display: none">
     <ButtonIcon>
@@ -101,7 +104,7 @@
     <ButtonIcon>
       <RectangleGoggles></RectangleGoggles>
     </ButtonIcon>
-    <ButtonLabel class="button-label">Enter AR</ButtonLabel>
+    <ButtonLabel class="button-label">Enter mixed reality</ButtonLabel>
   </Button>
   <Button id="exit-button" class="button" style="display: none">
     <ButtonIcon>

@@ -1,7 +1,7 @@
 // The wrist dock: Room, Add, Measure and View on top. Opening a group shows
 // its tools without turning one on; picking something from Add closes the
 // picker and starts placing it, with Done in the footer to go back to
-// selecting (no tool: a pinch selects). Measure toggles on its own; View
+// selecting. Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
 import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
@@ -33,6 +33,10 @@ const fits = (layout, ids) => ids.every((id) => {
   return Number.isFinite(width) && Number.isFinite(x) && Number.isFinite(size) && Math.abs(x) + size / 2 <= width / 2 + 1 && !element.state.clipped;
 });
 check('Select, Ask AI, Undo and Redo fit within the dock width', fits(dockLayout('#dock-primary .dock-button'), topRow));
+const tools = dockLayout('#dock-tools .tool-key');
+const toolKeys = ['group-room','group-add','group-view','tool-size','tool-measure'];
+check('all five tool buttons fit on one row', fits(tools, toolKeys) &&
+  tools.elements.every(el => Math.abs(el.layout.relativeCenter[1] - tools.elements[0].layout.relativeCenter[1]) < 2));
 setState(app,'tool','none');
 await clickUi('tool-select');
 check('Select enters explicit neutral mode',state(app).tool==='select' && /point at any wall/i.test(state(app).message));
@@ -97,6 +101,9 @@ check('a box preset closes the picker and names itself in Done', state(app).tool
   && state(app).objectPreset === 'couch' && footerLabel() === 'Done (Couch)' && !shown().has('tool-objects'));
 await clickUi('group-add');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
+check('browsing Add hides unrelated placement controls', !shown().has('tool-done'));
+await clickUi('group-add');
+check('closing Add restores the active object', state(app).objectPreset === 'couch' && shown().has('tool-done'));
 await clickUi('tool-done');
 const head = { x: 0, y: 1.6, z: 0 };
 const look = { x: -0.22, y: 1.08, z: -1 };
@@ -282,7 +289,7 @@ await clickUi('settings-done');
 check('Done restores wrist controls',!state(app).settingsOpen && shown().has('group-add'));
 await clickUi('group-add');
 await clickUi('tool-walls');
-check('Wall immediately places a planned wall with Finish in the footer', state(app).tool === 'walls' && shown().has('finish') && shown().has('wall-planned') && shown().has('tool-realwall'), [...shown()].join(' '));
+check('Wall starts with Done and no empty new run', state(app).tool === 'walls' && !shown().has('finish') && shown().has('tool-done') && shown().has('wall-planned') && shown().has('tool-realwall'), [...shown()].join(' '));
 await clickUi('tool-realwall');
 check('Real switches to tracing a wall', state(app).tool === 'realwall');
 await clickUi('wall-planned');

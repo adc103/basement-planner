@@ -53,7 +53,7 @@ const LABEL_HEIGHT_M = 0.9;
  * Walls tool: aim the right hand or controller at the floor, pinch or pull the
  * trigger to place corners. Each new corner adds a wall from the last one.
  * Finish by placing the same corner twice, closing the loop on the first
- * corner, pressing B, or the menu's Finish button.
+ * corner, pressing B, or the menu's New run button.
  */
 export class WallsToolSystem extends createSystem({
   app: { required: [AppState] },
@@ -139,7 +139,7 @@ export class WallsToolSystem extends createSystem({
 
     // Undo, redo or loading a plan can remove the wall the chain ends on.
     const unsubscribe = appContext().session.store.subscribe((_plan, reason) => {
-      if (reason !== 'edit') this.endChain();
+      if (reason !== 'edit') this.endChain(this.queries.app.entities.values().next().value);
     });
     this.cleanupFuncs.push(unsubscribe);
   }

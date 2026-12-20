@@ -26,6 +26,9 @@
   .dock-button { flex-shrink: 0; }
   .icon-button { width: 52px; min-width: 52px; padding-left: 0px; padding-right: 0px; }
 
+  #dock-tools { flex-direction: row; gap: 6px; }
+  .tool-key { min-width: 0px; flex-shrink: 0; padding-left: 0px; padding-right: 0px; }
+
   .object-row {
     flex-direction: row;
     flex-wrap: no-wrap;
@@ -109,12 +112,12 @@
       <Button class="tactile dock-button icon-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button class="tactile dock-button icon-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
-    <div class="groups">
-      <Button class="tactile" id="group-room" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
-      <Button class="tactile" id="group-add" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
-      <Button class="tactile" id="group-view" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
-      <Button class="tactile" id="tool-size" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Size</ButtonLabel></Button>
-      <Button class="tactile" id="tool-measure" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
+    <div id="dock-tools">
+      <Button class="tactile tool-key" id="group-room" style="width: 80px" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
+      <Button class="tactile tool-key" id="group-add" style="width: 70px" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
+      <Button class="tactile tool-key" id="group-view" style="width: 74px" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
+      <Button class="tactile tool-key" id="tool-size" style="width: 68px" variant="secondary"><ButtonLabel>Size</ButtonLabel></Button>
+      <Button class="tactile tool-key" id="tool-measure" style="width: 100px" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
     </div>
     <div id="strip-room" class="strip">
       <Button class="tactile" id="import-room" variant="secondary">
@@ -222,13 +225,13 @@
         <Button class="tactile dock-button" id="door-open" variant="secondary"><ButtonLabel>Open</ButtonLabel></Button>
       </div>
       <div class="footer">
-      <Button class="tactile" id="finish" variant="primary" style="display: none">
-        <ButtonLabel>Finish wall run</ButtonLabel>
+      <Button class="tactile" id="finish" variant="secondary" style="display: none">
+        <ButtonLabel>New run</ButtonLabel>
       </Button>
       <Button class="tactile" id="cutout-shape" variant="secondary" style="display: none">
         <ButtonLabel id="cutout-shape-label">Shape: rectangle</ButtonLabel>
       </Button>
-      <Button class="tactile" id="tool-done" variant="secondary" style="display: none">
+      <Button class="tactile" id="tool-done" variant="primary" style="display: none">
         <ButtonLabel id="tool-done-label">Done</ButtonLabel>
       </Button>
       </div>

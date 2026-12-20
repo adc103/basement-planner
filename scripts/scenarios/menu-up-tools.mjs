@@ -59,8 +59,10 @@ await sleep(300);
 // Walls: two corners and a finish add a wall.
 const w0 = state(app).walls;
 await pinch({ x: 0.0, y: 0, z: -1.4 });
-await pinch({ x: 0.6, y: 0, z: -1.4 });
-await pinch({ x: 0.6, y: 0, z: -1.4 });
+check('a single corner has no New run action', !targets().some(t => t.name === 'finish'));
+await pinch({ x: 0.6, y: 0, z: -1.4 }, { after: 500 });
+check('a completed segment offers New run', targets().some(t => t.name === 'finish'));
+await pinch({ x: 0.6, y: 0, z: -1.4 }, { after: 500 });
 // (It crosses a demo wall, so it may be split in two there.)
 check('Wall tool adds a wall with the menu up', state(app).walls > w0 && state(app).chain === 0, `${w0} -> ${state(app).walls}`);
 

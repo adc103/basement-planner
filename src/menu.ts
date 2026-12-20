@@ -59,7 +59,7 @@ function groupOf(tool: string): GroupId | null {
 }
 
 const TOOL_BUTTONS: [string, ToolId, string][] = [
-  ['tool-walls', Tool.Walls, 'Pinch corners on the floor; pinch twice to finish.'],
+  ['tool-walls', Tool.Walls, 'Pinch corners. Raise your left wrist for Done.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
   ['tool-align', Tool.Align, 'Fitting to Space Setup; if it cannot, pinch two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
@@ -160,6 +160,8 @@ export class MenuSystem extends createSystem({
   private lastDoorPreset = -1;
   private shown: boolean | null = null;
   private lastTool = '';
+  private showNewRun = false;
+  private showPlacement = false;
   private lastPreset?: ObjectPreset;
   private lastDisplay = '';
   private grip = new Vector3();
@@ -266,7 +268,7 @@ export class MenuSystem extends createSystem({
       this.strips.push([g, doc?.getElementById(`strip-${g}`)]);
       on(`group-${g}`, () =>
         this.withApp((app) => {
-          // Tapping the open group closes it; otherwise open it and resume its last tool.
+          // Browsing never changes the active tool.
           if (this.group === g) {
             this.setGroup(null);
             this.setObjectPicker(false);
@@ -510,7 +512,7 @@ export class MenuSystem extends createSystem({
       say(
         app,
         roomState.status === 'lost'
-          ? 'First put the plan back in place: Room > Align.'
+          ? 'First put the plan back in place: Setup > Align.'
           : 'One moment: finding where your plan is in this room.',
       );
       return;
@@ -765,7 +767,7 @@ export class MenuSystem extends createSystem({
       ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
       : marking
         ? !roomState.ready
-          ? 'Put the plan back in place (Room > Align) before marking.'
+          ? 'Put the plan back in place (Setup > Align) before marking.'
           : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`
         : toolNow === Tool.Align || toolNow === Tool.Scan
           ? message || toolHint(app, toolNow)
@@ -828,7 +830,6 @@ export class MenuSystem extends createSystem({
         btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
       // The footer: the current tool's own controls, and Done to go back to selecting.
       this.doc?.getElementById('cutout-shape')?.setProperties({ display: tool === Tool.Cutout ? 'flex' : 'none' });
-      this.doc?.getElementById('finish')?.setProperties({ display: tool === Tool.Walls ? 'flex' : 'none' });
       const placing = tool !== Tool.None && tool !== Tool.Select && tool !== Tool.Workspace;
       const walls = tool === Tool.Walls || tool === Tool.RealWall;
       const doors = tool === Tool.Doors || tool === Tool.RealDoor;
@@ -841,9 +842,21 @@ export class MenuSystem extends createSystem({
       this.doc
         ?.getElementById('door-planned')
         ?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
-      this.doc?.getElementById('tool-controls')?.setProperties({ display: placing ? 'flex' : 'none' });
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
-      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: `Done (${toolName})` });
+      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: tool === Tool.Walls ? 'Done' : `Done (${toolName})` });
+    }
+    // Hide placement options while browsing another tray. Keep the tool
+    // and any in-progress corner intact until the user picks a replacement.
+    const showPlacement = tool !== Tool.None && tool !== Tool.Select && tool !== Tool.Workspace &&
+      !(PLACE_TOOLS.has(tool) && this.group !== null);
+    if (this.showPlacement !== showPlacement) {
+      this.showPlacement = showPlacement;
+      this.doc?.getElementById('tool-controls')?.setProperties({ display: showPlacement ? 'flex' : 'none' });
+    }
+    const showNewRun = tool === Tool.Walls && (app.getValue(AppState, 'chain') ?? 0) >= 2;
+    if (this.showNewRun !== showNewRun) {
+      this.showNewRun = showNewRun;
+      this.doc?.getElementById('finish')?.setProperties({ display: showNewRun ? 'flex' : 'none' });
     }
     if (tool === Tool.Doors) {
       const width = app.getValue(AppState, 'doorWidth');
