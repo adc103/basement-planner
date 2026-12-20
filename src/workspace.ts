@@ -1,3 +1,7 @@
+import {RightSelectTracker} from './input/right-select.js';
+import {worldToPlan} from './core/alignment.js';
+import {INCH_M} from './core/units.js';
+import {sizeAtHit} from './core/local-size.js';
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
 import { discardCapture,lastCapture } from './capture/photo-diagnostics.js';
@@ -156,6 +160,40 @@ export class WorkspaceSystem extends createSystem({
   private selectedKind = '';
   private selectedId = '';
   private paintedMarks = -1;
+  private readonly sizing=new RightSelectTracker();
+  private readonly sizePoint=new Vector3();
+  private sizeHit=false;
+  private sizeRequest?:AbortController;
+  private readonly sizeStart=()=>{
+    this.sizeHit=interaction.roomPointerActive&&surfaceProbe.hit;
+    if(this.sizeHit)this.sizePoint.copy(surfaceProbe.p);
+  };
+  private endSize(){
+    this.sizing.reset();
+    this.sizeHit=false;
+    this.sizeRequest?.abort();
+    this.sizeRequest=undefined;
+  }
+  private async sizeSurface(app:Entity){
+    this.sizeRequest?.abort();
+    const request=this.sizeRequest=new AbortController();
+    const {transform}=appContext(),epoch=roomState.alignmentEpoch,plan=this.baseId;
+    const hit={...worldToPlan(transform,this.sizePoint),z:this.sizePoint.y/INCH_M};
+    const preview=this.markings.preview;
+    preview.set();
+    try{
+      const shot=await spatialFrame(this.world.renderer,transform,undefined,request.signal,false,
+        (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref));
+      if(request.signal.aborted||!roomState.ready||roomState.alignmentEpoch!==epoch||this.baseId!==plan||
+        app.getValue(AppState,'tool')!==Tool.Size||app.getValue(AppState,'settingsOpen'))return;
+      if(!shot)return say(app,'No verified depth. Hold steady and try again.');
+      const shape=sizeAtHit(shot.frame,hit);
+      preview.set(shape);
+      say(app,shape.height?'Approximate bounds to nearby support.':'Visible face only. Depth behind it is unknown.');
+    }catch(e){
+      if(!request.signal.aborted)say(app,e instanceof Error?e.message:'Try another angle.');
+    }finally{if(this.sizeRequest===request)this.sizeRequest=undefined;}
+  }
   private measurementRevision=-1;
   private depthCheck?:AbortController;
   private checkRevision=-1;
@@ -212,6 +250,17 @@ export class WorkspaceSystem extends createSystem({
       this.voice.playback.dispose();
     });
     this.cleanupFuncs.push(
+      registerSpatialTool(this.world,['size'],{
+        id:'size',
+        onEnter:()=>{this.markings.preview.set();},
+        onUpdate:({app})=>{
+          const event=this.sizing.update(this.input.xr,this.world.renderer.xr.getSession(),this.sizeStart);
+          if(!event||event.pressedUi||!interaction.roomPointerActive)return;
+          if(!this.sizeHit)return say(app,'Aim the dot at a real surface.');
+          void this.sizeSurface(app);
+        },
+        onExit:()=>this.endSize(),
+      }),
       registerSpatialTool(this.world, ['workspace-mark'], {
         id: 'workspace-mark',
         onUpdate: ({ app }) =>{
@@ -469,6 +518,7 @@ export class WorkspaceSystem extends createSystem({
       this.chat?.clear();
       this.photoCamera.dispose();
       this.depthCheck?.abort();
+      this.endSize();
       this.markings.dispose();
     });
   }
@@ -630,7 +680,8 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
     this.markings.show(!camera && inXR && roomState.ready);
     const measurement=this.markings.preview;
-    const showing=show&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen');
+    const sizing=inXR&&app.getValue(AppState,'tool')===Tool.Size&&measurement.bounds;
+    const showing=(show||sizing)&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen');
     measurement.update(showing,marking&&this.markings.adjusting,this.player.head);
     this.checkOutline(showing&&!marking&&!this.request.busy&&!this.voice.busy&&!session.review.activeProposal);
     if(this.measurementRevision!==measurement.revision){

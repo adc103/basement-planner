@@ -18,7 +18,7 @@ Open the site in the Quest Browser and select **Enter mixed reality**.
 
 Raise your left wrist to open the dock; point and pinch (or pull the trigger)
 with your right hand. Pinching something with no tool on selects it. The dock
-always has **Select**, **Ask AI**, **Ask here**, **Undo**, **Redo** and **Measure**, plus
+always has **Select**, **Ask AI**, **Ask here**, **Undo**, **Redo**, **Size** and **Measure**, plus
 three groups:
 
 | Group | What's in it |
@@ -120,6 +120,21 @@ the results as estimates. For height, show the top and some of the surface
 the object rests on. The assistant can subtract the nearby rug, countertop
 or shelf elevation from a level top. A single point gives elevation relative
 to virtual zero and cannot establish object height by itself.
+
+### One-tap sizing
+
+Choose **Size** on the wrist, point the dot near the center of a physical
+surface and pinch or pull the trigger once. Keep the whole face in view.
+A teal frame shows the estimated extents of the connected surface, including
+round or irregular shapes. Faint guides extend down only when a level top
+has a consistent nearby lower surface. This is an estimate to that surface,
+which may not be the object's base. A cabinet front gives face dimensions
+only. Touching surfaces can merge and clutter can hide boundaries.
+
+This runs on headset depth without capturing RGB, sending a request or
+changing the plan. Select **Size** again to leave. The result stays in
+session Recall and can be adjusted in Ask AI. **Measure** still saves a
+two-point distance.
 
 ### Adjusting measurements in the room
 

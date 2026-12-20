@@ -10,6 +10,7 @@ export const Tool = {
   RealWall: 'realwall',
   RealDoor: 'realdoor',
   Measure: 'measure',
+  Size: 'size',
   Rooms: 'rooms',
   Ceiling: 'ceiling',
   Scan: 'scan',

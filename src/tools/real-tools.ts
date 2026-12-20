@@ -209,13 +209,13 @@ export class RealToolsSystem extends createSystem({
   private syncProbe(ctx: ToolContext): void {
     surfaceProbe.hit = false;
     const probing =
-      this.world.renderer.xr.getSession() !== null && (ctx.tool === Tool.Scan || ctx.mode === 'workspace-mark' || ctx.mode === 'workspace-camera');
+      this.world.renderer.xr.getSession() !== null && (ctx.tool === Tool.Scan || ctx.mode === 'size' || ctx.mode === 'workspace-mark' || ctx.mode === 'workspace-camera');
     const active =
       ctx.mode === 'measure' ||
       (ctx.mode === 'real-surface' && ctx.tool !== Placing.rect && ctx.tool !== Placing.box);
     this.setTargeting(active || probing);
     if (!probing) return;
-    this.reticleMat.visible = false;
+    this.reticleMat.visible = ctx.mode === 'size' && interaction.roomPointerActive;
     this.wallDot.visible = false;
     if (interaction.roomPointerActive && this.reticle.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') != null) {
       const h = this.currentHit();

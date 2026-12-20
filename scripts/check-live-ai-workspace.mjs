@@ -21,9 +21,16 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
             labels?.children.filter(c=>c.visible).length!==5)throw Error('Missing outline or height labels');
         const dots=group.children.filter(c=>c.geometry?.type==='SphereGeometry');
         if(dots.length!==17||dots.some(c=>c.visible))throw Error('Unexpected edit dots');
+        const bounds=measurementPath(outline,true,'fitted',0);
+        bounds.bounds=true;
+        preview.set(bounds);
+        preview.update(true,false,planSpace);
+        const rods=group.children.filter(c=>c.geometry?.type==='CylinderGeometry');
+        if(rods.filter(c=>c.visible).length!==12||labels.children.filter(c=>c.visible).length!==3)
+          throw Error('Expected three dimensions and twelve box edges');
         preview.set(measurementPath(outline.slice(0,2)));
         preview.update(true,true,planSpace);
-        if(labels.children.filter(c=>c.visible).length!==1)throw Error('Stale measurement labels');
+        if(rods.filter(c=>c.visible).length!==1||labels.children.filter(c=>c.visible).length!==1)throw Error('Stale measurement labels');
         if(dots.filter(c=>c.visible).length!==2)throw Error('Missing adjustment handles');
         preview.recall();
         if(preview.context()?.heightIn!==18)throw Error('Lost earlier object');
