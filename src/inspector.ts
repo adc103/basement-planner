@@ -118,6 +118,7 @@ export class InspectorSystem extends createSystem({
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
   private shownKey = '';
+  private detailsOpen = false;
   private planVersion = '';
   private lastInfoPlan?: Plan;
   /** The selected cut's preview line as last shown. */
@@ -654,7 +655,11 @@ export class InspectorSystem extends createSystem({
           updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
       });
     });
-    for (const [button, degrees] of [['fixture-reverse', -45], ['fixture-rotate', 45], ['fixture-quarter', 90]] as const) {
+    on(this.doc, 'fixture-details', () => {
+      this.detailsOpen = !this.detailsOpen;
+      this.planVersion = '';
+    });
+    for (const [button, degrees] of [['quick-rotate', 90], ['fixture-reverse', -45], ['fixture-rotate', 45], ['fixture-quarter', 90]] as const) {
       on(this.doc, button, edit('Rotate fixture', (id) => {
         const fixture = store().plan.fixtures.find((f) => f.id === id);
         if (fixture?.shape !== 'box' || fixture.category === 'soffit' || fixture.locked) return;
@@ -815,6 +820,7 @@ export class InspectorSystem extends createSystem({
     if (key !== this.shownKey) {
       this.closeRoomKeyboard?.();
       this.shownKey = key;
+      this.detailsOpen = false;
       this.materialCeiling = false;
       this.typing = false;
       setPanelActive(this.keypad, false);
@@ -961,7 +967,14 @@ export class InspectorSystem extends createSystem({
     ];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
     show('wall-cutout', false);
-    const surface = this.selectedMaterial(plan, kind, id);
+    const fixture = plan.fixtures.find((item) => item.id === id);
+    const furniture = kind === Selection.Fixture && fixture?.shape === 'box' &&
+      fixture.category !== 'soffit' && fixture.kind === 'new' && !fixture.locked;
+    const quick = furniture && !this.detailsOpen;
+    show('quick-rotate', quick);
+    show('fixture-details', furniture);
+    text('fixture-details-label', quick ? 'Edit' : 'Less');
+    const surface = quick ? null : this.selectedMaterial(plan, kind, id);
     show('insp-material-row', !!surface);
     if (surface) {
       text('insp-material-name', plan.materials[surface.materialId].name);
@@ -972,10 +985,9 @@ export class InspectorSystem extends createSystem({
         ?.setProperties({ disabled: surface.locked || this.materialLocked(plan, surface.materialId) });
       this.doc?.getElementById('insp-material-clear')?.setProperties({ disabled: surface.locked });
     }
-    const fixture = plan.fixtures.find((item) => item.id === id);
     show('insp-hide-real', kind === Selection.Fixture && fixture?.shape === 'box' && fixture.kind === 'real');
     const lockable = inspectorLockable(plan, kind, id);
-    show('insp-lock', !!lockable);
+    show('insp-lock', !!lockable && !quick);
     text('insp-lock-label', lockable?.locked ? 'Unlock' : 'Lock');
     show('insp-delete', kind !== Selection.HiddenRegion && !lockable?.locked);
 
@@ -1000,7 +1012,7 @@ export class InspectorSystem extends createSystem({
       live = isLiveAI(config),
       chips = inspectorAIChips(kind);
     const canSpeak = live && (config.provider !== 'custom' || !!config.sttModel);
-    show('insp-ai-row', live && (canSpeak || chips.length > 0));
+    show('insp-ai-row', !quick && live && (canSpeak || chips.length > 0));
     show('insp-speak', canSpeak);
     for (let i = 0; i < 2; i++) {
       show('insp-ai-chip-' + i, live && !!chips[i]);
@@ -1094,8 +1106,10 @@ export class InspectorSystem extends createSystem({
     } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
       text('insp-title', f.label || f.category);
-      text('insp-info', (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
-      only('fixture-row');
+      text('insp-info', quick ? 'Hold to move. Drag handles to resize.' :
+        (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
+      if (quick) only();
+      else only('fixture-row');
     } else if (panelKind(plan, kind, id) === 'pin') {
       const pin = fixtureMarkers(plan).find((item) => item.id === id)!;
       text('insp-title', MARKER_INFO[pin.type].name);

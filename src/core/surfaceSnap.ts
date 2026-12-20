@@ -39,10 +39,11 @@ interface Face {
 }
 
 /** Both faces of every wall, as lines (from the walls' drawn footprints, so corners are where they look). */
-export function wallFaces(plan: Plan): Face[] {
+export function wallFaces(plan: Plan, skipDemolished = false): Face[] {
   const fps = computeFootprints(plan);
   const out: Face[] = [];
   for (const w of plan.walls) {
+    if (skipDemolished && w.demolish) continue;
     const fp = fps.get(w.id);
     if (!fp) continue;
     for (const side of [1, -1] as const) {
@@ -165,4 +166,36 @@ export function detentYaw(yaw: number): number {
   const nearest = Math.round(yaw / step) * step;
   const offset = yaw - nearest;
   return yaw - offset * 0.85 * (1 - Math.abs(offset) / (step / 2)) ** 2;
+}
+
+/** Horizontal distance in inches from the oriented box to the nearest finite
+ * wall face. Work in box space. A separated pair is closest at an endpoint
+ * of the segment or a corner of the box. */
+export function nearestWallGap(faces: readonly Face[], box: {
+  x: number; y: number; z: number; yaw: number; width: number; depth: number;
+}): number {
+  const c = Math.cos(box.yaw), s = Math.sin(box.yaw);
+  const w = box.width / 2, h = box.depth / 2;
+  let best = Infinity;
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i]!;
+    if (face.height <= box.z) continue;
+    const rx = face.a.x - box.x, ry = face.a.y - box.y;
+    const ax = rx * c + ry * s, ay = ry * c - rx * s;
+    const dx = face.d.x * c + face.d.y * s, dy = face.d.y * c - face.d.x * s;
+    const bx = ax + dx * face.len, by = ay + dy * face.len;
+    // Separating axes are the two box axes and the face normal.
+    if (Math.min(ax, bx) <= w && Math.max(ax, bx) >= -w &&
+        Math.min(ay, by) <= h && Math.max(ay, by) >= -h &&
+        Math.abs(ax * dy - ay * dx) <= w * Math.abs(dy) + h * Math.abs(dx)) return 0;
+    best = Math.min(best,
+      Math.hypot(Math.max(0, Math.abs(ax) - w), Math.max(0, Math.abs(ay) - h)),
+      Math.hypot(Math.max(0, Math.abs(bx) - w), Math.max(0, Math.abs(by) - h)));
+    for (let corner = 0; corner < 4; corner++) {
+      const x = (corner & 1 ? w : -w) - ax, y = (corner & 2 ? h : -h) - ay;
+      const t = x * dx + y * dy;
+      if (t >= 0 && t <= face.len) best = Math.min(best, Math.abs(x * dy - y * dx));
+    }
+  }
+  return best;
 }
