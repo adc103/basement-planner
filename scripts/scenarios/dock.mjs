@@ -40,8 +40,10 @@ check('all five tool buttons fit on one row', fits(tools, toolKeys) &&
 setState(app,'tool','none');
 await clickUi('tool-select');
 check('Select enters explicit neutral mode',state(app).tool==='select' && /point at any wall/i.test(state(app).message));
+check('wrist action reads Done in select mode', dockLayout('#select-label').elements[0]?.text === 'Done');
 await clickUi('tool-select');
 check('Select toggles back to quiet walk-around',state(app).tool==='none'&&state(app).activeToolMode==='inactive');
+check('wrist action reads Select in none mode', dockLayout('#select-label').elements[0]?.text === 'Select');
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();

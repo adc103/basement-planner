@@ -77,9 +77,13 @@ check('a plain floor box gets a native contact shadow', Math.abs(shadow().values
 const planned = cli(['ecs','find'],{namePattern:'^PlannedWalls$'}).result.entities[0];
 check('planned wall fill has soft occlusion', cli(['ecs','query'],{entityIndex:planned.entityIndex}).result.components.some(c=>c.componentId==='DepthOccludable' && c.values.mode==='MinMaxSoftOcclusion'));
 const originalShadowIndex = shadowEntity().entityIndex;
+const plusX = () => inspect('#fixture-width-more').layout.relativeCenter[0];
+const initialPlusX = plusX();
 await clickUi('fixture-width-val');
 for(const key of ['k2','k5','kdecimal','k5','kok'])await clickUi(key);
 check('fixture width keypad accepts fractional inches',inspect('#fixture-width-value')?.text.includes('1/2'));
+check('fractional inches keep the steppers aligned', Math.abs(plusX() - initialPlusX) < 1 &&
+  Math.abs(inspect('#fixture-z-more').layout.relativeCenter[0] - initialPlusX) < 1);
 check('resizing reuses the shadow entity and updates its width', shadowEntity().entityIndex===originalShadowIndex &&
   Math.abs(shadow().values.size[0]-25.5*.0254*1.15)<.001);
 
@@ -110,6 +114,11 @@ await clickUi('fixture-height-more');
 const anchorAfter = spatial().anchor.position;
 check('selected fixture resizing updates the live Inspector ribbon endpoint', spatial().leader.mesh && anchorAfter[1] > anchorBefore[1]);
 const yawBefore = state(app).selectedYaw;
+await clickUi('fixture-quarter');
+check('quarter turn rotates by 90 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 2) < 0.02);
+await clickUi('fixture-reverse');
+await clickUi('fixture-reverse');
+check('two reverse turns restore orientation', Math.abs(state(app).selectedYaw - yawBefore) < 0.02);
 await clickUi('fixture-rotate');
 check('Inspector Rotate turns a floor fixture 45 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) < 0.02);
 await clickUi('insp-close');
