@@ -1,9 +1,12 @@
+import { settle } from '../core/edit-motion.js';
+import { reducedMotion } from './motion-preference.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { CanvasTexture, DoubleSide, Euler, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
 
 const WIDTH = 2048, HEIGHT = 112;
 const MAX_PITCH = Math.PI * 25 / 180;
 interface Slot {
+  age: number;
   mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -51,7 +54,7 @@ export class DimensionHUD {
       mesh.frustumCulled = false;
       mesh.visible = false;
       this.root.add(mesh);
-      this.slots.push({ mesh, canvas, ctx, texture, text: '', width: canvas.width, pixelHeight: HEIGHT, maxWidthPx: 0, height: .065 });
+      this.slots.push({ age: 0, mesh, canvas, ctx, texture, text: '', width: canvas.width, pixelHeight: HEIGHT, maxWidthPx: 0, height: .065 });
     }
   }
   show(index: number, text: string, pos: Pick<Vector3, 'x'|'y'|'z'>, height = 0.065, maxWidth = Infinity): void {
@@ -89,12 +92,12 @@ export class DimensionHUD {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.beginPath();
       ctx.roundRect(2, 2, slot.width - 4, slot.pixelHeight - 4, 32);
-      ctx.fillStyle = 'rgba(24,26,31,0.92)';
+      ctx.fillStyle = 'rgba(14,34,33,0.95)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(220,230,245,0.55)';
+      ctx.strokeStyle = 'rgba(163,230,209,0.58)';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = '#f5fffa';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < count; i++) {
         ctx.fillText(lines[i]!, padding, (i + .5) * lineHeight + 2);
@@ -111,11 +114,21 @@ export class DimensionHUD {
   }
   /** Re-evaluate visible labels even when their text and anchors have not changed.
    * The scratch vectors and each mesh's original height are reused. */
-  updateScale(head:Object3D):void {
+  updateScale(head: Object3D, dt?: number): void {
+    // The AI and measurement previews drive their own opacity. Only tool
+    // labels and wrist hints opt in. A changing value never restarts the fade.
+    const animate = dt !== undefined && dt > 0 && !reducedMotion();
     head.getWorldPosition(this.viewer);
     this.root.getWorldQuaternion(this.inverseRootRotation).invert();
     for (const slot of this.slots) {
-      if (!slot.mesh.visible) continue;
+      if (!slot.mesh.visible) {
+        slot.age = 0;
+        continue;
+      }
+      if (dt !== undefined) {
+        slot.age = animate ? Math.min(.12, slot.age + dt) : .12;
+        slot.mesh.material.opacity = .55 + .45 * settle(slot.age, .12);
+      }
       slot.mesh.getWorldPosition(this.direction);
       this.direction.subVectors(this.viewer, this.direction);
       const horizontal = Math.hypot(this.direction.x, this.direction.z);

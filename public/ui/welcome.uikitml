@@ -16,14 +16,14 @@
   }
 
   .eyebrow {
-    color: #6b5a00;
+    color: #205d4a;
     font-size: 14px;
     font-weight: 700;
     letter-spacing: 1.4px;
   }
 
   .eyebrow:dark {
-    color: #f5d90a;
+    color: #91e8cb;
   }
 
   .heading {
@@ -67,6 +67,8 @@
   .button-label {
     transform-translate-y: 1px;
   }
+  .tactile:hover { background-color: #385b54; }
+  .tactile:active { background-color: #1d453d; }
 </style>
 <Panel class="panel-root">
   <div class="panel-content">
@@ -76,37 +78,37 @@
     <div id="welcome-room" class="body" style="display: none">Space Setup knows this room's walls.</div>
     <div id="dev-stats" class="dev" style="display: none">-- fps</div>
   </div>
-  <Button id="start-import" class="button" style="display: none">
+  <Button id="start-import" class="button tactile" style="display: none">
     <ButtonIcon>
       <House></House>
     </ButtonIcon>
     <ButtonLabel class="button-label">Use this room</ButtonLabel>
   </Button>
-  <Button id="start-align" class="button" style="display: none">
+  <Button id="start-align" class="button tactile" style="display: none">
     <ButtonLabel class="button-label">Align</ButtonLabel>
   </Button>
-  <Button id="start-scan" class="button" style="display: none">
+  <Button id="start-scan" class="button tactile" style="display: none">
     <ButtonIcon>
       <ScanLine></ScanLine>
     </ButtonIcon>
     <ButtonLabel class="button-label">Scan room</ButtonLabel>
   </Button>
-  <Button id="start-draw" class="button" variant="secondary" style="display: none">
+  <Button id="start-draw" class="button tactile" variant="secondary" style="display: none">
     <ButtonLabel class="button-label">Draw walls manually</ButtonLabel>
   </Button>
-  <Button id="start-ok" class="button" variant="secondary" style="display: none">
+  <Button id="start-ok" class="button tactile" variant="secondary" style="display: none">
     <ButtonIcon>
       <Check></Check>
     </ButtonIcon>
     <ButtonLabel id="start-ok-label" class="button-label">Got it</ButtonLabel>
   </Button>
-  <Button id="xr-button" class="button">
+  <Button id="xr-button" class="button tactile">
     <ButtonIcon>
       <RectangleGoggles></RectangleGoggles>
     </ButtonIcon>
     <ButtonLabel class="button-label">Enter mixed reality</ButtonLabel>
   </Button>
-  <Button id="exit-button" class="button" style="display: none">
+  <Button id="exit-button" class="button tactile" style="display: none">
     <ButtonIcon>
       <LogIn></LogIn>
     </ButtonIcon>

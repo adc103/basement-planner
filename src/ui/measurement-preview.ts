@@ -1,3 +1,4 @@
+import { reducedMotion } from './motion-preference.js';
 import {ObjectMemory} from '../core/object-memory.js';
 import {OutlineCheck,perimeter} from '../core/outline-tracking.js';
 import type {Frame} from '../core/photo-measure.js';
@@ -23,7 +24,6 @@ export class MeasurementPreview{
   private readonly outline=material(0x84eddf);
   private readonly guide=material(0x84eddf);
   private readonly recent:MeasurementEdit[]=[];
-  private readonly reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):undefined;
   private started=-1;
   private readonly lengths=new Float32Array(limit);
   private readonly handles=Array.from({length:limit},()=>new Mesh(this.dot,this.colors.depth));
@@ -201,9 +201,9 @@ export class MeasurementPreview{
     this.hover=editing?(this.drag>=0?this.drag:this.nearest()):-1;
     const now=performance.now();
     if(this.started<0)this.started=now;
-    const remaining=editing||this.reduced?.matches?0:Math.max(0,1-(now-this.correctedAt)/230);
+    const remaining=editing||reducedMotion()?0:Math.max(0,1-(now-this.correctedAt)/230);
     this.root.position.copy(this.correction).multiplyScalar(remaining*remaining);
-    const elapsed=editing||this.reduced?.matches?500:now-this.started;
+    const elapsed=editing||reducedMotion()?500:now-this.started;
     const reveal=1-Math.pow(1-Math.min(1,elapsed/240),3);
     this.outline.opacity=.88*reveal;
     for(let i=0;i<points.length;i++){

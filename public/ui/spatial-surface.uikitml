@@ -4,8 +4,8 @@
   .title { font-size: 22px; font-weight: 600; color: #f4f4f5; flex-shrink: 1; }
   .status { font-size: 15px; color: #b8bbc0; }
   .pill { width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: .65; align-self: center; pointer-events: none; }
-  .tactile:hover { background-color: #465563; }
-  .tactile:active { background-color: #253f50; }
+  .tactile:hover { background-color: #385b54; }
+  .tactile:active { background-color: #1d453d; }
 </style>
 <Panel id="spatial-surface-root" class="root">
   <div class="header">

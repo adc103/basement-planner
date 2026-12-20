@@ -1,5 +1,8 @@
+import { interaction } from '../input/interaction-router.js';
+import { reducedMotion } from './motion-preference.js';
+import { settle } from '../core/edit-motion.js';
 import { FLOATING_PANEL_IDS } from '../input/panel-pointer.js';
-import { createSystem, Euler, Quaternion, Vector3, type Object3D } from '@iwsdk/core';
+import { createSystem, Euler, Quaternion, Vector3, type UIKit, type UIKitMLAsset, type Object3D } from '@iwsdk/core';
 
 const position = new Vector3(), viewer = new Vector3(), forward = new Vector3(), offset = new Vector3();
 const rotation = new Quaternion(), yaw = new Euler(0, 0, 0, 'YXZ');
@@ -38,24 +41,54 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
   return forward.dot(offset.normalize()) < Math.cos(maxAngleDeg * Math.PI / 180);
 }
 
-// Panel transforms keep their authored scale; only visible opening transitions
-// animate. Closing is immediate for hit-testing and compositor safety.
-export class FloatingPanelMotionSystem extends createSystem({}){
-  private readonly panels:{object:Object3D;scale:Vector3;visible:boolean;elapsed:number}[]=[];
-  init():void{
-    for(const id of FLOATING_PANEL_IDS){
-      const object=this.world.getSceneEntity(id)?.object3D;
-      if(object)this.panels.push({object,scale:object.scale.clone(),visible:object.visible,elapsed:.16});
+const OPEN_SECONDS = .16;
+const REST = { backgroundColor: '#9daea9', opacity: .72 };
+const HELD = { backgroundColor: '#75f4cc', opacity: 1 };
+
+interface FloatingPanel {
+  object: Object3D;
+  scale: Vector3;
+  pill?: UIKit.Container | null;
+  visible: boolean;
+  held: boolean;
+  elapsed: number;
+}
+
+/** The native grab owns the pose. Settle immediately on grip, hide or reduced motion. */
+export class FloatingPanelMotionSystem extends createSystem({}) {
+  private readonly panels: FloatingPanel[] = [];
+
+  init(): void {
+    for (const id of FLOATING_PANEL_IDS) {
+      const object = this.world.getSceneEntity(id)?.object3D;
+      if (!object) continue;
+      const pill = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById<UIKit.Container>(id + '-grab-pill');
+      pill?.setProperties(REST);
+      this.panels.push({ object, scale: object.scale.clone(), pill, visible: object.visible, held: false, elapsed: OPEN_SECONDS });
     }
-    this.cleanupFuncs.push(()=>{for(const p of this.panels)p.object.scale.copy(p.scale);this.panels.length=0;});
+    this.cleanupFuncs.push(() => {
+      for (const p of this.panels) p.object.scale.copy(p.scale);
+      this.panels.length = 0;
+    });
   }
-  update(delta:number):void{
-    for(const p of this.panels){
-      if(p.object.visible!==p.visible){p.visible=p.object.visible;p.elapsed=p.visible?0:.16;p.object.scale.copy(p.scale);}
-      if(!p.visible||p.elapsed>=.16)continue;
-      p.elapsed=delta>0?Math.min(.16,p.elapsed+delta):.16;
-      const t=1-p.elapsed/.16;
-      p.object.scale.copy(p.scale).multiplyScalar(1-.06*t*t*t);
+
+  update(dt: number): void {
+    const reduced = reducedMotion();
+    for (const p of this.panels) {
+      const visible = p.object.visible;
+      const held = visible && interaction.gripPanel === p.object;
+      if (held !== p.held) {
+        p.held = held;
+        p.pill?.setProperties(held ? HELD : REST);
+      }
+      if (visible !== p.visible) {
+        p.visible = visible;
+        p.elapsed = 0;
+      }
+      if (p.elapsed >= OPEN_SECONDS) continue;
+      p.elapsed = !visible || held || reduced || dt <= 0 ? OPEN_SECONDS : Math.min(OPEN_SECONDS, p.elapsed + dt);
+      const scale = .96 + .04 * settle(p.elapsed, OPEN_SECONDS);
+      p.object.scale.copy(p.scale).multiplyScalar(scale);
     }
   }
 }

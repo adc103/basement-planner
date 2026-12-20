@@ -1,3 +1,4 @@
+import { reducedMotion } from '../ui/motion-preference.js';
 import { hoverScale, revealScale } from '../core/edit-motion.js';
 import { Placing } from '../app/active-tool.js';
 import { say } from '../app/say.js';
@@ -583,7 +584,7 @@ export class EditToolsSystem extends createSystem({
       this.armed = null;
     }
 
-    this.refreshSelectionVisuals(app, tool);
+    this.refreshSelectionVisuals(app, tool, delta);
     if (this.handlesAnimating) this.animateHandles(delta);
     this.handleGroup.visible = interaction.roomPointerActive;
     if (!interaction.roomPointerActive) {
@@ -1101,7 +1102,7 @@ export class EditToolsSystem extends createSystem({
     if (key === this.handlesKey && this.handlesPlan === plan) return;
     this.handlesPlan = plan;
     this.handlesKey = key;
-    if (id !== this.handleOwner || !this.handles.length) this.revealAge = 0;
+    if (id !== this.handleOwner || !this.handles.length) this.revealAge = reducedMotion() ? 1 : 0;
     this.handleOwner = id;
     this.setHandles(handlesFor(plan, kind, id, side));
     let info = '';
@@ -1159,14 +1160,15 @@ export class EditToolsSystem extends createSystem({
   }
 
   private animateHandles(dt: number): void {
-    this.revealAge += dt;
+    const reduced = reducedMotion();
+    this.revealAge = reduced ? 1 : this.revealAge + dt;
     const reveal = revealScale(this.revealAge);
     this.handlesAnimating = reveal < 1;
     for (let i = 0; i < this.handles.length; i++) {
       const h = this.handles[i], mesh = this.handleMeshes[i];
       const target = this.baseScale(h) * (h === this.hoverHandle ? 1.35 : 1);
       if (mesh.scale.x === target && reveal === 1) continue;
-      const size = reveal < 1 ? this.baseScale(h) * reveal : hoverScale(mesh.scale.x, target, dt);
+      const size = reduced ? target : reveal < 1 ? this.baseScale(h) * reveal : hoverScale(mesh.scale.x, target, dt);
       this.scaleHandle(mesh, h, size);
       if (size !== target) this.handlesAnimating = true;
     }
@@ -2282,7 +2284,7 @@ export class EditToolsSystem extends createSystem({
 
   private clearancePlan?: Plan;
   private clearance = '';
-  private refreshSelectionVisuals(app: Entity, tool: string): void {
+  private refreshSelectionVisuals(app: Entity, tool: string, dt: number): void {
     const plan = editTarget().plan,
       t = appContext().transform;
     let kind = '',
@@ -2320,6 +2322,7 @@ export class EditToolsSystem extends createSystem({
     }
     feedback.edge('hover', !drag && id ? id : null);
     this.hoverVisual.show(plan, t, kind, id, color);
+    this.hoverVisual.updateHover(dt, color === SELECTION_COLOR.hover && !reducedMotion());
     const selected = app.getValue(AppState, 'selectedId') ?? '';
     const selectedKind = app.getValue(AppState, 'selectedKind') ?? '';
     const { session } = appContext(),
