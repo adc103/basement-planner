@@ -1008,7 +1008,7 @@ export class InspectorSystem extends createSystem({
     }
     if (fixture) {
       show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
-      const angle = Math.round(fixture.yaw * 180 / Math.PI);
+      const angle = fixture.shape === 'box' ? Math.round(fixture.yaw * 180 / Math.PI) : 0;
       text('fixture-angle', 'Turn ' + ((angle % 360 + 360) % 360) + '°');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
       const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
