@@ -19,31 +19,20 @@ import {
   type Entity,
   type Object3D,
 } from '@iwsdk/core';
+import { planSpace } from '../app/plan-space.js';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
 import { addWallBetween, clearSpan } from '../core/ops.js';
 import { prismPositions } from '../core/prismMesh.js';
-import { SnapMotion } from '../core/edit-motion.js';
-import { defaultSnapOptions, primaryAxis, snap, type SnapKind, type SnapResult } from '../core/snapping.js';
+import { reducedMotion } from '../ui/motion-preference.js';
+import { SNAP_COLOR } from '../ui/snap-visuals.js';
+import { CornerMotion, SnapMotion } from '../core/edit-motion.js';
+import { defaultSnapOptions, primaryAxis, snap, type SnapResult } from '../core/snapping.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { setPositions, reservePositions, updateDashDistances } from '../ui/dynamic-geometry.js';
-
-/** Cursor colours by snap kind: corners orange, guides blue, plain grey. */
-const SNAP_COLOR: Record<SnapKind, number> = {
-  endpoint: 0xf97316,
-  midpoint: 0xf97316,
-  intersection: 0xf97316,
-  edge: 0xf59e0b,
-  follow: 0x38bdf8,
-  angle: 0x38bdf8,
-  perpendicular: 0x38bdf8,
-  extension: 0x38bdf8,
-  grid: 0xe5e7eb,
-  free: 0xe5e7eb,
-};
 
 const MAX_RAY_M = 15;
 const GUIDE_REACH_M = 0.6;
@@ -59,6 +48,9 @@ export class WallsToolSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private readonly snapMotion = new SnapMotion();
+  private readonly confirmation = new CornerMotion();
+  private corner!: Mesh<RingGeometry, MeshBasicMaterial>;
+  private ripple!: Mesh<RingGeometry, MeshBasicMaterial>;
   private cursor!: Mesh;
   private cursorMat!: MeshBasicMaterial;
   private band!: Mesh;
@@ -95,9 +87,13 @@ export class WallsToolSystem extends createSystem({
     this.cursor.name = 'WallsCursor';
     this.addObject(this.cursor);
 
+    // Fixed floor marks are separate from the moving aim ring. No ray targets.
+    this.corner = this.floorMark('WallCorner', 0, .019);
+    this.ripple = this.floorMark('WallConfirmation', .031, .037);
+
     this.band = new Mesh(
       new BufferGeometry(),
-      new MeshBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.12, depthWrite: false }),
+      new MeshBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: 0.14, depthWrite: false }),
     );
     this.band.name = 'WallsPreview';
     this.band.frustumCulled = false;
@@ -105,7 +101,7 @@ export class WallsToolSystem extends createSystem({
     this.addObject(this.band);
     this.outline = new LineSegments(
       new BufferGeometry(),
-      new LineBasicMaterial({ color: 0xf5d90a, transparent: true, opacity: 0.95 }),
+      new LineBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: 0.95 }),
     );
     this.outline.name = 'WallsPreviewOutline';
     this.outline.frustumCulled = false;
@@ -130,7 +126,9 @@ export class WallsToolSystem extends createSystem({
       }),
     );
     this.cleanupFuncs.push(() => {
-      for (const o of [this.cursor, this.band, this.outline, this.guides]) {
+      this.corner.removeFromParent();
+      this.ripple.removeFromParent();
+      for (const o of [this.cursor, this.corner, this.ripple, this.band, this.outline, this.guides]) {
         o.geometry.dispose();
         (o.material as MeshBasicMaterial).dispose();
       }
@@ -142,6 +140,24 @@ export class WallsToolSystem extends createSystem({
       if (reason !== 'edit') this.endChain(this.queries.app.entities.values().next().value);
     });
     this.cleanupFuncs.push(unsubscribe);
+  }
+
+  private floorMark(name: string, inner: number, outer: number): Mesh<RingGeometry, MeshBasicMaterial> {
+    const mark = new Mesh(new RingGeometry(inner, outer, 40), new MeshBasicMaterial({
+      color: 0x75f4cc, transparent: true, depthWrite: false, depthTest: false, toneMapped: false,
+    }));
+    mark.name = name;
+    mark.rotation.x = -Math.PI / 2;
+    mark.pointerEvents = 'none';
+    mark.renderOrder = RENDER_ORDER.wallCursor + 1;
+    planSpace.add(mark);
+    return mark;
+  }
+
+  private confirmCorner(point: Vec2, closed: boolean): void {
+    this.corner.position.set(point.x * INCH_M, .004, point.y * INCH_M);
+    this.ripple.position.copy(this.corner.position);
+    this.confirmation.accept(closed);
   }
 
   private addObject(obj: Object3D): Entity {
@@ -180,8 +196,16 @@ export class WallsToolSystem extends createSystem({
     const target = this.current && this.current.kind !== 'free' && this.current.kind !== 'grid'
       ? (this.current.targetId ?? this.current.kind) : null;
     feedback.edge('snap', target);
-    const radius = this.snapMotion.step(target, dt);
+    const reduced = reducedMotion();
+    const radius = reduced ? 1 : this.snapMotion.step(target, dt);
     if (this.cursor.scale.x !== radius) this.cursor.scale.setScalar(radius);
+    this.confirmation.step(dt, reduced);
+    this.corner.visible = interaction.roomPointerActive && this.confirmation.showPoint;
+    this.ripple.visible = this.corner.visible && this.confirmation.opacity > 0;
+    if (this.ripple.visible) {
+      this.ripple.scale.setScalar(this.confirmation.radius);
+      this.ripple.material.opacity = this.confirmation.opacity;
+    }
     this.drawPreview(app);
   }
 
@@ -225,6 +249,8 @@ export class WallsToolSystem extends createSystem({
       return;
     }
     if (!this.last || !this.first) {
+      this.confirmCorner(p, false);
+      feedback.emit('tap');
       this.first = p;
       this.last = p;
       this.chain = 1;
@@ -251,9 +277,11 @@ export class WallsToolSystem extends createSystem({
     const closed = this.chain >= 2 && dist(p, this.first) < 0.5;
     if (closed) {
       this.endChain(app, 'Loop closed. Pick a new start corner.');
+      this.confirmCorner(p, true);
       return;
     }
     this.last = p;
+    this.confirmCorner(p, false);
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
     say(
@@ -263,6 +291,8 @@ export class WallsToolSystem extends createSystem({
   }
 
   private endChain(app?: Entity, message?: string): void {
+    this.confirmation.reset();
+    this.corner.visible = this.ripple.visible = false;
     this.first = null;
     this.last = null;
     this.chain = 0;
@@ -383,6 +413,7 @@ export class WallsToolSystem extends createSystem({
   }
 
   private hideAll(): void {
+    this.corner.visible = this.ripple.visible = false;
     this.cursor.visible = false;
     this.band.visible = false;
     this.outline.visible = false;

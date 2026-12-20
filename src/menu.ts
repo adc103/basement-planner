@@ -41,9 +41,8 @@ type GroupId = 'room' | 'add' | 'view';
 /**
  * Dock groups and their tools. Room: getting the real room in and lined up.
  * Add: things to place (picking one closes the picker). View: how things
- * show. Measure is a button of its own; selecting needs no tool (a pinch with
- * no tool on selects), and Cut-out, Remove, Move and Thickness live on the
- * selected thing's panel.
+ * show. Select toggles editing. Cut-out, Remove, Move and Thickness live
+ * on the selected item.
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
@@ -774,6 +773,7 @@ export class MenuSystem extends createSystem({
           : '';
     context.reviewSummary = review.activeProposal?.summary ?? '';
     context.toolHint =
+      toolNow === Tool.None ? 'Choose Select to edit or Add to build.' :
       toolHint(app, toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
     const selection = app.getValue(AppState, 'selectedKind');
     context.selectionSummary =
@@ -800,7 +800,7 @@ export class MenuSystem extends createSystem({
       this.hintPos.set(0, -0.235, -0.9).applyQuaternion(this.headQuat).add(this.head);
       this.hints.show(1, toast, this.hintPos, 0.046, 0.64);
     } else this.hints.hide(1);
-    this.hints.updateScale(this.player.head);
+    this.hints.updateScale(this.player.head, delta);
     // Scan controls appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
     if (hasScan !== this.hasScan) {

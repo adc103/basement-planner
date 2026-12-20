@@ -115,7 +115,7 @@ export class ToolHostSystem extends createSystem({ app: { required: [AppState] }
     this.contact?.begin(dt, (session as {frameRate?: number} | null)?.frameRate ?? 90);
     this.lifecycle!.step(app, mode, active, this.routes.tools.get(route), dt, this.routes.probe);
     this.contact?.end();
-    this.hud.updateScale(this.player.head);
+    this.hud.updateScale(this.player.head, dt);
     app.setValue(AppState,'activeToolMode',mode);
     app.setValue(AppState,'dimensionHudCount',this.hud.visibleCount);
   }

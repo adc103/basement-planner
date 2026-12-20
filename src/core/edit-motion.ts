@@ -28,3 +28,43 @@ export class SnapMotion {
     return 1 + 0.32 * remaining * remaining;
   }
 }
+
+/** A single settle, with no overshoot or change to the interaction pose. */
+export function settle(elapsed: number, duration: number): number {
+  const remaining = 1 - Math.min(1, Math.max(0, elapsed / duration));
+  return 1 - remaining * remaining * remaining;
+}
+
+/** The last accepted corner stays pinned while the cursor moves on.
+ * A closed loop gets the same confirmation, then clears the marker. */
+export class CornerMotion {
+  private age = 0;
+  private pinned = false;
+  private active = false;
+  radius = 1;
+  opacity = 0;
+
+  accept(closed: boolean): void {
+    this.pinned = !closed;
+    this.active = true;
+    this.age = 0;
+  }
+
+  reset(): void {
+    this.active = false;
+    this.pinned = false;
+    this.opacity = 0;
+    this.radius = 1;
+  }
+
+  step(dt: number, reduced: boolean): void {
+    if (!this.active) return;
+    this.age = Math.min(.24, this.age + Math.max(0, dt));
+    const t = reduced ? 1 : settle(this.age, .24);
+    this.radius = 1 + 1.7 * t;
+    this.opacity = reduced ? 0 : .88 * (1 - this.age / .24);
+    if (this.age >= .24) this.active = false;
+  }
+
+  get showPoint(): boolean { return this.pinned || this.active; }
+}

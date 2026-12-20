@@ -52,7 +52,7 @@
     gap: 6px;
     padding-top: 10px;
     border-top-width: 1px;
-    border-color: #8a8d94;
+    border-color: #62756f;
   }
 
   #dock-review {
@@ -94,8 +94,8 @@
     overflow: hidden;
     flex-shrink: 0;
   }
-  .tactile:hover { background-color: #465563; }
-  .tactile:active { background-color: #253f50; }
+  .tactile:hover { background-color: #385b54; }
+  .tactile:active { background-color: #1d453d; }
 </style>
 <Panel id="menu-root" class="root">
   <div class="content">

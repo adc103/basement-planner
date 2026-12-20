@@ -1,3 +1,4 @@
+import { settle } from '../core/edit-motion.js';
 import type { Guide } from '../core/ai-guides.js';
 import { faceAt, findRoomFaces } from '../core/rooms.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
@@ -28,6 +29,7 @@ export class SelectionVisuals {
   private readonly edge = [new Vector3(), new Vector3()];
   private last?: Plan;
   private kind = '';
+  private hoverAge = 0;
   private id = '';
   private readonly pose = new Vector3(Infinity, Infinity, Infinity);
   private segments = 0;
@@ -65,7 +67,19 @@ export class SelectionVisuals {
     this.mesh.renderOrder = RENDER_ORDER.selection;
     this.mesh.visible = false;
   }
+  /** A short brightness rise on acquiring a target. A release, deletion,
+   * drag or clearance warning must take effect on the very first frame. */
+  updateHover(dt: number, animate: boolean): void {
+    if (!animate || !this.mesh.visible) {
+      this.hoverAge = 0;
+      return;
+    }
+    this.hoverAge = dt > 0 ? Math.min(.11, this.hoverAge + dt) : .11;
+    // show() restores the semantic colour each frame before this modulation.
+    this.mesh.material.color.multiplyScalar(.45 + .55 * settle(this.hoverAge, .11));
+  }
   hide(): void {
+    this.hoverAge = 0;
     this.mesh.visible = false;
   }
   dispose(): void {
@@ -78,6 +92,7 @@ export class SelectionVisuals {
       this.hide();
       return;
     }
+    if (this.id !== id || this.kind !== kind) this.hoverAge = 0;
     if (
       this.last !== plan ||
       this.kind !== kind ||

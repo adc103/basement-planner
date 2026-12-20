@@ -1,3 +1,4 @@
+import { reducedMotion } from './motion-preference.js';
 import {
   BufferAttribute, BufferGeometry, DepthOccludable, Mesh, MeshBasicMaterial,
   OcclusionShadersMode, type Entity, type World,
@@ -55,7 +56,7 @@ export class WallContact {
   begin(dt: number, hz: number): void {
     this.submitted = false;
     this.dt = dt;
-    this.allowed = this.budget.step(dt, hz);
+    this.allowed = !reducedMotion() && this.budget.step(dt, hz);
   }
 
   aim(plan: Plan, hit: WallPick, theta: number): void {

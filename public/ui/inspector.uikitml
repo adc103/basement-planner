@@ -47,7 +47,7 @@
   }
 
   .section:dark {
-    color: #a6aab3;
+    color: #a6cebf;
   }
 
   .chips {
@@ -55,8 +55,8 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .tactile:hover { background-color: #465563; }
-  .tactile:active { background-color: #253f50; }
+  .tactile:hover { background-color: #385b54; }
+  .tactile:active { background-color: #1d453d; }
 </style>
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">

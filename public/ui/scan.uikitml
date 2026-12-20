@@ -39,36 +39,38 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .tactile:hover { background-color: #385b54; }
+  .tactile:active { background-color: #1d453d; }
 </style>
 <Panel id="scan-panel-root" class="root">
   <div class="content">
     <div id="scan-title" class="title">Line up the scan</div>
     <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align.</div>
     <div class="row">
-      <Button id="scan-turn90" variant="secondary">
+      <Button class="tactile" id="scan-turn90" variant="secondary">
         <ButtonLabel>Turn 90</ButtonLabel>
       </Button>
-      <Button id="scan-left" variant="secondary">
+      <Button class="tactile" id="scan-left" variant="secondary">
         <ButtonLabel>-1 deg</ButtonLabel>
       </Button>
-      <Button id="scan-right" variant="secondary">
+      <Button class="tactile" id="scan-right" variant="secondary">
         <ButtonLabel>+1 deg</ButtonLabel>
       </Button>
     </div>
     <div class="row">
-      <Button id="scan-fit" variant="primary">
+      <Button class="tactile" id="scan-fit" variant="primary">
         <ButtonLabel>Auto-align</ButtonLabel>
       </Button>
-      <Button id="scan-confirm" variant="primary" style="display: none">
+      <Button class="tactile" id="scan-confirm" variant="primary" style="display: none">
         <ButtonLabel>Use this fit</ButtonLabel>
       </Button>
-      <Button id="scan-next" variant="secondary" style="display: none">
+      <Button class="tactile" id="scan-next" variant="secondary" style="display: none">
         <ButtonLabel id="scan-next-label">Other fit</ButtonLabel>
       </Button>
-      <Button id="scan-show" variant="secondary">
+      <Button class="tactile" id="scan-show" variant="secondary">
         <ButtonLabel id="scan-show-label">Hide scan</ButtonLabel>
       </Button>
-      <Button id="scan-done" variant="secondary">
+      <Button class="tactile" id="scan-done" variant="secondary">
         <ButtonLabel>Done</ButtonLabel>
       </Button>
     </div>
