@@ -108,6 +108,9 @@ check('the room scan only opens once a session', !s.roomScanAvailable);
 setState(app, 'spaceSetupHidden', true);
 s = await waitFor(app, (v) => v.roomSetup === 'none', 4);
 check('if the room goes again, Scan room is not offered a second time', s.roomSetup === 'none' && !targets().some((t) => t.name === 'start-scan'), s.roomSetup);
+await clickUi('start-draw');
+s = await waitFor(app, v => v.tool === 'walls' && v.roomSetup === 'done');
+check('drawing manually closes setup without importing', s.tool === 'walls' && s.roomSetup === 'done' && s.walls === 0);
 setState(app, 'spaceSetupHidden', false);
 setState(app, 'roomCaptureEmulated', false);
 

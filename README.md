@@ -13,18 +13,21 @@ lives on the `archive/v0` branch.
 ## Using it
 
 Open the site in the Quest Browser and select **Enter mixed reality**.
+Check the room outlines and choose **Use this room**, or choose **Draw walls manually**
+to start a planned wall without importing a room. If Quest offers **Scan room**,
+you can also capture the room first.
 
 ### The wrist dock
 
 Raise your left wrist to open the dock; point and pinch (or pull the trigger)
-with your right hand. Pinching something with no tool on selects it. The dock
+with your right hand. Tap **Select** to edit, then tap it again to walk around without editing. The dock
 always has **Select**, **Ask AI**, **Ask here**, **Undo**, **Redo**, **Size** and **Measure**, plus
 three groups:
 
 | Group | What's in it |
 | --- | --- |
-| **Room** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align** (fits the plan to Space Setup's walls; if that can't settle it, asks for two real corners; then lines up an imported photo capture, with **Photo capture** to skip straight there and **Reset corners** to pick new reference corners), **Start over**. |
-| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; pinch twice to finish), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (electrical, mechanical, structure and furnishing presets: outlets, panel, furnace, drains, posts, soffits, wall frames/TVs, couches, tables, storage, custom boxes), **Hide area**. |
+| **Setup** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align** (fits the plan to Space Setup's walls; if that can't settle it, asks for two real corners; then lines up an imported photo capture, with **Photo capture** to skip straight there and **Reset corners** to pick new reference corners), **Start over**. |
+| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (electrical, mechanical, structure and furnishing presets: outlets, panel, furnace, drains, posts, soffits, wall frames/TVs, couches, tables, storage, custom boxes), **Hide area**. |
 | **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 
 On existing walls, a small field of dots spreads from your pointer when

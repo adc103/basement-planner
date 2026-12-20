@@ -12,6 +12,8 @@ import { FINISH_NAMES, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
 export function setupPlanPage(session: PlanSession, doc: Document = document): () => void {
   const drawer = doc.getElementById('plan-drawer');
   const svgBox = doc.getElementById('plan-svg');
+  const exportsBar = doc.getElementById('plan-exports');
+  const takeoffBox = doc.getElementById('plan-takeoff');
   const rooms = doc.getElementById('plan-rooms');
   const printBtn = doc.getElementById('print-plan');
   const svgBtn = doc.getElementById('download-svg');
@@ -27,12 +29,22 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     timer = null;
     dirty = false;
     const plan = session.store.plan;
+    const empty = plan.walls.length === 0;
+    if (exportsBar) exportsBar.hidden = empty;
+    for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = empty;
+    if (empty) {
+      rooms.innerHTML = '';
+      if (takeoffBox) takeoffBox.innerHTML = '';
+      svgBox.innerHTML = `<div class="plan-start">
+        <h2>Start with your room</h2>
+        <p>Open mixed reality on Quest to use a saved room or draw your first wall.</p>
+        <p>Already have a plan? Open <strong>Plans &amp; Variants</strong> to import it.</p>
+      </div>`;
+      return;
+    }
     const faces = findRoomFaces(plan);
     const resolved = resolveRooms(plan, faces);
-    svgBox.innerHTML = plan.walls.length
-      ? renderPlanSvg(plan, { title: plan.name }, { faces, rooms: resolved }) + LEGEND
-      : '<p class="empty">No walls yet. Enter AR, then import Space Setup or draw walls.</p>';
-    for (const b of [printBtn, svgBtn]) if (b) (b as HTMLButtonElement).disabled = plan.walls.length === 0;
+    svgBox.innerHTML = renderPlanSvg(plan, { title: plan.name }, { faces, rooms: resolved }) + LEGEND;
     const list = plan.settings.defaultFloorFinish !== 'none' ? floorRegions(plan, faces, resolved) : roomSummaries(plan, resolved);
     const takeoff = materialTakeoff(plan, resolved, faces);
     const totals = takeoff.flooring;
@@ -40,14 +52,13 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     const totalRows = totals
       .map((t) => `<tr><td>${FINISH_NAMES[t.finish]}</td><td>${t.areaSqFt.toFixed(0)} sq ft</td><td>buy ${t.buySqFt} sq ft (+10%)</td></tr>`)
       .join('');
-    const takeoffBox = doc.getElementById('plan-takeoff');
     if (takeoffBox) takeoffBox.innerHTML = `<h2>Material takeoff</h2><p class="empty">Estimates for planned walls. Drywall counts two faces (one on walls framed against concrete), using 4 × 8 ft sheets with 10% waste.</p>
       <dl class="takeoff"><div><dt>Studs</dt><dd>${takeoff.studs}</dd></div><div><dt>Plates</dt><dd>${Math.ceil(takeoff.plateFeet)} ft</dd></div><div><dt>Drywall</dt><dd>${takeoff.drywallSheets} sheets</dd></div></dl>
       ${takeoff.narrowHallways.length ? `<p><strong>Check hallway clearance</strong></p><ul>${takeoff.narrowHallways.map((hall) => `<li>${esc(hall.name)} · ${hall.clearIn.toFixed(1)} in between wall faces</li>`).join('')}</ul>` : ''}`;
     rooms.innerHTML = list.length
       ? `<table><thead><tr><th>Room</th><th>Area</th><th>Floor</th></tr></thead><tbody>${rows}</tbody></table>` +
         (totals.length ? `<table><thead><tr><th>Flooring</th><th>Area</th><th>To buy</th></tr></thead><tbody>${totalRows}</tbody></table>` : '')
-      : '<p class="empty">No rooms named yet. Use Add &gt; Room name in AR.</p>';
+      : '<p class="empty">Choose Add &gt; Room name on your wrist to label an enclosed room.</p>';
   };
   const schedule = () => {
     dirty = true;
