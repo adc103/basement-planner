@@ -24,7 +24,9 @@ import { roomState } from './app/plan-space.js';
 import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
-import { OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
+import type { Plan } from './core/plan.js';
+import { formatLength } from './core/units.js';
+import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
 import { OneEuroFilter } from './ui/one-euro.js';
 import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 
@@ -133,6 +135,24 @@ const HIDE_DEG = 55;
 export class MenuSystem extends createSystem({
   app: { required: [AppState] },
 }) {
+  // Use the effective plan so preview edits and undo refresh the wrist too.
+  private objectSummary(plan: Plan, id: string): string {
+    if (this.summaryPlan === plan && this.summaryId === id) return this.summaryText;
+    this.summaryPlan = plan;
+    this.summaryId = id;
+    const f = plan.fixtures.find(item => item.id === id);
+    if (!f) return this.summaryText = '';
+    const name = (f.label || f.category).trim().replace(/\s+/g, ' ').slice(0, 24);
+    const title = f.locked ? name + ' (locked)' : name;
+    const size = f.shape === 'point'
+      ? formatLength(f.z) + ' above floor'
+      : [f.width, f.depth, fixtureTop(plan, f) - f.z].map(n => formatLength(n)).join(' x ');
+    return this.summaryText = title + '  /  ' + size;
+  }
+
+  private summaryPlan?: Plan;
+  private summaryId = '';
+  private summaryText = '';
   private lastSelectTool = '';
   private panel: Entity | undefined;
   private target = new Vector3();
@@ -311,7 +331,7 @@ export class MenuSystem extends createSystem({
         this.setObjectPicker(false);
         const next = app.getValue(AppState, 'tool') === Tool.Select ? Tool.None : Tool.Select;
         this.setTool(app, next);
-        if (next === Tool.Select) say(app, 'Point at any wall, door, cutout, or object to select or hold to move.');
+        if (next === Tool.Select) say(app, 'Point at any wall, door or object and pinch to edit.');
       }),
     );
     on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
@@ -646,7 +666,8 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('preview-redo')?.setProperties({ disabled: !redo });
     }
     const { review, store } = appContext().session;
-    const hasHiddenRegions = review.effectivePlan(store.plan).hiddenRegions.length > 0;
+    const effectivePlan = review.effectivePlan(store.plan);
+    const hasHiddenRegions = effectivePlan.hiddenRegions.length > 0;
     if (hasHiddenRegions !== this.hasHiddenRegions) {
       this.hasHiddenRegions = hasHiddenRegions;
       this.doc?.getElementById('show-hidden-regions')?.setProperties({ display: hasHiddenRegions ? 'flex' : 'none' });
@@ -732,6 +753,7 @@ export class MenuSystem extends createSystem({
     }
     if (toolNow !== this.lastSelectTool) {
       this.lastSelectTool = toolNow;
+      this.doc?.getElementById<UIKit.Text>('select-label')?.setProperties({ text: toolNow === Tool.Select ? 'Done' : 'Select' });
       this.doc
         ?.getElementById('tool-select')
         ?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
@@ -774,13 +796,15 @@ export class MenuSystem extends createSystem({
     context.reviewSummary = review.activeProposal?.summary ?? '';
     context.toolHint =
       toolNow === Tool.None ? 'Choose Select to edit or Add to build.' :
-      toolHint(app, toolNow) ?? 'Point at any wall, door, cutout, or object to select or hold to move.';
+      toolHint(app, toolNow) ?? 'Point at any wall, door or object and pinch to edit.';
     const selection = app.getValue(AppState, 'selectedKind');
     context.selectionSummary =
       (toolNow === Tool.None || toolNow === Tool.Select || toolNow === Tool.Workspace) &&
       selection &&
       selection !== 'none'
-        ? 'Selected ' + selection
+        ? selection === Selection.Fixture
+          ? this.objectSummary(effectivePlan, app.getValue(AppState, 'selectedId') ?? '')
+          : 'Selected ' + selection
         : '';
     const contextual =
       changingTool ||

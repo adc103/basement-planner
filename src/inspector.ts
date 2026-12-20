@@ -654,15 +654,14 @@ export class InspectorSystem extends createSystem({
           updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
       });
     });
-    on(
-      this.doc,
-      'fixture-rotate',
-      edit('Rotate fixture', (id) => {
+    for (const [button, degrees] of [['fixture-reverse', -45], ['fixture-rotate', 45], ['fixture-quarter', 90]] as const) {
+      on(this.doc, button, edit('Rotate fixture', (id) => {
         const fixture = store().plan.fixtures.find((f) => f.id === id);
-        if (fixture?.shape !== 'box' || fixture.locked) return;
-        store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw: fixture.yaw + Math.PI / 4 }));
-      }),
-    );
+        if (fixture?.shape !== 'box' || fixture.category === 'soffit' || fixture.locked) return;
+        const yaw = fixture.yaw + degrees * Math.PI / 180;
+        store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw }));
+      }));
+    }
     on(
       this.doc,
       'fixture-kind',
@@ -1008,7 +1007,9 @@ export class InspectorSystem extends createSystem({
       if (chips[i]) text('insp-ai-chip-' + i + '-label', chips[i].label);
     }
     if (fixture) {
-      show('fixture-rotate', fixture.shape === 'box' && fixture.category !== 'soffit');
+      show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
+      const angle = Math.round(fixture.yaw * 180 / Math.PI);
+      text('fixture-angle', 'Turn ' + ((angle % 360 + 360) % 360) + '°');
       show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
       const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
       text('fixture-category-label', `Category: ${category}`);
@@ -1093,7 +1094,7 @@ export class InspectorSystem extends createSystem({
     } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
       text('insp-title', f.label || f.category);
-      text('insp-info', f.kind === 'real' ? 'Existing fixture' : 'Planned fixture');
+      text('insp-info', (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
       only('fixture-row');
     } else if (panelKind(plan, kind, id) === 'pin') {
       const pin = fixtureMarkers(plan).find((item) => item.id === id)!;

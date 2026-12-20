@@ -39,6 +39,12 @@
     gap: 8px;
   }
 
+  .dimension { align-items: center; }
+  .axis { width: 112px; flex-shrink: 0; }
+  .step { width: 60px; padding-left: 0px; padding-right: 0px; }
+  .value { flex-grow: 1; padding-left: 4px; padding-right: 4px; }
+  .turn { width: 98px; padding-left: 0px; padding-right: 0px; }
+
   .section {
     color: #5b5e66;
     font-size: 16px;
@@ -253,35 +259,40 @@
     </div>
     <div id="ceil-info" class="info">-</div>
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
+      <div id="fixture-width-row" class="row dimension">
+        <div class="info axis">Width</div>
+        <Button class="tactile step" id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile value" id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value">0 in</ButtonLabel></Button>
+        <Button class="tactile step" id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div id="fixture-depth-row" class="row dimension">
+        <div class="info axis">Depth</div>
+        <Button class="tactile step" id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile value" id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value">0 in</ButtonLabel></Button>
+        <Button class="tactile step" id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div id="fixture-height-row" class="row dimension">
+        <div class="info axis">Height</div>
+        <Button class="tactile step" id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile value" id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value">0 in</ButtonLabel></Button>
+        <Button class="tactile step" id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div class="row dimension">
+        <div class="info axis">Elevation</div>
+        <Button class="tactile step" id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+        <Button class="tactile value" id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value">0 in</ButtonLabel></Button>
+        <Button class="tactile value" id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
+        <Button class="tactile step" id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+      </div>
+      <div id="fixture-turns" class="row dimension">
+        <div class="info axis" id="fixture-angle">Turn</div>
+        <Button class="tactile turn" id="fixture-reverse" variant="secondary"><ButtonLabel>-45°</ButtonLabel></Button>
+        <Button class="tactile turn" id="fixture-rotate" variant="secondary"><ButtonLabel>+45°</ButtonLabel></Button>
+        <Button class="tactile turn" id="fixture-quarter" variant="secondary"><ButtonLabel>+90°</ButtonLabel></Button>
+      </div>
       <div class="row">
         <Button class="tactile" id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark existing</ButtonLabel></Button>
         <Button class="tactile" id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
-      </div>
-      <Button class="tactile" id="fixture-rotate" variant="secondary"><ButtonLabel>Rotate 45°</ButtonLabel></Button>
-      <div id="fixture-width-row" class="row">
-        <div class="info">Width</div>
-        <Button class="tactile" id="fixture-width-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-width-val" variant="secondary"><ButtonLabel id="fixture-width-value">0 in</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-width-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
-      </div>
-      <div id="fixture-depth-row" class="row">
-        <div class="info">Depth</div>
-        <Button class="tactile" id="fixture-depth-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-depth-val" variant="secondary"><ButtonLabel id="fixture-depth-value">0 in</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-depth-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
-      </div>
-      <div id="fixture-height-row" class="row">
-        <div class="info">Height</div>
-        <Button class="tactile" id="fixture-height-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-height-val" variant="secondary"><ButtonLabel id="fixture-height-value">0 in</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-height-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
-      </div>
-      <div class="row">
-        <div class="info">Elevation</div>
-        <Button class="tactile" id="fixture-z-less" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-elev-val" variant="secondary"><ButtonLabel id="fixture-z-value">0 in</ButtonLabel></Button>
-        <Button class="tactile" id="pin-elev-val" variant="secondary" style="display: none"><ButtonLabel id="pin-elev-value"></ButtonLabel></Button>
-        <Button class="tactile" id="fixture-z-more" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
       </div>
     </div>
     <div id="soffit-clearance-row" class="row" style="display: none">
