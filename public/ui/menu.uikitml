@@ -110,10 +110,11 @@
       <Button class="tactile dock-button icon-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
     <div class="groups">
-      <Button class="tactile" id="group-room" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
-      <Button class="tactile" id="group-add" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
-      <Button class="tactile" id="group-view" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
-      <Button class="tactile" id="tool-measure" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
+      <Button class="tactile" id="group-room" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Setup</ButtonLabel></Button>
+      <Button class="tactile" id="group-add" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Add</ButtonLabel></Button>
+      <Button class="tactile" id="group-view" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>View</ButtonLabel></Button>
+      <Button class="tactile" id="tool-size" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Size</ButtonLabel></Button>
+      <Button class="tactile" id="tool-measure" style="padding-left: 10px; padding-right: 10px" variant="secondary"><ButtonLabel>Measure</ButtonLabel></Button>
     </div>
     <div id="strip-room" class="strip">
       <Button class="tactile" id="import-room" variant="secondary">

@@ -65,6 +65,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
   ['tool-cutout', Tool.Cutout, 'Pinch two corners of the hole on a real wall.'],
+  ['tool-size', Tool.Size, 'Point at the middle of a visible face and pinch for its bounds.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Pinch the floor inside walls to name the room.'],
   ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
@@ -102,6 +103,7 @@ const TOOL_NAMES: Record<string, string> = {
   realwall: 'Trace wall',
   realdoor: 'Real door',
   measure: 'Measure',
+  size: 'Size',
   align: 'Align plan',
   rooms: 'Room name',
   ceiling: 'Ceiling',
@@ -226,6 +228,7 @@ export class MenuSystem extends createSystem({
       'tool-realwall',
       'tool-realdoor',
       'cutout-shape',
+      'tool-size',
       'tool-measure',
       'tool-ceiling',
       'tool-align',
@@ -293,7 +296,7 @@ export class MenuSystem extends createSystem({
       on(id, () =>
         this.withApp((app) => {
           const now = app.getValue(AppState, 'tool');
-          if (tool === Tool.Measure && now === Tool.Measure) return this.setTool(app, Tool.Select);
+          if ((tool === Tool.Measure || tool === Tool.Size) && now === tool) return this.setTool(app, Tool.Select);
           this.setTool(app, tool);
           // Align starts by fitting the plan to Space Setup (see AlignmentSystem).
           if (tool === Tool.Align && now !== Tool.Align) app.setValue(AppState, 'realignRequested', true);

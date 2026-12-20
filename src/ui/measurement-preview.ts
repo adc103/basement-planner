@@ -21,6 +21,7 @@ export class MeasurementPreview{
   private readonly rod=new CylinderGeometry(.0035,.0035,1,8);
   private readonly colors={depth:material(0x55cfff),adjusted:material(0x50ebb0),fitted:material(0xffbe57)};
   private readonly outline=material(0x84eddf);
+  private readonly guide=material(0x84eddf);
   private readonly recent:MeasurementEdit[]=[];
   private readonly reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):undefined;
   private started=-1;
@@ -71,6 +72,7 @@ export class MeasurementPreview{
     this.root.visible=false;
     planSpace.add(this.root);
   }
+  get bounds(){return this.active&&!!this.edit?.shape.bounds;}
   get active(){return !!this.edit&&this.epoch===roomState.alignmentEpoch;}
   get changed(){return this.active&&!!this.edit?.changed;}
   get count(){return this.edit?.shape.edges.length??0;}
@@ -90,7 +92,7 @@ export class MeasurementPreview{
       if(this.recent.length>5)this.recent.pop();
     }
     this.select(edit);
-    if(frame&&edit&&!edit.changed&&perimeter(edit.shape)){
+    if(frame&&edit&&!edit.shape.bounds&&!edit.changed&&perimeter(edit.shape)){
       this.check=new OutlineCheck();
       this.observe(frame);
     }
@@ -214,11 +216,34 @@ export class MeasurementPreview{
       this.lines[i].material=editing?this.colors[adjusted?'adjusted':sources[a]]:this.outline;
       this.lines[i].scale.y=this.lengths[i]*reveal;
     }
+    // Use spare line slots for the three uprights and four base guides.
+    // These are inferred bounds only, with no extra measurement handles.
+    if(this.bounds&&height&&edges.length===5){
+      this.guide.opacity=.38*reveal;
+      const floor=this.handles[height.bottom].position.y;
+      let slot=5;
+      for(let i=0;i<4;i++){
+        const a=this.handles[i].position,b=this.handles[(i+1)%4].position;
+        const bottom=this.lines[slot++];
+        bottom.visible=!editing;bottom.material=this.guide;
+        bottom.position.lerpVectors(a,b,.5);bottom.position.y=floor;
+        const d=this.delta.subVectors(b,a);d.y=0;
+        bottom.scale.y=d.length()*reveal;
+        if(d.lengthSq()>0)bottom.quaternion.setFromUnitVectors(this.axis,d.normalize());
+        if(i===height.top)continue;
+        const post=this.lines[slot++];
+        post.visible=!editing;post.material=this.guide;
+        post.position.copy(a);post.position.y=(a.y+floor)/2;
+        post.scale.y=Math.abs(a.y-floor)*reveal;
+        post.quaternion.identity();
+      }
+    }
     const fade=Math.max(0,Math.min(1,(elapsed-120)/200));
     // Label incident spans first. Skip dense neighbours and keep all edges
     // visible even when there are more segments than available label slots.
     let n=0;
     for(let priority=0;priority<3;priority++)for(let i=0;i<edges.length;i++){
+      if(this.bounds&&!editing&&!this.changed&&(i===2||i===3))continue;
       const e=edges[i];
       const rank=e[0]===this.hover||e[1]===this.hover?0:e[1]===height?.bottom?1:2;
       if(rank===priority)this.priority[n++]=i;
@@ -240,7 +265,7 @@ export class MeasurementPreview{
   }
   dispose(){
     this.root.removeFromParent();this.hud.dispose();
-    this.outline.dispose();this.recent.length=0;
+    this.guide.dispose();this.outline.dispose();this.recent.length=0;
     this.dot.dispose();this.rod.dispose();
     for(const m of Object.values(this.colors))m.dispose();
   }

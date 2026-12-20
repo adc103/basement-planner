@@ -5,7 +5,7 @@ import { AppState, Tool, type ToolId } from '../app-state-component.js';
 import { roomState } from '../app/plan-space.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 
-export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'hide-area'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'real-surface';
+export type ToolMode = 'inactive'|'workspace-camera'|'workspace-mark'|'hide-area'|'select'|'delete'|'walls'|'doors'|'cutout'|'rooms'|'measure'|'size'|'real-surface';
 export interface ToolContext { app: Entity; tool: ActiveTool; mode: ToolMode; dimensionHud: DimensionHUD; contact?: WallContact }
 export interface SpatialTool {
   readonly id: string;
@@ -26,6 +26,7 @@ export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, mar
     case Tool.Cutout: return 'cutout';
     case Tool.Rooms: return 'rooms';
     case Tool.Measure: return 'measure';
+    case Tool.Size: return 'size';
     case Tool.RealWall: case Tool.RealDoor: case Tool.Ceiling: case Tool.Place: return 'real-surface';
     default: return 'inactive';
   }
