@@ -27,7 +27,7 @@ three groups:
 | Group | What's in it |
 | --- | --- |
 | **Setup** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align** (match the plan to Quest's walls), **Save corners** (mark two recognizable floor corners at least 3 ft apart), **Use saved corners** (mark the same pair in order to recover placement), **Photo capture**, **Reset corners** (during alignment), **Start over**. |
-| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (Electrical, Utilities, Structure and Furniture), **Hide area**. |
+| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name** (aim to see the enclosed area, pinch to select, then point at a floor sample to preview it and tap to apply), **Objects** (Electrical, Utilities, Structure and Furniture), **Hide area**. |
 | **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 
 On existing walls, a small field of dots spreads from your pointer when

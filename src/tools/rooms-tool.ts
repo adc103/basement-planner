@@ -3,14 +3,16 @@ import { say } from '../app/say.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
 import { SnapVisuals } from '../ui/snap-visuals.js';
 import { interaction } from '../input/interaction-router.js';
-import { createSystem, Group, Vector3, type Entity, type Sprite, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
+import { BufferGeometry, createSystem, Group, LineBasicMaterial, LineSegments, Vector3, type Entity, type Sprite, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection } from '../app-state-component.js';
-import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
+import { PLAN_SPACE, planSpace } from '../app/plan-space.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { PanelScreenBounds, type ScreenBounds } from '../ui/panel-screen-bounds.js';
 import { upsertRoom } from '../core/ops.js';
-import { availableRoomName, faceAt, findRoomFaces, resolveRooms } from '../core/rooms.js';
+import { faceAt, RoomTargets, resolveRooms, uniqueRoomFaces, type RoomFace } from '../core/rooms.js';
+import { INCH_M } from '../core/units.js';
+import { reservePositions, setPositions } from '../ui/dynamic-geometry.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
@@ -37,7 +39,16 @@ export class RoomsToolSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private select = new RightSelectTracker();
-  private pending: { x: number; z: number } | null = null;
+  private targets?: RoomTargets;
+  private readonly spot = { x: 0, z: 0 };
+  private readonly point = { x: 0, y: 0 };
+  private readonly pending = { x: 0, y: 0 };
+  private pressed?: RoomTargets;
+  private readonly labelPos = new Vector3();
+  private readonly outline = new LineSegments(new BufferGeometry(),
+    new LineBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: .95, depthWrite: false, toneMapped: false }));
+  private readonly vertices: number[] = [];
+  private highlighted?: RoomFace;
   private labels!: Group;
   private o = new Vector3();
   private d = new Vector3();
@@ -47,6 +58,16 @@ export class RoomsToolSystem extends createSystem({
   private readonly cover: { panel: Entity; root: UIKit.Component<any>; bounds: ScreenBounds; active: boolean }[] = [];
 
   init(): void {
+    this.outline.name = 'RoomTargetOutline';
+    this.outline.pointerEvents = 'none';
+    this.outline.visible = false;
+    reservePositions(this.outline, 128);
+    planSpace.add(this.outline);
+    this.cleanupFuncs.push(() => {
+      this.outline.removeFromParent();
+      this.outline.geometry.dispose();
+      this.outline.material.dispose();
+    });
     this.ring = new SnapVisuals(this.world, 'RoomsCursor');
     this.cleanupFuncs.push(() => this.ring.dispose());
     this.labels = new Group();
@@ -65,7 +86,8 @@ export class RoomsToolSystem extends createSystem({
         onUpdate: (ctx) => this.onUpdate(ctx),
         onExit: () => {
           this.select.reset();
-          this.pending = null;
+          this.pressed = this.targets = undefined;
+          this.highlight(undefined);
           this.ring.hide();
         },
       }),
@@ -106,15 +128,52 @@ export class RoomsToolSystem extends createSystem({
     }
   }
 
-  private onUpdate({ app }: ToolContext): void {
-    // A ring where you'd name a room; none while pointing at a panel.
-    const spot = !interaction.roomPointerActive ? null : this.floorPoint();
-    if (spot) this.ring.showRing(spot.x, spot.z, 0x38bdf8);
-    else this.ring.hide();
-    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
-      this.pending = this.floorPoint();
-    });
+  private onUpdate({ app, dimensionHud }: ToolContext): void {
+    const { session, transform } = appContext();
+    const plan = session.store.plan;
+    if (this.targets?.plan !== plan) this.targets = new RoomTargets(plan);
+    const targets = this.targets;
+    const spot = interaction.roomPointerActive ? this.floorPoint() : null;
+    if (spot) {
+      worldToPlan(transform, spot, this.point);
+      const face = faceAt(targets.faces, this.point);
+      this.highlight(face);
+      const hint = face ? targets.byFace.get(face)!.hint : 'Open floor · Close the walls first';
+      this.ring.showRing(spot.x, spot.z, face ? 0x75f4cc : 0xffb568);
+      dimensionHud.show(0, hint, this.labelPos.set(spot.x, .28, spot.z), .055);
+    } else {
+      this.ring.hide();
+      dimensionHud.clearFrom(0);
+      // Keep the selected perimeter visible during floor sampling.
+      this.highlight(targets.byId.get(selectedOf(app, Selection.Room)));
+    }
+    this.aiming = !!spot;
+    const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), this.capture);
     if (ev && !ev.pressedUi) this.pick(app);
+  }
+
+  private aiming = false;
+  private readonly capture = () => {
+    this.pressed = this.aiming ? this.targets : undefined;
+    this.pending.x = this.point.x;
+    this.pending.y = this.point.y;
+  };
+
+  private highlight(face: RoomFace | undefined): void {
+    if (face === this.highlighted) return;
+    this.highlighted = face;
+    this.outline.visible = !!face;
+    if (!face) return;
+    const vertices = this.vertices;
+    vertices.length = 0;
+    for (let i = -1; i < face.holes.length; i++) {
+      const poly = i < 0 ? face.inner : face.holes[i];
+      for (let j = 0; j < poly.length; j++) {
+        const a = poly[j], b = poly[(j + 1) % poly.length];
+        vertices.push(a.x * INCH_M, .016, a.y * INCH_M, b.x * INCH_M, .016, b.y * INCH_M);
+      }
+    }
+    setPositions(this.outline, vertices);
   }
 
   private floorPoint(): { x: number; z: number } | null {
@@ -123,27 +182,27 @@ export class RoomsToolSystem extends createSystem({
     if (this.d.y > -0.02) return null;
     const t = -this.o.y / this.d.y;
     if (t <= 0 || t > 15) return null;
-    return { x: this.o.x + this.d.x * t, z: this.o.z + this.d.z * t };
+    this.spot.x = this.o.x + this.d.x * t;
+    this.spot.z = this.o.z + this.d.z * t;
+    return this.spot;
   }
 
   private pick(app: Entity): void {
-    const w = this.pending;
-    this.pending = null;
-    if (!w) return say(app, 'Aim at the floor inside a room.');
-    const { session, transform } = appContext();
-    const { store } = session;
-    const p = worldToPlan(transform, w);
-    const faces = findRoomFaces(store.plan);
-    const face = faceAt(faces, p);
+    const targets = this.pressed;
+    this.pressed = undefined;
+    if (!targets) return say(app, 'Aim at the floor inside a room.');
+    const { store } = appContext().session;
+    if (store.plan !== targets.plan) return say(app, 'The plan changed. Pick the room again.');
+    const p = this.pending;
+    const face = faceAt(targets.faces, p);
     if (!face) return say(app, 'That spot is not closed in by walls. Close the walls around it first.');
-    const existing = resolveRooms(store.plan, faces).find((r) => r.face?.key === face.key);
+    const { id: existing, name } = targets.byFace.get(face)!;
     if (existing) {
-      this.selectRoom(app, existing.room.id);
-      return say(app, `${existing.room.name}: ${face.areaSqFt.toFixed(0)} sq ft.`);
+      this.selectRoom(app, existing);
+      return say(app, `${name}: ${face.areaSqFt.toFixed(0)} sq ft.`);
     }
-    const used = new Set(store.plan.rooms.map((r) => r.name));
-    const name = ROOM_NAMES.find((n) => !used.has(n)) ?? availableRoomName(store.plan.rooms, 'Room');
     const id = store.edit('Name room', (d) => upsertRoom(d, p, { name }));
+    if (!id) return say(app, store.blocked.message);
     this.selectRoom(app, id);
     say(app, `${name} added: ${face.areaSqFt.toFixed(0)} sq ft. Change the name or floor in the panel.`, 'done');
   }
@@ -161,7 +220,7 @@ export class RoomsToolSystem extends createSystem({
     if (plan === this.labelPlan) return;
     this.labelPlan = plan;
     for (const c of [...this.labels.children]) disposeTextSprite(c as Sprite);
-    for (const { room, face } of resolveRooms(plan)) {
+    for (const { room, face } of uniqueRoomFaces(resolveRooms(plan))) {
       if (!face) continue;
       const at = planToWorld(transform, face.center);
       const label = makeTextSprite(`${room.name}  ${face.areaSqFt.toFixed(0)} sq ft`, 0.07);
