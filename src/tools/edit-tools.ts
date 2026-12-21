@@ -1,3 +1,5 @@
+import { FloorPreview } from '../ui/floor-preview.js';
+import { FloorPlacement } from '../core/placement.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { hoverScale, revealScale } from '../core/edit-motion.js';
 import { Placing } from '../app/active-tool.js';
@@ -343,6 +345,7 @@ interface ArmedPick {
   handle: Handle | null;
   aim: Aim;
   startedAt: number;
+  placement?: FloorPlacement;
 }
 
 /**
@@ -374,6 +377,8 @@ export class EditToolsSystem extends createSystem({
   /** Rewritten in place every frame (see aimAt); copied when a pinch starts. */
   private readonly aim: Aim = { ...NO_AIM };
   private readonly hiddenHitBuffer: HiddenRegionHit = { region: undefined as unknown as HiddenRegion, distance: 0 };
+  private readonly preview = new FloorPreview();
+  private placement?: FloorPlacement;
   private readonly floorWorld = { x: 0, z: 0 };
   private readonly floorPlan = { x: 0, y: 0 };
   private readonly hoverVisual = new SelectionVisuals('FixtureHoverOutline');
@@ -424,6 +429,8 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = RENDER_ORDER.doorPreview;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.world.createTransformEntity(this.preview.mesh);
+    this.cleanupFuncs.push(() => this.preview.dispose());
     this.world.createTransformEntity(this.hoverVisual.mesh);
     this.world.createTransformEntity(this.selectedVisual.mesh);
     this.cleanupFuncs.push(() => {
@@ -478,6 +485,8 @@ export class EditToolsSystem extends createSystem({
   }
 
   private onExit(): void {
+    this.preview.hide(this.hud);
+    this.placement = undefined;
     this.cancelDrag();
     feedback.edge('hover', null);
     feedback.edge('snap', null);
@@ -525,6 +534,22 @@ export class EditToolsSystem extends createSystem({
       if (tool === Tool.Select && interaction.roomPointerActive) this.nudge(app);
     }
 
+    // Freeze the displayed pose on press. Release jitter must not move a
+    // snapped object, and a menu press must never turn into a placement.
+    if (tool === Placing.box && interaction.roomPointerActive && !interaction.selectBlocked) {
+      const preset = objectPreset(app.getValue(AppState, 'objectPreset'));
+      if (!this.armed && preset?.shape === 'box') {
+        const floor = this.floorPoint(this.floorPlan);
+        if (floor) {
+          if (this.placement?.plan !== plan || this.placement.preset !== preset)
+            this.placement = new FloorPlacement(plan, preset);
+          this.placement.aim(floor);
+          this.preview.show(this.placement, transform, this.hud);
+        } else this.clearPlacement();
+      } else if (!this.armed?.placement || this.armed.placement.plan !== plan ||
+                 this.armed.placement.preset !== preset) this.clearPlacement();
+    } else if (this.placement) this.clearPlacement();
+
     const sel = this.input.xr.getSelectState('right');
     const pressed = interaction.selectBlocked;
     const pad = this.input.xr.gamepads.right;
@@ -556,6 +581,7 @@ export class EditToolsSystem extends createSystem({
       this.dragSnapped = false;
       this.armed = {
         startedAt: performance.now(),
+        placement: this.placement,
         wall: this.wallHit,
         handle: this.hoverHandle,
         aim: this.pressUi ? { ...NO_AIM } : { ...this.aim },
@@ -617,6 +643,14 @@ export class EditToolsSystem extends createSystem({
    * the panel ray shows instead, and when the ray is on nothing.
    */
   private aimPointer(): void {
+    if (this.preview.mesh.visible) {
+      this.pHand.set(this.ray.origin.x, this.ray.origin.y, this.ray.origin.z);
+      this.pHeld.copy(this.preview.mesh.position);
+      this.pHeld.y = 0;
+      this.pDir.set(this.ray.dir.x, this.ray.dir.y, this.ray.dir.z);
+      this.snapVis.showHeld(this.pHand, this.pHeld, this.pDir);
+      return;
+    }
     if (!interaction.roomPointerActive) return this.snapVis.hideHeld();
     let reach = 0;
     if (this.hoverHandle) reach = this.reachTo(this.hoverHandle);
@@ -862,6 +896,11 @@ export class EditToolsSystem extends createSystem({
     return worldToPlan(appContext().transform, this.floorWorld, out);
   }
 
+  private clearPlacement(): void {
+    this.preview.hide(this.hud);
+    this.placement = undefined;
+  }
+
   // --- Clicks ----------------------------------------------------------------
 
   private fixtureVisible(app: Entity, fixture: Fixture): boolean {
@@ -943,12 +982,14 @@ export class EditToolsSystem extends createSystem({
           }),
         );
       } else {
-        const floor = this.floorPoint();
-        if (!floor) return say(app, 'Point at the floor.');
+        const shown = at.placement;
+        if (!shown || shown !== this.placement || shown.plan !== plan || shown.preset !== preset)
+          return say(app, 'Point at the floor and pinch again.');
+        this.clearPlacement();
         id = store.edit(`Place ${preset.label}`, (draft) =>
           placeFixture(draft, {
             ...common,
-            ...floor,
+            ...shown.pose,
             shape: 'box',
             z: 0,
             attachment: { kind: 'floor' },
