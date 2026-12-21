@@ -25,7 +25,7 @@ import {
 import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
-import { deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
+import { adjustFixture, deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
 import {
   createSystem,
   DoubleSide,
@@ -667,7 +667,7 @@ export class InspectorSystem extends createSystem({
         const fixture = store().plan.fixtures.find((f) => f.id === id);
         if (fixture?.shape !== 'box' || fixture.category === 'soffit' || fixture.locked) return;
         const yaw = fixture.yaw + degrees * Math.PI / 180;
-        store().edit('Rotate fixture', (draft) => updateFixture(draft, id, { yaw }));
+        store().edit('Rotate fixture', (draft) => adjustFixture(draft, id, { yaw }));
       }));
     }
     on(
@@ -724,7 +724,7 @@ export class InspectorSystem extends createSystem({
               if (!f) return;
               const value = field === 'height' ? fixtureTop(d, f) - f.z : f[field];
               const next = Math.max(field === 'z' ? 0 : 0.25, value + step);
-              updateFixture(d, id, { [field]: next });
+              adjustFixture(d, id, { [field]: next });
             });
           }),
         );
@@ -1474,7 +1474,7 @@ export class InspectorSystem extends createSystem({
         key === 'height' ? fixtureTop(plan, f) - f.z : f[key],
         key === 'z' ? 0 : 0.25,
         2400,
-        (v) => store.edit('Resize fixture', (d) => (updateFixture(d, id, { [key]: v }), true)),
+        (v) => store.edit('Resize fixture', (d) => (adjustFixture(d, id, { [key]: v }), true)),
       );
     }
     if (field === 'ceiling') {

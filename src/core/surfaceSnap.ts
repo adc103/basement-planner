@@ -127,6 +127,75 @@ export const BOX_PULL_AWAY_IN = 10;
 export type BoxWallSnap = { wallId: string; side: 1 | -1 };
 export interface BoxSnapResult extends BoxWallSnap { x: number; y: number; yaw: number }
 
+type Footprint = { x: number; y: number; z: number; width: number; depth: number; yaw: number };
+
+// The half-extent along a wall normal. At 45° both dimensions contribute.
+function extent(nx: number, ny: number, c: number, s: number, width: number, depth: number): number {
+  return (Math.abs(nx * c + ny * s) * width + Math.abs(ny * c - nx * s) * depth) / 2;
+}
+
+/** Capture actual contact once at the start of a turn, slide or inspector edit.
+ * A second perpendicular face keeps a box tucked into a square corner. */
+export class BoxWallContact {
+  private first?: Face;
+  private second?: Face;
+  private readonly pose: BoxSnapResult = { x: 0, y: 0, yaw: 0, wallId: '', side: 1 };
+
+  constructor(faces: readonly Face[], box: Footprint) {
+    this.capture(faces, box);
+  }
+
+  capture(faces: readonly Face[], box: Footprint): void {
+    this.first = this.second = undefined;
+    const c = Math.cos(box.yaw), s = Math.sin(box.yaw);
+    for (const face of faces) {
+      if (box.z >= face.height) continue;
+      const { n, d, a } = face;
+      const x = box.x - a.x, y = box.y - a.y;
+      const gap = x * n.x + y * n.y - extent(n.x, n.y, c, s, box.width, box.depth);
+      if (Math.abs(gap) > 0.05) continue;
+      // The supporting corner (or midpoint of a parallel edge) must sit on
+      // the finite segment. A wall extension is not a contact.
+      const u = n.x * c + n.y * s, v = n.y * c - n.x * s;
+      const w = Math.abs(u) < 1e-8 ? 0 : Math.sign(u) * box.width / 2;
+      const h = Math.abs(v) < 1e-8 ? 0 : Math.sign(v) * box.depth / 2;
+      const along = (x - c * w + s * h) * d.x + (y - s * w - c * h) * d.y;
+      if (along < -0.05 || along > face.len + 0.05) continue;
+      if (!this.first) this.first = face;
+      else if (Math.abs(this.first.n.x * n.x + this.first.n.y * n.y) < 1e-6) {
+        this.second = face;
+        break;
+      }
+    }
+  }
+
+  /** Reuse the output. Measure pull-away from the grab pose so turning a
+   * long sofa alone cannot break contact. Released faces stay released. */
+  fit(raw: { x: number; y: number }, start: { x: number; y: number }, width: number, depth: number, yaw: number): BoxSnapResult | null {
+    const p = this.pose;
+    p.x = raw.x; p.y = raw.y; p.yaw = yaw;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    let held = false;
+    for (let i = 0; i < 2; i++) {
+      const face = i ? this.second : this.first;
+      if (!face) continue;
+      const { n, d, a } = face;
+      const travel = (raw.x - start.x) * n.x + (raw.y - start.y) * n.y;
+      const along = (raw.x - a.x) * d.x + (raw.y - a.y) * d.y;
+      if (Math.abs(travel) > BOX_PULL_AWAY_IN || along < 0 || along > face.len) {
+        if (i) this.second = undefined;
+        else this.first = undefined;
+        continue;
+      }
+      const shift = extent(n.x, n.y, c, s, width, depth) - (p.x - a.x) * n.x - (p.y - a.y) * n.y;
+      p.x += shift * n.x; p.y += shift * n.y;
+      p.wallId = face.wallId; p.side = face.side;
+      held = true;
+    }
+    return held ? p : null;
+  }
+}
+
 /** Face-to-back-face distance, in plan inches. A retained face wins until
  * the unsnapped center is pulled past the wider release threshold. */
 export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box: { width: number; depth: number },
