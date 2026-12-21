@@ -291,11 +291,15 @@ export class SpaceSetupSystem extends createSystem({
       const planes = this.planesCache;
       const walls = planes.filter((p) => p.label === 'wall').length;
       if (walls > 0 && settled) {
-        if (state !== 'found') app.setValue(AppState, 'roomSetup', 'found');
         if (!this.described) {
           this.described = true;
           this.describe(app, planes);
-          this.drawPreview(planes);
+          if (!app.getValue(AppState, 'spaceSetupWalls')) {
+            app.setValue(AppState, 'roomSetup', 'none');
+          } else {
+            app.setValue(AppState, 'roomSetup', 'found');
+            this.drawPreview(planes);
+          }
           spaceSetupWork.reconstructions++;
           console.info(`[space-setup] preview built (${spaceSetupWork.reconstructions})`);
         }
@@ -319,6 +323,7 @@ export class SpaceSetupSystem extends createSystem({
       app.setValue(AppState, 'roomSetup', 'off');
       return;
     }
+    this.described = false;
     this.startedAt = this.elapsed;
     this.scanTried = false; // a new session may open the room scan again
     const plan = appContext().session.store.plan;
@@ -352,11 +357,13 @@ export class SpaceSetupSystem extends createSystem({
       else {
         // Emulated: the room "comes back" a moment later.
         await new Promise((r) => setTimeout(r, 1000));
+        if (session !== this.world.renderer.xr.getSession() || app.getValue(AppState, 'roomSetup') !== 'scanning') return;
         app.setValue(AppState, 'spaceSetupHidden', false);
       }
       console.info('[space-setup] room scan returned');
       // Planes arrive (or don't) after this: update() watches for them.
     } catch (err) {
+      if (session !== this.world.renderer.xr.getSession() || app.getValue(AppState, 'roomSetup') !== 'scanning') return;
       console.warn('[space-setup] room scan did not run', err);
       app.setValue(AppState, 'roomSetup', 'failed');
       say(app, 'The room scan did not open. Use Settings, Physical space, Space Setup, then come back.', 'error');

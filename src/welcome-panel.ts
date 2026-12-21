@@ -1,3 +1,4 @@
+import { setupCard } from './core/setup-card.js';
 import { roomState } from './app/plan-space.js';
 import { say } from './app/say.js';
 import { feedback } from './input/feedback.js';
@@ -28,7 +29,8 @@ export class WelcomePanelSystem extends createSystem({
   private entity: Entity | undefined;
   private heading: UIKit.Text | null | undefined;
   private body: UIKit.Text | null | undefined;
-  private room: UIKit.Component | null | undefined;
+  private cornersBtn: UIKit.Component | null | undefined;
+  private room: UIKit.Text | null | undefined;
   private importBtn: UIKit.Component | null | undefined;
   private drawBtn: UIKit.Component | null | undefined;
   private scanBtn: UIKit.Component | null | undefined;
@@ -55,7 +57,15 @@ export class WelcomePanelSystem extends createSystem({
     this.exitButton = panel?.getElementById('exit-button');
     this.heading = panel?.getElementById<UIKit.Text>('welcome-heading');
     this.body = panel?.getElementById<UIKit.Text>('welcome-body');
-    this.room = panel?.getElementById('welcome-room');
+    this.room = panel?.getElementById<UIKit.Text>('welcome-room');
+    this.cornersBtn = panel?.getElementById('start-corners');
+    if (this.cornersBtn) this.cornersBtn.name = 'start-corners';
+    const onCorners = () => this.withApp(app => {
+      if (this.lockCard && app.getValue(AppState, 'roomLock') === 'lost' && appContext().session.store.plan.reference)
+        app.setValue(AppState, 'cornerAlignRequested', true);
+    });
+    this.cornersBtn?.addEventListener('click', onCorners);
+    this.cleanupFuncs.push(() => this.cornersBtn?.removeEventListener('click', onCorners));
     this.importBtn = panel?.getElementById('start-import');
     this.okBtn = panel?.getElementById('start-ok');
     this.drawBtn = panel?.getElementById('start-draw');
@@ -63,7 +73,9 @@ export class WelcomePanelSystem extends createSystem({
     this.alignBtn = panel?.getElementById('start-align');
     if (this.alignBtn) this.alignBtn.name = 'start-align';
     // Align fits the plan to Space Setup, and asks for two corners if that cannot settle it.
-    const onAlign = () => this.withApp((app) => app.setValue(AppState, 'realignRequested', true));
+    const onAlign = () => this.withApp(app => {
+      if (this.lockCard && app.getValue(AppState, 'roomLock') === 'lost') app.setValue(AppState, 'realignRequested', true);
+    });
     this.alignBtn?.addEventListener('click', onAlign);
     this.cleanupFuncs.push(() => this.alignBtn?.removeEventListener('click', onAlign));
     this.okLabel = panel?.getElementById<UIKit.Text>('start-ok-label');
@@ -86,10 +98,10 @@ export class WelcomePanelSystem extends createSystem({
     };
     const onImport = () =>
       this.withApp((app) => {
+        if (!this.cardUp || this.lockCard || !roomState.ready || app.getValue(AppState, 'roomSetup') !== 'found') return;
+        app.setValue(AppState, 'roomSetup', 'importing');
         app.setValue(AppState, 'importRequested', true);
-        app.setValue(AppState, 'roomSetup', 'done');
         say(app, 'Importing walls from Space Setup...');
-        this.hideCard();
       });
     const onOk = () =>
       this.withApp((app) => {
@@ -133,7 +145,7 @@ export class WelcomePanelSystem extends createSystem({
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
-    for (const el of [this.room, this.importBtn, this.drawBtn, this.okBtn, this.scanBtn, this.alignBtn, this.exitButton])
+    for (const el of [this.room, this.importBtn, this.drawBtn, this.okBtn, this.scanBtn, this.alignBtn, this.cornersBtn, this.exitButton])
       el?.setProperties({ display: 'none' });
     this.xrButton?.setProperties({ display: 'flex' });
     this.drawn = '';
@@ -166,51 +178,18 @@ export class WelcomePanelSystem extends createSystem({
     const state = String(app.getValue(AppState, 'roomSetup') ?? 'off');
     const info = String(app.getValue(AppState, 'roomSetupInfo') ?? '');
     const canScan = !!app.getValue(AppState, 'roomScanAvailable');
-    const allowDraw = roomState.ready && (state === 'none' || state === 'found' || state === 'failed');
-    const key = `${state}:${info}:${canScan}:${allowDraw}`;
+    const key = `${state}:${info}:${canScan}:${roomState.ready}`;
     if (key === this.drawn) return;
     this.drawn = key;
-    const MENU = 'Your menu is on your left wrist: raise it, then point and pinch.';
-    const SETTINGS = 'To scan, open Settings > Physical space > Space Setup on Quest.';
-    let heading = 'Your menu is on your left wrist';
-    let body = 'Raise your left wrist to open it. Point with your right hand and pinch to press.';
-    let use = false;
-    let scan = false;
-    let ok = 'Got it';
-    if (state === 'looking' || state === 'off') {
-      heading = 'Looking for your room';
-      body = 'Checking the room Quest saved in Space Setup...';
-      ok = 'Skip';
-    } else if (state === 'found') {
-      heading = 'Found your room';
-      body = `Quest found ${info}. Check the outlines before importing.`;
-      use = true;
-      ok = 'Not now';
-    } else if (state === 'none') {
-      heading = 'No room saved yet';
-      body = canScan
-        ? 'Quest can scan this room now: walk around and look at every wall, then come back here.'
-        : SETTINGS;
-      scan = canScan;
-      ok = canScan ? 'Not now' : 'Got it';
-    } else if (state === 'scanning') {
-      heading = 'Scanning your room';
-      body = 'Finish the room scan, then come back. The walls show up here when it is done.';
-      ok = 'Not now';
-    } else if (state === 'failed') {
-      heading = "The room scan didn't finish";
-      body = `${SETTINGS} You can also trace walls yourself from the menu.`;
-    } else {
-      body = MENU;
-    }
-    this.heading?.setProperties({ text: heading });
-    this.body?.setProperties({ text: body });
-    this.room?.setProperties({ display: 'none' });
-    this.importBtn?.setProperties({ display: use ? 'flex' : 'none' });
-    this.drawBtn?.setProperties({ display: allowDraw ? 'flex' : 'none' });
-    this.scanBtn?.setProperties({ display: scan ? 'flex' : 'none' });
-    this.okBtn?.setProperties({ display: 'flex' });
-    this.okLabel?.setProperties({ text: ok });
+    const card = setupCard(state, info, canScan, roomState.ready);
+    this.heading?.setProperties({ text: card.heading });
+    this.body?.setProperties({ text: card.body });
+    this.room?.setProperties({ text: card.detail, display: card.detail ? 'flex' : 'none' });
+    this.importBtn?.setProperties({ display: card.use ? 'flex' : 'none' });
+    this.drawBtn?.setProperties({ display: card.draw ? 'flex' : 'none' });
+    this.scanBtn?.setProperties({ display: card.scan ? 'flex' : 'none' });
+    this.okBtn?.setProperties({ display: card.dismiss ? 'flex' : 'none' });
+    this.okLabel?.setProperties({ text: card.dismiss });
   }
 
   private hideCard(): void {
@@ -241,6 +220,7 @@ export class WelcomePanelSystem extends createSystem({
       this.lockCard = false;
       this.drawn = '';
       this.alignBtn?.setProperties({ display: 'none' });
+      this.cornersBtn?.setProperties({ display: 'none' });
       if (holding || appContext().session.store.plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
     }
     if (!this.cardUp) return;
@@ -263,14 +243,16 @@ export class WelcomePanelSystem extends createSystem({
   /** The card while the plan's place is being restored, or is lost. */
   private drawLock(app: Entity, lock: string): void {
     const reason = String(app.getValue(AppState, 'roomLockReason') ?? '');
-    const key = `lock:${lock}:${reason}`;
+    const hasReference = !!appContext().session.store.plan.reference;
+    const key = `lock:${lock}:${reason}:${hasReference}`;
     if (key === this.drawn) return;
     this.drawn = key;
     const lost = lock === 'lost';
-    this.heading?.setProperties({ text: lost ? "Couldn't find where your plan was" : 'Restoring your room position' });
+    this.heading?.setProperties({ text: lost ? 'Put your plan back in place' : 'Restoring your room position' });
+    this.cornersBtn?.setProperties({ display: lost && hasReference ? 'flex' : 'none' });
     this.body?.setProperties({
       text: lost
-        ? `${reason} Align fits the whole plan onto Space Setup's walls, or asks for two corners you know; nothing in the plan changes.`
+        ? `${reason} Match the saved plan to Quest’s walls${hasReference ? ' or mark your saved corners in order' : ''}. Your edits stay intact.`
         : 'Finding where your plan sits in this room. One moment.',
     });
     this.room?.setProperties({ display: 'none' });

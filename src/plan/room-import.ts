@@ -75,7 +75,8 @@ export class RoomImportSystem extends createSystem({
     if (!roomState.ready) {
       if (requested) {
         app.setValue(AppState, 'importRequested', false);
-        say(app, 'Put the plan back in place first (Room > Align), then import.', 'error');
+        if (app.getValue(AppState, 'roomSetup') === 'importing') app.setValue(AppState, 'roomSetup', 'looking');
+        say(app, 'Put the plan back in place first (Setup > Align), then import.', 'error');
       }
       return;
     }
@@ -85,7 +86,18 @@ export class RoomImportSystem extends createSystem({
     if (!requested && (session.aiRequestPending || session.review.activeProposal)) return;
     if (requested) app.setValue(AppState, 'importRequested', false);
     if (settled) this.changedAt = -1;
+    const fromCard = requested && app.getValue(AppState, 'roomSetup') === 'importing';
+    const blocked = session.store.blocked.count;
     this.importRoom(app, requested);
+    if (fromCard) {
+      if (session.store.blocked.count !== blocked) {
+        app.setValue(AppState, 'roomSetupInfo', session.store.blocked.message);
+        app.setValue(AppState, 'roomSetup', 'import-failed');
+      } else {
+        const imported = session.store.plan.walls.some(w => w.kind === 'existing');
+        app.setValue(AppState, 'roomSetup', imported ? 'done' : 'none');
+      }
+    }
   }
 
   /** Refresh detected fixtures independently of walls as Space Setup geometry arrives. */

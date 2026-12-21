@@ -290,6 +290,7 @@ export class MenuSystem extends createSystem({
       'tool-ceiling',
       'tool-align',
       'align-reset',
+      'align-corners',
       'start-over',
       'import-room',
       'tool-rooms',
@@ -372,7 +373,10 @@ export class MenuSystem extends createSystem({
         if (next === Tool.Select) say(app, 'Point at any wall, door or object and pinch to edit.');
       }),
     );
-    on('tool-done', () => this.withApp((app) => this.setTool(app, Tool.Select)));
+    on('tool-done', () => this.withApp((app) => {
+      const cancelRecovery = !roomState.ready && app.getValue(AppState, 'tool') === Tool.Align;
+      this.setTool(app, cancelRecovery ? Tool.None : Tool.Select);
+    }));
     // Fit the whole plan onto Space Setup's walls (moves the plan's place, not the plan).
     on('view-scan', () =>
       this.withApp((app) => {
@@ -501,11 +505,17 @@ export class MenuSystem extends createSystem({
         app.setValue(AppState, 'startOverRequested', true);
       }),
     );
+    on('align-corners', () => this.withApp(app => {
+      if (roomState.ready || appContext().session.store.plan.reference)
+        app.setValue(AppState, 'cornerAlignRequested', true);
+    }));
     on('align-reset', () =>
       this.withApp((app) => {
+        if (!roomState.ready) return;
         appContext().session.store.edit('Clear reference corners', (d) => {
           d.reference = null;
         });
+        app.setValue(AppState, 'cornerAlignRequested', true);
         say(app, 'Reference corners cleared. Pinch two real corners, at least 3 ft apart, to set new ones.');
       }),
     );
@@ -758,6 +768,7 @@ export class MenuSystem extends createSystem({
   }
   private saveFailedShown = false;
   private canResetAlign = false;
+  private cornerAction = 'unset';
 
   update(delta: number): void {
     if (!this.stripsHidden) {
@@ -963,8 +974,10 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
+    const cornerStep = app.getValue(AppState, 'cornerStep');
     const chip = moving || visible || typing
       ? ''
+      : toolNow === Tool.Align && cornerStep ? (cornerStep === 1 ? 'Corner 1 of 2' : 'Corner 2 of 2')
       : comparing ? this.layoutChip
       : walking ? (key === 'before' ? 'Before' : 'After')
       : camera
@@ -1061,7 +1074,7 @@ export class MenuSystem extends createSystem({
       // Follow tool changes from anywhere (keys, tests, other systems). Align
       // ends itself with a message that says what comes next: keep that.
       const hint = toolHint(app, tool);
-      if (hint && from !== Tool.Align && app.getValue(AppState, 'message') !== hint) say(app, hint);
+      if (hint && tool !== Tool.Align && from !== Tool.Align && app.getValue(AppState, 'message') !== hint) say(app, hint);
       // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
       if (g && g !== 'add' && g !== this.group) this.setGroup(g);
@@ -1110,7 +1123,15 @@ export class MenuSystem extends createSystem({
       }
     }
     // Reset reference corners only with Align, once some are saved.
-    const canReset = tool === Tool.Align && !!appContext().session.store.plan.reference;
+    const hasPair = !!appContext().session.store.plan.reference;
+    const action = !roomState.ready && !hasPair ? '' : tool === Tool.Align && cornerStep === 2
+      ? 'Retry first corner' : hasPair ? 'Use saved corners' : 'Save corners';
+    if (this.cornerAction !== action) {
+      this.cornerAction = action;
+      this.doc?.getElementById('align-corners')?.setProperties({ display: action ? 'flex' : 'none' });
+      this.doc?.getElementById<UIKit.Text>('align-corners-label')?.setProperties({ text: action });
+    }
+    const canReset = roomState.ready && tool === Tool.Align && hasPair;
     if (canReset !== this.canResetAlign) {
       this.canResetAlign = canReset;
       this.doc?.getElementById('align-reset')?.setProperties({ display: canReset ? 'flex' : 'none' });

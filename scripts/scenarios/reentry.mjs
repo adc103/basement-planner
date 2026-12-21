@@ -5,7 +5,7 @@
 // saved handle is kept, the plan stays hidden, and Realign to room puts the
 // whole plan back onto Space Setup's walls. Landmarks: two plan corners
 // against Space Setup's nearest corners.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, entity } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, setState, sleep, state, entity, LEFT, targets, pinch } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -134,12 +134,49 @@ const vis = planShown ? cli(['ecs', 'query'], { entityIndex: planShown.entityInd
 console.log('PlanSpace', JSON.stringify(vis)?.slice(0, 200));
 await sleep(800);
 check('the card offers Align', cli(['xr', 'list-targets']).result.targets.some((t) => t.name === 'start-align'));
+check('no recovery with unsaved corners', !targets().some(t => t.name === 'start-corners'));
 await clickUi('start-align');
 await sleep(1500);
 s = state(app);
 check('Align puts the whole plan back (same walls, landmarks within 3 cm)', s.roomLock === 'placed' && s.walls === walls && landmarksOk(s), `${s.roomLock}; ${s.walls}; ${s.roomLandmarks}; ${s.message}`);
 check('it moved the plan back by about the stale offset', roomLogs().some((l) => /realigned: moved 0\.(4|5)\d* m, turned -?1[12]\.\d deg/.test(l)), roomLogs().filter((l) => /realigned/.test(l)).join(' | '));
 check('and saves a new room position', roomLogs().some((l) => /room position saved/.test(l)), roomLogs().slice(-4).join(' | '));
+
+// Save a fallback pair directly from Setup. A short second pick must keep the first.
+const wrist = async up => {
+  cli(['xr', 'set-transform'], { device: LEFT, position: up ? { x: -0.1, y: 1.3, z: -0.4 } : { x: -0.3, y: 0.9, z: -0.15 } });
+  await sleep(500);
+};
+cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+cli(['xr', 'look-at'], { device: 'headset', target: { x: -0.1, y: 1.3, z: -0.4 } });
+await wrist(true);
+if (!targets().some(t => t.name === 'align-corners')) await clickUi('group-room');
+await clickUi('align-corners');
+await wrist(false);
+check('save corners starts at corner 1', state(app).cornerStep === 1, state(app).message);
+const first = { x: -1, y: 0, z: -2 };
+const second = { x: 1, y: 0, z: -2 };
+await pinch(first);
+await pinch({ x: -0.89, y: 0, z: -2 });
+s = state(app);
+check('a short second pick preserves corner 1', s.cornerStep === 2 && /Corner 1 kept/.test(s.message), s.message);
+await pinch(second);
+s = state(app);
+check('a valid second pick saves the pair', s.cornerStep === 0 && /Reference corners saved/.test(s.message), s.message);
+
+setState(app, 'anchorHandleBreak', true);
+await sleep(300);
+await exitXR();
+cli(['xr', 'enter'], {});
+await waitLock('lost', 15);
+await sleep(800);
+check('saved corners now offered for recovery', targets().some(t => t.name === 'start-corners'));
+await clickUi('start-corners');
+await pinch(first);
+await pinch(second);
+await sleep(800);
+s = state(app);
+check('saved pair restores the plan without changing its walls', s.roomLock === 'placed' && s.cornerStep === 0 && s.walls === walls && landmarksOk(s), s.message);
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));

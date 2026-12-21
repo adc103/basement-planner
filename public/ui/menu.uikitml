@@ -144,6 +144,9 @@
       <Button class="tactile" id="tool-align" variant="secondary">
         <ButtonLabel>Align</ButtonLabel>
       </Button>
+      <Button class="tactile" id="align-corners" variant="secondary">
+        <ButtonLabel id="align-corners-label">Save corners</ButtonLabel>
+      </Button>
       <Button class="tactile" id="align-reset" variant="secondary" style="display: none">
         <ButtonLabel>Reset corners</ButtonLabel>
       </Button>
