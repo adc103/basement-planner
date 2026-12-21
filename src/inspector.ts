@@ -23,6 +23,7 @@ import {
   nearestParallelWall,
   cutoutBounds,
   setCutoutBounds,
+  openingLeftIsA, OPENING_END_CLEARANCE, setOpeningGap,
   setOpeningHeight,
   setOpeningSill,
 } from './core/ops.js';
@@ -46,7 +47,7 @@ import {
 } from '@iwsdk/core';
 import { RibbonStroke } from './ui/ribbon-stroke.js';
 import { planToWorld, worldToPlan } from './core/alignment.js';
-import { handlesFor } from './core/handles.js';
+import { doorClearances, handlesFor } from './core/handles.js';
 import { INCH_M } from './core/units.js';
 import { appContext } from './app/context.js';
 import { AppState, Selection, Tool } from './app-state-component.js';
@@ -133,6 +134,19 @@ export class InspectorSystem extends createSystem({
   private detailsOpen = false;
   private planVersion = '';
   private lastInfoPlan?: Plan;
+  private gapEnds?: ReturnType<typeof wallEnds>;
+  private gapFromA = true;
+  private readonly gapViewer = { x: 0, y: 0 };
+
+  private updateGapSide(): boolean {
+    if (!this.gapEnds) return false;
+    this.player.head.getWorldPosition(this.head);
+    worldToPlan(appContext().transform, this.head, this.gapViewer);
+    const left = openingLeftIsA(this.gapEnds.a, this.gapEnds.b, this.gapViewer, this.gapFromA);
+    if (left === this.gapFromA) return false;
+    this.gapFromA = left;
+    return true;
+  }
   /** The selected cut's preview line as last shown. */
   private statusShown = '';
   private typing = false;
@@ -467,6 +481,8 @@ export class InspectorSystem extends createSystem({
           );
       }),
     );
+    on(this.doc, 'gap-left', () => this.openDimension('gap-left'));
+    on(this.doc, 'gap-right', () => this.openDimension('gap-right'));
     on(this.doc, 'door-width', () => this.openDimension('door-width'));
     on(this.doc, 'door-height-val', () => this.openDimension('door-height'));
     on(this.doc, 'door-sill-val', () => this.openDimension('door-sill'));
@@ -956,7 +972,7 @@ export class InspectorSystem extends createSystem({
     }
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
-    if (plan !== this.lastInfoPlan || plan.updatedAt !== this.planVersion || status !== this.statusShown) {
+    if (plan !== this.lastInfoPlan || plan.updatedAt !== this.planVersion || status !== this.statusShown || this.updateGapSide()) {
       this.lastInfoPlan = plan;
       this.planVersion = plan.updatedAt;
       this.statusShown = status;
@@ -1061,6 +1077,7 @@ export class InspectorSystem extends createSystem({
       'wall-row-1',
       'wall-height-steps',
       'door-hardware',
+      'door-gaps',
       'wall-row-2',
       'wall-row-4',
       'wall-row-3',
@@ -1084,6 +1101,7 @@ export class InspectorSystem extends createSystem({
       'insp-hidden-row',
     ];
     const only = (...rows: string[]) => ROWS.forEach((r) => show(r, rows.includes(r)));
+    this.gapEnds = undefined;
     show('wall-cutout', false);
     const fixture = plan.fixtures.find((item) => item.id === id);
     const furniture = kind === Selection.Fixture && fixture?.shape === 'box' &&
@@ -1341,6 +1359,16 @@ export class InspectorSystem extends createSystem({
       text('door-height-value', formatLength(o.height));
       text('door-sill-value', formatLength(o.sill));
       only('door-size-row');
+      if (editable && hostWall) {
+        const gaps = doorClearances(plan, id);
+        if (gaps) {
+          this.gapEnds = wallEnds(plan, hostWall);
+          this.updateGapSide();
+          text('gap-left-value', 'Left gap ' + formatLength(this.gapFromA ? gaps.fromA : gaps.fromB));
+          text('gap-right-value', 'Right gap ' + formatLength(this.gapFromA ? gaps.fromB : gaps.fromA));
+          show('door-gaps', true);
+        }
+      }
       show('door-hardware', o.type === 'door');
       show('door-row', !compact);
       show('door-width-row', !compact);
@@ -1553,6 +1581,20 @@ export class InspectorSystem extends createSystem({
     if (o) {
       const host = plan.walls.find((x) => x.id === o.wallId);
       if (!host) return;
+      if (field === 'gap-left' || field === 'gap-right') {
+        const gaps = doorClearances(plan, id);
+        if (!gaps || !this.gapEnds || host.locked || host.demolish || o.locked) return;
+        // Bind the displayed endpoint for the entire keypad interaction.
+        const left = field === 'gap-left';
+        const fromA = left === this.gapFromA;
+        return spec(left ? 'Gap from left end' : 'Gap from right end', fromA ? gaps.fromA : gaps.fromB,
+          OPENING_END_CLEARANCE, wallLength(plan, host) - o.width - OPENING_END_CLEARANCE, value => {
+            const current = store.plan.openings.find(item => item.id === id);
+            const wall = store.plan.walls.find(item => item.id === host.id);
+            if (current?.wallId !== host.id || wall?.a !== host.a || wall?.b !== host.b) return false;
+            return store.edit('Position opening', d => setOpeningGap(d, id, fromA, value));
+          });
+      }
       if (field === 'door-width')
         return spec('Opening width', o.width, 0.25, wallLength(plan, host), (v) =>
           store.edit('Opening width', (d) => setOpeningWidth(d, id, v)),

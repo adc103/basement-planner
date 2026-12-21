@@ -192,6 +192,14 @@
         <Button id="door-center" class="tactile quick-size" variant="secondary"><ButtonLabel class="quick-label">Center</ButtonLabel></Button>
       </div>
     </div>
+    <div id="door-gaps" class="row" style="display: none">
+      <Button class="tactile" id="gap-left" variant="secondary" style="flex-grow: 1; padding-left: 4px; padding-right: 4px">
+        <ButtonLabel class="quick-label" id="gap-left-value">Left gap</ButtonLabel>
+      </Button>
+      <Button class="tactile" id="gap-right" variant="secondary" style="flex-grow: 1; padding-left: 4px; padding-right: 4px">
+        <ButtonLabel class="quick-label" id="gap-right-value">Right gap</ButtonLabel>
+      </Button>
+    </div>
     <div id="door-hardware" class="row">
       <Button class="tactile value" id="door-flip" variant="secondary"><ButtonLabel>Swap hinge</ButtonLabel></Button>
       <Button class="tactile value" id="door-swing" variant="secondary"><ButtonLabel>Reverse swing</ButtonLabel></Button>
