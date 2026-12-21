@@ -66,7 +66,7 @@
 </style>
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">
-    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1">Wall</div><Button id="insp-lock" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1; flex-shrink: 1; min-width: 0px">Wall</div><Button id="insp-lock" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
     <div id="insp-ai-row" class="chips" style="display: none">
       <Button id="insp-speak" class="tactile" size="sm" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Speak</ButtonLabel></Button>
       <Button id="insp-ai-chip-0" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-0-label">Paint colors</ButtonLabel></Button>
@@ -101,20 +101,27 @@
         <Button id="insp-material-clear" class="tactile" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
       </div>
     </div>
-    <div id="wall-row-1" class="row">
-      <Button class="tactile" id="wall-length" variant="secondary">
+    <div id="wall-row-1" style="flex-direction: column; gap: 6px">
+      <div class="row">
+      <Button class="tactile" id="wall-length" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
         <ButtonIcon>
           <Ruler></Ruler>
         </ButtonIcon>
         <ButtonLabel id="wall-length-value">Length</ButtonLabel>
       </Button>
-      <Button class="tactile" id="wall-lower" variant="secondary">
+      <Button class="tactile" id="wall-thick" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
+        <ButtonLabel id="wall-thick-value">Thickness...</ButtonLabel>
+      </Button>
+      </div>
+      <div class="row">
+      <Button class="tactile step" id="wall-lower" variant="secondary">
         <ButtonLabel>-6 in</ButtonLabel>
       </Button>
-      <Button class="tactile" id="wall-height-val" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
-      <Button class="tactile" id="wall-higher" variant="secondary">
+      <Button class="tactile" id="wall-height-val" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile step" id="wall-higher" variant="secondary">
         <ButtonLabel>+6 in</ButtonLabel>
       </Button>
+    </div>
     </div>
     <div id="wall-row-2" class="row">
       <Button class="tactile" id="wall-studs" variant="secondary">
@@ -125,16 +132,13 @@
       </Button>
     </div>
     <div id="wall-row-4" class="row">
-      <Button class="tactile" id="wall-move" variant="secondary">
+      <Button class="tactile" id="wall-move" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
         <ButtonIcon>
           <MoveHorizontal></MoveHorizontal>
         </ButtonIcon>
         <ButtonLabel>Move by...</ButtonLabel>
       </Button>
-      <Button class="tactile" id="wall-thick" variant="secondary">
-        <ButtonLabel id="wall-thick-value">Thickness...</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="wall-add-door" variant="secondary">
+      <Button class="tactile" id="wall-add-door" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
         <ButtonLabel>Add door</ButtonLabel>
       </Button>
     </div>
@@ -148,11 +152,11 @@
     </div>
     <div id="door-width-row" class="row">
       <Button class="tactile" id="door-width-less" variant="secondary"><ButtonLabel>-2 in</ButtonLabel></Button>
-      <Button class="tactile" id="door-width" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
+      <Button class="tactile" id="door-width" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
       <Button class="tactile" id="door-width-more" variant="secondary"><ButtonLabel>+2 in</ButtonLabel></Button>
     </div>
     <div id="door-size-row" class="row">
-      <Button class="tactile" id="door-height-val" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="door-height-val" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
       <Button class="tactile" id="door-swing" variant="secondary">
         <ButtonLabel>Reverse swing</ButtonLabel>
       </Button>

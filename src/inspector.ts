@@ -1081,7 +1081,8 @@ export class InspectorSystem extends createSystem({
             : w.thicknessFrom === 'manual'
               ? ', set by you'
               : '';
-      text('insp-info', `${lengthText}, ${formatLength(w.height)} tall, ${formatLength(w.thickness)} thick${from}`);
+      text('insp-info', w.kind === 'existing' ? `${lengthText}, ${formatLength(w.thickness)} thick${from}`
+        : w.locked ? 'Unlock to edit' : Math.abs(clear - centre) > .25 ? 'Length is measured between wall faces.' : 'Tap a dimension to set its exact value.');
       text('wall-length-value', 'Length ' + formatLength(clear));
       text('wall-height-value', 'Height ' + formatLength(w.height));
       text('wall-thick-value', 'Thickness ' + formatLength(w.thickness));
@@ -1177,8 +1178,8 @@ export class InspectorSystem extends createSystem({
       only('soffit-clearance-row');
     } else {
       const o = plan.openings.find((x) => x.id === id)!;
-      text('insp-title', o.type === 'door' ? 'Door' : 'Opening');
-      text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall`);
+      text('insp-title', o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening');
+      text('insp-info', o.locked ? 'Unlock to edit' : 'Drag the center to move or an edge to resize.');
       text('door-width-label', `Width ${formatLength(o.width)}`);
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
       const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
@@ -1189,7 +1190,7 @@ export class InspectorSystem extends createSystem({
         );
         text('door-kind-label', o.kind === 'new' ? 'Mark as existing' : 'Mark as planned');
         const status = this.cutStatus(kind, id);
-        if (status) text('insp-info', `${formatLength(o.width)} wide, ${formatLength(o.height)} tall. ${status}`);
+        if (status) text('insp-info', status);
       }
       text('door-height-value', 'Height ' + formatLength(o.height));
       text('door-sill-value', 'Sill ' + formatLength(o.sill));
@@ -1251,16 +1252,10 @@ export class InspectorSystem extends createSystem({
     // Your right, across the line of sight (the dock is on your left hand).
     const rx = -uz;
     const rz = ux;
-    for (const [entity, nudge] of [
-      [this.panel, 0],
-      [this.keypad, 0.02],
-    ] as const) {
-      const obj = entity?.object3D;
-      if (!obj) continue;
-      obj.position.set(this.head.x + ux * reach + rx * 0.24, this.head.y - 0.15, this.head.z + uz * reach + rz * 0.24);
-      obj.lookAt(this.head);
-      obj.translateZ(nudge);
-    }
+    const obj = this.panel?.object3D;
+    if (!obj) return;
+    obj.position.set(this.head.x + ux * reach + rx * 0.24, this.head.y - 0.15, this.head.z + uz * reach + rz * 0.24);
+    obj.lookAt(this.head);
     this.leaderPanelPosition.set(Infinity, Infinity, Infinity);
   }
 
@@ -1368,19 +1363,8 @@ export class InspectorSystem extends createSystem({
 
   private placeInFront(): void {
     this.leader.visible = false;
-    this.player.head.getWorldPosition(this.head);
-    this.player.head.getWorldQuaternion(this.quat);
-    this.offset.set(0.25, -0.15, -0.7).applyQuaternion(this.quat);
-    for (const [entity, nudge] of [
-      [this.panel, 0],
-      [this.keypad, 0.02],
-    ] as const) {
-      const obj = entity?.object3D;
-      if (!obj) continue;
-      obj.position.copy(this.head).add(this.offset);
-      obj.lookAt(this.head);
-      obj.translateZ(nudge);
-    }
+    const panel = this.panel?.object3D;
+    if (panel) placePanelInFront(panel, this.player.head, { distance: .7, elevation: -.15, lateral: .25 });
   }
 
   // --- Keypad ----------------------------------------------------------------
@@ -1494,6 +1478,7 @@ export class InspectorSystem extends createSystem({
     if (typeof mode === 'string' && !wall) return;
     this.dimension = typeof mode === 'string' ? undefined : mode;
     this.typing = true;
+    this.leader.visible = false;
     this.buffer = '';
     this.kpMode = typeof mode === 'string' ? mode : 'length';
     this.moveToward = false;
@@ -1512,10 +1497,10 @@ export class InspectorSystem extends createSystem({
     this.showBuffer();
     const source = this.panel?.object3D,
       target = this.keypad?.object3D;
+    // These panels are mutually exclusive. Share one pose across the swap.
     if (source && target) {
       target.position.copy(source.position);
       target.quaternion.copy(source.quaternion);
-      target.translateZ(0.02);
     }
     if (target && isPanelOutOfRange(target, this.player.head))
       placePanelInFront(target, this.player.head, { distance: 0.8, elevation: -0.12 });
@@ -1650,6 +1635,14 @@ export class InspectorSystem extends createSystem({
   }
 
   private closeKeypad(): void {
+    const panel = this.panel?.object3D, keypad = this.keypad?.object3D;
+    if (panel && keypad && this.typing) {
+      panel.position.copy(keypad.position);
+      panel.quaternion.copy(keypad.quaternion);
+      if (isPanelOutOfRange(panel, this.player.head))
+        placePanelInFront(panel, this.player.head, { distance: .8, elevation: -.12, lateral: .24 });
+    }
+    this.lastLeaderPlan = undefined;
     this.typing = false;
     this.dimension = undefined;
     setPanelActive(this.keypad, false);

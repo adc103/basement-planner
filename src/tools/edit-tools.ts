@@ -71,6 +71,7 @@ import {
   type RotateHandle,
   type VolumeHandle,
   type VolumeBounds,
+  handleHint,
   type Handle,
 } from '../core/handles.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
@@ -410,6 +411,9 @@ export class EditToolsSystem extends createSystem({
   private handleMat!: MeshBasicMaterial;
   private handleHoverMat!: MeshBasicMaterial;
   private hoverHandle: Handle | null = null;
+  private hintAge = 0;
+  private hintsResumeAt = 0;
+  private hintShown = false;
   private hud!: DimensionHUD;
   private labelPos = new Vector3();
   private labelCount = 0;
@@ -494,6 +498,8 @@ export class EditToolsSystem extends createSystem({
   }
 
   private onExit(): void {
+    this.hintAge = 0;
+    this.hintShown = false;
     this.preview.hide(this.hud);
     this.placement = undefined;
     this.cancelDrag();
@@ -561,6 +567,23 @@ export class EditToolsSystem extends createSystem({
 
     const sel = this.input.xr.getSelectState('right');
     const pressed = interaction.selectBlocked;
+    // Use the existing dimension slot until the press. Live sizing owns it from then on.
+    const handle = this.hoverHandle;
+    if (tool === Tool.Select && handle && performance.now() >= this.hintsResumeAt && !this.drag && !sel.active && !sel.end && !pressed &&
+        interaction.roomPointerActive && !interaction.gripHand) {
+      this.hintAge += delta;
+      if (this.hintAge >= .55 && !this.hintShown) {
+        const pos = this.handleMeshes[this.handles.indexOf(handle)].position;
+        this.labelPos.copy(pos);
+        this.labelPos.y += .115;
+        this.hud.show(0, handleHint(handle), this.labelPos, .045);
+        this.hintShown = true;
+      }
+    } else if (this.hintShown || this.hintAge > 0) {
+      if (this.hintShown) this.hud.hide(0);
+      this.hintAge = 0;
+      this.hintShown = false;
+    }
     const pad = this.input.xr.gamepads.right;
     if (
       tool === Tool.Select &&
@@ -1008,6 +1031,8 @@ export class EditToolsSystem extends createSystem({
       if (id) {
         app.setValue(AppState, 'tool', Tool.Select);
         this.selectItem(app, Selection.Fixture, id);
+        // Let placement feedback finish before a new grip under the ray can prompt.
+        this.hintsResumeAt = performance.now() + 1000;
         say(app, `${preset.label} added.`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
@@ -1191,6 +1216,7 @@ export class EditToolsSystem extends createSystem({
     if (!handles.length && !this.handles.length) return;
     if (handles.length > this.handleMeshes.length) handles = handles.slice(0, this.handleMeshes.length);
     if (!handles.length) this.handlesKey = '';
+    this.setHover(null);
     this.handles = handles;
     const { transform } = appContext();
     while (this.handleGroup.children.length > handles.length) this.handleGroup.children.at(-1)!.removeFromParent();
@@ -1209,7 +1235,6 @@ export class EditToolsSystem extends createSystem({
       if (reveal < 1 || !this.hoverHandle || this.hoverHandle.kind !== h.kind || this.drag)
         this.scaleHandle(m, h, this.baseScale(h) * reveal);
     }
-    this.hoverHandle = null;
     this.handlesAnimating = handles.length > 0;
   }
 
@@ -1264,6 +1289,9 @@ export class EditToolsSystem extends createSystem({
 
   private setHover(h: Handle | null): void {
     if (h === this.hoverHandle) return;
+    if (this.hintShown) this.hud.hide(0);
+    this.hintShown = false;
+    this.hintAge = 0;
     const old = this.hoverHandle ? this.handles.indexOf(this.hoverHandle) : -1;
     const next = h ? this.handles.indexOf(h) : -1;
     if (old >= 0) this.handleMeshes[old].material = this.restMaterial(this.handles[old]);
@@ -2274,6 +2302,7 @@ export class EditToolsSystem extends createSystem({
     }
     store.end();
     this.drag = null;
+    this.hintAge = 0;
     interaction.draggedHiddenRegion = '';
     this.clearancePlan = undefined;
     this.clearance = '';

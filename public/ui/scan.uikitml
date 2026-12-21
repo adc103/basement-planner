@@ -45,16 +45,16 @@
 <Panel id="scan-panel-root" class="root">
   <div class="content">
     <div id="scan-title" class="title">Line up the scan</div>
-    <div id="scan-info" class="info">Auto-align lines it up with your Space Setup room. Otherwise drag it near and turn it, then Auto-align.</div>
+    <div id="scan-info" class="info">Try Auto-align first. Drag or turn the scan to fine-tune the fit.</div>
     <div class="row">
       <Button class="tactile" id="scan-turn90" variant="secondary">
-        <ButtonLabel>Turn 90</ButtonLabel>
+        <ButtonLabel>Turn 90°</ButtonLabel>
       </Button>
       <Button class="tactile" id="scan-left" variant="secondary">
-        <ButtonLabel>-1 deg</ButtonLabel>
+        <ButtonLabel>-1°</ButtonLabel>
       </Button>
       <Button class="tactile" id="scan-right" variant="secondary">
-        <ButtonLabel>+1 deg</ButtonLabel>
+        <ButtonLabel>+1°</ButtonLabel>
       </Button>
     </div>
     <div class="row">
@@ -75,4 +75,5 @@
       </Button>
     </div>
   </div>
+  <div id="scan-panel-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #9daea9; opacity: 0.72; margin-bottom: 6px; align-self: center; pointer-events: none"></div>
 </Panel>
