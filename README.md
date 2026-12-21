@@ -27,7 +27,7 @@ three groups:
 | Group | What's in it |
 | --- | --- |
 | **Setup** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align** (fits the plan to Space Setup's walls; if that can't settle it, asks for two real corners; then lines up an imported photo capture, with **Photo capture** to skip straight there and **Reset corners** to pick new reference corners), **Start over**. |
-| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (electrical, mechanical, structure and furnishing presets: outlets, panel, furnace, drains, posts, soffits, wall frames/TVs, couches, tables, storage, custom boxes), **Hide area**. |
+| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name**, **Objects** (Electrical, Utilities, Structure and Furniture), **Hide area**. |
 | **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 
 On existing walls, a small field of dots spreads from your pointer when
@@ -53,6 +53,15 @@ Press again to switch back. A brief label tells you which view is showing.
 switches to the saved design and resets undo. To make a checkpoint, choose
 **Save copy** while viewing your current layout. In an AI walkthrough,
 **Back to edit** returns to the proposal.
+
+### Choosing objects
+
+Open **Add → Objects** and point at a tile to see where it goes and its
+starting size or mounting height. For floor objects the dimensions are width,
+depth and height in inches. Tap to start placement. The picker remembers
+your category, and **Add** shows the last two distinct choices in **Recent**
+for the current session. A recent choice starts placement with the preset’s
+original dimensions. It does not copy edits from an existing object.
 
 ### Editing what you select
 

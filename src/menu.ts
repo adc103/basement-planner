@@ -1,3 +1,4 @@
+import { panelPointers } from './input/panel-pointer.js';
 import { interaction } from './input/interaction-router.js';
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
@@ -83,6 +84,21 @@ const GROUP_HINTS: Record<GroupId, string> = {
   view: 'View: how walls and the scan show. Nothing here changes the plan.',
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
+// Build the wrist captions once. The same preset drives the placement tool.
+function objectCaption(preset: ObjectPreset): string {
+  if (preset.shape === 'soffit') return 'Soffit · Pinch each end under a duct or beam';
+  if (preset.shape === 'point') {
+    const surface = preset.surface === 'floor-or-wall' ? 'floor or wall' : preset.surface;
+    const height = typeof preset.elevation === 'number' && preset.elevation > 0
+      ? ' · ' + formatLength(preset.elevation) + ' high' : '';
+    return preset.label + ' · ' + surface + height;
+  }
+  const { width, depth, height } = preset.dimensions;
+  if (preset.shape === 'rect') return preset.label + ' · wall · ' + width + ' × ' + height + ' in';
+  if (height === 'joists') return preset.label + ' · ' + width + ' × ' + depth + ' in · floor to joists';
+  return preset.label + ' · floor · ' + width + ' × ' + depth + ' × ' + height + ' in';
+}
+
 const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
   point: 'Point at the matching surface and pinch.',
   rect: 'Point at a wall and pinch.',
@@ -219,6 +235,9 @@ export class MenuSystem extends createSystem({
   private redoAvailable?: boolean;
   private backgroundAI = '';
   private objectPicker = false;
+  private readonly recentObjects: ObjectPreset[] = [];
+  private readonly objectCaptions = new Map<Object3D, string>();
+  private objectCaptionShown = '';
   private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
 
@@ -405,14 +424,18 @@ export class MenuSystem extends createSystem({
       });
     }
     for (const preset of OBJECT_PRESETS) {
-      on(`pick-${preset.id}`, () =>
-        this.withApp((app) => {
-          app.setValue(AppState, 'objectPreset', preset.id);
-          this.setTool(app, Tool.Place);
-          this.setGroup(null);
-        }),
-      );
+      const id = 'pick-' + preset.id;
+      const button = doc?.getElementById(id);
+      if (button) this.objectCaptions.set(button, objectCaption(preset));
+      on(id, () => this.chooseObject(preset));
     }
+    for (const index of [0, 1]) {
+      on('recent-' + index, () => {
+        const preset = this.recentObjects[index];
+        if (preset) this.chooseObject(preset);
+      });
+    }
+    this.cleanupFuncs.push(() => this.objectCaptions.clear());
     const openWorkspace = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'settingsOpen', false);
@@ -652,8 +675,49 @@ export class MenuSystem extends createSystem({
     );
   }
 
+  private chooseObject(preset: ObjectPreset): void {
+    this.withApp(app => {
+      if (!roomState.ready) {
+        this.setTool(app, Tool.Place); // Same alignment hint as other placement tools.
+        return;
+      }
+      this.objectGroup = preset.group;
+      const previous = this.recentObjects.indexOf(preset);
+      if (previous !== -1) this.recentObjects.splice(previous, 1);
+      this.recentObjects.unshift(preset);
+      if (this.recentObjects.length > 2) this.recentObjects.pop();
+      app.setValue(AppState, 'objectPreset', preset.id);
+      this.setTool(app, Tool.Place);
+      this.setGroup(null);
+    });
+  }
+
+  private showRecentObjects(): void {
+    const visible = this.group === 'add' && !this.objectPicker && this.recentObjects.length > 0;
+    this.doc?.getElementById('object-recent')?.setProperties({ display: visible ? 'flex' : 'none' });
+    if (!visible) return;
+    for (let i = 0; i < 2; i++) {
+      const preset = this.recentObjects[i];
+      this.doc?.getElementById('recent-' + i)?.setProperties({ display: preset ? 'flex' : 'none' });
+      if (preset) this.doc?.getElementById<UIKit.Text>('recent-label-' + i)?.setProperties({ text: preset.label });
+    }
+  }
+
+  private updateObjectCaption(): void {
+    const hit = panelPointers.hits.right;
+    let caption: string | undefined;
+    if (hit.owner?.id === 'menu') {
+      for (let node = hit.target; node && !caption; node = node.parent) caption = this.objectCaptions.get(node);
+    }
+    caption ??= 'Point at an object for details.';
+    if (this.objectCaptionShown === caption) return;
+    this.objectCaptionShown = caption;
+    this.doc?.getElementById<UIKit.Text>('object-description')?.setProperties({ text: caption });
+  }
+
   private setObjectPicker(open: boolean): void {
     this.objectPicker = open;
+    this.showRecentObjects();
     this.doc?.getElementById('object-presets')?.setProperties({ display: open ? 'flex' : 'none' });
     this.doc?.getElementById('tool-objects')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
     if (!open) return;
@@ -671,8 +735,9 @@ export class MenuSystem extends createSystem({
 
   private setGroup(g: GroupId | null): void {
     if (g !== 'room') this.cancelStartOver();
-    if (g !== 'add') this.setObjectPicker(false);
     this.group = g;
+    if (g !== 'add') this.setObjectPicker(false);
+    else this.showRecentObjects();
     for (const [id, btn] of this.groupBtns)
       btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
     for (const [id, strip] of this.strips) strip?.setProperties({ display: id === g ? 'flex' : 'none' });
@@ -864,6 +929,7 @@ export class MenuSystem extends createSystem({
       setPanelActive(this.panel, visible, PokeHand.Right);
     }
     if (!visible) this.cancelStartOver();
+    if (visible && this.objectPicker) this.updateObjectCaption();
     if (!inXR) {
       this.wasXR = false;
       this.placed = false;
