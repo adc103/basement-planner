@@ -564,6 +564,28 @@ export class MenuSystem extends createSystem({
           say(app, message);
         }),
       );
+    on('view-tour', () => this.withApp(app => {
+      if (!roomState.ready || interaction.objectDrag || app.getValue(AppState, 'workspaceVoiceState') ||
+          session.comparison || session.review.activeProposal || keyboardVisible())
+        return say(app, 'Finish the current action before starting a walkthrough.', 'error');
+      this.layoutReturn = app.getValue(AppState, 'tool') === Tool.None ? Tool.None : Tool.Select;
+      app.setValue(AppState, 'workspaceOpen', false);
+      app.setValue(AppState, 'workspaceCamera', false);
+      app.setValue(AppState, 'workspaceMarking', false);
+      app.setValue(AppState, 'tourView', 'design');
+      app.setValue(AppState, 'tool', Tool.Walkthrough);
+      statusBus.clearTransient();
+    }));
+    on('tour-toggle', () => this.withApp(app => {
+      if (app.getValue(AppState, 'tool') !== Tool.Walkthrough || !app.getValue(AppState, 'tourView')) return;
+      this.switchTour(app);
+      feedback.emit('detent', 'right');
+    }));
+    on('tour-done', () => this.withApp(app => {
+      if (!app.getValue(AppState, 'tourView')) return;
+      app.setValue(AppState, 'tourView', '');
+      app.setValue(AppState, 'tool', this.layoutReturn);
+    }));
     on('view-layouts', () => this.withApp(app => {
       if (!roomState.ready || interaction.objectDrag || app.getValue(AppState, 'workspaceVoiceState'))
         return say(app, 'Finish setup or the current action first.', 'error');
@@ -642,6 +664,13 @@ export class MenuSystem extends createSystem({
         );
       }),
     );
+  }
+
+  private switchTour(app: Entity): void {
+    app.setValue(AppState, 'tourView', app.getValue(AppState, 'tourView') === 'design' ? 'room' : 'design');
+    this.compareHintPending = false;
+    this.compareHintUntil = 0;
+    this.compareResultUntil = performance.now() + 1100;
   }
 
   private paintLayout(): void {
@@ -848,19 +877,31 @@ export class MenuSystem extends createSystem({
     if (session.comparison && (!walking || !roomState.ready || !this.world.renderer.xr.getSession() || review.activeProposal))
       session.stopComparing();
     const comparing = !!session.comparison;
-    if (walking && ((!comparing && !review.isCurrent(store.plan)) || !this.world.renderer.xr.getSession())) {
+    let tour = app.getValue(AppState, 'tourView') ?? '';
+    if (tour && (!walking || !roomState.ready || !this.world.renderer.xr.getSession() || comparing || review.activeProposal)) {
+      app.setValue(AppState, 'tourView', '');
+      tour = '';
+      if (walking && !comparing) {
+        app.setValue(AppState, 'tool', this.layoutReturn);
+        walking = false;
+      }
+    }
+    if (walking && !tour && ((!comparing && !review.isCurrent(store.plan)) || !this.world.renderer.xr.getSession())) {
       app.setValue(AppState, 'tool', Tool.Select);
       walking = false;
     }
     const now = performance.now();
-    const canCompare = walking && roomState.ready && (session.comparison ? session.comparison.count > 0 : !!review.activeProposal);
+    const canCompare = walking && roomState.ready && (!!tour || (session.comparison ? session.comparison.count > 0 : !!review.activeProposal));
     // A fresh room press only. A panel press, grip, or the click entering
     // View room must never double as a comparison.
     if (canCompare && this.walkthrough && interaction.roomPointerActive &&
         interaction.priority === 'room-tool' && !app.getValue(AppState, 'settingsOpen') &&
         !app.getValue(AppState, 'workspaceOpen') && !keyboardVisible() &&
         this.input.xr.getSelectState('right').start) {
-      if (session.comparison) {
+      if (tour) {
+        this.switchTour(app);
+        tour = app.getValue(AppState, 'tourView') ?? '';
+      } else if (session.comparison) {
         session.comparison.compare();
         this.paintLayout();
       } else {
@@ -891,7 +932,7 @@ export class MenuSystem extends createSystem({
       !!app.getValue(AppState, 'workspaceOpen') &&
       !!app.getValue(AppState, 'workspaceCamera') &&
       app.getValue(AppState, 'tool') === Tool.Workspace;
-    const key = comparing ? 'layouts' : camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
+    const key = tour || (comparing ? 'layouts' : camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal');
     const reviewCount = review.changeCount,
       kept = review.keptCount;
     const countKey = reviewCount ? kept + ':' + reviewCount : '';
@@ -906,6 +947,11 @@ export class MenuSystem extends createSystem({
     if (reviewChanged) {
       this.reviewKey = key;
       if (review.activeProposal) statusBus.clearTransient();
+      this.doc?.getElementById('dock-tour')?.setProperties({ display: tour ? 'flex' : 'none' });
+      if (tour) {
+        this.doc?.getElementById<UIKit.Text>('tour-title')?.setProperties({ text: tour === 'room' ? 'Real room' : 'Your design' });
+        this.doc?.getElementById<UIKit.Text>('tour-action')?.setProperties({ text: tour === 'room' ? 'Show design' : 'Show real room' });
+      }
       this.doc?.getElementById('dock-layouts')?.setProperties({ display: comparing ? 'flex' : 'none' });
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
       this.doc
@@ -982,6 +1028,7 @@ export class MenuSystem extends createSystem({
     const chip = moving || visible || typing
       ? ''
       : toolNow === Tool.Align && cornerStep ? (cornerStep === 1 ? 'Corner 1 of 2' : 'Corner 2 of 2')
+      : tour ? (tour === 'room' ? 'Real room' : 'Your design')
       : comparing ? this.layoutChip
       : walking ? (key === 'before' ? 'Before' : 'After')
       : camera
@@ -1012,7 +1059,7 @@ export class MenuSystem extends createSystem({
         : toolNow === Tool.Align || toolNow === Tool.Scan
           ? message || toolHint(app, toolNow)
           : '';
-    context.reviewSummary = comparing
+    context.reviewSummary = tour ? 'Point into the room and pinch or press the trigger to switch views.' : comparing
       ? session.comparison?.choice
         ? 'Done returns to your current layout. Opening resets undo.'
         : 'Save a copy to compare after your next edit.'
@@ -1037,11 +1084,13 @@ export class MenuSystem extends createSystem({
     if (!context.activeDragText) statusBus.observe(message, now, contextual);
     const statusText = statusBus.resolve(now);
     let toast = statusBus.wristToast(now, visible, false, false);
+    let toastEnd = 0;
     if (canCompare && !visible && !typing && !app.getValue(AppState, 'settingsOpen') && !toast) {
       if (this.compareHintPending) {
         this.compareHintPending = false;
         this.compareHintUntil = now + 3000;
       }
+      toastEnd = Math.max(this.compareHintUntil, this.compareResultUntil);
       if (now < this.compareResultUntil) toast = chip;
       else if (now < this.compareHintUntil) toast = interaction.rightIsHand
         ? 'Pinch in the room to compare'
@@ -1058,6 +1107,8 @@ export class MenuSystem extends createSystem({
       this.hints.show(1, toast, this.hintPos, 0.046, 0.64);
     } else this.hints.hide(1);
     this.hints.updateScale(this.player.head, delta);
+    if (toast && toastEnd > now && toastEnd - now < 180 && !reducedMotion())
+      this.hints.setOpacity(1, (toastEnd - now) / 180);
     // Scan controls appear only once a capture is imported (no disabled clutter).
     const hasScan = app.getValue(AppState, 'captureLoaded') ?? false;
     if (hasScan !== this.hasScan) {

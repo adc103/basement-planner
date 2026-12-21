@@ -43,7 +43,7 @@ import { roomState } from '../app/plan-space.js';
 import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
-import { AppState, Tool } from '../app-state-component.js';
+import { AppState, Tool, tourView } from '../app-state-component.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { setPanelActive } from '../ui/panel-active.js';
 import { captureService, type LoadedCapture } from './capture-service.js';
@@ -239,7 +239,7 @@ export class ScanSystem extends createSystem({
       !!capture &&
       !!pose &&
       inXR &&
-      roomState.ready &&
+      roomState.ready && !tourView(app) &&
       (aligning ? this.previewShown : !!app.getValue(AppState, 'scanShown'));
     if (app.getValue(AppState, 'scanDrawn') !== this.root.visible)
       app.setValue(AppState, 'scanDrawn', this.root.visible);

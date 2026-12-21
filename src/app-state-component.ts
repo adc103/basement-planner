@@ -48,6 +48,8 @@ export const AppState = createComponent('AppState', {
   workspaceMarking: { type: Types.Boolean, default: false },
   workspaceClearMarks: { type: Types.Boolean, default: false },
   workspaceMarkCount: { type: Types.Int32, default: 0 },
+  /** Standalone walkthrough only. Empty for layout and AI comparisons. */
+  tourView: { type: Types.String, default: '' },
   display: { type: Types.Enum, default: Display.Ghost, enum: Display },
   /** Walls in the plan (kept in sync by the plan view). */
   walls: { type: Types.Int32, default: 0 },
@@ -194,3 +196,8 @@ export const AppState = createComponent('AppState', {
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });
+
+/** Transient presentation overrides must never leak into the editor. */
+export function tourView(app: import('@iwsdk/core').Entity): string {
+  return app.getValue(AppState, 'tool') === Tool.Walkthrough ? app.getValue(AppState, 'tourView') ?? '' : '';
+}
