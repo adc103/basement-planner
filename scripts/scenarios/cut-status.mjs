@@ -15,6 +15,7 @@ await enterXR();
 async function removeWallSays() {
   setState(app, 'tool', 'select');
   await pinch({ x: 0, y: 1.2, z: -8.1 });
+  await clickUi('structure-details');
   await clickUi('wall-remove');
   await sleep(300);
   const said = state(app).message;

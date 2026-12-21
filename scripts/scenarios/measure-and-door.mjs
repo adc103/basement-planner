@@ -54,7 +54,14 @@ for(const key of ['k3','kft','k6','kok']) await clickUi(key);
 const inspector=cli(['ecs','find'],{namePattern:'^inspector$'}).result.entities[0].entityIndex;
 const label=cli(['ui','inspect'],{entityIndex:inspector,selector:'#door-width-label'}).result.elements[0]?.text;
 check('door keypad accepts 3 feet 6 inches',label?.includes("3' 6"),label);
-await clickUi('insp-center-wall');
+const control = id => cli(['ui','inspect'],{entityIndex:inspector,selector:'#'+id}).result.elements[0];
+check('compact door exposes sizing and swing without conversion controls',
+  ['door-height-val','door-center','door-flip','door-swing'].every(id => control(id).state.visible && !control(id).state.clipped) &&
+  !control('door-type').state.visible && !control('door-width-more').state.visible);
+await clickUi('structure-details');
+check('expanded door restores width steps and conversion',control('door-width-more').state.visible && control('door-type').state.visible && control('insp-center-wall').state.visible);
+await clickUi('structure-details');
+await clickUi('door-center');
 check('Center on wall confirms the opening placement',/Centered on wall/.test(state(app).message));
 await clickUi('insp-close');
 
