@@ -1,5 +1,5 @@
 <!--
-  Welcome panel for the flat page. Panel, Button, ButtonIcon, and ButtonLabel come from the bundled Horizon kit.
+  First-run and recovery card in the headset. Welcome panel for the flat page. Panel, Button, ButtonIcon, and ButtonLabel come from the bundled Horizon kit.
   RectangleGoggles and LogIn are bundled Lucide icon components. The :dark
   styles apply because iwsdk.config.json prefers the dark color scheme.
 -->
@@ -75,7 +75,7 @@
     <div class="eyebrow">BASEMENT PLANNER</div>
     <div id="welcome-heading" class="heading">Plan walls in your real room</div>
     <div id="welcome-body" class="body">Use a room saved on your Quest or draw your own walls.</div>
-    <div id="welcome-room" class="body" style="display: none">Space Setup knows this room's walls.</div>
+    <div id="welcome-room" class="eyebrow" style="display: none; font-size: 18px; letter-spacing: 0px">Room details</div>
     <div id="dev-stats" class="dev" style="display: none">-- fps</div>
   </div>
   <Button id="start-import" class="button tactile" style="display: none">
@@ -85,7 +85,10 @@
     <ButtonLabel class="button-label">Use this room</ButtonLabel>
   </Button>
   <Button id="start-align" class="button tactile" style="display: none">
-    <ButtonLabel class="button-label">Align</ButtonLabel>
+    <ButtonLabel class="button-label">Align with room</ButtonLabel>
+  </Button>
+  <Button id="start-corners" class="button tactile" variant="secondary" style="display: none">
+    <ButtonLabel class="button-label">Use saved corners</ButtonLabel>
   </Button>
   <Button id="start-scan" class="button tactile" style="display: none">
     <ButtonIcon>

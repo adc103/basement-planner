@@ -46,12 +46,13 @@ check('a reversed pair is refused', /reversed/.test(state(app).message), state(a
 
 // Spaced unlike the recorded pair: refused.
 await pinch(A);
-check('after corner 1, corner 2 is drawn as next', marks().next === 2 && /pinch corner 2/.test(state(app).message), state(app).message);
+check('after corner 1, corner 2 is drawn as next', marks().next === 2 && state(app).cornerStep === 2 && /original second corner/.test(state(app).message), state(app).message);
 await pinch({ x: 1.4, y: 0, z: -1.6 });
-check('a pair spaced unlike corners 1 and 2 is refused', /probably not the same two corners/.test(state(app).message), state(app).message);
+check('a pair spaced unlike corners 1 and 2 is refused', /farther apart/.test(state(app).message) && /Retry corner 2/.test(state(app).message), state(app).message);
 
-// The same two corners, in order: the plan goes back.
-await pinch(A);
+// Retry only the second pick. The original first marker must still be active.
+m = marks();
+check('a spacing mismatch keeps corner 1', m.picked && m.next === 2 && state(app).cornerStep === 2, JSON.stringify(m));
 await pinch(B);
 check('the same two corners realign the plan', /Plan aligned/.test(state(app).message), state(app).message);
 setState(app, 'tool', 'select');

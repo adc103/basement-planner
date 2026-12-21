@@ -186,6 +186,9 @@ export const AppState = createComponent('AppState', {
   anchorDriftTest: { type: Types.String, default: '' },
   /** Set by Realign to room: fit the plan as a whole onto Space Setup's walls. */
   realignRequested: { type: Types.Boolean, default: false },
+  /** Start the two-point guide without a room fit, or restart its first point. */
+  cornerAlignRequested: { type: Types.Boolean, default: false },
+  cornerStep: { type: Types.Int8, default: 0 },
   /** Last hint shown to the user. */
   message: { type: Types.String, default: '' },
 });

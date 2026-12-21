@@ -176,6 +176,9 @@ export class AlignmentSystem extends createSystem({
   private recordPending = false;
   /** A room fit is running in the compute worker. */
   private fitting = false;
+  private queuedFit = false;
+  private alignAttempt = 0;
+  private waitingForFit = false;
   /** A finished room fit, waiting to be used at the start of the next frame. */
   private fitDone: (() => void) | null = null;
   /** Test hook state for anchorDriftTest. */
@@ -252,6 +255,12 @@ export class AlignmentSystem extends createSystem({
       this.lock.planChanged(KEY_PREFIX + appContext().session.store.plan.createdAt);
     };
     const onEnd = () => {
+      this.alignAttempt++;
+      this.queuedFit = false;
+      this.waitingForFit = false;
+      this.picks.length = 0;
+      this.pending = null;
+      this.fitDone = null;
       this.session = null;
       this.lock.sessionEnded();
     };
@@ -273,11 +282,18 @@ export class AlignmentSystem extends createSystem({
     this.frame = frame;
     this.refSpace = refSpace;
     this.publish(app);
+    if (app.getValue(AppState, 'tool') !== Tool.Align || app.getValue(AppState, 'cornerAlignRequested')) {
+      if (this.waitingForFit) this.alignAttempt++;
+      this.queuedFit = false;
+      this.waitingForFit = false;
+      if (app.getValue(AppState, 'cornerStep')) app.setValue(AppState, 'cornerStep', 0);
+    }
     // A room fit finished in the worker: use it now, inside this frame.
     const done = this.fitDone;
     this.fitDone = null;
     done?.();
-    this.roomCheck(app);
+    if (app.getValue(AppState, 'tool') !== Tool.Align && !app.getValue(AppState, 'cornerAlignRequested') &&
+        !app.getValue(AppState, 'realignRequested')) this.roomCheck(app);
     if (!this.session) {
       this.cursor.visible = false;
       return;
@@ -299,7 +315,20 @@ export class AlignmentSystem extends createSystem({
     );
     if (pose) this.apply(pose);
     // Align: fit to Space Setup first; the two-corner pick stays on if that cannot settle it.
-    if (app.getValue(AppState, 'realignRequested')) {
+    if (app.getValue(AppState, 'cornerAlignRequested')) {
+      app.setValue(AppState, 'cornerAlignRequested', false);
+      app.setValue(AppState, 'realignRequested', false);
+      this.picks.length = 0;
+      this.pending = null;
+      const saved = !!appContext().session.store.plan.reference;
+      if (this.lock.ready || (saved && this.lock.status === 'lost')) {
+        app.setValue(AppState, 'tool', Tool.Align);
+        say(app, saved ? 'Pinch your original first floor corner.' : 'Pinch a floor corner you can find again.');
+      }
+    } else if (app.getValue(AppState, 'realignRequested') || (this.queuedFit && !this.fitting)) {
+      this.queuedFit = false;
+      this.picks.length = 0;
+      this.pending = null;
       app.setValue(AppState, 'realignRequested', false);
       app.setValue(AppState, 'tool', Tool.Align);
       void this.realign(app);
@@ -307,12 +336,14 @@ export class AlignmentSystem extends createSystem({
 
     const tool = app.getValue(AppState, 'tool');
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
-    if (tool !== Tool.Align || !inXR) {
+    if (tool !== Tool.Align || !inXR || this.waitingForFit) {
       this.cursor.visible = false;
       this.refMarks.visible = this.pickedRing.visible = false;
       this.picks.length = 0;
       return;
     }
+    const step = this.picks.length ? 2 : 1;
+    if (app.getValue(AppState, 'cornerStep') !== step) app.setValue(AppState, 'cornerStep', step);
     this.showReferences();
     const aimed = interaction.roomPointerActive ? this.floorPoint() : null;
     // On a real corner when one is near: a corner picked by eye along a floor ray is inches off.
@@ -538,7 +569,7 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
-    if (status === 'lost') say(app, `${this.lock.reason} Use Align (Room menu) to put it back.`);
+    if (status === 'lost') say(app, `${this.lock.reason} Use Setup > Align to put it back.`);
   }
 
   /**
@@ -604,15 +635,33 @@ export class AlignmentSystem extends createSystem({
    * doesn't change). When the room fits more than one way, ask for corners.
    */
   private async realign(app: Entity): Promise<void> {
-    if (this.fitting) return;
+    if (this.fitting) {
+      this.queuedFit = true;
+      this.waitingForFit = true;
+      return;
+    }
+    const attempt = ++this.alignAttempt;
+    const plan = appContext().session.store.plan;
+    this.waitingForFit = true;
     say(app, 'Fitting the plan to your Space Setup room...');
     const found = await this.roomFit();
     // Applied next frame (saving an anchor needs this frame's XRFrame).
-    this.fitDone = () => this.finishRealign(app, found);
+    if (attempt !== this.alignAttempt) return;
+    this.fitDone = () => {
+      if (attempt !== this.alignAttempt) return;
+      this.queuedFit = false;
+      this.waitingForFit = false;
+      if (app.getValue(AppState, 'tool') !== Tool.Align || appContext().session.store.plan !== plan) return;
+      this.finishRealign(app, found);
+    };
   }
 
   private finishRealign(app: Entity, fit: Awaited<ReturnType<AlignmentSystem['roomFit']>>): void {
     const plan = appContext().session.store.plan;
+    if (!this.lock.ready && !plan.reference && ('error' in fit || fit.close.length || movedSince(fit.was))) {
+      app.setValue(AppState, 'tool', Tool.None);
+      return say(app, 'No saved corners and no unique room match. Check Space Setup, then try Align again.', 'error');
+    }
     const corners = plan.reference
       ? 'Pinch your two reference corners, 1 then 2.'
       : 'Pinch two real corners you know, far apart.';
@@ -695,7 +744,7 @@ export class AlignmentSystem extends createSystem({
       );
       return {
         error:
-          "The plan's walls don't match the Space Setup room well enough. Use Align (Room menu) and pinch two corners.",
+          "The plan's walls don't match the Space Setup room well enough. Use Setup > Align and pinch two corners.",
       };
     }
     // Others about as good that its doorways don't rule out.
@@ -757,7 +806,9 @@ export class AlignmentSystem extends createSystem({
       // Applied next frame (saving an anchor needs this frame's XRFrame).
       this.fitDone = () => {
         // Placed again meanwhile (by hand, or restored afresh): that placement gets its own check.
-        if (this.lock.restores !== restores || this.lock.status !== 'placed') return;
+        if (this.lock.restores !== restores || this.lock.status !== 'placed' ||
+            app.getValue(AppState, 'tool') === Tool.Align || app.getValue(AppState, 'cornerAlignRequested') ||
+            app.getValue(AppState, 'realignRequested')) return;
         // Moved since the fit's inputs, even in this frame (a hand placement): the fit no longer applies.
         if (('error' in fit && fit.error === 'moved') || ('was' in fit && movedSince(fit.was))) return;
         this.finishRoomCheck(app, fit, recording);
@@ -794,7 +845,7 @@ export class AlignmentSystem extends createSystem({
       console.info(`[room] check: ${debugLog.live.roomCheck}`);
       say(
         app,
-        'The plan may be off from the room, and the room fits more than one way. Use Align (Room menu) and pinch two corners.',
+        'The plan may be off from the room, and the room fits more than one way. Use Setup > Align and pinch two corners.',
       );
       return;
     }
@@ -822,22 +873,26 @@ export class AlignmentSystem extends createSystem({
     const p = this.pending;
     this.pending = null;
     if (!p) return say(app, 'Aim at the floor in a real corner.');
-    this.picks.push(p);
-    if (this.picks.length < 2)
+    if (!this.lock.ready && !appContext().session.store.plan.reference) {
+      app.setValue(AppState, 'tool', Tool.None);
+      return say(app, 'Align the room before saving new corners.', 'error');
+    }
+    if (!this.picks.length) {
+      this.picks.push(p);
       return say(
         app,
         appContext().session.store.plan.reference
-          ? 'Corner 1 marked. Now pinch corner 2, where the 2 shows.'
-          : 'Corner 1 marked. Now pinch a second real corner, far from the first.',
+          ? 'Corner 1 marked. Pinch your original second corner.'
+          : 'Corner 1 marked. Pinch another floor corner at least 3 ft away.',
       );
-    const [w1, w2] = this.picks;
-    this.picks.length = 0;
+    }
+    const w1 = this.picks[0]!, w2 = p;
     // Two corners close together give a poor fix (and a saved pair that is
-    // later refused): ask again before anything is kept.
+    // later refused): keep the first pick and ask for a better second one.
     if (Math.hypot(w2!.x - w1!.x, w2!.z - w1!.z) < MIN_SPAN_M)
       return say(
         app,
-        'Those corners are too close together. Pinch two corners at least 3 ft apart, starting with the first.',
+        'Corner 1 kept. Pick a second corner at least 3 ft away.',
       );
     const { store } = appContext().session;
     const ref = store.plan.reference;
@@ -850,17 +905,19 @@ export class AlignmentSystem extends createSystem({
       });
       return say(
         app,
-        `Reference corners saved. If the plan drifts, Align asks for the same two corners.${this.afterAlign(app)}`,
+        `Reference corners saved. Use saved corners to mark this pair again if the plan drifts.${this.afterAlign(app)}`,
       );
     }
-    if (reversedReferenceCorners(t, ref.r1, ref.r2, w1, w2))
+    if (reversedReferenceCorners(t, ref.r1, ref.r2, w1, w2)) {
+      this.picks.length = 0;
       return say(app, 'These corners appear reversed. Start with the original first reference corner.');
+    }
     const sol = solveTwoPoint(ref.r1, ref.r2, w1, w2);
     if (!sol) return say(app, 'Those corners are too close together. Pick two corners at least a few feet apart.');
     if (Math.abs(sol.spanError) > MAX_SPAN_ERROR_IN)
       return say(
         app,
-        `Those corners are ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer together'} than corners 1 and 2. They are probably not the same two corners: pinch corner 1, then corner 2, where the numbers show.`,
+        `Those corners are ${formatLength(Math.abs(sol.spanError))} ${sol.spanError > 0 ? 'farther apart' : 'closer together'} than corners 1 and 2. Retry corner 2 or choose Retry first corner on your wrist.`,
       );
     t.theta = sol.transform.theta;
     t.tx = sol.transform.tx;

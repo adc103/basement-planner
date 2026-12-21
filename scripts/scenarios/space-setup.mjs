@@ -10,9 +10,9 @@ import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, make
 const { check, failed } = makeChecker();
 await ensureSession();
 const st = (app) => state(app);
-const cardText = () => {
+const cardText = (selector = '#welcome-heading') => {
   const panel = cli(['ecs', 'find'], { namePattern: '^welcome-panel$|Welcome' }).result.entities[0];
-  const ui = cli(['ui', 'inspect'], { entityIndex: panel.entityIndex, selector: '#welcome-heading' }).result;
+  const ui = cli(['ui', 'inspect'], { entityIndex: panel.entityIndex, selector }).result;
   return JSON.stringify(ui).match(/"text":"([^"]*)"/)?.[1] ?? '';
 };
 const waitFor = async (app, test, s = 8) => {
@@ -35,6 +35,8 @@ for (let i = 0; i < 20 && !offered; i++) {
   if (!offered) await sleep(150);
 }
 check('and offers Use this room', offered);
+check('preview details are visible on the card', cardText('#welcome-room') === s.roomSetupInfo, cardText('#welcome-room'));
+check('drawing manually remains available', targets().some(t => t.name === 'start-draw'));
 // The log line carries a running build number; the log buffer only keeps 200 lines, so counting lines can go down.
 const builds = () => Math.max(0, ...cli(['browser', 'logs'], { count: 200 }).result.map((l) => +(/\[space-setup\] preview built \((\d+)\)/.exec(l.message)?.[1] ?? 0)));
 const b0 = builds();
