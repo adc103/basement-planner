@@ -1,3 +1,4 @@
+import { FurnitureGuides } from './furniture-guides.js';
 import { fixtureFootprint, fixtureTop, objectPresetDimensions, type ObjectPreset } from './fixtures.js';
 import type { Vec2 } from './geom2d.js';
 import type { Plan } from './plan.js';
@@ -32,21 +33,18 @@ function separated(a: Vec2[], b: Vec2[]): boolean {
   return false;
 }
 
-/** One cache per active floor preset and effective plan. Nothing is inserted
- * in history until the user confirms the displayed pose. */
-export class FloorPlacement {
-  readonly size;
-  readonly pose = { x: 0, y: 0, yaw: 0 };
+type Pose = Vec2 & { yaw: number };
+type Size = { width: number; depth: number; height: number };
+
+/** Shared by placement and dragging so an alignment cannot introduce an
+ * overlap or block a door. Build geometry once at the start of the gesture. */
+export class FloorFit {
   private readonly corners = Array.from({ length: 4 }, () => ({ x: 0, y: 0 }));
   private readonly obstacles: Obstacle[] = [];
-  private readonly snap: BoxSnapResult = { wallId: '', side: 1, x: 0, y: 0, yaw: 0 };
-  readonly guide: PlacementGuide = { yaw: undefined, anchor: 0, x: 0, y: 0, angle: 0, width: 0 };
-  heading = '';
-  snapped = false;
-  warning = '';
+  readonly guides: FurnitureGuides;
 
-  constructor(readonly plan: Plan, readonly preset: Preset) {
-    this.size = objectPresetDimensions(plan.settings, preset);
+  constructor(plan: Plan, readonly size: Size, ignoreId = '', hideRemoved = false) {
+    this.guides = new FurnitureGuides(plan, ignoreId, hideRemoved);
     const footprints = wallFootprints(plan);
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
@@ -69,10 +67,58 @@ export class FloorPlacement {
       }
     }
     for (const f of plan.fixtures) {
-      if (f.shape === 'point' || f.z >= this.size.height || fixtureTop(plan, f) <= 0) continue;
+      if (f.id === ignoreId || f.shape === 'point' || f.z >= this.size.height || fixtureTop(plan, f) <= 0) continue;
       const poly = fixtureFootprint(plan, f);
       if (poly.length >= 3) this.obstacles.push({ poly, warning: 'Overlaps object' });
     }
+  }
+
+  align(p: Pose, wallAngle?: number, preview = true): string {
+    const x = p.x, y = p.y;
+    this.guides.align(p, this.size, wallAngle);
+    if (!preview && !this.guides.label) return '';
+    const warning = this.check(p);
+    if (!warning) return '';
+    this.guides.reset();
+    if (x === p.x && y === p.y) return warning;
+    p.x = x;
+    p.y = y;
+    return preview ? this.check(p) : warning;
+  }
+
+  check(p: Pose): string {
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+    for (let i = 0; i < 4; i++) {
+      const x = this.size.width * (i === 1 || i === 2 ? .5 : -.5);
+      const y = this.size.depth * (i < 2 ? -.5 : .5);
+      this.corners[i].x = p.x + c * x - s * y;
+      this.corners[i].y = p.y + s * x + c * y;
+    }
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const { poly, warning } = this.obstacles[i];
+      if (!separated(this.corners, poly) && !separated(poly, this.corners)) {
+        return warning;
+      }
+    }
+    return '';
+  }
+}
+
+/** One cache per active floor preset and effective plan. Nothing is inserted
+ * in history until the user confirms the displayed pose. */
+export class FloorPlacement {
+  readonly size;
+  readonly pose = { x: 0, y: 0, yaw: 0 };
+  readonly fit: FloorFit;
+  private readonly snap: BoxSnapResult = { wallId: '', side: 1, x: 0, y: 0, yaw: 0 };
+  readonly guide: PlacementGuide = { yaw: undefined, anchor: 0, x: 0, y: 0, angle: 0, width: 0 };
+  heading = '';
+  snapped = false;
+  warning = '';
+
+  constructor(readonly plan: Plan, readonly preset: Preset, hideRemoved = false) {
+    this.size = objectPresetDimensions(plan.settings, preset);
+    this.fit = new FloorFit(plan, this.size, '', hideRemoved);
   }
 
   aim(point: Vec2, turn: -1 | 0 | 1 = 0): void {
@@ -89,20 +135,13 @@ export class FloorPlacement {
     p.x = snap?.x ?? point.x;
     p.y = snap?.y ?? point.y;
     p.yaw = snap?.yaw ?? this.guide.yaw ?? 0;
-    const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
-    for (let i = 0; i < 4; i++) {
-      const x = this.size.width * (i === 1 || i === 2 ? .5 : -.5);
-      const y = this.size.depth * (i < 2 ? -.5 : .5);
-      this.corners[i].x = p.x + c * x - s * y;
-      this.corners[i].y = p.y + s * x + c * y;
-    }
-    this.warning = '';
-    for (let i = 0; i < this.obstacles.length; i++) {
-      const { poly, warning } = this.obstacles[i];
-      if (!separated(this.corners, poly) && !separated(poly, this.corners)) {
-        this.warning = warning;
-        break;
-      }
+    const x = p.x, y = p.y;
+    this.warning = this.preset.group === 'furnishings'
+      ? this.fit.align(p, snap ? this.guide.angle : undefined)
+      : this.fit.check(p);
+    if (snap) {
+      this.guide.x += p.x - x;
+      this.guide.y += p.y - y;
     }
   }
 }
