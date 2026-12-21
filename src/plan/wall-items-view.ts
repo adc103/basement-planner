@@ -49,7 +49,7 @@ export class WallItemsViewSystem extends createSystem({
     if (!app) return;
     const { session } = appContext();
     const t = PLAN_SPACE; // built in plan space; planSpace adds the room pose
-    const plan = session.review.effectivePlan(session.store.plan);
+    const plan = session.displayPlan;
     this.root.visible = this.world.visibilityState.peek() !== VisibilityState.NonImmersive && layerShown(app, 'pictures');
     if (this.fixtures === plan.fixtures && this.walls === plan.walls && this.nodes === plan.nodes && this.models === plan.models && this.revision === preparedModelRevision) {
       reportDrawn('pictures', this.root.visible && this.count ? 1 : 0);

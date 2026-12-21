@@ -824,7 +824,7 @@ export class RealToolsSystem extends createSystem({
   private drawPins(): void {
     const { session } = appContext();
     const transform = PLAN_SPACE;
-    const plan = session.review.effectivePlan(session.store.plan);
+    const plan = session.displayPlan;
     if (plan.fixtures === this.drawnFixtures) return;
     this.drawnFixtures = plan.fixtures;
     const marks = fixtureMarkers(plan);

@@ -219,3 +219,55 @@ describe('restoring a previous plan after a reload', () => {
     expect(a.backups()).toHaveLength(0);
   });
 });
+
+describe('saved layout walkthrough', () => {
+  it('cycles and compares without switching, writing, exporting the preview or losing undo', () => {
+    const storage = memoryStorage();
+    const session = createPlanSession({ storage, ...manualTimers() });
+    session.store.edit('rename', d => { d.name = 'Working'; });
+    const plan = session.store.plan;
+    session.savePlanAsVariant({ ...plan, name: 'A' }, 'A');
+    session.savePlanAsVariant({ ...plan, name: 'B' }, 'B');
+    const exported = session.exportJson();
+    const writes = storage.writes;
+    const tour = session.compareLayouts();
+    expect(session.displayPlan.name).toBe('A');
+    tour.step(-1);
+    expect(session.displayPlan.name).toBe('B');
+    tour.compare();
+    expect(session.displayPlan).toBe(plan);
+    expect(tour.choice).toBeNull();
+    tour.compare();
+    expect(session.displayPlan.name).toBe('B');
+    tour.step(1);
+    expect(session.displayPlan.name).toBe('A');
+    expect(session.exportJson()).toBe(exported);
+    session.stopComparing();
+    expect(session.displayPlan).toBe(plan);
+    expect(session.store.undoLabel).toBe('rename');
+    expect(storage.writes).toBe(writes);
+    session.dispose();
+  });
+
+  it('ends a stale comparison on edits or layout changes and opens only the chosen variant', () => {
+    const session = createPlanSession({ storage: memoryStorage(), ...manualTimers() });
+    expect(() => session.compareLayouts()).toThrow(/Save a variant/);
+    const saved = session.savePlanAsVariant({ ...session.store.plan, name: 'Alternative' }, 'Alternative');
+    session.aiRequestPending = true;
+    expect(() => session.compareLayouts()).toThrow(/Finish/);
+    session.aiRequestPending = false;
+    session.compareLayouts();
+    session.store.edit('rename', d => { d.name = 'New name'; });
+    expect(session.comparison).toBeNull();
+    expect(session.displayPlan.name).toBe('New name');
+    session.compareLayouts();
+    session.savePlanAsVariant(session.store.plan, 'Another');
+    expect(session.comparison).toBeNull();
+    session.compareLayouts();
+    session.openLayoutVariant(saved.id);
+    expect(session.comparison).toBeNull();
+    expect(session.store.plan.name).toBe('Alternative');
+    expect(session.readLayoutVariants().list.find(v => v.id === 'original')?.plan?.name).toBe('New name');
+    session.dispose();
+  });
+});

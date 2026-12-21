@@ -183,6 +183,7 @@
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
       </Button>
       <Button class="tactile" id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
+      <Button class="tactile" id="view-layouts" variant="secondary" style="display: none; padding-left: 8px; padding-right: 8px"><ButtonLabel>Layouts</ButtonLabel></Button>
       <div class="show-title">Show layers</div>
       <Button class="tactile" id="view-scan" variant="primary" style="display: none">
         <ButtonLabel>Alignment overlay</ButtonLabel>
@@ -236,6 +237,18 @@
       </Button>
       </div>
     </div>
+    </div>
+    <div id="dock-layouts" style="display: none; flex-direction: column; gap: 8px">
+      <div id="layout-title" style="font-size: 18px; font-weight: 700; width: 100%">Saved layout</div>
+      <div class="groups" id="layout-navigation">
+        <Button class="tactile" id="layout-prev" variant="secondary"><ButtonLabel>Previous</ButtonLabel></Button>
+        <Button class="tactile" id="layout-compare" variant="secondary" style="width: 154px; padding-left: 4px; padding-right: 4px"><ButtonLabel id="layout-compare-label">Show current</ButtonLabel></Button>
+        <Button class="tactile" id="layout-next" variant="secondary"><ButtonLabel>Next</ButtonLabel></Button>
+      </div>
+      <div class="groups">
+        <Button class="tactile" id="layout-open" variant="primary"><ButtonLabel>Open layout</ButtonLabel></Button>
+        <Button class="tactile" id="layout-done" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
+      </div>
     </div>
     <div id="dock-review" class="strip" style="display: none">
       <div class="groups" id="review-primary">

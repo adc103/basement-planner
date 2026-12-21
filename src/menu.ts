@@ -20,6 +20,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { DimensionHUD } from './ui/dimension-hud.js';
+import { variantName, type Variants } from './app/plan-variants.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
 import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
@@ -203,6 +204,8 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private walkthrough = false;
+  private layoutChip = '';
+  private layoutReturn: ToolId = Tool.Select;
   private reviewKey = '';
   private reviewCountKey = '';
   private undoAvailable?: boolean;
@@ -510,6 +513,53 @@ export class MenuSystem extends createSystem({
           say(app, message);
         }),
       );
+    const session = appContext().session;
+    const showLayouts = (state: Variants) =>
+      doc?.getElementById('view-layouts')?.setProperties({ display: state.list.length > 1 ? 'flex' : 'none' });
+    showLayouts(session.readLayoutVariants());
+    this.cleanupFuncs.push(session.onVariantsChange(showLayouts), () => session.stopComparing());
+    on('view-layouts', () => this.withApp(app => {
+      if (!roomState.ready || interaction.objectDrag || app.getValue(AppState, 'workspaceVoiceState'))
+        return say(app, 'Finish setup or the current action first.', 'error');
+      try {
+        session.compareLayouts();
+        this.layoutReturn = app.getValue(AppState, 'tool') === Tool.None ? Tool.None : Tool.Select;
+        app.setValue(AppState, 'workspaceOpen', false);
+        app.setValue(AppState, 'workspaceCamera', false);
+        app.setValue(AppState, 'workspaceMarking', false);
+        app.setValue(AppState, 'tool', Tool.Walkthrough);
+        statusBus.clearTransient();
+        this.paintLayout();
+      } catch (error) {
+        say(app, error instanceof Error ? error.message : 'Cannot compare layouts.', 'error');
+      }
+    }));
+    for (const direction of [-1, 1] as const)
+      on(direction < 0 ? 'layout-prev' : 'layout-next', () => {
+        session.comparison?.step(direction);
+        this.paintLayout();
+      });
+    on('layout-compare', () => {
+      session.comparison?.compare();
+      this.paintLayout();
+    });
+    on('layout-done', () => this.withApp(app => {
+      session.stopComparing();
+      app.setValue(AppState, 'tool', this.layoutReturn);
+    }));
+    on('layout-open', () => this.withApp(app => {
+      const choice = session.comparison?.choice;
+      if (!choice) return;
+      try {
+        const name = session.openLayoutVariant(choice.id);
+        app.setValue(AppState, 'selectedKind', Selection.None);
+        app.setValue(AppState, 'selectedId', '');
+        app.setValue(AppState, 'tool', Tool.Select);
+        say(app, 'Opened ' + name + '.', 'done');
+      } catch (error) {
+        say(app, error instanceof Error ? error.message : 'Could not open layout.', 'error');
+      }
+    }));
     on('open-settings', () =>
       this.withApp((app) => {
         this.setTool(app, Tool.None);
@@ -534,6 +584,19 @@ export class MenuSystem extends createSystem({
         );
       }),
     );
+  }
+
+  private paintLayout(): void {
+    const tour = appContext().session.comparison;
+    if (!tour) return;
+    const choice = tour.choice;
+    this.layoutChip = choice ? 'Saved ' + tour.number + '/' + tour.count : 'Current';
+    const title = this.layoutChip + '  ·  ' + variantName(choice?.name ?? tour.currentName, 32);
+    this.doc?.getElementById<UIKit.Text>('layout-title')?.setProperties({ text: title });
+    this.doc?.getElementById<UIKit.Text>('layout-compare-label')?.setProperties({ text: choice ? 'Show current' : 'Show saved' });
+    this.doc?.getElementById('layout-open')?.setProperties({ disabled: !choice });
+    for (const id of ['layout-prev', 'layout-next'])
+      this.doc?.getElementById(id)?.setProperties({ display: tour.count > 1 ? 'flex' : 'none' });
   }
 
   private setTool(app: Entity, tool: ToolId): void {
@@ -676,10 +739,14 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('redo')?.setProperties({ disabled: !redo });
       this.doc?.getElementById('preview-redo')?.setProperties({ disabled: !redo });
     }
-    const { review, store } = appContext().session;
+    const session = appContext().session;
+    const { review, store } = session;
     const effectivePlan = review.effectivePlan(store.plan);
     let walking = app.getValue(AppState, 'tool') === Tool.Walkthrough;
-    if (walking && (!review.isCurrent(store.plan) || !this.world.renderer.xr.getSession())) {
+    if (session.comparison && (!walking || !roomState.ready || !this.world.renderer.xr.getSession() || review.activeProposal))
+      session.stopComparing();
+    const comparing = !!session.comparison;
+    if (walking && ((!comparing && !review.isCurrent(store.plan)) || !this.world.renderer.xr.getSession())) {
       app.setValue(AppState, 'tool', Tool.Select);
       walking = false;
     }
@@ -700,7 +767,7 @@ export class MenuSystem extends createSystem({
       !!app.getValue(AppState, 'workspaceOpen') &&
       !!app.getValue(AppState, 'workspaceCamera') &&
       app.getValue(AppState, 'tool') === Tool.Workspace;
-    const key = camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
+    const key = comparing ? 'layouts' : camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal';
     const reviewCount = review.changeCount,
       kept = review.keptCount;
     const countKey = reviewCount ? kept + ':' + reviewCount : '';
@@ -715,10 +782,11 @@ export class MenuSystem extends createSystem({
     if (reviewChanged) {
       this.reviewKey = key;
       if (review.activeProposal) statusBus.clearTransient();
+      this.doc?.getElementById('dock-layouts')?.setProperties({ display: comparing ? 'flex' : 'none' });
       this.doc?.getElementById('dock-normal')?.setProperties({ display: key === 'normal' ? 'flex' : 'none' });
       this.doc
         ?.getElementById('dock-review')
-        ?.setProperties({ display: key === 'normal' || key === 'marking' || key === 'camera' ? 'none' : 'flex' });
+        ?.setProperties({ display: key === 'before' || key === 'after' ? 'flex' : 'none' });
       this.doc?.getElementById('dock-camera')?.setProperties({ display: camera ? 'flex' : 'none' });
       this.doc?.getElementById('dock-marking')?.setProperties({ display: marking ? 'flex' : 'none' });
       this.doc
@@ -785,6 +853,7 @@ export class MenuSystem extends createSystem({
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
     const chip = moving || visible || typing
       ? ''
+      : comparing ? this.layoutChip
       : walking ? (key === 'before' ? 'Before' : 'After')
       : camera
         ? 'Camera - raise wrist to cancel'
@@ -815,7 +884,9 @@ export class MenuSystem extends createSystem({
         : toolNow === Tool.Align || toolNow === Tool.Scan
           ? message || toolHint(app, toolNow)
           : '';
-    context.reviewSummary = review.activeProposal?.summary ?? '';
+    context.reviewSummary = comparing
+      ? 'Done returns to your current layout. Opening resets undo.'
+      : review.activeProposal?.summary ?? '';
     context.toolHint =
       toolNow === Tool.None ? 'Choose Select to edit or Add to build.' :
       toolHint(app, toolNow) ?? 'Point at any wall, door or object and pinch to edit.';
