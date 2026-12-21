@@ -53,7 +53,9 @@ export const AppState = createComponent('AppState', {
   walls: { type: Types.Int32, default: 0 },
   /** Corners placed in the wall chain being drawn (0 = not drawing). */
   chain: { type: Types.Int32, default: 0 },
-  /** Length of the wall under the cursor while drawing, inches. */
+  /** Same label as the live wall preview, including the snap cue. */
+  wallHint: { type: Types.String, default: '' },
+  /** Clear span between wall faces, in inches. */
   liveLengthIn: { type: Types.Float32, default: 0 },
   canUndo: { type: Types.Boolean, default: false },
   canRedo: { type: Types.Boolean, default: false },

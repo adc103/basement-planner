@@ -30,6 +30,7 @@ import { reducedMotion } from '../ui/motion-preference.js';
 import { SNAP_COLOR } from '../ui/snap-visuals.js';
 import { CornerMotion, SnapMotion } from '../core/edit-motion.js';
 import { defaultSnapOptions, primaryAxis, snap, type SnapResult } from '../core/snapping.js';
+import { wallHint } from '../core/wall-run.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import { setPositions, reservePositions, updateDashDistances } from '../ui/dynamic-geometry.js';
@@ -66,6 +67,10 @@ export class WallsToolSystem extends createSystem({
   private first: Vec2 | null = null;
   private last: Vec2 | null = null;
   private chain = 0;
+  private run?: symbol;
+  private readonly points: Vec2[] = [];
+  private painted: SnapResult | null = null;
+  private hint = '';
   private current: SnapResult | null = null;
   private pending: Vec2 | null = null;
   private lastRaw = new Vector3(Infinity, 0, 0);
@@ -135,9 +140,22 @@ export class WallsToolSystem extends createSystem({
     });
     this.hideAll();
 
-    // Undo, redo or loading a plan can remove the wall the chain ends on.
-    const unsubscribe = appContext().session.store.subscribe((_plan, reason) => {
-      if (reason !== 'edit') this.endChain(this.queries.app.entities.values().next().value);
+    // Only this run's own undo/redo steps can move its drawing cursor.
+    const store = appContext().session.store;
+    const unsubscribe = store.subscribe((_plan, reason, source) => {
+      this.current = null;
+      if (reason === 'edit') return;
+      const app = this.queries.app.entities.values().next().value;
+      if (!app || !this.run || source !== this.run) return this.endChain(app);
+      const next = this.chain + (reason === 'undo' ? -1 : 1);
+      const point = this.points[next - 1];
+      if (!point) return this.endChain(app);
+      this.pending = null;
+      this.chain = next;
+      this.last = point;
+      this.confirmCorner(point, false);
+      app.setValue(AppState, 'chain', next);
+      app.setValue(AppState, 'liveLengthIn', 0);
     });
     this.cleanupFuncs.push(unsubscribe);
   }
@@ -170,6 +188,7 @@ export class WallsToolSystem extends createSystem({
     this.select.reset();
     this.pending = null;
     this.endChain(ctx.app);
+    this.clearHint(ctx.app);
     ctx.app.setValue(AppState, 'finishRequested', false);
     this.hideAll();
   }
@@ -251,6 +270,9 @@ export class WallsToolSystem extends createSystem({
     if (!this.last || !this.first) {
       this.confirmCorner(p, false);
       feedback.emit('tap');
+      this.run = Symbol('wall run');
+      this.points.push(p);
+      this.current = null;
       this.first = p;
       this.last = p;
       this.chain = 1;
@@ -259,7 +281,7 @@ export class WallsToolSystem extends createSystem({
       return;
     }
     if (dist(p, this.last) < 1) {
-      this.endChain(app, 'Finished. Pick a new start corner.');
+      this.endChain(app, this.chain === 1 ? 'Start cancelled. Pick a new corner.' : 'Finished. Pick a new start corner.');
       return;
     }
     const { store } = appContext().session;
@@ -267,7 +289,7 @@ export class WallsToolSystem extends createSystem({
     const from = this.last;
     const refused = store.blocked.count;
     const id = store.edit('Add wall', (d) =>
-      addWallBetween(d, from, p, { height: settings.wallHeight, thickness: settings.wallThickness }),
+      addWallBetween(d, from, p, { height: settings.wallHeight, thickness: settings.wallThickness }), this.run,
     );
     if (!id) {
       say(app, store.blocked.count !== refused ? store.blocked.message : 'That wall already exists.');
@@ -282,6 +304,8 @@ export class WallsToolSystem extends createSystem({
     }
     this.last = p;
     this.confirmCorner(p, false);
+    this.points.length = this.chain;
+    this.points.push(p);
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
     say(
@@ -293,6 +317,9 @@ export class WallsToolSystem extends createSystem({
   private endChain(app?: Entity, message?: string): void {
     this.confirmation.reset();
     this.corner.visible = this.ripple.visible = false;
+    this.run = undefined;
+    this.points.length = 0;
+    this.pending = null;
     this.first = null;
     this.last = null;
     this.chain = 0;
@@ -309,10 +336,13 @@ export class WallsToolSystem extends createSystem({
     const cur = this.current;
     // Pointing at a panel: no dot or preview on the floor behind it.
     if (!cur || !interaction.roomPointerActive) {
+      if (this.painted) this.clearHint(app);
       this.hideAll();
       return;
     }
     const { transform, session } = appContext();
+    if (this.painted === cur) return;
+    this.painted = cur;
     const w = planToWorld(transform, cur.point);
     this.cursor.position.set(w.x, 0.002, w.z);
     this.cursor.visible = true;
@@ -320,18 +350,16 @@ export class WallsToolSystem extends createSystem({
 
     this.drawGuides(cur);
 
-    if (!this.last) {
+    const length = this.last ? dist(this.last, cur.point) : 0;
+    const span = this.last && length >= 1 ? clearSpan(session.store.plan, this.last, cur.point) : 0;
+    const closes = this.chain >= 3 && !!this.first && dist(cur.point, this.first) < 0.5;
+    this.hint = wallHint(cur.kind, this.points[this.chain - 2], this.last, cur.point, span, closes);
+    app.setValue(AppState, 'liveLengthIn', span);
+    if (app.getValue(AppState, 'wallHint') !== this.hint) app.setValue(AppState, 'wallHint', this.hint);
+    if (!this.last || length < 1) {
       this.band.visible = false;
       this.outline.visible = false;
-      this.showLabel(null, 0);
-      return;
-    }
-    const length = dist(this.last, cur.point);
-    app.setValue(AppState, 'liveLengthIn', length);
-    if (length < 0.5) {
-      this.band.visible = false;
-      this.outline.visible = false;
-      this.showLabel(null, 0);
+      this.showLabel(w, 0.22);
       return;
     }
     const settings = session.store.plan.settings;
@@ -376,7 +404,7 @@ export class WallsToolSystem extends createSystem({
 
     const mid = planToWorld(transform, { x: (this.last.x + cur.point.x) / 2, y: (this.last.y + cur.point.y) / 2 });
     // Face to face where it runs into real walls: the length you would frame.
-    this.showLabel(mid, clearSpan(session.store.plan, this.last, cur.point));
+    this.showLabel(mid, LABEL_HEIGHT_M);
   }
 
   private drawGuides(cur: SnapResult): void {
@@ -403,12 +431,19 @@ export class WallsToolSystem extends createSystem({
     this.guides.visible = true;
   }
 
-  private showLabel(at: { x: number; z: number } | null, lengthIn: number): void {
-    if (!at) {
+  private clearHint(app: Entity): void {
+    this.painted = null;
+    this.hint = '';
+    app.setValue(AppState, 'wallHint', '');
+    app.setValue(AppState, 'liveLengthIn', 0);
+  }
+
+  private showLabel(at: { x: number; z: number }, height: number): void {
+    if (!this.hint) {
       this.hud?.clearFrom(0);
       return;
     }
-    this.hud.show(0, formatLength(lengthIn), this.labelPos.set(at.x, LABEL_HEIGHT_M, at.z));
+    this.hud.show(0, this.hint, this.labelPos.set(at.x, height, at.z));
     this.hud.clearFrom(1);
   }
 

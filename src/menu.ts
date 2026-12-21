@@ -546,7 +546,9 @@ export class MenuSystem extends createSystem({
       on(id, () =>
         this.withApp((app) => {
           const label = editTarget().undo();
-          const message = label ? `Undid: ${label}` : 'Nothing to undo.';
+          const message = label && app.getValue(AppState, 'tool') === Tool.Walls && app.getValue(AppState, 'chain')
+            ? 'Wall undone. Pick a replacement corner or Redo.'
+            : label ? `Undid: ${label}` : 'Nothing to undo.';
           statusBus.confirm(message, performance.now());
           say(app, message);
         }),
@@ -555,7 +557,9 @@ export class MenuSystem extends createSystem({
       on(id, () =>
         this.withApp((app) => {
           const label = editTarget().redo();
-          const message = label ? `Redid: ${label}` : 'Nothing to redo.';
+          const message = label && app.getValue(AppState, 'tool') === Tool.Walls && app.getValue(AppState, 'chain')
+            ? 'Wall restored. Pick the next corner.'
+            : label ? `Redid: ${label}` : 'Nothing to redo.';
           statusBus.confirm(message, performance.now());
           say(app, message);
         }),
