@@ -24,6 +24,12 @@ check('dragging the wall body moves nothing', s.selectionInfo === before, s.sele
 
 // Middle (slide) handle: wall midpoint at 36 in high.
 const mid = { x: 1.524, y: 0.914, z: -1.016 };
+await aim(mid);
+await sleep(950);
+check('dwelling on a wall handle gives one hint without editing', state(app).dimensionHudCount === 1 && state(app).selectionInfo === before);
+await aim({x:.6, y:1.2, z:-1.02});
+await sleep(350);
+check('leaving the handle removes its hint', state(app).dimensionHudCount === 0);
 await dragAlong([mid, { x: 1.52, y: 0.914, z: -0.95 }, { x: 1.52, y: 0.914, z: -0.8 }]);
 s = state(app);
 const [, ay0] = before.split(',').map(Number);

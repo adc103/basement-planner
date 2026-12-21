@@ -27,7 +27,7 @@ export type VolumeHandle = ResizeAxes & {
 };
 /**
  * Moves the whole object: every selected fixture, pin and hidden area has one,
- * at its center. Pinching an object only selects it; its orbs edit it.
+ * at its center. Planned furniture can also be grabbed directly.
  */
 export type MoveHandle = {
   kind: 'object-move';
@@ -67,6 +67,25 @@ export type Handle =
       z: number;
     }
   | { kind: 'door'; openingId: string; wallId: string; x: number; y: number; z: number };
+
+export function handleHint(h: Handle): string {
+  switch (h.kind) {
+    case 'node':
+    case 'cutout-vertex': return 'Move corner';
+    case 'wall': return 'Slide wall';
+    case 'door': return 'Slide door';
+    case 'volume-rotate': return 'Rotate';
+    case 'object-move': return h.target === 'pin' ? 'Move pin' : 'Move';
+    case 'volume-resize':
+      if (h.top) return 'Height';
+      return h.sx && h.sy ? 'Width and depth' : h.sx ? 'Width' : 'Depth';
+    case 'aperture':
+      if (h.edge === 'move') return h.cutout ? 'Move cutout' : 'Move opening';
+      if (h.edge === 'left' || h.edge === 'right') return 'Width';
+      if (h.edge === 'top') return 'Height';
+      return h.edge === 'bottom' ? 'Move bottom edge' : 'Resize corner';
+  }
+}
 
 /**
  * The grab handles for a selection (plan inches, z = height): a selected wall
