@@ -234,7 +234,7 @@ await clickUi('tool-measure');
 check('and the same press puts it away', state(app).tool === 'select', state(app).tool);
 await clickUi('group-view');
 t = shown();
-check('View holds only display controls', t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
+check('View offers display and layouts', t.has('view-layouts') && t.has('display') && !t.has('tool-walls') && !t.has('import-room'), [...t].join(' '));
 check('Hidden objects is absent when the effective plan has no hidden regions',
   !t.has('show-hidden-regions') && dockLayout('#show-hidden-regions').elements[0]?.state.displayed === false);
 const before = state(app);
@@ -261,6 +261,15 @@ await clickUi('layout-done');
 const layoutBack = layoutState();
 check('Done keeps selection history and restores View', layoutBack.shown===startingLayout.name &&
   layoutBack.undo===startingLayout.undo && shown().has('open-settings') && !shown().has('layout-open'));
+await clickUi('view-layouts');
+check('save copy is hidden when looking at a saved plan', !shown().has('layout-copy'));
+await clickUi('layout-compare');
+check('only current can be copied', shown().has('layout-copy') && !shown().has('layout-open') &&
+  !dockLayout('#layout-copy').elements[0]?.state.clipped);
+await clickUi('layout-copy');
+const copied = layoutState();
+check('saving a checkpoint returns to editing with the same undo history', copied.count === startingLayout.count + 1 &&
+  copied.active === startingLayout.active && copied.undo === startingLayout.undo && shown().has('open-settings'), JSON.stringify(copied));
 await clickUi('open-settings');
 const settingsEntity=cli(['ecs','find'],{namePattern:'^Settings Panel$'}).result.entities[0].entityIndex;
 const settingsText=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-label'}).result.elements[0]?.text;

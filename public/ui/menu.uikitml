@@ -183,7 +183,7 @@
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
       </Button>
       <Button class="tactile" id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
-      <Button class="tactile" id="view-layouts" variant="secondary" style="display: none; padding-left: 8px; padding-right: 8px"><ButtonLabel>Layouts</ButtonLabel></Button>
+      <Button class="tactile" id="view-layouts" variant="secondary" style="padding-left: 8px; padding-right: 8px"><ButtonLabel>Layouts</ButtonLabel></Button>
       <div class="show-title">Show layers</div>
       <Button class="tactile" id="view-scan" variant="primary" style="display: none">
         <ButtonLabel>Alignment overlay</ButtonLabel>
@@ -246,6 +246,7 @@
         <Button class="tactile" id="layout-next" variant="secondary"><ButtonLabel>Next</ButtonLabel></Button>
       </div>
       <div class="groups">
+        <Button class="tactile" id="layout-copy" variant="primary" style="display: none"><ButtonLabel>Save copy</ButtonLabel></Button>
         <Button class="tactile" id="layout-open" variant="primary"><ButtonLabel>Open layout</ButtonLabel></Button>
         <Button class="tactile" id="layout-done" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
       </div>
