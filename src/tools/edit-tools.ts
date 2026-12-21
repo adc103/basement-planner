@@ -72,6 +72,9 @@ import {
   type VolumeHandle,
   type VolumeBounds,
   handleHint,
+  HANDLE_R_M,
+  handleScale,
+  pickHandle,
   type Handle,
 } from '../core/handles.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
@@ -136,7 +139,6 @@ const HOLD_FRAMES = 3;
 /** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
 const snapTolerance = (reachM: number) => Math.max(2, (reachM / INCH_M) * 0.04);
 /** Handle radius, meters; aiming tolerance grows with distance. */
-const HANDLE_R_M = 0.035;
 const HANDLE_COLOR = 0x38bdf8;
 const HANDLE_HOVER = 0xfacc15;
 
@@ -540,7 +542,7 @@ export class EditToolsSystem extends createSystem({
       this.wallHit = !interaction.roomPointerActive
         ? null
         : pickWall(plan, transform, this.ray, 20, tool === Tool.Select);
-      this.setHover(tool === Tool.Select && interaction.roomPointerActive ? this.handleUnderRay() : null);
+      this.setHover(tool === Tool.Select && interaction.roomPointerActive ? pickHandle(this.ray, this.handles, this.handleMeshes) : null);
       this.hoverApp = app;
       if ((tool === Tool.Select || tool === Tool.Delete) && interaction.roomPointerActive && !this.hoverHandle)
         this.aimAt(app, tool, plan);
@@ -1240,18 +1242,13 @@ export class EditToolsSystem extends createSystem({
       m.geometry = h.kind === 'volume-rotate' ? this.turnGeo : this.handleGeo;
       m.material = this.restMaterial(h);
       if (reveal < 1 || !this.hoverHandle || this.hoverHandle.kind !== h.kind || this.drag)
-        this.scaleHandle(m, h, this.baseScale(h) * reveal);
+        this.scaleHandle(m, h, handleScale(h) * reveal);
     }
     this.handlesAnimating = handles.length > 0;
   }
 
   private restMaterial(h: Handle): MeshBasicMaterial {
     return h.kind === 'object-move' || h.kind === 'volume-rotate' ? this.moveMat : this.handleMat;
-  }
-
-  private baseScale(h: Handle): number {
-    if (h.kind === 'volume-resize') return .78;
-    return h.kind === 'node' ? 1.2 : h.kind === 'volume-rotate' ? 1.3 : h.kind === 'object-move' ? 1.5 : 1;
   }
 
   private scaleHandle(m: Mesh, h: Handle, size: number): void {
@@ -1265,33 +1262,12 @@ export class EditToolsSystem extends createSystem({
     this.handlesAnimating = reveal < 1;
     for (let i = 0; i < this.handles.length; i++) {
       const h = this.handles[i], mesh = this.handleMeshes[i];
-      const target = this.baseScale(h) * (h === this.hoverHandle ? 1.35 : 1);
+      const target = handleScale(h) * (h === this.hoverHandle ? 1.35 : 1);
       if (mesh.scale.x === target && reveal === 1) continue;
-      const size = reduced ? target : reveal < 1 ? this.baseScale(h) * reveal : hoverScale(mesh.scale.x, target, dt);
+      const size = reduced ? target : reveal < 1 ? handleScale(h) * reveal : hoverScale(mesh.scale.x, target, dt);
       this.scaleHandle(mesh, h, size);
       if (size !== target) this.handlesAnimating = true;
     }
-  }
-
-  /** The handle the ray passes closest to, within reach (more forgiving far away). */
-  private handleUnderRay(): Handle | null {
-    const r = this.ray;
-    let best: Handle | null = null;
-    let closest = Infinity;
-    for (let i = 0; i < this.handles.length; i++) {
-      const p = this.handleMeshes[i].position;
-      const vx = p.x - r.origin.x, vy = p.y - r.origin.y, vz = p.z - r.origin.z;
-      const t = vx * r.dir.x + vy * r.dir.y + vz * r.dir.z;
-      if (t <= 0) continue;
-      const dx = vx - r.dir.x * t, dy = vy - r.dir.y * t, dz = vz - r.dir.z * t;
-      const miss = dx * dx + dy * dy + dz * dz;
-      const reach = HANDLE_R_M * 1.6 + t * 0.02;
-      if (miss < reach * reach && miss < closest) {
-        best = this.handles[i];
-        closest = miss;
-      }
-    }
-    return best;
   }
 
   private setHover(h: Handle | null): void {

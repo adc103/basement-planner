@@ -1,3 +1,4 @@
+import type { Ray3 } from './pick.js';
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
@@ -67,6 +68,52 @@ export type Handle =
       z: number;
     }
   | { kind: 'door'; openingId: string; wallId: string; x: number; y: number; z: number };
+
+export const HANDLE_R_M = 0.035;
+
+export function handleScale(h: Handle): number {
+  if (h.kind === 'volume-resize') return .78;
+  return h.kind === 'node' ? 1.2 : h.kind === 'volume-rotate' ? 1.3 : h.kind === 'object-move' ? 1.5 : 1;
+}
+
+/**
+ * A grip in front of another wins a direct hit. Only use the wider aiming
+ * tolerance when the pointer misses every grip. Use resting sizes so hover
+ * animation cannot capture the pointer. Centers are in world meters.
+ */
+export function pickHandle(
+  ray: Ray3,
+  handles: readonly Handle[],
+  centers: readonly { position: Ray3['origin'] }[],
+): Handle | null {
+  const { origin, dir } = ray;
+  let direct: Handle | null = null, assisted: Handle | null = null;
+  let depth = Infinity, directMiss = Infinity, closest = Infinity, assistedDepth = Infinity;
+  for (let i = 0; i < handles.length; i++) {
+    const p = centers[i].position;
+    const x = p.x - origin.x, y = p.y - origin.y, z = p.z - origin.z;
+    const t = x * dir.x + y * dir.y + z * dir.z;
+    if (t <= 0) continue;
+    const dx = x - dir.x * t, dy = y - dir.y * t, dz = z - dir.z * t;
+    const miss = dx * dx + dy * dy + dz * dz;
+    const reach = HANDLE_R_M * 1.6 + t * 0.02;
+    if (miss >= reach * reach) continue;
+    const h = handles[i];
+    const radius = HANDLE_R_M * handleScale(h);
+    if (miss <= radius * radius) {
+      if (t < depth || (t === depth && miss < directMiss)) {
+        direct = h;
+        depth = t;
+        directMiss = miss;
+      }
+    } else if (miss < closest || (miss === closest && t < assistedDepth)) {
+      assisted = h;
+      closest = miss;
+      assistedDepth = t;
+    }
+  }
+  return direct ?? assisted;
+}
 
 export function handleHint(h: Handle): string {
   switch (h.kind) {
