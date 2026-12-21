@@ -108,6 +108,16 @@ for (const axis of ['depth', 'height']) {
 }
 await clickUi('quick-width');
 for(const key of ['k2','k4','kdecimal','k5','kok'])await clickUi(key);
+const compactWidth = inspect('#quick-width-value');
+check('fractional width returns to compact sizing', compactWidth.state.visible &&
+  !compactWidth.state.clipped && compactWidth.text.includes('1/2'));
+await clickUi('fixture-details');
+check('More shows the same width with precision controls', inspect('#fixture-width-val').state.visible &&
+  !inspect('#quick-width').state.visible && inspect('#fixture-width-value').text === compactWidth.text);
+const plusX = () => inspect('#fixture-width-more').layout.relativeCenter[0];
+const initialPlusX = plusX();
+await clickUi('fixture-width-val');
+for(const key of ['k2','k5','kdecimal','k5','kok'])await clickUi(key);
 check('fixture width keypad accepts fractional inches',inspect('#fixture-width-value')?.text.includes('1/2'));
 check('fractional inches keep the steppers aligned', Math.abs(plusX() - initialPlusX) < 1 &&
   Math.abs(inspect('#fixture-z-more').layout.relativeCenter[0] - initialPlusX) < 1);
