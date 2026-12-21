@@ -39,6 +39,9 @@
     gap: 8px;
   }
 
+  .quick-axis { width: 142px; flex-shrink: 0; flex-direction: column; gap: 4px; }
+  .quick-size { width: 142px; padding-left: 2px; padding-right: 2px; }
+  .quick-label { font-size: 17px; }
   .dimension { align-items: center; }
   .axis { width: 112px; flex-shrink: 0; }
   .step { width: 60px; padding-left: 0px; padding-right: 0px; }
@@ -75,7 +78,27 @@
     <div id="insp-actions-row" class="row">
       <Button class="tactile" id="quick-rotate" variant="secondary" style="display: none"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
       <Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button>
-      <Button class="tactile" id="fixture-details" variant="primary" style="display: none"><ButtonLabel id="fixture-details-label">Edit</ButtonLabel></Button>
+      <Button class="tactile" id="fixture-details" variant="primary" style="display: none"><ButtonLabel id="fixture-details-label">More</ButtonLabel></Button>
+    </div>
+    <div id="quick-size-row" class="row" style="display: none">
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Width</div>
+        <Button id="quick-width" class="tactile quick-size" variant="secondary">
+          <ButtonLabel id="quick-width-value" class="quick-label">0 in</ButtonLabel>
+        </Button>
+      </div>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Depth</div>
+        <Button id="quick-depth" class="tactile quick-size" variant="secondary">
+          <ButtonLabel id="quick-depth-value" class="quick-label">0 in</ButtonLabel>
+        </Button>
+      </div>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Height</div>
+        <Button id="quick-height" class="tactile quick-size" variant="secondary">
+          <ButtonLabel id="quick-height-value" class="quick-label">0 in</ButtonLabel>
+        </Button>
+      </div>
     </div>
     <div id="insp-info" class="info">-</div>
     <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide in AR</ButtonLabel></Button>

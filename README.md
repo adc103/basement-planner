@@ -61,8 +61,10 @@ and height on a keypad, **Move by…**, **Thickness…**, **Make 2x6**,
 **Mark as real**, **Add door**, **Cut out** and **Remove wall**. A door or
 opening offers width, height, sill, **Swap hinge**, **Reverse swing** and **Make opening**. A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
-is, raised or lowered an inch at a time). A fixture offers its size, elevation
-and clearance. Every item can be locked against edits.
+is, raised or lowered an inch at a time). Select planned furniture and tap its width, depth or height to enter
+an exact size. **Rotate 90°** and **Duplicate** are on the same panel.
+Choose **More** for step-by-step adjustments, elevation, smaller turns and
+locking. **Less** returns to the compact view. Every item can be locked against edits.
 
 Editing works one way for everything: **pinch an object to select it, then use
 its orbs.** A pinch never moves anything. Every selected object has a center

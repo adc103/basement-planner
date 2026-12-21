@@ -91,8 +91,29 @@ check('planned wall fill has soft occlusion', cli(['ecs','query'],{entityIndex:p
 const originalShadowIndex = shadowEntity().entityIndex;
 check('planned furniture starts compact', inspect('#quick-rotate').state.visible &&
   inspect('#fixture-details').state.visible && !inspect('#fixture-width-val').state.visible);
+const axes = ['width', 'depth', 'height'];
+const sizeButtons = axes.map(axis => inspect('#quick-' + axis));
+check('all three exact dimensions fit in one compact row', sizeButtons.every(button =>
+  button.state.visible && !button.state.clipped &&
+  Math.abs(button.layout.relativeCenter[1] - sizeButtons[0].layout.relativeCenter[1]) < 1 &&
+  Math.abs(button.layout.relativeCenter[0]) + button.layout.size[0] / 2 <= 240));
+const keypad = cli(['ecs','find'],{ namePattern: '^keypad$' }).result.entities[0].entityIndex;
+for (const axis of ['depth', 'height']) {
+  const value = inspect('#quick-' + axis + '-value').text;
+  await clickUi('quick-' + axis);
+  const label = cli(['ui','inspect'],{ entityIndex: keypad, selector: '#kp-label' }).result.elements[0].text;
+  check(axis + ' opens its own keypad with the displayed dimension', label === axis + ' (now ' + value + ')', label);
+  await clickUi('kcancel');
+  check('cancel keeps compact ' + axis, inspect('#quick-' + axis + '-value').text === value);
+}
+await clickUi('quick-width');
+for(const key of ['k2','k4','kdecimal','k5','kok'])await clickUi(key);
+const compactWidth = inspect('#quick-width-value');
+check('fractional width returns to compact sizing', compactWidth.state.visible &&
+  !compactWidth.state.clipped && compactWidth.text.includes('1/2'));
 await clickUi('fixture-details');
-check('Edit reveals exact sizing', inspect('#fixture-width-val').state.visible);
+check('More shows the same width with precision controls', inspect('#fixture-width-val').state.visible &&
+  !inspect('#quick-width').state.visible && inspect('#fixture-width-value').text === compactWidth.text);
 const plusX = () => inspect('#fixture-width-more').layout.relativeCenter[0];
 const initialPlusX = plusX();
 await clickUi('fixture-width-val');
