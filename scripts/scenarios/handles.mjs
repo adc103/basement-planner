@@ -47,6 +47,11 @@ const cz = ay1 * 0.0254;
 await aimHold({ x: 0, y: 0.914, z: cz });
 const held = focus();
 check('holding still keeps the controls visible', held.handles && held.leader, JSON.stringify(held));
+await aimStep({ x: .006, y: .914, z: cz });
+const steady = state(app);
+check('a small hand shift keeps the corner still without live measurements',
+  steady.interactionPriority === 'object-drag' && steady.selectionInfo === s.selectionInfo &&
+  steady.dimensionHudCount === 0, JSON.stringify([steady.interactionPriority, steady.selectionInfo, s.selectionInfo]));
 for (const x of [0.05, 0.1, 0.15]) await aimStep({ x, y: 0.914, z: cz });
 const moving = focus();
 check('moving replaces controls with live dimensions', !moving.handles && !moving.leader && !moving.rooms && state(app).dimensionHudCount > 0, JSON.stringify(moving));

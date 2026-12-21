@@ -134,11 +134,8 @@ import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 
 const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
 const DOOR_HEIGHT = 80;
-/** Frames a press must be held (with no panel pressed) before it becomes a drag. */
-const HOLD_FRAMES = 3;
 /** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
 const snapTolerance = (reachM: number) => Math.max(2, (reachM / INCH_M) * 0.04);
-/** Handle radius, meters; aiming tolerance grows with distance. */
 const HANDLE_COLOR = 0x38bdf8;
 const HANDLE_HOVER = 0xfacc15;
 
@@ -346,7 +343,6 @@ const DELETED_NAMES: Record<Exclude<Aim['kind'], ''>, string> = {
 
 interface ArmedPick {
   wall: WallPick | null;
-  handle: Handle | null;
   aim: Aim;
   startedAt: number;
   placement?: FloorPlacement;
@@ -421,8 +417,6 @@ export class EditToolsSystem extends createSystem({
   private labelCount = 0;
   private right = new Vector3();
   private drag: Drag | null = null;
-  private pressUi = false;
-  private held = 0;
 
   init(): void {
     this.highlightMat = new MeshBasicMaterial({
@@ -510,8 +504,6 @@ export class EditToolsSystem extends createSystem({
     feedback.edge('flush', null);
     feedback.edge('detent', null);
     this.armed = null;
-    this.held = 0;
-    this.pressUi = false;
     this.wallHit = null;
     Object.assign(this.aim, NO_AIM);
     interaction.hoveredHiddenRegion = '';
@@ -610,31 +602,27 @@ export class EditToolsSystem extends createSystem({
     }
 
     if (!this.gripDragging && sel.start) {
-      this.pressUi = pressed || !interaction.roomPointerActive;
-      this.held = 0;
       this.dragSnapped = false;
-      this.armed = {
-        startedAt: performance.now(),
-        placement: this.placement,
-        wall: this.wallHit,
-        handle: this.hoverHandle,
-        aim: this.pressUi ? { ...NO_AIM } : { ...this.aim },
-      };
-    }
-    if (!this.gripDragging && (sel.active || sel.end)) {
-      if (pressed) this.pressUi = true;
-      this.held += 1;
-      // Holding a handle (not a panel press) starts its drag after a few frames.
-      if (this.armed?.handle && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
-        this.beginDrag(this.armed.handle);
-        this.armed = null;
-      } else if (this.armed && !this.armed.handle && !this.pressUi && tool === Tool.Select &&
-        sel.active && interaction.roomPointerActive && this.armed.aim.kind === 'fixture' &&
-        this.armed.aim.id === this.aim.id && performance.now() - this.armed.startedAt >= 220 &&
-        this.grabFurniture(this.aim)) {
-        this.armed = null;
-        feedback.emit('hover');
+      this.armed = null;
+      if (!pressed && interaction.roomPointerActive) {
+        // A handle is an explicit target. Measure travel from the press, even
+        // on slow frames. The drag's movement threshold still filters jitter.
+        if (tool === Tool.Select && this.hoverHandle) this.beginDrag(this.hoverHandle);
+        else this.armed = {
+          startedAt: performance.now(),
+          placement: this.placement,
+          wall: this.wallHit,
+          aim: { ...this.aim },
+        };
       }
+    }
+    if (pressed) this.armed = null;
+    // Furniture bodies also select on tap, so only they need a hold delay.
+    if (this.armed && tool === Tool.Select && sel.active && interaction.roomPointerActive &&
+        this.armed.aim.kind === 'fixture' && this.armed.aim.id === this.aim.id &&
+        performance.now() - this.armed.startedAt >= 220 && this.grabFurniture(this.aim)) {
+      this.armed = null;
+      feedback.emit('hover');
     }
     interaction.objectDrag = this.drag !== null;
     if (this.drag !== this.trackedDrag) {
@@ -651,7 +639,7 @@ export class EditToolsSystem extends createSystem({
     if (!this.gripDragging && sel.end) {
       if (this.drag) this.rewindForRelease(app);
       if (this.drag) this.endDrag(app);
-      else if (this.armed && !this.pressUi && !this.armed.handle) this.click(app, tool, this.armed);
+      else if (this.armed) this.click(app, tool, this.armed);
       this.armed = null;
     }
 
@@ -1687,6 +1675,9 @@ export class EditToolsSystem extends createSystem({
     const raw = { x: held.x + drag.offset.x, y: held.y + drag.offset.y };
     const node = plan.nodes.find((n) => n.id === drag.nodeId);
     if (!node) return this.cancelDrag();
+    // A nearby snap target must never turn a stationary press into an edit.
+    const fine = drag.fine.x !== 0 || drag.fine.y !== 0;
+    if (!drag.moved && !fine && Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y) < dragStartIn(drag.reach)) return;
     const result = snap(plan, raw, {
       ...defaultSnapOptions,
       tolerance: snapTolerance(drag.reach),
@@ -1697,7 +1688,6 @@ export class EditToolsSystem extends createSystem({
       excludeNodeId: drag.nodeId,
       drawThickness: plan.settings.wallThickness,
     });
-    const fine = drag.fine.x !== 0 || drag.fine.y !== 0;
     const snapped = {
       x: Math.round((result.point.x + drag.fine.x) * 4) / 4,
       y: Math.round((result.point.y + drag.fine.y) * 4) / 4,
@@ -1852,6 +1842,7 @@ export class EditToolsSystem extends createSystem({
     const store = editTarget();
     const held2 = this.heldPoint(drag.reach);
     const raw = { x: held2.x + drag.offset.x, y: held2.y + drag.offset.y, z: this.held3.y / INCH_M + drag.offset.z };
+    if (!drag.moved && Math.hypot(raw.x - drag.grab.x, raw.y - drag.grab.y, raw.z - drag.grabZ) < dragStartIn(drag.reach)) return;
     const r = surfaceSnap(raw, drag.on, drag.faces);
     if (r.changed) {
       // Onto another surface (or off one): carry on from here, relative to the hand, rather than jump.
@@ -2323,7 +2314,6 @@ export class EditToolsSystem extends createSystem({
     interaction.objectDrag = false;
     if (!this.drag) return;
     editTarget().end();
-    this.pressUi = true;
     this.armed = null;
     this.drag = null;
     interaction.draggedHiddenRegion = '';
