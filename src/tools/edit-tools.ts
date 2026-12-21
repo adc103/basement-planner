@@ -1,5 +1,6 @@
 import { FloorPreview } from '../ui/floor-preview.js';
 import { FurnitureGuideView } from '../ui/furniture-guides.js';
+import { WallMount } from '../core/wall-mount.js';
 import { FloorFit, FloorPlacement } from '../core/placement.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { hoverScale, revealScale } from '../core/edit-motion.js';
@@ -168,6 +169,7 @@ type FixtureDrag = DragBase & {
   floorBox: boolean;
   flush: BoxWallSnap | null;
   fit?: FloorFit;
+  mount?: WallMount;
   contact?: BoxWallContact;
   turningOnWall?: boolean;
   walls?: ReturnType<typeof wallFaces>;
@@ -353,6 +355,7 @@ interface ArmedPick {
   aim: Aim;
   startedAt: number;
   placement?: FloorPlacement;
+  mount?: WallMount;
 }
 
 /**
@@ -387,6 +390,8 @@ export class EditToolsSystem extends createSystem({
   private readonly preview = new FloorPreview();
   private readonly furnitureGuide = new FurnitureGuideView();
   private placement?: FloorPlacement;
+  private mount?: WallMount;
+  private readonly mountEye = { x: 0, y: 0 };
   private readonly floorWorld = { x: 0, z: 0 };
   private readonly floorPlan = { x: 0, y: 0 };
   private readonly hoverVisual = new SelectionVisuals('FixtureHoverOutline');
@@ -509,6 +514,7 @@ export class EditToolsSystem extends createSystem({
     this.hintShown = false;
     this.preview.hide(this.hud);
     this.placement = undefined;
+    this.mount = undefined;
     this.furnitureGuide.show();
     this.cancelDrag();
     feedback.edge('hover', null);
@@ -578,6 +584,37 @@ export class EditToolsSystem extends createSystem({
       else this.clearPlacement();
     }
 
+    if (tool === Placing.rect && !this.armed) {
+      const hit = this.wallHit;
+      const preset = objectPreset(app.getValue(AppState, 'objectPreset'));
+      if (hit && preset?.shape === 'rect' && !interaction.selectBlocked) {
+        worldToPlan(transform, this.ray.origin, this.mountEye);
+        const side = this.mount?.plan === plan && this.mount.wall.id === hit.wall.id
+          ? this.mount.sideAt(this.mountEye)
+          : locateOnWall(plan, hit.wall, this.mountEye).across < 0 ? -1 : 1;
+        if (!this.mount || this.mount.plan !== plan || this.mount.wall.id !== hit.wall.id ||
+            this.mount.side !== side || this.mount.preset !== preset.id) {
+          const size = objectPresetDimensions(plan.settings, preset);
+          this.mount = size.width <= hit.length && size.height <= hit.wall.height
+            ? new WallMount(plan, hit.wall, side, size.width, size.height, size.depth, preset.id, '',
+              !!app.getValue(AppState, 'showHiddenRegions')) : undefined;
+        }
+        const m = this.mount;
+        if (m) {
+          m.aim(hit.along, preset.elevation === 'aim' ? hit.height - m.height / 2 : preset.elevation, preset.elevation !== 'aim');
+          const hint = m.warning || m.guides.label;
+          if (hint) {
+            const x = (m.x + m.dx * m.offset) * INCH_M, z = (m.y + m.dy * m.offset) * INCH_M;
+            const c = Math.cos(transform.theta), s = Math.sin(transform.theta);
+            this.hud.show(0, hint, this.labelPos.set(transform.tx + c*x - s*z, (m.bottom + m.height + 4)*INCH_M, transform.tz + s*x + c*z));
+          } else this.hud.hide(0);
+        } else this.hud.hide(0);
+      } else {
+        this.mount = undefined;
+        this.hud.hide(0);
+      }
+    } else if (tool !== Placing.rect) this.mount = undefined;
+
     const sel = this.input.xr.getSelectState('right');
     const pressed = interaction.selectBlocked;
     // Use the existing dimension slot until the press. Live sizing owns it from then on.
@@ -629,6 +666,7 @@ export class EditToolsSystem extends createSystem({
         if (tool === Tool.Select && this.hoverHandle) this.beginDrag(this.hoverHandle);
         else this.armed = {
           startedAt: performance.now(),
+          mount: this.mount,
           placement: this.preview.mesh.visible ? this.placement : undefined,
           wall: this.wallHit,
           aim: { ...this.aim },
@@ -664,7 +702,9 @@ export class EditToolsSystem extends createSystem({
 
     const guides = this.preview.mesh.visible ? this.placement?.fit.guides
       : this.drag?.kind === 'fixture' ? this.drag.fit?.guides : undefined;
-    this.furnitureGuide.show(interaction.roomPointerActive ? guides : undefined);
+    const mount = this.drag?.kind === 'fixture' && this.drag.moved ? this.drag.mount : this.mount;
+    this.furnitureGuide.show(interaction.roomPointerActive ? guides : undefined,
+      interaction.roomPointerActive ? mount : undefined);
     const moving = !!this.drag?.moved;
     if (interaction.movingObject && !moving && this.handles.length) {
       this.revealAge = reducedMotion() ? 1 : 0;
@@ -1018,11 +1058,12 @@ export class EditToolsSystem extends createSystem({
         if (!hit) return say(app, 'Point at a wall.');
         if (dims.width > hit.length || dims.height > hit.wall.height)
           return say(app, `${preset.label} does not fit on that wall.`, 'error');
-        const offset = Math.max(dims.width / 2, Math.min(hit.length - dims.width / 2, hit.along));
-        const elevation = preset.elevation === 'aim' ? hit.height - dims.height / 2 : preset.elevation;
-        const z = Math.max(0, Math.min(hit.wall.height - dims.height, elevation));
-        const here = worldToPlan(appContext().transform, this.ray.origin);
-        const side = locateOnWall(plan, hit.wall, here).across < 0 ? -1 : 1;
+        const shown = at.mount;
+        if (!shown || shown.plan !== plan || shown.wall.id !== hit.wall.id || shown.preset !== preset.id)
+          return say(app, 'Point at the wall and pinch again.');
+        const { offset, side, bottom: z } = shown;
+        this.mount = undefined;
+        this.hud.hide(0);
         id = store.edit(`Place ${preset.label}`, (draft) =>
           placeFixture(draft, {
             ...common,
@@ -1656,7 +1697,7 @@ export class EditToolsSystem extends createSystem({
       } else if (f)
         this.showDimension(
           f.attachment.kind === 'wall'
-            ? `${formatLength(f.attachment.offset)} along | ${formatLength(f.z)} up`
+            ? (drag.kind === 'fixture' && (drag.mount?.warning || drag.mount?.guides.label)) || `${formatLength(f.attachment.offset)} along | ${formatLength(f.z)} up`
             : `${formatLength(f.x)} / ${formatLength(f.y)}`,
           f,
           f.z + Math.max(f.height, 4) + 6,
@@ -2167,6 +2208,7 @@ export class EditToolsSystem extends createSystem({
     this.smoothOn = false;
     this.grabZ = (this.ray.origin.y + this.ray.dir.y * hit.distance) / INCH_M;
     let plane: FixtureDrag['plane'] = null;
+    let mount: WallMount | undefined;
     let baseZ = this.grabZ;
     let held: Vec2;
     {
@@ -2181,6 +2223,8 @@ export class EditToolsSystem extends createSystem({
       if (!point) return false;
       held = point;
       baseZ = point.z;
+      mount = new WallMount(plan, wall, f.attachment.side, f.width, f.height, f.depth, '', f.id,
+        !!this.queries.app.entities.values().next().value?.getValue(AppState, 'showHiddenRegions'));
     }
     this.drag = {
       kind: 'fixture',
@@ -2192,6 +2236,7 @@ export class EditToolsSystem extends createSystem({
       reach: hit.distance,
       extra: 0,
       grab: center,
+      mount,
       grabZ: baseZ,
       offset: { x: center.x - held.x, y: center.y - held.y },
       bottom: f.z,
@@ -2287,6 +2332,14 @@ export class EditToolsSystem extends createSystem({
       if (flush && angle === undefined) drag.fit.guides.reset();
       else drag.fit.align(next as Vec2 & { yaw: number }, angle, false);
     } else drag.fit?.guides.reset();
+    if (drag.mount) {
+      const m = drag.mount;
+      const along = (raw.x - m.x) * m.dx + (raw.y - m.y) * m.dy;
+      m.aim(along, raw.z);
+      next.x = m.x + m.dx * m.offset;
+      next.y = m.y + m.dy * m.offset;
+      next.z = m.bottom;
+    }
     const changed = store.edit(drag.region ? 'Move hidden area' : 'Move fixture', (d) => {
       if (!drag.region) return moveFixtureOnSurface(d, drag.id, next);
       const region = d.hiddenRegions.find((r) => r.id === drag.id);

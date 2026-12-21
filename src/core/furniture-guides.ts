@@ -147,7 +147,16 @@ export class FurnitureGuides {
   private lastGap = -1;
   private gapLabel = '';
 
-  constructor(plan: Plan, ignoreId = '', hideRemoved = false) {
+  constructor(plan: Plan, ignoreId = '', hideRemoved = false, face?: { wallId: string; side: number }) {
+    if (face) {
+      for (const f of plan.fixtures) {
+        if (f.shape !== 'rect' || f.id === ignoreId || f.attachment.wallId !== face.wallId ||
+            f.attachment.side !== face.side) continue;
+        if (hideRemoved && f.kind === 'real' && plan.hiddenRegions.some(r => r.fixtureId === f.id)) continue;
+        this.peers.push({ id: f.id, x: f.attachment.offset, y: f.z + f.height / 2, width: f.width, depth: f.height, yaw: 0 });
+      }
+      return;
+    }
     for (const wall of plan.walls) {
       if (wall.demolish) continue;
       const a = plan.nodes.find(n => n.id === wall.a), b = plan.nodes.find(n => n.id === wall.b);

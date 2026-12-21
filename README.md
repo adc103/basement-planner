@@ -74,6 +74,10 @@ or edges. Aim between two pieces or extend a row to match the clear gaps.
 Small ticks mark the measured gaps. Pull a few inches away to release the
 alignment. A wall snap takes priority so furniture can slide along the wall.
 
+Wall frames and electrical panels show a full-size outline before placement.
+Guides match items on the same wall face. Orange warns of an overlap with
+another wall rectangle or a door or window. Pinch to accept the shown position.
+
 ### Editing what you select
 
 The **Inspector** panel shows whatever you selected. Tap a wall’s length,
