@@ -249,6 +249,7 @@
         <ButtonLabel id="display-label">Planned walls: ghost</ButtonLabel>
       </Button>
       <Button class="tactile" id="open-settings" variant="secondary"><ButtonLabel>Settings</ButtonLabel></Button>
+      <Button class="tactile" id="view-tour" variant="secondary"><ButtonLabel>Walkthrough</ButtonLabel></Button>
       <Button class="tactile" id="view-layouts" variant="secondary" style="padding-left: 8px; padding-right: 8px"><ButtonLabel>Layouts</ButtonLabel></Button>
       <div class="show-title">Show layers</div>
       <Button class="tactile" id="view-scan" variant="primary" style="display: none">
@@ -303,6 +304,13 @@
       </Button>
       </div>
     </div>
+    </div>
+    <div id="dock-tour" style="display: none; flex-direction: column; gap: 8px">
+      <div id="tour-title" style="font-size: 18px; font-weight: 700">Your design</div>
+      <div class="groups">
+        <Button class="tactile" id="tour-toggle" variant="primary"><ButtonLabel id="tour-action">Show real room</ButtonLabel></Button>
+        <Button class="tactile" id="tour-done" variant="secondary"><ButtonLabel>Done</ButtonLabel></Button>
+      </div>
     </div>
     <div id="dock-layouts" style="display: none; flex-direction: column; gap: 8px">
       <div id="layout-title" style="font-size: 18px; font-weight: 700; width: 100%">Saved layout</div>

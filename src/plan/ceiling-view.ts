@@ -29,7 +29,7 @@ import { primaryAxis } from '../core/snapping.js';
 import { INCH_M } from '../core/units.js';
 import type { WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
-import { AppState, Display, Selection } from '../app-state-component.js';
+import { AppState, Display, tourView, Selection } from '../app-state-component.js';
 import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
 
 /** Drywall and drop-tile thickness as drawn, inches. */
@@ -106,7 +106,7 @@ export class CeilingViewSystem extends createSystem({
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
-    const display = app.getValue(AppState, 'display') ?? Display.Ghost;
+    const display = tourView(app) ? Display.Solid : app.getValue(AppState, 'display') ?? Display.Ghost;
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const style = resolveDisplayStyle(display, immersive),
       styleChanged = display !== this.display || immersive !== this.immersive;

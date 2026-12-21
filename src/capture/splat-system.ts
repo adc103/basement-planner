@@ -9,7 +9,7 @@ import { perfContext, splatWork } from '../app/perf-probe.js';
 import { frameClock, planSpace, roomState } from '../app/plan-space.js';
 import { describeSplatSettings, scanFrameRate, scanResolution, splatSettings } from './splat-settings.js';
 import { CutSplats } from './cut-splats.js';
-import { AppState } from '../app-state-component.js';
+import { AppState, tourView } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
 import { loadCaptureSplat } from './capture-store.js';
 import { clearPruneCache } from './prune-cache.js';
@@ -159,9 +159,10 @@ export class SplatSystem extends createSystem({
           }
         });
     }
-    const shows = wanted && this.cuts.loaded && this.mode === 'reveal';
+    const presentingRoom = tourView(app) === 'room';
+    const shows = !presentingRoom && wanted && this.cuts.loaded && this.mode === 'reveal';
     const hidden = this.cuts.updateHidden(
-      wanted && hiddenPortalState.regions.length > 0,
+      !presentingRoom && wanted && hiddenPortalState.regions.length > 0,
       pose,
       capture?.meta.analysis.floorY ?? 0,
       this.upright.quaternion,

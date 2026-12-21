@@ -48,7 +48,7 @@ import {
 import { holedWallTriangles, holeOutlineSegments, type FacePoint, type HoleVertex } from '../core/wallHoles.js';
 import type { ProposalReview } from '../core/proposal.js';
 import { appContext } from '../app/context.js';
-import { AppState, Display, Selection, Tool } from '../app-state-component.js';
+import { AppState, Display, tourView, Selection, Tool } from '../app-state-component.js';
 import { captureService } from '../capture/capture-service.js';
 import { REVEAL_ORDER } from '../capture/reveal-pass.js';
 import {
@@ -430,7 +430,7 @@ export class PlanViewSystem extends createSystem({
       appContext().session.store.load(fixtureWallsPlan());
       app.setValue(AppState, 'tool', Tool.Select);
     }
-    const display = app.getValue(AppState, 'display') ?? Display.Ghost;
+    const display = tourView(app) ? Display.Solid : app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.display) this.applyDisplay(display);
     // In AR, real walls are outlines only (for picking and editing); Ghost,
     // Solid and Cut away apply to planned walls. The filled model is the flat page's.

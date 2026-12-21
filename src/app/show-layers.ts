@@ -1,6 +1,6 @@
 import { appActiveTool, Placing, type ActiveTool } from './active-tool.js';
 import type { Entity } from '@iwsdk/core';
-import { AppState, Selection, Tool, type ToolId } from '../app-state-component.js';
+import { AppState, Selection, Tool, tourView, type ToolId } from '../app-state-component.js';
 
 /**
  * View > Show: layers you can hide (and the scan). A hidden layer still
@@ -50,6 +50,11 @@ export function saveShowPrefs(app: Entity): void {
 /** The layer is on, or a tool that edits it is. */
 export function layerShown(app: Entity, layer: LayerId): boolean {
   if ((layer === 'roomNames' || layer === 'measures') && app.getValue(AppState, 'tool') === Tool.Walkthrough) return false;
+  // Keep the design ready under the hidden parent for instant room comparisons.
+  if (tourView(app)) {
+    if (layer === 'realWalls') return false;
+    if (layer === 'planWalls' || layer === 'fixtures' || layer === 'floors' || layer === 'ceilings') return true;
+  }
   const l = LAYERS[layer];
   if (app.getValue(AppState, l.field) ?? true) return true;
   return (l.tools as readonly ActiveTool[]).includes(appActiveTool(app));

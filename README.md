@@ -44,6 +44,12 @@ Use `?roomfx=off` for the old shadows and no import reveal.
 
 ### Comparing designs in the room
 
+Choose **View → Walkthrough** to see your current design with solid walls,
+furniture, flooring and ceilings. Pinch in the room or press the right trigger
+to alternate between your design and the real room. You can also use the
+switch on your wrist. **Done** restores your editing view and layer choices.
+No saved copy or AI proposal is needed.
+
 Choose **View → Layouts** to browse saved copies, or **View room** on an AI
 proposal. Lower your wrist and point into the room. Pinch with your right
 hand or press the right trigger once to switch between the two views.

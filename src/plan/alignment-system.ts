@@ -16,7 +16,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
-import { AppState, Tool } from '../app-state-component.js';
+import { AppState, Tool, tourView } from '../app-state-component.js';
 import {
   IDENTITY,
   MAX_SPAN_ERROR_IN,
@@ -511,7 +511,7 @@ export class AlignmentSystem extends createSystem({
     const status = this.lock.status;
     roomState.ready = this.lock.ready;
     roomState.status = status;
-    planSpace.visible = this.lock.ready;
+    planSpace.visible = this.lock.ready && tourView(app) !== 'room';
     this.precompile();
     // Test hook: make the saved room position unrestorable (the fallback path).
     if (app.getValue(AppState, 'anchorHandleBreak')) {
