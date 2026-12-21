@@ -76,6 +76,9 @@ check('wall height keypad supports feet and inches despite a drifted key release
 const spatial = () => cli(['browser', 'run', 'scripts/check-spatial-polish.mjs']).result;
 const initialLeader = spatial();
 check('Inspector renders a thick ribbon and anchor endpoint over walls', initialLeader.leader?.mesh && initialLeader.leader.visible && initialLeader.anchor?.visible && initialLeader.anchor.renderOrder === 19 && !initialLeader.anchor.frustumCulled);
+check('selection reveal finishes with the full connector and exact-size anchor',
+  initialLeader.leader.firstVertex === 0 && initialLeader.leader.vertices > 0 &&
+  initialLeader.anchor.scale.every(v => v === 1));
 const [ax,ay,az]=initialLeader.anchor.position;
 await aim({x:ax,y:ay,z:az});
 if(hands)cli(['xr','set-select-value'],{device:RIGHT,value:1});else cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:1}]});

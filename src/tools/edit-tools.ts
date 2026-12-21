@@ -2431,10 +2431,14 @@ export class EditToolsSystem extends createSystem({
       feedback.edge('error', null);
     }
     feedback.edge('hover', !drag && id ? id : null);
-    this.hoverVisual.show(plan, t, kind, id, color);
-    this.hoverVisual.updateHover(dt, color === SELECTION_COLOR.hover && !reducedMotion());
     const selected = app.getValue(AppState, 'selectedId') ?? '';
     const selectedKind = app.getValue(AppState, 'selectedKind') ?? '';
+    // Moving from the inspector back onto its object or a handle shouldn't
+    // dim the selection. Drag, snap and warning colours still win immediately.
+    if (color === SELECTION_COLOR.hover && id && id === selected && kind === selectedKind)
+      color = SELECTION_COLOR.selected;
+    this.hoverVisual.show(plan, t, kind, id, color);
+    this.hoverVisual.updateHover(dt, color === SELECTION_COLOR.hover && !reducedMotion());
     const { session } = appContext(),
       review = session.review;
     const reviewing = review.isEditingPreview(session.store.plan);

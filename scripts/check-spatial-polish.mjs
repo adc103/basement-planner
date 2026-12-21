@@ -11,7 +11,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       if (!node) return null;
       let visible = node.visible;
       for (let parent = node.parent; parent; parent = parent.parent) visible &&= parent.visible;
-      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, position: node.position.toArray(), scale:node.scale.toArray(), renderOrder: node.renderOrder, frustumCulled: node.frustumCulled };
+      return { visible, mesh: !!node.isMesh, vertices: node.geometry?.drawRange.count, firstVertex: node.geometry?.drawRange.start, tint: node.material?.color?.getHex?.(), position: node.position.toArray(), scale:node.scale.toArray(), renderOrder: node.renderOrder, frustumCulled: node.frustumCulled };
     };
     let messagesPadding;
     const photoThumbnails = [];

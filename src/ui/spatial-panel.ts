@@ -1,6 +1,6 @@
 import { interaction } from '../input/interaction-router.js';
 import { reducedMotion } from './motion-preference.js';
-import { settle } from '../core/edit-motion.js';
+import { PanelReveal } from '../core/edit-motion.js';
 import { FLOATING_PANEL_IDS } from '../input/panel-pointer.js';
 import { createSystem, Euler, Quaternion, Vector3, type UIKit, type UIKitMLAsset, type Object3D } from '@iwsdk/core';
 
@@ -41,7 +41,6 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
   return forward.dot(offset.normalize()) < Math.cos(maxAngleDeg * Math.PI / 180);
 }
 
-const OPEN_SECONDS = .16;
 const REST = { backgroundColor: '#9daea9', opacity: .72 };
 const HELD = { backgroundColor: '#75f4cc', opacity: 1 };
 
@@ -51,7 +50,7 @@ interface FloatingPanel {
   pill?: UIKit.Container | null;
   visible: boolean;
   held: boolean;
-  elapsed: number;
+  reveal: PanelReveal;
 }
 
 /** The native grab owns the pose. Settle immediately on grip, hide or reduced motion. */
@@ -64,7 +63,7 @@ export class FloatingPanelMotionSystem extends createSystem({}) {
       if (!object) continue;
       const pill = this.world.getSceneObject<UIKitMLAsset>(id)?.getElementById<UIKit.Container>(id + '-grab-pill');
       pill?.setProperties(REST);
-      this.panels.push({ object, scale: object.scale.clone(), pill, visible: object.visible, held: false, elapsed: OPEN_SECONDS });
+      this.panels.push({ object, scale: object.scale.clone(), pill, visible: object.visible, held: false, reveal: new PanelReveal() });
     }
     this.cleanupFuncs.push(() => {
       for (const p of this.panels) p.object.scale.copy(p.scale);
@@ -83,11 +82,10 @@ export class FloatingPanelMotionSystem extends createSystem({}) {
       }
       if (visible !== p.visible) {
         p.visible = visible;
-        p.elapsed = 0;
+        p.reveal.start();
       }
-      if (p.elapsed >= OPEN_SECONDS) continue;
-      p.elapsed = !visible || held || reduced || dt <= 0 ? OPEN_SECONDS : Math.min(OPEN_SECONDS, p.elapsed + dt);
-      const scale = .96 + .04 * settle(p.elapsed, OPEN_SECONDS);
+      if (p.reveal.finished) continue;
+      const scale = .96 + .04 * p.reveal.step(dt, !visible || held || reduced);
       p.object.scale.copy(p.scale).multiplyScalar(scale);
     }
   }

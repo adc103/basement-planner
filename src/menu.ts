@@ -1,4 +1,6 @@
 import { interaction } from './input/interaction-router.js';
+import { PanelReveal } from './core/edit-motion.js';
+import { reducedMotion } from './ui/motion-preference.js';
 import { keyboardVisible } from './ui/workspace-keyboard.js';
 import { say } from './app/say.js';
 import type { Object3D } from '@iwsdk/core';
@@ -163,6 +165,8 @@ export class MenuSystem extends createSystem({
   private readonly filterY = new OneEuroFilter();
   private readonly filterZ = new OneEuroFilter();
   private placed = false;
+  private readonly dockReveal = new PanelReveal();
+  private readonly dockScale = new Vector3();
   private readonly dockAnchor = new Vector3();
   private askAIActive = false;
   private holdUntil = 0;
@@ -229,6 +233,11 @@ export class MenuSystem extends createSystem({
       hintEntity.dispose();
     });
     this.panel = this.world.getSceneEntity('menu');
+    const dock = this.panel?.object3D;
+    if (dock) {
+      this.dockScale.copy(dock.scale);
+      this.cleanupFuncs.push(() => dock.scale.copy(this.dockScale));
+    }
     // The wrist menu is the right hand's: the left ray passes through its own wrist menu and its pinch
     // flickers as the hand moves, so left pointers neither hit-test, hover, press nor click it.
     const left = this.input.xr.multiPointers.left;
@@ -849,6 +858,8 @@ export class MenuSystem extends createSystem({
     const visible = inXR && !moving && !typing && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
+      if (visible) this.dockReveal.start();
+      else this.panel.object3D.scale.copy(this.dockScale);
       // Only the right hand presses the wrist menu; the left fingertip sits right beside it.
       setPanelActive(this.panel, visible, PokeHand.Right);
     }
@@ -1114,6 +1125,12 @@ export class MenuSystem extends createSystem({
       this.filterZ.hold(z);
     } else {
       this.dockAnchor.set(this.filterX.update(x, delta), this.filterY.update(y, delta), this.filterZ.update(z, delta));
+    }
+    // Scale before computing the bottom pivot. Keep a pressed target still,
+    // even if the user taps immediately after raising the wrist.
+    if (!this.dockReveal.finished && now >= this.holdUntil) {
+      const progress = this.dockReveal.step(delta, reducedMotion());
+      obj.scale.copy(this.dockScale).multiplyScalar(.975 + .025 * progress);
     }
     // Centred on the headset left to right (no lean towards one eye); aimed a little below the eyes,
     // so a right hand resting low is in front of the panel and its ray can press it.

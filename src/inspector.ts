@@ -1,3 +1,5 @@
+import { PanelReveal } from './core/edit-motion.js';
+import { reducedMotion } from './ui/motion-preference.js';
 import { interaction } from './input/interaction-router.js';
 import { say } from './app/say.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
@@ -133,6 +135,7 @@ export class InspectorSystem extends createSystem({
   private quat = new Quaternion();
   private offset = new Vector3();
   private anchor = new Vector3();
+  private readonly leaderReveal = new PanelReveal();
   private leader!: Mesh;
   private readonly ribbon = new RibbonStroke(CURVE_SEGMENTS + 1);
   private readonly leaderPoints = Array.from({ length: CURVE_SEGMENTS + 1 }, () => new Vector3());
@@ -793,7 +796,7 @@ export class InspectorSystem extends createSystem({
     return this.queries.app.entities.values().next().value;
   }
 
-  update(): void {
+  update(delta: number): void {
     const app = this.app();
     if (!app) return;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
@@ -855,6 +858,7 @@ export class InspectorSystem extends createSystem({
       const undo = key === 'undo-delete';
       this.doc?.getElementById('insp-edit')?.setProperties({ display: undo ? 'none' : 'flex' });
       this.doc?.getElementById('insp-undo-row')?.setProperties({ display: undo ? 'flex' : 'none' });
+      this.leaderReveal.start();
       this.leader.visible = key !== '' && !undo;
       if (key && !undo) this.placeNear(kind, id);
       this.planVersion = '';
@@ -870,9 +874,16 @@ export class InspectorSystem extends createSystem({
     ) {
       this.anchorTransform.set(theta, tx, tz);
       this.lastLeaderPlan = plan;
+      if (!this.leader.visible) this.leaderReveal.start();
       this.leader.visible = this.selectionAnchor(plan, kind, id, this.anchor);
     }
     this.refreshLeader();
+    if (this.leader.visible && !this.leaderReveal.finished) {
+      const progress = this.leaderReveal.step(delta, reducedMotion() || interaction.gripPanel === this.panel?.object3D);
+      this.ribbon.revealFromEnd(progress);
+      this.leaderDot.scale.setScalar(1 + .35 * (1 - progress));
+      this.panelDot.visible = this.ribbon.geometry.drawRange.start === 0;
+    }
     // The cut's preview line changes on its own (the scan loads, the room's place comes back): refresh on that too.
     const status = this.cutStatus(kind, id);
     if (plan !== this.lastInfoPlan || plan.updatedAt !== this.planVersion || status !== this.statusShown) {

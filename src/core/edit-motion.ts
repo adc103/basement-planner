@@ -68,3 +68,19 @@ export class CornerMotion {
 
   get showPoint(): boolean { return this.pinned || this.active; }
 }
+
+/** One reveal per opening or selection change. Never replay after a grip,
+ * a reduced-motion change, or a frame long enough to finish the reveal. */
+export class PanelReveal {
+  private static readonly duration = .16;
+  private elapsed = PanelReveal.duration;
+
+  start(): void { this.elapsed = 0; }
+  get finished(): boolean { return this.elapsed >= PanelReveal.duration; }
+
+  step(dt: number, instant: boolean): number {
+    const duration = PanelReveal.duration;
+    this.elapsed = instant || !(dt > 0) ? duration : Math.min(duration, this.elapsed + dt);
+    return settle(this.elapsed, duration);
+  }
+}
