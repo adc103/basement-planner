@@ -79,7 +79,7 @@ export class FloorPreview {
     this.mesh.position.set((c * pose.x - s * pose.y) * INCH_M + t.tx, size.height * INCH_M / 2,
       (s * pose.x + c * pose.y) * INCH_M + t.tz);
     this.mesh.rotation.y = -t.theta - pose.yaw;
-    const color = p.warning ? 0xff994e : p.snapped ? SELECTION_COLOR.snapped : SELECTION_COLOR.selected;
+    const color = p.warning ? 0xff994e : p.snapped || p.fit.guides.label ? SELECTION_COLOR.snapped : SELECTION_COLOR.selected;
     this.age = reducedMotion() || dt <= 0 ? .14 : Math.min(.14, this.age + dt);
     const reveal = settle(this.age, .14);
     this.ghost.opacity = .32 + .38 * reveal;
@@ -98,7 +98,7 @@ export class FloorPreview {
     this.mesh.visible = true;
     this.label.copy(this.mesh.position);
     this.label.y = (size.height + 6) * INCH_M;
-    hud.show(0, p.warning || p.heading || (p.snapped ? 'Flush against wall' : this.dimensions), this.label);
+    hud.show(0, p.warning || p.fit.guides.label || p.heading || (p.snapped ? 'Flush against wall' : this.dimensions), this.label);
     hud.clearFrom(1);
   }
 

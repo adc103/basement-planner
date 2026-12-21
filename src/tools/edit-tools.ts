@@ -1,5 +1,6 @@
 import { FloorPreview } from '../ui/floor-preview.js';
-import { FloorPlacement } from '../core/placement.js';
+import { FurnitureGuideView } from '../ui/furniture-guides.js';
+import { FloorFit, FloorPlacement } from '../core/placement.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { hoverScale, revealScale } from '../core/edit-motion.js';
 import { Placing } from '../app/active-tool.js';
@@ -166,6 +167,7 @@ type FixtureDrag = DragBase & {
   rotated: boolean;
   floorBox: boolean;
   flush: BoxWallSnap | null;
+  fit?: FloorFit;
   contact?: BoxWallContact;
   turningOnWall?: boolean;
   walls?: ReturnType<typeof wallFaces>;
@@ -383,6 +385,7 @@ export class EditToolsSystem extends createSystem({
   private readonly aim: Aim = { ...NO_AIM };
   private readonly hiddenHitBuffer: HiddenRegionHit = { region: undefined as unknown as HiddenRegion, distance: 0 };
   private readonly preview = new FloorPreview();
+  private readonly furnitureGuide = new FurnitureGuideView();
   private placement?: FloorPlacement;
   private readonly floorWorld = { x: 0, z: 0 };
   private readonly floorPlan = { x: 0, y: 0 };
@@ -437,6 +440,8 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = RENDER_ORDER.doorPreview;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.furnitureGuide.init();
+    this.cleanupFuncs.push(() => this.furnitureGuide.dispose());
     this.world.createTransformEntity(this.preview.mesh);
     this.world.createTransformEntity(this.preview.guide);
     this.cleanupFuncs.push(() => this.preview.dispose());
@@ -504,6 +509,7 @@ export class EditToolsSystem extends createSystem({
     this.hintShown = false;
     this.preview.hide(this.hud);
     this.placement = undefined;
+    this.furnitureGuide.show();
     this.cancelDrag();
     feedback.edge('hover', null);
     feedback.edge('snap', null);
@@ -557,7 +563,7 @@ export class EditToolsSystem extends createSystem({
         const floor = this.floorPoint(this.floorPlan);
         if (floor) {
           if (this.placement?.plan !== plan || this.placement.preset !== preset)
-            this.placement = new FloorPlacement(plan, preset);
+            this.placement = new FloorPlacement(plan, preset, !!app.getValue(AppState, 'showHiddenRegions'));
           const stick = this.input.gamepads?.right;
           const turn = stick?.getAxesEnteringLeft('xr-standard-thumbstick') ? -1
             : stick?.getAxesEnteringRight('xr-standard-thumbstick') ? 1 : 0;
@@ -656,6 +662,9 @@ export class EditToolsSystem extends createSystem({
       this.armed = null;
     }
 
+    const guides = this.preview.mesh.visible ? this.placement?.fit.guides
+      : this.drag?.kind === 'fixture' ? this.drag.fit?.guides : undefined;
+    this.furnitureGuide.show(interaction.roomPointerActive ? guides : undefined);
     const moving = !!this.drag?.moved;
     if (interaction.movingObject && !moving && this.handles.length) {
       this.revealAge = reducedMotion() ? 1 : 0;
@@ -1376,7 +1385,11 @@ export class EditToolsSystem extends createSystem({
       Math.min(bounds.z + bounds.height, (this.ray.origin.y + this.ray.dir.y * reach) / INCH_M),
     );
     const held = this.heldPoint(reach);
-    const walls = floorBox ? wallFaces(editTarget().plan, true) : undefined;
+    const plan = editTarget().plan;
+    const walls = floorBox ? wallFaces(plan, true) : undefined;
+    const app = this.queries.app.entities.values().next().value;
+    const fit = floorBox && bounds.z === 0 && app && layerShown(app, 'fixtures')
+      ? new FloorFit(plan, bounds, id, !!app.getValue(AppState, 'showHiddenRegions')) : undefined;
     this.drag = {
       kind: 'fixture',
       region,
@@ -1394,6 +1407,7 @@ export class EditToolsSystem extends createSystem({
       yaw: bounds.yaw,
       rotated: false,
       floorBox,
+      fit,
       walls,
       contact: walls ? new BoxWallContact(walls, bounds) : undefined,
       flush: null,
@@ -1635,9 +1649,9 @@ export class EditToolsSystem extends createSystem({
       if (f?.shape === 'box' && drag.kind === 'fixture' && drag.walls) {
         const gap = nearestWallGap(drag.walls, f);
         const heading = ((Math.round(f.yaw * 180 / Math.PI) % 360) + 360) % 360;
-        const label = drag.rotated ? heading + (drag.flush ? '° · On wall' : '°') : drag.flush ? 'On wall' : gap <= 72
+        const label = drag.fit?.guides.label || (drag.rotated ? heading + (drag.flush ? '° · On wall' : '°') : drag.flush ? 'On wall' : gap <= 72
           ? formatLength(gap) + ' to wall'
-          : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved';
+          : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved');
         this.showDimension(label, f, fixtureTop(plan, f) + 6);
       } else if (f)
         this.showDimension(
@@ -2259,6 +2273,20 @@ export class EditToolsSystem extends createSystem({
       : snapped
         ? { ...snapped.point, z: raw.z, yaw: rotation }
         : { x: round(raw.x), y: round(raw.y), z: round(raw.z), ...(volume ? { yaw: rotation } : {}) };
+    if (drag.fit && next.yaw !== undefined && !drag.rotated && (!snapped || snapped.kind === 'grid' || snapped.kind === 'free')) {
+      let angle: number | undefined;
+      if (flush && drag.walls) {
+        for (let i = 0; i < drag.walls.length; i++) {
+          const face = drag.walls[i];
+          if (face.wallId === flush.wallId) {
+            angle = Math.atan2(face.d.y, face.d.x);
+            break;
+          }
+        }
+      }
+      if (flush && angle === undefined) drag.fit.guides.reset();
+      else drag.fit.align(next as Vec2 & { yaw: number }, angle, false);
+    } else drag.fit?.guides.reset();
     const changed = store.edit(drag.region ? 'Move hidden area' : 'Move fixture', (d) => {
       if (!drag.region) return moveFixtureOnSurface(d, drag.id, next);
       const region = d.hiddenRegions.find((r) => r.id === drag.id);

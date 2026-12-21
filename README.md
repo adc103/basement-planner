@@ -69,6 +69,11 @@ your category, and **Add** shows the last two distinct choices in **Recent**
 for the current session. A recent choice starts placement with the preset’s
 original dimensions. It does not copy edits from an existing object.
 
+When placing or moving floor furniture, mint lines show matching centers
+or edges. Aim between two pieces or extend a row to match the clear gaps.
+Small ticks mark the measured gaps. Pull a few inches away to release the
+alignment. A wall snap takes priority so furniture can slide along the wall.
+
 ### Editing what you select
 
 The **Inspector** panel shows whatever you selected. Tap a wall’s length,
