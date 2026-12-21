@@ -1,5 +1,7 @@
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
+import { roomFloor } from './core/flooring.js';
+import { panelPointers } from './input/panel-pointer.js';
 import { interaction } from './input/interaction-router.js';
 import { say } from './app/say.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
@@ -40,6 +42,7 @@ import {
   Vector3,
   VisibilityState,
   type Entity,
+  type Object3D,
 } from '@iwsdk/core';
 import { RibbonStroke } from './ui/ribbon-stroke.js';
 import { planToWorld, worldToPlan } from './core/alignment.js';
@@ -65,9 +68,9 @@ import {
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Plan } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Finish, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
+import { FINISH_COLORS, FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
 import { availableRoomName, faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
@@ -121,6 +124,10 @@ export class InspectorSystem extends createSystem({
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
+  private readonly floorButtons = new Map<Object3D, Finish>();
+  private floorCandidate?: Finish;
+  private sampleAge = 0;
+  private sampleOwner = '';
   private shownKey = '';
   private inspectorPaused = false;
   private detailsOpen = false;
@@ -545,11 +552,21 @@ export class InspectorSystem extends createSystem({
         }),
       );
     });
+    this.cleanupFuncs.push(() => {
+      this.floorButtons.clear();
+      const app = this.app();
+      if (app) this.clearSample(app);
+    });
     for (const f of FINISHES) {
+      const button = this.doc?.getElementById(`rf-${f}`);
+      if (button) this.floorButtons.set(button, f);
+      if (f !== 'none') this.doc?.getElementById(`rf-${f}-sample`)?.setProperties({ backgroundColor: FINISH_COLORS[f] });
       on(
         this.doc,
         `rf-${f}`,
         edit('Room floor', (id) => {
+          const app = this.app();
+          if (app) this.clearSample(app);
           store().edit('Room floor', (d) => {
             const room = d.rooms.find((x) => x.id === id);
             if (room) {
@@ -576,7 +593,9 @@ export class InspectorSystem extends createSystem({
         }),
       );
     }
+    const paintColors = { black: '#151515', white: '#f3f1ea', gray: '#707274' };
     for (const p of ['none', ...PAINTS] as const) {
+      if (p !== 'none') this.doc?.getElementById(`rp-${p}-sample`)?.setProperties({ backgroundColor: paintColors[p] });
       on(
         this.doc,
         `rp-${p}`,
@@ -801,6 +820,41 @@ export class InspectorSystem extends createSystem({
     return this.queries.app.entities.values().next().value;
   }
 
+  private clearSample(app: Entity): void {
+    if (!app.getValue(AppState, 'floorPreviewRoom')) return;
+    app.setValue(AppState, 'floorPreviewRoom', '');
+    app.setValue(AppState, 'floorPreviewFinish', '');
+  }
+
+  /** Use the router's accepted hit, including children of the button. A
+   * brief dwell avoids rebuilding floors while crossing the swatch grid. */
+  private sampleFloor(app: Entity, id: string, delta: number): void {
+    const hit = panelPointers.hits.right;
+    let finish: Finish | undefined;
+    if (id && hit.owner?.id === 'inspector' && !interaction.gripPanel) {
+      for (let node = hit.target; node; node = node.parent) {
+        finish = this.floorButtons.get(node);
+        if (finish) break;
+      }
+    }
+    if (finish !== this.floorCandidate || id !== this.sampleOwner) {
+      this.clearSample(app);
+      this.sampleOwner = id;
+      this.floorCandidate = finish;
+      this.sampleAge = 0;
+    }
+    if (!finish || this.sampleAge >= .14) return;
+    this.sampleAge += delta;
+    if (this.sampleAge < .14) return;
+    const rooms = editTarget().plan.rooms;
+    for (const room of rooms) {
+      if (room.id !== id || room.locked || (room.finish === finish && !room.floorMaterialId)) continue;
+      app.setValue(AppState, 'floorPreviewFinish', finish);
+      app.setValue(AppState, 'floorPreviewRoom', id);
+      break;
+    }
+  }
+
   update(delta: number): void {
     const app = this.app();
     if (!app) return;
@@ -808,6 +862,9 @@ export class InspectorSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const walking = inXR && app.getValue(AppState, 'tool') === Tool.Walkthrough;
+    this.sampleFloor(app, inXR && !walking && kind === Selection.Room && this.panel?.object3D?.visible &&
+      !this.typing && !interaction.movingObject && !app.getValue(AppState, 'settingsOpen') &&
+      !app.getValue(AppState, 'workspaceOpen') ? id : '', delta);
     this.world.getSystem(SpatialSurfaceSystem)?.setWalkthrough(walking);
     if (walking) {
       if (this.typing) this.closeKeypad();
@@ -1186,14 +1243,23 @@ export class InspectorSystem extends createSystem({
       const r = plan.rooms.find((x) => x.id === id)!;
       const face = faceAt(findRoomFaces(plan), r.seed);
       text('insp-title', r.name);
+      const floor = roomFloor(plan.settings, r);
+      const custom = floor.materialId && plan.materials[floor.materialId];
+      const inherited = plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
+      text('rf-none-label', inherited ? 'Default' : 'No finish');
+      text('room-floor-head', r.locked ? 'Floor · Locked' : 'Floor · Point to preview, tap to apply');
+      this.doc?.getElementById('rf-none-sample')?.setProperties({
+        backgroundColor: FINISH_COLORS[plan.settings.defaultFloorFinish],
+        backgroundOpacity: inherited && !plan.settings.defaultFloorMaterialId ? 1 : 0,
+      });
       text(
         'insp-info',
         face
-          ? `${face.areaSqFt.toFixed(0)} sq ft, ${FINISH_NAMES[r.finish].toLowerCase()} floor`
+          ? `${face.areaSqFt.toFixed(0)} sq ft, ${custom ? custom.name : FINISH_NAMES[floor.finish].toLowerCase()} floor`
           : 'Walls around it are no longer closed.',
       );
       ROOM_CHIPS.forEach((n, i) => pick(`rn-${i}`, r.name === n || r.name.startsWith(`${n} `)));
-      for (const f of FINISHES) pick(`rf-${f}`, r.finish === f);
+      for (const f of FINISHES) pick(`rf-${f}`, !r.floorMaterialId && r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
       text('ceiling-height-value', c.height === null ? 'Height' : 'Height ' + formatLength(c.height));
@@ -1209,7 +1275,7 @@ export class InspectorSystem extends createSystem({
         ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []),
         'ceil-info',
       );
-      for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, (r.ceilingPaint ?? 'none') === p);
+      for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, !r.ceilingMaterialId && (r.ceilingPaint ?? 'none') === p);
     } else if (kind === Selection.Cutout) {
       const c = plan.cutouts.find((x) => x.id === id)!;
       const us = c.points.map((p) => p.u);

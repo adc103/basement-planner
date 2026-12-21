@@ -80,6 +80,15 @@ orbs, and boxes and hidden areas side and corner **resize** orbs, a top orb for
 height and a flat **turn** puck. Hold an orb (trigger, pinch or grip) and move.
 A move that has started keeps going even if the pointer crosses a panel.
 
+### Trying room finishes
+
+Point at a floor swatch for a moment to preview it in the selected room.
+Move away to restore the current floor, or tap to apply it. **Default** uses
+the whole-floor finish from Settings. With no default, **No finish** clears
+the room finish. The selected room can preview a hidden floor layer without
+changing your View settings. For measured open joists, tap a paint swatch
+to see the depth-based ceiling preview.
+
 ### Seeing through real walls
 
 Import a Hyperscape capture (the ZIP from `hyperscape-spz-tools`) on the flat
