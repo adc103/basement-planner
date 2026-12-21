@@ -171,12 +171,23 @@ cli(['xr', 'enter'], {});
 await waitLock('lost', 15);
 await sleep(800);
 check('saved corners now offered for recovery', targets().some(t => t.name === 'start-corners'));
+setState(app, 'planShiftTest', '0.25,-0.2,7');
+await sleep(300);
 await clickUi('start-corners');
 await pinch(first);
 await pinch(second);
-await sleep(800);
+// With a saved pair, roomLandmarks measures the distance from those arbitrary
+// floor points to scan corners. Check the whole wall fit from this recovery instead.
+const recoveryOffset = () => {
+  const logs = roomLogs();
+  const lost = logs.findLastIndex(l => /anchor restore failed/.test(l));
+  return lost < 0 ? null : logs.slice(lost + 1).join(' ').match(/offset from Space Setup recorded \(([\d.]+) cm, ([\d.]+) deg/);
+};
+for (let i = 0; i < 60 && !recoveryOffset(); i++) await sleep(250);
 s = state(app);
-check('saved pair restores the plan without changing its walls', s.roomLock === 'placed' && s.cornerStep === 0 && s.walls === walls && landmarksOk(s), s.message);
+const offset = recoveryOffset();
+check('saved pair restores the plan without changing its walls', s.roomLock === 'placed' && s.cornerStep === 0 && s.walls === walls &&
+  !!offset && Number(offset[1]) < 3 && Number(offset[2]) < 1, roomLogs().slice(-6).join(' | '));
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
