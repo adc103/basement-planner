@@ -72,7 +72,11 @@
       <Button id="insp-ai-chip-0" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-0-label">Paint colors</ButtonLabel></Button>
       <Button id="insp-ai-chip-1" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-1-label">Restyle</ButtonLabel></Button>
     </div>
-    <div id="insp-actions-row" class="row"><Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button></div>
+    <div id="insp-actions-row" class="row">
+      <Button class="tactile" id="quick-rotate" variant="secondary" style="display: none"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
+      <Button class="tactile" id="insp-duplicate" variant="secondary"><ButtonLabel>Duplicate</ButtonLabel></Button><Button class="tactile" id="insp-center-wall" variant="secondary"><ButtonLabel>Center on wall</ButtonLabel></Button><Button class="tactile" id="wall-space" variant="secondary"><ButtonLabel>Space from wall...</ButtonLabel></Button>
+      <Button class="tactile" id="fixture-details" variant="primary" style="display: none"><ButtonLabel id="fixture-details-label">Edit</ButtonLabel></Button>
+    </div>
     <div id="insp-info" class="info">-</div>
     <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide in AR</ButtonLabel></Button>
     <div id="insp-hidden-row" style="display: none; flex-direction: column; gap: 4px">

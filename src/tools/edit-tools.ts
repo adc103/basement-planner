@@ -74,6 +74,7 @@ import { sub, type Vec2 } from '../core/geom2d.js';
 import {
   detentYaw,
   snapBoxToWall,
+  nearestWallGap,
   surfaceSnap,
   wallFaces,
   type Surface,
@@ -160,6 +161,7 @@ type FixtureDrag = DragBase & {
   rotated: boolean;
   floorBox: boolean;
   flush: BoxWallSnap | null;
+  walls?: ReturnType<typeof wallFaces>;
 };
 
 type ApertureDrag = DragBase & {
@@ -340,6 +342,7 @@ interface ArmedPick {
   wall: WallPick | null;
   handle: Handle | null;
   aim: Aim;
+  startedAt: number;
 }
 
 /**
@@ -532,7 +535,8 @@ export class EditToolsSystem extends createSystem({
       interaction.roomPointerActive &&
       pad?.getButtonDown(InputComponent.Squeeze)
     ) {
-      this.beginGripDrag();
+      if (this.hoverHandle) this.beginDrag(this.hoverHandle);
+      else this.grabFurniture(this.aim);
       this.gripDragging = !!this.drag;
       if (this.gripDragging) {
         this.armed = null;
@@ -551,6 +555,7 @@ export class EditToolsSystem extends createSystem({
       this.held = 0;
       this.dragSnapped = false;
       this.armed = {
+        startedAt: performance.now(),
         wall: this.wallHit,
         handle: this.hoverHandle,
         aim: this.pressUi ? { ...NO_AIM } : { ...this.aim },
@@ -563,6 +568,12 @@ export class EditToolsSystem extends createSystem({
       if (this.armed?.handle && !this.pressUi && tool === Tool.Select && sel.active && this.held >= HOLD_FRAMES) {
         this.beginDrag(this.armed.handle);
         this.armed = null;
+      } else if (this.armed && !this.armed.handle && !this.pressUi && tool === Tool.Select &&
+        sel.active && interaction.roomPointerActive && this.armed.aim.kind === 'fixture' &&
+        this.armed.aim.id === this.aim.id && performance.now() - this.armed.startedAt >= 220 &&
+        this.grabFurniture(this.aim)) {
+        this.armed = null;
+        feedback.emit('hover');
       }
     }
     interaction.objectDrag = this.drag !== null;
@@ -1268,11 +1279,14 @@ export class EditToolsSystem extends createSystem({
 
   // --- Drags -----------------------------------------------------------------
 
-  /** Squeeze uses the same transactional drag logic, immediately, and only
-   * after the interaction router has given floating panels first refusal. */
-  /** The controller grip grabs an orb, the same as holding the trigger on it. */
-  private beginGripDrag(): void {
-    if (this.hoverHandle) this.beginDrag(this.hoverHandle);
+  /** The router and handles have first refusal. Real objects stay handle-only. */
+  private grabFurniture(aim: Aim): boolean {
+    if (aim.kind !== 'fixture' || aim.locked) return false;
+    const plan = editTarget().plan;
+    const f = plan.fixtures.find(item => item.id === aim.id);
+    if (f?.kind !== 'new' || f.shape !== 'box' || f.locked || f.category === 'soffit') return false;
+    const bounds = volumeBounds(plan, f.id, false);
+    return !!bounds && this.beginVolumeMove(f.id, false, bounds, aim.distance, true);
   }
 
   private beginHiddenRegionDrag(id: string, reach: number): boolean {
@@ -1310,6 +1324,7 @@ export class EditToolsSystem extends createSystem({
       yaw: bounds.yaw,
       rotated: false,
       floorBox,
+      walls: floorBox ? wallFaces(editTarget().plan, true) : undefined,
       flush: null,
     };
     if (region) interaction.draggedHiddenRegion = id;
@@ -1544,11 +1559,17 @@ export class EditToolsSystem extends createSystem({
         );
     } else if (drag.kind === 'fixture' || drag.kind === 'pin') {
       const f = plan.fixtures.find((x) => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
-      if (f)
+      if (f?.shape === 'box' && drag.kind === 'fixture' && drag.walls) {
+        const gap = nearestWallGap(drag.walls, f);
+        const label = drag.flush ? 'Flush against wall' : gap <= 72
+          ? formatLength(gap) + ' to wall'
+          : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved';
+        this.showDimension(label, f, fixtureTop(plan, f) + 6);
+      } else if (f)
         this.showDimension(
           f.attachment.kind === 'wall'
             ? `${formatLength(f.attachment.offset)} along | ${formatLength(f.z)} up`
-            : `${formatLength(f.x)} / ${formatLength(f.y)}${drag.kind === 'fixture' && drag.flush ? ' | Flush against wall' : ''}`,
+            : `${formatLength(f.x)} / ${formatLength(f.y)}`,
           f,
           f.z + Math.max(f.height, 4) + 6,
         );
