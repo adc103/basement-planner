@@ -41,6 +41,7 @@ await sleep(350);
 await aim({ ...orb, x: orb.x + .25 });
 await sleep(600);
 const moving = read();
+check('a move draws a capped distance line', moving.ruler?.visible && moving.ruler.vertices === 6, JSON.stringify(moving.ruler));
 check('a drag along the row retains its centerline', moving.alignment.visible && moving.alignment.vertices === 2,
   JSON.stringify(moving.alignment));
 await aim(orb);
@@ -48,7 +49,8 @@ await sleep(650);
 check('returning between neighbours restores equal spacing', read().alignment.vertices === 14 && read().alignment.visible);
 hold(0);
 await sleep(500);
-check('dropping the piece removes the guides', !read().alignment.visible);
+const dropped = read();
+check('dropping the piece removes both guides', !dropped.alignment.visible && !dropped.ruler.visible);
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
 process.exit(failed() ? 1 : 0);

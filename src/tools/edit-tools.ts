@@ -1,5 +1,6 @@
 import { FloorPreview } from '../ui/floor-preview.js';
-import { FurnitureGuideView } from '../ui/furniture-guides.js';
+import { crossedHeading, turnDelta } from '../core/edit-ruler.js';
+import { EditRulerView, FurnitureGuideView } from '../ui/furniture-guides.js';
 import { WallMount } from '../core/wall-mount.js';
 import { FloorFit, FloorPlacement } from '../core/placement.js';
 import { reducedMotion } from '../ui/motion-preference.js';
@@ -166,6 +167,7 @@ type FixtureDrag = DragBase & {
   pointerZ: number;
   yaw: number;
   rotated: boolean;
+  startYaw: number;
   floorBox: boolean;
   flush: BoxWallSnap | null;
   fit?: FloorFit;
@@ -388,6 +390,7 @@ export class EditToolsSystem extends createSystem({
   private readonly aim: Aim = { ...NO_AIM };
   private readonly hiddenHitBuffer: HiddenRegionHit = { region: undefined as unknown as HiddenRegion, distance: 0 };
   private readonly preview = new FloorPreview();
+  private readonly ruler = new EditRulerView();
   private readonly furnitureGuide = new FurnitureGuideView();
   private placement?: FloorPlacement;
   private mount?: WallMount;
@@ -445,6 +448,8 @@ export class EditToolsSystem extends createSystem({
     this.highlight.renderOrder = RENDER_ORDER.doorPreview;
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
+    this.ruler.init();
+    this.cleanupFuncs.push(() => this.ruler.dispose());
     this.furnitureGuide.init();
     this.cleanupFuncs.push(() => this.furnitureGuide.dispose());
     this.world.createTransformEntity(this.preview.mesh);
@@ -515,6 +520,7 @@ export class EditToolsSystem extends createSystem({
     this.preview.hide(this.hud);
     this.placement = undefined;
     this.mount = undefined;
+    this.ruler.show(false);
     this.furnitureGuide.show();
     this.cancelDrag();
     feedback.edge('hover', null);
@@ -686,6 +692,7 @@ export class EditToolsSystem extends createSystem({
       this.trackedDrag = this.drag;
       if (this.drag) this.dragStartedAt = performance.now();
     }
+    this.ruler.points.length = 0;
     if (this.drag && (sel.active || gripHeld) && interaction.roomPointerActive) {
       if (!statusBus.context.activeDragText) statusBus.context.activeDragText = dragInfo(this.drag).doing(this.drag);
       this.dragStick(this.drag);
@@ -706,6 +713,7 @@ export class EditToolsSystem extends createSystem({
     this.furnitureGuide.show(interaction.roomPointerActive ? guides : undefined,
       interaction.roomPointerActive ? mount : undefined);
     const moving = !!this.drag?.moved;
+    this.ruler.show(moving && interaction.roomPointerActive);
     if (interaction.movingObject && !moving && this.handles.length) {
       this.revealAge = reducedMotion() ? 1 : 0;
       this.handlesAnimating = true;
@@ -863,10 +871,7 @@ export class EditToolsSystem extends createSystem({
         if (rotation !== 0) {
           if (!drag.rotated && drag.flush) drag.turningOnWall = true;
           drag.rotated = true;
-          const before = Math.round(drag.yaw / (Math.PI / 12));
           drag.yaw += rotation;
-          const after = Math.round(drag.yaw / (Math.PI / 12));
-          if (after !== before) feedback.emit('detent', 'right', this.held3);
         }
       }
     }
@@ -1446,6 +1451,7 @@ export class EditToolsSystem extends createSystem({
       bottom: bounds.z,
       pointerZ: bounds.z + bounds.height / 2,
       yaw: bounds.yaw,
+      startYaw: bounds.yaw,
       rotated: false,
       floorBox,
       fit,
@@ -1675,25 +1681,28 @@ export class EditToolsSystem extends createSystem({
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       if (v) {
         const deg = Math.round(((((v.yaw * 180) / Math.PI) % 360) + 360) % 360) % 360;
-        this.showDimension(`${deg}\u00b0`, volumeRotatePoint(v), v.z + v.height + 6);
+        this.ruler.turn(v.x, v.y, v.z + v.height, v.depth, drag.start.yaw, v.yaw);
+        const change = Math.round(turnDelta(drag.start.yaw, v.yaw) * 180 / Math.PI);
+        this.showDimension(`${deg}° · ${change > 0 ? '+' : ''}${change}°`, volumeRotatePoint(v), v.z + v.height + 6);
       }
     } else if (drag.kind === 'volume-resize') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
-      if (v)
-        this.showDimension(
-          resizeReadout(v, drag.handle),
-          v,
-          v.z + v.height + 6,
-        );
+      if (v) {
+        this.ruler.resize(v, drag.handle);
+        this.showDimension(resizeReadout(v, drag.handle), v, v.z + v.height + 6);
+      }
     } else if (drag.kind === 'fixture' || drag.kind === 'pin') {
       const f = plan.fixtures.find((x) => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
       if (f?.shape === 'box' && drag.kind === 'fixture' && drag.walls) {
+        const top = fixtureTop(plan, f);
+        if (drag.rotated) this.ruler.turn(f.x, f.y, top, f.depth, drag.startYaw, f.yaw);
+        else this.ruler.move(drag.grab.x, drag.grab.y, f.x, f.y, top);
         const gap = nearestWallGap(drag.walls, f);
         const heading = ((Math.round(f.yaw * 180 / Math.PI) % 360) + 360) % 360;
         const label = drag.fit?.guides.label || (drag.rotated ? heading + (drag.flush ? '° · On wall' : '°') : drag.flush ? 'On wall' : gap <= 72
           ? formatLength(gap) + ' to wall'
           : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved');
-        this.showDimension(label, f, fixtureTop(plan, f) + 6);
+        this.showDimension(label, f, top + 6);
       } else if (f)
         this.showDimension(
           f.attachment.kind === 'wall'
@@ -1981,7 +1990,6 @@ export class EditToolsSystem extends createSystem({
     if (!drag.moved && Math.abs(raw - drag.start.yaw) * radius < dragStartIn(drag.reach)) return;
     const yaw = detentYaw(raw);
     if (Math.abs(yaw - current.yaw) < 1e-4) return;
-    const before = Math.round(current.yaw / (Math.PI / 12));
     store.edit(h.region ? 'Turn hidden area' : 'Turn fixture', (d) => {
       if (h.region) {
         const r = d.hiddenRegions.find((r) => r.id === h.id);
@@ -1993,7 +2001,7 @@ export class EditToolsSystem extends createSystem({
     });
     if (store.plan !== plan) {
       drag.moved = true;
-      if (Math.round(yaw / (Math.PI / 12)) !== before) feedback.emit('detent', 'right', this.held3);
+      if (crossedHeading(current.yaw, yaw)) feedback.emit('detent', 'right', this.held3);
       this.dragStatus(app, 'Turning.');
     }
   }
@@ -2242,6 +2250,7 @@ export class EditToolsSystem extends createSystem({
       bottom: f.z,
       pointerZ: f.z + f.height / 2,
       yaw: 0,
+      startYaw: 0,
       rotated: false,
       floorBox: false,
       flush: null,
@@ -2355,6 +2364,8 @@ export class EditToolsSystem extends createSystem({
     });
     if (!changed) return;
     drag.moved = true;
+    if (drag.rotated && volume && next.yaw !== undefined && crossedHeading(volume.yaw, next.yaw))
+      feedback.emit('detent', 'right', this.held3);
     const moved = drag.region
       ? store.plan.hiddenRegions.find((r) => r.id === drag.id)
       : store.plan.fixtures.find((f) => f.id === drag.id);
