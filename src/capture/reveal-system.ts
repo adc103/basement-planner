@@ -202,7 +202,7 @@ export class RevealSystem extends createSystem({
             ? 'waiting for room position'
             : 'ready';
     const { transform, session } = appContext();
-    const plan = session.review.effectivePlan(session.store.plan);
+    const plan = session.displayPlan;
 
     // Windows follow the cuts and the scan's placement only: an unrelated edit
     // (a pin, another wall) leaves them, and their wall-depth estimate, alone.

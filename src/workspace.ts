@@ -599,7 +599,7 @@ export class WorkspaceSystem extends createSystem({
     }
     // Hold left Y (or Menu, where the browser passes it on) to ask about what you point at.
     const left = this.input.xr.gamepads.left;
-    if (inXR && roomState.ready && left) {
+    if (inXR && roomState.ready && left && !session.comparison) {
       if (ASK_BUTTONS.some((b) => left.getButtonDown(b))) void this.askHere(app, true);
       else if (this.askHeld && !ASK_BUTTONS.some((b) => left.getButtonPressed(b))) {
         this.askHeld = false;

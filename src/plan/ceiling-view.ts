@@ -137,7 +137,7 @@ export class CeilingViewSystem extends createSystem({
     this.lines.visible = shown;
     reportDrawn('ceilings', shown ? 1 : 0);
     const transform = PLAN_SPACE; // built in plan space; planSpace adds the room pose
-    const plan = session.review.effectivePlan(session.store.plan);
+    const plan = session.displayPlan;
     if (this.plan === plan && !styleChanged) return;
     this.plan = plan;
     this.clearCustom();

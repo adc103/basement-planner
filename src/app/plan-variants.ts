@@ -78,3 +78,26 @@ export function nextVariantName(state: Variants, name: string): string {
   }
   return next;
 }
+
+/** One read-only browse session. The active plan stays in its store, with its undo stack. */
+export class LayoutComparison {
+  private readonly saved: Variant[];
+  private index = 0;
+  private original = false;
+  readonly currentName: string;
+
+  constructor(state: Variants) {
+    this.saved = state.list.filter(v => v.id !== state.active && v.plan);
+    if (!this.saved.length) throw Error('Save a variant first to compare layouts.');
+    this.currentName = state.list.find(v => v.id === state.active)?.name ?? 'Current';
+  }
+
+  get count(): number { return this.saved.length; }
+  get number(): number { return this.index + 1; }
+  get choice(): Variant | null { return this.original ? null : this.saved[this.index]; }
+  compare(): void { this.original = !this.original; }
+  step(direction: -1 | 1): void {
+    this.index = (this.index + direction + this.count) % this.count;
+    this.original = false;
+  }
+}

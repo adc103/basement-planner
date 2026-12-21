@@ -246,7 +246,21 @@ check('raised View shows confirmation in the wrist status only', /^Planned walls
 await sleep(3800);
 check('transient display confirmation expires back to resting context', !/^Planned walls: /.test(dockLayout('#menu-status').elements[0]?.text ?? ''));
 check('View no longer duplicates the Sounds setting',!shown().has('sound-effects'));
-cli(['browser','run','scripts/seed-layout-variant.mjs']);
+const layoutState = () => cli(['browser','run','scripts/seed-layout-variant.mjs']).result;
+const startingLayout = layoutState();
+await clickUi('view-layouts');
+const savedView = layoutState();
+check('wrist previews a saved layout without activating it', savedView.shown === 'Headset test layout' &&
+  savedView.active === startingLayout.active && savedView.name === startingLayout.name &&
+  state(app).activeToolMode === 'inactive' && !shown().has('tool-select'),JSON.stringify(savedView));
+await clickUi('layout-compare');
+check('Show current reveals the working plan',layoutState().shown===startingLayout.name);
+await clickUi('layout-compare');
+check('Show saved restores the same choice',layoutState().shown===savedView.shown);
+await clickUi('layout-done');
+const layoutBack = layoutState();
+check('Done keeps selection history and restores View', layoutBack.shown===startingLayout.name &&
+  layoutBack.undo===startingLayout.undo && shown().has('open-settings') && !shown().has('layout-open'));
 await clickUi('open-settings');
 const settingsEntity=cli(['ecs','find'],{namePattern:'^Settings Panel$'}).result.entities[0].entityIndex;
 const settingsText=id=>cli(['ui','inspect'],{entityIndex:settingsEntity,selector:'#settings-'+id+'-label'}).result.elements[0]?.text;

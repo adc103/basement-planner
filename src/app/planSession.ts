@@ -2,12 +2,17 @@ import type { Plan } from '../core/plan.js';
 import { createEmptyPlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
-import { parseLayoutSet, nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
+import { LayoutComparison, parseLayoutSet, nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
 import { PlanStore } from '../core/store.js';
 
 export interface PlanSession {
   readonly store: PlanStore;
   readonly review: ProposalReview;
+  /** Only renderers read this. Editing, export, AI and autosave keep their own source. */
+  readonly displayPlan: Plan;
+  readonly comparison: LayoutComparison | null;
+  compareLayouts(): LayoutComparison;
+  stopComparing(): void;
   /** True when the plan came from a previous visit. */
   readonly restored: boolean;
   readonly loadWarning?: string;
@@ -70,6 +75,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
 
   let saveFailed = false;
   const startOverListeners = new Set<() => void>();
+  let comparison: LayoutComparison | null = null;
   const variantsListeners = new Set<(state: Variants) => void>();
   const layoutStorage = () => storage === undefined ? globalThis.localStorage : storage;
   const readVariants = () => {
@@ -87,6 +93,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     } catch {
       return false;
     }
+    comparison = null;
     for (const fn of variantsListeners) fn(state);
     return true;
   };
@@ -128,6 +135,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
 
   let switchingLayout = false;
   const unsubscribe = store.subscribe(() => {
+    comparison = null;
     if (switchingLayout) return;
     if (pending !== null) clearTimer(pending);
     pending = setTimer(write, debounceMs);
@@ -137,6 +145,16 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
   return {
     store,
     review: sessionReview,
+    get displayPlan() {
+      return comparison?.choice?.plan ?? sessionReview.effectivePlan(store.plan);
+    },
+    get comparison() { return comparison; },
+    compareLayouts() {
+      if (sessionReview.activeProposal || store.editing || this.aiRequestPending)
+        throw Error('Finish the current edit or AI review first.');
+      return comparison = new LayoutComparison(readVariants());
+    },
+    stopComparing() { comparison = null; },
     restored: loaded.restored,
     loadWarning: loaded.warning,
     aiRequestPending: false,
@@ -248,6 +266,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       return () => saveListeners.delete(fn);
     },
     dispose() {
+      comparison = null;
       flush();
       unsubscribe();
       startOverListeners.clear();

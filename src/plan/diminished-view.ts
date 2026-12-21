@@ -874,7 +874,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
     const { session, transform } = appContext(),
-      plan = session.review.effectivePlan(session.store.plan);
+      plan = session.displayPlan;
     const enabled =
       !!app.getValue(AppState, 'showHiddenRegions') &&
       roomState.ready &&

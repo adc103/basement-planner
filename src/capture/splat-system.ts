@@ -170,7 +170,7 @@ export class SplatSystem extends createSystem({
     const { session } = appContext();
     this.cuts.update(
       shows,
-      session.review.effectivePlan(session.store.plan),
+      session.displayPlan,
       pose,
       capture?.meta.analysis.floorY ?? 0,
       this.upright.quaternion,

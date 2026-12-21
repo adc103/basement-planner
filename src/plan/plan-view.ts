@@ -446,7 +446,7 @@ export class PlanViewSystem extends createSystem({
     const { session } = appContext();
     const base = session.store.plan;
     const review = session.review;
-    const plan = review.effectivePlan(base);
+    const plan = session.displayPlan;
     const after = review.isEditingPreview(base);
     const changedCuts = after ? review.changedCutouts : null;
     const mask = after && review.changedWalls.size ? changedWallLayerMask(plan, review.changedWalls) : 0;
