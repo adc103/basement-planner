@@ -261,9 +261,11 @@ check('a pinch in the walkthrough cannot change the selection',state(app).select
 await showDock(true);
 const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 const status = () => cli(['ui', 'inspect'], { entityIndex: menu.entityIndex, selector: '#menu-status' }).result.elements[0]?.text;
+const compareText = () => cli(['ui','inspect'],{entityIndex:menu.entityIndex,selector:'#proposal-compare-label'}).result.elements[0]?.text;
+check('a room pinch with the wrist down shows Before', compareText() === 'Show after');
 check('dock still shows the review summary after the card closes', /Demo: set planned wall height/.test(status() ?? ''));
 await clickUi('proposal-compare');
-check('Before retains the proposal summary', /Demo: set planned wall height/.test(status() ?? ''));
+check('wrist compare returns to After and retains the proposal summary', compareText() === 'Show before' && /Demo: set planned wall height/.test(status() ?? ''));
 await clickUi('proposal-room');
 check('Back to edit returns to the proposed layout',state(app).tool==='select' && state(app).activeToolMode==='select');
 await clickUi('proposal-room');

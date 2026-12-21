@@ -204,6 +204,9 @@ export class MenuSystem extends createSystem({
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
   private walkthrough = false;
+  private compareHintPending = false;
+  private compareHintUntil = 0;
+  private compareResultUntil = 0;
   private layoutChip = '';
   private layoutReturn: ToolId = Tool.Select;
   private reviewKey = '';
@@ -752,7 +755,6 @@ export class MenuSystem extends createSystem({
     }
     const session = appContext().session;
     const { review, store } = session;
-    const effectivePlan = review.effectivePlan(store.plan);
     let walking = app.getValue(AppState, 'tool') === Tool.Walkthrough;
     if (session.comparison && (!walking || !roomState.ready || !this.world.renderer.xr.getSession() || review.activeProposal))
       session.stopComparing();
@@ -761,7 +763,29 @@ export class MenuSystem extends createSystem({
       app.setValue(AppState, 'tool', Tool.Select);
       walking = false;
     }
+    const now = performance.now();
+    const canCompare = walking && roomState.ready && (session.comparison ? session.comparison.count > 0 : !!review.activeProposal);
+    // A fresh room press only. A panel press, grip, or the click entering
+    // View room must never double as a comparison.
+    if (canCompare && this.walkthrough && interaction.roomPointerActive &&
+        interaction.priority === 'room-tool' && !app.getValue(AppState, 'settingsOpen') &&
+        !app.getValue(AppState, 'workspaceOpen') && !keyboardVisible() &&
+        this.input.xr.getSelectState('right').start) {
+      if (session.comparison) {
+        session.comparison.compare();
+        this.paintLayout();
+      } else {
+        runProposalAction(app, 'compare');
+      }
+      this.compareHintPending = false;
+      this.compareHintUntil = 0;
+      this.compareResultUntil = now + 1100;
+      feedback.emit('detent', 'right');
+    }
+    const effectivePlan = session.comparison?.choice?.plan ?? review.effectivePlan(store.plan);
     if (this.walkthrough !== walking) {
+      this.compareHintPending = canCompare;
+      this.compareHintUntil = this.compareResultUntil = 0;
       this.walkthrough = walking;
       this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Back to edit' : 'View room' });
     }
@@ -875,7 +899,6 @@ export class MenuSystem extends createSystem({
             : `${toolName}  -  menu`;
     this.setChip(!moving && !typing && fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
-    const now = performance.now();
     if (debugLog.version !== this.errorsSeen && now - this.noticeAt > 30000) {
       this.errorsSeen = debugLog.version;
       this.noticeAt = now;
@@ -919,7 +942,17 @@ export class MenuSystem extends createSystem({
       (!!review.activeProposal && (reviewChanged || message === context.reviewSummary));
     if (!context.activeDragText) statusBus.observe(message, now, contextual);
     const statusText = statusBus.resolve(now);
-    const toast = statusBus.wristToast(now, visible, false, false);
+    let toast = statusBus.wristToast(now, visible, false, false);
+    if (canCompare && !visible && !typing && !app.getValue(AppState, 'settingsOpen') && !toast) {
+      if (this.compareHintPending) {
+        this.compareHintPending = false;
+        this.compareHintUntil = now + 3000;
+      }
+      if (now < this.compareResultUntil) toast = chip;
+      else if (now < this.compareHintUntil) toast = interaction.rightIsHand
+        ? 'Pinch in the room to compare'
+        : 'Press the right trigger to compare';
+    }
     if (statusText !== this.statusText) {
       this.statusText = statusText;
       this.status?.setProperties({ text: statusText });
