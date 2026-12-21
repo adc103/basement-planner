@@ -266,6 +266,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       return () => saveListeners.delete(fn);
     },
     dispose() {
+      comparison = null;
       flush();
       unsubscribe();
       startOverListeners.clear();

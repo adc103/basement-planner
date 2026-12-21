@@ -287,6 +287,12 @@ export class MenuSystem extends createSystem({
       el?.addEventListener('click', click);
       this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
+    const session = appContext().session;
+    const showLayouts = (state: Variants) =>
+      doc?.getElementById('view-layouts')?.setProperties({ display: state.list.length > 1 ? 'flex' : 'none' });
+    // Read large saved plans only on demand. The listener also covers changes
+    // made from the companion while the strip is already on screen.
+    this.cleanupFuncs.push(session.onVariantsChange(showLayouts), () => session.stopComparing());
     for (const g of Object.keys(GROUPS) as GroupId[]) {
       this.groupBtns.push([g, doc?.getElementById(`group-${g}`)]);
       this.strips.push([g, doc?.getElementById(`strip-${g}`)]);
@@ -302,6 +308,7 @@ export class MenuSystem extends createSystem({
           // does until you tap one. The tool you were using stays on (checking
           // another group's settings doesn't interrupt an edit).
           this.setObjectPicker(false);
+          if (g === 'view') showLayouts(session.readLayoutVariants());
           this.setGroup(g);
           const now = app.getValue(AppState, 'tool') ?? Tool.None;
           if (groupOf(now) !== g)
@@ -513,11 +520,6 @@ export class MenuSystem extends createSystem({
           say(app, message);
         }),
       );
-    const session = appContext().session;
-    const showLayouts = (state: Variants) =>
-      doc?.getElementById('view-layouts')?.setProperties({ display: state.list.length > 1 ? 'flex' : 'none' });
-    showLayouts(session.readLayoutVariants());
-    this.cleanupFuncs.push(session.onVariantsChange(showLayouts), () => session.stopComparing());
     on('view-layouts', () => this.withApp(app => {
       if (!roomState.ready || interaction.objectDrag || app.getValue(AppState, 'workspaceVoiceState'))
         return say(app, 'Finish setup or the current action first.', 'error');

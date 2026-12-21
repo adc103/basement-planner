@@ -18,7 +18,7 @@ import {roomState} from '../src/app/plan-space';
 import { setAppContext } from '../src/app/context';
 import { statusBus } from '../src/app/status-bus';
 import { AppState } from '../src/app-state-component';
-import type { PlanSession } from '../src/app/planSession';
+import { createPlanSession } from '../src/app/planSession';
 import {writeHiddenStencil,testHiddenStencil,testOpeningStencil} from '../src/capture/reveal-pass';
 
 const r=HiddenRegionSchema.parse({id:'couch-hide',label:'Couch',x:60,y:-120,z:0,width:60,depth:30,height:36});
@@ -144,9 +144,10 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
 });
 
 it('keeps whole-floor visibility off when a hidden region uses a planned floor finish', () => {
- const store = new PlanStore(applyProposal(createEmptyPlan(), wrap(hide)));
- store.edit('Set LVP', draft => { draft.settings.defaultFloorFinish = 'lvp'; });
- setAppContext({ session: { store, review: new ProposalReview() } as PlanSession, transform: IDENTITY });
+ const session = createPlanSession({ storage: null });
+ session.store.load(applyProposal(createEmptyPlan(), wrap(hide)));
+ session.store.edit('Set LVP', draft => { draft.settings.defaultFloorFinish = 'lvp'; });
+ setAppContext({ session, transform: IDENTITY });
  const app = {
    getValue: (_component: typeof AppState, field: string) => field === 'showHiddenRegions',
    setValue: vi.fn(),
@@ -165,7 +166,7 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
    system.update();
    expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number), '', '');
    expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
- } finally { roomState.ready = ready; }
+ } finally { roomState.ready = ready; session.dispose(); }
 });
 
 it('removes side and top fringe splats while retaining floor context',()=>{
