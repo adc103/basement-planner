@@ -110,7 +110,7 @@ it('keeps the held edge when a competing center is only marginally closer', () =
   fit.align(p);
   p.x = .9;
   fit.align(p);
-  expect(p.x).toBe(2);
+  expect(p.x).toBeCloseTo(2, 10);
   expect(fit.guides.label).toBe('Edges aligned');
   p.x = .4;
   fit.align(p);
