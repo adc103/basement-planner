@@ -257,6 +257,14 @@ await clickUi('layout-compare');
 check('Show current reveals the working plan',layoutState().shown===startingLayout.name);
 await clickUi('layout-compare');
 check('Show saved restores the same choice',layoutState().shown===savedView.shown);
+await pinch({ x: .6, y: 1.2, z: -1.02 }, { hold: .4, after: 550 });
+const roomView = layoutState();
+check('one held room press shows current without switching or changing undo',
+  roomView.shown === startingLayout.name && roomView.active === startingLayout.active &&
+  roomView.undo === startingLayout.undo && shown().has('layout-copy'));
+await pinch({ x: .6, y: 1.2, z: -1.02 });
+check('second room press returns to the same saved layout and restores Open',
+  layoutState().shown === savedView.shown && shown().has('layout-open'));
 await clickUi('layout-done');
 const layoutBack = layoutState();
 check('Done keeps selection history and restores View', layoutBack.shown===startingLayout.name &&

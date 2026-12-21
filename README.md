@@ -42,6 +42,18 @@ large rooms and stops if frames run late. Planned furniture casts a lighter,
 wider contact shadow as it lifts off the floor, fading out at ten inches.
 Use `?roomfx=off` for the old shadows and no import reveal.
 
+### Comparing designs in the room
+
+Choose **View → Layouts** to browse saved copies, or **View room** on an AI
+proposal. Lower your wrist and point into the room. Pinch with your right
+hand or press the right trigger once to switch between the two views.
+Press again to switch back. A brief label tells you which view is showing.
+
+**Done** returns to your current layout with undo intact. **Open layout**
+switches to the saved design and resets undo. To make a checkpoint, choose
+**Save copy** while viewing your current layout. In an AI walkthrough,
+**Back to edit** returns to the proposal.
+
 ### Editing what you select
 
 The **Inspector** panel shows whatever you selected. A wall offers exact length
