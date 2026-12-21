@@ -39,17 +39,24 @@ check('middle handle slides the wall about as far as the hand moved', ay1 - ay0 
 
 check('undo is available after the move', state(app).canUndo === true);
 
-// Corner handle at the wall's x = 0 end: drag it 15 cm sideways; a screenshot mid-drag shows handles and live lengths.
+// The same corner stays selected while its controls give way to live lengths.
+const focus = () => cli(['browser','run','scripts/check-edit-focus.mjs']).result;
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.0, y: 1.2, z: ay1 * 0.0254 + 1.0 } });
 await sleep(300);
 const cz = ay1 * 0.0254;
 await aimHold({ x: 0, y: 0.914, z: cz });
+const held = focus();
+check('holding still keeps the controls visible', held.handles && held.leader, JSON.stringify(held));
 for (const x of [0.05, 0.1, 0.15]) await aimStep({ x, y: 0.914, z: cz });
+const moving = focus();
+check('moving replaces controls with live dimensions', !moving.handles && !moving.leader && state(app).dimensionHudCount > 0, JSON.stringify(moving));
 const shot = cli(['browser', 'screenshot']).screenshotPath;
 console.log('mid-drag screenshot', shot);
 release();
 await sleep(300);
 s = state(app);
+const returned = focus();
+check('release restores controls and clears dimensions', returned.handles && returned.leader && s.dimensionHudCount === 0, JSON.stringify(returned));
 const ax1 = Number(s.selectionInfo.split(',')[0]);
 check('corner handle moves the corner about as far as the hand', ax1 >= 4 && ax1 <= 8, `ax 0 -> ${ax1}; ${s.message}`);
 cli(['xr', 'set-transform'], { device: RIGHT, position: { x: 0.2, y: 1.2, z: -0.1 } });

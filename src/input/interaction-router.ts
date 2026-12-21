@@ -14,6 +14,8 @@ export const interaction = {
   roomPointerActive: false,
   selectBlocked: false,
   objectDrag: false,
+  // Pointer ownership starts on grab. Only actual movement should clear the view.
+  movingObject: false,
   hoveredHiddenRegion: '',
   draggedHiddenRegion: '',
   gripHand: null as Hand | null,
@@ -148,6 +150,6 @@ export class InteractionRouterSystem extends createSystem({
     panelPointers.sample(undefined,false);
     interaction.gripHand = interaction.gripPanel = interaction.hoveredPanel = null;
     interaction.hoveredHiddenRegion = interaction.draggedHiddenRegion = '';
-    interaction.objectDrag = interaction.roomPointerActive = false;
+    interaction.movingObject = interaction.objectDrag = interaction.roomPointerActive = false;
   }
 }

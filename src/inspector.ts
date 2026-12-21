@@ -1,3 +1,4 @@
+import { interaction } from './input/interaction-router.js';
 import { say } from './app/say.js';
 import { WorkspaceSystem } from './workspace.js';
 import { inspectorAIChips } from './core/inspectorAI.js';
@@ -118,6 +119,7 @@ export class InspectorSystem extends createSystem({
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
   private shownKey = '';
+  private pausedForMove = false;
   private detailsOpen = false;
   private planVersion = '';
   private lastInfoPlan?: Plan;
@@ -817,6 +819,25 @@ export class InspectorSystem extends createSystem({
     )
       this.deleted = null;
     const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
+    // Pause the same inspector without resetting its details or its hand-placed pose.
+    // Leave numeric entry and the short-lived delete undo action alone.
+    if (interaction.movingObject && available && exists && !this.typing) {
+      if (!this.pausedForMove) {
+        this.pausedForMove = true;
+        setPanelActive(this.panel, false);
+        this.leader.visible = false;
+        this.lastLeaderPlan = undefined;
+      }
+      return;
+    }
+    if (this.pausedForMove) {
+      this.pausedForMove = false;
+      if (key && key === this.shownKey) {
+        const panel = this.panel?.object3D;
+        if (panel && isPanelOutOfRange(panel, this.player.head)) this.placeNear(kind, id);
+        setPanelActive(this.panel, true);
+      }
+    }
     if (key !== this.shownKey) {
       this.closeRoomKeyboard?.();
       this.shownKey = key;
