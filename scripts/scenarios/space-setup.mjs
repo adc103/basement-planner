@@ -108,9 +108,16 @@ check('the room scan only opens once a session', !s.roomScanAvailable);
 setState(app, 'spaceSetupHidden', true);
 s = await waitFor(app, (v) => v.roomSetup === 'none', 4);
 check('if the room goes again, Scan room is not offered a second time', s.roomSetup === 'none' && !targets().some((t) => t.name === 'start-scan'), s.roomSetup);
+// The draw button is on both cards. Wait for its new layout before aiming.
+for (let i = 0; i < 20; i++) {
+  const controls = targets();
+  if (!controls.some(t => t.name === 'start-import') && controls.some(t => t.name === 'start-draw') &&
+      /No room saved/.test(cardText())) break;
+  await sleep(150);
+}
 await clickUi('start-draw');
 s = await waitFor(app, v => v.tool === 'walls' && v.roomSetup === 'done');
-check('drawing manually closes setup without importing', s.tool === 'walls' && s.roomSetup === 'done' && s.walls === 0);
+check('drawing manually closes setup without importing', s.tool === 'walls' && s.roomSetup === 'done' && s.walls === 0, `${s.tool}; ${s.roomSetup}; ${s.walls}`);
 setState(app, 'spaceSetupHidden', false);
 setState(app, 'roomCaptureEmulated', false);
 

@@ -412,6 +412,7 @@ export class EditToolsSystem extends createSystem({
   private handleHoverMat!: MeshBasicMaterial;
   private hoverHandle: Handle | null = null;
   private hintAge = 0;
+  private hintsResumeAt = 0;
   private hintShown = false;
   private hud!: DimensionHUD;
   private labelPos = new Vector3();
@@ -568,7 +569,7 @@ export class EditToolsSystem extends createSystem({
     const pressed = interaction.selectBlocked;
     // Use the existing dimension slot until the press. Live sizing owns it from then on.
     const handle = this.hoverHandle;
-    if (tool === Tool.Select && handle && !this.drag && !sel.active && !sel.end && !pressed &&
+    if (tool === Tool.Select && handle && performance.now() >= this.hintsResumeAt && !this.drag && !sel.active && !sel.end && !pressed &&
         interaction.roomPointerActive && !interaction.gripHand) {
       this.hintAge += delta;
       if (this.hintAge >= .55 && !this.hintShown) {
@@ -1030,6 +1031,8 @@ export class EditToolsSystem extends createSystem({
       if (id) {
         app.setValue(AppState, 'tool', Tool.Select);
         this.selectItem(app, Selection.Fixture, id);
+        // Let placement feedback finish before a new grip under the ray can prompt.
+        this.hintsResumeAt = performance.now() + 1000;
         say(app, `${preset.label} added.`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
