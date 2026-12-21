@@ -52,7 +52,19 @@ check('Panel places a wall rectangle with its category and dimensions', state(ap
 await clickUi('insp-delete');
 
 await pickObject('furnishings', 'wall-frame');
-await pinch({ x: 0.6, y: 1.2, z: -1.02 });
+await aim({ x: 0.6, y: 1.2, z: -1.02 });
+await sleep(400);
+const framePreview = spatial().alignment;
+check('wall preview draws all four edges before pinching', framePreview?.visible && framePreview.vertices === 8, JSON.stringify(framePreview));
+cli(['xr','set-select-value'], { device: RIGHT, value: 1 });
+await sleep(300);
+await aim({ x: .75, y: 1.65, z: -1.02 });
+await sleep(350);
+cli(['xr','set-select-value'], { device: RIGHT, value: 0 });
+await sleep(550);
+const frameElevation = Number(state(app).selectionInfo.split(',')[1]);
+check('wall preview commits at press height and clears the guide', Math.abs(frameElevation - (1.2 / .0254 - 12)) < 1 &&
+  !spatial().alignment.visible, state(app).selectionInfo);
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
 check('the category button names the wall fixture category', inspect('#fixture-category-label')?.text === 'Category: Wall Art');
 await clickUi('fixture-category');
