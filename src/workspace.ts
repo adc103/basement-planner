@@ -65,7 +65,7 @@ import { WorkspaceVoice } from './ui/workspace-voice.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
-import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
+import { PROPOSAL_ACTIONS, runProposalAction, viewProposalInRoom } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
 import { setSpatialParam } from './app/spatial-surface-actions.js';
@@ -560,6 +560,7 @@ export class WorkspaceSystem extends createSystem({
       this.markings.preview.usePlan(this.baseId);
       this.markings.clear();
     }
+    const walking = app.getValue(AppState, 'tool') === Tool.Walkthrough;
     const show = inXR && !!app.getValue(AppState, 'workspaceOpen') && app.getValue(AppState, 'tool') === Tool.Workspace;
     const pressed = this.input.xr.getSelectState('right').active || this.input.xr.getSelectState('left').active;
     if (pressed && !this.tapDown) this.presence.clearFocus();
@@ -609,7 +610,7 @@ export class WorkspaceSystem extends createSystem({
       current,
       session.review,
       appContext().transform,
-      inXR && roomState.ready,
+      inXR && roomState.ready && !walking,
       this.request.busy
         ? PROGRESS[this.request.progress ?? 'waiting']
         : this.askListening
@@ -686,7 +687,7 @@ export class WorkspaceSystem extends createSystem({
       app.setValue(AppState, 'workspacePhotoCount', this.attachments.photos.length);
     if (app.getValue(AppState, 'workspaceMarkCount') !== this.markings.marks.length)
       app.setValue(AppState, 'workspaceMarkCount', this.markings.marks.length);
-    this.markings.show(!camera && inXR && roomState.ready);
+    this.markings.show(!walking && !camera && inXR && roomState.ready);
     const measurement=this.markings.preview;
     const sizing=inXR&&app.getValue(AppState,'tool')===Tool.Size&&measurement.bounds;
     const showing=(show||sizing)&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen');
@@ -708,6 +709,7 @@ export class WorkspaceSystem extends createSystem({
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
     if (reviewKey !== this.reviewKey) {
       this.reviewKey = reviewKey;
+      this.setText('ai-close-label', reviewKey ? 'View room' : 'Done');
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
       this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
     }
@@ -1601,6 +1603,8 @@ export class WorkspaceSystem extends createSystem({
     if (config.provider === 'custom' && !config.sttModel && typed === undefined)
       return say(app, 'Set a transcription model in AI Setup to use Ask here.', 'error');
     this.voice.playback.unlock();
+    // Ask here needs its focus marker and answer card back.
+    if (app.getValue(AppState, 'tool') === Tool.Walkthrough) app.setValue(AppState, 'tool', Tool.Select);
     // What the right hand points at; with the hand on the wrist button, where you look.
     const aim = interaction.roomPointerActive ? interaction.ray : this.gazeRay();
     const { session } = appContext();
@@ -1682,7 +1686,9 @@ export class WorkspaceSystem extends createSystem({
     app.setValue(AppState, 'workspaceMarking', false);
     app.setValue(AppState, 'workspaceCamera', false);
     this.inspectorSelection = undefined;
-    if (!appContext().session.review.activeProposal) app.setValue(AppState, 'tool', Tool.Select);
+    const { review, store } = appContext().session;
+    if (review.isCurrent(store.plan)) viewProposalInRoom(app);
+    else app.setValue(AppState, 'tool', Tool.Select);
   }
   private editBrief(): void {
     const anchor = this.panel?.object3D;

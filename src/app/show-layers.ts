@@ -49,6 +49,7 @@ export function saveShowPrefs(app: Entity): void {
 
 /** The layer is on, or a tool that edits it is. */
 export function layerShown(app: Entity, layer: LayerId): boolean {
+  if ((layer === 'roomNames' || layer === 'measures') && app.getValue(AppState, 'tool') === Tool.Walkthrough) return false;
   const l = LAYERS[layer];
   if (app.getValue(AppState, l.field) ?? true) return true;
   return (l.tools as readonly ActiveTool[]).includes(appActiveTool(app));
@@ -56,6 +57,7 @@ export function layerShown(app: Entity, layer: LayerId): boolean {
 
 /** Id of the selected item of this kind, or '' (drawn even when its layer is hidden). */
 export function selectedOf(app: Entity, kind: (typeof Selection)[keyof typeof Selection]): string {
+  if (app.getValue(AppState, 'tool') === Tool.Walkthrough) return '';
   return app.getValue(AppState, 'selectedKind') === kind ? (app.getValue(AppState, 'selectedId') ?? '') : '';
 }
 

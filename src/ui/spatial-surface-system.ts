@@ -103,6 +103,18 @@ export class SpatialSurfaceSystem extends createSystem({}) {
   private footer?: UIKit.Container;
   private status?: UIKit.Text;
   private active?: SpatialSurface;
+  private walking = false;
+
+  setWalkthrough(walking: boolean): void {
+    if (this.walking === walking) return;
+    this.walking = walking;
+    if (!this.active) return;
+    if (!walking && !appContext().session.review.activeProposal) this.dismiss();
+    else {
+      if (!walking) this.refreshControls();
+      setPanelActive(this.panel, !walking);
+    }
+  }
   private inspectorTarget?: AISelection;
 
   replacesInspector(kind: string, id: string): boolean {
@@ -294,7 +306,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
       planSpace,
       this.world.getSceneEntity('workspace')?.object3D,
     );
-    setPanelActive(this.panel, true);
+    setPanelActive(this.panel, !this.walking);
     this.refreshControls();
     this.unsubscribe = read?.subscribe(() => this.refreshControls());
     return true;

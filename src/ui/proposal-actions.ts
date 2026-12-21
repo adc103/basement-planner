@@ -8,6 +8,18 @@ import { changedWallLayerMask, saveShowPrefs } from '../app/show-layers.js';
 export const PROPOSAL_ACTIONS = ['apply', 'compare', 'save-variant', 'discard'] as const;
 export type ProposalAction = (typeof PROPOSAL_ACTIONS)[number];
 
+// A walkthrough has no room editing tool. The wrist remains available and
+// selection stays intact even if an added item disappears in Before.
+export function viewProposalInRoom(app: Entity): void {
+  const { store, review } = appContext().session;
+  if (!review.isCurrent(store.plan)) return;
+  review.clearComparisonFade();
+  app.setValue(AppState, 'workspaceOpen', false);
+  app.setValue(AppState, 'workspaceMarking', false);
+  app.setValue(AppState, 'workspaceCamera', false);
+  app.setValue(AppState, 'tool', Tool.Walkthrough);
+}
+
 /** The same review actions serve the wrist dock and the inline workspace. */
 export function runProposalAction(app: Entity, action: ProposalAction): string | null {
   const session = appContext().session;
