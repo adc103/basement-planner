@@ -49,6 +49,7 @@ import {
   DoubleSide,
   Mesh,
   SphereGeometry,
+  TorusGeometry,
   MeshBasicMaterial,
   Quaternion,
   Vector3,
@@ -403,6 +404,8 @@ export class EditToolsSystem extends createSystem({
   private handlesPlan?: Plan;
   private handleGroup!: Group;
   private handleGeo!: SphereGeometry;
+  private turnGeo!: TorusGeometry;
+  private moveMat!: MeshBasicMaterial;
   private handleMeshes: Mesh[] = [];
   private handleMat!: MeshBasicMaterial;
   private handleHoverMat!: MeshBasicMaterial;
@@ -445,6 +448,8 @@ export class EditToolsSystem extends createSystem({
     this.handleGroup.name = 'SelectionHandles';
     this.world.createTransformEntity(this.handleGroup);
     this.handleGeo = new SphereGeometry(HANDLE_R_M, 20, 14);
+    this.turnGeo = new TorusGeometry(HANDLE_R_M * .8, HANDLE_R_M * .21, 8, 28);
+    this.turnGeo.rotateX(-Math.PI / 2);
     // Freehand cutouts support up to 256 vertices plus the move handle.
     this.handleMat = new MeshBasicMaterial({
       color: HANDLE_COLOR,
@@ -453,6 +458,8 @@ export class EditToolsSystem extends createSystem({
       transparent: true,
       opacity: 1,
     });
+    this.moveMat = this.handleMat.clone();
+    this.moveMat.color.setHex(SELECTION_COLOR.snapped);
     this.handleHoverMat = new MeshBasicMaterial({
       color: HANDLE_HOVER,
       depthTest: false,
@@ -473,6 +480,8 @@ export class EditToolsSystem extends createSystem({
       }),
     );
     this.cleanupFuncs.push(() => {
+      this.turnGeo.dispose();
+      this.moveMat.dispose();
       this.handleGeo.dispose();
       this.handleMat.dispose();
       this.handleHoverMat.dispose();
@@ -544,7 +553,7 @@ export class EditToolsSystem extends createSystem({
           if (this.placement?.plan !== plan || this.placement.preset !== preset)
             this.placement = new FloorPlacement(plan, preset);
           this.placement.aim(floor);
-          this.preview.show(this.placement, transform, this.hud);
+          this.preview.show(this.placement, transform, this.hud, delta);
         } else this.clearPlacement();
       } else if (!this.armed?.placement || this.armed.placement.plan !== plan ||
                  this.armed.placement.preset !== preset) this.clearPlacement();
@@ -1193,9 +1202,10 @@ export class EditToolsSystem extends createSystem({
       const h = handles[i], m = this.handleMeshes[i];
       m.position.set(transform.tx + cos * h.x - sin * h.y, h.z * INCH_M, transform.tz + sin * h.x + cos * h.y);
       // The wall's slide handle is a flatter disc-like blob so it reads differently from corners;
-      // the turn handle is a wide flat puck.
+      // the turn ring lies in the plane of rotation. Restore each pooled slot on reuse.
       m.name = 'Handle:' + h.kind + (h.kind === 'aperture' ? ':' + h.edge : '');
-      m.material = this.handleMat;
+      m.geometry = h.kind === 'volume-rotate' ? this.turnGeo : this.handleGeo;
+      m.material = this.restMaterial(h);
       if (reveal < 1 || !this.hoverHandle || this.hoverHandle.kind !== h.kind || this.drag)
         this.scaleHandle(m, h, this.baseScale(h) * reveal);
     }
@@ -1203,12 +1213,17 @@ export class EditToolsSystem extends createSystem({
     this.handlesAnimating = handles.length > 0;
   }
 
+  private restMaterial(h: Handle): MeshBasicMaterial {
+    return h.kind === 'object-move' || h.kind === 'volume-rotate' ? this.moveMat : this.handleMat;
+  }
+
   private baseScale(h: Handle): number {
+    if (h.kind === 'volume-resize') return .78;
     return h.kind === 'node' ? 1.2 : h.kind === 'volume-rotate' ? 1.3 : h.kind === 'object-move' ? 1.5 : 1;
   }
 
   private scaleHandle(m: Mesh, h: Handle, size: number): void {
-    m.scale.set(size, (h.kind === 'wall' ? 0.6 : h.kind === 'volume-rotate' ? 0.35 : 1) * size, size);
+    m.scale.set(size, (h.kind === 'wall' ? 0.6 : 1) * size, size);
   }
 
   private animateHandles(dt: number): void {
@@ -1251,7 +1266,7 @@ export class EditToolsSystem extends createSystem({
     if (h === this.hoverHandle) return;
     const old = this.hoverHandle ? this.handles.indexOf(this.hoverHandle) : -1;
     const next = h ? this.handles.indexOf(h) : -1;
-    if (old >= 0) this.handleMeshes[old].material = this.handleMat;
+    if (old >= 0) this.handleMeshes[old].material = this.restMaterial(this.handles[old]);
     if (next >= 0) this.handleMeshes[next].material = this.handleHoverMat;
     this.hoverHandle = h;
     this.handlesAnimating = true;
