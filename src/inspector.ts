@@ -713,6 +713,7 @@ export class InspectorSystem extends createSystem({
       }),
     );
     for (const field of ['width', 'depth', 'height', 'z'] as const) {
+      if (field !== 'z') on(this.doc, `quick-${field}`, () => this.openDimension('fixture-' + field));
       on(this.doc, `fixture-${field === 'z' ? 'elev' : field}-val`, () => this.openDimension('fixture-' + field));
       for (const [name, step] of [
         ['less', -1],
@@ -1018,8 +1019,10 @@ export class InspectorSystem extends createSystem({
       fixture.category !== 'soffit' && fixture.kind === 'new' && !fixture.locked;
     const quick = furniture && !this.detailsOpen;
     show('quick-rotate', quick);
+    show('quick-size-row', quick);
+    show('insp-info', !quick);
     show('fixture-details', furniture);
-    text('fixture-details-label', quick ? 'Edit' : 'Less');
+    text('fixture-details-label', quick ? 'More' : 'Less');
     const surface = quick ? null : this.selectedMaterial(plan, kind, id);
     show('insp-material-row', !!surface);
     if (surface) {
@@ -1083,7 +1086,9 @@ export class InspectorSystem extends createSystem({
         z: fixture.z,
       };
       for (const field of ['width', 'depth', 'height', 'z'] as const) {
-        text(`fixture-${field}-value`, formatLength(dimensions[field]));
+        const value = formatLength(dimensions[field]);
+        text(`fixture-${field}-value`, value);
+        if (quick && field !== 'z') text(`quick-${field}-value`, value);
       }
     }
     if (kind === Selection.HiddenRegion) {
@@ -1153,8 +1158,7 @@ export class InspectorSystem extends createSystem({
     } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
       text('insp-title', f.label || f.category);
-      text('insp-info', quick ? 'Hold to move. Drag handles to resize.' :
-        (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
+      if (!quick) text('insp-info', (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
       if (quick) only();
       else only('fixture-row');
     } else if (panelKind(plan, kind, id) === 'pin') {
