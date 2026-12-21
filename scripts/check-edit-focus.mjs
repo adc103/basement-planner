@@ -6,7 +6,8 @@ export default async function checkEditFocus({ page, frame }) {
     while (root.parent) root = root.parent;
     const handles = root.getObjectByName('SelectionHandles');
     const leader = root.getObjectByName('InspectorLeader');
-    if (!handles || !leader) throw new Error('Missing selection visuals');
-    return { handles: handles.visible && handles.children.length > 0, leader: leader.visible };
+    const rooms = root.getObjectByName('RoomLabels');
+    if (!handles || !leader || !rooms) throw new Error('Missing selection visuals');
+    return { handles: handles.visible && handles.children.length > 0, leader: leader.visible, rooms: rooms.visible };
   });
 }

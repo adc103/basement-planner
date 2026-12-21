@@ -79,8 +79,10 @@ export class RoomsToolSystem extends createSystem({
   update(): void {
     const app = this.queries.app.entities.values().next().value;
     if (!app) return;
-    this.drawLabels();
-    this.labels.visible = layerShown(app, 'roomNames') || selectedOf(app, Selection.Room) !== '';
+    // Defer room resolution and text texture rebuilds until the edit settles.
+    this.labels.visible = !interaction.movingObject &&
+      (layerShown(app, 'roomNames') || selectedOf(app, Selection.Room) !== '');
+    if (this.labels.visible) this.drawLabels();
     if (this.labels.visible && this.labels.children.length) this.clipLabels();
     reportDrawn('roomNames', this.labels.visible && this.labels.children.length ? 1 : 0);
   }
