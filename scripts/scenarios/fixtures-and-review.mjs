@@ -146,11 +146,14 @@ await clickUi('fixture-details');
 await clickUi('quick-rotate');
 await clickUi('fixture-details');
 check('quarter turn rotates by 90 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 2) < 0.02);
+const wallDistance = () => Math.abs(Number(state(app).selectionInfo.split(',')[1]) + 40);
+check('quarter turn keeps the new 25.5 inch side against the wall', Math.abs(wallDistance() - 15) < .35, String(wallDistance()));
 await clickUi('fixture-reverse');
 await clickUi('fixture-reverse');
 check('two reverse turns restore orientation', Math.abs(state(app).selectedYaw - yawBefore) < 0.02);
 await clickUi('fixture-rotate');
 check('Inspector Rotate turns a floor fixture 45 degrees', Math.abs(state(app).selectedYaw - yawBefore - Math.PI / 4) < 0.02);
+check('diagonal corner rests on the wall face', Math.abs(wallDistance() - (2.25 + 24.75 * Math.SQRT1_2)) < .35, String(wallDistance()));
 await clickUi('insp-close');
 if (!hands) {
   // Select the box again, hold its move orb, move it into the open floor, and spin it.
@@ -159,6 +162,14 @@ if (!hands) {
   await sleep(500);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(400);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 1 }] });
+  await sleep(380);
+  cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 0 }] });
+  await sleep(250);
+  const angle = state(app).selectedYaw;
+  const expected = 2.25 + 12.75 * Math.abs(Math.sin(angle)) + 12 * Math.abs(Math.cos(angle));
+  check('stick rotates against a wall without fighting the snap', Math.abs(angle - yawBefore - Math.PI / 4) > .2 &&
+    Math.abs(wallDistance() - expected) < .4, JSON.stringify({angle, expected, actual:wallDistance()}));
   await aim({ x: movedBox[0] * 0.0254, y: 0.3, z: -0.12 });
   await sleep(450);
   cli(['xr', 'set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 1 }] });

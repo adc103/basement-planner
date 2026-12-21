@@ -1,3 +1,4 @@
+import { BoxWallContact, wallFaces } from './surfaceSnap.js';
 import { isSimplePolygon } from './proceduralModel.js';
 import { validateFixture } from './fixtures.js';
 import type { Draft } from 'immer';
@@ -827,6 +828,19 @@ export type FixturePatch = Partial<
     | 'materialId'
   >
 > & { yaw?: number };
+
+/** Center-based inspector edits preserve existing wall contact. Explicit
+ * coordinates from handles, imports and proposals keep their own semantics. */
+export function adjustFixture(d: Draft<Plan>, id: string, patch: Pick<FixturePatch, 'width' | 'depth' | 'height' | 'z' | 'yaw'>): void {
+  const f = d.fixtures.find(item => item.id === id);
+  if (f?.shape === 'box' && f.category !== 'soffit' &&
+      (patch.width !== undefined || patch.depth !== undefined || patch.yaw !== undefined)) {
+    const contact = new BoxWallContact(wallFaces(d, true), f);
+    const fitted = contact.fit(f, f, patch.width ?? f.width, patch.depth ?? f.depth, patch.yaw ?? f.yaw);
+    if (fitted) return updateFixture(d, id, { ...patch, x: fitted.x, y: fitted.y });
+  }
+  updateFixture(d, id, patch);
+}
 
 export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): void {
   const index = d.fixtures.findIndex((f) => f.id === id);

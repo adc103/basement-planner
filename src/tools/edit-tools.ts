@@ -79,6 +79,7 @@ import {
 } from '../core/handles.js';
 import { sub, type Vec2 } from '../core/geom2d.js';
 import {
+  BoxWallContact,
   detentYaw,
   snapBoxToWall,
   nearestWallGap,
@@ -164,6 +165,8 @@ type FixtureDrag = DragBase & {
   rotated: boolean;
   floorBox: boolean;
   flush: BoxWallSnap | null;
+  contact?: BoxWallContact;
+  turningOnWall?: boolean;
   walls?: ReturnType<typeof wallFaces>;
 };
 
@@ -196,6 +199,7 @@ type RotateDrag = DragBase & {
   handle: RotateHandle;
   start: VolumeBounds;
   startAngle: number;
+  contact?: BoxWallContact;
   pointerZ: number;
 };
 type Drag =
@@ -799,6 +803,7 @@ export class EditToolsSystem extends createSystem({
       if (drag.kind === 'fixture' && drag.shape === 'box') {
         const rotation = stickAxis(axes.x) * this.dt * 1.8;
         if (rotation !== 0) {
+          if (!drag.rotated && drag.flush) drag.turningOnWall = true;
           drag.rotated = true;
           const before = Math.round(drag.yaw / (Math.PI / 12));
           drag.yaw += rotation;
@@ -1362,6 +1367,7 @@ export class EditToolsSystem extends createSystem({
       Math.min(bounds.z + bounds.height, (this.ray.origin.y + this.ray.dir.y * reach) / INCH_M),
     );
     const held = this.heldPoint(reach);
+    const walls = floorBox ? wallFaces(editTarget().plan, true) : undefined;
     this.drag = {
       kind: 'fixture',
       region,
@@ -1379,7 +1385,8 @@ export class EditToolsSystem extends createSystem({
       yaw: bounds.yaw,
       rotated: false,
       floorBox,
-      walls: floorBox ? wallFaces(editTarget().plan, true) : undefined,
+      walls,
+      contact: walls ? new BoxWallContact(walls, bounds) : undefined,
       flush: null,
     };
     if (region) interaction.draggedHiddenRegion = id;
@@ -1409,6 +1416,8 @@ export class EditToolsSystem extends createSystem({
         handle: h,
         start: { ...start },
         startAngle: 0,
+        contact: h.region || store.plan.fixtures.find(f => f.id === h.id)?.category === 'soffit'
+          ? undefined : new BoxWallContact(wallFaces(store.plan, true), start),
         pointerZ: h.z,
         grab: { x: h.x, y: h.y },
         grabZ: h.z,
@@ -1616,7 +1625,7 @@ export class EditToolsSystem extends createSystem({
       const f = plan.fixtures.find((x) => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
       if (f?.shape === 'box' && drag.kind === 'fixture' && drag.walls) {
         const gap = nearestWallGap(drag.walls, f);
-        const label = drag.flush ? 'Flush against wall' : gap <= 72
+        const label = drag.flush ? (drag.rotated ? Math.round(f.yaw * 180 / Math.PI) + '° · On wall' : 'On wall') : gap <= 72
           ? formatLength(gap) + ' to wall'
           : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved';
         this.showDimension(label, f, fixtureTop(plan, f) + 6);
@@ -1912,7 +1921,10 @@ export class EditToolsSystem extends createSystem({
       if (h.region) {
         const r = d.hiddenRegions.find((r) => r.id === h.id);
         if (r && !r.locked) r.yaw = yaw;
-      } else updateFixture(d, h.id, { yaw });
+      } else {
+        const fit = drag.contact?.fit(drag.start, drag.start, current.width, current.depth, yaw);
+        updateFixture(d, h.id, fit ? { x: fit.x, y: fit.y, yaw } : { yaw });
+      }
     });
     if (store.plan !== plan) {
       drag.moved = true;
@@ -2190,8 +2202,25 @@ export class EditToolsSystem extends createSystem({
       (!volume || Math.abs(rotation - volume.yaw) < 0.001)
     )
       return;
-    const flush = drag.floorBox && f?.shape === 'box' ? snapBoxToWall(plan, raw, f, drag.flush) : null;
-    if (flush) drag.yaw = flush.yaw;
+    // Keep the chosen heading when sliding an already touching piece.
+    // A deliberate stick turn takes priority over automatic wall alignment.
+    if (drag.turningOnWall && volume && drag.walls && drag.contact) {
+      // A free drag can acquire a wall before the first stick input. Rebase
+      // onto the visible pose to keep the full pull-away range on either side.
+      drag.contact.capture(drag.walls, volume);
+      drag.offset.x += volume.x - raw.x;
+      drag.offset.y += volume.y - raw.y;
+      drag.grab.x = raw.x = volume.x;
+      drag.grab.y = raw.y = volume.y;
+      drag.turningOnWall = false;
+    }
+    let flush = volume && drag.contact
+      ? drag.contact.fit(raw, drag.grab, volume.width, volume.depth, rotation)
+      : null;
+    if (!flush && drag.floorBox && f?.shape === 'box' && !drag.rotated) {
+      flush = snapBoxToWall(plan, raw, f, drag.flush);
+      if (flush) drag.yaw = flush.yaw;
+    }
     drag.flush = flush;
     feedback.edge(
       'flush',
@@ -2239,7 +2268,7 @@ export class EditToolsSystem extends createSystem({
       ? store.plan.hiddenRegions.find((r) => r.id === drag.id)
       : store.plan.fixtures.find((f) => f.id === drag.id);
     if (moved) drag.pointerZ = moved.z + moved.height / 2;
-    this.dragStatus(app, flush ? 'Flush against wall.' : drag.region ? 'Moving hidden area.' : 'Moving fixture.');
+    this.dragStatus(app, flush ? 'On wall. Pull away to release.' : drag.region ? 'Moving hidden area.' : 'Moving fixture.');
   }
 
   /**
