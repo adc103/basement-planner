@@ -1,3 +1,5 @@
+import { PanelReveal } from '../src/core/edit-motion';
+import { RibbonStroke } from '../src/ui/ribbon-stroke';
 import { Group, Vector3 } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
 import { FloatingPanelMotionSystem, isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from '../src/ui/spatial-panel';
@@ -34,7 +36,7 @@ describe('shared spatial panel placement', () => {
 it('eases the authored panel scale on open and restores it when hidden',()=>{
  const object=new Group();object.visible=false;object.scale.setScalar(.085);
  const scale=object.scale.clone();
- const system=Object.assign(Object.create(FloatingPanelMotionSystem.prototype),{panels:[{object,scale,visible:false,elapsed:.16}]});
+ const system=Object.assign(Object.create(FloatingPanelMotionSystem.prototype),{panels:[{object,scale,visible:false,held:false,reveal:new PanelReveal()}]});
  object.visible=true;system.update(.02);expect(object.scale.x).toBeGreaterThan(.085*.94);expect(object.scale.x).toBeLessThan(.085);
  system.update(.14);expect(object.scale.x).toBeCloseTo(.085);
  object.visible=false;system.update(.01);expect(object.scale.x).toBeCloseTo(.085);
@@ -47,4 +49,25 @@ it('summons chat to the right of the raised left wrist while facing the viewer',
  expect(panel.position.x).toBeCloseTo(.42);expect(panel.position.z).toBeCloseTo(-.92);
  expect(panel.getWorldDirection(new Vector3()).x).toBeLessThan(0);
  expect(isPanelOutOfRange(panel,head)).toBe(false);
+});
+
+it('reveals complete segments from the object end without rewriting the connector', () => {
+  const stroke = new RibbonStroke(4);
+  try {
+    stroke.append([new Vector3(), new Vector3(1, 0, 0), new Vector3(1, 0, 0), new Vector3(1, 1, 0)], .006);
+    stroke.finish();
+    const { drawRange } = stroke.geometry;
+    const full = drawRange.count;
+    const positions = stroke.copyPositions();
+    expect(full).toBeGreaterThan(0);
+    stroke.revealFromEnd(.25);
+    expect(drawRange.start).toBe(full / 2);
+    expect(drawRange.count).toBe(full / 2);
+    stroke.revealFromEnd(1);
+    expect(drawRange.start).toBe(0);
+    expect(drawRange.count).toBe(full);
+    expect(stroke.copyPositions()).toEqual(positions);
+  } finally {
+    stroke.dispose();
+  }
 });
