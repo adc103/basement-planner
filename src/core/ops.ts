@@ -1372,6 +1372,25 @@ export function setCutoutBounds(
   return true;
 }
 
+/** In plan x/z coordinates, A is on the viewer's left on the positive
+ * side of A -> B. Keep the previous side within two inches of the wall axis. */
+export function openingLeftIsA(a: Vec2, b: Vec2, viewer: Vec2, previous = true): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const side = dx * (viewer.y - a.y) - dy * (viewer.x - a.x);
+  return Math.abs(side) <= 2 * Math.hypot(dx, dy) ? previous : side > 0;
+}
+
+/** Exact distance from a wall endpoint to the nearer edge of the opening. */
+export function setOpeningGap(d: Draft<Plan>, id: string, fromA: boolean, gap: number): boolean {
+  const o = d.openings.find(item => item.id === id);
+  const wall = o && d.walls.find(item => item.id === o.wallId);
+  if (!o || !wall || o.locked || wall.locked || wall.demolish || !Number.isFinite(gap) ||
+      gap < OPENING_END_CLEARANCE) return false;
+  const center = gap + o.width / 2;
+  const offset = fromA ? center : wallLength(d, wall) - center;
+  return setOpeningBounds(d, id, { offset, width: o.width, height: o.height, sill: o.sill });
+}
+
 /** Atomic resize of the opening rectangle, preserving the requested edges. */
 export function setOpeningBounds(
   d: Draft<Plan>,

@@ -72,7 +72,9 @@ when available and **Remove wall** for real walls. **Keep wall** stays visible
 on a wall marked for removal.
 
 For doors, tap **Width**, **Height** or **Center**, or change the hinge and swing.
-Windows and openings show sill height instead of door hardware. **More** reveals
+**Left gap** and **Right gap** position the edge of a door, window or opening
+from the corresponding wall end as you face it. The chosen end stays fixed
+while the keypad is open. Windows and openings show sill height instead of door hardware. **More** reveals
 width steps, duplication and conversion. **Less** returns to the compact view.
 
 A room offers

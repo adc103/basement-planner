@@ -1,7 +1,7 @@
 // Select-then-handles editing on the demo plan: a drag on a wall's body does
 // nothing, the middle handle slides the wall in whole inches, the door handle
 // slides the door, and the thumbstick-free path ends with undo restoring it.
-import { aim, cli, dragAlong, orbs, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, cli, clickUi, dragAlong, orbs, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT, hands } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -93,6 +93,20 @@ for (let i = 0; i < (hands ? 0 : 2); i++) {
 s = state(app);
 const door2 = Number(s.selectionInfo.split('@')[1]);
 if (!hands) check('thumbstick nudges the door an inch per flick', door2 === door1 + 2, `${door1} -> ${door2}; ${s.message}`);
+
+// Return the controller to the viewer for the inspector and numeric keypad.
+cli(['xr', 'set-transform'], { device: RIGHT, position: { x: .2, y: 1.2, z: -.1 } });
+await sleep(450);
+const panel = cli(['ecs','find'], { namePattern: 'inspector' }).result.entities[0].entityIndex;
+for (const side of ['left', 'right']) {
+  const gap = () => cli(['ui', 'inspect'], { entityIndex: panel, selector: '#gap-' + side + '-value' }).result.elements[0];
+  check(side + ' gap fits in the inspector', gap().state.visible && !gap().state.clipped);
+  await clickUi('gap-' + side);
+  for (const key of ['k2', 'k4', 'kok']) await clickUi(key);
+  const offset = Number(state(app).selectionInfo.split('@')[1]);
+  check(side + ' gap moves the door edge exactly two feet from that end',
+    gap().text.includes("2' 0") && (side === 'left' ? offset < door0 : offset > door0), gap().text + ' at ' + offset);
+}
 
 const errors = errorsSinceReload();
 check('no console errors', errors.length === 0, errors.join(' | '));
