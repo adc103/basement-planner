@@ -146,13 +146,30 @@ try {
     await clickUi('spatial-choice-4');
     check('agent choice sends one prompt and replaces the existing panel',await waitUntil(()=>browser('status').calls.at(-1)?.prompt==='Pick a favorite paint color'&&inspect(panel,'#spatial-surface-title')?.text==='Recommended color'&&!shown('spatial-swatch-1')));
     await clickUi('spatial-surface-dismiss');
+    const draft = 'Keep this for the next question';
+    check('draft is ready before closing chat', browser('type', draft).typed === draft);
+    browser('attach-files');
+    check('unsent photo is ready', await waitUntil(()=>state(app).workspacePhotoCount===1));
     await clickUi('ai-close');
     check('selected wall exposes contextual AI chips',await waitUntil(()=>shown('insp-ai-chip-0')&&shown('insp-speak')));
+    const prior = browser('status').calls.length;
     await clickUi('insp-ai-chip-0');
-    check('Inspector opens the same workspace with focused wall context and anchored swatches',await waitUntil(()=>shown('ai-send')&&shown('spatial-swatch-1'))&&browser('status').calls.at(-1)?.selected==='wall'&&browser('status').calls.at(-1)?.prompt.startsWith('Suggest 5 paint colors'));
+    check('paint colors replace the inspector without opening chat or the keyboard',
+      await waitUntil(()=>shown('spatial-swatch-1') && !shown('insp-ai-chip-0')) &&
+      !state(app).workspaceOpen && !shown('ai-send') && !shown('key-send'));
+    const turns = browser('status').calls, turn = turns.at(-1);
+    check('one wall request excludes the unsent photo and files', turns.length===prior+1 && turn?.selected==='wall' &&
+      turn.prompt.startsWith('Suggest 5 paint colors') && !turn.images.length && !turn.files?.length);
     await clickUi('spatial-swatch-1');
     await clickUi('spatial-swatch-3');
+    check('in-room swatches only change the preview',await waitUntil(()=>browser('surface-state',id).previewColor==='#ede2d0') &&
+      browser('surface-state',id).committedColor==='#223366' && browser('status').calls.length===prior+1);
     await clickUi('spatial-surface-dismiss');
+    check('dismiss restores the inspector with the preview intact',await waitUntil(()=>shown('insp-ask-ai')) &&
+      !state(app).workspaceOpen && browser('surface-state',id).active);
+    await clickUi('insp-ask-ai');
+    check('returning to chat restores the unsent draft and photo',await waitUntil(()=>shown('ai-send') &&
+      browser('status').transcript===draft && state(app).workspacePhotoCount===1));
     check('swatch selection does not expose manual refinement',await waitUntil(()=>!shown('ai-refine')));
     check('swatch preview can still be undone',await waitUntil(()=>shown('ai-proposal-undo')));
   }
