@@ -73,6 +73,7 @@ if (part !== 'history') {
   setState(app, 'tool', 'select');
   await pinch({ x: 0, y: 1.2, z: -8.1 });
   check('real wall selected', state(app).selectedKind === 'wall', state(app).selectedKind);
+  await clickUi('structure-details');
   await clickUi('wall-remove');
   check('wall marked to remove, and says what it shows', /Marked to remove\. (Preparing the preview|Shows what was scanned behind)/.test(state(app).message), state(app).message);
   check('one see-through window', state(app).revealCount === 1, `${state(app).revealCount}`);
@@ -340,9 +341,10 @@ check('deleting the door closes it', state(app).revealCount === 0, `${state(app)
 
 // Pruning is saved: the same cut opened again comes back pruned from storage, without pruning again.
 {
-  const removeWall = async () => {
+  const removeWall = async (restore = false) => {
     setState(app, 'tool', 'select');
     await pinch({ x: 0, y: 1.2, z: -8.1 });
+    if (!restore) await clickUi('structure-details');
     await clickUi('wall-remove');
     setState(app, 'tool', 'select');
     setState(app, 'selectedKind', 'none');
@@ -355,13 +357,13 @@ check('deleting the door closes it', state(app).revealCount === 0, `${state(app)
   const lastTime = () => Math.max(0, ...cli(['browser', 'logs'], { count: 50 }).result.map((l) => l.timestamp));
   await removeWall();
   for (let i = 0; i < 20 && !cutLogs().slice(-4).some((m) => /after pruning|not pruned|saved pruning/.test(m)); i++) await sleep(250);
-  await removeWall(); // the wall back
+  await removeWall(true); // the wall back
   const t = lastTime();
   await removeWall(); // and out again
   const hit = () => cutLogs(t).some((m) => /by the saved pruning/.test(m));
   for (let i = 0; i < 20 && !hit(); i++) await sleep(250);
   check('a cut opened again comes back pruned from storage', hit(), cutLogs(t).join(' | '));
-  await removeWall(); // leave the wall standing
+  await removeWall(true); // leave the wall standing
 }
 
 // The perf probe's timeline: tagged lines with frame times and the scan's work.

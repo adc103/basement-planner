@@ -28,6 +28,12 @@ await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('wall selected', state(app).selectedKind === 'wall');
 await sleep(300);
 const wallTitle = cli(['ui', 'inspect'], { entityIndex: panel, selector: '#insp-title' }).result.elements?.[0]?.text;
+const wallTargets = () => new Set(targets().map(t => t.name));
+const compactWall = wallTargets();
+check('wall starts with exact dimensions and placement actions',
+  ['wall-length','wall-height-val','wall-thick','wall-move','wall-add-door','structure-details'].every(id => compactWall.has(id)) &&
+  !compactWall.has('wall-lower') && !compactWall.has('wall-kind'));
+await clickUi('structure-details');
 check('stud size is offered only on planned walls', targets().some(t => t.name === 'wall-studs') === (wallTitle === 'Planned wall'), wallTitle);
 const pos = cli(['ecs', 'query'], { entityIndex: panel }).result.components.find((c) => c.componentId === 'Transform').values.position;
 const head = cli(['xr', 'get-transform'], { device: 'headset' }).result.position;

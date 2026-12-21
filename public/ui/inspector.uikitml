@@ -124,27 +124,23 @@
         <Button id="insp-material-clear" class="tactile" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
       </div>
     </div>
-    <div id="wall-row-1" style="flex-direction: column; gap: 6px">
-      <div class="row">
-      <Button class="tactile" id="wall-length" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
-        <ButtonIcon>
-          <Ruler></Ruler>
-        </ButtonIcon>
-        <ButtonLabel id="wall-length-value">Length</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="wall-thick" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary">
-        <ButtonLabel id="wall-thick-value">Thickness...</ButtonLabel>
-      </Button>
+    <div id="wall-row-1" class="row">
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Length</div>
+        <Button id="wall-length" class="tactile quick-size" variant="secondary"><ButtonLabel id="wall-length-value" class="quick-label">Length</ButtonLabel></Button>
       </div>
-      <div class="row">
-      <Button class="tactile step" id="wall-lower" variant="secondary">
-        <ButtonLabel>-6 in</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="wall-height-val" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="wall-height-value">Height</ButtonLabel></Button>
-      <Button class="tactile step" id="wall-higher" variant="secondary">
-        <ButtonLabel>+6 in</ButtonLabel>
-      </Button>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Height</div>
+        <Button id="wall-height-val" class="tactile quick-size" variant="secondary"><ButtonLabel id="wall-height-value" class="quick-label">Height</ButtonLabel></Button>
+      </div>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Thickness</div>
+        <Button id="wall-thick" class="tactile quick-size" variant="secondary"><ButtonLabel id="wall-thick-value" class="quick-label">Thickness</ButtonLabel></Button>
+      </div>
     </div>
+    <div id="wall-height-steps" class="row">
+      <Button class="tactile value" id="wall-lower" variant="secondary"><ButtonLabel>Height -6 in</ButtonLabel></Button>
+      <Button class="tactile value" id="wall-higher" variant="secondary"><ButtonLabel>Height +6 in</ButtonLabel></Button>
     </div>
     <div id="wall-row-2" class="row">
       <Button class="tactile" id="wall-studs" variant="secondary">
@@ -173,17 +169,31 @@
         <ButtonLabel>Cut out</ButtonLabel>
       </Button>
     </div>
-    <div id="door-width-row" class="row">
-      <Button class="tactile" id="door-width-less" variant="secondary"><ButtonLabel>-2 in</ButtonLabel></Button>
-      <Button class="tactile" id="door-width" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="door-width-label">Width</ButtonLabel></Button>
-      <Button class="tactile" id="door-width-more" variant="secondary"><ButtonLabel>+2 in</ButtonLabel></Button>
-    </div>
     <div id="door-size-row" class="row">
-      <Button class="tactile" id="door-height-val" style="flex-grow: 1; padding-left: 5px; padding-right: 5px" variant="secondary"><ButtonLabel id="door-height-value">Height</ButtonLabel></Button>
-      <Button class="tactile" id="door-swing" variant="secondary">
-        <ButtonLabel>Reverse swing</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="door-sill-val" variant="secondary"><ButtonLabel id="door-sill-value">Sill</ButtonLabel></Button>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Width</div>
+        <Button id="door-width" class="tactile quick-size" variant="secondary"><ButtonLabel id="door-width-label" class="quick-label">Width</ButtonLabel></Button>
+      </div>
+      <div class="quick-axis">
+        <div class="section" style="text-align: center">Height</div>
+        <Button id="door-height-val" class="tactile quick-size" variant="secondary"><ButtonLabel id="door-height-value" class="quick-label">Height</ButtonLabel></Button>
+      </div>
+      <div id="door-sill-axis" class="quick-axis">
+        <div class="section" style="text-align: center">Sill</div>
+        <Button id="door-sill-val" class="tactile quick-size" variant="secondary"><ButtonLabel id="door-sill-value" class="quick-label">Sill</ButtonLabel></Button>
+      </div>
+      <div id="door-center-axis" class="quick-axis" style="display: none">
+        <div class="section" style="text-align: center">Position</div>
+        <Button id="door-center" class="tactile quick-size" variant="secondary"><ButtonLabel class="quick-label">Center</ButtonLabel></Button>
+      </div>
+    </div>
+    <div id="door-hardware" class="row">
+      <Button class="tactile value" id="door-flip" variant="secondary"><ButtonLabel>Swap hinge</ButtonLabel></Button>
+      <Button class="tactile value" id="door-swing" variant="secondary"><ButtonLabel>Reverse swing</ButtonLabel></Button>
+    </div>
+    <div id="door-width-row" class="row">
+      <Button class="tactile value" id="door-width-less" variant="secondary"><ButtonLabel>Width -2 in</ButtonLabel></Button>
+      <Button class="tactile value" id="door-width-more" variant="secondary"><ButtonLabel>Width +2 in</ButtonLabel></Button>
     </div>
     <div id="cutout-size-row" class="row">
       <Button class="tactile" id="cut-width-val" variant="secondary"><ButtonLabel id="cut-width-value">Width</ButtonLabel></Button>
@@ -194,9 +204,6 @@
       <Button class="tactile" id="cutout-color" variant="secondary"><ButtonLabel id="cutout-color-label">Outline: Orange</ButtonLabel></Button>
     </div>
     <div id="door-row" class="row">
-      <Button class="tactile" id="door-flip" variant="secondary">
-        <ButtonLabel>Swap hinge</ButtonLabel>
-      </Button>
       <Button class="tactile" id="door-type" variant="secondary">
         <ButtonLabel id="door-type-label">Make opening</ButtonLabel>
       </Button>
@@ -336,6 +343,7 @@
       <Button class="tactile" id="pin-type" variant="secondary"><ButtonLabel>Next pin type</ButtonLabel></Button>
     </div>
     <div class="row">
+      <Button class="tactile" id="structure-details" variant="primary" style="display: none"><ButtonLabel id="structure-details-label">More</ButtonLabel></Button>
       <Button class="tactile" id="insp-delete" variant="secondary">
         <ButtonIcon>
           <Trash2></Trash2>

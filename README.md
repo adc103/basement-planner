@@ -56,10 +56,17 @@ switches to the saved design and resets undo. To make a checkpoint, choose
 
 ### Editing what you select
 
-The **Inspector** panel shows whatever you selected. A wall offers exact length
-and height on a keypad, **Move by…**, **Thickness…**, **Make 2x6**,
-**Mark as real**, **Add door**, **Cut out** and **Remove wall**. A door or
-opening offers width, height, sill, **Swap hinge**, **Reverse swing** and **Make opening**. A room offers
+The **Inspector** panel shows whatever you selected. Tap a wall’s length,
+height or thickness to enter an exact dimension. **Move by** and **Add door**
+stay in reach. **More** reveals height steps, framing, wall type, spacing
+when available and **Remove wall** for real walls. **Keep wall** stays visible
+on a wall marked for removal.
+
+For doors, tap **Width**, **Height** or **Center**, or change the hinge and swing.
+Windows and openings show sill height instead of door hardware. **More** reveals
+width steps, duplication and conversion. **Less** returns to the compact view.
+
+A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
 is, raised or lowered an inch at a time). Select planned furniture and tap its width, depth or height to enter
 an exact size. **Rotate 90°** and **Duplicate** are on the same panel.

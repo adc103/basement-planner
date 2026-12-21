@@ -327,7 +327,7 @@ export class InspectorSystem extends createSystem({
         say(this.app(), 'Duplicated.', 'done');
       } else say(this.app(), 'No free space for a duplicate.', 'error');
     });
-    on(this.doc, 'insp-center-wall', () => {
+    const centerOnWall = () => {
       const app = this.app(),
         id = app?.getValue(AppState, 'selectedId'),
         kind = app?.getValue(AppState, 'selectedKind');
@@ -338,7 +338,9 @@ export class InspectorSystem extends createSystem({
       ) {
         say(this.app(), 'Centered on wall.', 'done');
       } else say(this.app(), 'Cannot center this item.', 'error');
-    });
+    };
+    on(this.doc, 'insp-center-wall', centerOnWall);
+    on(this.doc, 'door-center', centerOnWall);
     on(this.doc, 'insp-ask-ai', () => {
       const app = this.app();
       if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'ask');
@@ -661,10 +663,12 @@ export class InspectorSystem extends createSystem({
           updateFixture(d, id, { category: MARKER_TYPES[(MARKER_TYPES.indexOf(pin.type) + 1) % MARKER_TYPES.length]! });
       });
     });
-    on(this.doc, 'fixture-details', () => {
+    const toggleDetails = () => {
       this.detailsOpen = !this.detailsOpen;
       this.planVersion = '';
-    });
+    };
+    on(this.doc, 'fixture-details', toggleDetails);
+    on(this.doc, 'structure-details', toggleDetails);
     for (const [button, degrees] of [['quick-rotate', 90], ['fixture-reverse', -45], ['fixture-rotate', 45], ['fixture-quarter', 90]] as const) {
       on(this.doc, button, edit('Rotate fixture', (id) => {
         const fixture = store().plan.fixtures.find((f) => f.id === id);
@@ -990,6 +994,8 @@ export class InspectorSystem extends createSystem({
       this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
     const ROWS = [
       'wall-row-1',
+      'wall-height-steps',
+      'door-hardware',
       'wall-row-2',
       'wall-row-4',
       'wall-row-3',
@@ -1043,6 +1049,11 @@ export class InspectorSystem extends createSystem({
     const opening = plan.openings.find((x) => x.id === id),
       cutout = plan.cutouts.find((x) => x.id === id),
       wall = plan.walls.find((x) => x.id === id);
+    const structural = (kind === Selection.Wall && !!wall && !wall.demolish && !wall.locked) ||
+      (kind === Selection.Door && !!opening && !opening.locked);
+    show('structure-details', structural);
+    text('structure-details-label', this.detailsOpen ? 'Less' : 'More');
+    const compact = structural && !this.detailsOpen;
     const item = fixture ?? opening ?? cutout;
     const host =
       opening?.wallId ??
@@ -1055,7 +1066,7 @@ export class InspectorSystem extends createSystem({
     show('insp-duplicate', editable);
     show('insp-center-wall', center);
     show('wall-space', spacing);
-    show('insp-actions-row', editable || center || spacing);
+    show('insp-actions-row', !compact && (editable || center || spacing));
     show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'hidden-region'].includes(kind));
     const config = loadAIConfig(),
       live = isLiveAI(config),
@@ -1134,22 +1145,27 @@ export class InspectorSystem extends createSystem({
               : '';
       text('insp-info', w.kind === 'existing' ? `${lengthText}, ${formatLength(w.thickness)} thick${from}`
         : w.locked ? 'Unlock to edit' : Math.abs(clear - centre) > .25 ? 'Length is measured between wall faces.' : 'Tap a dimension to set its exact value.');
-      text('wall-length-value', 'Length ' + formatLength(clear));
-      text('wall-height-value', 'Height ' + formatLength(w.height));
-      text('wall-thick-value', 'Thickness ' + formatLength(w.thickness));
+      show('insp-info', !compact || w.kind === 'existing' || Math.abs(clear - centre) > .25);
+      text('wall-length-value', formatLength(clear));
+      text('wall-height-value', formatLength(w.height));
+      text('wall-thick-value', formatLength(w.thickness));
       show('wall-studs', w.kind === 'new');
       text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
       show('wall-cutout', w.kind === 'existing' && !w.demolish);
+      show('wall-remove', !compact);
       if (w.demolish) {
         text('insp-title', 'Real wall (to remove)');
         text('insp-info', `${lengthText}, ${formatLength(w.height)} tall. ${this.cutStatus(kind, id)}`);
         text('wall-remove-label', 'Keep wall');
         only('wall-row-3');
-      } else if (w.kind === 'existing') {
+      } else {
         text('wall-remove-label', 'Remove wall');
-        only('wall-row-1', 'wall-row-2', 'wall-row-4', 'wall-row-3');
-      } else only('wall-row-1', 'wall-row-2', 'wall-row-4');
+        only('wall-row-1', 'wall-row-4');
+        show('wall-height-steps', !compact);
+        show('wall-row-2', !compact);
+        show('wall-row-3', w.kind === 'existing');
+      }
     } else if (kind === Selection.Measure) {
       const { a, b } = plan.measures.find((m) => m.id === id)!;
       text('insp-title', 'Measurement');
@@ -1230,24 +1246,27 @@ export class InspectorSystem extends createSystem({
       const o = plan.openings.find((x) => x.id === id)!;
       text('insp-title', o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening');
       text('insp-info', o.locked ? 'Unlock to edit' : 'Drag the center to move or an edge to resize.');
-      text('door-width-label', `Width ${formatLength(o.width)}`);
+      text('door-width-label', formatLength(o.width));
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
       const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
+      const status = this.cutStatus(kind, id);
       if (onReal) {
         text(
           'insp-title',
-          `${o.type === 'door' ? 'Door' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`,
+          `${o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`,
         );
         text('door-kind-label', o.kind === 'new' ? 'Mark as existing' : 'Mark as planned');
-        const status = this.cutStatus(kind, id);
         if (status) text('insp-info', status);
       }
-      text('door-height-value', 'Height ' + formatLength(o.height));
-      text('door-sill-value', 'Sill ' + formatLength(o.sill));
-      only('door-row', 'door-width-row', 'door-size-row');
-      show('door-flip', o.type === 'door');
-      show('door-swing', o.type === 'door');
-      show('door-sill-val', o.type !== 'door');
+      show('insp-info', !compact || !!status);
+      show('door-center-axis', compact && center && o.type === 'door');
+      text('door-height-value', formatLength(o.height));
+      text('door-sill-value', formatLength(o.sill));
+      only('door-size-row');
+      show('door-hardware', o.type === 'door');
+      show('door-row', !compact);
+      show('door-width-row', !compact);
+      show('door-sill-axis', o.type !== 'door');
       show('door-kind', onReal);
     }
   }
