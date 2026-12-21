@@ -88,15 +88,16 @@ export class LayoutComparison {
 
   constructor(state: Variants) {
     this.saved = state.list.filter(v => v.id !== state.active && v.plan);
-    if (!this.saved.length) throw Error('Save a variant first to compare layouts.');
+    this.original = !this.saved.length;
     this.currentName = state.list.find(v => v.id === state.active)?.name ?? 'Current';
   }
 
   get count(): number { return this.saved.length; }
   get number(): number { return this.index + 1; }
   get choice(): Variant | null { return this.original ? null : this.saved[this.index]; }
-  compare(): void { this.original = !this.original; }
+  compare(): void { if (this.count) this.original = !this.original; }
   step(direction: -1 | 1): void {
+    if (!this.count) return;
     this.index = (this.index + direction + this.count) % this.count;
     this.original = false;
   }

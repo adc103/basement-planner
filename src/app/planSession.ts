@@ -1,5 +1,5 @@
 import type { Plan } from '../core/plan.js';
-import { createEmptyPlan } from '../core/plan.js';
+import { createEmptyPlan, parsePlan } from '../core/plan.js';
 import { loadSavedPlan, planFromJson, planToJson, readBackups, savePlan, saveBackup, VARIANTS_KEY, type Backup, type BackupSource, type KV } from '../core/persistence.js';
 import { ProposalReview } from '../core/proposal.js';
 import { LayoutComparison, parseLayoutSet, nextVariantName, parkActiveVariant, readLayoutVariants, VARIANT_LIMIT, type Variant, type Variants } from './plan-variants.js';
@@ -12,6 +12,7 @@ export interface PlanSession {
   readonly displayPlan: Plan;
   readonly comparison: LayoutComparison | null;
   compareLayouts(): LayoutComparison;
+  saveCurrentCopy(): Variant;
   stopComparing(): void;
   /** True when the plan came from a previous visit. */
   readonly restored: boolean;
@@ -97,6 +98,11 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     for (const fn of variantsListeners) fn(state);
     return true;
   };
+  // Browsing tolerates unreadable siblings. Writes and exports must preserve them.
+  const readFamily = () => {
+    const data = JSON.parse(layoutStorage()?.getItem(VARIANTS_KEY) ?? 'null');
+    return data === null ? readLayoutVariants(null) : parseLayoutSet(data);
+  };
   const saveListeners = new Set<(failed: boolean) => void>();
   const write = () => {
     pending = null;
@@ -154,6 +160,26 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
         throw Error('Finish the current edit or AI review first.');
       return comparison = new LayoutComparison(readVariants());
     },
+    saveCurrentCopy() {
+      if (!comparison || comparison.choice || store.editing || sessionReview.activeProposal || this.aiRequestPending)
+        throw Error('Show the current layout before saving a copy.');
+      let state: Variants;
+      try { state = readFamily(); }
+      catch { throw Error('Cannot read saved layouts. Nothing changed.'); }
+      const plan = parsePlan(store.plan);
+      const snapshot = JSON.stringify(plan);
+      for (const item of state.list) {
+        if (item.plan && JSON.stringify({ ...item.plan, designBrief: plan.designBrief }) === snapshot)
+          throw Error('Already saved as ' + item.name + '.');
+      }
+      if (state.list.length >= VARIANT_LIMIT) throw Error('This browser already has 20 layouts.');
+      const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, 'Checkpoint'), plan };
+      // Offer this checkpoint first when the user comes back after editing.
+      const list = state.list.slice();
+      list.splice(list[0]?.id === state.active ? 1 : 0, 0, entry);
+      if (!saveVariants({ ...state, list })) throw Error('Could not save a copy. Check browser storage.');
+      return entry;
+    },
     stopComparing() { comparison = null; },
     restored: loaded.restored,
     loadWarning: loaded.warning,
@@ -165,8 +191,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     },
     exportLayouts() {
       flush();
-      const data = JSON.parse(layoutStorage()?.getItem(VARIANTS_KEY) ?? 'null');
-      const layouts = data === null ? readLayoutVariants(null) : parseLayoutSet(data);
+      const layouts = readFamily();
       return JSON.stringify({ format: 'basement-layouts', version: 1, plan: store.plan, layouts });
     },
     importJson(text) {
@@ -232,7 +257,7 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
       return next.name;
     },
     savePlanAsVariant(plan, name) {
-      const state = readVariants();
+      const state = readFamily();
       if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved variants.');
       const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, name), plan:{...plan,designBrief:store.plan.designBrief} };
       if (!saveVariants({ ...state, list: [...state.list, entry] })) throw new Error('This browser could not save the layout variant.');

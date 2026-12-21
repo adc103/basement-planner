@@ -20,7 +20,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { DimensionHUD } from './ui/dimension-hud.js';
-import { variantName, type Variants } from './app/plan-variants.js';
+import { variantName } from './app/plan-variants.js';
 import { appContext } from './app/context.js';
 import { roomState } from './app/plan-space.js';
 import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
@@ -288,11 +288,7 @@ export class MenuSystem extends createSystem({
       this.cleanupFuncs.push(() => el?.removeEventListener('click', click));
     };
     const session = appContext().session;
-    const showLayouts = (state: Variants) =>
-      doc?.getElementById('view-layouts')?.setProperties({ display: state.list.length > 1 ? 'flex' : 'none' });
-    // Read large saved plans only on demand. The listener also covers changes
-    // made from the companion while the strip is already on screen.
-    this.cleanupFuncs.push(session.onVariantsChange(showLayouts), () => session.stopComparing());
+    this.cleanupFuncs.push(() => session.stopComparing());
     for (const g of Object.keys(GROUPS) as GroupId[]) {
       this.groupBtns.push([g, doc?.getElementById(`group-${g}`)]);
       this.strips.push([g, doc?.getElementById(`strip-${g}`)]);
@@ -308,7 +304,6 @@ export class MenuSystem extends createSystem({
           // does until you tap one. The tool you were using stays on (checking
           // another group's settings doesn't interrupt an edit).
           this.setObjectPicker(false);
-          if (g === 'view') showLayouts(session.readLayoutVariants());
           this.setGroup(g);
           const now = app.getValue(AppState, 'tool') ?? Tool.None;
           if (groupOf(now) !== g)
@@ -545,6 +540,18 @@ export class MenuSystem extends createSystem({
       session.comparison?.compare();
       this.paintLayout();
     });
+    on('layout-copy', () => this.withApp(app => {
+      if (!session.comparison || session.comparison.choice) return;
+      try {
+        const saved = session.saveCurrentCopy();
+        app.setValue(AppState, 'tool', this.layoutReturn);
+        const message = 'Saved ' + saved.name + '. Keep editing your current layout.';
+        statusBus.confirm(message, performance.now());
+        say(app, message, 'done');
+      } catch (error) {
+        say(app, error instanceof Error ? error.message : 'Could not save a copy.', 'error');
+      }
+    }));
     on('layout-done', () => this.withApp(app => {
       session.stopComparing();
       app.setValue(AppState, 'tool', this.layoutReturn);
@@ -596,7 +603,9 @@ export class MenuSystem extends createSystem({
     const title = this.layoutChip + '  ·  ' + variantName(choice?.name ?? tour.currentName, 32);
     this.doc?.getElementById<UIKit.Text>('layout-title')?.setProperties({ text: title });
     this.doc?.getElementById<UIKit.Text>('layout-compare-label')?.setProperties({ text: choice ? 'Show current' : 'Show saved' });
-    this.doc?.getElementById('layout-open')?.setProperties({ disabled: !choice });
+    this.doc?.getElementById('layout-navigation')?.setProperties({ display: tour.count ? 'flex' : 'none' });
+    this.doc?.getElementById('layout-open')?.setProperties({ display: choice ? 'flex' : 'none' });
+    this.doc?.getElementById('layout-copy')?.setProperties({ display: choice ? 'none' : 'flex' });
     for (const id of ['layout-prev', 'layout-next'])
       this.doc?.getElementById(id)?.setProperties({ display: tour.count > 1 ? 'flex' : 'none' });
   }
@@ -887,7 +896,9 @@ export class MenuSystem extends createSystem({
           ? message || toolHint(app, toolNow)
           : '';
     context.reviewSummary = comparing
-      ? 'Done returns to your current layout. Opening resets undo.'
+      ? session.comparison?.choice
+        ? 'Done returns to your current layout. Opening resets undo.'
+        : 'Save a copy to compare after your next edit.'
       : review.activeProposal?.summary ?? '';
     context.toolHint =
       toolNow === Tool.None ? 'Choose Select to edit or Add to build.' :

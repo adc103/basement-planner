@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPlanSession } from '../src/app/planSession';
-import type { KV } from '../src/core/persistence';
+import { VARIANTS_KEY, type KV } from '../src/core/persistence';
 
 function memoryStorage(): KV & { data: Map<string, string>; writes: number } {
   const data = new Map<string, string>();
@@ -221,6 +221,56 @@ describe('restoring a previous plan after a reload', () => {
 });
 
 describe('saved layout walkthrough', () => {
+  it('saves a first checkpoint, keeps undo and returns to the latest copy after editing', () => {
+    const storage = memoryStorage();
+    const session = createPlanSession({ storage, ...manualTimers() });
+    session.store.edit('rename', d => { d.name = 'Before'; });
+    const current = session.store.plan;
+    const tour = session.compareLayouts();
+    tour.step(-1);
+    tour.compare();
+    expect(tour.choice).toBeNull();
+    expect(session.displayPlan).toBe(current);
+    expect(session.saveCurrentCopy().name).toBe('Checkpoint');
+    expect(session.comparison).toBeNull();
+    expect(session.store.plan).toBe(current);
+    expect(session.store.undoLabel).toBe('rename');
+    const writes = storage.writes;
+    expect(() => session.saveCurrentCopy()).toThrow(/Show/);
+    const first = session.compareLayouts();
+    expect(() => session.saveCurrentCopy()).toThrow(/Show/);
+    first.compare();
+    expect(() => session.saveCurrentCopy()).toThrow(/Already saved/);
+    expect(storage.writes).toBe(writes);
+    session.store.edit('change', d => { d.name = 'After'; });
+    session.compareLayouts().compare();
+    expect(session.saveCurrentCopy().name).toBe('Checkpoint (2)');
+    session.flush();
+    session.dispose();
+    const reopened = createPlanSession({ storage, ...manualTimers() });
+    const saved = reopened.compareLayouts();
+    expect(saved.choice?.name).toBe('Checkpoint (2)');
+    saved.step(1);
+    expect(reopened.displayPlan.name).toBe('Before');
+    expect(reopened.store.plan.name).toBe('After');
+    reopened.dispose();
+  });
+
+  it('keeps the current view and saved data on unreadable storage or quota failure', () => {
+    const storage = memoryStorage();
+    const session = createPlanSession({ storage, ...manualTimers() });
+    const tour = session.compareLayouts();
+    storage.data.set(VARIANTS_KEY, '{');
+    expect(() => session.saveCurrentCopy()).toThrow(/Cannot read/);
+    expect(storage.data.get(VARIANTS_KEY)).toBe('{');
+    storage.data.delete(VARIANTS_KEY);
+    storage.setItem = () => { throw Error('quota'); };
+    expect(() => session.saveCurrentCopy()).toThrow(/Could not save/);
+    expect(session.comparison).toBe(tour);
+    expect(session.displayPlan).toBe(session.store.plan);
+    session.dispose();
+  });
+
   it('cycles and compares without switching, writing, exporting the preview or losing undo', () => {
     const storage = memoryStorage();
     const session = createPlanSession({ storage, ...manualTimers() });
@@ -251,7 +301,6 @@ describe('saved layout walkthrough', () => {
 
   it('ends a stale comparison on edits or layout changes and opens only the chosen variant', () => {
     const session = createPlanSession({ storage: memoryStorage(), ...manualTimers() });
-    expect(() => session.compareLayouts()).toThrow(/Save a variant/);
     const saved = session.savePlanAsVariant({ ...session.store.plan, name: 'Alternative' }, 'Alternative');
     session.aiRequestPending = true;
     expect(() => session.compareLayouts()).toThrow(/Finish/);
