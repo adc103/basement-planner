@@ -482,7 +482,7 @@ export class PlanViewSystem extends createSystem({
       ];
       this.drawFloor(plan);
     }
-    const compare = review.isCurrent(base) ? (plan === base ? review.previewPlan : base) : null;
+    const compare = tool !== Tool.Walkthrough && review.isCurrent(base) ? (plan === base ? review.previewPlan : base) : null;
     const fixturePlan = this.fixturePlan;
     const hiddenOn = inXR && roomState.ready && !!app.getValue(AppState, 'showHiddenRegions');
     if (
@@ -529,7 +529,7 @@ export class PlanViewSystem extends createSystem({
         ? 1
         : 0,
     );
-    if (this.highlightPreview && review.isCurrent(base)) {
+    if (tool !== Tool.Walkthrough && this.highlightPreview && review.isCurrent(base)) {
       const before = review.previewCompareMode === 'before';
       const fade = review.comparisonFade;
       const blending = fade !== null && fade > 0 && fade < 1;

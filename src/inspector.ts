@@ -799,6 +799,13 @@ export class InspectorSystem extends createSystem({
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
+    const walking = inXR && app.getValue(AppState, 'tool') === Tool.Walkthrough;
+    this.world.getSystem(SpatialSurfaceSystem)?.setWalkthrough(walking);
+    if (walking) {
+      if (this.typing) this.closeKeypad();
+      this.pauseInspector();
+      return;
+    }
     const plan = editTarget().plan;
     const exists =
       (kind === Selection.Measure && plan.measures.some((m) => m.id === id)) ||
@@ -826,12 +833,7 @@ export class InspectorSystem extends createSystem({
       kind, id, available && !this.typing, interaction.movingObject,
     );
     if ((interaction.movingObject || choices) && available && exists && !this.typing) {
-      if (!this.inspectorPaused) {
-        this.inspectorPaused = true;
-        setPanelActive(this.panel, false);
-        this.leader.visible = false;
-        this.lastLeaderPlan = undefined;
-      }
+      this.pauseInspector();
       return;
     }
     if (this.inspectorPaused) {
@@ -879,6 +881,14 @@ export class InspectorSystem extends createSystem({
       this.statusShown = status;
       this.refresh(kind, id);
     }
+  }
+
+  private pauseInspector(): void {
+    if (this.inspectorPaused) return;
+    this.inspectorPaused = true;
+    setPanelActive(this.panel, false);
+    this.leader.visible = false;
+    this.lastLeaderPlan = undefined;
   }
 
   private selectedMaterial(

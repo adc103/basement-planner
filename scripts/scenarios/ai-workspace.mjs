@@ -208,6 +208,18 @@ try {
     const compared=await waitUntil(()=>browser('surface-state',id).fade===.75,8000);
     check('comparison slider updates ghost blend without a provider call',compareHit.panel==='spatial-surface'&&compareHit.ancestors.includes('spatial-slider-less-6')&&compared&&browser('status').calls.length===calls,
       JSON.stringify({hit:compareHit,state:browser('surface-state',id),status:inspect(panel,'#spatial-surface-status')?.text}));
+    await wrist();
+    await clickUi('proposal-room');
+    check('View room puts away the chat, design controls and comparison badges',await waitUntil(()=>
+      state(app).tool==='walkthrough' && !shown('ai-send') && !shown('spatial-apply-8') && !browser('presence').diff));
+    await clickUi('proposal-compare');
+    check('Before keeps the adjusted preview ready without reopening controls',state(app).activeToolMode==='inactive' &&
+      !shown('spatial-apply-8') && browser('surface-state',id).previewWidth===36 && !browser('presence').diff);
+    await clickUi('proposal-room');
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    check('return restores the same choices, size and kept changes without another request',
+      await waitUntil(()=>shown('spatial-apply-8')&&!shown('proposal-room')) && browser('surface-state',id).kept===2 &&
+      browser('surface-state',id).previewWidth===36 && browser('status').calls.length===calls);
     const applyHit=await aimPanelControl('spatial-apply-8');
     await clickUi('spatial-apply-8');
     const applied=await waitUntil(()=>browser('surface-state',id).committedWidth===36&&!browser('surface-state',id).active,8000);

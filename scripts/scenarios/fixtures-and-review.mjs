@@ -240,12 +240,25 @@ check('a planned wall accepts an AI mark', /1 mark/.test(context ?? ''), context
 await clickUi('ai-demo');
 const inline = cli(['xr', 'list-targets']).result.targets.some(({ name }) => name === 'ai-proposal-apply');
 check('the demo proposal also exposes inline review controls', inline);
+const selectedBeforeRoom = state(app).selectedId;
 await clickUi('ai-close');
+check('View room pauses room editing and clears measurement labels',state(app).tool === 'walkthrough' &&
+  state(app).activeToolMode === 'inactive' && !state(app).workspaceOpen && !state(app).dimensionHudCount);
+await showDock(false);
+await pinch({ x: .6, y: 1.2, z: -1.02 });
+check('a pinch in the walkthrough cannot change the selection',state(app).selectedId === selectedBeforeRoom);
+await showDock(true);
 const menu = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 const status = () => cli(['ui', 'inspect'], { entityIndex: menu.entityIndex, selector: '#menu-status' }).result.elements[0]?.text;
 check('dock still shows the review summary after the card closes', /Demo: set planned wall height/.test(status() ?? ''));
 await clickUi('proposal-compare');
 check('Before retains the proposal summary', /Demo: set planned wall height/.test(status() ?? ''));
+await clickUi('proposal-room');
+check('Back to edit returns to the proposed layout',state(app).tool==='select' && state(app).activeToolMode==='select');
+await clickUi('proposal-room');
+await clickUi('proposal-compare');
+check('Before is available again with editing paused',state(app).tool==='walkthrough' &&
+  cli(['ui','inspect'],{entityIndex:menu.entityIndex,selector:'#proposal-compare-label'}).result.elements[0]?.text==='Show after');
 await clickUi('proposal-apply');
 check('Apply commits the proposal as an undoable change', /applied/i.test(state(app).message) && state(app).canUndo);
 const errors = errorsSinceReload();

@@ -16,6 +16,7 @@ export const Tool = {
   Scan: 'scan',
   Cutout: 'cutout',
   Workspace: 'workspace',
+  Walkthrough: 'walkthrough',
   /** Puts down the chosen object preset (see Placing in app/active-tool.ts). */
   Place: 'place',
   HideArea: 'hide-area',

@@ -5,7 +5,7 @@ import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
-import { PROPOSAL_ACTIONS, runProposalAction } from './ui/proposal-actions.js';
+import { PROPOSAL_ACTIONS, runProposalAction, viewProposalInRoom } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
@@ -202,6 +202,7 @@ export class MenuSystem extends createSystem({
   private prefsLoaded = false;
   /** Show toggles as last drawn on the buttons. */
   private shownKey = '';
+  private walkthrough = false;
   private reviewKey = '';
   private reviewCountKey = '';
   private undoAvailable?: boolean;
@@ -429,6 +430,15 @@ export class MenuSystem extends createSystem({
     on('ai-mark-done', () => this.withApp((app) => app.setValue(AppState, 'workspaceMarking', false)));
     on('ai-camera-cancel', () => this.withApp((app) => app.setValue(AppState, 'workspaceCamera', false)));
     on('proposal-revise', openWorkspace);
+    on('proposal-room', () => this.withApp((app) => {
+      const { review, store } = appContext().session;
+      if (!review.isCurrent(store.plan)) return;
+      if (app.getValue(AppState, 'tool') === Tool.Walkthrough) {
+        // Edits belong to the proposed layout, even if the last view was Before.
+        review.previewCompareMode = 'after';
+        app.setValue(AppState, 'tool', Tool.Select);
+      } else viewProposalInRoom(app);
+    }));
     for (const action of PROPOSAL_ACTIONS)
       on(`proposal-${action}`, () =>
         this.withApp((app) => {
@@ -668,6 +678,15 @@ export class MenuSystem extends createSystem({
     }
     const { review, store } = appContext().session;
     const effectivePlan = review.effectivePlan(store.plan);
+    let walking = app.getValue(AppState, 'tool') === Tool.Walkthrough;
+    if (walking && (!review.isCurrent(store.plan) || !this.world.renderer.xr.getSession())) {
+      app.setValue(AppState, 'tool', Tool.Select);
+      walking = false;
+    }
+    if (this.walkthrough !== walking) {
+      this.walkthrough = walking;
+      this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Back to edit' : 'View room' });
+    }
     const hasHiddenRegions = effectivePlan.hiddenRegions.length > 0;
     if (hasHiddenRegions !== this.hasHiddenRegions) {
       this.hasHiddenRegions = hasHiddenRegions;
@@ -766,6 +785,7 @@ export class MenuSystem extends createSystem({
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
     const chip = moving || visible || typing
       ? ''
+      : walking ? (key === 'before' ? 'Before' : 'After')
       : camera
         ? 'Camera - raise wrist to cancel'
         : marking
