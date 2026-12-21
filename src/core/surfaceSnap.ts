@@ -130,13 +130,20 @@ export interface BoxSnapResult extends BoxWallSnap { x: number; y: number; yaw: 
 /** Face-to-back-face distance, in plan inches. A retained face wins until
  * the unsnapped center is pulled past the wider release threshold. */
 export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box: { width: number; depth: number },
-  current: BoxWallSnap | null = null): BoxSnapResult | null {
+  current: BoxWallSnap | null = null, out?: BoxSnapResult): BoxSnapResult | null {
+  const previousWall = current?.wallId, previousSide = current?.side;
   let best: BoxSnapResult | null = null;
   let bestGap = Infinity;
-  for (const wall of plan.walls) {
+  for (let i = 0; i < plan.walls.length; i++) {
+    const wall = plan.walls[i];
     if (wall.demolish) continue;
-    const a = plan.nodes.find((node) => node.id === wall.a);
-    const b = plan.nodes.find((node) => node.id === wall.b);
+    let a, b;
+    for (let j = 0; j < plan.nodes.length; j++) {
+      const node = plan.nodes[j];
+      if (node.id === wall.a) a = node;
+      if (node.id === wall.b) b = node;
+      if (a && b) break;
+    }
     if (!a || !b) continue;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     if (length < box.width || length < 0.5) continue;
@@ -147,13 +154,17 @@ export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box:
     const offset = wall.thickness / 2 + box.depth / 2;
     const side = across < 0 ? -1 : 1;
     const gap = Math.abs(Math.abs(across) - offset);
-    const retained = current?.wallId === wall.id && current.side === side;
+    const retained = previousWall === wall.id && previousSide === side;
     const limit = retained ? BOX_PULL_AWAY_IN : BOX_CAPTURE_IN;
     if (gap > limit || along < box.width / 2 - limit || along > length - box.width / 2 + limit) continue;
     if (!retained && gap >= bestGap) continue;
     const u = Math.max(box.width / 2, Math.min(length - box.width / 2, along));
-    best = { wallId: wall.id, side, x: a.x + dx * u - dy * side * offset, y: a.y + dy * u + dx * side * offset,
-      yaw: Math.atan2(dy, dx) + (side === -1 ? Math.PI : 0) };
+    best = out ?? { wallId: '', side, x: 0, y: 0, yaw: 0 };
+    best.wallId = wall.id;
+    best.side = side;
+    best.x = a.x + dx * u - dy * side * offset;
+    best.y = a.y + dy * u + dx * side * offset;
+    best.yaw = Math.atan2(dy, dx) + (side === -1 ? Math.PI : 0);
     if (retained) return best;
     bestGap = gap;
   }

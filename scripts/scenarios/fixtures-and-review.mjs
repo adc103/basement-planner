@@ -68,7 +68,19 @@ await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
 await pickObject('furnishings', 'custom-box');
-await pinch({ x: -0.5, y: 0, z: -0.68 });
+await aim({ x: -0.5, y: 0, z: -0.68 });
+await sleep(550);
+check('aiming previews a size or snap label before placement', state(app).dimensionHudCount > 0 && state(app).selectedKind === 'none');
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+await sleep(250);
+await aim({ x: -0.8, y: 0, z: -0.42 });
+await sleep(400);
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+await sleep(450);
+const placed = state(app).selectionInfo.split(',').map(Number);
+check('release drift preserves the previewed wall snap and clears its label',
+  Math.abs(placed[0] * .0254 + .5) < .04 && Math.abs(placed[1] + 25.75) < .35 &&
+  state(app).dimensionHudCount === 0, JSON.stringify(placed));
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
 const boxId = state(app).selectedId;
 const shadowEntity = () => cli(['ecs','find'],{namePattern:'^FixtureShadow:'+boxId+'$'}).result.entities[0];
