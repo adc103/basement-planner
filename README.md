@@ -98,7 +98,9 @@ is, raised or lowered an inch at a time). Before placing a floor object, flick t
 The line along the wall shows the snapped footprint. Pinch to place it.
 A gold line traces a floor move from its starting point. Drag a side or corner
 to see the dimensions you are resizing. The turn handle shows the heading,
-signed change and an arc marked every 15°. The guides clear on release.
+signed change and an arc marked every 15°. The arc turns mint when the object
+settles exactly on a mark. Keep turning to move freely between marks.
+The guides clear on release.
 Select planned furniture and tap its width, depth or height to enter
 an exact size. **Rotate 90°** and **Duplicate** are on the same panel.
 Choose **More** for step-by-step adjustments, elevation, smaller turns and

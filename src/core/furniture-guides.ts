@@ -35,6 +35,7 @@ class Axis {
   private previous = '';
   private score = Infinity;
   private edge = 0;
+  private previousEdge = 0;
   private start = 0;
   private end = 0;
   private second = 0;
@@ -42,13 +43,15 @@ class Axis {
 
   clear(): void {
     this.previous = this.target;
+    // A candidate can win provisionally before we visit the held edge.
+    this.previousEdge = this.edge;
     this.target = this.kind = '';
     this.shift = this.gap = 0;
     this.score = Infinity;
   }
 
   private match(id: string, delta: number, side: number, half: number, across: number): void {
-    const held = id === this.previous && side === this.edge;
+    const held = id === this.previous && side === this.previousEdge;
     const error = Math.abs(delta);
     if (error > (held ? RELEASE : CAPTURE)) return;
     const score = error + Math.abs(across) * .001 - (held ? .4 : 0);

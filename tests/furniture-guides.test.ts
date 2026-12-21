@@ -1,3 +1,5 @@
+import { detentYaw } from '../src/core/surfaceSnap.js';
+import { EditRuler } from '../src/core/edit-ruler.js';
 import { expect, it } from 'vitest';
 import { createEmptyPlan, FixtureSchema } from '../src/core/plan.js';
 import { FloorFit, FloorPlacement } from '../src/core/placement.js';
@@ -98,4 +100,51 @@ it('rolls back a suggestion that would push a clear box into an obstacle', () =>
   expect(fit.align(p)).toBe('');
   expect(p.x).toBe(1);
   expect(fit.guides.label).toBe('');
+});
+
+it('keeps the held edge when a competing center is only marginally closer', () => {
+  const plan = createEmptyPlan();
+  plan.fixtures.push(box(0, 0, 28));
+  const fit = new FloorFit(plan, size);
+  const p = { x: 2, y: 50, yaw: 0 };
+  fit.align(p);
+  p.x = .9;
+  fit.align(p);
+  expect(p.x).toBe(2);
+  expect(fit.guides.label).toBe('Edges aligned');
+  p.x = .4;
+  fit.align(p);
+  expect(p.x).toBe(0);
+});
+
+it('settles on an exact quarter turn so a subsequent move can match the row', () => {
+  const plan = createEmptyPlan();
+  plan.fixtures.push(box(0, 0));
+  const fit = new FloorFit(plan, size);
+  const r = new EditRuler();
+  for (const sign of [-1, 1]) {
+    const p = { x: 1, y: 50, yaw: detentYaw(sign * 89 * Math.PI / 180) };
+    expect(p.yaw).toBe(sign * Math.PI / 2);
+    fit.align(p);
+    expect(p.x).toBeCloseTo(0);
+    r.turn(0, 0, 24, 24, 0, p.yaw);
+    expect(r.onHeading).toBe(true);
+    r.turn(0, 0, 24, 24, 0, detentYaw(p.yaw + .06));
+    expect(r.onHeading).toBe(false);
+    r.move(0, 0, 1, 0, 24);
+    expect(r.onHeading).toBe(false);
+  }
+});
+
+it('retains continuous free turning between headings without reversals', () => {
+  const rad = Math.PI / 180;
+  let last = -Infinity;
+  for (let i = -300; i <= 300; i++) {
+    const angle = i * rad / 10;
+    const next = detentYaw(angle);
+    expect(next).toBeGreaterThanOrEqual(last);
+    expect(Math.abs(next - angle)).toBeLessThan(3 * rad);
+    last = next;
+  }
+  expect(detentYaw(7.5 * rad)).toBeCloseTo(7.5 * rad);
 });
