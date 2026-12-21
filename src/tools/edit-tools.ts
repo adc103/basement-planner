@@ -653,9 +653,16 @@ export class EditToolsSystem extends createSystem({
       this.armed = null;
     }
 
+    const moving = !!this.drag?.moved;
+    if (interaction.movingObject && !moving && this.handles.length) {
+      this.revealAge = reducedMotion() ? 1 : 0;
+      this.handlesAnimating = true;
+    }
+    interaction.movingObject = moving;
     this.refreshSelectionVisuals(app, tool, delta);
     if (this.handlesAnimating) this.animateHandles(delta);
-    this.handleGroup.visible = interaction.roomPointerActive;
+    // The held pointer and live dimensions already mark the active grip.
+    this.handleGroup.visible = interaction.roomPointerActive && !moving;
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
       this.snapVis.hide();
@@ -2319,6 +2326,7 @@ export class EditToolsSystem extends createSystem({
     if (drag.kind !== 'node' && id && (kind !== Selection.Fixture || store.plan.fixtures.some((f) => f.id === id)))
       this.selectItem(app, kind, id);
     if (drag.moved) {
+      this.hintsResumeAt = performance.now() + 1000;
       const summary =
         drag.kind === 'pin'
           ? drag.on?.kind === 'wall'
@@ -2335,6 +2343,7 @@ export class EditToolsSystem extends createSystem({
 
   private cancelDrag(): void {
     this.gripDragging = false;
+    interaction.movingObject = false;
     interaction.objectDrag = false;
     if (!this.drag) return;
     editTarget().end();
@@ -2442,7 +2451,7 @@ export class EditToolsSystem extends createSystem({
       plan,
       t,
       selectedKind,
-      tool === Tool.Select && selected !== id && !changed ? selected : '',
+      tool === Tool.Select && !interaction.movingObject && selected !== id && !changed ? selected : '',
       SELECTION_COLOR.selected,
     );
   }

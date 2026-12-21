@@ -1,3 +1,4 @@
+import { interaction } from './input/interaction-router.js';
 import { keyboardVisible } from './ui/workspace-keyboard.js';
 import { say } from './app/say.js';
 import type { Object3D } from '@iwsdk/core';
@@ -722,7 +723,8 @@ export class MenuSystem extends createSystem({
       this.open = false;
       this.holdUntil = 0;
     }
-    const visible = inXR && !typing && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
+    const moving = interaction.movingObject;
+    const visible = inXR && !moving && !typing && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
       // Only the right hand presses the wrist menu; the left fingertip sits right beside it.
@@ -762,7 +764,7 @@ export class MenuSystem extends createSystem({
     const fps = devPartsOff.has('chip') ? null : debugLog.live.fps;
     const preset = activeObject(app, toolNow);
     const toolName = preset?.label ?? TOOL_NAMES[toolNow] ?? toolNow;
-    const chip = visible || typing
+    const chip = moving || visible || typing
       ? ''
       : camera
         ? 'Camera - raise wrist to cancel'
@@ -771,7 +773,7 @@ export class MenuSystem extends createSystem({
           : toolNow === Tool.None
             ? 'Menu'
             : `${toolName}  -  menu`;
-    this.setChip(!typing && fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
+    this.setChip(!moving && !typing && fps != null ? `${chip}${chip ? '   ' : ''}${fps} fps` : chip);
     // Something threw: say so once (the app keeps running) and where to get the details.
     const now = performance.now();
     if (debugLog.version !== this.errorsSeen && now - this.noticeAt > 30000) {
