@@ -102,7 +102,7 @@ function objectCaption(preset: ObjectPreset): string {
 const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
   point: 'Point at the matching surface and pinch.',
   rect: 'Point at a wall and pinch.',
-  box: 'Point at the floor and pinch.',
+  box: 'Aim at the floor. Flick the right stick to turn 15°. Pinch to place.',
   soffit: 'Pinch under a duct or beam at each end.',
 };
 

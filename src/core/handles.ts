@@ -1,3 +1,4 @@
+import { formatLength } from './units.js';
 import type { Ray3 } from './pick.js';
 import { wallEnds, cutoutBounds } from './ops.js';
 import type { Plan } from './plan.js';
@@ -18,6 +19,13 @@ export type VolumeBounds = {
   height: number;
 };
 export type ResizeAxes = { sx: -1 | 0 | 1; sy: -1 | 0 | 1; top: boolean };
+/** Side and top handles change a single dimension. Corner handles change both. */
+export function resizeReadout(v: VolumeBounds, h: ResizeAxes): string {
+  if (h.top) return 'Height ' + formatLength(v.height);
+  if (h.sx && h.sy) return 'W ' + formatLength(v.width) + ' · D ' + formatLength(v.depth);
+  return h.sx ? 'Width ' + formatLength(v.width) : 'Depth ' + formatLength(v.depth);
+}
+
 export type VolumeHandle = ResizeAxes & {
   kind: 'volume-resize';
   id: string;

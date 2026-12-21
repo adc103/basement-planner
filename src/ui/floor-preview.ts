@@ -15,6 +15,8 @@ import { SELECTION_COLOR } from './selection-visuals.js';
 export class FloorPreview {
   readonly mesh = new Mesh(new BoxGeometry(1, 1, 1),
     new MeshBasicMaterial({ transparent: true, opacity: .16, depthWrite: false }));
+  readonly guide = new Mesh(new BoxGeometry(1, 1, 1),
+    new MeshBasicMaterial({ transparent: true, opacity: .95, depthWrite: false, toneMapped: false }));
   private readonly outline = new LineSegments(new EdgesGeometry(this.mesh.geometry),
     new LineBasicMaterial({ transparent: true, opacity: .95, depthWrite: false }));
   private readonly label = this.mesh.position.clone();
@@ -28,6 +30,10 @@ export class FloorPreview {
   private last?: FloorPlacement;
 
   constructor() {
+    this.guide.name = 'FloorWallGuide';
+    this.guide.pointerEvents = 'none';
+    this.guide.visible = false;
+    this.guide.renderOrder = RENDER_ORDER.selection;
     this.mesh.name = 'FloorPlacementPreview';
     this.mesh.visible = false;
     this.mesh.renderOrder = RENDER_ORDER.doorPreview;
@@ -81,20 +87,32 @@ export class FloorPreview {
     this.mesh.material.opacity = .08 + .08 * reveal;
     this.mesh.material.color.setHex(color);
     this.outline.material.color.setHex(color);
+    this.guide.visible = p.snapped;
+    if (p.snapped) {
+      const g = p.guide;
+      this.guide.position.set((c * g.x - s * g.y) * INCH_M + t.tx, .009, (s * g.x + c * g.y) * INCH_M + t.tz);
+      this.guide.rotation.y = -t.theta - g.angle;
+      this.guide.scale.set(g.width * INCH_M, .012, .025);
+      this.guide.material.color.setHex(color);
+    }
     this.mesh.visible = true;
     this.label.copy(this.mesh.position);
     this.label.y = (size.height + 6) * INCH_M;
-    hud.show(0, p.warning || (p.snapped ? 'Flush against wall' : this.dimensions), this.label);
+    hud.show(0, p.warning || p.heading || (p.snapped ? 'Flush against wall' : this.dimensions), this.label);
     hud.clearFrom(1);
   }
 
   hide(hud: DimensionHUD): void {
     if (this.mesh.visible) hud.clearFrom(0);
     this.mesh.visible = false;
+    this.guide.visible = false;
     this.last = undefined;
   }
 
   dispose(): void {
+    this.guide.removeFromParent();
+    this.guide.geometry.dispose();
+    this.guide.material.dispose();
     this.mesh.removeFromParent();
     for (const group of this.models.values()) {
       for (const child of group.children) if (child instanceof Mesh) child.geometry.dispose();

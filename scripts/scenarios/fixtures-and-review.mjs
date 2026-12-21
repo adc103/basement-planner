@@ -70,6 +70,25 @@ check('a resized wall rectangle can be deleted in its inspector', state(app).sel
 await pickObject('furnishings', 'custom-box');
 await aim({ x: -0.5, y: 0, z: -0.68 });
 await sleep(550);
+const initialPreview = spatial();
+check('wall guide spans the snapped footprint', initialPreview.floorGuide?.visible &&
+  Math.abs(initialPreview.floorGuide.scale[0] - 24 * .0254) < .005, JSON.stringify(initialPreview.floorGuide));
+if (!hands) {
+  const flick = async value => {
+    cli(['xr','set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value }] });
+    await sleep(350);
+    cli(['xr','set-gamepad-state'], { device: RIGHT, axes: [{ index: 0, value: 0 }] });
+    await sleep(250);
+  };
+  await flick(1);
+  const turned = spatial();
+  check('one held flick turns exactly 15 degrees before placement', Math.abs(turned.previewYaw - initialPreview.previewYaw + Math.PI / 12) < .001,
+    JSON.stringify([initialPreview.previewYaw, turned.previewYaw]));
+  check('guide expands along the wall while turning', turned.floorGuide?.visible &&
+    turned.floorGuide.scale[0] > initialPreview.floorGuide.scale[0] + .1);
+  await flick(-1);
+  check('reverse flick returns to the initial heading', Math.abs(spatial().previewYaw - initialPreview.previewYaw) < .001);
+}
 check('aiming previews a size or snap label before placement', state(app).dimensionHudCount > 0 && state(app).selectedKind === 'none');
 cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
 await sleep(250);
@@ -81,6 +100,7 @@ const placed = state(app).selectionInfo.split(',').map(Number);
 check('release drift preserves the previewed wall snap and clears its label',
   Math.abs(placed[0] * .0254 + .5) < .04 && Math.abs(placed[1] + 25.75) < .35 &&
   state(app).dimensionHudCount === 0, JSON.stringify(placed));
+check('placing clears the alignment guide', spatial().floorGuide?.visible === false);
 check('placing a box opens the fixture inspector', state(app).selectedKind === 'fixture');
 const boxId = state(app).selectedId;
 const shadowEntity = () => cli(['ecs','find'],{namePattern:'^FixtureShadow:'+boxId+'$'}).result.entities[0];
