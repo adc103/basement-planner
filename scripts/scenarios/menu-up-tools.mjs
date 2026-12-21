@@ -62,6 +62,23 @@ await pinch({ x: 0.0, y: 0, z: -1.4 });
 check('a single corner has no New run action', !targets().some(t => t.name === 'finish'));
 await pinch({ x: 0.6, y: 0, z: -1.4 }, { after: 500 });
 check('a completed segment offers New run', targets().some(t => t.name === 'finish'));
+const placed = state(app).walls;
+check('the current corner explains how to finish', state(app).wallHint === 'Pinch to finish', state(app).wallHint);
+await clickUi('undo');
+check('Undo removes the segment but preserves its start', state(app).walls === w0 && state(app).chain === 1, state(app).message);
+await clickUi('redo');
+check('Redo resumes at the restored endpoint', state(app).walls === placed && state(app).chain === 2, state(app).message);
+await pinch({ x: 0.6, y: 0, z: -2.1 }, { after: 500 });
+check('continue the restored run', state(app).chain === 3, state(app).message);
+await clickUi('undo');
+await aim({ x: 1.4, y: 0, z: -1.4 });
+await sleep(350);
+check('the replacement starts at the prior endpoint', state(app).chain === 2 &&
+  Math.abs(state(app).liveLengthIn - 31.5) < 4 && state(app).wallHint.includes('Straight'), state(app).wallHint);
+await pinch({ x: 1.4, y: 0, z: -1.4 }, { after: 500 });
+check('the replacement extends the run', state(app).chain === 3, state(app).message);
+await clickUi('undo');
+check('only the replacement is removed', state(app).chain === 2 && state(app).walls === placed, state(app).message);
 await pinch({ x: 0.6, y: 0, z: -1.4 }, { after: 500 });
 // (It crosses a demo wall, so it may be split in two there.)
 check('Wall tool adds a wall with the menu up', state(app).walls > w0 && state(app).chain === 0, `${w0} -> ${state(app).walls}`);

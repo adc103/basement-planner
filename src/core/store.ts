@@ -5,12 +5,14 @@ import { EditBlocked } from './blocked.js';
 enablePatches();
 
 interface HistoryEntry {
+  /** Runtime-only provenance for tools resuming a specific drawing gesture. */
+  source?: symbol;
   label: string;
   patches: Patch[];
   inverse: Patch[];
 }
 
-export type Listener = (plan: Plan, reason: 'edit' | 'undo' | 'redo' | 'load') => void;
+export type Listener = (plan: Plan, reason: 'edit' | 'undo' | 'redo' | 'load', source?: symbol) => void;
 
 /**
  * Plan store with undo/redo built on Immer patches.
@@ -50,8 +52,8 @@ export class PlanStore {
     return () => this.listeners.delete(fn);
   }
 
-  private emit(reason: Parameters<Listener>[1]): void {
-    for (const l of this.listeners) l(this._plan, reason);
+  private emit(reason: Parameters<Listener>[1], source?: symbol): void {
+    for (const l of this.listeners) l(this._plan, reason, source);
   }
 
   /** Why the last refused edit was refused, and how many have been refused (to notice a new one). */
@@ -62,7 +64,7 @@ export class PlanStore {
    * recipe throws EditBlocked changes nothing, returns undefined, and its
    * message lands in `blocked` for the app to show.
    */
-  edit<T>(label: string, recipe: (draft: Draft<Plan>) => T): T {
+  edit<T>(label: string, recipe: (draft: Draft<Plan>) => T, source?: symbol): T {
     let out: T = undefined as T;
     let next: Plan;
     let patches: Patch[];
@@ -84,7 +86,7 @@ export class PlanStore {
       this.group.patches.push(...patches);
       this.group.inverse.unshift(...inverse);
     } else {
-      this.pushHistory({ label, patches, inverse });
+      this.pushHistory({ label, patches, inverse, source });
     }
     this.emit('edit');
     return out;
@@ -114,6 +116,7 @@ export class PlanStore {
         const adjacent = refresh(original);
         next[i] = {
           label: entry.label,
+          source: entry.source,
           patches: [{ op: 'replace', path: [], value: undo ? updated : adjacent }],
           inverse: [{ op: 'replace', path: [], value: undo ? adjacent : updated }],
         };
@@ -158,7 +161,7 @@ export class PlanStore {
     if (!e) return null;
     this._plan = applyPatches(this._plan, e.inverse);
     this.redoStack.push(e);
-    this.emit('undo');
+    this.emit('undo', e.source);
     return e.label;
   }
 
@@ -167,7 +170,7 @@ export class PlanStore {
     if (!e) return null;
     this._plan = applyPatches(this._plan, e.patches);
     this.undoStack.push(e);
-    this.emit('redo');
+    this.emit('redo', e.source);
     return e.label;
   }
 

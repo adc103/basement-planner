@@ -38,6 +38,10 @@ pose(RIGHT, { x: 0.2, y: 1.2, z: 1.75 });
 setState(app, 'tool', 'walls');
 await sleep(300);
 await pinch({ x: -2.45, y: 0, z: 0 });
+await aim({ x: 2.45, y: 0, z: -0.04 });
+await sleep(350);
+check('live readout matches the clear span before committing', Math.abs(st().liveLengthIn - 180.875) < 0.06 &&
+  st().wallHint.startsWith("15' 7/8"), st().wallHint);
 await pinch({ x: 2.45, y: 0, z: -0.04 });
 // IWER's stock sunlit_living_room uses the opposite local wall-plane
 // orientation to Quest. With the headset's -Y convention, its 8-inch walls
