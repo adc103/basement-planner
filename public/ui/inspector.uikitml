@@ -220,28 +220,28 @@
     <div id="room-row" class="chips">
       <Button class="tactile" id="rn-custom" variant="secondary"><ButtonLabel>Custom name</ButtonLabel></Button>
       <Button class="tactile" id="rn-0" variant="secondary">
-        <ButtonLabel>Family room</ButtonLabel>
+        <ButtonLabel id="rn-0-label">Family room</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-1" variant="secondary">
-        <ButtonLabel>Bedroom</ButtonLabel>
+        <ButtonLabel id="rn-1-label">Bedroom</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-2" variant="secondary">
-        <ButtonLabel>Bathroom</ButtonLabel>
+        <ButtonLabel id="rn-2-label">Bathroom</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-3" variant="secondary">
-        <ButtonLabel>Office</ButtonLabel>
+        <ButtonLabel id="rn-3-label">Office</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-4" variant="secondary">
-        <ButtonLabel>Gym</ButtonLabel>
+        <ButtonLabel id="rn-4-label">Gym</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-5" variant="secondary">
-        <ButtonLabel>Laundry</ButtonLabel>
+        <ButtonLabel id="rn-5-label">Laundry</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-6" variant="secondary">
-        <ButtonLabel>Storage</ButtonLabel>
+        <ButtonLabel id="rn-6-label">Storage</ButtonLabel>
       </Button>
       <Button class="tactile" id="rn-7" variant="secondary">
-        <ButtonLabel>Utility</ButtonLabel>
+        <ButtonLabel id="rn-7-label">Utility</ButtonLabel>
       </Button>
     </div>
     <div id="room-floor-head" class="section">Floor · Point to preview, tap to apply</div>

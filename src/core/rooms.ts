@@ -151,9 +151,18 @@ export function insetPolygon(poly: Vec2[], dists: number[]): Vec2[] {
 
 /** The face containing a point, if any. Smallest wins when faces nest. */
 export function faceAt(faces: RoomFace[], p: Vec2): RoomFace | undefined {
-  return faces
-    .filter((f) => pointInPolygon(p, f.outline))
-    .sort((a, b) => Math.abs(polygonArea(a.outline)) - Math.abs(polygonArea(b.outline)))[0];
+  let match: RoomFace | undefined;
+  let area = Infinity;
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i];
+    if (!pointInPolygon(p, face.outline)) continue;
+    const size = Math.abs(polygonArea(face.outline));
+    if (size < area) {
+      match = face;
+      area = size;
+    }
+  }
+  return match;
 }
 
 /** Pair each named room with its current face (null if its walls no longer close). */
@@ -211,5 +220,33 @@ export function availableRoomName(rooms: readonly Pick<Room, 'id' | 'name'>[], l
     const suffix = ' ' + n;
     const candidate = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
     if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** Resolve the same primary room as the floor renderer once per plan revision.
+ * Unnamed faces share the next available name until one is actually saved. */
+export class RoomTargets {
+  readonly faces: RoomFace[];
+  readonly byFace = new Map<RoomFace, { id: string; name: string; hint: string }>();
+  readonly byId = new Map<string, RoomFace>();
+
+  constructor(readonly plan: Plan) {
+    this.faces = findRoomFaces(plan);
+    const next = nextRoomName(plan.rooms);
+    const names = new Map<RoomFace, Room>();
+    for (const { room, face } of uniqueRoomFaces(resolveRooms(plan, this.faces))) {
+      names.set(face, room);
+      this.byId.set(room.id, face);
+    }
+    for (const face of this.faces) {
+      const room = names.get(face);
+      const name = room?.name ?? next;
+      const area = face.areaSqFt.toFixed(0) + ' sq ft';
+      const title = name.length > 24 ? name.slice(0, 23) + '…' : name;
+      this.byFace.set(face, {
+        id: room?.id ?? '', name,
+        hint: room ? title + ' · ' + area : area + ' · Pinch to name',
+      });
+    }
   }
 }

@@ -820,10 +820,15 @@ export class InspectorSystem extends createSystem({
     return this.queries.app.entities.values().next().value;
   }
 
+  private floorHeading(text: string): void {
+    this.doc?.getElementById<UIKit.Text>('room-floor-head')?.setProperties({ text });
+  }
+
   private clearSample(app: Entity): void {
     if (!app.getValue(AppState, 'floorPreviewRoom')) return;
     app.setValue(AppState, 'floorPreviewRoom', '');
     app.setValue(AppState, 'floorPreviewFinish', '');
+    this.floorHeading('Floor · Point to preview, tap to apply');
   }
 
   /** Use the router's accepted hit, including children of the button. A
@@ -851,6 +856,9 @@ export class InspectorSystem extends createSystem({
       if (room.id !== id || room.locked || (room.finish === finish && !room.floorMaterialId)) continue;
       app.setValue(AppState, 'floorPreviewFinish', finish);
       app.setValue(AppState, 'floorPreviewRoom', id);
+      const sample = roomFloor(editTarget().plan.settings, room, finish);
+      const label = sample.materialId ? 'Default' : FINISH_NAMES[sample.finish];
+      this.floorHeading('Preview · ' + label + ' · Tap to apply');
       break;
     }
   }
@@ -1255,10 +1263,14 @@ export class InspectorSystem extends createSystem({
       text(
         'insp-info',
         face
-          ? `${face.areaSqFt.toFixed(0)} sq ft, ${custom ? custom.name : FINISH_NAMES[floor.finish].toLowerCase()} floor`
+          ? `${face.areaSqFt.toFixed(0)} sq ft · ${custom ? custom.name : floor.finish === 'none' ? 'No finish' : FINISH_NAMES[floor.finish] + ' floor'}`
           : 'Walls around it are no longer closed.',
       );
-      ROOM_CHIPS.forEach((n, i) => pick(`rn-${i}`, r.name === n || r.name.startsWith(`${n} `)));
+      ROOM_CHIPS.forEach((n, i) => {
+        const label = availableRoomName(plan.rooms, n, id);
+        text(`rn-${i}-label`, label);
+        pick(`rn-${i}`, r.name === label);
+      });
       for (const f of FINISHES) pick(`rf-${f}`, !r.floorMaterialId && r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
