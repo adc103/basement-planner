@@ -1,7 +1,7 @@
 // A new user's first room: draw a rectangle (lengths land on whole feet),
 // type a new length (the room stays square), name it and pick a floor with
 // one tap each, then cycle the wall display. Saves screenshots.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -44,7 +44,21 @@ setState(app, 'tool', 'rooms');
 await pinch({ x: 0.2, y: 0, z: -2.4 });
 check('room selected', state(app).selectedKind === 'room');
 await clickUi('rn-1');
+const floorState = () => cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
+const original = floorState();
+await aimPanelControl('rf-tile');
+await sleep(350);
+const sample = floorState();
+check('pointing previews the tile mesh without editing the saved room',
+  state(app).floorPreviewFinish === 'tile' && sample.floorVisible && sample.floorMaterial === 1 &&
+  sample.savedRoomFloor === original.savedRoomFloor, JSON.stringify([state(app).floorPreviewFinish, sample.floorMaterial]));
+await aimPanelControl('insp-close');
+await sleep(300);
+const restored = floorState();
+check('leaving the swatch restores the original floor', !state(app).floorPreviewRoom &&
+  restored.floorMaterial === original.floorMaterial && restored.savedRoomFloor === original.savedRoomFloor);
 await clickUi('rf-lvp');
+check('tap commits LVP and ends the temporary sample', floorState().savedRoomFloor === 'lvp' && !state(app).floorPreviewRoom);
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const textOf = (sel) => cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result.elements?.[0]?.text ?? '';
 check('one tap names it Bedroom', textOf('#insp-title') === 'Bedroom', textOf('#insp-title'));

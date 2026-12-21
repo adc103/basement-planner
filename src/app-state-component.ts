@@ -64,6 +64,9 @@ export const AppState = createComponent('AppState', {
   /** What the Select tool has picked; `selectedId` is its plan id. */
   selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
   selectedId: { type: Types.String, default: '' },
+  /** Temporary floor sample. Never part of plan edits or AI review. */
+  floorPreviewRoom: { type: Types.String, default: '' },
+  floorPreviewFinish: { type: Types.String, default: '' },
   /** Pin type the Pins tool places (a MARKER_TYPES value). */
   objectPreset: { type: Types.String, default: 'outlet' },
   /** Set by the menu's Import room button; the room import consumes it. */

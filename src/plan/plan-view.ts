@@ -28,7 +28,7 @@ import {
   VisibilityState,
   type Entity,
 } from '@iwsdk/core';
-import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, type Plan } from '../core/plan.js';
+import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, FINISHES, type Finish, type Plan } from '../core/plan.js';
 import { planToWorld, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
@@ -453,7 +453,15 @@ export class PlanViewSystem extends createSystem({
     const showReal = layerShown(app, 'realWalls') || !!(mask & 1);
     const showPlanned = layerShown(app, 'planWalls') || !!(mask & 2);
     const hz = (this.world.renderer.xr.getSession() as {frameRate?: number} | null)?.frameRate ?? 90;
-    const motion = this.motion.begin(plan, delta, hz, !session.store.editing && !review.isCurrent(base),
+    const room = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen')
+      ? selectedOf(app, Selection.Room) : '';
+    const candidate = app.getValue(AppState, 'floorPreviewFinish') as Finish;
+    const sample = room && room === app.getValue(AppState, 'floorPreviewRoom') && FINISHES.includes(candidate)
+      ? candidate : undefined;
+    const floorShown = floorLayerVisible(layerShown(app, 'floors'), review, base);
+    const isolated = !floorShown && !!room;
+    const sampleRoom = sample || isolated ? room : '';
+    const motion = this.motion.begin(plan, delta, hz, !sampleRoom && !this.floorInputs[7] && !session.store.editing && !review.isCurrent(base),
       display, inXR, showReal, showPlanned, layerShown(app, 'floors'));
     if (motion) this.motion.outgoing(motion, this.planned, this.customWalls, mesh => {
       const entity = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world) });
@@ -470,7 +478,8 @@ export class PlanViewSystem extends createSystem({
       this.floorInputs[2] !== plan.rooms ||
       this.floorInputs[3] !== plan.settings.defaultFloorFinish ||
       this.floorInputs[4] !== plan.settings.defaultFloorMaterialId ||
-      this.floorInputs[5] !== plan.materials
+      this.floorInputs[5] !== plan.materials || this.floorInputs[6] !== sample || this.floorInputs[7] !== sampleRoom ||
+      this.floorInputs[8] !== isolated
     ) {
       this.floorInputs = [
         plan.nodes,
@@ -478,9 +487,9 @@ export class PlanViewSystem extends createSystem({
         plan.rooms,
         plan.settings.defaultFloorFinish,
         plan.settings.defaultFloorMaterialId,
-        plan.materials,
+        plan.materials, sample, sampleRoom, isolated,
       ];
-      this.drawFloor(plan);
+      this.drawFloor(plan, sampleRoom, isolated, sample);
     }
     const compare = tool !== Tool.Walkthrough && review.isCurrent(base) ? (plan === base ? review.previewPlan : base) : null;
     const fixturePlan = this.fixturePlan;
@@ -552,7 +561,7 @@ export class PlanViewSystem extends createSystem({
       this.highlights.visible = this.removedHighlights.visible = false;
     }
     this.floor.visible =
-      floorLayerVisible(layerShown(app, 'floors'), review, base) &&
+      (isolated || floorShown) &&
       !!this.floor.geometry.getAttribute('position')?.count;
     reportDrawn('floors', this.floor.visible ? 1 : 0);
     // RevealSystem runs later in the frame. Use the same committed sources so
@@ -923,12 +932,12 @@ export class PlanViewSystem extends createSystem({
     object.visible = positions.length > 0;
   }
 
-  private drawFloor(plan: Plan): void {
+  private drawFloor(plan: Plan, sampleRoom: string, isolated: boolean, sample?: Finish): void {
     const positions: number[] = [],
       colors: number[] = [],
       uv: number[] = [];
     const color = new Color(),
-      regions = floorRegions(plan),
+      regions = floorRegions(plan, undefined, undefined, { roomId: sampleRoom, finish: sample, isolated }),
       geometry = new BufferGeometry();
     this.floorMaterials.sync(plan.materials);
     const materials = this.builtinFloorMaterials.slice();

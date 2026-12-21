@@ -59,6 +59,11 @@
     color: #a6cebf;
   }
 
+  .floor-choice { width: 142px; flex-shrink: 0; padding-left: 4px; padding-right: 4px; gap: 7px; }
+  .paint-choice { width: 105px; flex-shrink: 0; padding-left: 3px; padding-right: 3px; gap: 5px; }
+  .finish-label { font-size: 17px; }
+  .finish-sample { width: 24px; height: 24px; border-radius: 6px; border-width: 2px; border-color: #899597; flex-shrink: 0; }
+
   .chips {
     flex-direction: row;
     flex-wrap: wrap;
@@ -239,25 +244,31 @@
         <ButtonLabel>Utility</ButtonLabel>
       </Button>
     </div>
-    <div id="room-floor-head" class="section">Floor</div>
+    <div id="room-floor-head" class="section">Floor · Point to preview, tap to apply</div>
     <div id="room-floor-row" class="chips">
-      <Button class="tactile" id="rf-none" variant="secondary">
-        <ButtonLabel>No finish</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-none" variant="secondary">
+        <div id="rf-none-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-none-label" class="finish-label">No finish</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rf-carpet" variant="secondary">
-        <ButtonLabel>Carpet</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-carpet" variant="secondary">
+        <div id="rf-carpet-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-carpet-label" class="finish-label">Carpet</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rf-lvp" variant="secondary">
-        <ButtonLabel>LVP</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-lvp" variant="secondary">
+        <div id="rf-lvp-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-lvp-label" class="finish-label">LVP</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rf-tile" variant="secondary">
-        <ButtonLabel>Tile</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-tile" variant="secondary">
+        <div id="rf-tile-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-tile-label" class="finish-label">Tile</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rf-concrete" variant="secondary">
-        <ButtonLabel>Concrete</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-concrete" variant="secondary">
+        <div id="rf-concrete-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-concrete-label" class="finish-label">Concrete</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rf-epoxy" variant="secondary">
-        <ButtonLabel>Epoxy</ButtonLabel>
+      <Button class="tactile floor-choice" id="rf-epoxy" variant="secondary">
+        <div id="rf-epoxy-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rf-epoxy-label" class="finish-label">Epoxy</ButtonLabel>
       </Button>
     </div>
     <div id="room-ceiling-head" class="section">Ceiling</div>
@@ -273,17 +284,21 @@
       </Button>
     </div>
     <div id="room-paint-row" class="chips">
-      <Button class="tactile" id="rp-none" variant="secondary">
-        <ButtonLabel>As is</ButtonLabel>
+      <Button class="tactile paint-choice" id="rp-none" variant="secondary">
+        <div id="rp-none-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rp-none-label" class="finish-label">As is</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rp-black" variant="secondary">
-        <ButtonLabel>Paint black</ButtonLabel>
+      <Button class="tactile paint-choice" id="rp-black" variant="secondary">
+        <div id="rp-black-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rp-black-label" class="finish-label">Black</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rp-white" variant="secondary">
-        <ButtonLabel>Paint white</ButtonLabel>
+      <Button class="tactile paint-choice" id="rp-white" variant="secondary">
+        <div id="rp-white-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rp-white-label" class="finish-label">White</ButtonLabel>
       </Button>
-      <Button class="tactile" id="rp-gray" variant="secondary">
-        <ButtonLabel>Paint gray</ButtonLabel>
+      <Button class="tactile paint-choice" id="rp-gray" variant="secondary">
+        <div id="rp-gray-sample" class="finish-sample" style="pointer-events: none"></div>
+        <ButtonLabel id="rp-gray-label" class="finish-label">Gray</ButtonLabel>
       </Button>
     </div>
     <div id="room-height-row" class="row">
