@@ -1,7 +1,7 @@
 import { fixtureFootprint, fixtureTop, objectPresetDimensions, type ObjectPreset } from './fixtures.js';
 import type { Vec2 } from './geom2d.js';
 import type { Plan } from './plan.js';
-import { snapBoxToWall, type BoxSnapResult } from './surfaceSnap.js';
+import { snapBoxToWall, type BoxSnapResult, type PlacementGuide } from './surfaceSnap.js';
 import { swingAxes } from './takeoff.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
 
@@ -40,6 +40,8 @@ export class FloorPlacement {
   private readonly corners = Array.from({ length: 4 }, () => ({ x: 0, y: 0 }));
   private readonly obstacles: Obstacle[] = [];
   private readonly snap: BoxSnapResult = { wallId: '', side: 1, x: 0, y: 0, yaw: 0 };
+  readonly guide: PlacementGuide = { yaw: undefined, anchor: 0, x: 0, y: 0, angle: 0, width: 0 };
+  heading = '';
   snapped = false;
   warning = '';
 
@@ -73,15 +75,20 @@ export class FloorPlacement {
     }
   }
 
-  aim(point: Vec2): void {
+  aim(point: Vec2, turn: -1 | 0 | 1 = 0): void {
+    if (turn) {
+      const yaw = this.pose.yaw + turn * Math.PI / 12;
+      this.guide.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+      this.heading = (Math.round(this.guide.yaw * 180 / Math.PI) + 360) % 360 + '°';
+    }
     const snap = this.preset.group === 'furnishings'
-      ? snapBoxToWall(this.plan, point, this.size, this.snapped ? this.snap : null, this.snap)
+      ? snapBoxToWall(this.plan, point, this.size, this.snapped ? this.snap : null, this.snap, this.guide)
       : null;
     this.snapped = !!snap;
     const p = this.pose;
     p.x = snap?.x ?? point.x;
     p.y = snap?.y ?? point.y;
-    p.yaw = snap?.yaw ?? 0;
+    p.yaw = snap?.yaw ?? this.guide.yaw ?? 0;
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
     for (let i = 0; i < 4; i++) {
       const x = this.size.width * (i === 1 || i === 2 ? .5 : -.5);

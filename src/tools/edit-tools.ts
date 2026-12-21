@@ -68,6 +68,7 @@ import {
   volumeHandlePoint,
   volumeRotatePoint,
   resizeVolume,
+  resizeReadout,
   type RotateHandle,
   type VolumeHandle,
   type VolumeBounds,
@@ -437,6 +438,7 @@ export class EditToolsSystem extends createSystem({
     this.highlight.visible = false;
     this.world.createTransformEntity(this.highlight);
     this.world.createTransformEntity(this.preview.mesh);
+    this.world.createTransformEntity(this.preview.guide);
     this.cleanupFuncs.push(() => this.preview.dispose());
     this.world.createTransformEntity(this.hoverVisual.mesh);
     this.world.createTransformEntity(this.selectedVisual.mesh);
@@ -556,12 +558,19 @@ export class EditToolsSystem extends createSystem({
         if (floor) {
           if (this.placement?.plan !== plan || this.placement.preset !== preset)
             this.placement = new FloorPlacement(plan, preset);
-          this.placement.aim(floor);
+          const stick = this.input.gamepads?.right;
+          const turn = stick?.getAxesEnteringLeft('xr-standard-thumbstick') ? -1
+            : stick?.getAxesEnteringRight('xr-standard-thumbstick') ? 1 : 0;
+          this.placement.aim(floor, turn);
+          if (turn) feedback.emit('detent');
           this.preview.show(this.placement, transform, this.hud, delta);
-        } else this.clearPlacement();
+        } else this.preview.hide(this.hud);
       } else if (!this.armed?.placement || this.armed.placement.plan !== plan ||
                  this.armed.placement.preset !== preset) this.clearPlacement();
-    } else if (this.placement) this.clearPlacement();
+    } else if (this.placement) {
+      if (tool === Placing.box && !this.armed) this.preview.hide(this.hud);
+      else this.clearPlacement();
+    }
 
     const sel = this.input.xr.getSelectState('right');
     const pressed = interaction.selectBlocked;
@@ -614,7 +623,7 @@ export class EditToolsSystem extends createSystem({
         if (tool === Tool.Select && this.hoverHandle) this.beginDrag(this.hoverHandle);
         else this.armed = {
           startedAt: performance.now(),
-          placement: this.placement,
+          placement: this.preview.mesh.visible ? this.placement : undefined,
           wall: this.wallHit,
           aim: { ...this.aim },
         };
@@ -1610,14 +1619,14 @@ export class EditToolsSystem extends createSystem({
     } else if (drag.kind === 'volume-rotate') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       if (v) {
-        const deg = Math.round(((((v.yaw * 180) / Math.PI) % 360) + 360) % 360);
+        const deg = Math.round(((((v.yaw * 180) / Math.PI) % 360) + 360) % 360) % 360;
         this.showDimension(`${deg}\u00b0`, volumeRotatePoint(v), v.z + v.height + 6);
       }
     } else if (drag.kind === 'volume-resize') {
       const v = volumeBounds(plan, drag.handle.id, drag.handle.region);
       if (v)
         this.showDimension(
-          `${formatLength(v.width)} x ${formatLength(v.depth)} x ${formatLength(v.height)}`,
+          resizeReadout(v, drag.handle),
           v,
           v.z + v.height + 6,
         );
@@ -1625,7 +1634,8 @@ export class EditToolsSystem extends createSystem({
       const f = plan.fixtures.find((x) => x.id === (drag.kind === 'pin' ? drag.markerId : drag.id));
       if (f?.shape === 'box' && drag.kind === 'fixture' && drag.walls) {
         const gap = nearestWallGap(drag.walls, f);
-        const label = drag.flush ? (drag.rotated ? Math.round(f.yaw * 180 / Math.PI) + '° · On wall' : 'On wall') : gap <= 72
+        const heading = ((Math.round(f.yaw * 180 / Math.PI) % 360) + 360) % 360;
+        const label = drag.rotated ? heading + (drag.flush ? '° · On wall' : '°') : drag.flush ? 'On wall' : gap <= 72
           ? formatLength(gap) + ' to wall'
           : formatLength(Math.hypot(f.x - drag.grab.x, f.y - drag.grab.y)) + ' moved';
         this.showDimension(label, f, fixtureTop(plan, f) + 6);

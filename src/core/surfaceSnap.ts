@@ -196,11 +196,24 @@ export class BoxWallContact {
   }
 }
 
+/** Placement owns this buffer. The guide spans the footprint projected onto the wall. */
+export interface PlacementGuide {
+  yaw: number | undefined;
+  anchor: number;
+  x: number;
+  y: number;
+  angle: number;
+  width: number;
+}
+
 /** Face-to-back-face distance, in plan inches. A retained face wins until
  * the unsnapped center is pulled past the wider release threshold. */
 export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box: { width: number; depth: number },
-  current: BoxWallSnap | null = null, out?: BoxSnapResult): BoxSnapResult | null {
+  current: BoxWallSnap | null = null, out?: BoxSnapResult, guide?: PlacementGuide): BoxSnapResult | null {
   const previousWall = current?.wallId, previousSide = current?.side;
+  const yaw = guide?.yaw;
+  const c = Math.cos(yaw ?? 0), s = Math.sin(yaw ?? 0);
+  const anchor = guide?.anchor;
   let best: BoxSnapResult | null = null;
   let bestGap = Infinity;
   for (let i = 0; i < plan.walls.length; i++) {
@@ -215,25 +228,38 @@ export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box:
     }
     if (!a || !b) continue;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (length < box.width || length < 0.5) continue;
+    if (length < 0.5) continue;
     const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length;
     const rx = center.x - a.x, ry = center.y - a.y;
     const across = -dy * rx + dx * ry;
     const along = dx * rx + dy * ry;
-    const offset = wall.thickness / 2 + box.depth / 2;
+    const half = yaw === undefined ? box.width / 2 : extent(dx, dy, c, s, box.width, box.depth);
+    if (length + 1e-6 < half * 2) continue;
+    const offset = wall.thickness / 2 + (yaw === undefined ? box.depth / 2 : extent(-dy, dx, c, s, box.width, box.depth));
     const side = across < 0 ? -1 : 1;
-    const gap = Math.abs(Math.abs(across) - offset);
     const retained = previousWall === wall.id && previousSide === side;
+    // Turning alone must not detach a long sofa. Measure release from its original snap.
+    const capture = retained && anchor !== undefined ? anchor : offset;
+    const distance = Math.abs(across);
+    const gap = Math.max(0, Math.min(capture, offset) - distance, distance - Math.max(capture, offset));
     const limit = retained ? BOX_PULL_AWAY_IN : BOX_CAPTURE_IN;
-    if (gap > limit || along < box.width / 2 - limit || along > length - box.width / 2 + limit) continue;
+    if (gap > limit || along < half - limit || along > length - half + limit) continue;
     if (!retained && gap >= bestGap) continue;
-    const u = Math.max(box.width / 2, Math.min(length - box.width / 2, along));
+    const u = Math.max(half, Math.min(length - half, along));
     best = out ?? { wallId: '', side, x: 0, y: 0, yaw: 0 };
     best.wallId = wall.id;
     best.side = side;
     best.x = a.x + dx * u - dy * side * offset;
     best.y = a.y + dy * u + dx * side * offset;
-    best.yaw = Math.atan2(dy, dx) + (side === -1 ? Math.PI : 0);
+    const angle = Math.atan2(dy, dx);
+    best.yaw = yaw ?? (angle + (side === -1 ? Math.PI : 0));
+    if (guide) {
+      guide.anchor = capture;
+      guide.angle = angle;
+      guide.width = half * 2;
+      guide.x = a.x + dx * u - dy * side * wall.thickness / 2;
+      guide.y = a.y + dy * u + dx * side * wall.thickness / 2;
+    }
     if (retained) return best;
     bestGap = gap;
   }

@@ -77,7 +77,9 @@ width steps, duplication and conversion. **Less** returns to the compact view.
 
 A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
-is, raised or lowered an inch at a time). Select planned furniture and tap its width, depth or height to enter
+is, raised or lowered an inch at a time). Before placing a floor object, flick the right stick left or right to turn it 15°.
+The line along the wall shows the snapped footprint. Pinch to place it.
+Select planned furniture and tap its width, depth or height to enter
 an exact size. **Rotate 90°** and **Duplicate** are on the same panel.
 Choose **More** for step-by-step adjustments, elevation, smaller turns and
 locking. **Less** returns to the compact view. Every item can be locked against edits.
