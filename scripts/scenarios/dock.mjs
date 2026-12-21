@@ -97,15 +97,38 @@ for (const [group, options] of Object.entries(choices)) {
     `${layout.panel.computedSize?.width} wide; ${layout.elements.filter((el) => el.state.displayed)
       .map((el) => `${el.id}@${el.layout.relativeCenter?.[0]}±${el.layout.size?.[0] / 2}${el.state.clipped ? ' clipped' : ''}`).join(' ')}`);
 }
+const toolBeforeHover = state(app).tool;
+await aimPanelControl('pick-couch');
+const caption = dockLayout('#object-description').elements[0];
+check('pointing at a couch shows its floor footprint and height without switching tools',
+  caption?.text === 'Couch · floor · 84 × 36 × 34 in' && !caption.state.clipped &&
+  state(app).tool === toolBeforeHover, caption?.text);
 await clickUi('pick-couch');
 const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
 check('a box preset closes the picker and names itself in Done', state(app).tool === 'place'
   && state(app).objectPreset === 'couch' && footerLabel() === 'Done (Couch)' && !shown().has('tool-objects'));
 await clickUi('group-add');
+check('Add offers one recent preset after the first pick',
+  shown().has('recent-0') && !shown().has('recent-1') && dockLayout('#recent-label-0').elements[0]?.text === 'Couch');
 check('Objects still has a static label after a selection', dockLayout('#objects-label').elements[0]?.text === 'Objects');
 check('browsing Add hides unrelated placement controls', !shown().has('tool-done'));
 await clickUi('group-add');
 check('closing Add restores the active object', state(app).objectPreset === 'couch' && shown().has('tool-done'));
+await clickUi('group-add');
+await clickUi('tool-objects');
+check('picker remembers Furniture and hides the recent row', shown().has('pick-table') && !shown().has('recent-0'));
+await clickUi('pick-table');
+await clickUi('tool-done');
+await clickUi('group-add');
+const recent = () => [0,1].map(i => dockLayout('#recent-label-' + i).elements[0]?.text);
+check('the two most recent choices fit in Add', recent().join('|') === 'Table / Desk|Couch' &&
+  fits(dockLayout('#object-recent .recent-choice'), ['recent-0','recent-1']));
+await clickUi('recent-1');
+check('a recent pick goes directly to placement', state(app).tool === 'place' &&
+  state(app).objectPreset === 'couch' && !shown().has('recent-0') && footerLabel() === 'Done (Couch)');
+await clickUi('group-add');
+check('repeating a preset moves it to the front without duplicates', recent().join('|') === 'Couch|Table / Desk');
+await clickUi('group-add');
 await clickUi('tool-done');
 const head = { x: 0, y: 1.6, z: 0 };
 const look = { x: -0.22, y: 1.08, z: -1 };

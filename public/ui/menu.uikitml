@@ -44,7 +44,19 @@
 
   .object-label { font-size: 12px; }
 
-  #object-options { gap: 5px; }
+  #object-options { gap: 5px; justify-content: center; }
+  .preset { flex-direction: column; height: 68px; gap: 4px; padding: 2px; align-items: center; justify-content: center; }
+  .preset-label { font-size: 14px; }
+  .category { width: 98px; padding-left: 1px; padding-right: 1px; }
+  .category-label { font-size: 14px; }
+  .recent-choice { width: 158px; padding-left: 2px; padding-right: 2px; }
+  .profile { width: 28px; height: 24px; align-items: center; justify-content: center; flex-direction: column; pointer-events: none; }
+  .profile-bar { width: 26px; height: 4px; border-radius: 1px; background-color: #699f94; }
+  .profile-cap { width: 14px; height: 3px; background-color: #699f94; }
+  .profile-legs { width: 20px; flex-direction: row; justify-content: space-between; }
+  .profile-leg { width: 4px; height: 15px; background-color: #699f94; }
+  .profile-beam { width: 16px; height: 9px; border-width: 3px; border-color: #699f94; }
+  .profile-elbow { width: 21px; height: 21px; border-left-width: 6px; border-bottom-width: 6px; border-color: #699f94; border-bottom-left-radius: 10px; }
 
   .strip {
     flex-direction: row;
@@ -150,32 +162,83 @@
       </Button>
       <Button class="tactile dock-button" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Objects</ButtonLabel></Button>
     </div>
+    <div id="object-recent" class="object-row" style="display: none; align-items: center">
+      <div class="status" style="width: 74px; font-weight: 600">Recent</div>
+      <Button id="recent-0" class="tactile recent-choice" variant="secondary"><ButtonLabel id="recent-label-0" class="category-label">Object</ButtonLabel></Button>
+      <Button id="recent-1" class="tactile recent-choice" variant="secondary"><ButtonLabel id="recent-label-1" class="category-label">Object</ButtonLabel></Button>
+    </div>
     <div id="object-presets" class="strip" style="display: none; flex-direction: column">
-      <div class="object-row">
+      <div class="object-row" style="align-items: center">
+        <div id="object-description" class="status" style="width: 316px; height: 40px; font-size: 14px">Point at an object for details.</div>
         <Button id="hide-area" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Hide area</ButtonLabel></Button>
       </div>
       <div id="object-groups" class="object-row">
-        <Button id="objects-electrical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Electrical</ButtonLabel></Button>
-        <Button id="objects-mechanical" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Mechanical</ButtonLabel></Button>
-        <Button id="objects-structure" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Structure</ButtonLabel></Button>
-        <Button id="objects-furnishings" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Furnishings</ButtonLabel></Button>
+        <Button id="objects-electrical" class="tactile object-choice category" variant="secondary"><ButtonLabel class="category-label">Electrical</ButtonLabel></Button>
+        <Button id="objects-mechanical" class="tactile object-choice category" variant="secondary"><ButtonLabel class="category-label">Utilities</ButtonLabel></Button>
+        <Button id="objects-structure" class="tactile object-choice category" variant="secondary"><ButtonLabel class="category-label">Structure</ButtonLabel></Button>
+        <Button id="objects-furnishings" class="tactile object-choice category" variant="secondary"><ButtonLabel class="category-label">Furniture</ButtonLabel></Button>
       </div>
       <div id="object-options" class="object-row">
-        <Button id="pick-outlet" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Outlet</ButtonLabel></Button>
-        <Button id="pick-switch" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Switch</ButtonLabel></Button>
-        <Button id="pick-light" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Light</ButtonLabel></Button>
-        <Button id="pick-panel" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Panel</ButtonLabel></Button>
-        <Button id="pick-furnace" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Furnace</ButtonLabel></Button>
-        <Button id="pick-water-heater" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Water heater</ButtonLabel></Button>
-        <Button id="pick-drain" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Drain</ButtonLabel></Button>
-        <Button id="pick-pipe" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Pipe</ButtonLabel></Button>
-        <Button id="pick-post" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Post</ButtonLabel></Button>
-        <Button id="pick-soffit" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Soffit</ButtonLabel></Button>
-        <Button id="pick-wall-frame" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Wall frame / TV</ButtonLabel></Button>
-        <Button id="pick-couch" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Couch</ButtonLabel></Button>
-        <Button id="pick-table" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Table / Desk</ButtonLabel></Button>
-        <Button id="pick-storage" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Storage</ButtonLabel></Button>
-        <Button id="pick-custom-box" class="tactile object-choice" variant="secondary"><ButtonLabel class="object-label">Custom box</ButtonLabel></Button>
+        <Button id="pick-outlet" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><Plug style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-outlet" class="preset-label">Outlet</ButtonLabel>
+        </Button>
+        <Button id="pick-switch" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><ToggleLeft style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-switch" class="preset-label">Switch</ButtonLabel>
+        </Button>
+        <Button id="pick-light" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><Lightbulb style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-light" class="preset-label">Light</ButtonLabel>
+        </Button>
+        <Button id="pick-panel" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><CircuitBoard style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-panel" class="preset-label">Panel</ButtonLabel>
+        </Button>
+        <Button id="pick-furnace" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><Flame style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-furnace" class="preset-label">Furnace</ButtonLabel>
+        </Button>
+        <Button id="pick-water-heater" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><Droplets style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-water-heater" class="preset-label">Water heater</ButtonLabel>
+        </Button>
+        <Button id="pick-drain" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <ButtonIcon><Waves style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-drain" class="preset-label">Drain</ButtonLabel>
+        </Button>
+        <Button id="pick-pipe" class="tactile object-choice preset" variant="secondary" style="width: 98px">
+          <div class="profile"><div class="profile-elbow"></div></div>
+          <ButtonLabel id="preset-label-pipe" class="preset-label">Pipe</ButtonLabel>
+        </Button>
+        <Button id="pick-post" class="tactile object-choice preset" variant="secondary" style="width: 148px">
+          <div class="profile"><div class="profile-cap"></div><div class="profile-leg"></div><div class="profile-cap"></div></div>
+          <ButtonLabel id="preset-label-post" class="preset-label">Post</ButtonLabel>
+        </Button>
+        <Button id="pick-soffit" class="tactile object-choice preset" variant="secondary" style="width: 148px">
+          <div class="profile"><div class="profile-bar"></div><div class="profile-beam"></div></div>
+          <ButtonLabel id="preset-label-soffit" class="preset-label">Soffit</ButtonLabel>
+        </Button>
+        <Button id="pick-wall-frame" class="tactile object-choice preset" variant="secondary" style="width: 78px">
+          <ButtonIcon><Monitor style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-wall-frame" class="preset-label">TV / Art</ButtonLabel>
+        </Button>
+        <Button id="pick-couch" class="tactile object-choice preset" variant="secondary" style="width: 78px">
+          <ButtonIcon><Sofa style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-couch" class="preset-label">Couch</ButtonLabel>
+        </Button>
+        <Button id="pick-table" class="tactile object-choice preset" variant="secondary" style="width: 78px">
+          <div class="profile"><div class="profile-bar"></div><div class="profile-legs"><div class="profile-leg"></div><div class="profile-leg"></div></div></div>
+          <ButtonLabel id="preset-label-table" class="preset-label">Table</ButtonLabel>
+        </Button>
+        <Button id="pick-storage" class="tactile object-choice preset" variant="secondary" style="width: 78px">
+          <ButtonIcon><Archive style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-storage" class="preset-label">Storage</ButtonLabel>
+        </Button>
+        <Button id="pick-custom-box" class="tactile object-choice preset" variant="secondary" style="width: 78px">
+          <ButtonIcon><Box style="width: 24px; height: 24px" /></ButtonIcon>
+          <ButtonLabel id="preset-label-custom-box" class="preset-label">Box</ButtonLabel>
+        </Button>
       </div>
     </div>
     <div id="strip-view" class="strip">
