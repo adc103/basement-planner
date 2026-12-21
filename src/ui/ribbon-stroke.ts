@@ -77,6 +77,14 @@ export class RibbonStroke {
     this.geometry.setDrawRange(0, this.cursor / 3);
     this.geometry.getAttribute('position').needsUpdate = true;
   }
+  /** Reveal from the last point, keeping each capped tube segment intact.
+   * Only for round strokes. The vertex buffer stays unchanged. */
+  revealFromEnd(progress: number): void {
+    const total = this.cursor / 3;
+    const segment = SIDES * 12;
+    const count = Math.min(total, Math.ceil(Math.max(0, progress) * total / segment) * segment);
+    this.geometry.setDrawRange(total - count, count);
+  }
   copyPositions(): Float32Array { return this.positions.slice(0, this.cursor); }
   dispose(): void { this.geometry.dispose(); }
 }

@@ -130,6 +130,9 @@ check('stationary hold leaves the box in place', state(app).selectionInfo === or
 await clickUi('insp-close');
 await pinch({ x: -0.55, y: 0.3, z: -0.50 });
 check('pinching the box selects it', state(app).selectedKind === 'fixture', state(app).selectedKind);
+const focus = spatial();
+check('the selected box keeps its selection colour under the pointer',
+  (focus.hover?.visible ? focus.hover : focus.selected)?.tint === 0xa2e9ff);
 const boxOrb = moveOrb();
 await drag(boxOrb, { x: boxOrb.x - 0.40, y: boxOrb.y, z: boxOrb.z - 0.20 }, true);
 const movedBox = state(app).selectionInfo.split(',').map(Number);
