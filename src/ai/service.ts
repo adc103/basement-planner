@@ -413,6 +413,10 @@ export const aiService = {
               '{"error":"Result too large. Inspect one element by ID."}'});
           }
           signal?.throwIfAborted();
+          const views=await tools.renderViews();
+          if (views.length) messages.push(await jpegMessage(
+            'Images from the app, not from the user, in this order:\n'+views.map((v,i)=>`${i+1}. ${v.label}`).join('\n'),
+            views.map(v=>v.image),signal));
         }
       } catch (error) {
         if (tools?.used) throw error;
