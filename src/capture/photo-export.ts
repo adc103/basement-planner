@@ -64,7 +64,8 @@ export async function archiveFiles(r:CaptureRecord,report:string){
   async function optional(name:string,make:()=>Promise<Uint8Array>){
     try{files[name]=await make();}catch{warnings.push(name+' unavailable');}
   }
-  if(r.original)await optional('original.png',()=>png(r.original!));
+  const original=r.original;
+  if(original)await optional('original.png',async()=>'toBlob' in original?png(original):new Uint8Array(await original.arrayBuffer()));
   if(f)await optional('depth.png',async()=>{
     const ctx=surface(f.width,f.height),image=ctx.createImageData(f.width,f.height);
     paintGuide(f,image.data);ctx.putImageData(image,0,0);
@@ -110,6 +111,20 @@ export async function archiveFiles(r:CaptureRecord,report:string){
   return files;
 }
 
-export async function exportCapture(r:CaptureRecord,report:string){
-  return new Blob([zipSync(await archiveFiles(r,report),{level:0}).slice().buffer],{type:'application/zip'});
+// One shot keeps its files at the top of the ZIP. Several get a folder each, oldest first.
+export async function exportCaptures(records:readonly CaptureRecord[],report:string,progress?:(shot:number)=>void){
+  const files:Record<string,Uint8Array>={};
+  for(const [i,record] of records.entries()){
+    progress?.(i+1);
+    const folder=records.length>1?'shot-'+String(i+1).padStart(2,'0')+'/':'';
+    for(const [name,data] of Object.entries(await archiveFiles(record,report))){
+      if(folder&&name==='report.txt')files[name]=data;
+      else files[folder+name]=data;
+    }
+  }
+  return new Blob([zipSync(files,{level:0}).slice().buffer],{type:'application/zip'});
+}
+
+export function exportCapture(r:CaptureRecord,report:string){
+  return exportCaptures([r],report);
 }

@@ -7,20 +7,33 @@ export type CaptureEvidence={
   meshes?:{label:string;matrix:number[];vertices:Float32Array;indices:Uint32Array}[];
 };
 export type CaptureRecord={
-  timestamp:string; photo:Blob;guide?:Blob;context?:AIPhotoContext;original?:HTMLCanvasElement;
+  timestamp:string; photo:Blob;guide?:Blob;context?:AIPhotoContext;original?:HTMLCanvasElement|Blob;
   frame?:Frame;evidence:CaptureEvidence;attempts:Attempt[];diagnostics:Record<string,unknown>;
 };
 
-// One shutter only, detached from texture disposal and provider payloads.
-// No storage, raw chat, media device IDs, or automatic uploads.
-let latest:CaptureRecord|undefined;
-export function rememberCapture(record:CaptureRecord){latest=record;}
-export function lastCapture(){return latest;}
-export function discardCapture(){latest=undefined;}
+// The last few shutters, oldest first, detached from texture disposal and provider
+// payloads. No storage, raw chat, media device IDs, or automatic uploads.
+export const MAX_CAPTURES=10;
+let shots:CaptureRecord[]=[];
+export function rememberCapture(record:CaptureRecord){
+  const previous=shots.at(-1);
+  if(previous)shrink(previous);
+  shots=[...shots,record].slice(-MAX_CAPTURES);
+}
+export function allCaptures():readonly CaptureRecord[]{return shots;}
+export function lastCapture(){return shots.at(-1);}
+export function discardCapture(){shots=[];}
 export function recordAttempt(f:Frame|undefined,attempt:Attempt){
-  if(!latest||!f||latest.frame!==f)return;
-  if(latest.attempts.length>=40)latest.attempts.shift();
-  latest.attempts.push(attempt);
+  const shot=f&&shots.find(s=>s.frame===f);
+  if(!shot)return;
+  if(shot.attempts.length>=40)shot.attempts.shift();
+  shot.attempts.push(attempt);
+}
+// A full camera frame is several megabytes as a canvas. Older shots keep it as PNG.
+function shrink(record:CaptureRecord){
+  const canvas=record.original;
+  if(!canvas||!('toBlob' in canvas))return;
+  canvas.toBlob(blob=>{if(blob)record.original=blob;},'image/png');
 }
 
 type MeshData={meshSpace:XRSpace;semanticLabel?:string;vertices:Float32Array;indices:Uint32Array};

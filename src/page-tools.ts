@@ -1,4 +1,4 @@
-import {discardCapture,lastCapture} from './capture/photo-diagnostics.js';
+import {allCaptures,discardCapture} from './capture/photo-diagnostics.js';
 import type { PlanSession } from './app/planSession.js';
 import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
 import { captureService } from './capture/capture-service.js';
@@ -188,23 +188,26 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   const report=()=>buildReport(reportInput(session), { userAgent: navigator.userAgent, url: location.href, version: __APP_VERSION__ });
   const zipBtn=doc.getElementById('export-photo-debug') as HTMLButtonElement|null;
   const clearBtn=doc.getElementById('clear-photo-debug');
-  const clear=()=>{discardCapture();say('Debug capture cleared.');};
+  const clear=()=>{discardCapture();say('Debug captures cleared.');};
   const downloadCapture=async()=>{
-    const record=lastCapture();
-    if(!record)return say('Take a camera photo in mixed reality first. Stay in this tab.');
+    const records=allCaptures(),newest=records.at(-1);
+    if(!newest)return say('Take a camera photo in mixed reality first. Stay in this tab.');
     if(!zipBtn||zipBtn.disabled)return;
     zipBtn.disabled=true;
-    say('Preparing the capture ZIP…');
+    const count=records.length,shots=count===1?'1 shot':count+' shots';
+    say('Preparing the capture ZIP ('+shots+')…');
     try{
-      const {exportCapture}=await import('./capture/photo-export.js');
-      const blob=await exportCapture(record,report());
-      if(record!==lastCapture())return;
+      const {exportCaptures}=await import('./capture/photo-export.js');
+      const blob=await exportCaptures(records,report(),shot=>{if(count>1)say('Preparing shot '+shot+' of '+count+'…');});
+      if(!allCaptures().includes(newest))return;
       const a=doc.createElement('a'),url=URL.createObjectURL(blob);
-      a.href=url;a.download='quest-capture-'+record.timestamp.replace(/[:.]/g,'-')+'.zip';
+      const prefix=count===1?'quest-capture-':'quest-captures-'+count+'-';
+      a.href=url;a.download=prefix+newest.timestamp.replace(/[:.]/g,'-')+'.zip';
       doc.body.appendChild(a);
       try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-      say(record.frame?'Capture ZIP prepared. Check Downloads.':'ZIP prepared without verified depth. Check Downloads.');
-    }catch{say('Could not create the ZIP. The debug capture is still in memory.');}
+      const unverified=records.filter(r=>!r.frame).length;
+      say('Capture ZIP prepared with '+shots+'. Check Downloads.'+(unverified?' '+unverified+' without verified depth.':''));
+    }catch{say('Could not create the ZIP. The debug captures are still in memory.');}
     finally{zipBtn.disabled=false;}
   };
   zipBtn?.addEventListener('click',downloadCapture);

@@ -4,7 +4,7 @@ import {INCH_M} from './core/units.js';
 import {sizeAtHit} from './core/local-size.js';
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
-import { discardCapture,lastCapture } from './capture/photo-diagnostics.js';
+import { allCaptures,discardCapture } from './capture/photo-diagnostics.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -438,7 +438,6 @@ export class WorkspaceSystem extends createSystem({
         if (this.request.busy || this.voice.busy) return;
         const photo = this.attachments.photos.splice(i, 1)[0];
         if (photo) {
-          if(lastCapture()?.photo===photo.blob)discardCapture();
           disposeWorkspacePhoto(photo);
           this.paintPhotos();
         }
@@ -1076,7 +1075,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelAIRequest();
     this.cancelVoice();
     this.request.forget();
-    clearDebugReply();discardCapture();
+    clearDebugReply();
     this.conversation.reset();
     this.passiveSelection = null;
     this.lastSubject = null;
@@ -1808,7 +1807,7 @@ export class WorkspaceSystem extends createSystem({
       return;
     }
     if (this.attachments.photos.length >= MAX_PHOTOS) {
-      const message = 'Four photos attached. Open chat to remove one before taking another.';
+      const message = 'Four photos attached. Remove one or start a new chat before taking another.';
       this.say(message);
       return;
     }
@@ -1892,7 +1891,8 @@ export class WorkspaceSystem extends createSystem({
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
-      this.say(this.attachments.photos.length+'/4 photos attached. '+(shot.photo.guide?'Depth guide included for AI. ':'')+hint);
+      const saved=allCaptures().length;
+      this.say(this.attachments.photos.length+'/4 photos attached. '+(saved?saved+(saved===1?' shot':' shots')+' saved for export. ':'')+(shot.photo.guide?'Depth guide included for AI. ':'')+hint);
     }
     else this.say('The browser could not provide a camera frame. Check camera permission and try again.', 'error');
   }
