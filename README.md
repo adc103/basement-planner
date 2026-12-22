@@ -236,12 +236,14 @@ in this memory. It does not modify the saved plan.
 After the reply, leave mixed reality in the same tab and open **Plans &
 Variants → Diagnostics → Export capture ZIP**. Keep the ZIP private. It
 can include the camera image, room geometry, the debug report with the
-latest reply, and local measurement data. Only the latest shutter stays
-in memory. Clear it with **Clear debug capture**, a new chat or a reload.
+latest reply, and local measurement data. The last 10 shots stay in
+memory, and one export holds them all, in folders `shot-01` (oldest) and
+up. Removing a photo or starting a new chat keeps them. Clear them with
+**Clear debug capture** or a reload.
 The standard clipboard report does not contain the archive.
 
 From a checkout with dependencies installed, run
-`npx tsx scripts/replay-photo.ts /path/to/quest-capture.zip` to compare
+`npx tsx scripts/replay-photo.ts /path/to/quest-capture.zip [shot]` to compare
 recorded measurements with fresh point, span, surface and corner results
 using the saved depth grid. No API key or headset is needed. The ZIP
 contains capture.json with coordinate conventions and any missing

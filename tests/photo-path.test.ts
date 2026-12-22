@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {measurePath,projectDepth} from '../src/core/photo-path';
 import {type Frame,type UV,project,reconstruct} from '../src/core/photo-measure';
 import {rgbCamera} from '../src/core/quest-photo';
-import {discardCapture,lastCapture,recordAttempt,rememberCapture,type CaptureRecord} from '../src/capture/photo-diagnostics';
+import {allCaptures,discardCapture,lastCapture,MAX_CAPTURES,recordAttempt,rememberCapture,type CaptureRecord} from '../src/capture/photo-diagnostics';
 
 function panel():Frame{
   // A vertical circular surface, with no horizontal top.
@@ -40,7 +40,8 @@ it('projects tilted RGB rays and rejects a gap without connecting other spans',(
   expect(result.segments[0]).toBeTruthy();
   expect(result.segments.slice(1)).toEqual([null,null]);
 });
-it('retains one shutter only and ignores other frames and late results after clear',()=>{
+it('records attempts on the matching shot and ignores other frames and late results after clear',()=>{
+  discardCapture();
   const f=panel(),r:CaptureRecord={photo:new Blob(),frame:f,evidence:{},timestamp:'test',diagnostics:{},attempts:[]};
   rememberCapture(r);
   const attempt={name:'probeSurface',args:{photoIndex:0},result:{}};
@@ -65,4 +66,26 @@ it('round trips binary depth and capture metadata even when previews are unavail
   expect(meta.frame.pose).toEqual(f.pose);
   expect(meta.frame.mm).toBeUndefined();
   expect(meta.verified).toBe(true);
+});
+
+it('keeps the last shots, oldest first, and exports each in its own folder',async()=>{
+  const {exportCaptures}=await import('../src/capture/photo-export');
+  const {unzipSync,strFromU8}=await import('fflate');
+  const shot=(name:string):CaptureRecord=>({timestamp:name,photo:new Blob([name]),frame:panel(),
+    evidence:{},diagnostics:{},attempts:[]});
+  discardCapture();
+  for(let i=0;i<MAX_CAPTURES+2;i++)rememberCapture(shot('s'+i));
+  expect(allCaptures().map(r=>r.timestamp)).toEqual(Array.from({length:MAX_CAPTURES},(_,i)=>'s'+(i+2)));
+  const first=allCaptures()[0]!;
+  recordAttempt(first.frame,{name:'probeSurface',args:{photoIndex:0},result:{}});
+  expect(first.attempts).toHaveLength(1);
+  expect(lastCapture()?.attempts).toHaveLength(0);
+  const blob=await exportCaptures(allCaptures().slice(0,2),'report');
+  const files=unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  expect(strFromU8(files['report.txt']!)).toBe('report');
+  expect(strFromU8(files['shot-01/photo.jpg']!)).toBe('s2');
+  expect(strFromU8(files['shot-02/photo.jpg']!)).toBe('s3');
+  expect(JSON.parse(strFromU8(files['shot-02/capture.json']!)).timestamp).toBe('s3');
+  expect(files['photo.jpg']).toBeUndefined();
+  discardCapture();expect(allCaptures()).toHaveLength(0);
 });
