@@ -89,3 +89,17 @@ it('keeps the last shots, oldest first, and exports each in its own folder',asyn
   expect(files['photo.jpg']).toBeUndefined();
   discardCapture();expect(allCaptures()).toHaveLength(0);
 });
+
+it('puts each question, its answer and its steps in the export, without the key',async()=>{
+  const {exportCaptures}=await import('../src/capture/photo-export');
+  const {recordExchange}=await import('../src/capture/photo-diagnostics');
+  const {unzipSync,strFromU8}=await import('fflate');
+  discardCapture();
+  const f=panel();
+  const r:CaptureRecord={timestamp:'t',photo:new Blob(['rgb']),frame:f,evidence:{},diagnostics:{},attempts:[]};
+  recordExchange({at:'t',model:'m',question:'How big?',seconds:12.3,reply:'30 in',tools:[{name:'viewPhoto',arguments:'{}'}],frames:[f,undefined]});
+  const files=unzipSync(new Uint8Array(await (await exportCaptures([r],'report')).arrayBuffer()));
+  expect(JSON.parse(strFromU8(files['questions.json']!))).toEqual([{at:'t',model:'m',question:'How big?',seconds:12.3,
+    reply:'30 in',tools:[{name:'viewPhoto',arguments:'{}'}],photos:['this shot','not kept']}]);
+  discardCapture();
+});

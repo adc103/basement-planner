@@ -22,7 +22,23 @@ export function rememberCapture(record:CaptureRecord){
 }
 export function allCaptures():readonly CaptureRecord[]{return shots;}
 export function lastCapture(){return shots.at(-1);}
-export function discardCapture(){shots=[];}
+export function discardCapture(){shots=[];asked=[];}
+
+// What was asked about the photos and what came back, for the private ZIP only.
+export type Exchange={
+  at:string;model:string;question:string;seconds:number;reply?:string;error?:string;
+  tools:{name:string;arguments:string;error?:string}[];frames:(Frame|undefined)[];
+};
+let asked:Exchange[]=[];
+/** Returns the entry so a failure after the reply can still be noted on it. */
+export function recordExchange(entry:Exchange){asked=[...asked,entry].slice(-30);return entry;}
+/** Exchanges with each photo named by its folder in the export. */
+export function exchangeLog(records:readonly CaptureRecord[]=shots){
+  return asked.map(({frames,...rest})=>({...rest,photos:frames.map(f=>{
+    const i=f?records.findIndex(r=>r.frame===f):-1;
+    return i<0?'not kept':records.length>1?'shot-'+String(i+1).padStart(2,'0'):'this shot';
+  })}));
+}
 export function recordAttempt(f:Frame|undefined,attempt:Attempt){
   const shot=f&&shots.find(s=>s.frame===f);
   if(!shot)return;

@@ -4,7 +4,7 @@ import {INCH_M} from './core/units.js';
 import {sizeAtHit} from './core/local-size.js';
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
-import { allCaptures,discardCapture } from './capture/photo-diagnostics.js';
+import { allCaptures,discardCapture, recordExchange, type Exchange } from './capture/photo-diagnostics.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -1174,6 +1174,9 @@ export class WorkspaceSystem extends createSystem({
     const request = this.request.start(session, userMessage);
     const pending = shortcut ? inputs : this.takePendingDraft(draft);
     const measurements: string[] = [];
+    const startedAt = performance.now();
+    let logQuestion: ((outcome: { reply: string } | { error: string }) => Exchange) | undefined;
+    let logged: Exchange | undefined;
     if (!shortcut) this.clearTranscript();
     this.refreshChatControls(true);
     this.chat?.beginAssistantTurn();
@@ -1187,6 +1190,10 @@ export class WorkspaceSystem extends createSystem({
       const requestEpoch=roomState.alignmentEpoch;
       const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects,photos:pending.photos,epoch:roomState.alignmentEpoch},review,
         editor.recentPreviewEdits(),this.conversation.choices(session));
+      const asked=pending.photos;
+      if (asked.length) logQuestion = outcome => recordExchange({ at: new Date().toISOString(), model: config.model,
+        question: prompt, seconds: Math.round((performance.now() - startedAt) / 100) / 10,
+        tools: tools.calls, frames: asked.map(p => p.frame), ...outcome });
       const result=await aiService.ask({
         tools,
         visibleMeasurement: shortcut ? undefined : this.markings.preview.context(),
@@ -1221,6 +1228,7 @@ export class WorkspaceSystem extends createSystem({
           this.setProgress(stage);
         },
       });
+      logged = logQuestion?.({ reply: result.reply });
       if (!this.request.current(request)) return;
       if(tools.used&&pending.photos.some(p=>!!p.frame||!!p.context?.pointerHit)&&(!roomState.ready||roomState.alignmentEpoch!==requestEpoch))
         throw Error('Room alignment changed. Retake the spatial photo.');
@@ -1259,6 +1267,9 @@ export class WorkspaceSystem extends createSystem({
       openCamera = result.action === 'openCamera';
       if (voiceMode && this.voiceReplies) void this.voice.playback.play(config, response);
     } catch (error) {
+      const failure = error instanceof Error ? error.message : 'Failed';
+      if (logged) logged.error = failure;
+      else logQuestion?.({ error: failure });
       if (this.request.current(request)) {
         this.chat?.popPendingTurn(this.request.message);
         if (!shortcut) {

@@ -1,7 +1,8 @@
 import {strToU8,zipSync} from 'fflate';
+import {redactAISecrets} from '../ai/config.js';
 import {lenses,projectDepth} from '../core/photo-path.js';
 import type {Frame,UV} from '../core/photo-measure.js';
-import type {CaptureRecord} from './photo-diagnostics.js';
+import {exchangeLog,type CaptureRecord} from './photo-diagnostics.js';
 import {paintGuide} from './depth-guide.js';
 
 function surface(w:number,h:number){
@@ -122,6 +123,7 @@ export async function exportCaptures(records:readonly CaptureRecord[],report:str
       else files[folder+name]=data;
     }
   }
+  files['questions.json']=strToU8(redactAISecrets(JSON.stringify(exchangeLog(records),null,2)));
   return new Blob([zipSync(files,{level:0}).slice().buffer],{type:'application/zip'});
 }
 
