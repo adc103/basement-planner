@@ -31,14 +31,56 @@ export function loadSavedPlan(storage: KV | null = defaultStorage()): { plan: Pl
   try {
     return { plan: planFromJson(raw), restored: true };
   } catch {
-    return { plan: createEmptyPlan(), restored: false, warning: 'The saved plan could not be read, so a new plan is open. It replaces the old one on the next change.' };
+    const warning = keepUnreadable(raw, storage)
+      ? 'The saved plan could not be read, so a new plan is open. A copy of the old one is kept: download it under Plans & Variants.'
+      : 'The saved plan could not be read and could not be copied, so nothing will be saved over it. Changes now will not be saved.';
+    return { plan: createEmptyPlan(), restored: false, warning };
   }
 }
+
+/** Saved plans that could not be read are set aside here and never written over. */
+const UNREADABLE = [1, 2, 3, 4, 5].map(n => `${KEY}:unreadable-${n}`);
+
+function keepUnreadable(raw: string, storage: KV): boolean {
+  try {
+    for (const key of UNREADABLE) {
+      const kept = storage.getItem(key);
+      if (kept === raw) return true;
+      if (kept === null) {
+        storage.setItem(key, raw);
+        return true;
+      }
+    }
+  } catch { /* Full or blocked storage: the caller must not overwrite. */ }
+  return false;
+}
+
+/** The set-aside plan text, oldest first. */
+export function readUnreadablePlans(storage: KV | null = defaultStorage()): string[] {
+  try {
+    return UNREADABLE.map(key => storage?.getItem(key) ?? null).filter((v): v is string => v !== null);
+  } catch {
+    return [];
+  }
+}
+
+/** The last text this page wrote, so autosave need not re-read its own plan. */
+const written = new WeakMap<KV, string>();
 
 export function savePlan(plan: Plan, storage: KV | null = defaultStorage()): boolean {
   if (!storage) return false;
   try {
-    storage.setItem(KEY, JSON.stringify(PlanSchema.parse(plan)));
+    const text = JSON.stringify(PlanSchema.parse(plan));
+    const current = storage.getItem(KEY);
+    if (current !== null && current !== written.get(storage)) {
+      try {
+        planFromJson(current);
+      } catch {
+        if (!keepUnreadable(current, storage)) return false;
+      }
+    }
+    storage.setItem(KEY, text);
+    written.set(storage, text);
     return true;
   } catch (e) {
     console.warn('[planner] could not save plan', e);

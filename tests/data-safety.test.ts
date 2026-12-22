@@ -7,7 +7,7 @@ import { addWallBetween } from '../src/core/ops';
 import { createPlanSession } from '../src/app/planSession';
 import { readLayoutVariants } from '../src/app/plan-variants';
 import { createEmptyPlan, FixtureSchema, RoomSchema } from '../src/core/plan';
-import { loadSavedPlan, savePlan } from '../src/core/persistence';
+import { loadSavedPlan, readUnreadablePlans, savePlan } from '../src/core/persistence';
 import { setWholeFloorFinish } from '../src/core/flooring';
 import { reconcileScanFixtures } from '../src/core/roomScan';
 import { PlanStore } from '../src/core/store';
@@ -33,7 +33,27 @@ afterEach(() => {
 });
 
 describe('saved plans and variants', () => {
-  it('opens a new plan over unreadable data, replaces it on save, and rejects invalid plans', () => {
+  it('keeps every unreadable plan and never writes over one it cannot copy', () => {
+    const storage = memoryStorage();
+    storage.setItem(PLAN_KEY, 'first broken');
+    expect(savePlan(createEmptyPlan(), storage)).toBe(true);
+    storage.setItem(PLAN_KEY, 'second broken');
+    expect(loadSavedPlan(storage).warning).toContain('copy of the old one is kept');
+    expect(readUnreadablePlans(storage)).toEqual(['first broken', 'second broken']);
+
+    const full = memoryStorage();
+    full.setItem(PLAN_KEY, 'precious');
+    const set = full.setItem;
+    full.setItem = (key, value) => {
+      if (key !== PLAN_KEY) throw Error('quota');
+      set(key, value);
+    };
+    expect(loadSavedPlan(full).warning).toContain('nothing will be saved over it');
+    expect(savePlan(createEmptyPlan(), full)).toBe(false);
+    expect(full.getItem(PLAN_KEY)).toBe('precious');
+  });
+
+  it('opens a new plan over unreadable data, keeps a copy of it, and rejects invalid plans', () => {
     const storage = memoryStorage();
     storage.setItem(PLAN_KEY, '{broken JSON');
     const session = createPlanSession({ storage });
