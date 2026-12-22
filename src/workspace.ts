@@ -74,6 +74,7 @@ import { setSpatialParam } from './app/spatial-surface-actions.js';
 const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
 
 const PROGRESS: Record<AIProgress, string> = {
+  viewPhoto: 'Looking closer',
   measurePhoto: 'Measuring photo endpoints',
   probeSurface: 'Checking the physical surface',
   inspectPhotoRegion: 'Finding visible edges',

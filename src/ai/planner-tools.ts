@@ -1,4 +1,5 @@
 import {recordAttempt} from '../capture/photo-diagnostics.js';
+import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
 import {measureSurface} from '../core/photo-surface.js';
@@ -31,6 +32,8 @@ const index=z.number().int().min(0).max(3);
 const sample=z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional()});
 const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measureId:id,end:z.enum(['a','b'])})]);
 const schemas={
+  viewPhoto:z.strictObject({photoIndex:index,view:z.enum(['photo','depth-guide']).optional(),
+    box:z.tuple([unit,unit,unit,unit]).optional(),outline:z.array(uv).min(1).max(16).optional()}),
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
   inspectPhotoRegion:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28).optional(),at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
@@ -57,6 +60,7 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
+  viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
   inspectPhotoRegion:'Name the object with subject (up to 28 characters). For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
@@ -80,7 +84,7 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
 type Color = Extract<SurfaceAction,{kind:'previewMaterial'}>;
 type Choices = {current:Color;other?:Color};
 type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {
-  photos?:readonly {frame?:Frame;guide?:Blob;context?:import('../core/aiContext.js').AIPhotoContext}[];
+  photos?:readonly {blob?:Blob;frame?:Frame;guide?:Blob;context?:import('../core/aiContext.js').AIPhotoContext}[];
   epoch?:number;
   viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
 
@@ -100,6 +104,8 @@ function changes(draft:ProposalReview) {
 /** One detached, bounded transaction. Only the workspace can publish it. */
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
+  private views:{photo:Blob;spec:PhotoViewSpec;label:string}[]=[];
+  private viewCount=0;
   preview?:Measurement;
   previewFrame?:Frame;
 
@@ -171,6 +177,7 @@ export class PlannerTurn {
       if(d.type!=='function')return true;
       const name=d.function.name;
       if(name==='measurePhoto')return aligned;
+      if(name==='viewPhoto')return !!frames?.some(p=>p.blob);
       return hasDepth||!['probeSurface','inspectObject','inspectPhotoRegion'].includes(name);
     });
   }
@@ -181,7 +188,7 @@ export class PlannerTurn {
   get pending() {return this.publishable && this.existing && this.dirty ? this.draft : undefined;}
   get swatches() {return this.colors;}
   batch(calls:FunctionCall[]) {
-    if (++this.rounds>5 || (this.count+=calls.length)>12) throw Error('AI tool limit reached. Try a smaller request.');
+    if (++this.rounds>8 || (this.count+=calls.length)>16) throw Error('AI tool limit reached. Try a smaller request.');
     for (const c of calls) {
       if (this.ids.has(c.id)) throw Error('Duplicate AI tool call. Nothing was applied.');
       this.ids.add(c.id);
@@ -212,6 +219,25 @@ export class PlannerTurn {
     this.dirty=true;
     this.failure=undefined;
   }
+  /** At most eight images a turn, so a confused model cannot keep looking. */
+  private queueView(photoIndex:number,view:'photo'|'depth-guide',spec:PhotoViewSpec,why:string){
+    const entry=this.input.photos?.[photoIndex];
+    const photo=view==='depth-guide'?entry?.guide:entry?.blob;
+    if(!photo||this.views.length>=4||this.viewCount>=8)return false;
+    this.viewCount++;
+    this.views.push({photo,spec,label:why+', photo '+photoIndex+' '+view+', showing box '+
+      JSON.stringify(viewBox(spec).map(v=>Math.round(v*1000)/1000))});
+    return true;
+  }
+  /** Draws the queued images. One that cannot be drawn is left out. */
+  async renderViews(){
+    const out:{label:string;image:Blob}[]=[];
+    for(const v of this.views.splice(0)){
+      try{out.push({label:v.label,image:await renderPhotoView(v.photo,v.spec)});}
+      catch{ /* The measurement itself still stands. */ }
+    }
+    return out;
+  }
   execute(call:FunctionCall, progress:(name:Name)=>void): unknown {
     const trace:unknown[]=[];
     const result=this.run(call,progress,trace);
@@ -221,6 +247,11 @@ export class PlannerTurn {
       try{
         const args=schemas[name].parse(JSON.parse(call.function.arguments));
         recordAttempt(this.input.photos?.[args.photoIndex]?.frame,{name,args,result,trace});
+        if(name==='inspectPhotoRegion'){
+          // Show the model where its marks landed, even when the fit failed.
+          const q=schemas.inspectPhotoRegion.parse(args),marks=q.outline??q.corners??q.points;
+          if(q.view&&marks)this.queueView(q.photoIndex,q.view,{points:marks,closed:!q.points},'Your marked points');
+        }
       }catch{ /* Invalid arguments never enter the archive. */ }
     }
     return result;
@@ -228,7 +259,7 @@ export class PlannerTurn {
   private run(call:FunctionCall,progress:(name:Name)=>void,trace:unknown[]):unknown{
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -253,6 +284,12 @@ export class PlannerTurn {
         case 'probeSurface': {
           const {f,at}=this.sample(schemas.probeSurface.parse(args));
           return {...probe(f,at),source:'estimated XR depth'};
+        }
+        case 'viewPhoto': {
+          const a=schemas.viewPhoto.parse(args);
+          if(!this.queueView(a.photoIndex,a.view??'photo',{box:a.box,points:a.outline,closed:true},'Requested view'))
+            throw Error('No image available, or the image limit for this request is reached.');
+          return {attached:'The image follows.'};
         }
         case 'inspectPhotoRegion': {
           const query=schemas.inspectPhotoRegion.parse(args);
