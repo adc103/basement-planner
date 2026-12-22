@@ -104,6 +104,8 @@ function changes(draft:ProposalReview) {
 /** One detached, bounded transaction. Only the workspace can publish it. */
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
+  /** Every tool call this turn, including the looks that measure nothing. */
+  readonly calls:{name:string;arguments:string;error?:string}[]=[];
   private views:{photo:Blob;spec:PhotoViewSpec;label:string}[]=[];
   private viewCount=0;
   preview?:Measurement;
@@ -242,6 +244,8 @@ export class PlannerTurn {
     const trace:unknown[]=[];
     const result=this.run(call,progress,trace);
     const name=call.function.name;
+    const error=(result as {error?:string}|undefined)?.error;
+    this.calls.push({name,arguments:call.function.arguments.slice(0,2000),...(error?{error}:{})});
     // Only schema-validated measurement arguments enter the private replay.
     if(name==='inspectPhotoRegion'||name==='probeSurface'||name==='measurePhoto'){
       try{

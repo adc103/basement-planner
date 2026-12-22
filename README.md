@@ -236,7 +236,9 @@ in this memory. It does not modify the saved plan.
 After the reply, leave mixed reality in the same tab and open **Plans &
 Variants → Diagnostics → Export capture ZIP**. Keep the ZIP private. It
 can include the camera image, room geometry, the debug report with the
-latest reply, and local measurement data. The last 10 shots stay in
+latest reply, and local measurement data. `questions.json` lists each
+photo question with its answer or error, the model, the seconds it took and
+every tool call. The last 10 shots stay in
 memory, and one export holds them all, in folders `shot-01` (oldest) and
 up. Removing a photo or starting a new chat keeps them. Clear them with
 **Clear debug capture** or a reload.
