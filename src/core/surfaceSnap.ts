@@ -266,12 +266,18 @@ export function snapBoxToWall(plan: Plan, center: { x: number; y: number }, box:
   return best;
 }
 
-/** Soft attraction to 15-degree headings, retaining continuous rotation. */
+/** Hold exact 15° headings through small aim changes. Ease out with zero
+ * slope at the hold boundary and unit slope between adjacent headings. */
 export function detentYaw(yaw: number): number {
   const step = Math.PI / 12;
   const nearest = Math.round(yaw / step) * step;
   const offset = yaw - nearest;
-  return yaw - offset * 0.85 * (1 - Math.abs(offset) / (step / 2)) ** 2;
+  const hold = step / 10;
+  if (Math.abs(offset) <= hold) return nearest;
+  const half = step / 2;
+  const t = (Math.abs(offset) - hold) / (half - hold);
+  const distance = t * t * (half * (3 - 2 * t) + (half - hold) * (t - 1));
+  return nearest + Math.sign(offset) * distance;
 }
 
 /** Horizontal distance in inches from the oriented box to the nearest finite

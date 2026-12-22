@@ -41,8 +41,8 @@ it('uses a short arc across north and stays inside reserved capacity', () => {
 
 it('ticks on entering a heading in either direction, including fast passes', () => {
   expect(crossedHeading(7 * rad, 8 * rad)).toBe(false);
-  expect(crossedHeading(14 * rad, 14.8 * rad)).toBe(true);
-  expect(crossedHeading(14.8 * rad, 15.1 * rad)).toBe(false);
+  expect(crossedHeading(14 * rad, 15 * rad)).toBe(true);
+  expect(crossedHeading(15 * rad, 15.1 * rad)).toBe(false);
   expect(crossedHeading(18 * rad, 12 * rad)).toBe(true);
   expect(crossedHeading(359 * rad, rad)).toBe(true);
   expect(crossedHeading(0, -rad)).toBe(false);

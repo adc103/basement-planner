@@ -12,15 +12,16 @@ export function turnDelta(start: number, end: number): number {
 export function crossedHeading(from: number, to: number): boolean {
   const a = from / step;
   const b = a + turnDelta(from, to) / step;
-  // The soft detent can settle just short of its center. Count the first
-  // entry within half a degree, or a fast pass across the entire band.
-  const band = 0.5 / 15;
+  // Ignore floating point noise at exact marks. A fast pass may skip
+  // the held band entirely and should still tick once.
+  const band = 1e-8;
   return b > a ? Math.floor(b + band) > Math.floor(a + band)
     : Math.ceil(b - band) < Math.ceil(a - band);
 }
 
 /** Reused line endpoints. Inputs in plan inches, output in plan-space metres. */
 export class EditRuler {
+  onHeading = false;
   readonly points: number[] = [];
   static readonly capacity = 2 * (36 + 2 + 13);
 
@@ -36,6 +37,7 @@ export class EditRuler {
 
   move(x: number, y: number, u: number, v: number, z: number): void {
     this.points.length = 0;
+    this.onHeading = false;
     const d = Math.hypot(u - x, v - y);
     if (d < .25) return;
     this.span(x, y, z, u, v, z, (y - v) / d, (u - x) / d);
@@ -43,6 +45,7 @@ export class EditRuler {
 
   resize(v: VolumeBounds, h: ResizeAxes): void {
     this.points.length = 0;
+    this.onHeading = false;
     const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
     const z = v.z + v.height;
     if (h.top) {
@@ -63,6 +66,7 @@ export class EditRuler {
 
   turn(x: number, y: number, z: number, depth: number, start: number, end: number): void {
     this.points.length = 0;
+    this.onHeading = Math.abs(end - Math.round(end / step) * step) < 1e-8;
     const radius = depth / 2 + ROTATE_HANDLE_OFFSET_IN;
     const delta = turnDelta(start, end);
     const count = Math.max(1, Math.ceil(Math.abs(delta) / (step / 3)));

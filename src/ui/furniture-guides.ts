@@ -66,7 +66,9 @@ export class EditRulerView extends EditRuler {
 
   show(active: boolean): void {
     this.lines.visible = active && this.points.length > 0;
-    if (this.lines.visible) setPositions(this.lines, this.points);
+    if (!this.lines.visible) return;
+    this.lines.material.color.setHex(this.onHeading ? 0x75f4cc : 0xffdb91);
+    setPositions(this.lines, this.points);
   }
 
   dispose(): void {
