@@ -1,4 +1,5 @@
 import {allCaptures,discardCapture} from './capture/photo-diagnostics.js';
+import { readUnreadablePlans } from './core/persistence.js';
 import type { PlanSession } from './app/planSession.js';
 import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
 import { captureService } from './capture/capture-service.js';
@@ -31,6 +32,20 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     say(all ? 'Layouts exported. Keep the photo capture ZIP separately.' : 'Current layout exported.');
   };
+
+  // A plan the app could not read is kept as raw text for repair.
+  const unreadableBtn = doc.getElementById('download-unreadable');
+  const unreadable = readUnreadablePlans();
+  if (unreadableBtn) unreadableBtn.hidden = !unreadable.length;
+  const onUnreadable = () => unreadable.forEach((text, i) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = doc.createElement('a');
+    a.href = url;
+    a.download = `basement-unreadable-plan-${i + 1}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  unreadableBtn?.addEventListener('click', onUnreadable);
 
   const onExport = () => download(false);
   const onLayouts = () => download(true);
@@ -241,6 +256,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     removeBtn?.removeEventListener('click', onRemove);
     layoutsBtn?.removeEventListener('click', onLayouts);
     exportBtn?.removeEventListener('click', onExport);
+    unreadableBtn?.removeEventListener('click', onUnreadable);
     fpsBtn?.removeEventListener('click', onFps);
     zipBtn?.removeEventListener('click',downloadCapture);
     clearBtn?.removeEventListener('click',clear);
