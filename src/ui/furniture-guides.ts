@@ -1,3 +1,4 @@
+import { EditRuler } from '../core/edit-ruler.js';
 import { BufferGeometry, LineBasicMaterial, LineSegments } from '@iwsdk/core';
 import type { WallMount } from '../core/wall-mount.js';
 import type { FurnitureGuides } from '../core/furniture-guides.js';
@@ -39,6 +40,33 @@ export class FurnitureGuideView {
       if (wall) this.positions.push((wall.x + wall.dx * x) * INCH_M, y * INCH_M, (wall.y + wall.dy * x) * INCH_M);
       else this.positions.push(x * INCH_M, .025, y * INCH_M);
     }
+  }
+
+  dispose(): void {
+    this.lines.removeFromParent();
+    this.lines.geometry.dispose();
+    this.lines.material.dispose();
+  }
+}
+
+/** Keep live measurements distinct from mint alignment suggestions. */
+export class EditRulerView extends EditRuler {
+  private readonly lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
+    color: 0xffdb91, transparent: true, opacity: .92, depthTest: false, depthWrite: false, toneMapped: false,
+  }));
+
+  init(): void {
+    this.lines.name = 'EditRuler';
+    this.lines.pointerEvents = 'none';
+    this.lines.renderOrder = RENDER_ORDER.snapGuides;
+    this.lines.visible = false;
+    reservePositions(this.lines, EditRuler.capacity);
+    planSpace.add(this.lines);
+  }
+
+  show(active: boolean): void {
+    this.lines.visible = active && this.points.length > 0;
+    if (this.lines.visible) setPositions(this.lines, this.points);
   }
 
   dispose(): void {

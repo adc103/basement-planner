@@ -27,7 +27,7 @@ export default async function checkSpatialPolish({ page, frame }) {
       floorVisible: !!floor?.visible, floorMaterial: floor?.geometry.groups[0]?.materialIndex,
       savedRoomFloor: appContext().session.store.plan.rooms[0]?.finish, sceneBrightness:readSceneBrightness(), handles:handles?.children.map(h=>h.position.toArray())??[], cutouts:appContext().session.store.plan.cutouts.map(c=>({id:c.id,points:c.points})), floorFinish:appContext().session.store.plan.settings.defaultFloorFinish, messagesPadding, photoThumbnails, viewfinder: read('AI camera viewfinder'), aperture:read('Camera focus corners'),sweep:read('Camera scan sweep'),badge:read('Camera measurement status'),apertureDraws:root.getObjectByName('Camera focus corners')?.userData.draws??0, liveCamera:read('AI live full camera frame'), leader: read('InspectorLeader'), anchor: read('InspectorLeaderAnchor'), reticle: read('AI mark reticle'),
       roomOutline: read('RoomTargetOutline'), roomNames: appContext().session.store.plan.rooms.map(r => r.name),
-      alignment: read('FurnitureAlignment'), floorPreview: read('FloorPlacementPreview'),
+      ruler: read('EditRuler'), alignment: read('FurnitureAlignment'), floorPreview: read('FloorPlacementPreview'),
       floorGuide: read('FloorWallGuide'), previewYaw: root.getObjectByName('FloorPlacementPreview')?.rotation.y,
       hover: read('FixtureHoverOutline'), selected: read('FixtureSelectionOutline'), pointer: read('EditSnapSurfaceDot'), hintToast: read('HintToast'), wallCursor: read('WallsCursor') };
   });

@@ -269,10 +269,13 @@ if (!hands) {
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
   await sleep(400);
   for (const deg of [20, 45, 70, 90]) { await aim(at(deg)); await sleep(300); }
+  const arc = spatial().ruler;
+  check('a turn draws a graduated arc', arc?.visible && arc.vertices > 30, JSON.stringify(arc));
   await sleep(300);
   cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
   await sleep(350);
   const after = cli(['browser', 'run', 'scripts/check-turn-handle.mjs']).result;
+  check('releasing the turn handle clears the arc', !spatial().ruler.visible);
   const turned = Math.abs(Math.atan2(Math.sin(after.yaw - turn.yaw), Math.cos(after.yaw - turn.yaw)));
   check('the turn handle turns the box about a quarter turn', Math.abs(turned - Math.PI / 2) < 0.12, `${turn.yaw} -> ${after.yaw}; ${state(app).message}; aimed: selected ${aimed.selectedKind}/${aimed.selectedId === turn.id}, room pointer ${aimed.roomPointerActive}, panel ${aimed.hoveredPanel}, priority ${aimed.interactionPriority}`);
   check('turning keeps it selected and says so', state(app).selectedId === turn.id && /Turned/.test(state(app).message), state(app).message);
