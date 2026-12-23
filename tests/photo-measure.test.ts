@@ -387,6 +387,16 @@ it('requires both the physical hit and distributed floor evidence to recover rev
   expect(decodeDepthComponent(f,reversed,.1,Infinity).count).toBe(0);
   expect(decodeDepthComponent(f,patch,.1,Infinity,pointer).count).toBe(0);
   expect(f.mm.some(Boolean)).toBe(false);
+  // A pointer on something thinner than a depth sample reads the background.
+  const rail=reconstruct(f,at,Math.round(70/(1-(reversed[4*((h-1-row)*w+col)+2]!+256*reversed[4*((h-1-row)*w+col)+3]!)/65535)));
+  const earlier=[[90,100],[170,110],[128,150]].map(([x,y])=>{
+    const j=4*((h-1-y!)*w+x!),raw=reversed[j+2]!+256*reversed[j+3]!;
+    return reconstruct(f,[(x!+.5)/w,(y!+.5)/h],Math.round(100/(1-raw/65535)));
+  });
+  expect(decodeDepthComponent(f,reversed,.1,Infinity,rail).count).toBe(0);
+  const confirmed=decodeDepthComponent(f,reversed,.1,Infinity,rail,[],[rail,...earlier]);
+  expect(confirmed.verification.reason).toBe('floor and recent hits');
+  expect(inspectTop(f,at).estimate?.elevationIn).toBe(17);
 });
 
 it('shares a full-view depth field across eyes without a pointer or scanned planes',async()=>{
