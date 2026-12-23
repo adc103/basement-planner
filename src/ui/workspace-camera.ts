@@ -1,5 +1,5 @@
 import {rememberCapture,type CaptureEvidence} from '../capture/photo-diagnostics.js';
-import { questProfile, ShutterMotion } from '../core/quest-photo.js';
+import { questProfile, ShutterMotion, viewerAt } from '../core/quest-photo.js';
 import { depthGuide } from '../capture/depth-guide.js';
 import { debugLog } from '../app/debug-report.js';
 import type { Object3D, XRInputManager } from '@iwsdk/core';
@@ -28,6 +28,8 @@ export class WorkspaceCamera {
   private request: AbortController | null = null;
   private preview?: AbortController;
   private video?: HTMLVideoElement;
+  /** When the camera captured the newest video frame, if the browser says. */
+  private capturedAt?: number;
   private previewReady?: Promise<HTMLVideoElement | undefined>;
 
   /** A photo is being taken. */
@@ -48,6 +50,12 @@ export class WorkspaceCamera {
         if (preview.signal.aborted || this.preview !== preview) return undefined;
         this.video = video;
         this.viewfinder.setVideo(video);
+        const watch = (_: number, frame: VideoFrameCallbackMetadata) => {
+          if (this.video !== video) return;
+          this.capturedAt = frame.captureTime;
+          video.requestVideoFrameCallback(watch);
+        };
+        video.requestVideoFrameCallback?.(watch);
         return video;
       })
       .catch(() => undefined);
@@ -58,6 +66,7 @@ export class WorkspaceCamera {
     this.preview?.abort();
     this.preview = undefined;
     this.video = undefined;
+    this.capturedAt = undefined;
     this.previewReady = undefined;
     this.viewfinder.setVideo(undefined);
   }
@@ -122,6 +131,8 @@ export class WorkspaceCamera {
     live.photoWaitMs=live.photoContextMs=live.photoEncodeMs=live.photoThumbMs=live.photoTotalMs=0;
     let photo: WorkspacePhoto | undefined;
     let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;
+    let headNow:number[]|undefined,headThen:number[]|undefined;
+    let trail:number[][]|undefined;
     let taken: WorkspacePhoto | undefined;
     try {
       let at: AIPhotoContext | undefined;
@@ -150,6 +161,13 @@ export class WorkspaceCamera {
               }
             }
           }catch{ /* Optional track settings are unavailable on some browsers. */ }
+          // Read the poses now: the preview history keeps moving during encoding.
+          const lag=this.capturedAt===undefined?NaN:begin-this.capturedAt;
+          const known=lag>=0&&lag<=500;
+          headNow=this.motion.at(begin);
+          headThen=known?this.motion.at(this.capturedAt!):undefined;
+          trail=this.motion.trail(begin);
+          live.photoLagMs=known?Math.round(lag):'unavailable';
           if(at)spatial=snapshot?.(at,request.signal,side,evidence);
           // Same task and video frame, before any asynchronous encoding.
           if(video&&video.videoWidth*video.videoHeight<=4000000)try{
@@ -167,6 +185,9 @@ export class WorkspaceCamera {
       live.photoEncodeMs=Math.round(performance.now()-drawn);
       const captured=await spatial;
       request.signal.throwIfAborted();
+      const quest=captured?.frame?.quest;
+      if(quest&&headNow&&headThen)quest.viewer=viewerAt(quest.viewer,headNow,headThen);
+      if(evidence.sensor)Object.assign(evidence.sensor,{trail});
       const thumb=performance.now();
       photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal,captured?.image?undefined:frame);
       live.photoThumbMs=Math.round(performance.now()-thumb);

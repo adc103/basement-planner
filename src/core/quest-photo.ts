@@ -91,7 +91,7 @@ export function questTable(f:Frame,corners:UV[],trace?:unknown[]){
 // Bound video latency error without assuming that a video presentation
 // timestamp is an exposure timestamp. Only record while previewing.
 export class ShutterMotion{
-  private history=new Float64Array(24*17);
+  private history=new Float64Array(96*17); // over 1 s at 90 Hz
   private next=0;
   reset(){this.history.fill(0);this.next=0;}
   record(m:ArrayLike<number>,now:number){
@@ -99,6 +99,22 @@ export class ShutterMotion{
     this.history[k]=now;
     for(let i=0;i<16;i++)this.history[k+1+i]=m[i];
     this.next=(k+17)%this.history.length;
+  }
+  /** The recorded head matrix closest to a time, if one is within 30 ms of it. */
+  at(time:number){
+    const h=this.history;
+    let best=-1,gap=30;
+    for(let k=0;k<h.length;k+=17){
+      const d=Math.abs(h[k]-time);
+      if(h[k]&&d<=gap){best=k;gap=d;}
+    }
+    return best<0?undefined:Array.from(h.subarray(best+1,best+17));
+  }
+  /** Saved with a capture so the camera delay can be checked afterwards. */
+  trail(now:number){
+    const h=this.history,out:number[][]=[];
+    for(let k=0;k<h.length;k+=17)if(h[k])out.push([Math.round(now-h[k]),...Array.from(h.subarray(k+1,k+17),v=>Math.round(v*1e5)/1e5)]);
+    return out.sort((a,b)=>a[0]!-b[0]!);
   }
   stable(now:number){
     const h=this.history,last=(this.next+h.length-17)%h.length;
@@ -114,6 +130,21 @@ export class ShutterMotion{
     }
     return covered;
   }
+}
+
+// The camera image is older than the pose read at the shutter. Carry the head's
+// movement since the frame was captured over to the viewer pose. Matrices are
+// column-major rigid transforms; `now` and `then` share one space, which may
+// differ from the viewer's.
+export function viewerAt(viewer:ArrayLike<number>,now:ArrayLike<number>,then:ArrayLike<number>){
+  const mul=(a:ArrayLike<number>,b:ArrayLike<number>)=>Array.from({length:16},(_,i)=>{
+    let v=0;
+    for(let k=0;k<4;k++)v+=a[k*4+i%4]!*b[i-i%4+k]!;
+    return v;
+  });
+  const dot=(c:number)=>-(now[c*4]!*now[12]!+now[c*4+1]!*now[13]!+now[c*4+2]!*now[14]!);
+  const inverse=[now[0]!,now[4]!,now[8]!,0,now[1]!,now[5]!,now[9]!,0,now[2]!,now[6]!,now[10]!,0,dot(0),dot(1),dot(2),1];
+  return mul(viewer,mul(inverse,then));
 }
 
 export function questProfile(agent:string,label:string,facing:string|undefined,width:number,height:number){

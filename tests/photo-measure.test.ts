@@ -627,3 +627,18 @@ it('finds reversed depth rows from the room scan when there is no pointer',async
   expect(f.mm[10*f.width+50]).toBeCloseTo(2000,-1);
   expect(f.mm[90*f.width+50]).toBeCloseTo(3000,-1);
 });
+
+it('moves the viewer pose back to when the camera frame was captured',async()=>{
+  const {viewerAt}=await import('../src/core/quest-photo');
+  const yaw=(a:number,x:number,y:number,z:number)=>[Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,x,y,z,1];
+  const motion=new ShutterMotion();
+  for(let t=0;t<=300;t+=10)motion.record(yaw(t/1000,t/1000,1.5,0),1000+t);
+  const now=motion.at(1300)!,then=motion.at(1150)!;
+  expect(motion.at(2000)).toBeUndefined();
+  // In the same space the result is the earlier pose itself.
+  viewerAt(now,now,then).forEach((v,i)=>expect(v).toBeCloseTo(then[i]!,8));
+  // A viewer space offset from the head's keeps its offset.
+  const moved=viewerAt(yaw(.3,5.3,1.5,0),yaw(.3,.3,1.5,0),yaw(.15,.15,1.5,0));
+  yaw(.15,5.15,1.5,0).forEach((v,i)=>expect(moved[i]).toBeCloseTo(v,8));
+  expect(motion.trail(1300)[0]![0]).toBe(0);
+});
