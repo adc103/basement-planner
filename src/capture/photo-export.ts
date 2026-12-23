@@ -1,6 +1,6 @@
 import {strToU8,zipSync} from 'fflate';
 import {redactAISecrets} from '../ai/config.js';
-import {lenses,projectDepth} from '../core/photo-path.js';
+import {photoCamera,projectDepth} from '../core/photo-path.js';
 import type {Frame,UV} from '../core/photo-measure.js';
 import {exchangeLog,type CaptureRecord} from './photo-diagnostics.js';
 import {paintGuide} from './depth-guide.js';
@@ -53,7 +53,9 @@ export async function archiveFiles(r:CaptureRecord,report:string){
     files[triangles]=new Uint8Array(indices.buffer,indices.byteOffset,indices.byteLength);
     return {label,matrix,positions,triangles};
   });
-  const cameras=r.frame?lenses(r.frame):[];
+  const camera=r.frame&&photoCamera(r.frame);
+  const side=r.frame?.quest?.side||1;
+  const cameras=camera?[{side,camera}]:[];
   const meta=f?(( {mm,...rest}:Frame )=>rest)(f):undefined;
   if(f){
     const data=new Uint8Array(f.mm.length*2);

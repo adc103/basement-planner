@@ -1,6 +1,6 @@
 
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
-import {lenses,projectDepth} from './photo-path.js';
+import {photoCamera,projectDepth} from './photo-path.js';
 import {inside,validateOutline} from './photo-surface.js';
 
 // Any planar face has affine inverse axial depth in image coordinates.
@@ -75,22 +75,13 @@ function solve(f:Frame,camera:Frame,poly:UV[]){
 
 export function measureFace(f:Frame,outline:UV[],view:'photo'|'depth-guide',trace?:unknown[]){
   validateOutline(outline);
-  const cameras=view==='photo'&&!f.registered?lenses(f).map(l=>l.camera):[f];
-  const fits=cameras.map(cam=>solve(f,cam,outline));
-  trace?.push({faceFits:fits});
-  const [a,b]=fits;
-  if(!a||cameras.length>1&&!b)throw Error('No consistent flat face. Use visible point spans.');
-  const points=a.points;
+  const camera=view==='photo'&&!f.registered?photoCamera(f):f;
+  const face=camera&&solve(f,camera,outline);
+  trace?.push({faceFit:face});
+  if(!face)throw Error('No consistent flat face. Use visible point spans.');
+  const points=face.points;
   const sides=points.map((p,i)=>distance(p,points[(i+1)%points.length]));
-  if(b){
-    for(let i=0;i<sides.length;i++){
-      const other=distance(b.points[i],b.points[(i+1)%points.length]);
-      if(Math.abs(sides[i]-other)>Math.max(.75,sides[i]*.04))throw Error('Uncertain face dimensions. Try the depth guide.');
-      sides[i]=(sides[i]+other)/2;
-    }
-  }
-  const placed=!b||points.every((p,i)=>distance(p,b.points[i])<=1);
-  return {points:placed?points:[],placement:placed?'supported':'size only',sideSpansIn:sides.map(s=>Math.round(s*10)/10),
-    supportFraction:Math.round(100*Math.min(a.support/a.total,b?b.support/b.total:1))/100,
+  return {points,placement:'supported',sideSpansIn:sides.map(s=>Math.round(s*10)/10),
+    supportFraction:Math.round(100*face.support/face.total)/100,
     scope:'Estimated perimeter of one visible plane, including last to first. No thickness or hidden depth inferred.'};
 }

@@ -26,7 +26,7 @@ function collect(batch: CallBatch | undefined, calls: unknown) {
 }
 export type ClientOptions = { fetch?: typeof fetch; origin?: string };
 
-const completionSchema = z.object({ choices: z.array(z.object({
+const completionSchema = z.object({ model: z.string().optional(), choices: z.array(z.object({
   finish_reason: z.string().nullable().optional(),
   message: z.object({ content: z.string().nullable().optional(), tool_calls:z.unknown().optional(), refusal: z.string().nullable().optional() }),
 })).min(1) });
@@ -190,9 +190,10 @@ export class ThoughtBuffer {
   }
 }
 
-function completionText(body: unknown, batch?: CallBatch): string {
+function completionText(body: unknown, batch?: CallBatch, answered?: (model?: string) => void): string {
   const parsed = completionSchema.safeParse(body);
   if (!parsed.success) throw new Error('The endpoint did not return a Chat Completions response. Check OpenAI compatibility.');
+  answered?.(parsed.data.model);
   const response = parsed.data.choices[0]!;
   if (response.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
   if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
@@ -214,8 +215,12 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
   const sdk = createProviderSDK(config, options);
   let jsonMode = true;
   let streaming = true;
+  // What the provider says answered, which can differ from a "latest" alias.
+  let answeredBy: string | undefined;
+  const answered = (model?: string) => { if (model) answeredBy = model; };
 
   return {
+    get answeredBy() { return answeredBy; },
     sdk,
     async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate, batch?: CallBatch): Promise<string> {
       let partial = false;
@@ -236,16 +241,17 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           ...(config.provider === 'openrouter' && config.thinking !== 'thorough' ? { reasoning: { effort: 'low' } } : {}),
         };
         try {
-          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }),batch);
+          if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }),batch,answered);
           const { data, response } = await sdk.chat.completions.create({ ...params, stream: true }, { signal: lifetime }).withResponse();
           // Some compatible endpoints return JSON even when stream:true.
-          if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json(),batch);
+          if (response.headers.get('content-type')?.includes('application/json')) return completionText(await response.json(),batch,answered);
           const calls: FunctionCall[] = [];
           let reply = '';
           const thoughts = onThought ? new ThoughtBuffer(onThought) : null;
           for await (const chunk of data) {
             lifetime.throwIfAborted();
             if ((chunk as unknown as {error?: unknown}).error) throw new Error('The provider interrupted the response. Try again.');
+            answered(chunk.model);
             const choice = chunk.choices?.[0];
             if (choice?.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
             if (!choice?.delta) continue;

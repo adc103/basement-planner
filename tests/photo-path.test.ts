@@ -33,8 +33,6 @@ it('projects tilted RGB rays and rejects a gap without connecting other spans',(
     expect(Math.hypot(u-at[0],v-at[1])).toBeLessThan(.001);checked++;
   });
   expect(checked).toBeGreaterThan(10);
-  f.quest.side=0;
-  expect(measurePath(f,points,'photo').segments[0]?.distanceIn).toBeCloseTo(35.3,0);
   for(let y=88;y<=112;y++)f.mm.fill(0,y*201+88,y*201+113);
   const result=measurePath(f,points,'photo');
   expect(result.segments[0]).toBeTruthy();
