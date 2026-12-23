@@ -9,6 +9,8 @@ export type CaptureEvidence={
 export type CaptureRecord={
   timestamp:string; photo:Blob;guide?:Blob;context?:AIPhotoContext;original?:HTMLCanvasElement|Blob;
   frame?:Frame;evidence:CaptureEvidence;attempts:Attempt[];diagnostics:Record<string,unknown>;
+  /** Depth-method trial for this shot: replies and the marked photo sent. */
+  comparison?:{model:string;question:string;trials:unknown[];marked?:Blob};
 };
 
 // The last few shutters, oldest first, detached from texture disposal and provider
@@ -32,6 +34,8 @@ export type Exchange={
 let asked:Exchange[]=[];
 /** Returns the entry so a failure after the reply can still be noted on it. */
 export function recordExchange(entry:Exchange){asked=[...asked,entry].slice(-30);return entry;}
+/** The newest question asked about this shot alone or with others. */
+export function questionFor(f:Frame|undefined){return f&&[...asked].reverse().find(e=>e.frames.includes(f))?.question;}
 /** Exchanges with each photo named by its folder in the export. */
 export function exchangeLog(records:readonly CaptureRecord[]=shots){
   return asked.map(({frames,...rest})=>({...rest,photos:frames.map(f=>{
