@@ -642,3 +642,28 @@ it('moves the viewer pose back to when the camera frame was captured',async()=>{
   yaw(.15,5.15,1.5,0).forEach((v,i)=>expect(moved[i]).toBeCloseTo(v,8));
   expect(motion.trail(1300)[0]![0]).toBe(0);
 });
+
+it('takes the thin object in front when a point also covers what is behind it',async()=>{
+  const {measurePath}=await import('../src/core/photo-path');
+  // A one-pixel rail: the pixels around the point are mostly wall.
+  const f={...frame(),width:320,height:320,mm:new Uint16Array(320*320)};
+  for(let i=0;i<f.mm.length;i++)f.mm[i]=i%320===160?1000:2000;
+  const hit:any=measurePath(f,[[160.5/f.width,.5]],'photo').landmarks[0];
+  expect(hit.foreground).toBe(true);
+  expect(Math.abs(hit.point.x-reconstruct(f,[160.5/f.width,.5],1000).x)).toBeLessThan(1);
+  expect(hit.point.y).toBeCloseTo(reconstruct(f,[.5,.5],1000).y,0);
+});
+
+it('slides a face that reaches below the floor back onto it, keeping its photo position',async()=>{
+  const {standOnFloor}=await import('../src/core/photo-floor');
+  const {project}=await import('../src/core/photo-measure');
+  const f={...frame(),registered:true};
+  const points=([[.4,.55],[.6,.55],[.6,.8],[.4,.8]] as [number,number][]).map(uv=>reconstruct(f,uv,3000));
+  const bottom=points[2]!.z;
+  const floor=bottom+2;
+  const stood=standOnFloor({...f,floorIn:floor},'photo',points)!;
+  expect(stood[2]!.z).toBeCloseTo(floor,1);
+  stood.forEach((p,i)=>project(f,p)!.forEach((v,k)=>expect(v).toBeCloseTo(project(f,points[i]!)![k]!,2)));
+  expect(standOnFloor({...f,floorIn:bottom},'photo',points)).toBeUndefined();
+  expect(standOnFloor(f,'photo',points)).toBeUndefined();
+});

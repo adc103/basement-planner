@@ -133,6 +133,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       try{
         const captured=scan(frame,ref);
         planes=captured.planes;
+        const floors=planes.filter(s=>s.label==='floor').flatMap(s=>s.points.map(q=>q.y/INCH_M));
+        if(floors.length)f.floorIn=Math.round(Math.min(...floors)*10)/10;
         live.photoPlaneSource=captured.source;
       }catch{live.photoPlaneSource='scan unavailable';}
     }

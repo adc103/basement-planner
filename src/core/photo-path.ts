@@ -1,4 +1,4 @@
-import {distance,probe,span,type Frame,type UV} from './photo-measure.js';
+import {distance,probe,reconstruct,span,type Frame,type UV} from './photo-measure.js';
 import {rgbCamera} from './quest-photo.js';
 
 // The stream does not name its camera. On Quest 3 captures the right one fits
@@ -45,6 +45,25 @@ function correspond(f:Frame,camera:Frame,points:UV[]){
     [(index%f.width+.5)/f.width,(Math.floor(index/f.width)+.5)/f.height] as UV);
 }
 
+// A thin object shares its neighbourhood with whatever is behind it. Take the
+// nearest surface that has enough samples around the point, not the mixture.
+function foreground(f:Frame,camera:Frame,at:UV){
+  const near:{i:number;z:number;err:number}[]=[];
+  projectDepth(f,camera,(i,u,v,z)=>{
+    const dx=at[0]-u,dy=(at[1]-v)*.75,err=dx*dx+dy*dy;
+    if(err<=.012**2)near.push({i,z,err});
+  });
+  near.sort((a,b)=>a.z-b.z);
+  for(let start=0;start+6<=near.length;start++){
+    const limit=near[start]!.z+Math.max(.08,near[start]!.z*.07);
+    if(near[start+5]!.z>limit)continue;
+    const group=near.filter((s,k)=>k>=start&&s.z<=limit);
+    const best=group.reduce((a,b)=>b.err<a.err?b:a);
+    const uv:UV=[(best.i%f.width+.5)/f.width,(Math.floor(best.i/f.width)+.5)/f.height];
+    return {at:uv,point:reconstruct(f,uv,f.mm[best.i]!),support:group.length,foreground:true};
+  }
+}
+
 // Ordered landmarks, with no assumption about orientation, connectivity or
 // shape. A failed point breaks its adjacent segments, never bridges a gap.
 export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace?:unknown[],preview?:(points:(import('./aiSpatial.js').Anchor|null)[],accepted:boolean[])=>void){
@@ -53,12 +72,12 @@ export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace
   const camera=quest?photoCamera(f):undefined;
   if(quest&&!camera)throw Error('No photo projection. Use the depth guide.');
   const grid=camera?correspond(f,camera,points):points;
-  const samples=grid.map(at=>{
-    if(!at)return;
-    try{
+  const samples=grid.map((at,i)=>{
+    if(at)try{
       const s=probe(f,at);
       if(s.support>=6)return {at,...s};
     }catch{ /* Missing or mixed depth. */ }
+    return foreground(f,camera??f,points[i]!);
   });
   trace?.push({grid,samples});
   const landmarks=points.map((_,i)=>samples[i]??null);

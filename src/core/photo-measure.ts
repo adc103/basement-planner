@@ -8,6 +8,8 @@ export type Frame={
   projection:number[]; pose:number[]; transform:PlanTransform;
   epoch:number; time:number; registered:boolean;
   quest?:import("./quest-photo.js").QuestLens;
+  /** Height of the lowest scanned floor, in plan inches. */
+  floorIn?:number;
 };
 export type Region={seed:UV;left:UV;right:UV;top:UV;bottom:UV;bounds:Anchor[];clipped:boolean;count:number};
 const round=(n:number)=>Math.round(n*100)/100;

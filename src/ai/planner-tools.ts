@@ -2,13 +2,14 @@ import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
+import {standOnFloor} from '../core/photo-floor.js';
 import {measureRectFace} from '../core/photo-rect-face.js';
 import {measureSurface} from '../core/photo-surface.js';
 import {measurePath} from '../core/photo-path.js';
 import { questTable } from '../core/quest-photo.js';
 import { measureTop } from '../core/photo-rectangle.js';
 import { inspectTop } from '../core/photo-top.js';
-import { combine, describeRegion, probe, region, span, type Frame } from '../core/photo-measure.js';
+import { combine, describeRegion, distance, probe, region, span, type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 import { z } from 'zod';
 import { elementAnchor } from '../core/aiSpatial.js';
@@ -317,7 +318,13 @@ export class PlannerTurn {
             if(query.outline){
               const outline=query.outline,view=query.view;
               const flat=(fit:()=>ReturnType<typeof measureRectFace>|ReturnType<typeof measureFace>)=>{
-                const {points,...face}=fit();
+                let {points,...face}=fit();
+                const stood=standOnFloor(f,view,points);
+                if(stood){
+                  points=stood;
+                  face={...face,sideSpansIn:stood.map((p,i)=>Math.round(distance(p,stood[(i+1)%stood.length]!)*10)/10),
+                    scope:face.scope+' Bottom edge set on the scanned floor.'};
+                }
                 display(measurementPath(points,true,'fitted'));
                 this.regionChecks.push('photo '+query.photoIndex+' flat face (in) '+face.sideSpansIn.join('/'));
                 return face;
