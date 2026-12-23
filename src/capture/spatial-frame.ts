@@ -73,6 +73,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
   const live:typeof debugLog.live=ctx?debugLog.live:{};
   if(!ctx)allowRaw=false;
   const start=performance.now();
+  let unchecked=false;
   live.photoDepth='unavailable';live.photoVideo=ctx?.framePixels?.join('×')??'unknown';
   live.photoPointerErrorIn='unavailable';live.photoRegistration='head-direction-only';
   live.photoMetersPerUnit=0;live.photoTexture='none';
@@ -185,6 +186,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
         live.photoPointerDepth=v.pointerDepth??'unavailable';
         live.photoScanChecks=v.matches+'/'+v.tested+' across '+v.planes+' planes';
       }
+      if('checked' in result)unchecked=!result.checked;
       live.photoRawRange=result.rawRange;live.photoSamples=result.count;live.photoUnits=result.units;
     }
     live.photoReadbackMs=Math.round(performance.now()-start);
@@ -223,7 +225,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
       ctx.questTableCorners=true;ctx.questPhotoPoints=true;
       live.photoRegistration='Quest photo estimates';
     }
-    ctx.depthView={width,height,target,source,pointer:pointerUV};
+    ctx.depthView={width,height,target,source,pointer:pointerUV,...(unchecked?{unchecked}:{})};
     if(!ctx.physicalHit)try{
       const a=probe(f,target).point;
       const hit:NonNullable<AIPhotoContext['physicalHit']>={kind:'surface',source:'depth',depthCheck:'depth-only',

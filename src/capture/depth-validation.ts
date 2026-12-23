@@ -79,7 +79,7 @@ function references(f:Frame,planes:readonly Plane[],result:Verification){
 
 // A stationary controller cannot corroborate itself repeatedly. Compare
 // separated physical hits to distinct image cells in the *current* frame.
-function hitAgreement(f:Frame,hits:readonly Anchor[]){
+function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
   const cells=new Set<number>();
   let matches=0,minU=1,minV=1,maxU=0,maxV=0;
   for(const h of hits){
@@ -96,13 +96,8 @@ function hitAgreement(f:Frame,hits:readonly Anchor[]){
       minV=Math.min(minV,uv[1]);maxV=Math.max(maxV,uv[1]);
     }catch{ /* missing depth counts against agreement */ }
   }
-  return {matches,cells:cells.size,spread:Math.hypot(maxU-minU,maxV-minV)};
-}
-
-function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
-  const {matches,cells,spread}=hitAgreement(f,hits);
-  result.recent=matches+'/'+cells+' cells from '+hits.length+' hits';
-  return matches>=6&&matches>=.8*cells&&spread>.2;
+  result.recent=matches+'/'+cells.size+' cells from '+hits.length+' hits';
+  return matches>=6&&matches>=.8*cells.size&&Math.hypot(maxU-minU,maxV-minV)>.2;
 }
 
 export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Plane[],decoded:number,hits:readonly Anchor[]=[]):Verification{
@@ -144,12 +139,12 @@ export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Pla
   return result;
 }
 
-// Compare the two row orders against actual depth observations at the
-// XR floor elevation. No room polygon, invented point or scale fitting.
-// Only use this to disambiguate row order, never to approve depth alone.
-function floorSupport(f:Frame,reverse:boolean){
+// Window depth on this headset arrives upside down, so it is always flipped.
+// Count samples at floor height both ways, to notice if a browser update ever
+// changes that. This only warns; it never discards or re-flips anything.
+function floorSamples(f:Frame,reverse:boolean){
   const {width:w,height:h,mm,pose:m,projection:p}=f;
-  let matches=0,rows=0,cols=0;
+  let matches=0;
   for(let r=0;r<16;r++)for(let c=0;c<16;c++){
     const x=Math.floor((c+.5)*w/16),y=Math.floor((r+.5)*h/16);
     const depth=mm[(reverse?h-1-y:y)*w+x];
@@ -157,10 +152,16 @@ function floorSupport(f:Frame,reverse:boolean){
     const a=(2*(x+.5)/w-1+p[8])/p[0],b=(1-2*(y+.5)/h+p[9])/p[5];
     const slope=m[1]*a+m[5]*b-m[9];
     if(slope>=-.2||Math.abs(m[13]+slope*depth/1000)>=.0508)continue;
-    matches++;rows|=1<<r;cols|=1<<c;
+    matches++;
   }
-  const bits=(v:number)=>{let n=0;while(v){v&=v-1;n++;}return n;};
-  return {matches,spread:bits(rows)>=4&&bits(cols)>=6};
+  return matches;
+}
+
+export function rowOrder(f:Frame){
+  if(f.width<32||f.height<32||f.pose[13]<.5)return {note:'rows flipped',upsideDown:false};
+  const kept=floorSamples(f,false),other=floorSamples(f,true);
+  const upsideDown=other>=24&&other>=3*kept;
+  return {note:'rows flipped, floor samples '+kept+' as used, '+other+' as delivered'+(upsideDown?', looks upside down':''),upsideDown};
 }
 
 export function flipRows(f:Frame){
@@ -168,37 +169,6 @@ export function flipRows(f:Frame){
   for(let y=0;y<f.height;y++)
     flipped.set(f.mm.subarray(y*f.width,(y+1)*f.width),(f.height-1-y)*f.width);
   return flipped;
-}
-
-export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification,hits:readonly Anchor[]=[]){
-  if(f.width<32||f.height<32||f.pose[13]<.5)return;
-  const uv=project(f,pointer);
-  if(!uv)return;
-  const direct=floorSupport(f,false),reverse=floorSupport(f,true);
-  original.orientation='floor samples '+direct.matches+' normal, '+reverse.matches+' reversed';
-  // Test the same ray with the opposite source row. Do not search nearby
-  // pixels for a convenient match or use a single hit to flip the frame.
-  const row=Math.min(f.height-1,Math.floor(uv[1]*f.height));
-  const col=Math.min(f.width-1,Math.floor(uv[0]*f.width));
-  const mm=f.mm[(f.height-1-row)*f.width+col];
-  if(!mm)return;
-  const error=distance(pointer,reconstruct(f,[(col+.5)/f.width,(row+.5)/f.height],mm));
-  original.orientation+=', reversed hit error '+error.toFixed(2)+' in';
-  if(!reverse.spread||reverse.matches<24||reverse.matches<3*direct.matches)return;
-  const flipped=flipRows(f);
-  const check=verifyDepth({...f,mm:flipped},pointer,[],original.decoded);
-  if(check.reason==='pointer')check.reason='pointer and floor';
-  else{
-    // The pointer can rest on a rail or leg thinner than a depth sample, which
-    // then reads what is behind it. Earlier hits may confirm the floor instead.
-    const agreed=hitAgreement({...f,mm:flipped},hits);
-    if(agreed.matches<3||agreed.matches<.75*agreed.cells)return;
-    check.reason='floor and recent hits';
-    check.recent=agreed.matches+'/'+agreed.cells+' cells from '+hits.length+' hits';
-  }
-  f.mm.set(flipped);
-  check.orientation=original.orientation+', reversed rows accepted';
-  return check;
 }
 
 export type ScannedPlanes=readonly Plane[];

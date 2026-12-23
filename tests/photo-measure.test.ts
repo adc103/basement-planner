@@ -151,7 +151,7 @@ it('measures two tracked hits without camera registration or a depth frame',()=>
   expect(run()).toHaveProperty('error');
 });
 
-it('accepts normalized depth only when the same point agrees with the physical hit test',async()=>{
+it('marks normalized depth checked only when the same point agrees with the physical hit test',async()=>{
   const {decodeDepthComponent}=await import('../src/capture/depth-units');
   const f=frame(),pixels=new Uint8Array(f.mm.length*4);
   const pointer=reconstruct(f,[.5,.5],2000);
@@ -159,21 +159,21 @@ it('accepts normalized depth only when the same point agrees with the physical h
   for(let i=0;i<f.mm.length;i++)pixels.set([0,0,raw%256,raw>>8],i*4);
   expect(decodeDepthComponent(f,pixels,.1,100,pointer).count).toBe(10201);
   expect(Math.abs(f.mm[5100]-2000)).toBeLessThan(2);
-  expect(decodeDepthComponent(f,pixels,.05,100,pointer).count).toBe(0);
-  expect(decodeDepthComponent(f,pixels,.1,100).count).toBe(0);
-  expect(f.mm.some(Boolean)).toBe(false);
+  expect(decodeDepthComponent(f,pixels,.05,100,pointer).checked).toBe(false);
+  const alone=decodeDepthComponent(f,pixels,.1,100);
+  expect([alone.count,alone.checked,alone.units]).toEqual([10201,false,'projection unchecked (no pointer)']);
 });
 
-it('retains decoded counts and pointer error for a rejected Quest depth capture',async()=>{
+it('keeps depth and records the pointer error when the pointer disagrees',async()=>{
   const {decodeDepthComponent}=await import('../src/capture/depth-units');
   const f=frame(),bytes=new Uint8Array(f.mm.length*4),raw=Math.round(.95*65535);
   for(let i=0;i<f.mm.length;i++)bytes.set([0,0,raw%256,raw>>8],i*4);
   const result=decodeDepthComponent(f,bytes,.1,Infinity,reconstruct(f,[.5,.5],1500));
-  expect(result.count).toBe(0);
-  expect(result.verification.decoded).toBe(10201);
+  expect(result.count).toBe(10201);
+  expect(result.checked).toBe(false);
   expect(result.verification.reason).toBe('pointer mismatch');
   expect(result.verification.pointerErrorIn).toBeGreaterThan(19);
-  expect(f.mm.some(Boolean)).toBe(false);
+  expect(f.mm.some(Boolean)).toBe(true);
 });
 
 it('requires distributed agreement across independent physical surfaces without a pointer',async()=>{
@@ -187,12 +187,12 @@ it('requires distributed agreement across independent physical surfaces without 
     {x,y:.1,z},{x:x+w,y:.1,z},{x:x+w,y:1.9,z},{x,y:1.9,z}]});
   const a=wall(-.9,.8,-2),b=wall(.15,1.2,-3);
   b.points.push(b.points[0]);
-  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a]).count).toBe(0);
-  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a,{...b,label:'planned'}]).count).toBe(0);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a]).checked).toBe(false);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a,{...b,label:'planned'}]).checked).toBe(false);
   const accepted=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[a,b]);
   expect(accepted.verification.reason).toBe('scanned surfaces');
   expect(accepted.count).toBe(10201);
-  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[a,b]).count).toBe(0);
+  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[a,b]).checked).toBe(false);
 });
 
 it('never validates a cleared depth texture as a one-meter surface',async()=>{
@@ -315,14 +315,14 @@ it('checks depth without any Space Setup planes using distinct recent hit-test p
   for(let i=0;i<10;i++)hits.add({x:0,y:1,z:-2},1,i*60);
   const still=hits.snapshot(f.transform,1,600);
   expect(still).toHaveLength(1);
-  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[],still).count).toBe(0);
+  expect(decodeDepthComponent(f,bytes,.1,Infinity,undefined,[],still).checked).toBe(false);
   for(let i=0;i<8;i++)hits.add({x:(i-4)*.12,y:1,z:-2},1,700+i*60);
   const recent=hits.snapshot(f.transform,1,1200);
   expect(recent).toHaveLength(8);
   const result=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[],recent);
   expect(result.verification.reason).toBe('recent physical hits');
   expect(result.count).toBe(f.mm.length);
-  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[],recent).count).toBe(0);
+  expect(decodeDepthComponent(f,bytes,.2,Infinity,undefined,[],recent).checked).toBe(false);
   expect(hits.snapshot(f.transform,2,1200)).toEqual([]);
   for(let i=0;i<50;i++)hits.add({x:0,y:1,z:-2},1,1250+i*60);
   expect(hits.snapshot(f.transform,1,4300)).toHaveLength(8);
@@ -356,47 +356,33 @@ it('shows a dotted physical reticle without a room scan and hides it when tracki
   }
 });
 
-it('requires both the physical hit and distributed floor evidence to recover reversed depth rows',async()=>{
+it('always flips window depth, and says when the floor suggests that is wrong',async()=>{
   const {decodeDepthComponent}=await import('../src/capture/depth-units');
   const f=tableFrame(),w=f.width,h=f.height;
-  const col=128,row=106,i=row*w+col;
+  const col=128,row=106;
   const at:[number,number]=[(col+.5)/w,(row+.5)/h];
-  const pointer=reconstruct(f,at,f.mm[i]);
-  const pack=(reverse:boolean,onlyPatch=false)=>{
+  const pointer=reconstruct(f,at,f.mm[row*w+col]!);
+  const pack=(reverse:boolean)=>{
     const bytes=new Uint8Array(w*h*4);
     for(let j=0;j<f.mm.length;j++){
-      if(!f.mm[j]||onlyPatch&&(Math.abs(j%w-col)>4||Math.abs(Math.floor(j/w)-row)>4))continue;
-      const raw=Math.round(65535*(1-100/f.mm[j]));
+      if(!f.mm[j])continue;
+      const raw=Math.round(65535*(1-100/f.mm[j]!));
       const k=4*(reverse?(h-1-Math.floor(j/w))*w+j%w:j);
       bytes[k+2]=raw%256;bytes[k+3]=raw>>8;
     }
     return bytes;
   };
-  const normal=pack(false),reversed=pack(true),patch=pack(true,true);
-  const middle=reconstruct(f,[.5,.5],f.mm[128*w+128]);
-  // The center ray alone agrees even with the rows reversed.
-  const center=decodeDepthComponent(f,reversed,.1,Infinity,middle);
-  expect(center.verification.reason).toBe('pointer and floor');
-  expect(inspectTop(f,[.5,.5]).estimate?.elevationIn).toBe(17);
-  expect(decodeDepthComponent(f,normal,.1,Infinity,pointer).verification.reason).toBe('pointer');
-  const recovered=decodeDepthComponent(f,reversed,.1,Infinity,pointer);
-  expect(recovered.verification.reason).toBe('pointer and floor');
-  expect(recovered.verification.orientation).toContain('reversed rows accepted');
+  const upright=pack(false),delivered=pack(true);
+  const usual=decodeDepthComponent(f,delivered,.1,Infinity,pointer);
+  expect([usual.checked,usual.upsideDown]).toEqual([true,false]);
   expect(inspectTop(f,at).estimate?.elevationIn).toBe(17);
-  expect(decodeDepthComponent(f,reversed,.2,Infinity,pointer).count).toBe(0);
-  expect(decodeDepthComponent(f,reversed,.1,Infinity).count).toBe(0);
-  expect(decodeDepthComponent(f,patch,.1,Infinity,pointer).count).toBe(0);
-  expect(f.mm.some(Boolean)).toBe(false);
-  // A pointer on something thinner than a depth sample reads the background.
-  const rail=reconstruct(f,at,Math.round(70/(1-(reversed[4*((h-1-row)*w+col)+2]!+256*reversed[4*((h-1-row)*w+col)+3]!)/65535)));
-  const earlier=[[90,100],[170,110],[128,150]].map(([x,y])=>{
-    const j=4*((h-1-y!)*w+x!),raw=reversed[j+2]!+256*reversed[j+3]!;
-    return reconstruct(f,[(x!+.5)/w,(y!+.5)/h],Math.round(100/(1-raw/65535)));
-  });
-  expect(decodeDepthComponent(f,reversed,.1,Infinity,rail).count).toBe(0);
-  const confirmed=decodeDepthComponent(f,reversed,.1,Infinity,rail,[],[rail,...earlier]);
-  expect(confirmed.verification.reason).toBe('floor and recent hits');
+  // With no pointer at all the rows still come out the right way up.
+  expect(decodeDepthComponent(f,delivered,.1,Infinity).count).toBeGreaterThan(0);
   expect(inspectTop(f,at).estimate?.elevationIn).toBe(17);
+  const changed=decodeDepthComponent(f,upright,.1,Infinity);
+  expect(changed.upsideDown).toBe(true);
+  expect(changed.verification.orientation).toContain('looks upside down');
+  expect(changed.count).toBeGreaterThan(0);
 });
 
 it('shares a full-view depth field across eyes without a pointer or scanned planes',async()=>{
@@ -621,7 +607,7 @@ it('places an unnamed stream with the right camera',()=>{
   expect(unnamed.points).toEqual(named.points);
 });
 
-it('finds reversed depth rows from the room scan when there is no pointer',async()=>{
+it('checks flipped depth rows against the room scan when there is no pointer',async()=>{
   const {decodeDepthComponent}=await import('../src/capture/depth-units');
   const f=frame(),eye=f.pose[13],bytes=new Uint8Array(f.mm.length*4);
   // A wall 2 m away above eye level and 3 m away below it, delivered bottom row first.
@@ -633,7 +619,7 @@ it('finds reversed depth rows from the room scan when there is no pointer',async
   const wall=(y:number,z:number)=>({label:'wall',points:[
     {x:-3,y,z},{x:3,y,z},{x:3,y:y+3,z},{x:-3,y:y+3,z}]});
   const result=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[wall(eye,-2),wall(eye-3,-3)]);
-  expect(result.units).toBe('projection checked by scanned surfaces, rows reversed');
+  expect(result.units).toBe('projection checked by scanned surfaces');
   expect(f.mm[10*f.width+50]).toBeCloseTo(2000,-1);
   expect(f.mm[90*f.width+50]).toBeCloseTo(3000,-1);
 });
