@@ -366,8 +366,9 @@ export const aiService = {
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
+    const depth = input.tools?.depthNotes();
     const user = await jpegMessage(
-      `Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value))}\n\nUser request:\n${redactAISecrets(input.prompt)}`,
+      `Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value))}\n\nUser request:\n${redactAISecrets(input.prompt)}${depth ? '\n\n' + depth : ''}`,
       photos.map((entry) => entry.blob),
       signal,
       files,

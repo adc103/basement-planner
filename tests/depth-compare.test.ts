@@ -13,12 +13,12 @@ function wall():Frame{
 
 describe('depth comparison inputs',()=>{
   it('lays depth over the photo as a grid of inches',()=>{
-    const rows=gridText(photoDepth(wall())!).split('\n').slice(2);
+    const rows=gridText(photoDepth(wall(),64,48)!).split('\n').slice(2);
     expect(rows).toHaveLength(48);
     expect(rows[0]!.split(' ')).toEqual(Array(64).fill('79'));
   });
   it('places marks by height, side and distance',()=>{
-    const list=marks(photoDepth(wall())!);
+    const list=marks(photoDepth(wall(),64,48)!);
     expect(list).toHaveLength(80);
     expect(list.every(m=>m.forward===79)).toBe(true);
     expect(list[0]!.right).toBeLessThan(0);

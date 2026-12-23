@@ -97,7 +97,7 @@ it('puts each question, its answer and its steps in the export, without the key'
   const r:CaptureRecord={timestamp:'t',photo:new Blob(['rgb']),frame:f,evidence:{},diagnostics:{},attempts:[]};
   recordExchange({at:'t',model:'m',question:'How big?',seconds:12.3,reply:'30 in',tools:[{name:'viewPhoto',arguments:'{}'}],frames:[f,undefined]});
   const files=unzipSync(new Uint8Array(await (await exportCaptures([r],'report')).arrayBuffer()));
-  expect(JSON.parse(strFromU8(files['questions.json']!))).toEqual([{at:'t',model:'m',question:'How big?',seconds:12.3,
+  expect(JSON.parse(strFromU8(files['questions.json']!))).toEqual([{chat:1,at:'t',model:'m',question:'How big?',seconds:12.3,
     reply:'30 in',tools:[{name:'viewPhoto',arguments:'{}'}],photos:['this shot','not kept']}]);
   discardCapture();
 });
