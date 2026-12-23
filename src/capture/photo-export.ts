@@ -47,6 +47,11 @@ export async function archiveFiles(r:CaptureRecord,report:string){
   const f=r.frame??grid;
   if(raw)files['readback.bin']=raw;
   if(r.guide)files['depth-guide.jpg']=new Uint8Array(await r.guide.arrayBuffer());
+  if(r.comparison){
+    const {marked,...rest}=r.comparison;
+    files['compare.json']=strToU8(redactAISecrets(JSON.stringify(rest,null,2)));
+    if(marked)files['compare-marks.jpg']=new Uint8Array(await marked.arrayBuffer());
+  }
   const room=meshes?.map(({label,matrix,vertices,indices},i)=>{
     const positions='mesh/'+i+'.xyz.f32',triangles='mesh/'+i+'.indices.u32';
     files[positions]=new Uint8Array(vertices.buffer,vertices.byteOffset,vertices.byteLength);

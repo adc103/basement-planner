@@ -1,4 +1,5 @@
-import {allCaptures,discardCapture} from './capture/photo-diagnostics.js';
+import {isLiveAI,loadAIConfig} from './ai/config.js';
+import {allCaptures,discardCapture,questionFor} from './capture/photo-diagnostics.js';
 import { readUnreadablePlans } from './core/persistence.js';
 import type { PlanSession } from './app/planSession.js';
 import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
@@ -203,7 +204,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   const report=()=>buildReport(reportInput(session), { userAgent: navigator.userAgent, url: location.href, version: __APP_VERSION__ });
   const zipBtn=doc.getElementById('export-photo-debug') as HTMLButtonElement|null;
   const clearBtn=doc.getElementById('clear-photo-debug');
-  const clear=()=>{discardCapture();say('Debug captures cleared.');};
+  const clear=()=>{comparing?.abort();discardCapture();say('Debug captures cleared.');};
   const downloadCapture=async()=>{
     const records=allCaptures(),newest=records.at(-1);
     if(!newest)return say('Take a camera photo in mixed reality first. Stay in this tab.');
@@ -225,6 +226,34 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     }catch{say('Could not create the ZIP. The debug captures are still in memory.');}
     finally{zipBtn.disabled=false;}
   };
+  // Asks the saved model about each asked-about shot once per way of giving depth.
+  const compareBtn=doc.getElementById('compare-depth') as HTMLButtonElement|null;
+  let comparing:AbortController|undefined;
+  const compare=async()=>{
+    if(!compareBtn||comparing)return;
+    const config=loadAIConfig();
+    if(!isLiveAI(config))return say('Set up the AI provider first.');
+    const shots=allCaptures().flatMap(r=>{
+      const question=questionFor(r.frame);
+      return r.frame&&question?[{record:r,shot:{photo:r.photo,guide:r.guide,frame:r.frame,question}}]:[];
+    });
+    if(!shots.length)return say('Take a photo in mixed reality and ask a question about it first.');
+    const run=comparing=new AbortController();
+    compareBtn.disabled=true;
+    try{
+      const {compareShot}=await import('./ai/depth-compare.js');
+      let failed=0;
+      for(const [i,{record,shot}] of shots.entries()){
+        const {trials,marked}=await compareShot(config,shot,run.signal,
+          method=>say('Comparing shot '+(i+1)+' of '+shots.length+': '+method+'…'));
+        record.comparison={model:config.model,question:shot.question,trials,marked};
+        failed+=trials.filter(t=>t.error).length;
+      }
+      say('Comparison done for '+shots.length+(shots.length===1?' shot':' shots')+(failed?', with '+failed+' failed':'')+'. Export the capture ZIP.');
+    }catch{say(run.signal.aborted?'Comparison stopped.':'The comparison could not finish.');}
+    finally{comparing=undefined;compareBtn.disabled=false;}
+  };
+  compareBtn?.addEventListener('click',compare);
   zipBtn?.addEventListener('click',downloadCapture);
   clearBtn?.addEventListener('click',clear);
   const onReport = async () => {
@@ -259,6 +288,8 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     unreadableBtn?.removeEventListener('click', onUnreadable);
     fpsBtn?.removeEventListener('click', onFps);
     zipBtn?.removeEventListener('click',downloadCapture);
+    compareBtn?.removeEventListener('click',compare);
+    comparing?.abort();
     clearBtn?.removeEventListener('click',clear);
     discardCapture();
     reportBtn?.removeEventListener('click', onReport);
