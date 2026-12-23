@@ -2,6 +2,7 @@ import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
+import {measureRectFace} from '../core/photo-rect-face.js';
 import {measureSurface} from '../core/photo-surface.js';
 import {measurePath} from '../core/photo-path.js';
 import { questTable } from '../core/quest-photo.js';
@@ -313,13 +314,27 @@ export class PlannerTurn {
             if(query.view==='photo'&&!(f.registered?entry?.context?.registration==='xr-view':entry?.context?.questPhotoPoints&&f.quest))
               throw Error('No usable photo projection. Try the paired depth guide.');
             if(query.outline){
-              if(query.face){
-                const {points,...face}=measureFace(f,query.outline,query.view,trace);
+              const outline=query.outline,view=query.view;
+              const flat=(fit:()=>ReturnType<typeof measureRectFace>|ReturnType<typeof measureFace>)=>{
+                const {points,...face}=fit();
                 display(measurementPath(points,true,'fitted'));
                 this.regionChecks.push('photo '+query.photoIndex+' flat face (in) '+face.sideSpansIn.join('/'));
                 return face;
-              }
-              const {points,...measured}=measureSurface(f,query.outline,query.view,query.support,trace);
+              };
+              // Four corners can still be sized when depth is too noisy for a plane fit.
+              const orRectangle=<T>(fit:()=>T)=>{
+                try{return fit();}
+                catch(error){
+                  if(outline.length!==4)throw error;
+                  try{return flat(()=>measureRectFace(f,outline,view,trace));}
+                  catch{throw error;}
+                }
+              };
+              if(query.face)return orRectangle(()=>flat(()=>measureFace(f,outline,view,trace)));
+              let level:ReturnType<typeof measureSurface>;
+              try{level=measureSurface(f,outline,view,query.support,trace);}
+              catch(error){return orRectangle(()=>{throw error;});}
+              const {points,...measured}=level;
               let nearest=0,best=Infinity;
               if(query.support)query.outline.forEach(([x,y],i)=>{
                 const d=Math.hypot(x-query.support![0],y-query.support![1]);
@@ -344,7 +359,22 @@ export class PlannerTurn {
             const {f}=this.sample({photoIndex:query.photoIndex},query.view==='photo'&&!quest);
             if(query.view==='depth-guide'&&(!this.input.photos?.[query.photoIndex]?.guide||f.registered))
               throw Error('No depth guide for this photo.');
-            const top=quest?questTable(f,query.corners,trace):measureTop(f,query.corners);
+            let top:ReturnType<typeof measureTop>;
+            try{top=quest?questTable(f,query.corners,trace):measureTop(f,query.corners);}
+            catch(error){
+              // No clear depth edge under some side (clutter, an occluder). The marked
+              // corners are still good: fit them to the flat top, or size the rectangle.
+              let fitted;
+              for(const fit of [()=>measureSurface(f,query.corners!,query.view!,undefined,trace),
+                  ()=>measureRectFace(f,query.corners!,query.view!,trace)]){
+                try{fitted=fit();break;}catch{ /* Try the next method. */ }
+              }
+              if(!fitted)throw error;
+              const {points,...measured}=fitted;
+              display(measurementPath(points,true,'fitted'));
+              this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' corners fitted (in) '+measured.sideSpansIn.join('/'));
+              return measured;
+            }
             display(measurementPath(top.corners,true,'fitted'));
             this.regionChecks.push('photo '+query.photoIndex+' '+query.view+' corners '+top.longSideIn+'x'+top.shortSideIn+' in, edges '+top.edgeSupportOfNine.join('/'));
             return {horizontalTop:top,scope:'Approximate tabletop only. Corners in plan inches. Elevation relative to virtual zero. Base and height unknown.'};
