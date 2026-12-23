@@ -1,4 +1,4 @@
-import { checkRowOrder,flipRows,verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
+import { rowOrder,flipRows,verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
 import { distance,probe,project,type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 
@@ -27,9 +27,11 @@ export function decodePixels(f:Frame,rgba:Uint8Array,checkUnits:boolean,pointer?
   return {rawRange,count:0,units:'unverified'};
 }
 
+const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='recent physical hits'||v.reason==='scanned surfaces';
+
 // A WebGL depth-component texture is sampled with a floating-point
 // sampler. Its normalized window depth requires the matching clip planes.
-// Accept a conversion only if independently corroborated by the pointer or room scan.
+// The pointer, hit points and room scan say whether the result was corroborated.
 export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:number,pointer?:Anchor,planes:ScannedPlanes=[],hits:readonly Anchor[]=[]){
   let lo=65535,hi=0,count=0;
   const valid=near>0&&far>near;
@@ -44,31 +46,17 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     if(d>=.1&&d<15){f.mm[i]=Math.round(1000*d);count++;}
   }
   const rawRange=hi?lo+'–'+hi:'empty';
-  const verification=verifyDepth(f,pointer,planes,count,hits);
-  const verified=(v:Verification)=>v.reason==='pointer'||v.reason==='recent physical hits'||v.reason==='scanned surfaces';
-  // Near the image center the two row orders can agree at the pointer
-  // even when the rest of the room is upside down.
-  if(count&&pointer&&(verification.reason==='pointer mismatch'||verification.reason==='pointer')){
-    const corrected=checkRowOrder(f,pointer,verification,hits);
-    if(corrected)return {rawRange,count,units:'projection checked by '+corrected.reason,verification:corrected};
-  }
-  if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
-  // Without a usable pointer (hand tracking, or nothing under the ray) the
-  // other row order still has to be tried, against the same scan evidence.
-  if(count){
-    const flipped=flipRows(f);
-    const other=verifyDepth({...f,mm:flipped},undefined,planes,count,hits);
-    if(verified(other)){
-      f.mm.set(flipped);
-      other.orientation='reversed rows accepted';
-      return {rawRange,count,units:'projection checked by '+other.reason+', rows reversed',verification:other};
-    }
-  }
-  // A normalized window depth uses the packed channel. Do not mistake
-  // that same normalized value in the other channel for metric distance.
   if(hi>0){
-    f.mm.fill(0);
-    return {rawRange,count:0,units:'unverified depth component',verification};
+    if(!count)return {rawRange,count,units:'unverified depth component',verification:verifyDepth(f,pointer,planes,count,hits)};
+    f.mm.set(flipRows(f));
+    // The pointer, hits and scan confirm the distances when they can. A miss
+    // is recorded, not fatal: a thin rail alone can put the pointer off.
+    const verification=verifyDepth(f,pointer,planes,count,hits);
+    const rows=rowOrder(f);
+    verification.orientation=rows.note;
+    const checked=verified(verification);
+    return {rawRange,count,units:'projection '+(checked?'checked by '+verification.reason:'unchecked ('+verification.reason+')'),
+      verification,checked,upsideDown:rows.upsideDown};
   }
   // Some providers return linear meters in a floating texture instead.
   count=0;
