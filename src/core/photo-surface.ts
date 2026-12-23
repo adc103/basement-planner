@@ -1,4 +1,4 @@
-import {resolveBoundary} from './photo-boundary.js';
+import {boundaryEvidence,resolveBoundary} from './photo-boundary.js';
 import {lenses,projectDepth} from './photo-path.js';
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
 import {INCH_M} from './units.js';
@@ -94,7 +94,15 @@ export function measureSurface(f:Frame,outline:UV[],view:'photo'|'depth-guide',s
     a.sides.some((s,i)=>Math.abs(s-b.sides[i])>Math.max(.75,s*.04))))
     throw Error('No consistent level interior. Use individual points instead.');
   // Agreement on size alone does not establish where to draw the outline.
-  const index=b?resolveBoundary(f,a.points,b.points,trace):0;
+  let index=b?resolveBoundary(f,a.points,b.points,trace):0;
+  // Not decisive. The right lens has matched as well or better on every Quest 3
+  // capture checked, so take it when depth edges lean its way and meet at a
+  // corner. Parallel edges alone leave the position free to slide.
+  if(index===undefined){
+    const left=boundaryEvidence(f,a.points),right=boundaryEvidence(f,b!.points);
+    const cornered=right.scores.some((score,i)=>score>=5&&right.scores[(i+1)%right.scores.length]!>=5);
+    if(cornered&&right.total>left.total)index=1;
+  }
   const choice=index===0?a:index===1?b:undefined;
   const z=choice?.surface.z??(a.surface.z+b!.surface.z)/2;
   const contact=choice?choice.contact?.z:a.contact&&b?.contact&&Math.abs(a.contact.z-b.contact.z)<.75?
