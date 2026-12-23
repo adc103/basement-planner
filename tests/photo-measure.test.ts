@@ -516,11 +516,12 @@ function questSetup(side:-1|1,mode='complete'){
   return {f,corners:outline(rgb)};
 }
 
-it('fits both lenses against an independent tilted depth grid with imperfect corners',()=>{
+it('fits either named camera against an independent tilted depth grid with imperfect corners',()=>{
   for(const side of [-1,1] as const){
     const {f,corners}=questSetup(side);
     corners[0][0]+=.008;
-    for(const label of [side,0] as const){
+    // An unnamed stream is taken to be the right camera.
+    for(const label of side===1?[1,0] as const:[-1] as const){
       f.quest!.side=label;
       const top=questTable(f,corners);
       expect(top.elevationIn).toBe(17);
@@ -601,27 +602,11 @@ it('publishes a complete preview for a fitted face and refuses a stale follow-up
   expect(run()).toHaveProperty('error');
 });
 
-it('uses distributed boundary depth to resolve either camera and either winding',()=>{
-  for(const side of [-1,1] as const){
-    const {f,corners}=questSetup(side);
-    for(const polygon of [corners,corners.slice().reverse()]){
-      f.quest!.side=side;
-      const reference=measureSurface(f,polygon,'photo');
-      f.quest!.side=0;
-      const actual=measureSurface(f,polygon,'photo');
-      expect(actual.placement).toBe('supported');
-      expect(actual.points).toEqual(reference.points);
-      expect(f.quest!.side).toBe(0);
-    }
-  }
-});
-
-it('withholds ambiguous placement while preserving size when only parallel edges match',()=>{
-  const {f}=questSetup(1);
-  const narrow=outline(rgbCamera(f,f.quest!.viewer,1),8);
+it('places an unnamed stream with the right camera',()=>{
+  const {f,corners}=questSetup(1);
+  const named=measureSurface(f,corners,'photo');
   f.quest!.side=0;
-  const actual=measureSurface(f,narrow,'photo');
-  expect(actual.placement).toBe('size only');
-  expect(actual.points).toEqual([]);
-  expect(actual.sideSpansIn[0]).toBeCloseTo(16,0);
+  const unnamed=measureSurface(f,corners,'photo');
+  expect(unnamed.placement).toBe('supported');
+  expect(unnamed.points).toEqual(named.points);
 });

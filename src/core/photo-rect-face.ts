@@ -1,4 +1,4 @@
-import {lenses,projectDepth} from './photo-path.js';
+import {photoCamera,projectDepth} from './photo-path.js';
 import {inside,validateOutline} from './photo-surface.js';
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
 import type {Anchor} from './aiSpatial.js';
@@ -45,19 +45,13 @@ function solve(f:Frame,camera:Frame,quad:UV[]){
 export function measureRectFace(f:Frame,outline:UV[],view:'photo'|'depth-guide',trace?:unknown[]){
   validateOutline(outline);
   if(outline.length!==4)throw Error('A rectangle needs four corners.');
-  const cameras=view==='photo'&&!f.registered?lenses(f).map(l=>l.camera):[f];
-  const fits=cameras.map(camera=>solve(f,camera,outline));
-  trace?.push({rectFits:fits});
-  const found=fits.filter(x=>!!x);
-  if(!cameras.length||found.length!==cameras.length)
-    throw Error('These four corners do not form a rectangle with usable depth.');
-  const sides=found.map(x=>x.points.map((p,i)=>distance(p,x.points[(i+1)%4])));
-  if(sides.length>1&&sides[0]!.some((s,i)=>Math.abs(s-sides[1]![i]!)>Math.max(1.5,s*.05)))
-    throw Error('The two camera estimates disagree on this size.');
-  const mean=sides[0]!.map((s,i)=>Math.round(sides.reduce((sum,row)=>sum+row[i]!,0)/sides.length*10)/10);
-  // Size barely depends on the camera. Position does: draw from the right one.
-  const drawn=found.at(-1)!.points;
-  const placed=drawn.every(p=>!!project(f,p));
-  return {points:placed?drawn:[],placement:placed?'supported' as const:'size only' as const,sideSpansIn:mean,
+  const camera=view==='photo'&&!f.registered?photoCamera(f):f;
+  const found=camera&&solve(f,camera,outline);
+  trace?.push({rectFit:found});
+  if(!found)throw Error('These four corners do not form a rectangle with usable depth.');
+  const sides=found.points.map((p,i)=>distance(p,found.points[(i+1)%4]!));
+  const placed=found.points.every(p=>!!project(f,p));
+  return {points:placed?found.points:[],placement:placed?'supported' as const:'size only' as const,
+    sideSpansIn:sides.map(s=>Math.round(s*10)/10),
     scope:'Estimate assuming a flat rectangle: shape from the four photo corners, distance from depth. Including last to first. No thickness inferred.'};
 }

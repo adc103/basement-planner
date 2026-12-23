@@ -1,10 +1,11 @@
 import {distance,probe,span,type Frame,type UV} from './photo-measure.js';
 import {rgbCamera} from './quest-photo.js';
 
-export function lenses(f:Frame){
+// The stream does not name its camera. On Quest 3 captures the right one fits
+// depth edges and surfaces better, so it is assumed unless the label says left.
+export function photoCamera(f:Frame){
   const q=f.quest;
-  if(!q)return [];
-  return (q.side?[q.side]:[-1,1]).map(side=>({side,camera:rgbCamera(f,q.viewer,side)}));
+  return q&&rgbCamera(f,q.viewer,q.side||1);
 }
 
 // Forward projection preserves parallax. Use axial RGB depth for z testing.
@@ -49,38 +50,21 @@ function correspond(f:Frame,camera:Frame,points:UV[]){
 export function measurePath(f:Frame,points:UV[],view:'photo'|'depth-guide',trace?:unknown[],preview?:(points:(import('./aiSpatial.js').Anchor|null)[],accepted:boolean[])=>void){
   if(!points.length||points.length>16||points.some(p=>p.some(v=>!(v>=0&&v<=1))))throw Error('Use 1–16 normalized points.');
   const quest=view==='photo'&&!f.registered;
-  const grids=quest?lenses(f).map(l=>correspond(f,l.camera,points)):[points];
-  if(!grids.length)throw Error('No photo projection. Use the depth guide.');
-  const samples=grids.map(grid=>grid.map(at=>{
+  const camera=quest?photoCamera(f):undefined;
+  if(quest&&!camera)throw Error('No photo projection. Use the depth guide.');
+  const grid=camera?correspond(f,camera,points):points;
+  const samples=grid.map(at=>{
     if(!at)return;
     try{
       const s=probe(f,at);
       if(s.support>=6)return {at,...s};
     }catch{ /* Missing or mixed depth. */ }
-  }));
-  trace?.push({grids,samples});
-  const landmarks=points.map((_,i)=>{
-    const a=samples[0][i],b=samples[1]?.[i];
-    if(!a||samples.length>1&&(!b||distance(a.point,b.point)>1.5))return null;
-    return a;
   });
+  trace?.push({grid,samples});
+  const landmarks=points.map((_,i)=>samples[i]??null);
   const segments=points.slice(1).map((_,i)=>{
-    const spans=samples.map(row=>{
-      const a=row[i],b=row[i+1];
-      if(!a||!b)return;
-      return span(a.point,b.point);
-    });
-    const a=spans[0],b=spans[1];
-    if(!a||spans.length>1&&(!b||Math.abs(a.distanceIn-b.distanceIn)>Math.max(.75,.04*a.distanceIn)||
-      Math.abs(a.riseIn-b.riseIn)>.75||Math.abs(a.horizontalIn-b.horizontalIn)>.75))return null;
-    if(b){
-      // Unknown camera side can translate both endpoints together. Only
-      // report invariant lengths, never claim either world position.
-      const mean=(x:number,y:number)=>Math.round((x+y)*5)/10;
-      return {distanceIn:mean(a.distanceIn,b.distanceIn),horizontalIn:mean(a.horizontalIn,b.horizontalIn),
-        riseIn:mean(a.riseIn,b.riseIn),lensDifferenceIn:Math.abs(a.distanceIn-b.distanceIn)};
-    }
-    return a;
+    const a=samples[i],b=samples[i+1];
+    return a&&b?span(a.point,b.point):null;
   });
   if(preview){
     const anchors=landmarks.map(hit=>hit?.point??null);

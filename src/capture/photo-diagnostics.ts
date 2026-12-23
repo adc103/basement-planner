@@ -26,7 +26,7 @@ export function discardCapture(){shots=[];asked=[];}
 
 // What was asked about the photos and what came back, for the private ZIP only.
 export type Exchange={
-  at:string;model:string;question:string;seconds:number;reply?:string;error?:string;
+  at:string;model:string;answeredBy?:string;question:string;seconds:number;reply?:string;error?:string;
   tools:{name:string;arguments:string;error?:string}[];frames:(Frame|undefined)[];
 };
 let asked:Exchange[]=[];

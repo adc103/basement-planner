@@ -402,6 +402,7 @@ export const aiService = {
           if (batch) batch.calls=[];
           raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought, batch);
           signal?.throwIfAborted();
+          if (tools) tools.answeredBy = client.answeredBy;
           if (!tools || !batch?.calls.length) break;
           tools.batch(batch.calls);
           messages.push({role:'assistant',content:redactAISecrets(raw),tool_calls:batch.calls});

@@ -1,5 +1,4 @@
-import {boundaryEvidence,resolveBoundary} from './photo-boundary.js';
-import {lenses,projectDepth} from './photo-path.js';
+import {photoCamera,projectDepth} from './photo-path.js';
 import {distance,project,reconstruct,type Frame,type UV} from './photo-measure.js';
 import {INCH_M} from './units.js';
 
@@ -85,32 +84,16 @@ function estimate(f:Frame,camera:Frame,outline:UV[],support?:UV){
 // Heights are conditional on the caller identifying the support correctly.
 export function measureSurface(f:Frame,outline:UV[],view:'photo'|'depth-guide',support?:UV,trace?:unknown[]){
   validateOutline(outline,support);
-  const cameras=view==='photo'&&!f.registered?lenses(f).map(l=>l.camera):[f];
-  if(!cameras.length)throw Error('No camera projection.');
-  const fits=cameras.map(camera=>estimate(f,camera,outline,support));
-  trace?.push({surfaceFits:fits});
-  const [a,b]=fits;
-  if(!a||fits.length>1&&(!b||Math.abs(a.surface.z-b.surface.z)>.75||
-    a.sides.some((s,i)=>Math.abs(s-b.sides[i])>Math.max(.75,s*.04))))
-    throw Error('No consistent level interior. Use individual points instead.');
-  // Agreement on size alone does not establish where to draw the outline.
-  let index=b?resolveBoundary(f,a.points,b.points,trace):0;
-  // Not decisive. The right lens has matched as well or better on every Quest 3
-  // capture checked, so take it when depth edges lean its way and meet at a
-  // corner. Parallel edges alone leave the position free to slide.
-  if(index===undefined){
-    const left=boundaryEvidence(f,a.points),right=boundaryEvidence(f,b!.points);
-    const cornered=right.scores.some((score,i)=>score>=5&&right.scores[(i+1)%right.scores.length]!>=5);
-    if(cornered&&right.total>left.total)index=1;
-  }
-  const choice=index===0?a:index===1?b:undefined;
-  const z=choice?.surface.z??(a.surface.z+b!.surface.z)/2;
-  const contact=choice?choice.contact?.z:a.contact&&b?.contact&&Math.abs(a.contact.z-b.contact.z)<.75?
-    (a.contact.z+b.contact.z)/2:undefined;
-  return {points:choice?.points??[],placement:choice?'supported':'size only',
+  const camera=view==='photo'&&!f.registered?photoCamera(f):f;
+  if(!camera)throw Error('No camera projection.');
+  const fit=estimate(f,camera,outline,support);
+  trace?.push({surfaceFit:fit});
+  if(!fit)throw Error('No consistent level interior. Use individual points instead.');
+  const z=fit.surface.z,contact=fit.contact?.z;
+  return {points:fit.points,placement:'supported',
     topElevationIn:round(z),supportElevationIn:contact===undefined?null:round(contact),
     objectHeightIn:contact===undefined?null:round(z-contact),
-    sideSpansIn:choice?choice.sides.map(round):a.sides.map((v,i)=>round((v+b!.sides[i])/2)),
+    sideSpansIn:fit.sides.map(round),
     scope:'Estimates from the visual perimeter on a depth-supported level plane, including last to first. Elevations use virtual zero. Height requires the indicated surface to support the object. Null means unknown.'};
 }
 

@@ -105,6 +105,7 @@ function changes(draft:ProposalReview) {
 /** One detached, bounded transaction. Only the workspace can publish it. */
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
+  answeredBy?:string;
   /** Every tool call this turn, including the looks that measure nothing. */
   readonly calls:{name:string;arguments:string;error?:string}[]=[];
   private views:{photo:Blob;spec:PhotoViewSpec;label:string}[]=[];
