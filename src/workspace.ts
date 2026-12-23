@@ -1901,6 +1901,7 @@ export class WorkspaceSystem extends createSystem({
         shot.photo.context?.questPhotoPoints?'Depth captured. Ask about visible sizes.':
         shot.photo.frame&&debugLog.live.photoQuest==='hold still'?'Depth guide saved. Hold still for photo corners.':
         shot.photo.frame?'Depth captured at '+(shot.photo.context?.depthView?.source==='physical-pointer'?'your pointer.':'your gaze.'):
+        String(debugLog.live.photoDepth).includes('(unverified)')?'Depth did not check out for this shot. Take it again.':
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
       const saved=allCaptures().length;

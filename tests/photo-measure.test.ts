@@ -610,3 +610,20 @@ it('places an unnamed stream with the right camera',()=>{
   expect(unnamed.placement).toBe('supported');
   expect(unnamed.points).toEqual(named.points);
 });
+
+it('finds reversed depth rows from the room scan when there is no pointer',async()=>{
+  const {decodeDepthComponent}=await import('../src/capture/depth-units');
+  const f=frame(),eye=f.pose[13],bytes=new Uint8Array(f.mm.length*4);
+  // A wall 2 m away above eye level and 3 m away below it, delivered bottom row first.
+  for(let i=0;i<f.mm.length;i++){
+    const upper=Math.floor(i/f.width)>=(f.height+1)/2;
+    const raw=Math.round(65535*(1-.1/(upper?2:3)));
+    bytes.set([0,0,raw%256,raw>>8],i*4);
+  }
+  const wall=(y:number,z:number)=>({label:'wall',points:[
+    {x:-3,y,z},{x:3,y,z},{x:3,y:y+3,z},{x:-3,y:y+3,z}]});
+  const result=decodeDepthComponent(f,bytes,.1,Infinity,undefined,[wall(eye,-2),wall(eye-3,-3)]);
+  expect(result.units).toBe('projection checked by scanned surfaces, rows reversed');
+  expect(f.mm[10*f.width+50]).toBeCloseTo(2000,-1);
+  expect(f.mm[90*f.width+50]).toBeCloseTo(3000,-1);
+});

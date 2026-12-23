@@ -1,4 +1,4 @@
-import { checkRowOrder,verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
+import { checkRowOrder,flipRows,verifyDepth,type ScannedPlanes,type Verification } from './depth-validation.js';
 import { distance,probe,project,type Frame } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 
@@ -53,6 +53,17 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
     if(corrected)return {rawRange,count,units:'projection checked by pointer and floor',verification:corrected};
   }
   if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
+  // Without a usable pointer (hand tracking, or nothing under the ray) the
+  // other row order still has to be tried, against the same scan evidence.
+  if(count){
+    const flipped=flipRows(f);
+    const other=verifyDepth({...f,mm:flipped},undefined,planes,count,hits);
+    if(verified(other)){
+      f.mm.set(flipped);
+      other.orientation='reversed rows accepted';
+      return {rawRange,count,units:'projection checked by '+other.reason+', rows reversed',verification:other};
+    }
+  }
   // A normalized window depth uses the packed channel. Do not mistake
   // that same normalized value in the other channel for metric distance.
   if(hi>0){
