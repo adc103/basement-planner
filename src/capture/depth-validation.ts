@@ -158,6 +158,13 @@ function floorSupport(f:Frame,reverse:boolean){
   return {matches,spread:bits(rows)>=4&&bits(cols)>=6};
 }
 
+export function flipRows(f:Frame){
+  const flipped=new Uint16Array(f.mm.length);
+  for(let y=0;y<f.height;y++)
+    flipped.set(f.mm.subarray(y*f.width,(y+1)*f.width),(f.height-1-y)*f.width);
+  return flipped;
+}
+
 export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification){
   if(f.width<32||f.height<32||f.pose[13]<.5)return;
   const uv=project(f,pointer);
@@ -173,9 +180,7 @@ export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification){
   const error=distance(pointer,reconstruct(f,[(col+.5)/f.width,(row+.5)/f.height],mm));
   original.orientation+=', reversed hit error '+error.toFixed(2)+' in';
   if(error>=2||!reverse.spread||reverse.matches<24||reverse.matches<3*direct.matches)return;
-  const flipped=new Uint16Array(f.mm.length);
-  for(let y=0;y<f.height;y++)
-    flipped.set(f.mm.subarray(y*f.width,(y+1)*f.width),(f.height-1-y)*f.width);
+  const flipped=flipRows(f);
   const check=verifyDepth({...f,mm:flipped},pointer,[],original.decoded);
   if(check.reason!=='pointer')return;
   f.mm.set(flipped);
