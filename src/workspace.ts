@@ -4,7 +4,7 @@ import {INCH_M} from './core/units.js';
 import {sizeAtHit} from './core/local-size.js';
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
-import { allCaptures,discardCapture, recordExchange, type Exchange } from './capture/photo-diagnostics.js';
+import { allCaptures,discardCapture, newChat, recordExchange, type Exchange } from './capture/photo-diagnostics.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -1077,6 +1077,7 @@ export class WorkspaceSystem extends createSystem({
     this.cancelVoice();
     this.request.forget();
     clearDebugReply();
+    newChat();
     this.conversation.reset();
     this.passiveSelection = null;
     this.lastSubject = null;

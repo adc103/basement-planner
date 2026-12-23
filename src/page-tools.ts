@@ -1,5 +1,5 @@
 import {isLiveAI,loadAIConfig} from './ai/config.js';
-import {allCaptures,discardCapture,questionFor} from './capture/photo-diagnostics.js';
+import {allCaptures,discardCapture,questionsFor} from './capture/photo-diagnostics.js';
 import { readUnreadablePlans } from './core/persistence.js';
 import type { PlanSession } from './app/planSession.js';
 import { scanResolution, scanResolutionFromAddress, setScanResolution } from './capture/splat-settings.js';
@@ -233,24 +233,29 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     if(!compareBtn||comparing)return;
     const config=loadAIConfig();
     if(!isLiveAI(config))return say('Set up the AI provider first.');
-    const shots=allCaptures().flatMap(r=>{
-      const question=questionFor(r.frame);
-      return r.frame&&question?[{record:r,shot:{photo:r.photo,guide:r.guide,frame:r.frame,question}}]:[];
-    });
-    if(!shots.length)return say('Take a photo in mixed reality and ask a question about it first.');
+    // Every question about every shot, skipping those already compared cleanly.
+    const all=allCaptures().flatMap(r=>r.frame?questionsFor(r.frame).map(question=>(
+      {record:r,shot:{photo:r.photo,guide:r.guide,frame:r.frame!,question}})):[]);
+    if(!all.length)return say('Take a photo in mixed reality and ask a question about it first.');
+    const todo=all.filter(({record,shot})=>!record.comparisons?.some(c=>
+      c.question===shot.question&&c.model===config.model&&!c.trials.some(t=>t.error)));
+    if(!todo.length)return say('All '+all.length+' questions are already compared. Export the capture ZIP.');
     const run=comparing=new AbortController();
     compareBtn.disabled=true;
+    let done=0;
     try{
       const {compareShot}=await import('./ai/depth-compare.js');
       let failed=0;
-      for(const [i,{record,shot}] of shots.entries()){
+      for(const {record,shot} of todo){
         const {trials,marked}=await compareShot(config,shot,run.signal,
-          method=>say('Comparing shot '+(i+1)+' of '+shots.length+': '+method+'…'));
-        record.comparison={model:config.model,question:shot.question,trials,marked};
+          method=>say('Comparing question '+(done+1)+' of '+todo.length+': '+method+'…'));
+        record.comparisons=[...(record.comparisons??[]).filter(c=>c.question!==shot.question||c.model!==config.model),
+          {model:config.model,question:shot.question,trials,marked}];
         failed+=trials.filter(t=>t.error).length;
+        done++;
       }
-      say('Comparison done for '+shots.length+(shots.length===1?' shot':' shots')+(failed?', with '+failed+' failed':'')+'. Export the capture ZIP.');
-    }catch{say(run.signal.aborted?'Comparison stopped.':'The comparison could not finish.');}
+      say('Comparison done for '+done+(done===1?' question':' questions')+(failed?', with '+failed+' failed':'')+'. Export the capture ZIP.');
+    }catch{say(run.signal.aborted?'Comparison stopped.':'The comparison stopped after '+done+' of '+todo.length+'. Press it again to continue.');}
     finally{comparing=undefined;compareBtn.disabled=false;}
   };
   compareBtn?.addEventListener('click',compare);
