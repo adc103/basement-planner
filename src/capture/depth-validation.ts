@@ -79,7 +79,7 @@ function references(f:Frame,planes:readonly Plane[],result:Verification){
 
 // A stationary controller cannot corroborate itself repeatedly. Compare
 // separated physical hits to distinct image cells in the *current* frame.
-function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
+function hitAgreement(f:Frame,hits:readonly Anchor[]){
   const cells=new Set<number>();
   let matches=0,minU=1,minV=1,maxU=0,maxV=0;
   for(const h of hits){
@@ -96,8 +96,13 @@ function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
       minV=Math.min(minV,uv[1]);maxV=Math.max(maxV,uv[1]);
     }catch{ /* missing depth counts against agreement */ }
   }
-  result.recent=matches+'/'+cells.size+' cells from '+hits.length+' hits';
-  return matches>=6&&matches>=.8*cells.size&&Math.hypot(maxU-minU,maxV-minV)>.2;
+  return {matches,cells:cells.size,spread:Math.hypot(maxU-minU,maxV-minV)};
+}
+
+function recentAgreement(f:Frame,hits:readonly Anchor[],result:Verification){
+  const {matches,cells,spread}=hitAgreement(f,hits);
+  result.recent=matches+'/'+cells+' cells from '+hits.length+' hits';
+  return matches>=6&&matches>=.8*cells&&spread>.2;
 }
 
 export function verifyDepth(f:Frame,pointer:Anchor|undefined,planes:readonly Plane[],decoded:number,hits:readonly Anchor[]=[]):Verification{
@@ -165,7 +170,7 @@ export function flipRows(f:Frame){
   return flipped;
 }
 
-export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification){
+export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification,hits:readonly Anchor[]=[]){
   if(f.width<32||f.height<32||f.pose[13]<.5)return;
   const uv=project(f,pointer);
   if(!uv)return;
@@ -179,13 +184,20 @@ export function checkRowOrder(f:Frame,pointer:Anchor,original:Verification){
   if(!mm)return;
   const error=distance(pointer,reconstruct(f,[(col+.5)/f.width,(row+.5)/f.height],mm));
   original.orientation+=', reversed hit error '+error.toFixed(2)+' in';
-  if(error>=2||!reverse.spread||reverse.matches<24||reverse.matches<3*direct.matches)return;
+  if(!reverse.spread||reverse.matches<24||reverse.matches<3*direct.matches)return;
   const flipped=flipRows(f);
   const check=verifyDepth({...f,mm:flipped},pointer,[],original.decoded);
-  if(check.reason!=='pointer')return;
+  if(check.reason==='pointer')check.reason='pointer and floor';
+  else{
+    // The pointer can rest on a rail or leg thinner than a depth sample, which
+    // then reads what is behind it. Earlier hits may confirm the floor instead.
+    const agreed=hitAgreement({...f,mm:flipped},hits);
+    if(agreed.matches<3||agreed.matches<.75*agreed.cells)return;
+    check.reason='floor and recent hits';
+    check.recent=agreed.matches+'/'+agreed.cells+' cells from '+hits.length+' hits';
+  }
   f.mm.set(flipped);
   check.orientation=original.orientation+', reversed rows accepted';
-  check.reason='pointer and floor';
   return check;
 }
 

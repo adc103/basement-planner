@@ -49,8 +49,8 @@ export function decodeDepthComponent(f:Frame,rgba:Uint8Array,near:number,far:num
   // Near the image center the two row orders can agree at the pointer
   // even when the rest of the room is upside down.
   if(count&&pointer&&(verification.reason==='pointer mismatch'||verification.reason==='pointer')){
-    const corrected=checkRowOrder(f,pointer,verification);
-    if(corrected)return {rawRange,count,units:'projection checked by pointer and floor',verification:corrected};
+    const corrected=checkRowOrder(f,pointer,verification,hits);
+    if(corrected)return {rawRange,count,units:'projection checked by '+corrected.reason,verification:corrected};
   }
   if(verified(verification))return {rawRange,count,units:'projection checked by '+verification.reason,verification};
   // Without a usable pointer (hand tracking, or nothing under the ray) the
