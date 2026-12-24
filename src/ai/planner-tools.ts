@@ -67,7 +67,7 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
-  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method. Measure only what was asked and use few runs.\n'+CODE_API,
+  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method. Answer what was asked, from this data first, in few runs.\n'+CODE_API,
   viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
