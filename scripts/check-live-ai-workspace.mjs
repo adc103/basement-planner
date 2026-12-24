@@ -11,7 +11,9 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const {measurementPath}=await import('/src/core/measurement.ts');
       const before=new Set(planSpace.children);
       const preview=new MeasurementPreview();
-      const group=planSpace.children.find(child=>!before.has(child)&&child.name==='AI measurements');
+      // The drawing sits in a holder that follows the shot's anchor.
+      const holder=planSpace.children.find(child=>!before.has(child));
+      const group=holder?.getObjectByName('AI measurements');
       try{
         const outline=[{x:0,y:0,z:18},{x:31,y:0,z:18},{x:32,y:30,z:18},{x:0,y:30,z:18}];
         preview.set(measurementPath(outline,true,'fitted',0));
@@ -40,7 +42,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         preview.recall();
         if(preview.active||preview.available)throw Error('Stale object after reset');
       }finally{preview.dispose();}
-      if(group?.parent)throw Error('Detached preview still in scene');
+      if(holder?.parent)throw Error('Detached preview still in scene');
       // Exercise the production shader, fence, readback and state restoration
       // with real WebGL2. IWER itself runs with depth disabled in CI.
       const {readTexture}=await import('/src/capture/depth-readback.ts');
