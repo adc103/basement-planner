@@ -47,3 +47,23 @@ describe('testing across chats',()=>{
     discardCapture();
   });
 });
+
+describe('flat surfaces',()=>{
+  const outline=[[.25,.25],[.75,.25],[.75,.75],[.25,.75]];
+  const run=(args:object)=>turn().execute(call({photoIndex:0,view:'photo',outline,distancesIn:[89,79,79,89],...args}),()=>{}) as
+    {distancesUsedIn:number[];surfaces:{flat:boolean}[];error?:string};
+  it('takes corner distances from the whole surface',()=>{
+    const out=run({face:true});
+    expect(out.distancesUsedIn).toEqual([79,79,79,79]);
+    expect(out.surfaces[0]!.flat).toBe(true);
+  });
+  it('keeps chosen distances when the outline is not a surface',()=>{
+    expect(run({face:false}).distancesUsedIn).toEqual([89,79,79,89]);
+  });
+  it('keeps them when only background is inside',()=>{
+    expect(run({distancesIn:[40,40,40,40],face:true}).distancesUsedIn).toEqual([40,40,40,40]);
+  });
+  it('asks whether an outline is flat',()=>{
+    expect(run({})).toHaveProperty('error');
+  });
+});

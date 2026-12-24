@@ -2,7 +2,7 @@ import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
-import {depthText,FULL_H,FULL_W,geometry,lens,photoDepth} from '../core/photo-grid.js';
+import {facePlane,depthText,FULL_H,FULL_W,geometry,lens,photoDepth} from '../core/photo-grid.js';
 import {photoCamera} from '../core/photo-path.js';
 import {standOnFloor} from '../core/photo-floor.js';
 import {measureRectFace} from '../core/photo-rect-face.js';
@@ -43,7 +43,8 @@ const schemas={
   probeSurface:sample,
   inspectPhotoRegion:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28).optional(),at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
     face:z.boolean().optional(),outline:z.array(uv).min(3).max(16).optional(),support:uv.optional(),
-    points:z.array(uv).min(1).max(16).optional(),distancesIn:z.array(number.positive().max(600)).min(1).max(16).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
+    points:z.array(uv).min(1).max(16).optional(),distancesIn:z.array(number.positive().max(600)).min(1).max(16).optional(),
+    faces:z.array(z.array(z.number().int().min(0).max(15)).min(3).max(16)).min(1).max(6).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
@@ -68,7 +69,7 @@ const descriptions:Record<Name,string>={
   viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'Name the object with subject (up to 28 characters). When the message gives depth readings for the photo, use view "photo" with points (open path) or outline (closed shape) plus distancesIn: one distance per point, in inches along the camera axis, that you chose from the readings. Each point is then placed exactly there, with no support or face. Without readings: For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
+  inspectPhotoRegion:'Name the object with subject (up to 28 characters). When the message gives depth readings for the photo, use view "photo" with points (open path) or outline (closed shape) plus distancesIn: one distance per point, in inches along the camera axis, that you chose from the readings. With an outline also give face: true when it is one solid flat surface (screen, frame, door, tabletop), false otherwise. With points, faces lists which point indexes (from 0, in perimeter order) share a flat surface, e.g. [[0,1,2,3],[0,4,5,1]] for the top and front of a cabinet. Points on a flat surface are placed by fitting it to all the readings inside, others exactly at your distance. No support. Without readings: For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -321,24 +322,45 @@ export class PlannerTurn {
             this.preview=shape;
             this.previewFrame=shape?this.input.photos?.[query.photoIndex]?.frame:undefined;
           };
+          if(query.faces&&!query.distancesIn)throw Error('faces goes with distancesIn.');
           if(query.face&&(!query.outline||query.support))throw Error('Use face with an outline and no support point.');
           if(query.support&&!query.outline)throw Error('Support requires a level outline.');
           if(query.distancesIn){
             const marks=query.outline??query.points;
-            if(!marks||(query.outline&&query.points)||query.view!=='photo'||query.support||query.face||query.corners||query.at||query.pointer||query.box)
-              throw Error('distancesIn goes with view "photo" and either points or outline, nothing else.');
+            if(!marks||(query.outline&&query.points)||query.view!=='photo'||query.support||query.corners||query.at||query.pointer||query.box)
+              throw Error('distancesIn goes with view "photo" and either points or outline, plus face or faces.');
             if(marks.length!==query.distancesIn.length)throw Error('Give one distance for each point.');
+            if(query.outline&&query.face===undefined&&!query.faces)
+              throw Error('Say whether the outline is one solid flat surface: face true or false.');
+            const faces=query.faces??(query.face?[marks.map((_,i)=>i)]:[]);
+            if(faces.some(face=>face.some(i=>i>=marks.length)))throw Error('faces holds indexes into your points, starting at 0.');
             const entry=this.input.photos?.[query.photoIndex];
             const {f}=this.sample({photoIndex:query.photoIndex});
             const camera=entry&&this.hasPhotoView(entry)?(f.registered?f:photoCamera(f)):undefined;
             if(!camera)throw Error('No usable photo projection.');
-            // The model chose these, so they are used as given.
-            const points=marks.map((uv,i)=>reconstruct(camera,uv,query.distancesIn![i]!*INCH_M*1000));
+            // Single corner readings can be inches out, so points the model puts on a flat
+            // surface take their distance from all the depth inside it.
+            const placed=query.distancesIn.map(inches=>({metres:inches*INCH_M,support:0}));
+            const surfaces=faces.map(face=>{
+              const plane=facePlane(f,camera,face.map(i=>marks[i]!));
+              const fitted=plane&&face.map(i=>plane.depthAt(marks[i]!));
+              if(!plane||plane.support<.4||!fitted!.every(d=>d!==undefined))
+                return {points:face,flat:false,note:'No flat surface in the readings; your distances were kept.'};
+              // A surface far from what the model read is usually the background seen through a gap.
+              const apart=face.map((i,j)=>Math.abs(fitted![j]!/INCH_M-query.distancesIn![i]!)).sort((a,b)=>a-b);
+              if(apart[Math.floor(apart.length/2)]!>15)
+                return {points:face,flat:false,note:'The flat surface inside is far from your distances; they were kept.'};
+              face.forEach((i,j)=>{if(plane.support>placed[i]!.support)placed[i]={metres:fitted![j]!,support:plane.support};});
+              return {points:face,flat:true,share:Math.round(plane.support*100)/100};
+            });
+            const points=marks.map((uv,i)=>reconstruct(camera,uv,placed[i]!.metres*1000));
             const closed=!!query.outline&&points.length>2;
             display(measurementPath(points,closed,'fitted'));
             const segments=(closed?points:points.slice(1)).map((_,i)=>span(points[i]!,points[(i+1)%points.length]!));
             this.regionChecks.push('photo '+query.photoIndex+' chosen spans (in) '+segments.map(s=>s.distanceIn).join('/'));
-            return {points,segments,scope:'Placed at the distances you chose. Heights are z, in inches.'};
+            const distancesUsedIn=placed.map(p=>Math.round(p.metres/INCH_M));
+            return {points,segments,distancesUsedIn,...(surfaces.length?{surfaces}:{}),
+              scope:'Points on a fitted surface use its distance, the rest use yours. Heights are z, in inches. A rectangle has equal opposite sides, so if they differ a lot a corner is misplaced: correct it and call again.'};
           }
           if(query.points||query.outline){
             if(query.points&&query.outline)throw Error('Choose points or outline.');
