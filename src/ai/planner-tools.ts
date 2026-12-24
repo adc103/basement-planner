@@ -127,6 +127,9 @@ export class PlannerTurn {
   private viewCount=0;
   preview?:Measurement;
   previewFrame?:Frame;
+  /** Shows a code drawing as soon as it exists, before the answer is finished. */
+  onDraft?:(preview:Measurement,frame:Frame)=>void;
+  private readonly drawn=new Map<number,number>();
 
   private sample(s:z.infer<typeof sample>,explicit=false){
     const photo=this.input.photos?.[s.photoIndex],f=photo?.frame;
@@ -241,7 +244,11 @@ export class PlannerTurn {
       this.previewFrame=f;
       const drawnIn=edges.map(([a,b])=>span(points[a]!,points[b]!).distanceIn);
       this.regionChecks.push('photo '+photoIndex+' code spans (in) '+drawnIn.join('/'));
-      // Show the model where its drawing lands on the photo.
+      this.onDraft?.(this.preview,f);
+      // One look at its own drawing, so it can correct it once; more only polishes.
+      const times=(this.drawn.get(photoIndex)??0)+1;
+      this.drawn.set(photoIndex,times);
+      if(times>1)return done({result:run.value,drawnIn,note:'Drawn. That was your one correction: reply now.'});
       const marks:UV[]=points.map(p=>project(camera,p)??[0,0]);
       this.queueView(photoIndex,'photo',{points:marks,edges},'Your drawing');
       return done({result:run.value,drawnIn});

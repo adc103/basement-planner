@@ -2,7 +2,12 @@ import { reducedMotion } from './motion-preference.js';
 import {ObjectMemory} from '../core/object-memory.js';
 import {OutlineCheck,perimeter} from '../core/outline-tracking.js';
 import type {Frame} from '../core/photo-measure.js';
-import {CylinderGeometry,Group,Mesh,MeshBasicMaterial,SphereGeometry,Vector3,type Object3D} from '@iwsdk/core';
+import {CylinderGeometry,Group,Matrix4,Mesh,MeshBasicMaterial,SphereGeometry,Vector3,type Object3D} from '@iwsdk/core';
+import {appContext} from '../app/context.js';
+import {debugLog} from '../app/debug-report.js';
+import {lastDrift,notePin,pinCorrection,pinDrift,pinTracked} from '../capture/shot-pin.js';
+import {keepPlacement,placement,type Placement} from '../capture/placement-log.js';
+import type {PlanTransform} from '../core/alignment.js';
 import {planSpace,roomState} from '../app/plan-space.js';
 import {interaction} from '../input/interaction-router.js';
 import {surfaceProbe} from '../tools/surface-probe.js';
@@ -17,6 +22,12 @@ const limit=33;
 // Positions use plan-local metres. All input comes from the shared room ray.
 export class MeasurementPreview{
   private readonly root=new Group();
+  // Holds the drawing at the real place its photo saw, whatever the plan's anchor does.
+  private readonly pinned=new Group();
+  private readonly shots=new WeakMap<MeasurementEdit,{frame:Frame;transform:PlanTransform}>();
+  private why?:Placement['why'];
+  private notedAt=0;
+  private readonly noted=new Vector3();
   private readonly hud=new DimensionHUD(5);
   private readonly dot=new SphereGeometry(.021,12,8);
   private readonly rod=new CylinderGeometry(.0035,.0035,1,8);
@@ -51,7 +62,11 @@ export class MeasurementPreview{
   get refined(){return this.edit?.refined;}
   observe(frame:Frame){
     if(!this.rechecking||!this.edit||frame.epoch!==this.epoch||this.dragging)return;
-    const delta=this.check!.observe(frame,this.edit.shape);
+    // Compare in the coordinates the drawing was measured in.
+    const shot=this.shots.get(this.edit),drift=shot?.frame.pin&&lastDrift(shot.frame.pin);
+    const seen=drift?{...frame,transform:shot!.transform,
+      pose:new Matrix4().fromArray(frame.pose).premultiply(drift.clone().invert()).toArray()}:frame;
+    const delta=this.check!.observe(seen,this.edit.shape);
     if(!delta)return;
     for(const p of this.edit.shape.points){p.x+=delta.x;p.y+=delta.y;p.z+=delta.z;}
     this.edit.refined=true;
@@ -70,7 +85,9 @@ export class MeasurementPreview{
     this.hud.root.name='AI measurement labels';
     this.root.add(...this.lines,...this.handles,this.hud.root);
     this.root.visible=false;
-    planSpace.add(this.root);
+    this.pinned.matrixAutoUpdate=false;
+    this.pinned.add(this.root);
+    planSpace.add(this.pinned);
   }
   get bounds(){return this.active&&!!this.edit?.shape.bounds;}
   get active(){return !!this.edit&&this.epoch===roomState.alignmentEpoch;}
@@ -82,17 +99,20 @@ export class MeasurementPreview{
     this.recent.length=0;
     this.select();
   }
-  set(shape?:Measurement,frame?:Frame){
+  /** A draft is shown while the answer is still being worked out: not remembered. */
+  set(shape?:Measurement,frame?:Frame,draft=false){
     if(this.epoch!==roomState.alignmentEpoch)this.recent.length=0;
     const edit=shape?new MeasurementEdit(shape):undefined;
-    if(edit){
+    if(edit&&frame)this.shots.set(edit,{frame,transform:{...frame.transform}});
+    if(edit&&!draft){
       edit.recognized=this.memory?.restore(edit)??false;
       this.memory?.remember(edit);
       this.recent.unshift(edit);
       if(this.recent.length>5)this.recent.pop();
     }
     this.select(edit);
-    if(frame&&edit&&!edit.shape.bounds&&!edit.changed&&perimeter(edit.shape)){
+    this.why=draft?'draft':'shown';
+    if(frame&&edit&&!draft&&!edit.shape.bounds&&!edit.changed&&perimeter(edit.shape)){
       this.check=new OutlineCheck();
       this.observe(frame);
     }
@@ -101,6 +121,7 @@ export class MeasurementPreview{
     if(!this.available)return;
     const index=this.edit?this.recent.indexOf(this.edit):-1;
     this.select(this.recent[(index+1)%this.available]);
+    this.why='recalled';
   }
   private select(edit?:MeasurementEdit){
     this.edit=edit;
@@ -150,7 +171,7 @@ export class MeasurementPreview{
     let best=.065,hit=-1;
     const ray=interaction.ray;
     for(let i=0;i<this.edit.shape.points.length;i++){
-      const v=this.scratch.copy(this.handles[i].position).applyMatrix4(planSpace.matrixWorld).sub(ray.origin);
+      const v=this.scratch.copy(this.handles[i].position).applyMatrix4(this.pinned.matrixWorld).sub(ray.origin);
       const along=v.dot(ray.direction);
       if(along<=0)continue;
       const d=v.addScaledVector(ray.direction,-along).length();
@@ -168,7 +189,7 @@ export class MeasurementPreview{
     if(!this.edit||this.drag<0)return;
     const i=this.drag,h=this.edit.shape.height;
     if(this.active&&surfaceProbe.hit&&interaction.roomPointerActive&&!blocked&&!interaction.selectBlocked){
-      const p=planSpace.worldToLocal(this.scratch.copy(surfaceProbe.p)),pos=this.handles[i].position;
+      const p=this.pinned.worldToLocal(this.scratch.copy(surfaceProbe.p)),pos=this.handles[i].position;
       if(h?.bottom===i)pos.y=p.y;
       else pos.copy(p);
       if(h?.top===i){
@@ -193,10 +214,36 @@ export class MeasurementPreview{
     this.edit!.undo();this.memory?.remember(this.edit!);this.revision++;this.exit();
   }
   context(){return this.active?this.edit?.context():undefined;}
-  update(visible:boolean,editing:boolean,head:Object3D){
+  private follow(frame?:XRFrame,ref?:XRReferenceSpace|null){
+    const shot=this.edit&&this.shots.get(this.edit),pin=shot?.frame.pin;
+    const drift=pin&&pinDrift(pin,frame,ref);
+    const m=this.pinned.matrix.identity();
+    if(shot&&drift){
+      const now=appContext().transform;
+      pinCorrection(shot.transform,now,drift,m);
+      notePin(pin!,shot.transform,now);
+    }
+    this.pinned.matrixWorldNeedsUpdate=true;
+    this.pinned.updateWorldMatrix(true,true);
+    if(shot&&frame&&ref)this.note(shot,frame,ref);
+  }
+  /** For the capture export: where the lines actually are, when that changes. */
+  private note(shot:{frame:Frame;transform:PlanTransform},frame:XRFrame,ref:XRReferenceSpace){
+    const shape=this.edit!.shape,pin=shot.frame.pin,now=performance.now();
+    const first=this.scratch.copy(this.handles[0].position).applyMatrix4(this.pinned.matrixWorld);
+    const why=this.why??(first.distanceTo(this.noted)>.5*INCH_M?'moved':now-this.notedAt>10000?'still':undefined);
+    if(!why)return;
+    this.why=undefined;this.notedAt=now;this.noted.copy(first);
+    const entry=placement(why,shape,shot.transform,appContext().transform,this.pinned.matrixWorld,
+      !pin?'none':pinTracked(pin)?pin:'not tracked',frame.getViewerPose?.(ref)?.views);
+    keepPlacement(shot.frame.placed??=[],entry);
+    debugLog.live.drawing=`${shape.subject??'spans'} ${why}, ${entry.offIn} in from where the photo saw it`;
+  }
+  update(visible:boolean,editing:boolean,head:Object3D,frame?:XRFrame,ref?:XRReferenceSpace|null){
     if(this.recent.length&&!this.available)this.reset();
     this.root.visible=visible&&this.active;
     if(!this.root.visible||!this.edit)return;
+    this.follow(frame,ref);
     const {edges,height,points}=this.edit.shape;
     this.hover=editing?(this.drag>=0?this.drag:this.nearest()):-1;
     const now=performance.now();
@@ -264,7 +311,7 @@ export class MeasurementPreview{
     this.hud.updateScale(head);
   }
   dispose(){
-    this.root.removeFromParent();this.hud.dispose();
+    this.pinned.removeFromParent();this.hud.dispose();
     this.guide.dispose();this.outline.dispose();this.recent.length=0;
     this.dot.dispose();this.rod.dispose();
     for(const m of Object.values(this.colors))m.dispose();
