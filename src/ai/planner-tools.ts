@@ -67,7 +67,7 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
-  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method; run it as often as you need.\n'+CODE_API,
+  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method. Measure only what was asked and use few runs.\n'+CODE_API,
   viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
@@ -89,6 +89,7 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
   delete parameters.$schema;
   return {type:'function',function:{name,description:descriptions[name],parameters}};
 });
+const TOOL_ROUNDS=12,TOOL_CALLS=24;
 const shownSchema=z.object({subject:z.string().trim().max(28).optional(),
   points:z.array(z.tuple([number,number,number])).min(2).max(32),
   edges:z.array(z.tuple([z.number().int().min(0).max(31),z.number().int().min(0).max(31)])).min(1).max(32).optional()});
@@ -173,6 +174,8 @@ export class PlannerTurn {
   private readonly focus:AIFocus[]=[];
   private readonly ids=new Set<string>();
   private rounds=0;
+  /** True when the model has at most one more round of tools, so should answer. */
+  get wrappingUp(){return this.rounds>=TOOL_ROUNDS-1||this.count>=TOOL_CALLS-2;}
   private count=0;
   private colors?:Choices;
   readonly context;
@@ -265,7 +268,7 @@ export class PlannerTurn {
   get pending() {return this.publishable && this.existing && this.dirty ? this.draft : undefined;}
   get swatches() {return this.colors;}
   batch(calls:FunctionCall[]) {
-    if (++this.rounds>8 || (this.count+=calls.length)>16) throw Error('AI tool limit reached. Try a smaller request.');
+    if (++this.rounds>TOOL_ROUNDS || (this.count+=calls.length)>TOOL_CALLS) throw Error('AI tool limit reached. Try a smaller request.');
     for (const c of calls) {
       if (this.ids.has(c.id)) throw Error('Duplicate AI tool call. Nothing was applied.');
       this.ids.add(c.id);
