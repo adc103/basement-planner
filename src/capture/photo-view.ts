@@ -2,7 +2,7 @@
  * the assistant can place points precisely and check where they landed. */
 export type ViewBox = [left: number, top: number, right: number, bottom: number];
 export type ViewPoint = [number, number];
-export type PhotoViewSpec = { box?: ViewBox; points?: ViewPoint[]; closed?: boolean };
+export type PhotoViewSpec = { box?: ViewBox; points?: ViewPoint[]; closed?: boolean; edges?: [number, number][] };
 
 const SIZE = 1024;
 const SMALLEST = 0.08;
@@ -52,8 +52,15 @@ export async function renderPhotoView(photo: Blob, spec: PhotoViewSpec): Promise
     c.strokeStyle = '#39ff6a';
     c.lineWidth = 1.5;
     c.beginPath();
-    points.forEach(([x, y], i) => (i ? c.lineTo(px(x), py(y)) : c.moveTo(px(x), py(y))));
-    if (spec.closed && points.length > 2) c.closePath();
+    if (spec.edges) {
+      for (const [a, b] of spec.edges) {
+        c.moveTo(px(points[a]![0]), py(points[a]![1]));
+        c.lineTo(px(points[b]![0]), py(points[b]![1]));
+      }
+    } else {
+      points.forEach(([x, y], i) => (i ? c.lineTo(px(x), py(y)) : c.moveTo(px(x), py(y))));
+      if (spec.closed && points.length > 2) c.closePath();
+    }
     c.stroke();
     c.font = 'bold 14px sans-serif';
     points.forEach(([x, y], i) => {

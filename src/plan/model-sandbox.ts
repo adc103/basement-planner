@@ -254,18 +254,16 @@ export function commandGeometry(c: ModelCommand): BufferGeometry {
   }
 }
 
-// The iframe is opaque-origin; the model itself runs in a killable worker.
+// The iframe is opaque-origin; scripts run in a killable worker inside it.
 // Neither CSP nor sandbox grants same-origin, navigation, network or storage.
-export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs = 5000): Promise<ModelCommand[]> {
+export function runSandboxed(program: string, data: unknown, signal: AbortSignal | undefined, timeoutMs: number): Promise<unknown> {
   signal?.throwIfAborted();
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 5000)
-    throw new Error('Invalid model compilation timeout.');
-  const timeoutError = `Model compilation timed out (${timeoutMs / 1000} seconds).`;
+  const timeoutError = `Script timed out (${timeoutMs / 1000} seconds).`;
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
     frame.sandbox.add('allow-scripts');
     frame.hidden = true;
-    frame.title = 'Isolated model compiler';
+    frame.title = 'Isolated script runner';
     const id = crypto.randomUUID();
     const cleanup = () => {
       clearTimeout(timer);
@@ -281,17 +279,11 @@ export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs
     const receive = (e: MessageEvent) => {
       if (e.source !== frame.contentWindow || e.origin !== 'null' || e.data?.id !== id) return;
       if (e.data.ready) {
-        frame.contentWindow!.postMessage({ id, program: sandboxProgram(code) }, '*');
+        frame.contentWindow!.postMessage({ id, program, data }, '*');
         return;
       }
-      if (e.data.error) return fail(new Error(String(e.data.error).slice(0, 400)));
-      try {
-        const commands = validateCommands(e.data.commands);
-        cleanup();
-        resolve(commands);
-      } catch (error) {
-        fail(error);
-      }
+      cleanup();
+      resolve(e.data.result);
     };
     const timer = setTimeout(() => fail(new Error(timeoutError)), timeoutMs);
     window.addEventListener('message', receive);
@@ -305,10 +297,20 @@ export function executeModelScript(code: string, signal?: AbortSignal, timeoutMs
       ';const timeoutMs=' +
       JSON.stringify(Math.max(1, timeoutMs - 50)) +
       ';let worker,url,timer;const send=(data)=>parent.postMessage({id,...data},"*");' +
-      'function done(data){clearTimeout(timer);worker?.terminate();if(url)URL.revokeObjectURL(url);send(data)}' +
-      'addEventListener("message",e=>{if(e.source!==parent||e.data?.id!==id||worker)return;try{url=URL.createObjectURL(new Blob([e.data.program],{type:"text/javascript"}));worker=new Worker(url);worker.onmessage=e=>{try{if(JSON.stringify(e.data).length>400000)throw Error("Model result exceeds the message budget");done(e.data)}catch(error){done({error:String(error.message)})}};worker.onerror=e=>{e.preventDefault();done({error:e.message||"Model script failed"})};timer=setTimeout(()=>done({error:timeoutError}),timeoutMs)}catch(e){done({error:String(e.message)})}});send({ready:true});</script>';
+      'function done(result){clearTimeout(timer);worker?.terminate();if(url)URL.revokeObjectURL(url);send({result})}' +
+      'addEventListener("message",e=>{if(e.source!==parent||e.data?.id!==id||worker)return;try{url=URL.createObjectURL(new Blob([e.data.program],{type:"text/javascript"}));worker=new Worker(url);worker.onmessage=e=>{try{if(JSON.stringify(e.data).length>400000)throw Error("Script result exceeds the message budget");done(e.data)}catch(error){done({error:String(error.message)})}};worker.onerror=e=>{e.preventDefault();done({error:e.message||"Script failed"})};timer=setTimeout(()=>done({error:timeoutError}),timeoutMs);if(e.data.data!==undefined)worker.postMessage(e.data.data)}catch(e){done({error:String(e.message)})}});send({ready:true});</script>';
     document.body.append(frame);
   });
+}
+
+export async function executeModelScript(code: string, signal?: AbortSignal, timeoutMs = 5000): Promise<ModelCommand[]> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 5000)
+    throw new Error('Invalid model compilation timeout.');
+  const result = (await runSandboxed(sandboxProgram(code), undefined, signal, timeoutMs)) as
+    | { commands?: unknown; error?: unknown }
+    | undefined;
+  if (result?.error) throw new Error(String(result.error).slice(0, 400));
+  return validateCommands(result?.commands);
 }
 
 export let preparedModelRevision = 0;

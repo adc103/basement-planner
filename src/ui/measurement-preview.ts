@@ -11,9 +11,9 @@ import {MeasurementEdit,type Measurement} from '../core/measurement.js';
 import {DimensionHUD} from './dimension-hud.js';
 
 const material=(color:number)=>new MeshBasicMaterial({color,toneMapped:false,transparent:true,depthTest:false,depthWrite:false});
-const limit=17;
+const limit=33;
 
-// One reusable pool for 16 perimeter points and an optional support handle.
+// One reusable pool for 32 points or edges and an optional support handle.
 // Positions use plan-local metres. All input comes from the shared room ray.
 export class MeasurementPreview{
   private readonly root=new Group();

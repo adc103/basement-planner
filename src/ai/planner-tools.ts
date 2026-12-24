@@ -1,8 +1,8 @@
+import {CODE_API,codeData,codeProgram,photoPixels,sandbox,type Sandbox} from './code-runner.js';
 import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
-import {facePlane,depthText,FULL_H,FULL_W,geometry,lens,photoDepth} from '../core/photo-grid.js';
 import {photoCamera} from '../core/photo-path.js';
 import {standOnFloor} from '../core/photo-floor.js';
 import {measureRectFace} from '../core/photo-rect-face.js';
@@ -11,7 +11,7 @@ import {measurePath} from '../core/photo-path.js';
 import { questTable } from '../core/quest-photo.js';
 import { measureTop } from '../core/photo-rectangle.js';
 import { inspectTop } from '../core/photo-top.js';
-import { combine, describeRegion, distance, probe, reconstruct, region, span, type Frame } from '../core/photo-measure.js';
+import { combine, describeRegion, distance, probe, project, reconstruct, region, span, type Frame, type UV } from '../core/photo-measure.js';
 import type { Anchor } from '../core/aiSpatial.js';
 import { z } from 'zod';
 import { elementAnchor } from '../core/aiSpatial.js';
@@ -41,10 +41,10 @@ const schemas={
     box:z.tuple([unit,unit,unit,unit]).optional(),outline:z.array(uv).min(1).max(16).optional()}),
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
+  runCode:z.strictObject({photoIndex:index,code:z.string().min(1).max(12000)}),
   inspectPhotoRegion:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28).optional(),at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
     face:z.boolean().optional(),outline:z.array(uv).min(3).max(16).optional(),support:uv.optional(),
-    points:z.array(uv).min(1).max(16).optional(),distancesIn:z.array(number.positive().max(600)).min(1).max(16).optional(),
-    faces:z.array(z.array(z.number().int().min(0).max(15)).min(3).max(16)).min(1).max(6).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
+    points:z.array(uv).min(1).max(16).optional(),corners:z.tuple([uv,uv,uv,uv]).optional(),view:z.enum(['photo','depth-guide']).optional()}),
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
@@ -66,10 +66,11 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
+  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method; run it as often as you need.\n'+CODE_API,
   viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
-  inspectPhotoRegion:'Name the object with subject (up to 28 characters). When the message gives depth readings for the photo, use view "photo" with points (open path) or outline (closed shape) plus distancesIn: one distance per point, in inches along the camera axis, that you chose from the readings. With an outline also give face: true when it is one solid flat surface (screen, frame, door, tabletop), false otherwise. With points, faces lists which point indexes (from 0, in perimeter order) share a flat surface, e.g. [[0,1,2,3],[0,4,5,1]] for the top and front of a cabinet. Points on a flat surface are placed by fitting it to all the readings inside, others exactly at your distance. No support. Without readings: For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
+  inspectPhotoRegion:'Name the object with subject (up to 28 characters). For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
@@ -87,11 +88,15 @@ export const plannerDefinitions: CallBatch['definitions']=(Object.keys(schemas) 
   delete parameters.$schema;
   return {type:'function',function:{name,description:descriptions[name],parameters}};
 });
+const shownSchema=z.object({subject:z.string().trim().max(28).optional(),
+  points:z.array(z.tuple([number,number,number])).min(2).max(32),
+  edges:z.array(z.tuple([z.number().int().min(0).max(31),z.number().int().min(0).max(31)])).min(1).max(32).optional()});
 type Color = Extract<SurfaceAction,{kind:'previewMaterial'}>;
 type Choices = {current:Color;other?:Color};
 type Context = Pick<AIRequest,'plan'|'marks'|'detectedObjects'> & {
   photos?:readonly {blob?:Blob;frame?:Frame;guide?:Blob;context?:import('../core/aiContext.js').AIPhotoContext}[];
   epoch?:number;
+  sandbox?:Sandbox;
   viewer?:Parameters<typeof inspectSpace>[1]['viewer']};
 
 function getItem(p:Plan, kind:AIFocus['kind'], key:string) {
@@ -178,26 +183,66 @@ export class PlannerTurn {
     this.context={view:this.before?'before':this.existing?'after':'committed',changes:changes(this.draft),
       recentEdits:history,swatches:colors};
   }
-  /** Every depth reading of each attached photo, for the model to read itself. */
-  depthNotes(){
-    return (this.input.photos??[]).flatMap((entry,index)=>{
-      const f=entry.frame;
-      if(!f||f.epoch!==this.input.epoch||!this.hasPhotoView(entry))return [];
-      const grid=photoDepth(f);
-      return grid?['Depth readings for photo '+index+'.\n'+lens(grid)+' The floor is at height '+(f.floorIn??0)+' in.\n'+
-        geometry(grid)+'\n'+depthText(grid,0,0,1,1,FULL_W*FULL_H)]:[];
-    }).join('\n\n');
-  }
   private hasPhotoView(entry:{frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}){
     return !!(entry.frame?.registered?entry.context?.registration==='xr-view':entry.context?.questPhotoPoints&&entry.frame?.quest);
   }
+  /** The photos code can measure: current depth that lines up with the picture. */
+  private codeable(entry:{frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}){
+    return !!entry.frame&&entry.frame.epoch===this.input.epoch&&this.hasPhotoView(entry);
+  }
+  async runCode(call:FunctionCall,progress:(name:Name)=>void,signal?:AbortSignal):Promise<unknown>{
+    this.publishable=false;
+    const record=<T extends object>(result:T&{error?:unknown})=>{
+      this.calls.push({name:'runCode',arguments:call.function.arguments.slice(0,12000),...(typeof result.error==='string'?{error:result.error}:{})});
+      return result;
+    };
+    try{
+      progress('runCode');
+      const {photoIndex,code}=schemas.runCode.parse(JSON.parse(call.function.arguments));
+      const entry=this.input.photos?.[photoIndex],f=entry?.frame;
+      if(!entry||!f||!this.codeable(entry))throw Error('That photo has no depth data that lines up with it.');
+      const camera=f.registered?f:photoCamera(f);
+      if(!camera)throw Error('No usable photo projection.');
+      const data=codeData(f,camera,entry.blob&&await photoPixels(entry.blob).catch(()=>undefined));
+      const run=await(this.input.sandbox??sandbox)(codeProgram(code),data,signal);
+      const done=(extra:object)=>{
+        const result={logs:run.logs??[],...extra};
+        recordAttempt(f,{name:'runCode',args:{photoIndex,code},result});
+        return record(result);
+      };
+      if(run.error)return done({error:run.error});
+      const show=(run.value as {show?:unknown}|null|undefined)?.show;
+      if(show===undefined)return done({result:run.value});
+      const shown=shownSchema.safeParse(show);
+      if(!shown.success)return done({result:run.value,error:'show was not drawn: '+shown.error.issues[0]!.message});
+      const points=shown.data.points.map(([x,y,z])=>({x,y,z}));
+      const edges=shown.data.edges??points.slice(1).map((_,i):[number,number]=>[i,i+1]);
+      if(edges.some(([a,b])=>a===b||a>=points.length||b>=points.length))
+        return done({result:run.value,error:'show was not drawn: each edge joins two different points by index.'});
+      this.preview={subject:shown.data.subject,points,edges,evidence:points.map(()=>'fitted')};
+      this.previewFrame=f;
+      const drawnIn=edges.map(([a,b])=>span(points[a]!,points[b]!).distanceIn);
+      this.regionChecks.push('photo '+photoIndex+' code spans (in) '+drawnIn.join('/'));
+      // Show the model where its drawing lands on the photo.
+      const marks:UV[]=points.map(p=>project(camera,p)??[0,0]);
+      this.queueView(photoIndex,'photo',{points:marks,edges},'Your drawing');
+      return done({result:run.value,drawnIn});
+    }catch(error){
+      signal?.throwIfAborted();
+      return record({error:(error instanceof Error?error.message:String(error)).slice(0,600)});
+    }
+  }
   get definitions(){
     const frames=this.input.photos;
+    const codeable=!!frames?.some(p=>this.codeable(p));
     const hasDepth=frames?.some(p=>p.frame&&p.frame.epoch===this.input.epoch);
     const aligned=hasDepth&&frames?.some(p=>p.frame?.registered&&p.context?.registration==='xr-view'&&p.frame.epoch===this.input.epoch);
     return plannerDefinitions.filter(d=>{
       if(d.type!=='function')return true;
       const name=d.function.name;
+      // With the data in the model's hands, the app's own fitting tools step aside.
+      if(name==='runCode')return codeable;
+      if(codeable&&['inspectPhotoRegion','measurePhoto','probeSurface','inspectObject'].includes(name))return false;
       if(name==='measurePhoto')return aligned;
       if(name==='viewPhoto')return !!frames?.some(p=>p.blob);
       return hasDepth||!['probeSurface','inspectObject','inspectPhotoRegion'].includes(name);
@@ -283,7 +328,7 @@ export class PlannerTurn {
   private run(call:FunctionCall,progress:(name:Name)=>void,trace:unknown[]):unknown{
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['runCode','viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -294,6 +339,7 @@ export class PlannerTurn {
       const args=JSON.parse(call.function.arguments);
       const plan=this.plan;
       switch(name) {
+        case 'runCode': throw Error('runCode runs on its own.');
         case 'measurePhoto': {
           const {photoIndex,start,end}=schemas.measurePhoto.parse(args);
           const {f}=this.sample({photoIndex},true);
@@ -322,46 +368,8 @@ export class PlannerTurn {
             this.preview=shape;
             this.previewFrame=shape?this.input.photos?.[query.photoIndex]?.frame:undefined;
           };
-          if(query.faces&&!query.distancesIn)throw Error('faces goes with distancesIn.');
           if(query.face&&(!query.outline||query.support))throw Error('Use face with an outline and no support point.');
           if(query.support&&!query.outline)throw Error('Support requires a level outline.');
-          if(query.distancesIn){
-            const marks=query.outline??query.points;
-            if(!marks||(query.outline&&query.points)||query.view!=='photo'||query.support||query.corners||query.at||query.pointer||query.box)
-              throw Error('distancesIn goes with view "photo" and either points or outline, plus face or faces.');
-            if(marks.length!==query.distancesIn.length)throw Error('Give one distance for each point.');
-            if(query.outline&&query.face===undefined&&!query.faces)
-              throw Error('Say whether the outline is one solid flat surface: face true or false.');
-            const faces=query.faces??(query.face?[marks.map((_,i)=>i)]:[]);
-            if(faces.some(face=>face.some(i=>i>=marks.length)))throw Error('faces holds indexes into your points, starting at 0.');
-            const entry=this.input.photos?.[query.photoIndex];
-            const {f}=this.sample({photoIndex:query.photoIndex});
-            const camera=entry&&this.hasPhotoView(entry)?(f.registered?f:photoCamera(f)):undefined;
-            if(!camera)throw Error('No usable photo projection.');
-            // Single corner readings can be inches out, so points the model puts on a flat
-            // surface take their distance from all the depth inside it.
-            const placed=query.distancesIn.map(inches=>({metres:inches*INCH_M,support:0}));
-            const surfaces=faces.map(face=>{
-              const plane=facePlane(f,camera,face.map(i=>marks[i]!));
-              const fitted=plane&&face.map(i=>plane.depthAt(marks[i]!));
-              if(!plane||plane.support<.4||!fitted!.every(d=>d!==undefined))
-                return {points:face,flat:false,note:'No flat surface in the readings; your distances were kept.'};
-              // A surface far from what the model read is usually the background seen through a gap.
-              const apart=face.map((i,j)=>Math.abs(fitted![j]!/INCH_M-query.distancesIn![i]!)).sort((a,b)=>a-b);
-              if(apart[Math.floor(apart.length/2)]!>15)
-                return {points:face,flat:false,note:'The flat surface inside is far from your distances; they were kept.'};
-              face.forEach((i,j)=>{if(plane.support>placed[i]!.support)placed[i]={metres:fitted![j]!,support:plane.support};});
-              return {points:face,flat:true,share:Math.round(plane.support*100)/100};
-            });
-            const points=marks.map((uv,i)=>reconstruct(camera,uv,placed[i]!.metres*1000));
-            const closed=!!query.outline&&points.length>2;
-            display(measurementPath(points,closed,'fitted'));
-            const segments=(closed?points:points.slice(1)).map((_,i)=>span(points[i]!,points[(i+1)%points.length]!));
-            this.regionChecks.push('photo '+query.photoIndex+' chosen spans (in) '+segments.map(s=>s.distanceIn).join('/'));
-            const distancesUsedIn=placed.map(p=>Math.round(p.metres/INCH_M));
-            return {points,segments,distancesUsedIn,...(surfaces.length?{surfaces}:{}),
-              scope:'Points on a fitted surface use its distance, the rest use yours. Heights are z, in inches. A rectangle has equal opposite sides, so if they differ a lot a corner is misplaced: correct it and call again.'};
-          }
           if(query.points||query.outline){
             if(query.points&&query.outline)throw Error('Choose points or outline.');
             if(!query.view||query.corners||query.at||query.pointer||query.box)throw Error('Use points or outline with a view.');

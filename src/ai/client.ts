@@ -12,6 +12,8 @@ export type CallBatch = {
   definitions: OpenAI.Chat.Completions.ChatCompletionTool[];
   calls: FunctionCall[];
   unavailable?: boolean;
+  /** Let the model reason as long as it likes: it is writing code. */
+  think?: boolean;
 };
 export type AIMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: Content;
   tool_calls?: FunctionCall[]; tool_call_id?: string };
@@ -238,7 +240,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
           // Low effort about halves the wait on reasoning models (Sonnet 5.5: 5 s
           // median instead of 11 on the evals); models that do not reason ignore it.
-          ...(config.provider === 'openrouter' && config.thinking !== 'thorough' ? { reasoning: { effort: 'low' } } : {}),
+          ...(config.provider === 'openrouter' && config.thinking !== 'thorough' && !batch?.think ? { reasoning: { effort: 'low' } } : {}),
         };
         try {
           if (!streaming) return completionText(await sdk.chat.completions.create({ ...params, stream: false }, { signal: lifetime }),batch,answered);

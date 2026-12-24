@@ -9,7 +9,7 @@ type RecordEntry={name:string;points:Anchor[];edited:number[];base?:number};
 type Cache={getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void};
 function valid(r:RecordEntry){
   return r&&typeof r.name==='string'&&r.name.length<=28&&Array.isArray(r.points)&&
-    r.points.length>=3&&r.points.length<=16&&r.points.every(p=>p&&[p.x,p.y,p.z].every(Number.isFinite))&&
+    r.points.length>=3&&r.points.length<=32&&r.points.every(p=>p&&[p.x,p.y,p.z].every(Number.isFinite))&&
     Array.isArray(r.edited)&&r.edited.length<=r.points.length&&
     r.edited.every(i=>Number.isInteger(i)&&i>=0&&i<r.points.length)&&
     (r.base===undefined||Number.isFinite(r.base));

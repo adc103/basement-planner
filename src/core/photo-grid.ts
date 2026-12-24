@@ -1,6 +1,6 @@
 // Headset depth laid over the photo, written out as numbers a model can read.
 import {photoCamera,projectDepth} from './photo-path.js';
-import type {Frame,UV} from './photo-measure.js';
+import type {Frame} from './photo-measure.js';
 import {INCH_M} from './units.js';
 
 export const FULL_W=192,FULL_H=144;
@@ -59,57 +59,3 @@ export function depthText(d:PhotoDepth,left=0,top=0,right=1,bottom=1,limit=MAX_C
   return `Each row starts with its v. Values run left to right from u=${((x0+step/2)/width).toFixed(3)} in steps of ${(step/width).toFixed(4)}. Each is the distance in inches along the camera's viewing axis to the nearest surface; 0 means no reading.\n${rows.join('\n')}`;
 }
 
-
-type Reading=[u:number,v:number,z:number];
-type Inverse=[a:number,b:number,c:number];
-const SAMPLES=3000,TRIES=300,TOLERANCE_M=.02;
-
-function contains(outline:readonly UV[],u:number,v:number){
-  let inside=false;
-  for(let i=0,j=outline.length-1;i<outline.length;j=i++){
-    const [xi,yi]=outline[i]!,[xj,yj]=outline[j]!;
-    if((yi>v)!==(yj>v)&&u<(xj-xi)*(v-yi)/(yj-yi)+xi)inside=!inside;
-  }
-  return inside;
-}
-
-// A flat surface seen by a camera has 1/depth = a*u + b*v + c.
-function solve(readings:readonly Reading[]):Inverse|undefined{
-  const m=[0,0,0,0,0,0,0,0,0],r=[0,0,0];
-  for(const [u,v,z] of readings){
-    const row=[u,v,1];
-    for(let i=0;i<3;i++){r[i]!+=row[i]!/z;for(let j=0;j<3;j++)m[3*i+j]!+=row[i]!*row[j]!;}
-  }
-  const det=(n:number[])=>n[0]!*(n[4]!*n[8]!-n[5]!*n[7]!)-n[1]!*(n[3]!*n[8]!-n[5]!*n[6]!)+n[2]!*(n[3]!*n[7]!-n[4]!*n[6]!);
-  const whole=det(m);
-  if(Math.abs(whole)<1e-12)return;
-  return [0,1,2].map(k=>det(m.map((value,i)=>i%3===k?r[(i-k)/3]!:value))/whole) as Inverse;
-}
-
-const planeDepth=([a,b,c]:Inverse,u:number,v:number)=>{const w=a*u+b*v+c;return w>0?1/w:undefined;};
-
-/** One flat surface through most of the depth inside an outline, ignoring the rest. */
-export function facePlane(f:Frame,camera:Frame,outline:readonly UV[]){
-  // Stay off the edges, where depth blurs into whatever is behind.
-  const cu=outline.reduce((sum,p)=>sum+p[0],0)/outline.length,cv=outline.reduce((sum,p)=>sum+p[1],0)/outline.length;
-  const inner=outline.map(([u,v]):UV=>[cu+(u-cu)*.9,cv+(v-cv)*.9]);
-  const all:Reading[]=[];
-  projectDepth(f,camera,(_,u,v,z)=>{if(contains(inner,u,v))all.push([u,v,z]);});
-  const step=Math.max(1,Math.ceil(all.length/SAMPLES));
-  const readings=all.filter((_,i)=>i%step===0);
-  if(readings.length<30)return;
-  const near=(plane:Inverse)=>readings.filter(([u,v,z])=>{const d=planeDepth(plane,u,v);return d!==undefined&&Math.abs(d-z)<TOLERANCE_M;});
-  // Fixed seed, so a capture always gives the same answer.
-  let seed=1;
-  const pick=()=>readings[(seed=seed*16807%2147483647)%readings.length]!;
-  let best:Reading[]=[];
-  for(let i=0;i<TRIES;i++){
-    const plane=solve([pick(),pick(),pick()]);
-    if(!plane)continue;
-    const found=near(plane);
-    if(found.length>best.length)best=found;
-  }
-  const plane=best.length>=30?solve(best):undefined;
-  if(!plane)return;
-  return {support:near(plane).length/readings.length,depthAt:([u,v]:UV)=>planeDepth(plane,u,v)};
-}
