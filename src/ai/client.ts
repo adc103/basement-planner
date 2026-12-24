@@ -151,6 +151,8 @@ function thoughtText(delta: ThoughtDelta): string {
 }
 
 export const AI_TOKEN_BUDGET = 16384;
+/** A turn that writes code thinks longer: its tokens and time per request. */
+const CODE_TOKEN_BUDGET = 32768, CODE_TIMEOUT = 240_000, TIMEOUT = 120_000;
 
 /**
  * Mark the system prompt (the same every request, about 4,600 tokens) as a
@@ -251,7 +253,8 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
     async complete(messages: readonly AIMessage[], signal?: AbortSignal, limit = AI_TOKEN_BUDGET, onThought?: ThoughtUpdate, batch?: CallBatch): Promise<string> {
       let partial = false;
       let retried = false;
-      const timeout = AbortSignal.timeout(120_000);
+      const timeout = AbortSignal.timeout(batch?.think ? CODE_TIMEOUT : TIMEOUT);
+      if (batch?.think) limit = Math.max(limit, CODE_TOKEN_BUDGET);
       const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
       let sent = messages;
       while (true) {

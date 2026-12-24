@@ -47,7 +47,8 @@ const post=self.postMessage.bind(self);
 self.onmessage=e=>{
   const logs=[];
   const text=x=>typeof x==='string'?x:JSON.stringify(x);
-  const console={log:(...a)=>{if(logs.length<60)logs.push(a.map(text).join(' ').slice(0,800))}};
+  let logged=0;
+  const console={log:(...a)=>{const line=a.map(text).join(' ').slice(0,Math.min(800,6000-logged));if(line&&logs.length<60){logged+=line.length;logs.push(line)}}};
   console.warn=console.error=console.info=console.log;
   try{
     const {u,v,d,projection:p,pose:m,transform:t,floorZ,photo}=e.data;

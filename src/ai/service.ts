@@ -415,9 +415,10 @@ export const aiService = {
             const output=call.function.name==='runCode'?await tools.runCode(call,report,signal):tools.execute(call,report);
             const content=JSON.stringify(output,(_key,v)=>typeof v==='string'?redactAISecrets(v):v);
             messages.push({role:'tool',tool_call_id:call.id,content:content.length<=24000?content:
-              '{"error":"Result too large. Inspect one element by ID."}'});
+              call.function.name==='runCode'?'{"error":"Result too large. Log and return less."}':'{"error":"Result too large. Inspect one element by ID."}'});
           }
           signal?.throwIfAborted();
+          if (tools.wrappingUp) messages.push({role:'user',content:'From the app: you are nearly out of tool calls. Reply now with your best answer.'});
           const views=await tools.renderViews();
           if (views.length) messages.push(await jpegMessage(
             'Images from the app, not from the user, in this order:\n'+views.map((v,i)=>`${i+1}. ${v.label}`).join('\n'),
