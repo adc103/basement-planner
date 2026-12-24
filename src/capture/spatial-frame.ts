@@ -5,6 +5,7 @@ import { debugLog } from '../app/debug-report.js';
 import { roomState } from '../app/plan-space.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { worldToPlan, type PlanTransform } from '../core/alignment.js';
+import { pinShot } from './shot-pin.js';
 import { INCH_M } from '../core/units.js';
 import { distance, project, probe, type Frame, type UV } from '../core/photo-measure.js';
 import type { AIPhotoContext } from '../core/aiContext.js';
@@ -108,6 +109,7 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const viewerMatrix=viewer?.transform?.matrix;
     if(allowRaw&&side!==undefined&&viewerMatrix?.length===16&&viewerMatrix.every(Number.isFinite))
       f.quest={viewer:Array.from(viewerMatrix),side};
+    if(ctx&&viewerMatrix?.length===16)f.pin=pinShot(frame,ref,viewerMatrix);
     const pointer=surfaceProbe.hit?{...worldToPlan(t,surfaceProbe.p),z:surfaceProbe.p.y/INCH_M}:undefined;
     if(gpu){
       live.photoTexture=String(gpu.textureType)+' layer '+(gpu.imageIndex??0);

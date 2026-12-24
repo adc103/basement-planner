@@ -4,6 +4,10 @@ import type { Anchor } from './aiSpatial.js';
 
 export type UV=[number,number];
 export type Frame={
+  /** This shot's own anchor (see capture/shot-pin). */
+  pin?:import('../capture/shot-pin.js').ShotPin;
+  /** Where drawings made from this photo ended up (see capture/placement-log). */
+  placed?:import('../capture/placement-log.js').Placement[];
   width:number; height:number; mm:Uint16Array;
   projection:number[]; pose:number[]; transform:PlanTransform;
   epoch:number; time:number; registered:boolean;

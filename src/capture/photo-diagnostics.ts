@@ -1,7 +1,7 @@
 import type {Frame,UV} from '../core/photo-measure.js';
 import type {AIPhotoContext} from '../core/aiContext.js';
 
-export type Attempt={trace?:unknown[];name:string;args:{photoIndex:number;points?:UV[];outline?:UV[];support?:UV;corners?:UV[];at?:UV;box?:number[];start?:UV;end?:UV;view?:string;code?:string};result:unknown};
+export type Attempt={at?:string;trace?:unknown[];name:string;args:{photoIndex:number;points?:UV[];outline?:UV[];support?:UV;corners?:UV[];at?:UV;box?:number[];start?:UV;end?:UV;view?:string;code?:string};result:unknown};
 export type CaptureEvidence={
   sensor?:Record<string,unknown>; raw?:Uint8Array; grid?:Frame;
   meshes?:{label:string;matrix:number[];vertices:Float32Array;indices:Uint32Array}[];
@@ -53,7 +53,7 @@ export function recordAttempt(f:Frame|undefined,attempt:Attempt){
   const shot=f&&shots.find(s=>s.frame===f);
   if(!shot)return;
   if(shot.attempts.length>=40)shot.attempts.shift();
-  shot.attempts.push(attempt);
+  shot.attempts.push({at:new Date().toISOString(),...attempt});
 }
 // A full camera frame is several megabytes as a canvas. Older shots keep it as PNG.
 function shrink(record:CaptureRecord){

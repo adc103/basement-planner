@@ -692,7 +692,9 @@ export class WorkspaceSystem extends createSystem({
     const measurement=this.markings.preview;
     const sizing=inXR&&app.getValue(AppState,'tool')===Tool.Size&&measurement.bounds;
     const showing=(show||sizing)&&!camera&&roomState.ready&&!app.getValue(AppState,'settingsOpen');
-    measurement.update(showing,marking&&this.markings.adjusting,this.player.head);
+    const xr=this.world.renderer.xr;
+    measurement.update(showing,marking&&this.markings.adjusting,this.player.head,
+      inXR?xr.getFrame():undefined,inXR?xr.getReferenceSpace():undefined);
     this.checkOutline(showing&&!marking&&!this.request.busy&&!this.voice.busy&&!session.review.activeProposal);
     if(this.measurementRevision!==measurement.revision){
       this.measurementRevision=measurement.revision;
@@ -1185,6 +1187,7 @@ export class WorkspaceSystem extends createSystem({
     this.setProgress('prepare');
     const voiceMode = this.voiceReplies;
     let openCamera = false;
+    let drafted = false;
     try {
       const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform);
       const editor=editTarget();
@@ -1192,6 +1195,11 @@ export class WorkspaceSystem extends createSystem({
       const requestEpoch=roomState.alignmentEpoch;
       const tools=new PlannerTurn({plan:base,marks,viewer,detectedObjects,photos:pending.photos,epoch:roomState.alignmentEpoch},review,
         editor.recentPreviewEdits(),this.conversation.choices(session));
+      tools.onDraft=(shape,frame)=>{
+        if(!this.request.current(request)||!roomState.ready||requestEpoch!==roomState.alignmentEpoch)return;
+        this.markings.preview.set(shape,frame,true);
+        drafted=true;
+      };
       const asked=pending.photos;
       if (asked.length) logQuestion = outcome => recordExchange({ at: new Date().toISOString(), model: config.model,
         question: prompt, seconds: Math.round((performance.now() - startedAt) / 100) / 10,
@@ -1259,7 +1267,7 @@ export class WorkspaceSystem extends createSystem({
         }
       }
       if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
-        if(tools.preview||pending.photos.length)this.markings.preview.set(tools.preview,tools.previewFrame);
+        if(tools.preview||pending.photos.length){this.markings.preview.set(tools.preview,tools.previewFrame);drafted=false;}
         if(tools.preview&&!result.proposal)this.say('Choose Adjust to fine-tune the outline.');
       }
       if (!shortcut) {
@@ -1283,6 +1291,8 @@ export class WorkspaceSystem extends createSystem({
         this.say(shortcut ? 'Could not load options. ' + reason : 'Could not send: ' + reason + ' Retry or edit your message.', 'error');
       }
     } finally {
+      // A draft that never became an answer does not stay in the room.
+      if (drafted) this.markings.preview.set();
       if (this.request.end(request)) {
         this.refreshChatControls(true);
         if (openCamera && this.open && app.getValue(AppState, 'workspaceOpen')) this.look(app);
