@@ -366,9 +366,8 @@ export const aiService = {
       photoAttached: photos.length > 0,
       photos: photos.map((entry, index) => ({ index, ...('context' in entry ? entry.context : undefined) })),
     };
-    const depth = input.tools?.depthNotes();
     const user = await jpegMessage(
-      `Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value))}\n\nUser request:\n${redactAISecrets(input.prompt)}${depth ? '\n\n' + depth : ''}`,
+      `Committed plan and current context (JSON):\n${JSON.stringify(context, (_key, value: unknown) => (typeof value === 'string' ? redactAISecrets(value) : value))}\n\nUser request:\n${redactAISecrets(input.prompt)}`,
       photos.map((entry) => entry.blob),
       signal,
       files,
@@ -390,7 +389,7 @@ export const aiService = {
     }
     messages.push(user);
     const tools=input.tools;
-    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[]} : undefined;
+    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[],think:tools.definitions.some(d=>d.type==='function'&&d.function.name==='runCode')} : undefined;
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
     // A valid proposal sent back once for its problems; returned as is if the fix fails.
@@ -409,7 +408,8 @@ export const aiService = {
           messages.push({role:'assistant',content:redactAISecrets(raw),tool_calls:batch.calls});
           for (const call of batch.calls) {
             signal?.throwIfAborted();
-            const output=tools.execute(call,name=>onProgress?.(name));
+            const report=(name:ToolName)=>onProgress?.(name);
+            const output=call.function.name==='runCode'?await tools.runCode(call,report,signal):tools.execute(call,report);
             const content=JSON.stringify(output,(_key,v)=>typeof v==='string'?redactAISecrets(v):v);
             messages.push({role:'tool',tool_call_id:call.id,content:content.length<=24000?content:
               '{"error":"Result too large. Inspect one element by ID."}'});

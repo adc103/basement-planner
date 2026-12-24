@@ -78,6 +78,7 @@ const PROGRESS: Record<AIProgress, string> = {
   measurePhoto: 'Measuring photo endpoints',
   probeSurface: 'Checking the physical surface',
   inspectPhotoRegion: 'Finding visible edges',
+  runCode: 'Measuring with code',
   inspectObject: 'Comparing object dimensions',
   measureBetween: 'Measuring between points',
   inspectSpace: 'Checking nearby objects',
@@ -1224,7 +1225,7 @@ export class WorkspaceSystem extends createSystem({
         },
         onProgress: (stage) => {
           if (!this.request.current(request)) return;
-          if (['probeSurface','inspectPhotoRegion','inspectObject','measurePhoto','measureBetween','measure'].includes(stage))
+          if (['probeSurface','runCode','inspectPhotoRegion','inspectObject','measurePhoto','measureBetween','measure'].includes(stage))
             measurements.push(stage);
           this.setProgress(stage);
         },

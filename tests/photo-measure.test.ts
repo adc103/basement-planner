@@ -78,7 +78,7 @@ it('restricts JPEG points to registered views and keeps raw depth out of tool re
   expect(run('probeSurface',{photoIndex:1})).toHaveProperty('error');
   expect(run('measureBetween',{from:{markId:'p'},to:{photoIndex:0}})).toHaveProperty('distanceIn');
   context.registration='xr-view';
-  expect(turn.definitions).toHaveLength(14);
+  expect(turn.definitions).toHaveLength(11);
   const result=run('measurePhoto',line);
   expect(result).toHaveProperty('distanceIn');
   expect(JSON.stringify(result)).not.toContain('"mm"');

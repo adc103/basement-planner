@@ -20,7 +20,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         if(!group?.visible||preview.count!==5||preview.context()?.heightIn!==18||
             labels?.children.filter(c=>c.visible).length!==5)throw Error('Missing outline or height labels');
         const dots=group.children.filter(c=>c.geometry?.type==='SphereGeometry');
-        if(dots.length!==17||dots.some(c=>c.visible))throw Error('Unexpected edit dots');
+        if(dots.length!==33||dots.some(c=>c.visible))throw Error('Unexpected edit dots');
         const bounds=measurementPath(outline,true,'fitted',0);
         bounds.bounds=true;
         preview.set(bounds);
