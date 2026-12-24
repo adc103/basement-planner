@@ -389,7 +389,8 @@ export const aiService = {
     }
     messages.push(user);
     const tools=input.tools;
-    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[],think:tools.definitions.some(d=>d.type==='function'&&d.function.name==='runCode')} : undefined;
+    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[],think:tools.definitions.some(d=>d.type==='function'&&d.function.name==='runCode'),
+      withoutTools:()=>tools.depthNotes()} : undefined;
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
     // A valid proposal sent back once for its problems; returned as is if the fix fails.
@@ -405,7 +406,9 @@ export const aiService = {
           if (tools) tools.answeredBy = client.answeredBy;
           if (!tools || !batch?.calls.length) break;
           tools.batch(batch.calls);
-          messages.push({role:'assistant',content:redactAISecrets(raw),tool_calls:batch.calls});
+          messages.push({role:'assistant',content:redactAISecrets(raw),tool_calls:batch.calls,
+            // Signed by the provider and returned to it, so passed on untouched.
+            ...(input.config.provider==='openrouter'&&batch.reasoning?.length?{reasoning_details:batch.reasoning}:{})});
           for (const call of batch.calls) {
             signal?.throwIfAborted();
             const report=(name:ToolName)=>onProgress?.(name);
