@@ -51,14 +51,13 @@ describe('the model measures with its own code',()=>{
     expect(t.preview?.edges).toEqual([[0,1],[1,2]]);
     expect(t.preview?.subject).toBe('box');
   });
-  it('shows a drawing at once and offers one correction of it',async()=>{
+  it('shows each drawing at once',async()=>{
     const t=turn(),drafts:unknown[]=[];
     t.onDraft=shape=>drafts.push(shape);
     const draw=`return {show:{subject:'box',points:[point(.25,.5,40),point(.75,.5,40)]}};`;
-    expect((await run(t,draw) as {note?:string}).note).toBeUndefined();
-    expect((await run(t,draw) as {note?:string}).note).toContain('reply now');
+    await run(t,draw);
+    await run(t,draw);
     expect(drafts).toHaveLength(2);
-    expect(t.preview?.subject).toBe('box');
   });
   it('keeps values between runs, even from a run that fails',async()=>{
     const t=turn();

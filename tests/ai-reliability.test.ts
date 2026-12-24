@@ -24,15 +24,15 @@ it('gives provider connection tests a reasoning budget', async () => {
   expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).max_tokens).toBe(384);
 });
 
-it('applies the Quick setting to turns that run code too', async () => {
-  const sent=async (thinking?: 'thorough') => {
+it('lets turns that measure with code think fully, even on Quick', async () => {
+  const sent=async (think: boolean) => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => reply());
-    const client = createAIClient({...config, provider:'openrouter', apiKey:'test', thinking}, {fetch});
-    await client.complete([{role:'user',content:'size it'}], undefined, 100, undefined, {definitions:[],calls:[],think:true});
+    const client = createAIClient({...config, provider:'openrouter', apiKey:'test'}, {fetch});
+    await client.complete([{role:'user',content:'size it'}], undefined, 100, undefined, {definitions:[],calls:[],think});
     return JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).reasoning;
   };
-  expect(await sent()).toEqual({effort:'low'});
-  expect(await sent('thorough')).toBeUndefined();
+  expect(await sent(true)).toBeUndefined();
+  expect(await sent(false)).toEqual({effort:'low'});
 });
 
 it('patches and focuses a new opening and cutout through their temporary references', () => {
