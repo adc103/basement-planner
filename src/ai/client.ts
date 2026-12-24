@@ -14,9 +14,14 @@ export type CallBatch = {
   unavailable?: boolean;
   /** Let the model reason as long as it likes: it is writing code. */
   think?: boolean;
+  /** The provider's record of the model's reasoning, to send back with its tool calls. */
+  reasoning?: ReasoningDetail[];
+  /** What to tell the model instead, when it turns out it cannot call tools. */
+  withoutTools?: () => string;
 };
+export type ReasoningDetail = Record<string, unknown>;
 export type AIMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: Content;
-  tool_calls?: FunctionCall[]; tool_call_id?: string };
+  tool_calls?: FunctionCall[]; tool_call_id?: string; reasoning_details?: ReasoningDetail[] };
 
 function collect(batch: CallBatch | undefined, calls: unknown) {
   if (calls == null) return;
@@ -26,11 +31,29 @@ function collect(batch: CallBatch | undefined, calls: unknown) {
     throw Error('Invalid or unexpected AI tool calls.');
   batch.calls.push(...items);
 }
+/** Streamed reasoning arrives in pieces; join the pieces of each entry and
+ * keep the entries in order, as providers require them back unchanged. */
+function collectReasoning(into: ReasoningDetail[], pieces: unknown) {
+  if (!Array.isArray(pieces)) return;
+  for (const piece of pieces) {
+    if (!piece || typeof piece !== 'object') continue;
+    const next = piece as ReasoningDetail, last = into.at(-1);
+    if (!last || last.type !== next.type || last.index !== next.index || (last.id && next.id && last.id !== next.id)) {
+      into.push({ ...next });
+      continue;
+    }
+    for (const [key, value] of Object.entries(next)) {
+      if (value == null) continue;
+      if ((key === 'text' || key === 'summary' || key === 'data') && typeof last[key] === 'string') last[key] += String(value);
+      else last[key] = value;
+    }
+  }
+}
 export type ClientOptions = { fetch?: typeof fetch; origin?: string };
 
 const completionSchema = z.object({ model: z.string().optional(), choices: z.array(z.object({
   finish_reason: z.string().nullable().optional(),
-  message: z.object({ content: z.string().nullable().optional(), tool_calls:z.unknown().optional(), refusal: z.string().nullable().optional() }),
+  message: z.object({ content: z.string().nullable().optional(), tool_calls:z.unknown().optional(), reasoning_details:z.unknown().optional(), refusal: z.string().nullable().optional() }),
 })).min(1) });
 
 function responseFormatRejected(status: number, body: unknown): boolean {
@@ -200,6 +223,7 @@ function completionText(body: unknown, batch?: CallBatch, answered?: (model?: st
   if (response.finish_reason === 'length') throw new Error('The AI response was truncated at its token limit. Retry or request a smaller edit.');
   if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
   collect(batch,response.message.tool_calls);
+  if (batch) collectReasoning(batch.reasoning ??= [], (response.message as { reasoning_details?: unknown }).reasoning_details);
   return response.message.content ?? '';
 }
 
@@ -229,12 +253,14 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
       let retried = false;
       const timeout = AbortSignal.timeout(120_000);
       const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      let sent = messages;
       while (true) {
+        if (batch) batch.reasoning = [];
         signal?.throwIfAborted();
         if (timeout.aborted) throw new Error('The AI provider timed out. Retry your request.');
         const params = {
           model: config.model,
-          messages: (config.provider === 'openrouter' ? cacheSystemPrompt(messages) : messages) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+          messages: (config.provider === 'openrouter' ? cacheSystemPrompt(sent) : sent) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
           ...(config.provider === 'openai' ? { max_completion_tokens: limit } : { max_tokens: limit }),
           ...(batch && !batch.unavailable ? {tools:batch.definitions} : {}),
           ...(jsonMode ? { response_format: { type: 'json_object' as const } } : {}),
@@ -269,6 +295,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
               if (call.function.arguments.length>16384) throw Error('AI tool arguments too large.');
             }
             reply += choice.delta.content ?? '';
+            if (batch) collectReasoning(batch.reasoning!, (choice.delta as ThoughtDelta).reasoning_details);
             const fragment = thoughtText(choice.delta as ThoughtDelta);
             if (fragment) thoughts?.push(fragment, performance.now());
           }
@@ -286,6 +313,13 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
           if (!partial && batch && !batch.unavailable && !messages.some(m=>m.role==='tool') &&
               status && [400,404,422,501].includes(status) && /\btools?\b|function.calling/i.test(JSON.stringify(body))) {
             batch.unavailable=true;
+            const note = batch.withoutTools?.();
+            if (note) sent = [...sent, { role: 'user', content: note }];
+            continue;
+          }
+          // Should an endpoint refuse the reasoning it sent, carry on without it.
+          if (!partial && status === 400 && sent.some(m => m.reasoning_details) && /reasoning|thinking|thought/i.test(JSON.stringify(body))) {
+            sent = sent.map(({ reasoning_details: _dropped, ...message }) => message);
             continue;
           }
           if (!partial && streaming && config.provider === 'custom' && status && [400, 405, 415, 422, 501].includes(status)

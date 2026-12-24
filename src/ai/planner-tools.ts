@@ -3,6 +3,7 @@ import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
 import {measurementPath,type Measurement} from '../core/measurement.js';
 import {measureFace} from '../core/photo-face.js';
+import {depthText,FULL_H,FULL_W,geometry,lens,photoDepth} from '../core/photo-grid.js';
 import {photoCamera} from '../core/photo-path.js';
 import {standOnFloor} from '../core/photo-floor.js';
 import {measureRectFace} from '../core/photo-rect-face.js';
@@ -185,6 +186,15 @@ export class PlannerTurn {
   }
   private hasPhotoView(entry:{frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}){
     return !!(entry.frame?.registered?entry.context?.registration==='xr-view':entry.context?.questPhotoPoints&&entry.frame?.quest);
+  }
+  /** For a model that cannot call tools, so cannot run code: the depth as text. */
+  depthNotes(){
+    const notes=(this.input.photos??[]).flatMap((entry,index)=>{
+      const f=entry.frame,grid=f&&this.codeable(entry)?photoDepth(f):undefined;
+      return f&&grid?['Depth readings for photo '+index+'.\n'+lens(grid)+' The floor is at height '+(f.floorIn??0)+' in.\n'+
+        geometry(grid)+'\n'+depthText(grid,0,0,1,1,FULL_W*FULL_H)]:[];
+    });
+    return notes.length?['You cannot run code or call tools here. These are the headset\'s own depth readings of the photos. Answer any size question from them: use many readings, ignore background and outliers, and say what you assumed.',...notes].join('\n\n'):'';
   }
   /** The photos code can measure: current depth that lines up with the picture. */
   private codeable(entry:{frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}){

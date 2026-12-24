@@ -134,7 +134,8 @@ it('streams fragmented native calls, feeds results back in order and publishes o
   const tools=new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
   let round=0;
   const stages:string[]=[];
-  await aiService.ask({tools,plan:store.plan,marks:[],config,selection:desk,prompt:'Give me a bit more elbow room',
+  const thought={type:'reasoning.encrypted',index:0,id:'one',data:'signed'};
+  await aiService.ask({tools,plan:store.plan,marks:[],config:{...config,provider:'openrouter',apiKey:'test-key'},selection:desk,prompt:'Give me a bit more elbow room',
     adjustedPreviewPlan:review.previewPlan,onProgress:s=>stages.push(s)},{
     fetch:async(_url,init)=>{
       const body=JSON.parse(String(init?.body));
@@ -147,10 +148,12 @@ it('streams fragmented native calls, feeds results back in order and publishes o
         move.function.arguments=args.slice(0,6);
         const parts=[[{...move,index:0}],[{index:0,function:{arguments:args.slice(6)}},
           {...call('measure',{...desk,dimension:'width'},'two'),index:1}]];
-        return new Response(parts.map(tool_calls=>'data: '+JSON.stringify({choices:[{delta:{tool_calls}}]})+'\n\n').join('')+'data: [DONE]\n\n',
+        return new Response(parts.map((tool_calls,i)=>'data: '+JSON.stringify({choices:[{delta:{tool_calls,...(i?{}:{reasoning_details:[thought]})}}]})+'\n\n').join('')+'data: [DONE]\n\n',
           {headers:{'Content-Type':'text/event-stream'}});
       }
       if (round===2) {
+        // The provider's signed reasoning goes back with the calls it made.
+        expect(body.messages.at(-3).reasoning_details).toEqual([thought]);
         expect(body.messages.slice(-2).map((m:{tool_call_id:string})=>m.tool_call_id)).toEqual(['one','two']);
         expect(JSON.parse(body.messages.at(-2).content).y).toBe(73);
         expect(JSON.parse(body.messages.at(-1).content).inches).toBeCloseTo(36);
