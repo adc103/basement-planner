@@ -1195,7 +1195,7 @@ export class WorkspaceSystem extends createSystem({
       const asked=pending.photos;
       if (asked.length) logQuestion = outcome => recordExchange({ at: new Date().toISOString(), model: config.model,
         question: prompt, seconds: Math.round((performance.now() - startedAt) / 100) / 10,
-        answeredBy: tools.answeredBy, tools: tools.calls, frames: asked.map(p => p.frame), ...outcome });
+        answeredBy: tools.answeredBy, tools: tools.calls, thinking: tools.thinking, frames: asked.map(p => p.frame), ...outcome });
       const result=await aiService.ask({
         tools,
         visibleMeasurement: shortcut ? undefined : this.markings.preview.context(),

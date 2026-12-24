@@ -401,7 +401,12 @@ export const aiService = {
       try {
         for (;;) {
           if (batch) batch.calls=[];
-          raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought, batch);
+          try {
+            raw = await client.complete(messages, signal, AI_TOKEN_BUDGET, input.onThought, batch);
+          } finally {
+            // Kept even when the request fails: that is when it is most useful.
+            if (tools && batch?.thought) { tools.thinking.push(batch.thought.slice(0, 20000)); batch.thought = ''; }
+          }
           signal?.throwIfAborted();
           if (tools) tools.answeredBy = client.answeredBy;
           if (!tools || !batch?.calls.length) break;

@@ -33,7 +33,7 @@ export function newChat(){if(asked.at(-1)?.chat===chat)chat++;}
 // What was asked about the photos and what came back, for the private ZIP only.
 export type Exchange={
   chat?:number;at:string;model:string;answeredBy?:string;question:string;seconds:number;reply?:string;error?:string;
-  tools:{name:string;arguments:string;error?:string}[];frames:(Frame|undefined)[];
+  tools:{name:string;arguments:string;error?:string}[];thinking?:string[];frames:(Frame|undefined)[];
 };
 let asked:Exchange[]=[];
 /** Returns the entry so a failure after the reply can still be noted on it. */

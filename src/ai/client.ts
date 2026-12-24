@@ -16,6 +16,8 @@ export type CallBatch = {
   think?: boolean;
   /** The provider's record of the model's reasoning, to send back with its tool calls. */
   reasoning?: ReasoningDetail[];
+  /** The readable part of this request's reasoning. */
+  thought?: string;
   /** What to tell the model instead, when it turns out it cannot call tools. */
   withoutTools?: () => string;
 };
@@ -226,6 +228,7 @@ function completionText(body: unknown, batch?: CallBatch, answered?: (model?: st
   if (response.message.refusal || response.finish_reason === 'content_filter') throw new Error('The model declined the request. Try describing the layout question another way.');
   collect(batch,response.message.tool_calls);
   if (batch) collectReasoning(batch.reasoning ??= [], (response.message as { reasoning_details?: unknown }).reasoning_details);
+  if (batch) batch.thought = thoughtText(response.message as ThoughtDelta);
   return response.message.content ?? '';
 }
 
@@ -258,7 +261,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
       const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
       let sent = messages;
       while (true) {
-        if (batch) batch.reasoning = [];
+        if (batch) { batch.reasoning = []; batch.thought = ''; }
         signal?.throwIfAborted();
         if (timeout.aborted) throw new Error('The AI provider timed out. Retry your request.');
         const params = {
@@ -301,6 +304,7 @@ export function createAIClient(input: AIConfig, options: ClientOptions = {}) {
             if (batch) collectReasoning(batch.reasoning!, (choice.delta as ThoughtDelta).reasoning_details);
             const fragment = thoughtText(choice.delta as ThoughtDelta);
             if (fragment) thoughts?.push(fragment, performance.now());
+            if (fragment && batch) batch.thought += fragment;
           }
           lifetime.throwIfAborted();
           collect(batch,calls);

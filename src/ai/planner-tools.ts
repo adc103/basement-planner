@@ -118,6 +118,9 @@ function changes(draft:ProposalReview) {
 export class PlannerTurn {
   readonly regionChecks:string[]=[];
   answeredBy?:string;
+  /** The model's readable thinking, one entry per request, for the private ZIP. */
+  readonly thinking:string[]=[];
+  private readonly kept=new Map<number,Record<string,unknown>>();
   /** Every tool call this turn, including the looks that measure nothing. */
   readonly calls:{name:string;arguments:string;error?:string}[]=[];
   private views:{photo:Blob;spec:PhotoViewSpec;label:string}[]=[];
@@ -217,7 +220,9 @@ export class PlannerTurn {
       const camera=f.registered?f:photoCamera(f);
       if(!camera)throw Error('No usable photo projection.');
       const data=codeData(f,camera,entry.blob&&await photoPixels(entry.blob).catch(()=>undefined));
+      data.keep=this.kept.get(photoIndex);
       const run=await(this.input.sandbox??sandbox)(codeProgram(code),data,signal);
+      if(run.keep)this.kept.set(photoIndex,run.keep);
       const done=(extra:object)=>{
         const result={logs:run.logs??[],...extra};
         recordAttempt(f,{name:'runCode',args:{photoIndex,code},result});
