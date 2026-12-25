@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; media-src blob:"><title>XR camera check</title>
+<style>body{background:#101b26;color:#f0f6fd;font:17px/1.55 system-ui;max-width:850px;margin:4vh auto;padding:0 20px}h1{font-size:2.3rem;letter-spacing:-.04em;margin:0}h2{font-size:1.12rem;margin:0}p{color:#bacada;margin:7px 0 16px}section{padding:20px;background:#1a2a39;border-radius:18px;margin:14px 0}button,select{color:#effbff;background:#28425a;border:1px solid #62849c;margin:6px 5px 4px 0;font:inherit;border-radius:10px;padding:11px 15px}button{cursor:pointer}button:disabled{opacity:.45}button:hover,button:focus-visible{outline:2px solid #91f4db}#save{background:#87eed2;color:#062821;font-weight:bold}small,#status{color:#87eed2}pre{font:14px/1.45 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}</style>
+<small>DEVICE DIAGNOSTICS &nbsp; / &nbsp; 01</small><h1>XR camera check</h1>
+<p>Open this page directly over HTTPS on the device. The checks request camera and XR access separately. No photos, video, depth pixels or room maps are saved or uploaded. The report includes browser information, optical parameters and a sample of pose matrices. Review it before sharing.</p>
+<section><h2>1 &nbsp; Camera metadata</h2><p>Start with the environment camera. After permission, repeat for each rear lens listed. The track closes after sampling.</p><select id="lens" aria-label="Lens"><option value="">Environment camera</option></select><button id="cam">Check camera</button><div id="cs"></div></section>
+<section><h2>2 &nbsp; Live WebXR</h2><p>Run GPU first and CPU first for aligned depth. Then try Separate depth and Camera only. Each session ends automatically after sampling. If immersive AR fails, try the basic session to isolate feature negotiation.</p>
+<button id="gpu">GPU first</button><button id="cpu">CPU first</button><button id="separate">Separate depth</button><button id="rgb">Camera only</button><button id="basic">Basic AR</button><div id="xs"></div></section>
+<section><h2>3 &nbsp; Results</h2><p id="status" role="status"></p><button id="save">Save JSON</button><button id="copy">Copy JSON</button><details><summary>Inspect report</summary><pre id="report"></pre></details></section>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),md=navigator.mediaDevices,xr=navigator.xr;
+const safe=(f,otherwise=null)=>{try{return f()??otherwise}catch{return otherwise}};
+const fields=o=>{let out=new Set();for(let p=o;p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(let key of Object.getOwnPropertyNames(p))if(key!=='constructor')out.add(key);return [...out].sort()};
+const arr=x=>x?Array.from(x):null, mat=x=>arr(x?.matrix);
+const redact=(k,v)=>/^(deviceId|groupId|trackId|label|id|serialNumber)$/i.test(k)?undefined:ArrayBuffer.isView(v)?arr(v):typeof v==='number'&&!Number.isFinite(v)?String(v):v;
+const optical=o=>Object.fromEntries(fields(o).filter(k=>/lens|intrinsic|extrinsic|calibr|distort|focal|principal|sensor|pose|fieldOfView|projection|cameraOffset/i.test(k)).map(k=>[k,safe(()=>{let v=o[k];return typeof v==='function'?'method present':v?.matrix?mat(v):v})]));
+const types=['MediaStreamTrack','ImageCapture','VideoFrame','XRSession','XRFrame','XRView','XRCamera','XRWebGLBinding','XRDepthInformation','XRWebGLDepthInformation','XRCPUDepthInformation'];
+let r={version:1,browser:navigator.userAgent,secure:isSecureContext,topLevel:top===self,interfaces:Object.fromEntries(types.map(k=>[k,fields(window[k]?.prototype)])),constraints:safe(()=>md.getSupportedConstraints()),policy:Object.fromEntries(['camera','xr-spatial-tracking'].map(k=>[k,safe(()=>document.featurePolicy.allowsFeature(k))])),sessions:{},media:[],xr:[]};
+function dump(){let ancestors=[];return JSON.stringify(r,function(k,v){v=redact(k,v);if(v&&typeof v==='object'){while(ancestors.length&&ancestors.at(-1)!==this)ancestors.pop();if(ancestors.includes(v))return '[circular]';ancestors.push(v)}return v},2)}
+function update(s){el('report').textContent=dump();if(s)el('status').textContent=s}
+function busy(b){for(let id of ['cam','cpu','gpu','separate','rgb','basic','lens','save','copy'])el(id).disabled=b}
+const side=label=>label?.match(/left|right|front|rear|back|environment|external/ig)?.join(' ')||'unspecified';
+const wait=ms=>new Promise(res=>setTimeout(res,ms));
+update(!isSecureContext?'HTTPS required.':xr?'WebXR interface found. Run the camera and XR checks.':'WebXR unavailable here. Camera metadata can still be checked.');
+for(let mode of ['immersive-ar','immersive-vr','inline'])if(xr)xr.isSessionSupported(mode).then(v=>{r.sessions[mode]=v;update()}).catch(e=>{r.sessions[mode]=e.name;update()});
+el('cam').onclick=async()=>{
+ busy(true);update('Waiting for camera permission…');let stream;let s={selection:el('lens').selectedIndex};r.media.push(s);
+ try{
+ if(!md?.getUserMedia)throw Error('Camera API unavailable');
+ let id=el('lens').value;stream=await md.getUserMedia({audio:false,video:{...(id?{deviceId:{exact:id}}:{facingMode:{ideal:'environment'}}),width:{ideal:1280},height:{ideal:960}}});
+ const t=stream.getVideoTracks()[0];await wait(350);s.side=side(t.label);s.settings=t.getSettings();s.capabilities=safe(()=>t.getCapabilities());s.trackKeys=fields(t);s.optics=optical(t);s.settingsKeys=fields(s.settings);s.settingsOptics=optical(s.settings);
+ if(window.ImageCapture)try{let ic=new ImageCapture(t);s.photo=await Promise.race([ic.getPhotoCapabilities(),wait(1200).then(()=>null)]);s.photoSettings=await Promise.race([ic.getPhotoSettings(),wait(1200).then(()=>null)])}catch(e){s.photoError=e.name}
+ const devices=(await md.enumerateDevices()).filter(d=>d.kind==='videoinput');s.inputs=devices.map(d=>side(d.label));s.activeIndex=devices.findIndex(d=>d.deviceId===s.settings.deviceId);
+ const sel=el('lens');sel.length=1;devices.forEach((d,j)=>{if(d.deviceId)sel.add(new Option('Camera '+(j+1)+' · '+side(d.label),d.deviceId))});sel.value=id;
+ let keys=[...new Set([...Object.keys(s.settingsOptics),...Object.keys(s.optics),...Object.keys(optical(s.capabilities))])];s.opticalFields=keys;
+ el('cs').textContent=[s.settings.width+' × '+s.settings.height,s.side,keys.join(', ')||'No named lens fields detected'].join(' · ');update('Camera metadata collected.')
+ }catch(e){s.error=e.name+' '+e.message;el('cs').textContent=s.error;update('Camera check incomplete.')}finally{stream?.getTracks().forEach(t=>t.stop());busy(false);update()}
+};
+async function run(mode){
+ busy(true);let session,timer;let s={mode,frames:0,errors:[]};r.xr.push(s);update('Requesting immersive AR…');
+ const record=(key,e)=>{let msg=key+' '+e.name+' '+e.message;if(!s.errors.includes(msg)&&s.errors.length<12)s.errors.push(msg)};
+ try{
+ if(!xr)throw Error('No WebXR interface');
+ let usage=['gpu-optimized','cpu-optimized'];if(mode==='cpu')usage.reverse();
+ const opts=mode==='basic'?{}:mode==='rgb'?{optionalFeatures:['camera-access']}:{optionalFeatures:['local-floor','camera-access','depth-sensing','hit-test','anchors','plane-detection','mesh-detection'],depthSensing:{matchDepthView:mode!=="separate",usagePreference:usage,dataFormatPreference:['luminance-alpha','float32','unsigned-short']}};
+ s.request=opts;session=await xr.requestSession('immersive-ar',opts);
+ const ended=new Promise(done=>session.addEventListener('end',done,{once:true}));
+ timer=setTimeout(()=>session.end().catch(()=>{}),9000);
+ let gl=document.createElement('canvas').getContext('webgl2',{xrCompatible:true,alpha:true});if(!gl)throw Error('WebGL2 unavailable');
+ await gl.makeXRCompatible();let layer=new XRWebGLLayer(session,gl);session.updateRenderState({baseLayer:layer});
+ let binding;try{binding=new XRWebGLBinding(session,gl)}catch(e){record('binding',e)}
+ const ref=await session.requestReferenceSpace('local');
+ s.features=safe(()=>arr(session.enabledFeatures));s.sessionKeys=fields(session);s.depthType=safe(()=>session.depthType);s.depthActive=safe(()=>session.depthActive);s.depthUsage=safe(()=>session.depthUsage);s.depthFormat=safe(()=>session.depthDataFormat);s.blend=session.environmentBlendMode;
+ let start=performance.now();
+ function tick(_,frame){
+ try{
+ s.frames++;gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ const pose=frame.getViewerPose(ref);
+ if(pose){
+ let sample={viewer:mat(pose.transform),views:[],near:session.renderState.depthNear,far:session.renderState.depthFar};
+ for(const v of pose.views){
+ let view={eye:v.eye,projection:arr(v.projectionMatrix),pose:mat(v.transform),keys:fields(v),optical:optical(v)};sample.views.push(view);
+ try{let c=v.camera;if(c){view.camera={width:c.width,height:c.height,keys:fields(c),optical:optical(c)};if(binding?.getCameraImage)view.camera.textureAvailable=!!binding.getCameraImage(c)}}catch(e){record('camera',e)}
+ try{let d=s.depthUsage==='cpu-optimized'?frame.getDepthInformation?.(v):binding?.getDepthInformation?.(v);
+ if(d)view.depth={nestedProjection:arr(d.view?.projectionMatrix),nestedPose:mat(d.view?.transform),keys:fields(d),width:d.width,height:d.height,scale:d.rawValueToMeters,near:d.depthNear,far:d.depthFar,projection:arr(d.projectionMatrix),pose:mat(d.transform),uv:mat(d.normDepthBufferFromNormView),textureType:d.textureType,layer:d.imageIndex,optical:optical(d)}
+ }catch(e){record('depth',e)}
+ }
+ const score=sample.views.reduce((a,v)=>a+Number(!!v.camera)+Number(!!v.depth)+Number(!!v.camera?.textureAvailable),0);
+ if(!s.sample||score>s.score){s.sample=sample;s.score=score}
+ }
+ if(performance.now()-start<2200&&s.frames<160)session.requestAnimationFrame(tick);else session.end().catch(()=>{});
+ }catch(e){record('frame',e);session.end().catch(()=>{})}}
+ session.requestAnimationFrame(tick);await ended;
+ }catch(e){record('session',e);if(session)await session.end().catch(()=>{})}
+ finally{clearTimeout(timer);busy(false);let views=s.sample?.views||[];let msg=mode+' · '+s.frames+' frames · '+views.filter(v=>v.camera?.textureAvailable).length+' camera textures · '+views.filter(v=>v.depth).length+' depth views';el('xs').textContent=msg;update(s.errors[0]||msg)}
+}
+for(let mode of ['gpu','cpu','separate','rgb','basic'])el(mode).onclick=()=>run(mode);
+el('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='XR-camera-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(dump());update('Copied report.')}catch{update('Open Inspect report and copy the text manually.')}};
+</script></html>
