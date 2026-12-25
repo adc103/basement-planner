@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headset data probe</title>
+<style>
+  body{font:18px system-ui,sans-serif;background:#111;color:#eee;max-width:900px;margin:0 auto;padding:24px}
+  button{font:inherit;padding:14px 18px;margin:6px 6px 6px 0;border-radius:10px;border:0;background:#2d6cdf;color:#fff}
+  button:disabled{opacity:.4}
+  pre{white-space:pre-wrap;background:#000;padding:12px;border-radius:8px;font-size:13px;max-height:50vh;overflow:auto}
+</style>
+<h1>Headset data probe</h1>
+<p>Collects what this browser gives a web page, then saves it to one file. Nothing is uploaded.
+The file holds camera pictures and depth of your room.</p>
+<p>For steps 2 and 3, look at the table from where you normally measure and hold still. AR closes by itself.</p>
+<p>
+  <button id="flat">1. Browser and cameras</button>
+  <button id="eye">2. AR, normal depth</button>
+  <button id="sensor">3. AR, headset's own depth view</button>
+  <button id="save" disabled>4. Save file</button>
+</p>
+<p id="status">Press 1.</p>
+<pre id="out"></pre>
+<script>
+'use strict';
+const report={probe:1,when:new Date().toISOString(),url:location.href};
+const $=id=>document.getElementById(id);
+const say=text=>{$('status').textContent=text;};
+const fail=e=>({error:String(e&&e.name||'Error')+': '+String(e&&e.message||e)});
+const timeout=(promise,ms,label)=>Promise.race([promise,new Promise((_,no)=>setTimeout(()=>no(new Error(label+' timed out')),ms))]);
+
+/** Every readable property, including ones on prototypes, so nothing has to be known in advance. */
+function dump(value,depth=4,seen=new Set()){
+  if(value===null||value===undefined||typeof value!=='object')return typeof value==='number'&&!isFinite(value)?String(value):value;
+  if(ArrayBuffer.isView(value))return value.length<=256?Array.from(value):{type:value.constructor.name,length:value.length};
+  if(value instanceof ArrayBuffer)return {type:'ArrayBuffer',bytes:value.byteLength};
+  const type=value.constructor&&value.constructor.name;
+  if(seen.has(value)||depth<0||/^(WebGL|HTML|MediaStream)/.test(type||''))return '['+type+']';
+  seen.add(value);
+  let result;
+  if(Array.isArray(value)||value instanceof Set)result=Array.from(value).slice(0,64).map(v=>dump(v,depth-1,seen));
+  else{
+    result={};
+    const keys=new Set();
+    for(let o=value;o&&o!==Object.prototype;o=Object.getPrototypeOf(o))Object.getOwnPropertyNames(o).forEach(k=>keys.add(k));
+    for(const key of keys){
+      if(key==='constructor')continue;
+      try{
+        const v=value[key];
+        result[key]=typeof v==='function'?'function':dump(v,depth-1,seen);
+      }catch(e){result[key]=fail(e);}
+    }
+    if(type&&type!=='Object')result.__type=type;
+  }
+  seen.delete(value);
+  return result;
+}
+
+/** Which XR and camera interfaces this browser has at all, with their members. */
+function surface(){
+  const out={};
+  for(const name of Object.getOwnPropertyNames(window).filter(n=>/^(XR|MediaStream|MediaDevice|ImageCapture|InputDevice|WebGL2?Rendering|GPUDevice$)/.test(n)).sort()){
+    const proto=window[name]&&window[name].prototype;
+    out[name]=proto?Object.getOwnPropertyNames(proto).filter(k=>k!=='constructor'&&!/^[A-Z0-9_]+$/.test(k)):true;
+  }
+  return out;
+}
+
+const base64=bytes=>{
+  let text='';
+  for(let i=0;i<bytes.length;i+=32768)text+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));
+  return btoa(text);
+};
+
+async function devices(){
+  try{return (await navigator.mediaDevices.enumerateDevices()).map(d=>({kind:d.kind,label:d.label,deviceId:d.deviceId,groupId:d.groupId,
+    capabilities:d.getCapabilities?dump(d.getCapabilities()):'no getCapabilities'}));}
+  catch(e){return fail(e);}
+}
+
+/** Open one camera, record all it says about itself and one picture. */
+async function camera(constraints,during){
+  let stream;
+  const out={asked:constraints};
+  try{
+    stream=await timeout(navigator.mediaDevices.getUserMedia({audio:false,video:constraints}),20000,'camera');
+    const track=stream.getVideoTracks()[0];
+    const video=document.createElement('video');
+    video.muted=true;video.playsInline=true;video.srcObject=stream;
+    await timeout(video.play(),5000,'video');
+    await new Promise(done=>setTimeout(done,400));
+    out.label=track.label;
+    out.settings=dump(track.getSettings?track.getSettings():{});
+    out.capabilities=track.getCapabilities?dump(track.getCapabilities()):'no getCapabilities';
+    out.constraints=dump(track.getConstraints?track.getConstraints():{});
+    out.size=[video.videoWidth,video.videoHeight];
+    if(video.videoWidth){
+      const canvas=document.createElement('canvas');
+      canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+      canvas.getContext('2d').drawImage(video,0,0);
+      if(during)out.head=during();
+      out.picture=canvas.toDataURL('image/jpeg',.85);
+    }
+    if(window.ImageCapture)try{
+      const capture=new ImageCapture(track);
+      out.photoCapabilities=dump(await timeout(capture.getPhotoCapabilities(),5000,'photo capabilities'));
+      out.photoSettings=dump(await timeout(capture.getPhotoSettings(),5000,'photo settings'));
+    }catch(e){out.imageCapture=fail(e);}
+  }catch(e){Object.assign(out,fail(e));}
+  finally{if(stream)stream.getTracks().forEach(t=>t.stop());}
+  return out;
+}
+
+async function cameras(during){
+  const out=[];
+  // Ask once first: names and ids stay blank until permission is given.
+  const first=await camera({facingMode:{ideal:'environment'}},during);
+  out.push(first);
+  const list=await devices();
+  if(Array.isArray(list))for(const d of list.filter(x=>x.kind==='videoinput'&&x.deviceId)){
+    out.push(await camera({deviceId:{exact:d.deviceId}},during));
+    out.push(await camera({deviceId:{exact:d.deviceId},width:{ideal:4096},height:{ideal:4096}},during));
+  }
+  return out;
+}
+
+async function flat(){
+  say('Reading the browser. Allow the camera if asked.');
+  const ua=navigator.userAgentData;
+  report.browser={userAgent:navigator.userAgent,platform:navigator.platform,
+    screen:[screen.width,screen.height,devicePixelRatio],
+    hints:ua?await ua.getHighEntropyValues(['model','platformVersion','fullVersionList','architecture']).then(dump,fail):null};
+  report.interfaces=surface();
+  report.sessionModes={};
+  if(navigator.xr)for(const mode of ['inline','immersive-vr','immersive-ar'])
+    report.sessionModes[mode]=await navigator.xr.isSessionSupported(mode).catch(fail);
+  if(navigator.mediaDevices){
+    report.supportedConstraints=dump(navigator.mediaDevices.getSupportedConstraints());
+    report.flatCameras=await cameras();
+    report.devices=await devices();
+  }else report.flatCameras='no mediaDevices';
+  done('Step 1 done. Now press 2.');
+}
+
+const FEATURES=['local-floor','bounded-floor','unbounded','hit-test','anchors','plane-detection','mesh-detection',
+  'depth-sensing','camera-access','light-estimation','hand-tracking','layers','dom-overlay'];
+
+/** Copy a runtime texture to numbers. `floats` keeps raw depth; otherwise RGBA bytes. */
+function reader(gl){
+  const floats=!!gl.getExtension('EXT_color_buffer_float');
+  const program=array=>{
+    const p=gl.createProgram();
+    for(const [type,source] of [[gl.VERTEX_SHADER,`#version 300 es
+      void main(){gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0,1);}`],
+      [gl.FRAGMENT_SHADER,`#version 300 es
+      precision highp float;precision highp int;precision highp sampler2DArray;
+      uniform ${array?'sampler2DArray':'sampler2D'} source;uniform int layer;out vec4 color;
+      void main(){ivec2 at=ivec2(gl_FragCoord.xy);
+        color=texelFetch(source,${array?'ivec3(at,layer)':'at'},0);}`]]){
+      const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p,s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  };
+  return (texture,width,height,{array=false,layer=0,asFloat=false}={})=>{
+    if(asFloat&&!floats)throw new Error('float readback unsupported');
+    const target=array?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D;
+    const p=program(array);
+    const out=gl.createTexture(),frame=gl.createFramebuffer(),sampler=gl.createSampler();
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_COMPARE_MODE,gl.NONE]])
+      gl.samplerParameteri(sampler,k,v);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,out);
+    gl.texStorage2D(gl.TEXTURE_2D,1,asFloat?gl.RGBA32F:gl.RGBA8,width,height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,out,0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(target,texture);
+    gl.bindSampler(0,sampler);
+    gl.useProgram(p);
+    gl.uniform1i(gl.getUniformLocation(p,'source'),0);
+    gl.uniform1i(gl.getUniformLocation(p,'layer'),layer);
+    gl.viewport(0,0,width,height);
+    gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.SCISSOR_TEST);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    const pixels=asFloat?new Float32Array(width*height*4):new Uint8Array(width*height*4);
+    gl.readPixels(0,0,width,height,gl.RGBA,asFloat?gl.FLOAT:gl.UNSIGNED_BYTE,pixels);
+    const error=gl.getError();
+    gl.bindSampler(0,null);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.deleteFramebuffer(frame);gl.deleteTexture(out);gl.deleteSampler(sampler);gl.deleteProgram(p);
+    if(error)throw new Error('WebGL error '+error);
+    return pixels;
+  };
+}
+
+function depthOf(info,read){
+  const out={info:dump(info)};
+  if(!info)return out;
+  try{
+    if(info.data){
+      out.values={format:'raw cpu buffer',base64:base64(new Uint8Array(info.data))};
+    }else if(info.texture){
+      const rgba=read(info.texture,info.width,info.height,{array:info.textureType==='texture-array',layer:info.imageIndex||0,asFloat:true});
+      const values=new Float32Array(info.width*info.height);
+      for(let i=0;i<values.length;i++)values[i]=rgba[i*4];
+      out.values={format:'float32 texture red channel, row 0 first',base64:base64(new Uint8Array(values.buffer))};
+    }
+  }catch(e){out.values=fail(e);}
+  return out;
+}
+
+function cameraImageOf(view,binding,read){
+  if(!view.camera)return 'view.camera is not provided';
+  const out={camera:dump(view.camera)};
+  try{
+    const {width,height}=view.camera;
+    const pixels=read(binding.getCameraImage(view.camera),width,height);
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;
+    const image=new ImageData(width,height);
+    for(let y=0;y<height;y++)image.data.set(pixels.subarray(y*width*4,(y+1)*width*4),(height-1-y)*width*4);
+    canvas.getContext('2d').putImageData(image,0,0);
+    out.picture=canvas.toDataURL('image/jpeg',.85);
+  }catch(e){Object.assign(out,fail(e));}
+  return out;
+}
+
+async function ar(key,sensorView){
+  const run=report[key]={};
+  let session;
+  try{
+    if(!navigator.xr)throw new Error('WebXR is not available');
+    const depthSensing={usagePreference:['gpu-optimized','cpu-optimized'],dataFormatPreference:['float32','unsigned-short','luminance-alpha']};
+    if(sensorView)Object.assign(depthSensing,{matchDepthView:false,depthTypeRequest:['raw','smooth']});
+    run.asked={optionalFeatures:FEATURES,depthSensing};
+    say('Starting AR. Look at the table and hold still.');
+    session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:FEATURES,depthSensing});
+    let ended=false;
+    session.addEventListener('end',()=>{ended=true;});
+    const canvas=document.createElement('canvas');
+    const gl=canvas.getContext('webgl2',{xrCompatible:true,alpha:true});
+    if(!gl)throw new Error('WebGL2 is not available');
+    await gl.makeXRCompatible();
+    const layer=new XRWebGLLayer(session,gl);
+    session.updateRenderState({baseLayer:layer});
+    let space,spaceName;
+    for(const name of ['local-floor','local','viewer'])try{space=await session.requestReferenceSpace(name);spaceName=name;break;}catch{}
+    const binding=window.XRWebGLBinding?new XRWebGLBinding(session,gl):null;
+    const read=reader(gl);
+    let hits=null;
+    if(session.requestHitTestSource)try{
+      const viewer=await session.requestReferenceSpace('viewer');
+      hits=await session.requestHitTestSource({space:viewer});
+    }catch(e){run.hitTestSource=fail(e);}
+
+    let latestHead=null,count=0,taken=false,resolve;
+    const snapped=new Promise(done=>{resolve=done;});
+    const tick=(time,frame)=>{
+      if(ended)return resolve();
+      session.requestAnimationFrame(tick);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+      gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+      const pose=frame.getViewerPose(space);
+      if(!pose)return;
+      latestHead={time,matrix:Array.from(pose.transform.matrix)};
+      // Depth and surfaces take a moment to appear.
+      if(taken||++count<90)return;
+      taken=true;
+      try{
+        run.frame={time,predictedDisplayTime:frame.predictedDisplayTime,space:spaceName,head:latestHead.matrix,
+          views:pose.views.map(view=>{
+            const v={view:dump(view)};
+            try{
+              const info=session.depthUsage==='cpu-optimized'?frame.getDepthInformation(view):binding.getDepthInformation(view);
+              v.depth=depthOf(info,read);
+            }catch(e){v.depth=fail(e);}
+            v.cameraImage=cameraImageOf(view,binding,read);
+            return v;
+          })};
+        run.planes=frame.detectedPlanes?Array.from(frame.detectedPlanes).map(p=>({label:p.semanticLabel,orientation:p.orientation,
+          pose:dump(frame.getPose(p.planeSpace,space)),polygon:Array.from(p.polygon).map(q=>[q.x,q.y,q.z])})):'not provided';
+        run.meshes=frame.detectedMeshes?Array.from(frame.detectedMeshes).map(m=>({label:m.semanticLabel,
+          pose:dump(frame.getPose(m.meshSpace,space)),vertices:m.vertices.length/3,triangles:m.indices.length/3})):'not provided';
+        run.hitTest=hits?frame.getHitTestResults(hits).map(h=>dump(h.getPose(space))):'not provided';
+        run.lightEstimation=session.requestLightProbe?'offered':'not offered';
+      }catch(e){run.frame=fail(e);}
+      resolve();
+    };
+    session.requestAnimationFrame(tick);
+    await timeout(snapped,30000,'AR snapshot');
+    run.session={enabledFeatures:dump(session.enabledFeatures),all:dump(session,2),
+      depthUsage:safe(()=>session.depthUsage),depthDataFormat:safe(()=>session.depthDataFormat),depthType:safe(()=>session.depthType)};
+    run.inputSources=dump(Array.from(session.inputSources),3);
+    // The frame loop is still running, so these pictures have a head pose beside them.
+    if(!ended&&navigator.mediaDevices)run.cameras=await cameras(()=>latestHead);
+  }catch(e){Object.assign(run,fail(e));}
+  finally{if(session)session.end().catch(()=>{});}
+  done(run.error?'AR failed: '+run.error:'AR run saved. '+(sensorView?'Now press 4.':'Now press 3.'));
+}
+
+function safe(read){try{return read()??null;}catch(e){return fail(e);}}
+
+/** The same report without pictures and depth blobs, for reading on screen. */
+const readable=()=>JSON.stringify(report,(k,v)=>
+  (k==='picture'||k==='base64')&&typeof v==='string'?'('+Math.round(v.length/1024)+' KB)':k==='interfaces'?'(in file)':v,1);
+
+function done(message){
+  say(message);
+  $('out').textContent=readable();
+  $('save').disabled=false;
+}
+
+function run(job){
+  return async()=>{
+    const buttons=['flat','eye','sensor','save'].map($);
+    buttons.forEach(b=>{b.disabled=true;});
+    try{await job();}
+    catch(e){done('Failed: '+fail(e).error);}
+    buttons.forEach(b=>{b.disabled=false;});
+  };
+}
+$('flat').onclick=run(flat);
+$('eye').onclick=run(()=>ar('arEyeDepth',false));
+$('sensor').onclick=run(()=>ar('arSensorDepth',true));
+$('save').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));
+  link.download='headset-probe-'+report.when.replace(/[:.]/g,'-')+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  say('Saved to Downloads.');
+};
+</script>
+</html>
