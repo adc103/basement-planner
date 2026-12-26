@@ -1,3 +1,4 @@
+import {readOptics} from '../src/core/quest-optics';
 import {expect,it} from 'vitest';
 import {measurePath,projectDepth} from '../src/core/photo-path';
 import {type Frame,type UV,project,reconstruct} from '../src/core/photo-measure';
@@ -22,7 +23,10 @@ it('directly measures arbitrary vertical, horizontal and diagonal segments on a 
 });
 it('projects tilted RGB rays and rejects a gap without connecting other spans',()=>{
   const f=panel();
-  f.quest={viewer:f.pose.slice(),side:-1};
+  const settings={width:640,height:480,lensCalibration:[1167,1167,869,860,0],
+    lensRotation:{x:-.99559,y:.00459,z:-.00253,w:.09366},
+    lensTranslation:{x:-.032,y:-.017,z:-.064}};
+  f.quest={viewer:f.pose.slice(),side:-1,optics:readOptics(settings,640,480,-1)};
   const rgb=rgbCamera(f,f.pose,-1);
   const points=([ [.27,.5],[.72,.5],[.5,.5],[.5,.68] ] as UV[]).map(p=>project(rgb,reconstruct(f,p,2000))!);
   expect(measurePath(f,points,'photo').segments[0]?.distanceIn).toBeCloseTo(35.3,0);
