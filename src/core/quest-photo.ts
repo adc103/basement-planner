@@ -6,30 +6,13 @@ import {opticalPose,type QuestOptics} from './quest-optics.js';
 
 export type QuestLens={viewer:number[];side:-1|0|1;optics?:QuestOptics};
 
-// Approximate 4:3 Quest 3 RGB camera. These are search priors, never
-// permission to read arbitrary photo pixels as depth samples.
-// Camera2 dump github gist sudotman/652995df8c18c819d095ba0289dbb6f0
-// Browser pitch cross-check github.com/maximekduval/quest-room-lab
+// No guessed lens or pose. A raw XR image uses its own registered projection.
 export function rgbCamera(f:Frame,viewer:number[],side:number):Frame{
   const optics=f.quest?.optics;
-  if(optics&&optics.side===side){
-    const projection=f.projection.slice();
-    [projection[0],projection[5],projection[8],projection[9]]=optics.projection;
-    return {...f,projection,pose:opticalPose(viewer,optics)};
-  }
-  const pose=viewer.slice(),pitch=-11.45*Math.PI/180,c=Math.cos(pitch),s=Math.sin(pitch);
-  for(let i=0;i<3;i++){
-    pose[4+i]=c*viewer[4+i]+s*viewer[8+i];
-    pose[8+i]=-s*viewer[4+i]+c*viewer[8+i];
-    // WebXR looks down -Z. Origin is the viewer, not the left eye.
-    pose[12+i]+=side*.03214*viewer[i]-.01737*viewer[4+i]-.06261*viewer[8+i];
-  }
+  if(!optics||optics.side!==side)throw Error('Quest camera calibration unavailable.');
   const projection=f.projection.slice();
-  projection[0]=2*868.31/1280;
-  projection[5]=2*868.31/960;
-  projection[8]=1-2*640.18/1280;
-  projection[9]=2*482.07/960-1;
-  return {...f,projection,pose};
+  [projection[0],projection[5],projection[8],projection[9]]=optics.projection;
+  return {...f,projection,pose:opticalPose(viewer,optics)};
 }
 
 // Intersect RGB rays with a trial horizontal plane, then project into
@@ -70,7 +53,8 @@ export function questTable(f:Frame,corners:UV[],trace?:unknown[]){
   const lens=f.quest;
   if(!lens||f.registered||corners.length!==4||corners.some(p=>p.some(v=>!(v>0&&v<1))))
     throw Error('Need four visible Quest photo corners.');
-  const side=lens.side||1;
+  if(!lens.optics)throw Error('Quest camera calibration unavailable.');
+  const side=lens.optics.side;
   const rgb=rgbCamera(f,lens.viewer,side);
   const reject=()=>Error('Photo outline lacks matching depth edges. Measure individual sides with points or try the depth guide.');
   const z=interior(rgb,f,corners);

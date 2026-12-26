@@ -1,3 +1,11 @@
+import {appContext} from '../app/context.js';
+import {roomState} from '../app/plan-space.js';
+import {worldToPlan} from '../core/alignment.js';
+import {INCH_M} from '../core/units.js';
+import {surfaceProbe} from '../tools/surface-probe.js';
+import {spatialFrame} from '../capture/spatial-frame.js';
+import {compareDepth,type PressHit} from '../core/press-depth.js';
+import type {WebGLRenderer} from '@iwsdk/core';
 import {readOptics,type QuestOptics} from '../core/quest-optics.js';
 import {rememberCapture,type CaptureEvidence} from '../capture/photo-diagnostics.js';
 import { questProfile, ShutterMotion, viewerAt } from '../core/quest-photo.js';
@@ -31,6 +39,31 @@ export class WorkspaceCamera {
   private video?: HTMLVideoElement;
   /** When the camera captured the newest video frame, if the browser says. */
   private capturedAt?: number;
+  private press?:PressHit;
+  private renderer?:WebGLRenderer;
+  private readonly onPress=()=>{if(this.renderer)this.startPress(this.renderer);};
+  private pressRead?:AbortController;
+
+  private clearPress(){
+    this.pressRead?.abort();
+    this.pressRead=undefined;
+    this.press=undefined;
+  }
+
+  private startPress(renderer:WebGLRenderer){
+    this.clearPress();
+    if(this.request||!surfaceProbe.hit||!roomState.ready)return;
+    const transform={...appContext().transform},p=surfaceProbe.p;
+    const hit:PressHit={atMs:performance.now(),epoch:roomState.alignmentEpoch,
+      point:{...worldToPlan(transform,p),z:p.y/INCH_M},worldM:p.toArray(),normal:surfaceProbe.n.toArray()};
+    this.press=hit;
+    const controller=this.pressRead=new AbortController();
+    // Submit the depth read on this XR frame, before the select release.
+    // Only the small patch is retained. No camera image or AI request.
+    void spatialFrame(renderer,transform,undefined,controller.signal,false)
+      .then(shot=>{hit.pressDepth=compareDepth(hit,shot?.frame);})
+      .catch(()=>{hit.pressDepth=compareDepth(hit);});
+  }
   private previewReady?: Promise<HTMLVideoElement | undefined>;
 
   /** A photo is being taken. */
@@ -41,6 +74,7 @@ export class WorkspaceCamera {
   /** Start the live preview in the viewfinder. */
   open(): void {
     this.shutter.reset();
+    this.clearPress();
     this.flashUntil = 0;
     this.viewfinder.status='';
     this.stopPreview();
@@ -83,11 +117,13 @@ export class WorkspaceCamera {
     this.stopPreview();
     this.abortShot();
     this.shutter.reset();
+    this.clearPress();
     this.viewfinder.mesh.visible = false;
   }
 
   resetShutter(): void {
     this.shutter.reset();
+    this.clearPress();
   }
 
   hide(head: Object3D): void {
@@ -104,10 +140,13 @@ export class WorkspaceCamera {
     delta: number,
     input: XRInputManager,
     session: XRSession | null,
+    renderer?: WebGLRenderer,
   ): boolean {
     this.motion.record(head.matrixWorld.elements,performance.now());
     this.viewfinder.update(head, true, performance.now() < this.flashUntil, grip, delta);
-    const event = this.shutter.update(input, session);
+    this.renderer=renderer;
+    const event = this.shutter.update(input, session, this.onPress);
+    if(event&&(event.pressedUi||this.request))this.clearPress();
     return !!event && !event.pressedUi && !this.request;
   }
 
@@ -123,7 +162,9 @@ export class WorkspaceCamera {
     const start=performance.now(),live=debugLog.live;
     this.flashUntil = start + 180;
     let frame:HTMLCanvasElement|undefined;
-    const evidence:CaptureEvidence={};
+    const evidence:CaptureEvidence={press:this.press};
+    this.press=undefined;
+    this.pressRead=undefined;
     let original:HTMLCanvasElement|undefined;
     const timestamp=new Date().toISOString();
     let drawn=start;
@@ -158,14 +199,14 @@ export class WorkspaceCamera {
               side=questProfile(navigator.userAgent,track.label,settings.facingMode,video.videoWidth,video.videoHeight);
               if(side!==undefined){
                 optics=readOptics(settings,video.videoWidth,video.videoHeight,side);
-                if(optics)side=optics.side;
+                side=optics?.side;
                 if(!this.motion.stable(begin)){
                   live.photoQuest='hold still';
                   side=undefined;
-                }else live.photoQuest=(optics?'track optics ':'approximate lens ')+side;
+                }else live.photoQuest=optics?'track optics '+side:'calibration unavailable';
               }
             }
-          }catch{ /* Optional track settings are unavailable on some browsers. */ }
+          }catch{side=undefined;optics=undefined;live.photoQuest='calibration unavailable';}
           // Read the poses now: the preview history keeps moving during encoding.
           const lag=this.capturedAt===undefined?NaN:begin-this.capturedAt;
           const known=lag>=0&&lag<=500;
@@ -173,6 +214,7 @@ export class WorkspaceCamera {
           headThen=known?this.motion.at(this.capturedAt!):undefined;
           trail=this.motion.trail(begin);
           live.photoLagMs=known?Math.round(lag):'unavailable';
+          evidence.optics=optics;
           if(at)spatial=snapshot?.(at,request.signal,side,evidence);
           // Same task and video frame, before any asynchronous encoding.
           if(video&&video.videoWidth*video.videoHeight<=4000000)try{
@@ -191,7 +233,6 @@ export class WorkspaceCamera {
       const captured=await spatial;
       request.signal.throwIfAborted();
       const quest=captured?.frame?.quest;
-      if(quest&&optics)quest.optics=optics;
       if(quest&&headNow&&headThen)quest.viewer=viewerAt(quest.viewer,headNow,headThen);
       if(evidence.sensor)Object.assign(evidence.sensor,{trail,optics});
       const thumb=performance.now();
@@ -220,12 +261,14 @@ export class WorkspaceCamera {
       this.request = null;
       this.mode = false;
       this.shutter.reset();
+      this.clearPress();
       this.viewfinder.mesh.visible = false;
     }
     return { photo: taken, current };
   }
 
   dispose(): void {
+    this.clearPress();
     this.viewfinder.dispose();
   }
 }

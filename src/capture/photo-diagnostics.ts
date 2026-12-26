@@ -3,6 +3,8 @@ import type {AIPhotoContext} from '../core/aiContext.js';
 
 export type Attempt={at?:string;trace?:unknown[];name:string;args:{photoIndex:number;points?:UV[];outline?:UV[];support?:UV;corners?:UV[];at?:UV;box?:number[];start?:UV;end?:UV;view?:string;code?:string};result:unknown};
 export type CaptureEvidence={
+  optics?:import('../core/quest-optics.js').QuestOptics;
+  press?:import('../core/press-depth.js').PressHit;
   sensor?:Record<string,unknown>; raw?:Uint8Array; grid?:Frame;
   meshes?:{label:string;matrix:number[];vertices:Float32Array;indices:Uint32Array}[];
 };

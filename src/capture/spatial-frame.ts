@@ -107,8 +107,8 @@ export async function spatialFrame(renderer:WebGLRenderer,t:PlanTransform,ctx:AI
     const f:Frame={width,height,mm:new Uint16Array(width*height),projection,pose,
       transform:{...t},epoch:roomState.alignmentEpoch,time:start,registered:false};
     const viewerMatrix=viewer?.transform?.matrix;
-    if(allowRaw&&side!==undefined&&viewerMatrix?.length===16&&viewerMatrix.every(Number.isFinite))
-      f.quest={viewer:Array.from(viewerMatrix),side};
+    if(allowRaw&&evidence?.optics&&side===evidence.optics.side&&viewerMatrix?.length===16&&viewerMatrix.every(Number.isFinite))
+      f.quest={viewer:Array.from(viewerMatrix),side,optics:evidence.optics};
     if(ctx&&viewerMatrix?.length===16)f.pin=pinShot(frame,ref,viewerMatrix);
     const pointer=surfaceProbe.hit?{...worldToPlan(t,surfaceProbe.p),z:surfaceProbe.p.y/INCH_M}:undefined;
     if(gpu){

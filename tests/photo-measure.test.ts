@@ -1,3 +1,4 @@
+import {readOptics} from '../src/core/quest-optics';
 import {measureSurface} from '../src/core/photo-surface';
 import {questProfile,questTable,rgbCamera,ShutterMotion} from '../src/core/quest-photo';
 import { measureTop } from '../src/core/photo-rectangle';
@@ -504,11 +505,14 @@ function questSetup(side:-1|1,mode='complete'){
   const f=tableFrame(mode);
   const a=34*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
   const viewer=[1,0,0,0,0,c,-s,0,0,s,c,0,.032,1+17*INCH_M,1,1];
-  f.quest={viewer,side};
+  const settings={width:640,height:480,lensCalibration:[1166,1166,861,862,0],
+    lensRotation:{x:-.9954,y:.0052,z:.00029,w:.095665},
+    lensTranslation:{x:side*.032,y:-.017,z:-.065}};
+  f.quest={viewer,side,optics:readOptics(settings,640,480,side)};
   const rgb=rgbCamera(f,viewer,side);
-  expect(rgb.pose[8]).toBeCloseTo(0);
-  expect(rgb.pose[9]).toBeCloseTo(.713,2);
-  expect(rgb.pose[12]).toBeCloseTo(.032+side*.03214);
+  expect(rgb.pose[8]).toBeCloseTo(.00157,4);
+  expect(rgb.pose[9]).toBeCloseTo(.707,2);
+  expect(rgb.pose[12]).toBeCloseTo(.032+side*.032);
   return {f,corners:outline(rgb)};
 }
 
@@ -516,8 +520,8 @@ it('fits either named camera against an independent tilted depth grid with imper
   for(const side of [-1,1] as const){
     const {f,corners}=questSetup(side);
     corners[0][0]+=.008;
-    // An unnamed stream is taken to be the right camera.
-    for(const label of side===1?[1,0] as const:[-1] as const){
+    // Unnamed streams use the side supplied by the optical transform.
+    for(const label of [side,0] as const){
       f.quest!.side=label;
       const top=questTable(f,corners);
       expect(top.elevationIn).toBe(17);
@@ -598,7 +602,7 @@ it('publishes a complete preview for a fitted face and refuses a stale follow-up
   expect(run()).toHaveProperty('error');
 });
 
-it('places an unnamed stream with the right camera',()=>{
+it('uses reported optics even when the stream label is unnamed',()=>{
   const {f,corners}=questSetup(1);
   const named=measureSurface(f,corners,'photo');
   f.quest!.side=0;

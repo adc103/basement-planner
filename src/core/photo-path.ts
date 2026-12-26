@@ -1,10 +1,10 @@
 import {distance,probe,reconstruct,span,type Frame,type UV} from './photo-measure.js';
 import {rgbCamera} from './quest-photo.js';
 
-// Prefer the validated track side. Older captures can lack both optics and a label.
+// Only the active track can identify the camera used for this exposure.
 export function photoCamera(f:Frame){
   const q=f.quest;
-  return q&&rgbCamera(f,q.viewer,q.side||1);
+  return q?.optics&&rgbCamera(f,q.viewer,q.optics.side);
 }
 
 // Forward projection preserves parallax. Use axial RGB depth for z testing.
