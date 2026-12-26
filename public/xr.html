@@ -1,12 +1,16 @@
 <!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; media-src blob:"><title>XR camera check</title>
 <style>body{background:#101b26;color:#f0f6fd;font:17px/1.55 system-ui;max-width:850px;margin:4vh auto;padding:0 20px}h1{font-size:2.3rem;letter-spacing:-.04em;margin:0}h2{font-size:1.12rem;margin:0}p{color:#bacada;margin:7px 0 16px}section{padding:20px;background:#1a2a39;border-radius:18px;margin:14px 0}button,select{color:#effbff;background:#28425a;border:1px solid #62849c;margin:6px 5px 4px 0;font:inherit;border-radius:10px;padding:11px 15px}button{cursor:pointer}button:disabled{opacity:.45}button:hover,button:focus-visible{outline:2px solid #91f4db}#save{background:#87eed2;color:#062821;font-weight:bold}small,#status{color:#87eed2}pre{font:14px/1.45 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}</style>
-<small>DEVICE DIAGNOSTICS &nbsp; / &nbsp; 03</small><h1>XR camera check</h1>
+<small>DEVICE DIAGNOSTICS &nbsp; / &nbsp; 04</small><h1>XR camera check</h1>
 <p>Open this page directly over HTTPS on the device. The checks request camera and XR access separately. No photos, video, depth pixels or room maps are saved or uploaded. The report includes browser information, optical parameters and a sample of pose matrices. Review it before sharing.</p>
-<section><h2>Run all six camera tests</h2>
-<p>Face a still, well-lit scene with detailed objects around 1–2 m away. Rest the headset if possible. Keep this tab visible and the headset still until the scan finishes. Allow camera access if asked.</p>
-<button id="suite" style="background:#87eed2;color:#062821;font-weight:bold">Run all six tests</button><button id="halt" hidden>Stop</button>
-<p id="phase" role="status">Resolution, crop and speed first. Then dual cameras, timing and stereo matching.</p>
-<pre id="steps"></pre><button id="quick">Save JSON</button>
+<section><h2>1 &nbsp; Camera and stereo scan</h2>
+<p>Face a well-lit shelf with distinct labels, books or textured objects at different distances, roughly 0.6–3 m away. Avoid blank walls and repeating patterns. Rest the headset if possible. Keep this tab visible and the headset still until the scan finishes. Allow camera access if asked.</p>
+<button id="suite" style="background:#87eed2;color:#062821;font-weight:bold">Run camera scan</button><button id="halt" hidden>Stop</button>
+<p id="phase" role="status">Allow about a minute for resolution, cropping, speed, timing and stereo tests.</p>
+<pre id="steps"></pre></section>
+<section><h2>2 &nbsp; Compare with WebXR depth</h2>
+<p>After the scan, stay in the same spot. Select the button below and allow AR. Keep still until the browser returns automatically. The comparison uses fresh camera frames and requires simultaneous camera and depth access.</p>
+<button id="cross">Compare in AR</button><p id="stage" role="status">AR may take up to 16 seconds after permission. Save the report even if a test is unavailable.</p>
+<button id="quick">Save JSON</button>
 <p>Images stay in memory briefly. Only metadata, timings and aggregate measurements go into the report. Unsupported features are recorded. Stereo distances are experimental.</p></section>
 <details><summary>Optional individual tests and WebXR sessions</summary><section><h2>1 &nbsp; Camera metadata</h2><p>Keep this tab open. The scan tries 640 × 480, 1280 × 960, 1280 × 1280 and 1728 × 1728 on each identified rear camera. It checks one frame per size and closes each stream.</p><button id="sweep" style="background:#87eed2;color:#062821;font-weight:bold">Test all rear cameras</button><button id="stop" hidden>Stop</button><pre id="progress" role="status"></pre><p>For a resolution test, skip the live sessions and select Save JSON in Results. To check one camera manually, use the controls below.</p><select id="lens" aria-label="Lens"><option value="">Environment camera</option></select><button id="cam">Check camera</button><div id="cs"></div></section>
 <section><h2>2 &nbsp; Live WebXR</h2><p>Run GPU first and CPU first for aligned depth. Then try Separate depth and Camera only. Each session ends automatically after sampling. If immersive AR fails, try the basic session to isolate feature negotiation.</p>
@@ -21,10 +25,10 @@ const arr=x=>x?Array.from(x):null, mat=x=>arr(x?.matrix);
 const redact=(k,v)=>/^(deviceId|groupId|trackId|label|id|serialNumber)$/i.test(k)?undefined:ArrayBuffer.isView(v)?arr(v):typeof v==='number'&&!Number.isFinite(v)?String(v):v;
 const optical=o=>Object.fromEntries(fields(o).filter(k=>/lens|intrinsic|extrinsic|calibr|distort|focal|principal|sensor|pose|fieldOfView|projection|cameraOffset/i.test(k)).map(k=>[k,safe(()=>{let v=o[k];return typeof v==='function'?'method present':v?.matrix?mat(v):v})]));
 const types=['MediaStreamTrack','ImageCapture','VideoFrame','XRSession','XRFrame','XRView','XRCamera','XRWebGLBinding','XRDepthInformation','XRWebGLDepthInformation','XRCPUDepthInformation'];
-let r={version:3,tests:[],sweeps:[],browser:navigator.userAgent,secure:isSecureContext,topLevel:top===self,interfaces:Object.fromEntries(types.map(k=>[k,fields(window[k]?.prototype)])),constraints:safe(()=>md.getSupportedConstraints()),policy:Object.fromEntries(['camera','xr-spatial-tracking'].map(k=>[k,safe(()=>document.featurePolicy.allowsFeature(k))])),sessions:{},media:[],xr:[]};
+let r={version:4,comparisons:[],tests:[],sweeps:[],browser:navigator.userAgent,secure:isSecureContext,topLevel:top===self,interfaces:Object.fromEntries(types.map(k=>[k,fields(window[k]?.prototype)])),constraints:safe(()=>md.getSupportedConstraints()),policy:Object.fromEntries(['camera','xr-spatial-tracking'].map(k=>[k,safe(()=>document.featurePolicy.allowsFeature(k))])),sessions:{},media:[],xr:[]};
 function dump(){let ancestors=[];return JSON.stringify(r,function(k,v){v=redact(k,v);if(v&&typeof v==='object'){while(ancestors.length&&ancestors.at(-1)!==this)ancestors.pop();if(ancestors.includes(v))return '[circular]';ancestors.push(v)}return v},2)}
 function update(s){el('report').textContent=dump();if(s)el('status').textContent=s}
-function busy(b){for(let id of ['suite','quick','sweep','cam','cpu','gpu','separate','rgb','basic','lens','save','copy'])el(id).disabled=b}
+function busy(b){for(let id of ['cross','suite','quick','sweep','cam','cpu','gpu','separate','rgb','basic','lens','save','copy'])el(id).disabled=b}
 const side=label=>label?.match(/left|right|front|rear|back|environment|external/ig)?.join(' ')||'unspecified';
 const wait=ms=>new Promise(res=>setTimeout(res,ms));
 update(!isSecureContext?'HTTPS required.':xr?'WebXR interface found. Run the camera and XR checks.':'WebXR unavailable here. Camera metadata can still be checked.');
@@ -184,7 +188,7 @@ async function run(mode){
  finally{clearTimeout(timer);busy(false);let views=s.sample?.views||[];let msg=mode+' · '+s.frames+' frames · '+views.filter(v=>v.camera?.textureAvailable).length+' camera textures · '+views.filter(v=>v.depth).length+' depth views';el('xs').textContent=msg;update(s.errors[0]||msg)}
 }
 for(let mode of ['gpu','cpu','separate','rgb','basic'])el(mode).onclick=()=>run(mode);
-el('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='XR-camera-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
+el('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='XR-camera-v4.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
 el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(dump());update('Copied report.')}catch{update('Open Inspect report and copy the text manually.')}};
 // Work on a bounded, transient luminance image. Never serialize the pixels.
 const round3=x=>Math.round(x*1000)/1000;
@@ -246,18 +250,52 @@ function fitAxis(points,k){
  const slope=pct(slopes);
  return [slope,pct(points.map(p=>p[k+2]-slope*p[k]))];
 }
-function compare(A,B){
- const t=performance.now(),p=[];
- for(let y=18;y<B.h-12;y+=30)for(let x=18;x<B.w-12;x+=30){
-  const m=bestPatch(B,A,x,y,x-23,x+23,()=>y+(A.h-B.h)/2,23);
-  if(m)p.push([x,y,m.x,m.y]);
+// Shi-Tomasi score over a 5×5 window, with spatial quotas for coverage.
+function corners({w,h,g}){
+ const out=[];
+ for(let j=10;j<h-10;j+=32)for(let i=10;i<w-10;i+=32){
+  const candidates=[];
+  for(let y=j;y<Math.min(j+32,h-10);y+=2)for(let x=i;x<Math.min(i+32,w-10);x+=2){
+   let a=0,b=0,c=0;
+   for(let k=y-2;k<=y+2;k++)for(let z=k*w+x-2;z<=k*w+x+2;z++){
+    const u=g[z+1]-g[z-1],v=g[z+w]-g[z-w];a+=u*u;b+=v*v;c+=u*v;
+   }
+   const score=(a+b-Math.sqrt((a-b)**2+4*c*c))/2;
+   if(score>260)candidates.push({x,y,score});
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  const picked=[];
+  for(const p of candidates){
+   if(picked.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>12))picked.push(p);
+   if(picked.length===3)break;
+  }
+  out.push(...picked);
  }
- const X=fitAxis(p,0),Y=fitAxis(p,1),ms=()=>round3(performance.now()-t);
- if(!X||!Y||p.length<12)return {status:'too few distributed matches',matches:p.length,ms:ms()};
- const residual=p.map(([x,y,u,v])=>Math.hypot(u-X[0]*x-X[1],v-Y[0]*y-Y[1]));
- const inliers=residual.filter(z=>z<2.5).length;
- return {status:inliers>=12&&inliers>=p.length*.65?'consistent':'unstable',matches:p.length,inliers,
-  referenceX:X,referenceY:Y,medianResidualPx:pct(residual),ms:ms()};
+ return out.sort((a,b)=>b.score-a.score);
+}
+function compare(A,B){
+ const t=performance.now(),p=[],features=corners(B),dy=(A.h-B.h)/2;
+ // Estimate a coarse translation from strongest features, then narrow the search.
+ let dx=0,off=dy;
+ for(const [i,{x,y}] of features.slice(0,300).entries()){
+  if(i===45&&p.length>=8){dx=Math.round(pct(p.map(q=>q[2]-q[0])));off=Math.round(pct(p.map(q=>q[3]-q[1])))}
+  const radius=i<45?22:9;
+  const m=bestPatch(B,A,x,y,x+dx-radius,x+dx+radius,()=>y+off,radius);
+  if(!m)continue;
+  const back=bestPatch(A,B,Math.round(m.x),m.y,x-6,x+6,()=>y,6);
+  if(back&&Math.hypot(back.x-x,back.y-y)<1.5)p.push([x,y,m.x,m.y]);
+ }
+ let X=fitAxis(p,0),Y=fitAxis(p,1);
+ const result={status:'too few distributed matches',features:features.length,matches:p.length,ms:round3(performance.now()-t)};
+ if(!X||!Y||p.length<12)return result;
+ const err=([x,y,u,v])=>Math.hypot(u-X[0]*x-X[1],v-Y[0]*y-Y[1]);
+ const good=p.filter(q=>err(q)<2.5);
+ X=fitAxis(good,0);Y=fitAxis(good,1);
+ if(!X||!Y)return result;
+ const cells=new Set(good.map(([x,y])=>Math.floor(x*3/B.w)+3*Math.floor(y*3/B.h))).size;
+ return {...result,status:good.length>=12&&cells>=5&&good.length>=p.length*.6?'consistent':'unstable',
+  inliers:good.length,cells,referenceX:X,referenceY:Y,medianResidualPx:pct(p.map(err)),
+  centeredCropErrorPx:[round3(X[1]+(X[0]-1)*B.w/2),round3(Y[1]-dy+(Y[0]-1)*B.h/2)]};
 }
 const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const plus=(a,b,k=1)=>a.map((v,j)=>v+k*b[j]);
@@ -267,21 +305,23 @@ function rotate(q,v,inv=false){
  const c=[a[1]*v[2]-a[2]*v[1],a[2]*v[0]-a[0]*v[2],a[0]*v[1]-a[1]*v[0]];
  return plus(plus(v.map(z=>z*(2*w*w-1)),a,2*dot3(a,v)),c,2*w);
 }
-function rig(A,s){
+function rig(A,s,invert=false,map){
  const q=s.lensRotation,l=s.lensTranslation,K=s.lensCalibration;
  if(!q||!l||!K||![q.x,q.y,q.z,q.w,l.x,l.y,l.z,...Array.from(K).slice(0,4)].every(Number.isFinite)||!(K[0]>0&&K[1]>0&&K.length>=4))return null;
- const f=A.w/1728,fx=K[0]*f,fy=K[1]*f,cx=K[2]*f,cy=K[3]*f-(A.w-A.h)/2;
- return {o:[l.x,l.y,l.z],forward:rotate(q,[0,0,1],true),fx,ray:(x,y)=>unit3(rotate(q,[(x-cx)/fx,(y-cy)/fy,1],true)),
-  project:p=>{let [x,y,z]=rotate(q,p);return [fx*x/z+cx,fy*y/z+cy]}};
+ const f=A.w/1728,[sx,ox]=map?.referenceX||[1,0],[sy,oy]=map?.referenceY||[1,(A.w-A.h)/2];
+ const fx=K[0]*f/sx,fy=K[1]*f/sy,cx=(K[2]*f-ox)/sx,cy=(K[3]*f-oy)/sy;
+ return {o:[l.x,l.y,l.z],forward:rotate(q,[0,0,1],!invert),fx,ray:(x,y)=>unit3(rotate(q,[(x-cx)/fx,(y-cy)/fy,1],!invert)),
+  project:p=>{let [x,y,z]=rotate(q,p,invert);return [fx*x/z+cx,fy*y/z+cy]}};
 }
-function stereo(A,B,s,t){
- const start=performance.now(),a=rig(A,s),b=rig(B,t);
+function stereo(A,B,s,t,points=[],invert=false,maps=[]){
+ const start=performance.now(),a=rig(A,s,invert,maps[0]),b=rig(B,t,invert,maps[1]);
  if(!a||!b)return {status:'lens metadata missing'};
  const offset=plus(b.o,a.o,-1),baseline=Math.hypot(...offset);
  if(baseline<.02||baseline>.15)return {status:'invalid baseline',baseline};
  const depths=[],distances=[],center=[],gaps=[],scores=[];
  let forward=0,mutual=0;
- for(let y=22;y<A.h-12;y+=24)for(let x=22;x<A.w-12;x+=24){
+ const features=corners(A).slice(0,400);
+ for(const {x,y} of features){
   const d=a.ray(x,y),p=b.project(plus(a.o,d,.27)),q=b.project(plus(a.o,d,5));
   if(Math.abs(p[0]-q[0])<5)continue;
   const m=bestPatch(A,B,x,y,Math.floor(Math.min(p[0],q[0])),Math.ceil(Math.max(p[0],q[0])),u=>p[1]+(u-p[0])*(q[1]-p[1])/(q[0]-p[0]),3);
@@ -296,12 +336,13 @@ function stereo(A,B,s,t){
   if(ra<.27||ra>5||rb<=0)continue;
   const gap=Math.hypot(...plus(plus(d.map(v=>v*ra),offset,-1),e,-rb));
   if(gap>Math.min(.015,.006*ra))continue;
+  points.push(plus(a.o,d,ra));
   depths.push(ra*dot3(d,a.forward));distances.push(ra);gaps.push(gap*1000);scores.push(m.score);
   if(Math.abs(x-A.w/2)<A.w*.15&&Math.abs(y-A.h/2)<A.h*.15)center.push(ra);
  }
- return {status:distances.length>=8?'experimental matches':'too few reliable matches',baselineMm:round3(baseline*1000),forward,mutual,accepted:distances.length,
+ return {status:distances.length>=8?'experimental matches':'too few reliable matches',features:features.length,baselineMm:round3(baseline*1000),forward,mutual,accepted:distances.length,
    rayGapMm:stats(gaps),medianCorrelation:pct(scores),axialDepthM:stats(depths),sceneRangeM:stats(distances),centerRangeM:stats(center),ms:round3(performance.now()-start),
-   assumption:'Candidate only: 1728 square calibration, centered crop, sensor-to-camera quaternion. Range along camera A rays to mixed scene landmarks, not verified object size.'};
+   rotation:invert?'direct':'inverse',crop:maps.length?'observed':'centered candidate',assumption:'Candidate only: 1728 square calibration. Range along camera A rays to mixed scene landmarks, not verified object size.'};
 }
 const live=new Set();
 let running=false;
@@ -369,7 +410,7 @@ function pairStats(A,B,key){
  }
  return {info:stats(gaps),best};
 }
-async function concurrent(handles,rec){
+async function concurrent(handles,rec,run){
  const [a,b]=handles,frames=[[],[]],begin=performance.now();
  if(handles.some(h=>!h.video.requestVideoFrameCallback)){
   rec.status='frame timing API missing';return;
@@ -382,7 +423,9 @@ async function concurrent(handles,rec){
    try{
     const entry={now,delivery:m.presentationTime,capture:m.captureTime,media:m.mediaTime};
     // Keep a short ring of low resolution frames for pairing.
-    if(f.length<12){entry.pic=grab(h.video);if(f.length>=5)delete f[f.length-5].pic}
+    // At most 40 thumbnails per stream. Keep the whole measured window.
+    if(f.length>=40)return;
+    entry.pic=grab(h.video);
     f.push(entry);
     h.video.requestVideoFrameCallback(tick);
    }catch(e){error=problem(e)}
@@ -411,7 +454,9 @@ async function concurrent(handles,rec){
  const best=capture.best||delivery.best||callback.best;
  if(!best){rec.match={status:'no buffered pair'};return}
  rec.pairClock=source;rec.pairGapMs=round3(best.gap);
- rec.match=stereo(best.x.pic,best.y.pic,a.settings,b.settings);
+ const maps=validMaps(run,rec.requested);
+ rec.match=stereo(best.x.pic,best.y.pic,a.settings,b.settings,[],false,maps);
+ rec.alternative=stereo(best.x.pic,best.y.pic,a.settings,b.settings,[],true,maps);
  if(source!=='capture'||best.gap>8)rec.match.timingWarning='Exposure timing unverified or offset over 8 ms';
 }
 function showSteps(lines){el('steps').textContent=lines.join('\n')}
@@ -450,11 +495,12 @@ el('suite').onclick=async()=>{
    const repeat=item.comparisons.find(x=>x.repeat);
    item.cropCheck=!ref?'1728 reference unavailable':repeat?.status!=='consistent'?'repeat unverified':
     [repeat.referenceX,repeat.referenceY].some(([slope,offset])=>Math.abs(offset)>3||Math.abs(slope-1)>.015)?'movement detected':'repeat consistent';
-   say('Camera '+device.camera+' · '+item.cropCheck);
+   item.cropModels=item.comparisons.filter(c=>!c.repeat).map(c=>({target:c.target,usable:usable(item,c),centered:usable(item,c)?c.centeredCropErrorPx.every(z=>Math.abs(z)<2)&&[c.referenceX,c.referenceY].every(([a])=>Math.abs(a-1)<.01):null}));
+   say('Camera '+device.camera+' · '+item.cropCheck+' · '+item.cropModels.filter(c=>c.usable).length+' usable comparisons');
   }
   if(rear.length<2)say('Only one rear camera identified. Stereo unavailable.');
   else{
-   for(const [w,h] of [[1280,960],[640,480],[1280,1280],[1728,1728]]){
+   for(const [w,h] of [[640,480],[1280,960],[1280,1280],[1728,1728]]){
     const rec={requested:[w,h],devices:rear.slice(0,2).map(d=>d.camera),startup:[]};run.pairs.push(rec);
     el('phase').textContent='Stereo · '+w+' × '+h;
     try{
@@ -463,11 +509,11 @@ el('suite').onclick=async()=>{
       await wait(350);checkCancel();const start={};rec.startup.push(start);
       handles.push(await startLens(d,w,h,start));
      }
-     await concurrent(handles,rec);
+     await concurrent(handles,rec,run);
     }catch(e){rec.status=problem(e);if(['NotAllowedError','SecurityError'].includes(e.name)||e.message==='Timeout')throw e}
     finally{closeAll()}
     say(el('phase').textContent+' · '+rec.status+(rec.match?' · '+(rec.match.accepted??0)+' matches':''));
-    if(rec.status==='overlapping frames'&&(rec.match?.accepted||0)>=8)break;
+    if(run.pairs.length>=2&&run.pairs.some(x=>!x.match?.timingWarning&&x.match?.accepted>=8&&!x.match.timingWarning))break;
    }
   }
   checkCancel();
@@ -478,16 +524,344 @@ el('suite').onclick=async()=>{
    performance:run.cameras.map(x=>x.sizes.filter(y=>y.readbackMs).length),
    simultaneous:successful?'overlap verified':'no verified overlap',
    timing:successful?.timing?.captureGapMs?.count?'capture timestamps available':successful?'delivery only':'unavailable',
-   stereo:run.pairs.find(x=>x.match?.accepted>=8)?.match.status||'unverified'
+   stereo:run.pairs.find(x=>!x.match?.timingWarning&&x.match?.accepted>=8)?.match.status||'unverified'
   };
   say('Timing · '+run.tests.timing+' / Stereo · '+run.tests.stereo);
   run.complete=true;
  }catch(e){run.error=cancel?'Stopped':problem(e);say(run.error)}
  finally{
   release(current);closeAll();running=false;run.stopped=cancel;
-  el('phase').textContent=run.complete?'Finished. Save JSON to share results.':'Incomplete. Save JSON for troubleshooting.';
+  el('phase').textContent=run.complete?'Camera scan finished. Continue to step 2 below.':'Incomplete. Save JSON for troubleshooting.';
   el('halt').hidden=true;busy(false);update(el('phase').textContent);
  }
 };
+
+function usable(item,c){
+ return item?.cropCheck==='repeat consistent'&&c?.status==='consistent'&&[c.referenceX,c.referenceY].every(([a])=>Math.abs(a-1)<.05)&&c.centeredCropErrorPx.every(z=>Math.abs(z)<5);
+}
+function validMaps(run,size){
+ const maps=run?.cameras.slice(0,2).map(item=>{
+  const c=item.comparisons.find(c=>c.target.join()===size.join());
+  return usable(item,c)?c:null;
+ });
+ return maps?.length===2&&maps.every(Boolean)?maps:[];
+}
 el('quick').onclick=el('save').onclick;
+// One shutter-only draw. XR owns the input texture and it expires with
+// the frame. Copy into our own PBO before yielding, never wait on the GPU.
+const vertex = `#version 300 es
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+}`;
+
+function readTexture(g,source,w,h,signal,depth) {
+  const target=depth?.array?g.TEXTURE_2D_ARRAY:g.TEXTURE_2D;
+  const state={
+    read:g.getParameter(g.READ_FRAMEBUFFER_BINDING),draw:g.getParameter(g.DRAW_FRAMEBUFFER_BINDING),
+    program:g.getParameter(g.CURRENT_PROGRAM),viewport:g.getParameter(g.VIEWPORT),
+    active:g.getParameter(g.ACTIVE_TEXTURE),mask:g.getParameter(g.COLOR_WRITEMASK),
+    pbo:g.getParameter(g.PIXEL_PACK_BUFFER_BINDING),vao:g.getParameter(g.VERTEX_ARRAY_BINDING),
+    caps:[g.BLEND,g.DEPTH_TEST,g.STENCIL_TEST,g.SCISSOR_TEST,g.CULL_FACE,g.DITHER,g.RASTERIZER_DISCARD].map(c=>[c,g.isEnabled(c)]),
+    packing:[g.PACK_ALIGNMENT,g.PACK_ROW_LENGTH,g.PACK_SKIP_PIXELS,g.PACK_SKIP_ROWS].map(c=>[c,g.getParameter(c)])
+  };
+  g.activeTexture(g.TEXTURE0);
+  const old2=g.getParameter(g.TEXTURE_BINDING_2D), oldArray=g.getParameter(g.TEXTURE_BINDING_2D_ARRAY);
+  const oldSampler=g.getParameter(g.SAMPLER_BINDING);
+  const p=g.createProgram(), tex=g.createTexture(), fb=g.createFramebuffer(), vao=g.createVertexArray();
+  const sampler=g.createSampler(), buffer=g.createBuffer();
+  let fence=null;
+  try {
+    if (!p||!tex||!fb||!vao||!sampler||!buffer) throw Error('GPU allocation');
+    const fragment=`#version 300 es
+precision highp float;
+uniform highp ${depth?.integer?'u':''}${depth?.array?'sampler2DArray':'sampler2D'} src;
+uniform mat4 transform;
+uniform float scale;
+uniform float layer;
+in vec2 uv;
+out vec4 outColor;
+void main(){
+  ${depth?`vec2 q=(transform*vec4(uv,0.,1.)).xy;
+  if(any(lessThan(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))){outColor=vec4(0.);return;}
+  float raw=float(texture(src,${depth.array?'vec3(q,layer)':'q'}).r);
+  float mm=floor(raw*scale*1000.+.5);
+  if(!(mm>0. && mm<15000.)) mm=0.;
+  // Preserve raw uint16 in BA before the metric range check discards it.
+  float bits=${depth.integer?'raw':depth.normalized?'floor(clamp(raw,0.,1.)*65535.+.5)':'0.'};
+  outColor=vec4(mod(mm,256.),floor(mm/256.),mod(bits,256.),floor(bits/256.))/255.;`
+  :'outColor=texture(src,vec2(uv.x,1.-uv.y));'}
+}`;
+    for (const [kind,code] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]]) {
+      const s=g.createShader(kind);
+      if (!s) throw Error('GPU shader');
+      g.shaderSource(s,code);g.compileShader(s);g.attachShader(p,s);g.deleteShader(s);
+    }
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p,g.LINK_STATUS)) throw Error('GPU link');
+    g.bindTexture(g.TEXTURE_2D,tex);
+    g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,w,h);
+    g.bindFramebuffer(g.FRAMEBUFFER,fb);
+    g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,tex,0);
+    if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE) throw Error('GPU framebuffer');
+    for(const [c] of state.caps)g.disable(c);
+    for(const [c] of state.packing)g.pixelStorei(c,c===g.PACK_ALIGNMENT?1:0);
+    g.colorMask(true,true,true,true);g.viewport(0,0,w,h);g.bindVertexArray(vao);
+    g.useProgram(p);
+    g.bindTexture(target,source);
+    g.samplerParameteri(sampler,g.TEXTURE_MIN_FILTER,g.NEAREST);
+    g.samplerParameteri(sampler,g.TEXTURE_MAG_FILTER,g.NEAREST);
+    g.samplerParameteri(sampler,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
+    g.samplerParameteri(sampler,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
+    g.bindSampler(0,sampler);
+    g.uniform1i(g.getUniformLocation(p,'src'),0);
+    if(depth){
+      g.uniformMatrix4fv(g.getUniformLocation(p,'transform'),false,depth.matrix);
+      g.uniform1f(g.getUniformLocation(p,'scale'),depth.scale);
+      g.uniform1f(g.getUniformLocation(p,'layer'),depth.layer);
+    }
+    g.drawArrays(g.TRIANGLES,0,3);
+    g.bindBuffer(g.PIXEL_PACK_BUFFER,buffer);
+    g.bufferData(g.PIXEL_PACK_BUFFER,w*h*4,g.STREAM_READ);
+    g.readPixels(0,0,w,h,g.RGBA,g.UNSIGNED_BYTE,0);
+    fence=g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!fence)throw Error('GPU sync');
+    g.flush();
+  } finally {
+    g.bindBuffer(g.PIXEL_PACK_BUFFER,state.pbo);
+    g.bindFramebuffer(g.READ_FRAMEBUFFER,state.read);
+    g.bindFramebuffer(g.DRAW_FRAMEBUFFER,state.draw);
+    g.bindTexture(g.TEXTURE_2D,old2);g.bindTexture(g.TEXTURE_2D_ARRAY,oldArray);
+    g.bindSampler(0,oldSampler);g.activeTexture(state.active);
+    g.useProgram(state.program);g.bindVertexArray(state.vao);
+    const v=state.viewport,m=state.mask;
+    g.viewport(v[0],v[1],v[2],v[3]);g.colorMask(m[0],m[1],m[2],m[3]);
+    for(const [c,on] of state.caps) if(on)g.enable(c);
+    for(const [c,n] of state.packing)g.pixelStorei(c,n);
+    g.deleteSampler(sampler);g.deleteProgram(p);g.deleteTexture(tex);g.deleteFramebuffer(fb);g.deleteVertexArray(vao);
+    if(!fence)g.deleteBuffer(buffer);
+  }
+  const sync=fence, deadline=performance.now()+750;
+  return new Promise((resolve,reject)=>{
+    const poll=()=>{
+      if(signal.aborted||g.isContextLost())return reject(Error('Readback expired'));
+      const status=g.clientWaitSync(sync,0,0);
+      if(status===g.TIMEOUT_EXPIRED){
+        if(performance.now()>deadline)return reject(Error('Readback expired'));
+        setTimeout(poll,8);return;
+      }
+      if(status===g.WAIT_FAILED)return reject(Error('Readback failed'));
+      const previous=g.getParameter(g.PIXEL_PACK_BUFFER_BINDING);
+      try{
+        const pixels=new Uint8Array(w*h*4);
+        g.bindBuffer(g.PIXEL_PACK_BUFFER,buffer);
+        g.getBufferSubData(g.PIXEL_PACK_BUFFER,0,pixels);
+        resolve(pixels);
+      }catch(e){reject(e);}finally{g.bindBuffer(g.PIXEL_PACK_BUFFER,previous);}
+    };
+    setTimeout(poll,8);
+  }).finally(()=>{g.deleteSync(sync);g.deleteBuffer(buffer);});
+}
+
+// Projection depth on Quest is a candidate interpretation, never ground truth.
+function depthSnapshot(frame,binding,g,session,view){
+ const cpu=session.depthUsage==='cpu-optimized';
+ const info=cpu?frame.getDepthInformation(view):binding.getDepthInformation(view);
+ if(!info||info.isValid===false)return;
+ const {width:w,height:h,rawValueToMeters:scale}=info,format=session.depthDataFormat;
+ if(!(w>0&&h>0&&w*h<=4194304))throw Error('Invalid depth size');
+ const array=info.textureType==='texture-array';
+ const normalized=!cpu&&array&&format==='unsigned-short'&&scale===1;
+ const native=!!(normalized&&info.transform?.matrix&&info.projectionMatrix);
+ const pose=mat(native?info.transform:view.transform),projection=arr(native?info.projectionMatrix:view.projectionMatrix);
+ const near=info.depthNear||session.renderState.depthNear,far=info.depthFar||session.renderState.depthFar;
+ const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+ const matrix=native?identity:info.normDepthBufferFromNormView?.matrix||identity;
+ const meta={w,h,format,scale,near,far,projection,pose,native,eye:view.eye,usage:session.depthUsage,
+  units:normalized?'projection depth candidate':'metric',rowOrder:cpu?'view':'test both'};
+ if(cpu){
+  const data=new Float32Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)data[y*w+x]=info.getDepthInMeters((x+.5)/w,(y+.5)/h);
+  return Promise.resolve({data,meta});
+ }
+ if(!normalized&&format!=='float32'&&!(format==='unsigned-short'&&scale>0&&scale<1))throw Error('Unsupported GPU depth encoding');
+ if(normalized&&!(near>0&&far>near))throw Error('Invalid clipping planes');
+ return readTexture(g,info.texture,w,h,{aborted:false},{array,layer:info.imageIndex??0,scale,matrix,normalized,integer:!normalized&&format==='unsigned-short'})
+ .then(bytes=>{
+  const data=new Float32Array(w*h);
+  for(let i=0;i<data.length;i++){
+   const j=4*i+(normalized?2:0),n=bytes[j]+256*bytes[j+1];
+   if(n&&n!==65535)data[i]=normalized?1/((1-n/65535)/near+(n/65535)/far):n/1000;
+  }
+  return {data,meta};
+ });
+}
+function world(m,p){
+ return [0,1,2].map(i=>m[i]*p[0]+m[i+4]*p[1]+m[i+8]*p[2]+m[i+12]);
+}
+function local(m,p){
+ const d=plus(p,m.slice(12,15),-1);
+ return [0,4,8].map(i=>dot3(d,m.slice(i,i+3)));
+}
+function residuals(points,head,snap,shift,flip,range=false){
+ const {data,meta:{w,h,projection:P,pose:M}}=snap;
+ const rows=[];let edge=0,invalid=0;
+ for(const point of points){
+  const [x,y,z]=local(M,world(head,plus(point,shift))),depth=-z;
+  if(!(depth>.1))continue;
+  const u=(P[0]*x/depth-P[8]+1)/2,v=(1-P[5]*y/depth+P[9])/2;
+  const i=Math.floor(u*w),j=Math.floor((flip?1-v:v)*h);
+  if(!(i>=1&&j>=1&&i<w-1&&j<h-1))continue;
+  const samples=[];
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+   const value=data[(j+dy)*w+i+dx];if(value>.1&&value<12)samples.push(value);
+  }
+  if(samples.length<6){invalid++;continue}
+  if(pct(samples,.9)-pct(samples,.1)>.045+.015*depth){edge++;continue}
+  const expected=range?Math.hypot(x,y,z):depth;
+  rows.push({u,v,z:expected,e:(pct(samples)-expected)*1000});
+ }
+ const errors=rows.map(r=>r.e),summary={accepted:rows.length,invalid,edge,medianMm:pct(errors),medianAbsMm:pct(errors.map(Math.abs)),p90AbsMm:pct(errors.map(Math.abs),.9)};
+ if(rows.length<12)return {...summary,status:'insufficient points'};
+ const group=fn=>{const a=rows.filter(fn);return {n:a.length,medianMm:a.length>=4?pct(a.map(r=>r.e)):null}};
+ const slopes=[];
+ for(const a of rows)for(const b of rows)if(a.z-b.z>.35)slopes.push((a.e-b.e)/(a.z-b.z));
+ const span=pct(rows.map(r=>r.z),.9)-pct(rows.map(r=>r.z),.1);
+ const slope=span>=.4&&slopes.length>=30?pct(slopes):null;
+ return {...summary,status:'exploratory',depthSpanM:round3(span),slopeMmPerM:slope,
+  interceptMm:slope===null?null:pct(rows.map(r=>r.e-r.z*slope)),
+  near:group(r=>r.z<1),mid:group(r=>r.z>=1&&r.z<2),far:group(r=>r.z>=2),
+  left:group(r=>r.u<.4),middle:group(r=>r.u>=.4&&r.u<.6),right:group(r=>r.u>=.6),
+  top:group(r=>r.v<.4),bottom:group(r=>r.v>=.6)};
+}
+function evaluatePair(pair,settings,head,snapshot,maps){
+ const results=[];
+ for(const invert of [false,true]){
+  const points=[],match=stereo(pair.x.pic,pair.y.pic,...settings,points,invert,maps);
+  const model={match,comparisons:[]};results.push(model);
+  if(points.length<8)continue;
+  const center=settings.map(s=>s.lensTranslation).map(v=>[v.x,v.y,v.z]).reduce((a,b)=>plus(a,b)).map(n=>n/2);
+  for(const [origin,shift] of [['reported',[0,0,0]],['centered',center.map(n=>-n)],['reverse Z offset',[0,0,-2*center[2]]]]){
+   for(const flip of snapshot.meta.rowOrder==='view'?[false]:[true,false]){
+    for(const range of snapshot.meta.units==='metric'?[false,true]:[false]){
+     model.comparisons.push({origin,flip,range,...residuals(points,head,snapshot,shift,flip,range)});
+    }
+   }
+  }
+ }
+ return results;
+}
+// Start immersive AR directly from the second user gesture. Acquire fresh
+// camera frames in-session, never reuse the previous non-XR scan's pixels.
+el('cross').onclick=async()=>{
+ const stage=el('stage'),out={status:'starting',frames:0,attempts:[],note:'Positive residual means WebXR farther than stereo. Capture gap uses browser timestamps. XR callback age is not sensor sync. No absolute reference.'};
+ const scan=r.tests.at(-1);
+ r.comparisons.push(out);out.scanIndex=r.tests.length-1;
+ let session,timer,ended=false,finished=false;
+ busy(true);cancel=false;stage.textContent='Keep still while AR checks depth…';
+ const finish=()=>{if(!ended&&!finished){finished=true;session?.end().catch(()=>{})}};
+ try{
+  if(!xr)throw Error('WebXR unavailable');
+  session=await xr.requestSession('immersive-ar',{requiredFeatures:['depth-sensing'],depthSensing:{matchDepthView:true,usagePreference:['gpu-optimized','cpu-optimized'],dataFormatPreference:['unsigned-short','float32','luminance-alpha']}});
+  let wake;
+  const end=new Promise(resolve=>{wake=resolve});
+  session.addEventListener('end',()=>{ended=true;if(!finished)cancel=true;closeAll();wake()},{once:true});
+  timer=setTimeout(()=>{out.timeout=true;cancel=true;finish();wake()},16000);
+  const gl=document.createElement('canvas').getContext('webgl2',{xrCompatible:true,alpha:true});
+  if(!gl)throw Error('WebGL2 unavailable');
+  await gl.makeXRCompatible();
+  const layer=new XRWebGLLayer(session,gl);
+  session.updateRenderState({baseLayer:layer});
+  const ref=await session.requestReferenceSpace('local'),binding=session.depthUsage==='cpu-optimized'?null:new XRWebGLBinding(session,gl);
+  const handles=[],frames=[[],[]],history=[];
+  let ready=false,selected,read,poseAtCapture;
+  function tick(time,frame){
+   if(ended||finished||selected)return;
+   try{
+    out.frames++;gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    const now=performance.now(),pose=frame.getViewerPose(ref);
+    if(pose){
+     history.push({time,m:mat(pose.transform)});if(history.length>45)history.shift();
+     if(ready&&frames.every(a=>a.length>=3)){
+      // Only use fresh candidates, even if video delivery stops.
+      const fresh=frames.map(f=>f.filter(e=>now-e.capture<=180&&now-e.capture>=-5));
+      const pairs=pairStats(...fresh,'capture');
+      out.recentCaptureGapMs=pairs.info;
+      if(!pairs.best&&frames.every(a=>a.length>=10&&a.every(e=>!Number.isFinite(e.capture))))throw Error('No capture timestamps in AR');
+      const pair=pairs.best;
+      if(pair){
+       const ts=(pair.x.capture+pair.y.capture)/2,age=now-ts;
+       out.lastAgeMs=round3(age);
+       if(pair.gap<=8&&age>=-5&&age<=180){
+        const view=pose.views[0],pending=depthSnapshot(frame,binding,gl,session,view);
+        if(pending){
+         const closest=history.reduce((a,b)=>Math.abs(a.time-ts)<Math.abs(b.time-ts)?a:b);
+         poseAtCapture=closest.m;
+         const head=mat(pose.transform);
+         out.gapMs=round3(pair.gap);out.ageMs=round3(age);out.poseGapMs=round3(Math.abs(closest.time-ts));
+         out.translationMm=round3(1000*Math.hypot(...plus(head.slice(12,15),poseAtCapture.slice(12,15),-1)));
+         out.rotationDeg=round3(Math.acos(Math.min(1,Math.max(-1,([0,4,8].reduce((s,k)=>s+dot3(head.slice(k,k+3),poseAtCapture.slice(k,k+3)),0)-1)/2)))*180/Math.PI);
+         selected=pair;
+         read=pending.catch(e=>{out.error=problem(e)}).finally(finish);return;
+        }
+       }
+      }
+     }
+    }
+    session.requestAnimationFrame(tick);
+   }catch(e){out.error=problem(e);finish()}
+  }
+  session.requestAnimationFrame(tick);
+  const devices=(await md.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const rear=devices.map((d,i)=>({deviceId:d.deviceId,camera:i+1,label:d.label})).filter(d=>d.deviceId&&!/front|selfie/i.test(d.label)&&/back|rear|environment/i.test(d.label));
+  if(rear.length<2)throw Error('Two rear cameras unavailable. Run step 1 first.');
+  for(const size of [[640,480],[1280,960]]){
+   const a={size,streams:[]};out.attempts.push(a);
+   try{
+    for(const d of rear.slice(0,2)){
+     const rec={camera:d.camera};a.streams.push(rec);
+     handles.push(await startLens(d,...size,rec));
+    }
+    out.size=size;break;
+   }catch(e){
+    a.error=problem(e);closeAll();handles.length=0;
+    if(ended||finished||e.name==='NotAllowedError'||size[0]===1280)throw e;
+   }
+  }
+  if(ended||finished)throw Error('AR ended before cameras started');
+  handles.forEach(({video},i)=>{
+   function capture(now,m){
+    if(ended||finished||selected)return;
+    try{
+     const list=frames[i];list.push({capture:m.captureTime,pic:grab(video)});
+     if(list.length>12)list.shift();
+     // Drop stale pairs so a good old match cannot mask a fresh one.
+     for(const f of frames)while(f.length&&f[0].capture<performance.now()-175)f.shift();
+     video.requestVideoFrameCallback(capture);
+    }catch(e){out.error=problem(e);finish()}
+   }
+   video.requestVideoFrameCallback(capture);
+  });
+  ready=true;
+  await end;
+  closeAll();out.bufferCounts=frames.map(f=>f.length);
+  if(!selected)throw Error(out.error||'No fresh synchronized pair with depth in AR');
+  const snapshot=await read;
+  if(!snapshot)throw Error(out.error||'Depth read failed');
+  out.depth=snapshot.meta;out.viewer=poseAtCapture;
+  out.validDepthCount=snapshot.data.reduce((n,x)=>n+(x>.1&&x<12),0);
+  if(!out.validDepthCount)throw Error('No usable depth values');
+  const settings=handles.map(h=>h.settings);
+  const maps=scan?.complete&&scan.cameras.slice(0,2).every((c,i)=>c.camera===rear[i].camera&&
+   c.sizes[0]?.settings?.lensTranslation?.x===settings[i]?.lensTranslation?.x)?validMaps(scan,out.size):[];
+  out.models=evaluatePair(selected,settings,poseAtCapture,snapshot,maps);
+  const n=Math.max(0,...out.models.flatMap(m=>m.comparisons.map(c=>c.accepted)));
+  out.status=out.poseGapMs>35||out.translationMm>10||out.rotationDeg>1?'Timing or movement warning':n<12?'Too few comparable landmarks':'Comparison recorded';
+ }catch(e){out.status=problem(e)}
+ finally{
+  clearTimeout(timer);finish();closeAll();release(current);cancel=false;
+  busy(false);stage.textContent=out.status+'. Save JSON even if a check was unavailable.';update(out.status);
+ }
+};
 </script></html>
