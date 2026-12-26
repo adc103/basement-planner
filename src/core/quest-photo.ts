@@ -2,13 +2,21 @@ import { project, reconstruct, type Frame, type UV } from './photo-measure.js';
 import { measureTop } from './photo-rectangle.js';
 import { INCH_M } from './units.js';
 
-export type QuestLens={viewer:number[];side:-1|0|1};
+import {opticalPose,type QuestOptics} from './quest-optics.js';
+
+export type QuestLens={viewer:number[];side:-1|0|1;optics?:QuestOptics};
 
 // Approximate 4:3 Quest 3 RGB camera. These are search priors, never
 // permission to read arbitrary photo pixels as depth samples.
 // Camera2 dump github gist sudotman/652995df8c18c819d095ba0289dbb6f0
 // Browser pitch cross-check github.com/maximekduval/quest-room-lab
 export function rgbCamera(f:Frame,viewer:number[],side:number):Frame{
+  const optics=f.quest?.optics;
+  if(optics&&optics.side===side){
+    const projection=f.projection.slice();
+    [projection[0],projection[5],projection[8],projection[9]]=optics.projection;
+    return {...f,projection,pose:opticalPose(viewer,optics)};
+  }
   const pose=viewer.slice(),pitch=-11.45*Math.PI/180,c=Math.cos(pitch),s=Math.sin(pitch);
   for(let i=0;i<3;i++){
     pose[4+i]=c*viewer[4+i]+s*viewer[8+i];

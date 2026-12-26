@@ -1,3 +1,4 @@
+import {readOptics,type QuestOptics} from '../core/quest-optics.js';
 import {rememberCapture,type CaptureEvidence} from '../capture/photo-diagnostics.js';
 import { questProfile, ShutterMotion, viewerAt } from '../core/quest-photo.js';
 import { depthGuide } from '../capture/depth-guide.js';
@@ -133,6 +134,7 @@ export class WorkspaceCamera {
     let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;
     let headNow:number[]|undefined,headThen:number[]|undefined;
     let trail:number[][]|undefined;
+    let optics:QuestOptics|undefined;
     let taken: WorkspacePhoto | undefined;
     try {
       let at: AIPhotoContext | undefined;
@@ -152,12 +154,15 @@ export class WorkspaceCamera {
           try{
             const track=(video?.srcObject as MediaStream|null)?.getVideoTracks()[0];
             if(video&&track){
-              side=questProfile(navigator.userAgent,track.label,track.getSettings().facingMode,video.videoWidth,video.videoHeight);
+              const settings=track.getSettings();
+              side=questProfile(navigator.userAgent,track.label,settings.facingMode,video.videoWidth,video.videoHeight);
               if(side!==undefined){
+                optics=readOptics(settings,video.videoWidth,video.videoHeight,side);
+                if(optics)side=optics.side;
                 if(!this.motion.stable(begin)){
                   live.photoQuest='hold still';
                   side=undefined;
-                }else live.photoQuest='lens '+side;
+                }else live.photoQuest=(optics?'track optics ':'approximate lens ')+side;
               }
             }
           }catch{ /* Optional track settings are unavailable on some browsers. */ }
@@ -186,8 +191,9 @@ export class WorkspaceCamera {
       const captured=await spatial;
       request.signal.throwIfAborted();
       const quest=captured?.frame?.quest;
+      if(quest&&optics)quest.optics=optics;
       if(quest&&headNow&&headThen)quest.viewer=viewerAt(quest.viewer,headNow,headThen);
-      if(evidence.sensor)Object.assign(evidence.sensor,{trail});
+      if(evidence.sensor)Object.assign(evidence.sensor,{trail,optics});
       const thumb=performance.now();
       photo = await makeWorkspacePhoto(captured?.image??blob, at, request.signal,captured?.image?undefined:frame);
       live.photoThumbMs=Math.round(performance.now()-thumb);

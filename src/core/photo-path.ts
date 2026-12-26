@@ -1,8 +1,7 @@
 import {distance,probe,reconstruct,span,type Frame,type UV} from './photo-measure.js';
 import {rgbCamera} from './quest-photo.js';
 
-// The stream does not name its camera. On Quest 3 captures the right one fits
-// depth edges and surfaces better, so it is assumed unless the label says left.
+// Prefer the validated track side. Older captures can lack both optics and a label.
 export function photoCamera(f:Frame){
   const q=f.quest;
   return q&&rgbCamera(f,q.viewer,q.side||1);

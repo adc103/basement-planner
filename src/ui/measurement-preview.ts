@@ -236,8 +236,10 @@ export class MeasurementPreview{
     this.why=undefined;this.notedAt=now;this.noted.copy(first);
     const entry=placement(why,shape,shot.transform,appContext().transform,this.pinned.matrixWorld,
       !pin?'none':pinTracked(pin)?pin:'not tracked',frame.getViewerPose?.(ref)?.views);
+    if(surfaceProbe.hit&&interaction.roomPointerActive)
+      entry.pointerM=surfaceProbe.p.toArray();
     keepPlacement(shot.frame.placed??=[],entry);
-    debugLog.live.drawing=`${shape.subject??'spans'} ${why}, ${entry.offIn} in from where the photo saw it`;
+    debugLog.live.drawing=`${shape.subject??'spans'} ${why}, ${entry.roomOffsetIn} in from current plan anchor prediction`;
   }
   update(visible:boolean,editing:boolean,head:Object3D,frame?:XRFrame,ref?:XRReferenceSpace|null){
     if(this.recent.length&&!this.available)this.reset();
