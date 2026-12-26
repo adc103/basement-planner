@@ -7,13 +7,13 @@ li{margin:.55em 0}ol{padding-left:25px}#start5,#export5{background:#87eed2;color
 #feedback{color:#9cf2de}#panel canvas{width:100%;max-width:640px;display:block;touch-action:manipulation;cursor:crosshair;border-radius:8px}
 summary{cursor:pointer;padding:10px 0}#list5:empty{display:none}
 </style>
-<small>DEVICE DIAGNOSTICS &nbsp; / &nbsp; 05</small>
+<small>DEVICE DIAGNOSTICS &nbsp; / &nbsp; 05.1</small>
 <h1>Surface &amp; placement check</h1>
 <p>Compare a physical touch, camera depth and a fixed AR marker. Use a Quest controller with its wrist strap on. Choose a well-lit, stable shelf within easy reach. Clear space to lean sideways.</p>
 <section><h2>Before entering AR</h2>
 <p>Choose a distinct, easy-to-see spot on the front rim, a recessed surface inside and the wall beside the shelf. Small removable paper dots help. Use a <b>single point</b> run for a table or if only the rim is reachable.</p>
 <select id="kind" aria-label="Test scene"><option value="shelf">Shelf · front, inside, wall</option><option value="single">Single point · flat control</option></select>
-<button id="permit">1 &nbsp; Allow cameras</button><button id="start5">2 &nbsp; Start V5 in AR</button>
+<button id="permit">1 &nbsp; Allow cameras</button><button id="start5">2 &nbsp; Start V5.1 in AR</button>
 <p id="feedback" role="status">Allow camera access first. If cameras are unavailable, AR can still test markers.</p></section>
 <section><h2>Inside the headset</h2>
 <ol>
@@ -21,7 +21,7 @@ summary{cursor:pointer;padding:10px 0}#list5:empty{display:none}
 <li><b>Touch each target.</b> Move the same tip to each requested spot. Hold still and tap the same trigger. The side grip undoes the last touch.</li>
 <li><b>Check depth and placement.</b> Move both hands out of view. Look at the targets and trigger for the first sample. Lean sideways, look at the same targets and trigger again. Cyan marks the first contact. Orange shows the first depth estimate when available.</li>
 <li><b>Check the cyan ring.</b> Report whether it stayed on the physical spot, then touch that spot again and trigger to finish. Hold the side grip for 2 seconds to exit early.</li></ol>
-<p>Only move within a clear area. Keep your feet planted if possible. Use the browser’s exit control at any time.</p></section>
+<p>If tracking resets, follow the new prompt to repeat affected steps. Only move within a clear area. Keep your feet planted if possible. Use the browser’s exit control at any time.</p></section>
 <section><h2>3 &nbsp; Review &amp; export</h2>
 <p>Positive readings are behind your touch. Negative readings are closer. Mixed means the depth samples disagree.</p><pre id="list5"></pre><div id="panel"></div>
 <button id="export5">Save JSON</button><button id="forget">Clear review images</button>
@@ -49,7 +49,7 @@ const arr=x=>x?Array.from(x):null, mat=x=>arr(x?.matrix);
 const redact=(k,v)=>/^(deviceId|groupId|trackId|label|id|serialNumber)$/i.test(k)?undefined:ArrayBuffer.isView(v)?arr(v):typeof v==='number'&&!Number.isFinite(v)?String(v):v;
 const optical=o=>Object.fromEntries(fields(o).filter(k=>/lens|intrinsic|extrinsic|calibr|distort|focal|principal|sensor|pose|fieldOfView|projection|cameraOffset/i.test(k)).map(k=>[k,safe(()=>{let v=o[k];return typeof v==='function'?'method present':v?.matrix?mat(v):v})]));
 const types=['MediaStreamTrack','ImageCapture','VideoFrame','XRSession','XRFrame','XRView','XRCamera','XRWebGLBinding','XRDepthInformation','XRWebGLDepthInformation','XRCPUDepthInformation'];
-let r={version:5,physical:[],comparisons:[],tests:[],sweeps:[],browser:navigator.userAgent,secure:isSecureContext,topLevel:top===self,interfaces:Object.fromEntries(types.map(k=>[k,fields(window[k]?.prototype)])),constraints:safe(()=>md.getSupportedConstraints()),policy:Object.fromEntries(['camera','xr-spatial-tracking'].map(k=>[k,safe(()=>document.featurePolicy.allowsFeature(k))])),sessions:{},media:[],xr:[]};
+let r={version:5.1,physical:[],comparisons:[],tests:[],sweeps:[],browser:navigator.userAgent,secure:isSecureContext,topLevel:top===self,interfaces:Object.fromEntries(types.map(k=>[k,fields(window[k]?.prototype)])),constraints:safe(()=>md.getSupportedConstraints()),policy:Object.fromEntries(['camera','xr-spatial-tracking'].map(k=>[k,safe(()=>document.featurePolicy.allowsFeature(k))])),sessions:{},media:[],xr:[]};
 function dump(){let ancestors=[];return JSON.stringify(r,function(k,v){v=redact(k,v);if(v&&typeof v==='object'){while(ancestors.length&&ancestors.at(-1)!==this)ancestors.pop();if(ancestors.includes(v))return '[circular]';ancestors.push(v)}return v},2)}
 function update(s){el('report').textContent=dump();if(s)el('status').textContent=s}
 function busy(b){for(let id of ['start5','permit','export5','cross','suite','quick','sweep','cam','cpu','gpu','separate','rgb','basic','lens','save','copy'])el(id).disabled=b}
@@ -212,7 +212,7 @@ async function run(mode){
  finally{clearTimeout(timer);busy(false);let views=s.sample?.views||[];let msg=mode+' · '+s.frames+' frames · '+views.filter(v=>v.camera?.textureAvailable).length+' camera textures · '+views.filter(v=>v.depth).length+' depth views';el('xs').textContent=msg;update(s.errors[0]||msg)}
 }
 for(let mode of ['gpu','cpu','separate','rgb','basic'])el(mode).onclick=()=>run(mode);
-el('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='Quest-V5.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
+el('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='Quest-V5.1.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
 el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(dump());update('Copied report.')}catch{update('Open Inspect report and copy the text manually.')}};
 // Work on a bounded, transient luminance image. Never serialize the pixels.
 const round3=x=>Math.round(x*1000)/1000;
@@ -1091,6 +1091,7 @@ el('forget').onclick=()=>{discard5();el('feedback').textContent='Cleared in-memo
 function recap5(){
  el('list5').textContent=r.physical.map((o,i)=>{
  const rows=['Run '+(i+1)+' · '+o.status];
+ if(o.resets.length)rows.push('Tracking resets · '+o.resets.length);
  if(o.pivot?.ok)rows.push('Tip fit RMS '+o.pivot.rmsMm+' mm');
  for(const s of o.samples){
   rows.push(s.name+' · '+s.status+(s.stereo?' · '+(s.stereo.accepted??0)+' stereo features':''));
@@ -1166,7 +1167,7 @@ el('permit').onclick=async()=>{
  try{
   stream=await openTrack({facingMode:{ideal:'environment'}});
   const rear=await cameras5();
-  el('feedback').textContent=rear.length+' rear cameras found. Start V5 in AR.';
+  el('feedback').textContent=rear.length+' rear cameras found. Start V5.1 in AR.';
  }catch(e){el('feedback').textContent='Camera access · '+problem(e)+'. Marker checks can still run.'}
  finally{release(stream);busy(false)}
 };
@@ -1175,7 +1176,8 @@ async function cameras5(){
 }
 
 el('start5').onclick=async()=>{
- const o={scene:el('kind').value,status:'Starting',streams:[],attempts:[],poses:[],contacts:[],samples:[]};
+ const startTime=performance.now();
+ const o={resets:[],scene:el('kind').value,status:'Starting',streams:[],attempts:[],poses:[],contacts:[],samples:[]};
  const names=o.scene==='single'?['target']:['front rim','recessed spot','wall'];
  let session,renderer,ended=false,closing=false,timer,wake,opening,cam='Opening cameras',source,press,gripAt,back;
  let stage='tip',notice='',until=0,burst,orange;
@@ -1199,7 +1201,23 @@ el('start5').onclick=async()=>{
   const layer=new XRWebGLLayer(session,gl);
   session.updateRenderState({baseLayer:layer});
   const ref=await session.requestReferenceSpace('local');
-  ref.addEventListener('reset',()=>end('Tracking space reset'));
+  // Quest may establish a new origin while the first camera opens.
+  // A fitted tip is grip-local. Every world-space observation must be reacquired.
+  ref.addEventListener('reset',e=>{
+   if(closing||ended)return;
+   const calibrated=stage!=='tip'&&o.pivot?.ok&&Array.from(session.inputSources).includes(source);
+   o.resets.push({ms:round3(performance.now()-startTime),stage,cam,poses:o.poses.length,
+    contacts:o.contacts.length,samples:o.samples.length,keptTip:!!calibrated,transform:safe(()=>mat(e.transform))});
+   press=null;back=false;gripAt=null;burst=null;orange=null;
+   tracks.clear();history.length=steady.length=reviews.length=0;
+   o.contacts=[];o.samples=[];delete o.verdict;
+   if(calibrated){
+    stage='contact';say('Tracking reset · touch targets again');
+   }else{
+    source=null;o.poses=[];delete o.pivot;stage='tip';
+    say('New tracking origin · start at angle 1');
+   }
+  });
   renderer=renderer5(gl,layer);
   o.depthUsage=safe(()=>session.depthUsage);
   const binding=o.depthUsage==='gpu-optimized'?safe(()=>new XRWebGLBinding(session,gl)):null;
@@ -1246,9 +1264,9 @@ el('start5').onclick=async()=>{
     Object.assign(shot,{exposureHead:at,gapMs:round3(pair.gap),ageMs:round3(performance.now()-ts),poseGapMs:round3(Math.abs(closest.time-ts)),translationMm:round3(1000*dist5(pos5(H),pos5(at))),rotationDeg:round3(rot5(H,at))});
     shot.timingWarning=shot.poseGapMs>35||shot.translationMm>10||shot.rotationDeg>1;
    }else shot.camera='No fresh pair';
-   burst={reading:true};
+   const reading=burst={reading:true};
    Promise.resolve(pending).then(s=>{
-    if(ended||closing)return;
+    if(ended||closing||burst!==reading)return;
     const cloud=s?cloud5(s):{points:[]};
     if(s){shot.depth=s.meta;shot.status=cloud.points.length?'Depth recorded':'Empty depth'}
     shot.targets=o.contacts.map(t=>({name:t.name,depth:s?probe5(s,cloud,t.p):{status:'unavailable'}}));
@@ -1256,7 +1274,7 @@ el('start5').onclick=async()=>{
     if(!o.samples.length)orange=shot.targets[0].depth.center?.xyzM;
     if(pair)reviews.push({shot,pair,at,cloud});
    }).catch(e=>{shot.error=problem(e)}).finally(()=>{
-    if(ended||closing)return;
+    if(ended||closing||burst!==reading)return;
     o.samples.push(shot);burst=null;stage=o.samples.length===1?'side':'judge';
     say(shot.status+(pair?' · photo pair saved locally':' · no stereo pair'));
    });
