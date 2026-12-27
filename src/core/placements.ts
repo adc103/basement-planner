@@ -2,11 +2,10 @@ import type { AIDetectedObject } from './aiContext.js';
 import { obstacles } from './ai-guides.js';
 import { boxFootprint } from './fixtures.js';
 import { angleOf, dist, distToSegment, dot, norm, perp, polygonArea, scale, sub, wrapAngle, type Vec2 } from './geom2d.js';
-import { coveredByHiddenRegion } from './hidden-regions.js';
 import type { Plan } from './plan.js';
 import { clipHalfPlane, convexOverlap, pointInPolygon, segmentsIntersect } from './poly.js';
 import { faceAt, findRoomFaces } from './rooms.js';
-import { observedFixture } from './scene-fusion.js';
+import { roomFurniture, unmodeledFurniture, visibleFurniture } from './scene-furniture.js';
 import { hitsSwing, passageWidth, swingAxes } from './takeoff.js';
 
 const SIDES = ['front', 'right', 'back', 'left'] as const;
@@ -67,8 +66,7 @@ function walkingSide(a: Vec2, b: Vec2, side: Side, required: number, nearby: Obs
 /** Candidates are bounded and deterministic. Only the returned positions are checked. */
 export function findPlacements(plan: Plan, detected: readonly AIDetectedObject[], request: PlacementRequest) {
   const { item, at, near, roomId, clearanceIn = 36, clearanceSide = 'any' } = request;
-  const remembered = plan.roomMemory?.objects ?? [];
-  const fixtures = [...plan.fixtures, ...remembered.filter(f => !plan.fixtures.some(p => p.id === f.id))];
+  const fixtures = roomFurniture(plan);
   const moving = 'fixtureId' in item ? fixtures.find(f => f.id === item.fixtureId) : undefined;
   const size = 'fixtureId' in item ? moving : item;
   if (!size || (moving && (moving.shape !== 'box' || moving.attachment.kind !== 'floor' || moving.locked || moving.z !== 0)))
@@ -84,16 +82,10 @@ export function findPlacements(plan: Plan, detected: readonly AIDetectedObject[]
   const name = namedRoom?.name ?? 'Selected room';
   const hall = /\b(hall|hallway|passage|corridor)\b/i.test(name);
   const roomBlocker: Blocker = { kind: 'room', id: namedRoom?.id, name };
-  const layout = { ...plan, fixtures: fixtures.filter(f => f.id !== moving?.id && !(f.shape === 'box' && f.height < 2)) };
+  const layout = { ...plan, roomMemory: undefined, fixtures: visibleFurniture(plan, fixtures)
+    .filter(f => f.id !== moving?.id && !(f.shape === 'box' && f.height < 2)) };
 
-  const scan = detected.flatMap((o, index) => {
-    if (o.sameFloorAsViewer === false || o.size[2] < 2 || observedFixture(fixtures, o) ||
-        plan.hiddenRegions.some(r => coveredByHiddenRegion(r, o.center, o.size, o.footprint))) return [];
-    const [x, y, centerZ] = o.center;
-    const z = centerZ - o.size[2] / 2 - (o.floorIn ?? 0);
-    return [{ kind: 'scan' as const, id: o.id ?? `scan-${index}`, name: o.label, z,
-      top: z + o.size[2], poly: o.footprint ?? boxFootprint({ x, y }, o.size[0], o.size[1], o.yaw ?? 0) }];
-  });
+  const scan = unmodeledFurniture(plan, detected, fixtures);
   const collision: Obstacle[] = [...obstacles(layout, 0, size.height), ...scan.filter(o => o.z < size.height && o.top > 0)];
   const walk: Obstacle[] = [...obstacles(layout, 2, 72), ...scan.filter(o => o.z < 72 && o.top > 2)];
   // Each swing is computed once and compared only with the proposed item.

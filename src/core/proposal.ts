@@ -1,3 +1,4 @@
+import { restoreHiddenRegion, saveHiddenRegion } from './hidden-regions.js';
 import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
@@ -301,27 +302,12 @@ export function applyProposal(
         return id;
       };
       switch (change.kind) {
-        case 'hideRealRegion': {
-          const r = change.region,
-            previous = draft.hiddenRegions.find((x) => x.id === r.id);
-          if (previous?.locked) throw new Error('That hidden region is locked.');
-          if (
-            r.fixtureId &&
-            !draft.fixtures.some((f) => f.id === r.fixtureId && f.kind === 'real' && f.shape === 'box')
-          )
-            throw new Error('Choose an actual real box fixture.');
-          const index = draft.hiddenRegions.findIndex((x) => x.id === r.id);
-          if (index < 0) draft.hiddenRegions.push(r);
-          else draft.hiddenRegions[index] = r;
+        case 'hideRealRegion':
+          saveHiddenRegion(draft, change.region);
           break;
-        }
-        case 'restoreRealRegion': {
-          const index = draft.hiddenRegions.findIndex((x) => x.id === change.id);
-          if (index < 0 || draft.hiddenRegions[index].locked)
-            throw new Error('Choose an existing unlocked hidden region.');
-          draft.hiddenRegions.splice(index, 1);
+        case 'restoreRealRegion':
+          restoreHiddenRegion(draft, change.id);
           break;
-        }
         case 'defineMaterial': {
           const id = change.id;
           if (

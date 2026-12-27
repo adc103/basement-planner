@@ -1,8 +1,9 @@
+import { visibleFurniture } from './scene-furniture.js';
 import { generateFraming } from './framing.js';
 import { WASTE, finishTotals, floorRegions } from './flooring.js';
 import { findRoomFaces, resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
-import { fixtureFootprint } from './fixtures.js';
+import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { clipHalfPlane, pointInPolygon } from './poly.js';
 import { polygonArea as floorArea, add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
@@ -117,8 +118,9 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
       !foundationGap(wall, other, gap) && !foundationGap(other, wall, gap));
     if(nearest&&nearest.gap<36)return `Tight clearance: ${Math.round(nearest.gap)}" hallway (min 36")`;
   }
+  const fixtures = visibleFurniture(plan);
   if(kind==='fixture'){
-    const fixture=plan.fixtures.find(f=>f.id===id);
+    const fixture=fixtures.find(f=>f.id===id);
     if(fixture?.shape==='box'&&fixture.attachment.kind==='floor'&&fixture.z<36){
       const footprint=fixtureFootprint(plan,fixture);
       const faces = findRoomFaces(plan);
@@ -138,9 +140,9 @@ export function dragClearanceWarning(plan:Plan,kind:string,id:string):string {
     if (!wall || wall.demolish || !wallLength(plan, wall)) continue;
     const { hinge, closed, open } = swingAxes(plan, wall, door);
     if (kind !== 'wall' || door.wallId === id) {
-      for (const f of plan.fixtures) {
+      for (const f of fixtures) {
         if (f.shape !== 'box' || f.attachment.kind !== 'floor' || f.z >= door.height + door.sill ||
-            f.z + f.height <= door.sill || (kind === 'fixture' && f.id !== id)) continue;
+            fixtureTop(plan, f) <= door.sill || (kind === 'fixture' && f.id !== id)) continue;
         if (hitsSwing(fixtureFootprint(plan, f), hinge, closed, open, door.width)) return 'Door swing blocked';
       }
     }

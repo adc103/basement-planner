@@ -88,7 +88,7 @@ export class PlanEditTarget {
       }
       return result;
     }
-    if (this.group === 'preview') return undefined as T;
+    if (this.group === 'preview' || review.isCurrent(store.plan)) return undefined as T;
     return store.edit(label, recipe);
   }
   toggleChange(index: number, checked: boolean): void {
@@ -116,7 +116,7 @@ export class PlanEditTarget {
     this.syncOwner();
     this.groupRecorded = false;
     if (review.isEditingPreview(store.plan)) { this.group = 'preview'; this.groupOwner = review.activeProposal; }
-    else { this.group = 'base'; store.begin(label); }
+    else if (!review.isCurrent(store.plan)) { this.group = 'base'; store.begin(label); }
   }
   end(): void {
     if (this.group === 'base') this.session.store.end();

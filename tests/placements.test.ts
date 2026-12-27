@@ -1,3 +1,6 @@
+import { regionForFixture } from '../src/core/hidden-regions';
+import { applyProposal } from '../src/core/proposal';
+import { proposalProblems } from '../src/core/proposal-check';
 import { expect, it, vi } from 'vitest';
 import { evalBasement, evalViewer } from '../evals/basement';
 import { normalizeAIConfig } from '../src/ai/config';
@@ -96,4 +99,21 @@ it('answers a marked-spot request through the AI tool and shows the blocked swin
   expect(review.activeProposal).toBeNull();
   const request = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
   expect(request.messages.find((m: {role:string}) => m.role === 'tool')?.content).toContain('doorSwing');
+});
+
+it('uses the same remembered and hidden obstacles in a placement search and proposal review', () => {
+  const {plan} = evalBasement();
+  const fixture = FixtureSchema.parse({id:'bench',kind:'real',shape:'box',category:'bench',
+    x:204,y:125,z:0,...item,attachment:{kind:'floor'}});
+  const query = {item,at:{x:fixture.x,y:fixture.y},clearanceIn:0};
+  const edit = {summary:'Place a box',changes:[{kind:'placeFixture',fixture:{...fixture,id:'candidate',kind:'new'}}]};
+  const remembered = {...plan,roomMemory:{objects:[fixture],walls:[]}};
+  expect(findPlacements(remembered,[],query).fitting).toHaveLength(0);
+  expect(proposalProblems(remembered,applyProposal(remembered,edit))).toEqual([
+    {fixtureId:'candidate',text:'The bench overlaps the bench.'},
+  ]);
+  const modeled = {...plan,fixtures:[...plan.fixtures,fixture]};
+  const hidden = {...modeled,hiddenRegions:[regionForFixture(modeled,fixture)!]};
+  expect(findPlacements(hidden,[],query).fitting).toHaveLength(1);
+  expect(proposalProblems(hidden,applyProposal(hidden,edit))).toEqual([]);
 });

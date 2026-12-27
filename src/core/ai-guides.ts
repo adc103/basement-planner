@@ -1,3 +1,4 @@
+import { visibleFurniture } from './scene-furniture.js';
 import type { Anchor } from './aiSpatial.js';
 import type { Plan } from './plan.js';
 import { validSubject } from './ai-followup.js';
@@ -33,10 +34,9 @@ export function ruler(a: Anchor, b: Anchor, axis: Vec2 = dist(a,b)>.001?perp(nor
 // A single elevation for a horizontal gap, or project the solid portions
 // of every vertical band crossed by the full door leaf onto the floor.
 export function* obstacles(plan: Plan, low: number, high: number, skipWall?: string, skipItem?: string): Generator<Obstacle> {
-  const hidden = new Set(plan.hiddenRegions.map(r=>r.fixtureId));
-  for (const f of plan.fixtures) {
+  for (const f of visibleFurniture(plan)) {
     if (f.id === skipItem || f.shape === 'point' || f.z > high || fixtureTop(plan,f) <= low ||
-        (high > low && f.z === high) || hidden.has(f.id) ||
+        (high > low && f.z === high) ||
         (f.shape==='rect' && !plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish))) continue;
     const poly = fixtureFootprint(plan,f);
     if (poly.length) yield { kind:'fixture', id:f.id, name:f.label || f.category, poly };

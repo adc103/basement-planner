@@ -10,7 +10,7 @@ function scene() {
   plan.nodes.push({id:'a',x:0,y:0},{id:'b',x:120,y:0});
   plan.walls.push(WallSchema.parse({id:'w',a:'a',b:'b',kind:'existing',height:96,thickness:4}));
   plan.openings.push(OpeningSchema.parse({id:'d',wallId:'w',type:'door',offset:50,width:32,height:80}));
-  plan.fixtures.push(FixtureSchema.parse({id:'f',kind:'new',shape:'box',category:'table',attachment:{kind:'floor'},
+  plan.fixtures.push(FixtureSchema.parse({id:'f',kind:'real',shape:'box',category:'table',attachment:{kind:'floor'},
     x:50,y:20,z:0,width:12,depth:8,height:30,yaw:Math.PI/2}));
   return plan;
 }

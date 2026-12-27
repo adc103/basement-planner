@@ -10,7 +10,7 @@ import { WorkspaceSystem } from './workspace.js';
 import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
-import { regionForFixture } from './core/hidden-regions.js';
+import { regionForFixture, restoreHiddenRegion, saveHiddenRegion } from './core/hidden-regions.js';
 import { hiddenRegionStatus } from './plan/diminished-view.js';
 import { loadAIConfig, isLiveAI } from './ai/config.js';
 import { saveShowPrefs } from './app/show-layers.js';
@@ -251,12 +251,19 @@ export class InspectorSystem extends createSystem({
       const plan = store().plan,
         fixture = plan.fixtures.find((f) => f.id === id);
       if (!fixture) return;
-      const region = plan.hiddenRegions.find((r) => r.fixtureId === id) ?? regionForFixture(plan, fixture);
+      const region = regionForFixture(plan, fixture);
       if (!region) return;
-      if (!plan.hiddenRegions.some((r) => r.id === region.id))
-        store().edit('Hide real object', (d) => {
-          d.hiddenRegions.push(region);
-        });
+      if (!plan.hiddenRegions.some(r => r.id === region.id)) {
+        const changed = store().edit('Hide real object', draft => { saveHiddenRegion(draft, region); return true; });
+        if (!changed) {
+          say(app, 'Switch to After to edit the preview.', 'error');
+          return;
+        }
+        const { store: committed, review } = appContext().session;
+        say(app, review.isEditingPreview(committed.plan)
+          ? 'Object hidden in the preview. Apply to keep it.'
+          : 'Object hidden. Undo shows it again.', 'done');
+      }
       app.setValue(AppState, 'showHiddenRegions', true);
       saveShowPrefs(app);
       this.select(app, Selection.HiddenRegion, region.id);
@@ -307,13 +314,16 @@ export class InspectorSystem extends createSystem({
       if (!app || !id) return;
       const region = store().plan.hiddenRegions.find((r) => r.id === id);
       if (!region || region.locked) return;
-      store().edit('Restore real object', (d) => {
-        const index = d.hiddenRegions.findIndex((r) => r.id === id && !r.locked);
-        if (index >= 0) d.hiddenRegions.splice(index, 1);
-      });
+      if (!store().edit('Show real object', draft => { restoreHiddenRegion(draft, id); return true; })) {
+        say(app, 'Switch to After to edit the preview.', 'error');
+        return;
+      }
       const fixture = region.fixtureId && store().plan.fixtures.find((f) => f.id === region.fixtureId);
       this.select(app, fixture ? Selection.Fixture : Selection.None, fixture ? fixture.id : '');
-      say(this.app(), 'Showing the real object.', 'done');
+      const { store: committed, review } = appContext().session;
+      say(app, review.isEditingPreview(committed.plan)
+        ? 'Real object shown in the preview. Apply to keep it.'
+        : 'Showing the real object. Undo hides it again.', 'done');
     });
     on(this.doc, 'insp-material-target', () => {
       this.materialCeiling = !this.materialCeiling;
@@ -1056,6 +1066,10 @@ export class InspectorSystem extends createSystem({
     const plan = editTarget().plan;
     const text = (el: string, value: string) =>
       this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
+    const {store, review} = appContext().session;
+    const view = review.isCurrent(store.plan) && (kind === Selection.Fixture || kind === Selection.HiddenRegion)
+      ? review.previewCompareMode === 'before' ? 'Before · ' : 'Preview · '
+      : '';
     const show = (el: string, on: boolean) =>
       this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) =>
@@ -1174,7 +1188,7 @@ export class InspectorSystem extends createSystem({
     }
     if (kind === Selection.HiddenRegion) {
       const region = plan.hiddenRegions.find((r) => r.id === id)!;
-      text('insp-title', 'Hidden: ' + region.label);
+      text('insp-title', view + 'Hidden: ' + region.label);
       const now = hiddenRegionStatus(id);
       show('insp-info', false);
       text('insp-hidden-status', now.title);
@@ -1240,7 +1254,7 @@ export class InspectorSystem extends createSystem({
       only();
     } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
-      text('insp-title', f.label || f.category);
+      text('insp-title', view + (f.label || f.category));
       if (!quick) text('insp-info', (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
       if (quick) only();
       else only('fixture-row');

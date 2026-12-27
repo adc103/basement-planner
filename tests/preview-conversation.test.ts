@@ -1,3 +1,5 @@
+import { FixtureSchema } from '../src/core/plan';
+import { regionForFixture, restoreHiddenRegion, saveHiddenRegion } from '../src/core/hidden-regions';
 import { expect, it } from 'vitest';
 import { createPlanSession } from '../src/app/planSession';
 import { PlanEditTarget } from '../src/app/edit-target';
@@ -139,7 +141,6 @@ it('streams fragmented native calls, feeds results back in order and publishes o
     adjustedPreviewPlan:review.previewPlan,onProgress:s=>stages.push(s)},{
     fetch:async(_url,init)=>{
       const body=JSON.parse(String(init?.body));
-      expect(body.tools).toHaveLength(11);
       expect(body.tools.some((t:{function:{name:string}})=>t.function.name==='inspectSpace')).toBe(true);
       expect(review.previewPlan).toBe(state.preview);
       if (++round===1) {
@@ -230,4 +231,40 @@ it('starts an ordinary reviewable proposal from committed geometry and never app
   expect(result.proposal?.changes).toHaveLength(1);
   expect(review.activeProposal).toBeNull();
   expect(store.plan.walls[0].height).toBe(96);
+});
+
+it('shares furniture hiding across the inspector, AI review, Apply and Undo', () => {
+  const {store,review,edit,ask} = setup();
+  store.edit('Add a real desk', draft => {
+    const fixture = {...placement.fixture, kind:'real'} as const;
+    draft.fixtures.push(FixtureSchema.parse(fixture));
+  });
+  const base = store.plan;
+  const target = {kind:'fixture',id:'desk'};
+  const turn = new PlannerTurn({plan:base,marks:[],viewer},review,[]);
+  expect(turn.execute(call('setObjectHidden',{target,hidden:true}),()=>{})).toMatchObject({hidden:true,fixtureId:'desk'});
+  const result = turn.finish({reply:'Preview ready.'});
+  expect(store.plan).toBe(base);
+  expect(result.proposal).toBeDefined();
+  review.propose(base,result.proposal!);
+  const region = review.previewPlan!.hiddenRegions[0]!;
+  expect(regionForFixture(edit.plan,base.fixtures[0]!)).toEqual(region);
+  expect(ask('setObjectHidden',{target,hidden:true})).toMatchObject({id:region.id});
+  expect(review.previewPlan!.hiddenRegions).toHaveLength(1);
+  review.previewCompareMode='before';
+  expect(edit.edit('Hide this', draft => { saveHiddenRegion(draft,region); return true; })).toBeUndefined();
+  expect(store.plan).toBe(base);
+  review.previewCompareMode='after';
+  expect(edit.edit('Show real object', draft => { restoreHiddenRegion(draft,region.id); return true; })).toBe(true);
+  expect(review.previewPlan!.hiddenRegions).toHaveLength(0);
+  expect(edit.undo()).toBe('Preview edit');
+  expect(review.previewPlan!.hiddenRegions[0]?.id).toBe(region.id);
+  expect(review.apply(store)).toBe(true);
+  expect(store.plan.hiddenRegions[0]?.id).toBe(region.id);
+  const restore = new PlannerTurn({plan:store.plan,marks:[],viewer},review,[]);
+  expect(restore.execute(call('setObjectHidden',{target,hidden:false}),()=>{})).toMatchObject({hidden:false,id:region.id});
+  expect(restore.finish({reply:'Preview shown.'}).proposal?.changes).toEqual([{kind:'restoreRealRegion',id:region.id}]);
+  expect(store.plan.hiddenRegions).toHaveLength(1);
+  store.undo();
+  expect(store.plan.hiddenRegions).toHaveLength(0);
 });

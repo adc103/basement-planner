@@ -1,3 +1,4 @@
+import { fixtureHiddenInDesign } from './hidden-regions.js';
 import type { ProposalReview } from './proposal.js';
 import type { AISelection } from './aiContext.js';
 import type { Plan } from './plan.js';
@@ -13,8 +14,8 @@ export function validSubject(plan: Plan, item?: AISelection | null): Subject | n
     if (opening && plan.walls.some(w => w.id === opening.wallId && !w.demolish)) return {kind,id};
   }
   if (kind === 'fixture' && plan.fixtures.some(f => f.id === id && f.shape !== 'point' &&
-      (f.shape !== 'rect' || plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish))) &&
-      !plan.hiddenRegions.some(r => r.fixtureId === id)) return {kind,id};
+      (f.shape !== 'rect' || plan.walls.some(w=>w.id===f.attachment.wallId && !w.demolish)) &&
+      (f.kind !== 'real' || !fixtureHiddenInDesign(plan,id)))) return {kind,id};
   return null;
 }
 

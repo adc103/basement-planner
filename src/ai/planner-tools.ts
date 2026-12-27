@@ -23,6 +23,7 @@ import { inspectSpace, locateSpatialReference } from '../core/ai-neighborhood.js
 import { findPlacements } from '../core/placements.js';
 import { buildGuide } from '../core/ai-guides.js';
 import { validSubject } from '../core/ai-followup.js';
+import { regionForFixture } from '../core/hidden-regions.js';
 import { proposalProblems } from '../core/proposal-check.js';
 import { applyProposal, ProposalReview, type Proposal } from '../core/proposal.js';
 import { resolveSpatialSurface, materialProposal, SurfaceMaterialSchema, SurfaceTargetSchema, type SurfaceAction } from '../core/spatialUI.js';
@@ -68,6 +69,7 @@ const schemas={
   highlight:z.strictObject({kind:element,id,label:z.string().trim().min(1).max(48)}),
   moveObject:z.strictObject({id,direction:z.enum(['left','right','forward','back','toward','away','point']),
     inches:number.positive().max(1200).optional(),targetKind:element.optional(),targetId:id.optional(),markId:id.optional()}),
+  setObjectHidden:z.strictObject({hidden:z.boolean(),target:z.strictObject({kind:z.enum(['fixture','hidden-region']),id})}),
   modifyElement:z.strictObject({kind:element,id,patch:z.strictObject({
     width:number.optional(),height:number.optional(),depth:number.optional(),length:number.optional(),
     thickness:number.optional(),offset:number.optional(),sill:number.optional(),yaw:number.optional(),
@@ -95,6 +97,7 @@ const descriptions:Record<Name,string>={
   checkClearances:'Check staged edits for conflicts. With kind and id check door swing or nearest fixture gap at mid-height.',
   highlight:'Identify an element in the room, using its actual geometry.',
   moveObject:'Move planned floor furniture by inches relative to viewer, toward/away from targetKind and targetId, or to a floor point using markId.',
+  setObjectHidden:'Preview Hide this or Show real object using the actual bounds and ID of the selected real fixture. To show it again, also accepts the ID of the hidden region. Only Apply keeps the change.',
   modifyElement:'Patch only the named element. Dimensions in inches, yaw in radians. Use flip:true to flip a door.',
   previewMaterial:'Try a swatch on a specific surface. Copy exact previous swatch data for color comparisons.',
   revertChange:'Drop one included operation by original zero-based review index. Dependent operations may drop too.',
@@ -644,6 +647,22 @@ export class PlannerTurn {
           this.write({summary:'Move '+(f.label||f.category),changes:[{kind:'patchFixture',id:f.id,patch:{x,y}}]});
           this.point({kind:'fixture',id:f.id,label:'Moved'});
           return getItem(this.plan,'fixture',f.id);
+        }
+        case 'setObjectHidden': {
+          const {hidden, target} = schemas.setObjectHidden.parse(args);
+          if (hidden) {
+            const fixture = target.kind === 'fixture' && plan.fixtures.find(f => f.id === target.id);
+            const region = fixture && regionForFixture(plan, fixture);
+            if (!region) throw Error('Choose a real furniture box to hide.');
+            if (!plan.hiddenRegions.some(r => r.id === region.id))
+              this.write({summary: 'Hide ' + region.label, changes: [{kind: 'hideRealRegion', region}]});
+            return {hidden: true, id: region.id, fixtureId: region.fixtureId, name: region.label};
+          }
+          const region = plan.hiddenRegions.find(r => target.kind === 'fixture' ? r.fixtureId === target.id : r.id === target.id);
+          if (!region) throw Error('Choose a hidden object to show.');
+          this.write({summary: 'Show ' + region.label, changes: [{kind: 'restoreRealRegion', id: region.id}]});
+          if (region.fixtureId) this.point({kind: 'fixture', id: region.fixtureId, label: region.label.slice(0,48)});
+          return {hidden: false, id: region.id, fixtureId: region.fixtureId, name: region.label};
         }
         case 'modifyElement': {
           const a=schemas.modifyElement.parse(args);

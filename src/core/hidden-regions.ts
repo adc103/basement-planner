@@ -4,10 +4,40 @@ import type { PlanTransform } from './alignment.js';
 import type { Ray3 } from './pick.js';
 import { INCH_M } from './units.js';
 
-export function regionForFixture(plan:Plan,fixture:Fixture):HiddenRegion|undefined{
- if(fixture.shape!=='box'||fixture.kind!=='real')return;
- return HiddenRegionSchema.parse({id:newId('hide'),label:fixture.label||fixture.category,x:fixture.x,y:fixture.y,z:fixture.z,width:fixture.width,depth:fixture.depth,height:fixtureTop(plan,fixture)-fixture.z,yaw:fixture.yaw,fixtureId:fixture.id});
+export function regionForFixture(plan: Plan, fixture: Fixture): HiddenRegion | undefined {
+  if (fixture.shape !== 'box' || fixture.kind !== 'real') return;
+  return plan.hiddenRegions.find(region => region.fixtureId === fixture.id) ?? HiddenRegionSchema.parse({
+    id: newId('hide'), label: fixture.label || fixture.category,
+    x: fixture.x, y: fixture.y, z: fixture.z, width: fixture.width, depth: fixture.depth,
+    height: fixtureTop(plan, fixture) - fixture.z, yaw: fixture.yaw, fixtureId: fixture.id,
+  });
 }
+
+/** The inspector and proposal review commit the same hidden-region edits. */
+export function saveHiddenRegion(plan: Plan, region: HiddenRegion): void {
+  const index = plan.hiddenRegions.findIndex(item => item.id === region.id);
+  if (plan.hiddenRegions[index]?.locked) throw Error('That hidden region is locked.');
+  if (region.fixtureId) {
+    if (!plan.fixtures.some(f => f.id === region.fixtureId && f.kind === 'real' && f.shape === 'box'))
+      throw Error('Choose an actual real box fixture.');
+    if (plan.hiddenRegions.some(item => item.id !== region.id && item.fixtureId === region.fixtureId))
+      throw Error('That object already has a hidden area. Use its existing area.');
+  }
+  if (index < 0) plan.hiddenRegions.push(region);
+  else plan.hiddenRegions[index] = region;
+}
+
+export function restoreHiddenRegion(plan: Plan, id: string): void {
+  const index = plan.hiddenRegions.findIndex(item => item.id === id);
+  if (index < 0 || plan.hiddenRegions[index]?.locked)
+    throw Error('Choose an existing unlocked hidden region.');
+  plan.hiddenRegions.splice(index, 1);
+}
+
+export function fixtureHiddenInDesign(plan: Plan, id: string): boolean {
+  return plan.hiddenRegions.some(region => region.fixtureId === id);
+}
+
 export function containsRegionPoint(r:HiddenRegion,x:number,y:number,z:number,pad=0):boolean{
  const dx=x-r.x,dy=y-r.y,c=Math.cos(r.yaw),s=Math.sin(r.yaw);
  return Math.abs(dx*c+dy*s)<=r.width/2+pad&&Math.abs(-dx*s+dy*c)<=r.depth/2+pad&&z>=r.z-pad&&z<=r.z+r.height+pad;

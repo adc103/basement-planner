@@ -1,7 +1,8 @@
+import type { Plan } from '../core/plan.js';
 import { say } from '../app/say.js';
 import { feedback } from '../input/feedback.js';
 import type { Entity } from '@iwsdk/core';
-import { AppState, Tool } from '../app-state-component.js';
+import { AppState, Selection, Tool } from '../app-state-component.js';
 import { appContext } from '../app/context.js';
 import { changedWallLayerMask, saveShowPrefs } from '../app/show-layers.js';
 
@@ -20,14 +21,35 @@ export function viewProposalInRoom(app: Entity): void {
   app.setValue(AppState, 'tool', Tool.Walkthrough);
 }
 
+/** Keep inspecting the same piece when a preview swaps the visible representation. */
+export function syncFurnitureSelection(app: Entity, before: Plan, after: Plan) {
+  const id = app.getValue(AppState, 'selectedId');
+  const kind = app.getValue(AppState, 'selectedKind');
+  if (kind === Selection.Fixture) {
+    const hidden = after.hiddenRegions.find(region => region.fixtureId === id);
+    if (hidden && !before.hiddenRegions.some(region => region.id === hidden.id)) {
+      app.setValue(AppState, 'selectedKind', Selection.HiddenRegion);
+      app.setValue(AppState, 'selectedId', hidden.id);
+    }
+  } else if (kind === Selection.HiddenRegion && !after.hiddenRegions.some(region => region.id === id)) {
+    const fixtureId = before.hiddenRegions.find(region => region.id === id)?.fixtureId;
+    if (fixtureId && after.fixtures.some(fixture => fixture.id === fixtureId)) {
+      app.setValue(AppState, 'selectedKind', Selection.Fixture);
+      app.setValue(AppState, 'selectedId', fixtureId);
+    }
+  }
+}
+
 /** The same review actions serve the wrist dock and the inline workspace. */
 export function runProposalAction(app: Entity, action: ProposalAction): string | null {
   const session = appContext().session;
   const { review, store } = session;
   if (!review.activeProposal || !review.isCurrent(store.plan)) return 'The plan changed. Create a new proposal.';
+  const shown = review.effectivePlan(store.plan);
   if (action === 'compare') {
     review.clearComparisonFade();
     review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
+    syncFurnitureSelection(app, shown, review.effectivePlan(store.plan));
     return null;
   }
   let status: string;
@@ -76,6 +98,7 @@ export function runProposalAction(app: Entity, action: ProposalAction): string |
     review.discard();
     status = 'Proposal discarded.';
   }
+  syncFurnitureSelection(app, shown, review.effectivePlan(store.plan));
   if (!app.getValue(AppState, 'workspaceOpen')) app.setValue(AppState, 'tool', Tool.Select);
   say(app, status);
   return status;

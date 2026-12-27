@@ -67,7 +67,7 @@ import { canSpeak } from './ai/browser-speech.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
-import { PROPOSAL_ACTIONS, runProposalAction, viewProposalInRoom } from './ui/proposal-actions.js';
+import { PROPOSAL_ACTIONS, runProposalAction, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
 import { setSpatialParam } from './app/spatial-surface-actions.js';
@@ -91,6 +91,7 @@ const PROGRESS: Record<AIProgress, string> = {
   checkClearances: 'Checking clearances',
   highlight: 'Locating the item',
   moveObject: 'Testing placement',
+  setObjectHidden: 'Previewing furniture visibility',
   modifyElement: 'Adjusting the preview',
   previewMaterial: 'Trying a finish',
   revertChange: 'Restoring the original',
@@ -1264,8 +1265,15 @@ export class WorkspaceSystem extends createSystem({
         if(voiceMode)void this.voice.playback.play(config,result.reply);
         return;
       }
-      if (tools.pending && !editor.publishPreview(tools.pending,requestState,fade))
-        throw Error('The preview changed. Your edits were preserved.');
+      if (tools.pending) {
+        const before = review.effectivePlan(base);
+        if (!editor.publishPreview(tools.pending, requestState, fade))
+          throw Error('The preview changed. Your edits were preserved.');
+        const after = review.effectivePlan(base);
+        syncFurnitureSelection(app, before, after);
+        if (after.hiddenRegions.some(region => !before.hiddenRegions.some(previous => previous.id === region.id)))
+          app.setValue(AppState, 'showHiddenRegions', true);
+      }
       const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState,
         pending.photos.length, measurements.concat(tools.regionChecks), here);
       if (tools.edited && tools.swatches && review.isCurrent(base))
@@ -1347,8 +1355,15 @@ export class WorkspaceSystem extends createSystem({
     }
     if (result.proposal && !warning) {
       try {
+        const before = review.effectivePlan(store.plan);
         review.propose(store.plan, result.proposal);
         artifact = review.activeProposal!;
+        const app = this.queries?.app.entities.values().next().value;
+        if (app) {
+          syncFurnitureSelection(app, before, review.effectivePlan(store.plan));
+          if (result.proposal.changes.some(change => change.kind === 'hideRealRegion'))
+            app.setValue(AppState, 'showHiddenRegions', true);
+        }
       } catch {
         warning = 'The plan changed while AI was thinking; tap Preview in room or ask again.';
       }
