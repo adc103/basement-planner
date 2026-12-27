@@ -1,4 +1,4 @@
-<!-- BEGIN iwsdk-agent-guidance version=1.2.0 sha256=38bd04c1a307ecc19d3693e1482b6f7883fb08e2be0141169ce9857c2c4e75c4 -->
+<!-- BEGIN iwsdk-agent-guidance version=1.3.0 sha256=6d5ae8993f1623a343b53ffbac4df25411a72e23b909e3a195961ed664802ba5 -->
 # IWSDK project
 
 IWSDK changes faster than model training data. GLXF scenes, the external 0.4
@@ -200,6 +200,14 @@ present, `--output-file` takes precedence and image bytes are omitted.
 
 ## Skills
 
+**Projects with `@iwsdk/blocks` in package.json** (a starter is named in
+`iwsdk.blocks.json`): invoke `iwsdk-blocks` first for anything new in the
+experience. Look for a block before hand-writing a mechanic
+(`npx --no-install iwsdk-blocks list`, `info <block>`, `add <block>`), and
+finish with `npx --no-install iwsdk-blocks verify` (check, typecheck,
+production build, headless boot); `npm run build` runs `iwsdk-blocks check`
+first. Block files live in `src/blocks/` and belong to the project.
+
 Invoke `iwsdk-dev` first for any request that builds, extends, fixes, tunes,
 or polishes the app. It privately selects the greenfield planner path or the
 bounded established-app iteration path; do not look for those paths as separate
@@ -292,6 +300,27 @@ lowering a start value, to reach a hard-to-reach state, check whether that state
 belongs in ECS. If it does, move it into a component as part of the work and
 drive it with `ecs set-component`. Use browser automation only for what ECS and
 the built-in tools cannot express, and say why.
+
+## Before you ship: trim the bundle
+
+Optional features (spatial UI, audio, locomotion, grabbing, physics and the
+rest) load from their own chunks, and only when they are on. To also remove
+what the app never uses, run `npx @iwsdk/cli bundle report` before a release
+build. It builds the app, lists each feature with its size and what uses it
+(`iwsdk.config.json`, scenes, imports, `.uikitml` files), and ends with the
+`iwsdkDev({ bundle: { exclude: [...] } })` setting to put in `vite.config.ts`.
+A production build also warns when a default-on feature (`spatialUI`,
+`audio`) downloads at startup unused. Exclusions are checked: the build fails,
+naming the file, if anything still uses an excluded feature, so fix that file
+or keep the feature. Never stub IWSDK, Three.js or a dependency by hand to
+shrink or port a build.
+
+For an old or restricted browser (an embedded Chromium 61, or a runtime
+without Web Workers or WebAssembly), set `bundle: { legacy: true }` (or
+`legacy: { target, workers, wasm }`) instead of writing shims. It lowers
+syntax, loads chunks through SystemJS with polyfills, runs locomotion and
+physics on the main thread, and without WebAssembly excludes physics and
+spatial UI. See the Build & Deploy guide.
 
 ## Deep reference
 
