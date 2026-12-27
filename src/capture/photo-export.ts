@@ -1,7 +1,3 @@
-import {worldToPlan} from '../core/alignment.js';
-import {INCH_M} from '../core/units.js';
-import {cameraOrigin,compareDepth,faceGapIn} from '../core/press-depth.js';
-import {project} from '../core/photo-measure.js';
 import {strToU8,zipSync} from 'fflate';
 import {redactAISecrets} from '../ai/config.js';
 import {photoCamera,projectDepth} from '../core/photo-path.js';
@@ -64,26 +60,6 @@ export async function archiveFiles(r:CaptureRecord,report:string){
   });
   const camera=r.frame&&photoCamera(r.frame);
   const side=r.frame?.quest?.optics?.side;
-  const press=r.evidence.press;
-  const rgb=f?.registered?f:camera;
-  const comparable=press&&f&&press.epoch===f.epoch;
-  const photoUV=comparable&&rgb?project(rgb,press.point):undefined;
-  const trigger=press?{
-    ...press,photoDepth:compareDepth(press,f),
-    photoDelayMs:comparable?f.time-press.atMs:undefined,
-    photoUV,
-    // In plan coordinates, positive means farther from the original camera.
-    outline:comparable?f.placed?.map(p=>{
-      const drawn=p.drawnM.map(([x,y,z])=>{
-        const q=worldToPlan(p.planNow,{x,z});
-        return [q.x,q.y,y/INCH_M];
-      });
-      const origin=cameraOrigin(rgb??f);
-      return {at:p.at,why:p.why,
-        signedRayGapIn:faceGapIn(press.point,origin,p.planIn,p.edges),
-        drawnRayGapIn:faceGapIn(press.point,origin,drawn,p.edges)};
-    }):undefined,
-  }:{status:'no physical hit at trigger down'};
   const cameras=camera&&side?[{side,camera}]:[];
   const meta=f?(( {mm,...rest}:Frame )=>rest)(f):undefined;
   if(f){
@@ -111,14 +87,6 @@ export async function archiveFiles(r:CaptureRecord,report:string){
     try{
       const w=image.width,h=image.height,base=surface(w,h);
       base.drawImage(image,0,0);
-      if(photoUV)await optional('trigger.png',async()=>{
-        const ctx=surface(w,h);
-        ctx.drawImage(image,0,0);
-        ctx.beginPath();ctx.arc(photoUV[0]*w,photoUV[1]*h,8,0,Math.PI*2);
-        ctx.lineWidth=4;ctx.strokeStyle='black';ctx.stroke();
-        ctx.lineWidth=2;ctx.strokeStyle='#ffec32';ctx.stroke();
-        return png(ctx.canvas);
-      });
       if(f&&r.frame){
         for(const {side,camera} of f.registered?[{side:0,camera:f}]:cameras){
           const name=side===0?'xr':side<0?'left':'right';
@@ -145,7 +113,7 @@ export async function archiveFiles(r:CaptureRecord,report:string){
     }finally{image.close();}
   });
   files['capture.json']=strToU8(JSON.stringify({version:1,timestamp:r.timestamp,verified:!!r.frame,frame:meta,
-    context:r.context,diagnostics:r.diagnostics,trigger,sensor,room,warnings,attempts:r.attempts,
+    context:r.context,diagnostics:r.diagnostics,sensor,room,warnings,attempts:r.attempts,
     lenses:cameras.map(({side,camera})=>({side,pose:camera.pose,projection:camera.projection})),
     format:'depth-mm.u16 is axial mm, LE, top left, zero missing. readback.bin precedes depth validation and row correction. Matrices column-major, XR meters, plan inches. Room meshes are local XYZ float32 with uint32 indices. Overlays show candidate reprojections. Labels are attempt.point (1-based).'},null,2));
   return files;

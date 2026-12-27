@@ -54,31 +54,3 @@ it('ignores a tracking-space reset but detects actual placement errors',()=>{
   d[0][2]+=.0508;
   expect(roomOffsetIn(p,d,t)).toBe(2);
 });
-
-import {compareDepth,faceGapIn} from '../src/core/press-depth';
-it('keeps the exact pressed point and distinguishes later depth and epoch changes',()=>{
-  const m=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-  const hit={atMs:1,epoch:4,point:{x:0,y:-50,z:0},worldM:[0,0,-1.27],normal:[0,0,1]};
-  const f:Frame={width:3,height:3,mm:new Uint16Array(9).fill(1270),pose:m,projection:m.map((v,i)=>i===10?-1:v),
-    time:2,epoch:4,registered:false,transform:{theta:0,tx:0,tz:0}};
-  const initial=compareDepth(hit,f);
-  if(!('signedIn' in initial))throw Error(initial.status);
-  expect(initial.signedIn).toBeCloseTo(0);
-  f.mm.fill(1321);
-  expect(initial.centerMm).toBe(1270);
-  const later=compareDepth(hit,f);
-  if(!('signedIn' in later))throw Error(later.status);
-  expect(later.centerGapMm).toBeCloseTo(51);
-  expect(later.signedIn).toBeCloseTo(2.01);
-  f.mm[4]=0;
-  expect(compareDepth(hit,f).status).toBe('missing or mixed');
-  expect(compareDepth(hit,{...f,epoch:5}).status).toBe('alignment changed');
-});
-it('checks the clicked ray against the finite outline without moving any corners',()=>{
-  const p=[[0,0,0],[10,0,0],[10,0,10],[0,0,10]],e=[[0,1],[1,2],[2,3],[3,0]];
-  const eye={x:5,y:30,z:5};
-  expect(faceGapIn({...eye,y:2},eye,p,e)).toBeCloseTo(2);
-  expect(faceGapIn({...eye,y:-1},eye,p,e)).toBeCloseTo(-1);
-  expect(faceGapIn({...eye,x:12,y:1},eye,p,e)).toBeUndefined();
-  expect(faceGapIn({...eye,y:1},eye,p,e.slice(1))).toBeUndefined();
-});

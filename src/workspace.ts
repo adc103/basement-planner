@@ -821,7 +821,7 @@ export class WorkspaceSystem extends createSystem({
     // Cancel may run in the same release frame as the camera tool. Never
     // interpret that release as a new shutter after the camera was closed.
     if (
-      this.photoCamera.update(this.player.head, this.input.xr, session, this.world.renderer) &&
+      this.photoCamera.update(this.player.head, this.input.xr, session) &&
       app.getValue(AppState, 'workspaceCamera')
     )
       void this.capturePhoto(app);
