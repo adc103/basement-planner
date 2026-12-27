@@ -7,13 +7,20 @@ export type ChatBlock = {
   level?: number;
   rows?: InlineRun[][][];
 };
+/** Longer spellings of characters the panel font lacks. panel-font.ts draws the one-for-one ones. */
+const SPELLED: Record<string, string> = {
+  '…': '...', '•': '-', '½': '1/2', '¼': '1/4', '¾': '3/4', '²': '2', '³': '3', '±': '+/-', '≥': '>=', '≤': '<=',
+  '→': '->', '←': '<-', '™': '', '®': '', '©': '',
+};
 export function headsetText(text: string): string {
   return text
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
+    .replace(/[‘’′]/g, "'")
+    .replace(/[“”″]/g, '"')
     .replace(/[–—]/g, '-')
-    .replaceAll('…', '...')
-    .replaceAll('•', '-');
+    .replace(/(\d)([½¼¾])/g, '$1 $2')
+    .replace(/[…•½¼¾²³±≥≤→←™®©]/g, (c) => SPELLED[c])
+    // Emoji and pictographs have no plain spelling: leave them out, with the space after them.
+    .replace(/(?:[\p{Extended_Pictographic}\u2190-\u21ff\u2500-\u27bf][\u{1f3fb}-\u{1f3ff}\ufe0f\u200d]*)+ ?/gu, '');
 }
 export function inlineRuns(text: string): InlineRun[] {
   const clean = text

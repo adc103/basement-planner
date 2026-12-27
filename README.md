@@ -21,7 +21,7 @@ you can also capture the room first.
 
 Raise your left wrist to open the dock; point and pinch (or pull the trigger)
 with your right hand. Tap **Select** to edit, then tap it again to walk around without editing. The dock
-always has **Select**, **Ask AI**, **Ask here**, **Undo**, **Redo**, **Size** and **Measure**, plus
+always has **Select**, **Ask AI**, **Undo**, **Redo**, **Size** and **Measure**, plus
 three groups:
 
 | Group | What's in it |
@@ -157,13 +157,16 @@ The scan is optional. Everything else works without one.
 
 ### Ask AI
 
-**Ask here** is the quickest way in: point at something and talk. With
-controllers, hold the left **Y** button while you speak and let go to send; with
-hands, tap **Ask here** on the wrist and pause when you are done (your hand is
-on the wrist then, so where you look counts instead). The wall, door or object
+**Ask AI** is one window. Open it from the wrist, or from the panel of a wall, door,
+room or object to ask about that thing. It opens in front of you every time, stays
+where you put it while it is within reach, and comes along when you walk away.
+Type, or tap **Dictate**.
+
+With controllers there is a shortcut that skips the window: point at something, hold
+the left **Y** button while you speak, and let go to send. The wall, door or object
 you point at is what "this" means, and the spot the ray lands on is "here".
 The answer appears as a card at that spot: its first sentences, **Apply** and
-**Discard** when it proposes a change, and **Chat** to open the whole reply and
+**Discard** when it proposes a change, and **Ask AI** to open the whole reply and
 history. Speech uses the browser's own recognition (Quest Browser 158 and later).
 If the browser cannot listen, the speech-to-text model in AI Setup takes over until
 you reload. The debug report shows which one ran, as `voiceInput`.

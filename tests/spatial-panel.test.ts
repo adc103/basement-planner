@@ -2,7 +2,7 @@ import { PanelReveal } from '../src/core/edit-motion';
 import { RibbonStroke } from '../src/ui/ribbon-stroke';
 import { Group, Vector3 } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
-import { FloatingPanelMotionSystem, isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from '../src/ui/spatial-panel';
+import { FloatingPanelMotionSystem, isPanelOutOfRange, PanelCompanion, placePanelInFront, WORKSPACE_PLACEMENT } from '../src/ui/spatial-panel';
 
 describe('shared spatial panel placement', () => {
   it('centers an upright panel on head yaw even when the user looks down', () => {
@@ -70,4 +70,39 @@ it('reveals complete segments from the object end without rewriting the connecto
   } finally {
     stroke.dispose();
   }
+});
+
+describe('a panel you walked away from', () => {
+  const setup = () => {
+    const head = new Group(), panel = new Group(), companion = new PanelCompanion();
+    panel.position.set(0, 0, -.9);
+    const stand = (seconds: number) => {
+      let left = false;
+      for (let t = 0; t < seconds; t += .05) left = companion.leftBehind(panel, head, .05) || left;
+      return left;
+    };
+    return { head, panel, companion, stand };
+  };
+  it('is left behind once you stop, not while you walk', () => {
+    const { head, panel, companion, stand } = setup();
+    expect(stand(1)).toBe(false);
+    for (let z = 0; z < 2; z += .05) {
+      head.position.z = z;
+      expect(companion.leftBehind(panel, head, .05)).toBe(false);
+    }
+    expect(stand(1)).toBe(true);
+  });
+  it('stays put for a small step or a turn of the head', () => {
+    const { head, stand } = setup();
+    stand(1);
+    head.position.x = .6;
+    head.rotation.y = Math.PI;
+    expect(stand(2)).toBe(false);
+  });
+  it('stays where you pushed it until you walk', () => {
+    const { panel, companion, stand } = setup();
+    panel.position.z = -2.4;
+    companion.reset();
+    expect(stand(2)).toBe(false);
+  });
 });

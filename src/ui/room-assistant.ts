@@ -5,7 +5,7 @@ import {addMeasure} from '../core/ops.js';
 import type { Draft } from 'immer';
 
 type Reading=ReturnType<MeasurementEdit['context']>;
-const inches=(n:number)=>Number(n.toFixed(1))+'″';
+const inches=(n:number)=>Number(n.toFixed(1))+'"';
 
 // Opposite sides are averaged only for a closed four-edge perimeter.
 // Keep the individual labels on the outline, including after a handle edit.

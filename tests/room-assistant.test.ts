@@ -21,7 +21,7 @@ it('saves editable estimates as tape lines only once and includes height',()=>{
   const reading=new MeasurementEdit(measurementPath([
     {x:0,y:0,z:30},{x:45,y:0,z:30},{x:45,y:23,z:30},{x:0,y:23,z:30}
   ],true,'fitted',0)!).context();
-  expect(readingTitle(reading)).toEqual('45″ × 23″ × 30″');
+  expect(readingTitle(reading)).toEqual('45" × 23" × 30"');
   saveSpans(plan,reading);
   saveSpans(plan,reading);
   expect(plan.measures).toHaveLength(5);

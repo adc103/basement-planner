@@ -119,8 +119,7 @@
     <div id="dock-normal" style="flex-direction: column; gap: 8px">
     <div id="dock-primary" class="groups">
       <Button class="tactile dock-button" id="tool-select" style="width: 78px; padding-left: 0px; padding-right: 0px" variant="primary"><ButtonLabel id="select-label">Select</ButtonLabel></Button>
-      <Button class="tactile dock-button" id="ask-ai" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-      <Button class="tactile dock-button" id="ask-here" variant="secondary"><ButtonIcon><Mic></Mic></ButtonIcon><ButtonLabel>Ask here</ButtonLabel></Button>
+      <Button class="tactile dock-button" id="ask-ai" style="width: 206px" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       <Button class="tactile dock-button icon-button" id="undo" variant="secondary"><ButtonIcon><Undo2></Undo2></ButtonIcon></Button>
       <Button class="tactile dock-button icon-button" id="redo" variant="secondary"><ButtonIcon><Redo2></Redo2></ButtonIcon></Button>
     </div>
@@ -329,7 +328,7 @@
       <div id="proposal-move-view" class="status" style="display: none">Proposed move</div>
       <div class="groups" id="review-primary">
         <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
         <Button class="tactile dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-secondary">
@@ -338,7 +337,6 @@
         <Button class="tactile dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-history">
-        <Button class="tactile dock-button" id="preview-ask-here" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Ask here</ButtonLabel></Button>
         <Button class="tactile dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
         <Button class="tactile dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
       </div>

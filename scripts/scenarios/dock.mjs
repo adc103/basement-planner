@@ -21,7 +21,7 @@ check('dock open with the wrist raised', t.has('group-room'));
 const menuHit=await aimPanelControl('group-add');
 check('SDK pointer resolves the nested wrist button, not just its background',menuHit.panel==='menu'&&menuHit.ancestors.includes('group-add')&&menuHit.point?.every(Number.isFinite),JSON.stringify(menuHit));
 const topRow = ['tool-select', 'ask-ai', 'undo', 'redo'];
-check('Setup, Add, Measure, View, and a single AI entry', [...topRow.filter(id=>id!=='undo'&&id!=='redo'), 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('tool-realwall'), [...t].join(' '));
+check('Setup, Add, Measure, View, and a single AI entry', [...topRow.filter(id=>id!=='undo'&&id!=='redo'), 'group-room', 'group-add', 'tool-measure', 'group-view'].every((n) => t.has(n)) && t.has('tool-select') && !t.has('look-ai') && !t.has('ask-here') && !t.has('tool-realwall'), [...t].join(' '));
 const menuEntity = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0];
 if (!menuEntity) throw new Error('No wrist menu entity');
 const dockLayout = (selector) => cli(['ui', 'inspect'], { entityIndex: menuEntity.entityIndex, selector }).result;
@@ -101,7 +101,7 @@ const toolBeforeHover = state(app).tool;
 await aimPanelControl('pick-couch');
 const caption = dockLayout('#object-description').elements[0];
 check('pointing at a couch shows its floor footprint and height without switching tools',
-  caption?.text === 'Couch · floor · 84 × 36 × 34 in' && !caption.state.clipped &&
+  caption?.text === 'Couch - floor - 84 x 36 x 34 in' && !caption.state.clipped &&
   state(app).tool === toolBeforeHover, caption?.text);
 await clickUi('pick-couch');
 const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
@@ -228,10 +228,10 @@ await clickUi('ai-demo');
 check('only the full AI panel is available, with no alternate wrist voice controls',shown().has('ai-transcript')&&!shown().has('walk-mic')&&!shown().has('ai-tuck'));
 await clickUi('ai-close');
 {
-  // The top row (Select, Ask AI, Ask here, Undo, Redo) stays on one line: Redo used to wrap alone.
-  const top = ['tool-select', 'ask-ai', 'ask-here', 'undo', 'redo'].map((id) => dockLayout(`#${id}`).elements[0]);
+  // The top row (Select, Ask AI, Undo, Redo) stays on one line: Redo used to wrap alone.
+  const top = ['tool-select', 'ask-ai', 'undo', 'redo'].map((id) => dockLayout(`#${id}`).elements[0]);
   const ys = top.map((e) => e?.layout?.relativeCenter?.[1]);
-  check('the dock top row holds Select, Ask AI, Ask here, Undo and Redo on one line', top.every(Boolean) && ys.every((y) => y === ys[0]), JSON.stringify(ys));
+  check('the dock top row holds Select, Ask AI, Undo and Redo on one line', top.every(Boolean) && ys.every((y) => y === ys[0]), JSON.stringify(ys));
 }
 const reviewRows = [
   ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],

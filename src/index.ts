@@ -1,4 +1,5 @@
 import {DiminishedViewSystem} from './plan/diminished-view.js';
+import { drawMoreCharacters } from './ui/panel-font.js';
 import { FloatingPanelMotionSystem } from './ui/spatial-panel.js';
 import {
   DepthSensingSystem, IBLGradient, GroundShadowSystem,
@@ -72,6 +73,9 @@ import { say } from './app/say.js';
 import { installXRSessionLog, logXRSession } from './app/xr-session-log.js';
 import { FloorSpaceSystem } from './app/floor-space.js';
 import { LightEstimationSystem } from './plan/light-estimation.js';
+
+// Started here so the font has them before the first panel loads it.
+drawMoreCharacters();
 
 /** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
 const SYSTEM_NAMES = new Map<unknown, string>(

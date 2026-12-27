@@ -399,7 +399,7 @@ export class WorkspaceChat {
     card.add(
       new UIKit.Text({ text: surface.title, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }),
       new UIKit.Text({
-        text: 'Spatial panel · ' + surface.blocks.map((b) => b.kind).join(', '),
+        text: 'Spatial panel - ' + surface.blocks.map((b) => b.kind).join(', '),
         fontSize: 14,
         color: '#b8bbc0',
       }),

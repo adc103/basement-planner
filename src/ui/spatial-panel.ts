@@ -41,6 +41,36 @@ export function isPanelOutOfRange(object: Object3D, head: Object3D, maxDist = 1.
   return forward.dot(offset.normalize()) < Math.cos(maxAngleDeg * Math.PI / 180);
 }
 
+/** Left behind: this far from you after you walked this far, once you have stopped walking. */
+const LEFT_BEHIND_M = 1.7, WALKED_M = 1, WALKING_M_PER_S = .3, SETTLED_S = .4;
+
+/**
+ * Notices when you walked away from an open panel. Waits until you stop, so the panel does not chase you.
+ * reset() while it is held: one you pushed far away by hand stays there until you walk.
+ */
+export class PanelCompanion {
+  private readonly from = new Vector3();
+  private readonly last = new Vector3(Infinity, 0, 0);
+  private still = 0;
+
+  reset(): void {
+    this.last.x = Infinity;
+    this.still = 0;
+  }
+
+  leftBehind(object: Object3D, head: Object3D, dt: number): boolean {
+    head.getWorldPosition(viewer);
+    if (this.last.x === Infinity) this.from.copy(viewer);
+    const step = Math.hypot(viewer.x - this.last.x, viewer.z - this.last.z);
+    this.last.copy(viewer);
+    if (!(dt > 0)) return false;
+    this.still = step / dt < WALKING_M_PER_S ? this.still + dt : 0;
+    if (this.still < SETTLED_S || Math.hypot(viewer.x - this.from.x, viewer.z - this.from.z) < WALKED_M) return false;
+    object.getWorldPosition(position);
+    return Math.hypot(position.x - viewer.x, position.z - viewer.z) > LEFT_BEHIND_M;
+  }
+}
+
 const REST = { backgroundColor: '#9daea9', opacity: .72 };
 const HELD = { backgroundColor: '#75f4cc', opacity: 1 };
 
