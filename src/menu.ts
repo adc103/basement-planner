@@ -939,15 +939,15 @@ export class MenuSystem extends createSystem({
     const key = tour || (comparing ? 'layouts' : camera ? 'camera' : marking ? 'marking' : review.activeProposal ? review.previewCompareMode : 'normal');
     const reviewCount = review.changeCount,
       kept = review.keptCount;
-    const countKey = reviewCount ? kept + ':' + reviewCount : '';
+    const move = singleFurnitureMove(review.selectedProposal);
+    const countKey = reviewCount ? kept + ':' + reviewCount + (move ? ':move' : '') : '';
     if (countKey !== this.reviewCountKey) {
       this.reviewCountKey = countKey;
       this.doc
         ?.getElementById<UIKit.Text>('proposal-apply-label')
-        ?.setProperties({ text: singleFurnitureMove(review.selectedProposal) ? 'Apply move' : reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
+        ?.setProperties({ text: move ? 'Apply move' : reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
       this.doc?.getElementById('proposal-apply')?.setProperties({ disabled: !kept });
     }
-    const move = singleFurnitureMove(review.selectedProposal);
     const reviewDisplay = key + (move ? ':move' : '');
     const reviewChanged = reviewDisplay !== this.reviewKey;
     if (reviewChanged) {

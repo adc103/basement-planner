@@ -154,7 +154,10 @@ try {
     const changed = await waitUntil(()=>Math.hypot((couch().preview?.x??115)-115,(couch().preview?.y??-120)+120)>5);
     const adjusted=couch().preview;
     check('hand adjustment only moves the preview', changed&&adjusted&&!couch().committed&&couch().source.x===60);
-    await wrist();
+    // This scenario starts 1.5 m to the right and 1.8 m farther into the room
+    // than the default wrist helper. Raise the wrist in front of this viewer.
+    cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});
+    await sleep(450);
     await clickWristControl('proposal-compare');
     check('Before restores the selectable real couch',await waitUntil(()=>couch().side==='before'&&!couch().hidden&&!couch().preview&&
       state(app).selectedId==='reading-couch'));
