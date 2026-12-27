@@ -81,9 +81,9 @@ export const HIDDEN_STATUS = {
   planned: status('good', 'Hidden, showing your plan'),
   working: status('busy', 'Hiding it now', 'Rebuilding what is behind it from your scan. This takes a few seconds.'),
   scan: status('good', 'Hidden, filled in from your scan'),
-  failed: status('note', 'Showing your plan instead', 'The scan could not fill this in. Try moving or resizing the box.'),
-  limit: status('note', 'Showing your plan instead', `The scan can fill in ${MAX_HIDDEN_SCAN_REGIONS} hidden areas at a time.`),
-  noScan: status('note', 'Showing your plan instead', 'Load a scan of this room to see what is really behind it.'),
+  failed: status('note', 'Showing your plan instead', 'The real object is still there. To fill it from the scan, try moving or resizing the box.'),
+  limit: status('note', 'Showing your plan instead', `The real object is still there. The scan can fill in ${MAX_HIDDEN_SCAN_REGIONS} areas at a time.`),
+  noScan: status('note', 'Showing your plan instead', 'The real object is still there. Load a room scan to see what is behind it.'),
 } as const;
 export interface HiddenState { on: boolean; mode: HiddenRegion['mode']; near: boolean; scan: boolean; chosen: boolean; ready: boolean; failed: boolean }
 export function hiddenStatusFor(s: HiddenState): HiddenStatus {
