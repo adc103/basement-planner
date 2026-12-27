@@ -427,7 +427,9 @@ export class AlignmentSystem extends createSystem({
     refSpace: XRReferenceSpace,
   ): { theta: number; tx: number; tz: number } | null {
     const pose = frame.getPose(a.anchorSpace as XRSpace, refSpace);
-    if (!pose || pose.emulatedPosition) return null;
+    // IWER marks even its tracked persistent anchors as emulated. An
+    // estimated pose is usable only when the frame confirms tracking.
+    if (!pose || (pose.emulatedPosition && !frame.trackedAnchors?.has(a as XRAnchor))) return null;
     const p = pose.transform.position;
     if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
     const { x, y, z, w } = pose.transform.orientation;

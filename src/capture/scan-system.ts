@@ -429,7 +429,6 @@ export class ScanSystem extends createSystem({
   /** Moving the scan by hand: the Auto-align choices no longer apply. */
   private clearFits(): void {
     this.fitState = 'none';
-    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
     if (!this.fits.length) return;
     this.fits = [];
     this.doc?.getElementById('scan-next')?.setProperties({ display: 'none' });
@@ -526,7 +525,6 @@ export class ScanSystem extends createSystem({
       saveShowPrefs(app);
     });
     this.fitState = 'none';
-    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'none' });
     this.say('Fit kept. Alignment overlay hidden. Show it again from View.');
   }
 
@@ -558,7 +556,6 @@ export class ScanSystem extends createSystem({
     this.previewShown = true;
     captureService.setCandidate(r.pose, { rms: r.rms, matched: r.matched });
     this.fitState = 'proposed';
-    this.doc?.getElementById('scan-confirm')?.setProperties({ display: 'flex' });
     const within = r.rms < 0.005 ? 'within half a centimeter' : `within ${(r.rms * 100).toFixed(1)} cm`;
     const room = Math.round(Math.max(r.covered ?? 0, r.matched) * 100);
     const many = this.fits.length > 1;

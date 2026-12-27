@@ -176,9 +176,17 @@ export class RoomImportSystem extends createSystem({
     // Refresh data during drawing, but preserve the wall tool's length/next-step
     // confirmation. A host-wall split can reattach fixtures without adding any.
     // A background refresh: a passing notice, never in place of what you just did.
-    if (!first && !app.getValue(AppState, 'chain'))
-      statusBus.confirm(store.plan.fixtures.some(f=>f.observation && f.observation.state!=='seen')
-        ? 'Room updated. Unconfirmed furniture kept at its last location.' : 'Room furniture updated.', performance.now());
+    if (!first && !app.getValue(AppState, 'chain')) {
+      const previousItems = fixtureWallItems(plan);
+      const wallItemsChanged = JSON.stringify(previousItems) !== JSON.stringify(items);
+      const unconfirmedFurniture = store.plan.fixtures.some(f => f.observation && f.observation.state !== 'seen');
+      const message = wallItemsChanged
+        ? `Space Setup's wall fixtures updated: ${items.length} on the real walls.`
+        : unconfirmedFurniture
+          ? 'Room updated. Unconfirmed furniture kept at its last location.'
+          : 'Room furniture updated.';
+      statusBus.confirm(message, performance.now());
+    }
   }
   private pendingKey='';
   private fixturesAt = 0;
