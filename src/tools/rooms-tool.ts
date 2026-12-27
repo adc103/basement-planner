@@ -138,7 +138,7 @@ export class RoomsToolSystem extends createSystem({
       worldToPlan(transform, spot, this.point);
       const face = faceAt(targets.faces, this.point);
       this.highlight(face);
-      const hint = face ? targets.byFace.get(face)!.hint : 'Open floor · Close the walls first';
+      const hint = face ? targets.byFace.get(face)!.hint : 'Open floor - Close the walls first';
       this.ring.showRing(spot.x, spot.z, face ? 0x75f4cc : 0xffb568);
       dimensionHud.show(0, hint, this.labelPos.set(spot.x, .28, spot.z), .055);
     } else {

@@ -588,7 +588,3 @@ it('keeps a manually edited preview and does not resolve or open a stale reply p
   addSurfaceCard.mock.calls[0][1]();expect(showSurface).not.toHaveBeenCalled();
 });
 
-it('places the single workspace only once',()=>{
- const place=vi.fn(),system=Object.assign(Object.create(WorkspaceSystem.prototype),{placed:false,place});
- system.ensurePlacement();system.ensurePlacement();expect(place).toHaveBeenCalledOnce();
-});

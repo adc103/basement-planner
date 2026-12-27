@@ -8,8 +8,6 @@ import {
   type Object3D,
   type UIKitMLAsset,
 } from '@iwsdk/core';
-import type { AISelection } from '../core/aiContext.js';
-import { isPanelOutOfRange } from './spatial-panel.js';
 import { appContext } from '../app/context.js';
 import { roomState, planSpace } from '../app/plan-space.js';
 import { elementAnchor, type Anchor } from '../core/aiSpatial.js';
@@ -115,22 +113,6 @@ export class SpatialSurfaceSystem extends createSystem({}) {
       setPanelActive(this.panel, !walking);
     }
   }
-  private inspectorTarget?: AISelection;
-
-  replacesInspector(kind: string, id: string): boolean {
-    return this.inspectorTarget?.id === id && this.inspectorTarget.kind === kind;
-  }
-
-  syncInspector(kind: string, id: string, available: boolean, moving: boolean): boolean {
-    if (!this.inspectorTarget) return false;
-    if (!available || !this.replacesInspector(kind, id)) {
-      this.dismiss();
-      return false;
-    }
-    if (this.panel?.object3D?.visible === moving) setPanelActive(this.panel, !moving);
-    return true;
-  }
-
   private dispatch?: Dispatch;
   private serial = 0;
   private readonly listeners: (() => void)[] = [];
@@ -167,15 +149,10 @@ export class SpatialSurfaceSystem extends createSystem({}) {
   }
   /** All UIKit creation and disposal happen only on a response or explicit click. */
   /** note: what the card says under its title until a control is used (an answer from Ask here). */
-  show(surface: SpatialSurface, dispatch: Dispatch, read?: SurfaceRead, note?: string, shortcut?: AISelection): boolean {
+  show(surface: SpatialSurface, dispatch: Dispatch, read?: SurfaceRead, note?: string): boolean {
     if (!this.panel?.object3D || !this.body || !this.footer || !this.world.renderer.xr.getSession() || !roomState.ready)
       return false;
-    // Reuse the inspector position or the user's moved choices panel on follow-up.
-    const source = shortcut && this.replacesInspector(shortcut.kind, shortcut.id)
-      ? this.panel.object3D : this.world.getSceneEntity('inspector')?.object3D;
-    const reuse = shortcut && source?.visible && !isPanelOutOfRange(source, this.player.head);
     this.dismiss();
-    this.inspectorTarget = shortcut;
     this.active = surface;
     this.dispatch = dispatch;
     this.read = read;
@@ -283,23 +260,18 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     const review = surface.blocks.some(
       b => b.kind === 'swatches' || b.kind === 'checklist' || (b.kind === 'slider' && b.bind.kind !== 'proposal'),
     );
-    if (review || shortcut) {
+    if (review) {
       const row = new UIKit.Container({ flexDirection: 'row', gap: 6, flexWrap: 'wrap' });
       const actions = surface.blocks.flatMap((b) => (b.kind === 'actions' ? b.items.map((i) => i.action.kind) : []));
-      if (review && !actions.includes('applyProposal'))
+      if (!actions.includes('applyProposal'))
         row.add(this.button('apply', 'Apply preview', { kind: 'applyProposal' }, true));
-      if (review && !actions.includes('discardProposal'))
+      if (!actions.includes('discardProposal'))
         row.add(this.button('discard', 'Discard preview', { kind: 'discardProposal' }));
-      if (shortcut && !actions.includes('openChat'))
-        row.add(this.button('chat', 'Chat', { kind: 'openChat' }));
       if (row.children.length) this.footer.add(row);
       else row.dispose();
     }
     this.footer.setProperties({ display: this.footer.children.length ? 'flex' : 'none' });
-    if (reuse && source) {
-      this.panel.object3D.position.copy(source.position);
-      this.panel.object3D.quaternion.copy(source.quaternion);
-    } else placeSpatialSurface(
+    placeSpatialSurface(
       this.panel.object3D,
       this.player.head,
       anchor,
@@ -391,7 +363,6 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.active = undefined;
-    this.inspectorTarget = undefined;
     this.dispatch = undefined;
     this.read = undefined;
     this.sliderRows.length = this.checkRows.length = this.applyLabels.length = 0;

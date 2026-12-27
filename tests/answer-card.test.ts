@@ -18,14 +18,14 @@ describe('Ask here answer card', () => {
     expect(atFocus.title.length).toBeLessThanOrEqual(48);
     expect(atFocus.blocks[0]).toMatchObject({
       kind: 'actions',
-      items: [{ label: 'Apply' }, { label: 'Discard' }, { label: 'Chat', action: { kind: 'openChat' } }],
+      items: [{ label: 'Apply' }, { label: 'Discard' }, { label: 'Ask AI', action: { kind: 'openChat' } }],
     });
     expect(answerSurface({}, { x: 10, y: 20, z: -1 }).anchor).toEqual({ kind: 'point', x: 10, y: 20, z: 0 });
     const plain = answerSurface({}, null);
     expect(plain.anchor).toEqual({ kind: 'viewer' });
     expect(plain.blocks[0]).toMatchObject({
       kind: 'actions',
-      items: [{ label: 'OK', action: { kind: 'dismiss' } }, { label: 'Chat' }],
+      items: [{ label: 'OK', action: { kind: 'dismiss' } }, { label: 'Ask AI' }],
     });
   });
 });

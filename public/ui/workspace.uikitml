@@ -4,10 +4,12 @@
   .row { width: 100%; flex-direction: row; gap: 6px; align-items: center; }
   .header { justify-content: space-between; height: 48px; flex-shrink: 0; }
   .header-actions { flex-direction: row; gap: 3px; flex-shrink: 0; align-items: center; }
-  .header-button { padding-left: 4px; padding-right: 4px; flex-shrink: 0; }
+  .header-button { padding-left: 8px; padding-right: 8px; flex-shrink: 0; }
   .title { font-size: 24px; font-weight: 700; color: #202227; }
   .title:dark { color: #f4f4f5; }
-  .muted { font-size: 14px; color: #b8bbc0; line-height: 1.2; }
+  .label { font-size: 18px; }
+  .review-label { font-size: 16px; }
+  .muted { font-size: 17px; color: #b8bbc0; line-height: 1.2; }
   .brief { flex-shrink: 1; max-width: 420px; }
   .thread {
     width: 100%; height: 432px; flex-direction: column; flex-shrink: 0; overflow: scroll;
@@ -18,11 +20,11 @@
   .starter { width: 100%; min-height: 46px; justify-content: flex-start; padding-left: 16px; }
   .starter-label { font-size: 17px; }
   .options { height: 40px; flex-shrink: 0; justify-content: space-between; }
-  .subject { color: #21565b; font-size: 15px; max-height: 19px; overflow: hidden; }
+  .subject { color: #21565b; font-size: 17px; max-height: 22px; overflow: hidden; }
   .subject:dark { color: #81e6cf; }
   .empty-title { font-size: 22px; font-weight: 700; color: #f4f4f5; }
   .navigation { justify-content: space-between; min-height: 36px; }
-  .status { font-size: 14px; min-height: 28px; flex-grow: 1; flex-shrink: 1; min-width: 0px; }
+  .status { font-size: 17px; min-height: 28px; flex-grow: 1; flex-shrink: 1; min-width: 0px; }
   .prompt { flex-grow: 1; min-width: 0px; min-height: 62px; justify-content: flex-start; }
   .prompt-label { width: 100%; max-height: 100px; overflow: hidden; text-align: left; flex-shrink: 1; min-width: 0px; white-space: normal; font-size: 18px; }
   .action { flex-shrink: 0; }
@@ -39,12 +41,11 @@
 <Panel id="workspace-root" class="root">
   <div id="ai-room-panel" class="room" style="display: none">
     <div class="result">
-      <div id="room-heading" class="mode">Room assistant</div>
-      <div id="room-reading" class="reading">Point and hold Y</div>
-      <div id="room-hint" class="detail">Release to ask about what you see.</div>
+      <div id="room-heading" class="mode">Measure</div>
+      <div id="room-reading" class="reading">Take a photo to measure</div>
+      <div id="room-hint" class="detail">Or open Ask AI to type or say what you need.</div>
     </div>
     <div class="tools">
-      <Button id="room-ask" class="tactile" variant="primary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Ask</ButtonLabel></Button>
       <Button id="room-measure" class="tactile" variant="primary"><ButtonLabel id="room-submit">Measure</ButtonLabel></Button>
       <Button id="room-adjust" class="tactile" variant="secondary"><ButtonLabel>Adjust</ButtonLabel></Button>
       <Button id="room-save" class="tactile" variant="secondary"><ButtonLabel>Save</ButtonLabel></Button>
@@ -52,7 +53,7 @@
       <Button id="room-camera" class="tactile" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="room-camera-label">Camera</ButtonLabel></Button>
       <Button id="room-finish" class="tactile" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
       <Button id="room-stop" class="tactile" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
-      <Button id="room-chat" class="tactile" variant="tertiary"><ButtonLabel>Chat</ButtonLabel></Button>
+      <Button id="room-chat" class="tactile" variant="tertiary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       <Button id="room-close" class="tactile" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
     </div>
   </div>
@@ -63,17 +64,16 @@
         <div id="ai-context" class="subject"></div>
       </div>
       <div id="ai-header-actions" class="header-actions">
-        <Button id="ai-room" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel>Room</ButtonLabel></Button>
-        <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Read aloud off</ButtonLabel></Button>
-        <Button id="ai-more" class="tactile" size="sm" variant="tertiary"><ButtonLabel>More</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
-        <Button id="ai-close" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel id="ai-close-label">Done</ButtonLabel></Button>
+        <Button id="ai-more" class="tactile" variant="tertiary"><ButtonLabel class="label">More</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
+        <Button id="ai-close" class="header-button tactile" variant="secondary"><ButtonLabel class="label" id="ai-close-label">Done</ButtonLabel></Button>
       </div>
     </div>
     <div id="ai-options" class="row options" style="display: none">
-      <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Pin /></ButtonIcon><ButtonLabel id="ai-follow-label">Follow off</ButtonLabel></Button>
-      <Button id="ai-size-toggle" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Minimize2 id="ai-size-compact" /><Maximize2 id="ai-size-wide" style="display: none" /></ButtonIcon><ButtonLabel id="ai-size-label">Compact</ButtonLabel></Button>
-      <Button id="ai-brief" class="brief tactile" variant="tertiary" size="sm"><ButtonIcon><NotebookPen /></ButtonIcon><ButtonLabel id="ai-brief-label">Add a design brief</ButtonLabel></Button>
-      <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonIcon><MessageSquarePlus /></ButtonIcon><ButtonLabel id="ai-new-chat-label">New chat</ButtonLabel></Button>
+      <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel class="review-label" id="ai-voice-label">Read aloud off</ButtonLabel></Button>
+      <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Pin /></ButtonIcon><ButtonLabel class="review-label" id="ai-follow-label">Follow off</ButtonLabel></Button>
+      <Button id="ai-size-toggle" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Minimize2 id="ai-size-compact" /><Maximize2 id="ai-size-wide" style="display: none" /></ButtonIcon><ButtonLabel class="review-label" id="ai-size-label">Compact</ButtonLabel></Button>
+      <Button id="ai-brief" class="brief tactile" variant="tertiary" size="sm"><ButtonIcon><NotebookPen /></ButtonIcon><ButtonLabel class="review-label" id="ai-brief-label">Add a design brief</ButtonLabel></Button>
+      <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonIcon><MessageSquarePlus /></ButtonIcon><ButtonLabel class="review-label" id="ai-new-chat-label">New chat</ButtonLabel></Button>
     </div>
     <div id="ai-thread" class="thread">
       <div id="ai-messages" class="messages">
@@ -90,19 +90,19 @@
     </div>
     <div id="ai-review-view" class="subject" style="display: none">Proposed move</div>
     <div id="ai-review" class="review" style="display: none">
-      <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel class="review-label" id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel class="review-label" id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel class="review-label">Save variant</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-undo" size="sm" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon></Button>
       <Button class="action tactile" id="ai-proposal-redo" size="sm" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon></Button>
-      <Button class="action tactile" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel class="review-label">Discard</ButtonLabel></Button>
     </div>
     <Button id="ai-refine" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Refine around my edits</ButtonLabel></Button>
     <div id="ai-navigation" class="row navigation">
       <div id="ai-status" class="muted status"></div>
       <div id="ai-scroll-actions" style="display: none; flex-direction: row; gap: 6px; flex-shrink: 0">
-        <Button class="tactile" id="ai-earlier" size="sm" variant="tertiary"><ButtonIcon><ChevronUp /></ButtonIcon><ButtonLabel>Earlier</ButtonLabel></Button>
-        <Button class="tactile" id="ai-later" size="sm" variant="tertiary"><ButtonIcon><ChevronDown /></ButtonIcon><ButtonLabel>Later</ButtonLabel></Button>
+        <Button class="tactile" id="ai-earlier" size="sm" variant="tertiary"><ButtonIcon><ChevronUp /></ButtonIcon><ButtonLabel class="label">Earlier</ButtonLabel></Button>
+        <Button class="tactile" id="ai-later" size="sm" variant="tertiary"><ButtonIcon><ChevronDown /></ButtonIcon><ButtonLabel class="label">Later</ButtonLabel></Button>
       </div>
     </div>
     <div id="ai-photos" class="row" style="display: none; flex-wrap: wrap">
@@ -134,13 +134,13 @@
       <Button id="ai-transcript" class="prompt tactile" variant="secondary">
         <ButtonLabel id="ai-transcript-label" class="prompt-label">Type or dictate a request</ButtonLabel>
       </Button>
-      <Button id="ai-draft-clear" class="action tactile" variant="tertiary" style="display: none"><ButtonIcon><X /></ButtonIcon><ButtonLabel>Clear</ButtonLabel></Button>
-      <Button id="ai-speak" class="action tactile" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Dictate</ButtonLabel></Button>
-      <Button id="ai-voice-send" class="action tactile" variant="primary" style="display: none"><ButtonLabel>Finish</ButtonLabel></Button>
-      <Button id="ai-voice-cancel" class="action tactile" variant="secondary" style="display: none"><ButtonLabel>Cancel</ButtonLabel></Button>
-      <Button id="ai-send" class="action tactile" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
-      <Button id="ai-retry" class="action tactile" variant="primary" style="display: none"><ButtonLabel>Retry</ButtonLabel></Button>
-      <Button id="ai-stop" class="action tactile" variant="secondary" style="display: none"><ButtonLabel>Stop</ButtonLabel></Button>
+      <Button id="ai-draft-clear" class="action tactile" variant="tertiary" style="display: none"><ButtonIcon><X /></ButtonIcon><ButtonLabel class="label">Clear</ButtonLabel></Button>
+      <Button id="ai-speak" class="action tactile" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel class="label">Dictate</ButtonLabel></Button>
+      <Button id="ai-voice-send" class="action tactile" variant="primary" style="display: none"><ButtonLabel class="label">Finish</ButtonLabel></Button>
+      <Button id="ai-voice-cancel" class="action tactile" variant="secondary" style="display: none"><ButtonLabel class="label">Cancel</ButtonLabel></Button>
+      <Button id="ai-send" class="action tactile" variant="primary"><ButtonLabel class="label">Send</ButtonLabel></Button>
+      <Button id="ai-retry" class="action tactile" variant="primary" style="display: none"><ButtonLabel class="label">Retry</ButtonLabel></Button>
+      <Button id="ai-stop" class="action tactile" variant="secondary" style="display: none"><ButtonLabel class="label">Stop</ButtonLabel></Button>
     </div>
     <div class="row" id="ai-measurement" style="display: none; flex-shrink: 0">
       <div class="subject" id="ai-measurement-label" style="flex-grow: 1">Estimated spans</div>
@@ -150,11 +150,11 @@
       <Button class="action tactile" id="ai-measure-hide" size="sm" variant="tertiary"><ButtonLabel>Hide</ButtonLabel></Button>
     </div>
     <div id="ai-toolbar" class="row">
-      <Button class="action tactile" id="ai-mark" size="sm" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel>Mark surface</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-look" size="sm" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="ai-look-label">Camera</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-attach" size="sm" variant="secondary"><ButtonIcon><Paperclip /></ButtonIcon><ButtonLabel>Attach</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-clear" size="sm" variant="tertiary" style="display: none"><ButtonIcon><Eraser /></ButtonIcon><ButtonLabel>Clear mark</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-demo" size="sm" variant="tertiary"><ButtonLabel id="ai-demo-label">Preview demo</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-mark" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel class="label">Mark surface</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel class="label" id="ai-look-label">Camera</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-attach" variant="secondary"><ButtonIcon><Paperclip /></ButtonIcon><ButtonLabel class="label">Attach</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-clear" variant="tertiary" style="display: none"><ButtonIcon><Eraser /></ButtonIcon><ButtonLabel class="label">Clear mark</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-demo" variant="tertiary"><ButtonLabel class="label" id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>
   </div>
     <div id="workspace-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>

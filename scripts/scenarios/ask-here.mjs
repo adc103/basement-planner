@@ -113,7 +113,7 @@ try {
   // With hands the right hand is on the wrist button, so where you look is what you mean.
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.45 } });
   await sleep(400);
-  const onWrist = await aimPanelControl('ask-here');
+  const onWrist = await aimPanelControl('ask-ai');
   cli(['xr', 'look-at'], { device: 'headset', target: { x: 0.6, y: 1.2, z: -1.02 } });
   await sleep(300);
   ask('Make this wall 106 inches');

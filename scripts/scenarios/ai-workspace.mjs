@@ -126,7 +126,9 @@ try {
   const cardHeight = () => layout(workspace, '#ai-thread').panel.computedSize?.height;
   const summary = () => inspect(menu, '#menu-status')?.text;
 
-  if (part !== 'conversation' && browser('status').voiceReplies) await clickUi('ai-voice');
+  // Read aloud is under More.
+  const toggleVoice = async () => { await clickUi('ai-more'); await clickUi('ai-voice'); await clickUi('ai-more'); };
+  if (part !== 'conversation' && browser('status').voiceReplies) await toggleVoice();
 
   if (part==='couch-move') {
     const couch = () => browser('couch-move');
@@ -212,6 +214,8 @@ try {
       browser('status').calls.at(-1).toolResult==='Sage' && browser('surface-state',id).committedColor===before.committedColor);
     await send('Switch back to the one I just had');
     check('switching back preserves the original review',await waitUntil(()=>browser('surface-state',id).previewColor==='#223366',6000));
+    check('swatch selection does not expose manual refinement',await waitUntil(()=>!shown('ai-refine')));
+    check('swatch preview can still be undone',await waitUntil(()=>shown('ai-proposal-undo')));
     await clickUi('spatial-apply-6');
     check('explicit Apply commits the selected color',await waitUntil(()=>browser('surface-state',id).committedColor==='#223366'&&!browser('surface-state',id).active));
     await clickUi('spatial-choice-4');
@@ -222,27 +226,10 @@ try {
     browser('attach-files');
     check('unsent photo is ready', await waitUntil(()=>state(app).workspacePhotoCount===1));
     await clickUi('ai-close');
-    check('selected wall exposes contextual AI chips',await waitUntil(()=>shown('insp-ai-chip-0')&&shown('insp-speak')));
-    const prior = browser('status').calls.length;
-    await clickUi('insp-ai-chip-0');
-    check('paint colors replace the inspector without opening chat or the keyboard',
-      await waitUntil(()=>shown('spatial-swatch-1') && !shown('insp-ai-chip-0')) &&
-      !state(app).workspaceOpen && !shown('ai-send') && !shown('key-send'));
-    const turns = browser('status').calls, turn = turns.at(-1);
-    check('one wall request excludes the unsent photo and files', turns.length===prior+1 && turn?.selected==='wall' &&
-      turn.prompt.startsWith('Suggest 5 paint colors') && !turn.images.length && !turn.files?.length);
-    await clickUi('spatial-swatch-1');
-    await clickUi('spatial-swatch-3');
-    check('in-room swatches only change the preview',await waitUntil(()=>browser('surface-state',id).previewColor==='#ede2d0') &&
-      browser('surface-state',id).committedColor==='#223366' && browser('status').calls.length===prior+1);
-    await clickUi('spatial-surface-dismiss');
-    check('dismiss restores the inspector with the preview intact',await waitUntil(()=>shown('insp-ask-ai')) &&
-      !state(app).workspaceOpen && browser('surface-state',id).active);
+    check('the selected wall has a single AI button',await waitUntil(()=>shown('insp-ask-ai')) && !shown('insp-speak') && !shown('insp-ai-chip-0'));
     await clickUi('insp-ask-ai');
     check('returning to chat restores the unsent draft and photo',await waitUntil(()=>shown('ai-send') &&
       browser('status').transcript===draft && state(app).workspacePhotoCount===1));
-    check('swatch selection does not expose manual refinement',await waitUntil(()=>!shown('ai-refine')));
-    check('swatch preview can still be undone',await waitUntil(()=>shown('ai-proposal-undo')));
   }
   // The design brief and per-operation review need a fresh plan, not a
   // second replay of the color/dismiss/recall flow. Keep every assertion.
@@ -312,7 +299,7 @@ try {
     await pinch({x:.55,y:1.4,z:-1.02});
     await wrist();await clickUi('ai-mark-done');
     check('Done marking restores the single panel with a saved mark',await waitUntil(()=>state(app).workspaceMarkCount===1&&shown('ai-send')));
-    if(!browser('status').voiceReplies)await clickUi('ai-voice');
+    if(!browser('status').voiceReplies)await toggleVoice();
     await send('Make this wall 106 inches');
     check('Voice replies retain photo and mark context',await waitUntil(()=>{const call=browser('status').calls.at(-1);return call?.prompt==='Make this wall 106 inches'&&call.spoken&&call.images.length===1&&call.marks.length===1;}));
     await clickUi('ai-proposal-apply');
@@ -334,6 +321,27 @@ try {
     await clickUi('ai-follow');await clickUi('ai-close');await wrist();await clickUi('ask-ai');
     await clickUi('ai-more');
     check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Follow on'));await clickUi('ai-follow');
+    const gap = () => {
+      const at = (id) => cli(['ecs','query'],{entityIndex:id}).result.components.find(c=>c.componentId==='Transform').values.position;
+      const head = cli(['xr','get-transform'],{device:'headset'}).result.position, w = at(workspace);
+      return Math.hypot(w[0]-head.x, w[2]-head.z);
+    };
+    await clickUi('ai-more');
+    const before = gap(), hand = cli(['xr','get-transform'],{device:RIGHT}).result.position;
+    const stand = (z) => {
+      cli(['xr','set-transform'],{device:'headset',position:{x:0,y:1.6,z}});
+      cli(['xr','set-transform'],{device:RIGHT,position:{x:hand.x,y:hand.y,z:hand.z+z}});
+    };
+    stand(3.2);
+    check('the window comes along when you walk away', await waitUntil(()=>gap()<1.3,6000), JSON.stringify({before,after:gap()}));
+    await clickUi('ai-close');
+    check('Done closes it there', await waitUntil(()=>!state(app).workspaceOpen));
+    stand(0);
+    await sleep(900);
+    check('a closed window stays where it was', gap()>1.7, String(gap()));
+    await wrist();await clickUi('ask-ai');
+    check('reopening somewhere else opens it in front of you', await waitUntil(()=>state(app).workspaceOpen&&gap()<1.3,3000), String(gap()));
+    await clickUi('ai-more');
     const panel = layout(workspace, '#ai-body').panel.computedSize;
     const body = inspect(workspace, '#ai-body');
     const thread = inspect(workspace, '#ai-thread');
@@ -349,11 +357,11 @@ try {
     check('aiming at Ask AI takes priority over the room pointer', state(app).hoveredPanel === 'workspace' && !state(app).roomPointerActive);
 
     check('live mode hides Preview demo and the empty New chat control', !shown('ai-demo') && !shown('ai-new-chat'));
-    check('live chat exposes Speak and voice reply controls', shown('ai-speak') && shown('ai-voice'));
+    check('Dictate is in the window and read aloud is under More', shown('ai-speak') && !shown('ai-voice'));
     const initialVoice=browser('status').voiceReplies;
-    await clickUi('ai-voice');
+    await toggleVoice();
     check('voice reply toggle persists to this browser', browser('status').voiceReplies === !initialVoice);
-    if (browser('status').voiceReplies) await clickUi('ai-voice');
+    if (browser('status').voiceReplies) await toggleVoice();
     await pinch({ x: 0.6, y: 1.2, z: -1.02 });
     check('neutral select while chat is open creates no marks', state(app).workspaceMarkCount === 0 && state(app).selectedKind === 'wall');
     await clickUi('ai-mark');
@@ -389,8 +397,8 @@ try {
       replies().some((reply) => reply.text === 'I suggest 106 inches.') && transcript === '' && shown('ai-proposal-apply') && shown('ai-new-chat'));
     check('single workspace remains open with review controls',shown('ai-send')&&shown('ai-proposal-apply')&&!shown('walk-mic')&&!shown('ai-tuck'));
     if(browser('status').voiceReplies)await clickUi('ai-voice');
-    const headerActions=['ai-voice','ai-more','ai-close'].map(id=>inspect(workspace,'#'+id));
-    check('Follow, size, brief and new chat are available in More', ['ai-follow','ai-size-toggle','ai-brief','ai-new-chat'].every(shown));
+    const headerActions=['ai-more','ai-close'].map(id=>inspect(workspace,'#'+id));
+    check('Follow, read aloud, size, brief and new chat are available in More', ['ai-follow','ai-voice','ai-size-toggle','ai-brief','ai-new-chat'].every(shown));
     check('Ask AI action row fits without wrapping or clipping',headerActions.every(el=>el?.state.visible&&!el.state.clipped&&Math.abs(el.layout.relativeCenter[1]-headerActions[0].layout.relativeCenter[1])<2)&&!inspect(workspace,'#ai-title').state.clipped);
     await clickUi('ai-size-toggle');
     check('compact header actions remain within the panel',await waitUntil(()=>['ai-follow','ai-voice','ai-size-toggle','ai-new-chat','ai-brief','ai-more','ai-close'].every(id=>!inspect(workspace,'#'+id)?.state.clipped)));
@@ -410,7 +418,7 @@ try {
     check('tapping the sent user message reopens the keyboard with the original prompt', recalled.focused && recalled.transcript === 'Make this wall 106 inches');
     browser('type', '');
     await clickUi('ai-close');
-    check('wrist review keeps Ask here within reach',shown('preview-ask-here'));
+    check('wrist review has one way back to Ask AI',shown('proposal-revise')&&!shown('preview-ask-here')&&!shown('ask-ai'));
     check('the dock keeps the proposal summary after Close', summary() === 'Set wall to 106 inches', summary());
     await clickUi('proposal-revise');
     await clickUi('ai-mark');
@@ -465,10 +473,6 @@ try {
   }
 
   if (part === 'reasoning') {
-    await clickUi('ai-room');
-    check('Room view replaces the thread with a small assistant',await waitUntil(()=>shown('room-chat')&&!shown('ai-send')));
-    await clickUi('room-chat');
-    check('Chat restores the composer',await waitUntil(()=>shown('ai-send')&&!shown('room-chat')));
     await send('Hold this request until Stop');
     check('the pending request leaves no duplicate draft in the composer', browser('status').transcript === '');
     check('a pending request offers Stop without Send or Speak', shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());

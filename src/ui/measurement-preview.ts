@@ -162,7 +162,7 @@ export class MeasurementPreview{
       const n=Math.round(d/INCH_M*10);
       if(this.tenths[i]!==n){
         this.tenths[i]=n;
-        this.labels[i]=(height?.bottom===b?'H ':'')+'≈ '+n/10+'″';
+        this.labels[i]=(height?.bottom===b?'H ':'')+'≈ '+n/10+'"';
       }
     }
   }

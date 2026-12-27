@@ -1,5 +1,4 @@
 import { runProposalAction, singleFurnitureMove, syncFurnitureSelection } from './ui/proposal-actions.js';
-import { canSpeak } from './ai/browser-speech.js';
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
 import { roomFloor } from './core/flooring.js';
@@ -8,12 +7,10 @@ import { interaction } from './input/interaction-router.js';
 import { say } from './app/say.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { WorkspaceSystem } from './workspace.js';
-import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
 import { regionForFixture, restoreHiddenRegion, saveHiddenRegion } from './core/hidden-regions.js';
 import { hiddenRegionStatus } from './plan/diminished-view.js';
-import { loadAIConfig, isLiveAI } from './ai/config.js';
 import { saveShowPrefs } from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
 import { clampRegionBrightness, CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
@@ -30,7 +27,7 @@ import {
   setOpeningSill,
 } from './core/ops.js';
 import { editTarget } from './app/edit-target.js';
-import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
+import { isPanelOutOfRange, PanelCompanion, placePanelInFront } from './ui/spatial-panel.js';
 import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
 import { adjustFixture, deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
 import {
@@ -390,19 +387,8 @@ export class InspectorSystem extends createSystem({
     on(this.doc, 'door-center', centerOnWall);
     on(this.doc, 'insp-ask-ai', () => {
       const app = this.app();
-      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'ask');
+      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app);
     });
-    on(this.doc, 'insp-speak', () => {
-      const app = this.app();
-      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'speak');
-    });
-    for (const index of [0, 1])
-      on(this.doc, 'insp-ai-chip-' + index, () => {
-        const app = this.app();
-        if (!app || !isLiveAI(loadAIConfig())) return;
-        const chip = inspectorAIChips(app.getValue(AppState, 'selectedKind') ?? '')[index];
-        if (chip) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'prompt', chip.prompt);
-      });
     on(this.doc, 'wall-space', () => this.openDimension('wall-space'));
 
     on(
@@ -870,7 +856,7 @@ export class InspectorSystem extends createSystem({
     if (!app.getValue(AppState, 'floorPreviewRoom')) return;
     app.setValue(AppState, 'floorPreviewRoom', '');
     app.setValue(AppState, 'floorPreviewFinish', '');
-    this.floorHeading('Floor · Point to preview, tap to apply');
+    this.floorHeading('Floor - Point to preview, tap to apply');
   }
 
   /** Use the router's accepted hit, including children of the button. A
@@ -900,7 +886,7 @@ export class InspectorSystem extends createSystem({
       app.setValue(AppState, 'floorPreviewRoom', id);
       const sample = roomFloor(editTarget().plan.settings, room, finish);
       const label = sample.materialId ? 'Default' : FINISH_NAMES[sample.finish];
-      this.floorHeading('Preview · ' + label + ' · Tap to apply');
+      this.floorHeading('Preview - ' + label + ' - Tap to apply');
       break;
     }
   }
@@ -946,10 +932,7 @@ export class InspectorSystem extends createSystem({
     const key = available && exists ? move ? 'move:' + move.resultId : `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     // Pause the same inspector without resetting its details or its hand-placed pose.
     // Leave numeric entry and the short-lived delete undo action alone.
-    const choices = this.world.getSystem(SpatialSurfaceSystem)?.syncInspector(
-      kind, id, available && !this.typing, interaction.movingObject,
-    );
-    if ((interaction.movingObject || choices) && available && exists && !this.typing) {
+    if (interaction.movingObject && available && exists && !this.typing) {
       this.pauseInspector();
       return;
     }
@@ -979,7 +962,13 @@ export class InspectorSystem extends createSystem({
       this.planVersion = '';
       this.lastLeaderPlan = undefined;
     }
-    if (!key || key === 'undo-delete' || this.typing) return;
+    if (!key || key === 'undo-delete' || this.typing) return this.companion.reset();
+    const panel = this.panel?.object3D;
+    if (interaction.gripPanel === panel) this.companion.reset();
+    else if (panel && this.companion.leftBehind(panel, this.player.head, delta)) {
+      this.companion.reset();
+      this.placeNear(kind, id);
+    }
     const { theta, tx, tz } = appContext().transform;
     if (
       plan !== this.lastLeaderPlan ||
@@ -1107,7 +1096,7 @@ export class InspectorSystem extends createSystem({
       this.doc?.getElementById<UIKit.Text>(el)?.setProperties({ text: value });
     const {store, review} = appContext().session;
     const view = review.isCurrent(store.plan) && (kind === Selection.Fixture || kind === Selection.HiddenRegion)
-      ? review.previewCompareMode === 'before' ? 'Before · ' : 'Preview · '
+      ? review.previewCompareMode === 'before' ? 'Before - ' : 'Preview - '
       : '';
     const show = (el: string, on: boolean) =>
       this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
@@ -1200,16 +1189,6 @@ export class InspectorSystem extends createSystem({
     show('wall-space', spacing);
     show('insp-actions-row', !compact && (editable || center || spacing));
     show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'hidden-region'].includes(kind));
-    const config = loadAIConfig(),
-      live = isLiveAI(config),
-      chips = inspectorAIChips(kind);
-    const speak = live && canSpeak(config);
-    show('insp-ai-row', !quick && live && (speak || chips.length > 0));
-    show('insp-speak', speak);
-    for (let i = 0; i < 2; i++) {
-      show('insp-ai-chip-' + i, live && !!chips[i]);
-      if (chips[i]) text('insp-ai-chip-' + i + '-label', chips[i].label);
-    }
     if (fixture) {
       show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
       const angle = fixture.shape === 'box' ? Math.round(fixture.yaw * 180 / Math.PI) : 0;
@@ -1319,7 +1298,7 @@ export class InspectorSystem extends createSystem({
       const custom = floor.materialId && plan.materials[floor.materialId];
       const inherited = plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
       text('rf-none-label', inherited ? 'Default' : 'No finish');
-      text('room-floor-head', r.locked ? 'Floor · Locked' : 'Floor · Point to preview, tap to apply');
+      text('room-floor-head', r.locked ? 'Floor - Locked' : 'Floor - Point to preview, tap to apply');
       this.doc?.getElementById('rf-none-sample')?.setProperties({
         backgroundColor: FINISH_COLORS[plan.settings.defaultFloorFinish],
         backgroundOpacity: inherited && !plan.settings.defaultFloorMaterialId ? 1 : 0,
@@ -1327,7 +1306,7 @@ export class InspectorSystem extends createSystem({
       text(
         'insp-info',
         face
-          ? `${face.areaSqFt.toFixed(0)} sq ft · ${custom ? custom.name : floor.finish === 'none' ? 'No finish' : FINISH_NAMES[floor.finish] + ' floor'}`
+          ? `${face.areaSqFt.toFixed(0)} sq ft - ${custom ? custom.name : floor.finish === 'none' ? 'No finish' : FINISH_NAMES[floor.finish] + ' floor'}`
           : 'Walls around it are no longer closed.',
       );
       ROOM_CHIPS.forEach((n, i) => {
@@ -1581,6 +1560,8 @@ export class InspectorSystem extends createSystem({
     out.set(w.x, h.z * INCH_M, w.z);
     return true;
   }
+
+  private readonly companion = new PanelCompanion();
 
   private placeInFront(): void {
     this.leader.visible = false;

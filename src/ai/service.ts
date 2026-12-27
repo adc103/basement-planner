@@ -437,7 +437,7 @@ export const aiService = {
                 !fit.flags.includes('no measured floor for height')){
                 const names:Record<string,string>={longSide:'long side',shortSide:'short side',heightAboveFloor:'height above floor',
                   outsideWidth:'outside width',footLength:'foot length',tubeDiameter:'tube diameter'};
-                const sizes=Object.entries(fit.dimensionsIn).map(([key,n])=>(names[key]??key)+' '+Number(n.toFixed(1))+'″');
+                const sizes=Object.entries(fit.dimensionsIn).map(([key,n])=>(names[key]??key)+' '+Number(n.toFixed(1))+'"');
                 const note=measurementNote(fit.flags);
                 return tools.finish({reply:'Estimated '+sizes.join(', ')+'.'+(note?' '+note:''),measurementNote:note});
               }

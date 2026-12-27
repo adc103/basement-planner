@@ -141,7 +141,7 @@ export class CameraBounds{
       const height=Math.round(surfaceProbe.p.y/INCH_M);
       if(height!==this.pointHeight){
         this.pointHeight=height;
-        this.pointText='Point • '+height+'″ above floor';
+        this.pointText='Point • '+height+'" above floor';
       }
       this.labelAt.copy(surfaceProbe.p);
       this.labelAt.y+=.075;

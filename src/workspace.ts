@@ -25,7 +25,6 @@ import { MAX_FILES } from './ai/attachments.js';
 import { type Proposal, type ProposalRequestState } from './core/proposal.js';
 import { copyArtifactProposal } from './core/chat-artifacts.js';
 import { SpatialAIPresence } from './ui/spatial-ai-presence.js';
-import { elementAnchor } from './core/aiSpatial.js';
 import { statusBus } from './app/status-bus.js';
 import { feedback } from './input/feedback.js';
 import { editTarget } from './app/edit-target.js';
@@ -60,7 +59,7 @@ import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceKeyboard } from './ui/workspace-keyboard.js';
 import { interaction } from './input/interaction-router.js';
-import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
+import { isPanelOutOfRange, PanelCompanion, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
 import { WorkspaceCamera } from './ui/workspace-camera.js';
 import { WorkspaceVoice } from './ui/workspace-voice.js';
 import { canSpeak } from './ai/browser-speech.js';
@@ -96,7 +95,7 @@ const PROGRESS: Record<AIProgress, string> = {
   previewMaterial: 'Trying a finish',
   revertChange: 'Restoring the original',
   prepare: 'Getting ready',
-  waiting: 'Working…',
+  waiting: 'Working...',
   checking: 'Checking clearances',
   compiling: 'Building your preview',
   repairing: 'Refining your preview',
@@ -108,7 +107,6 @@ interface RoomQuestion {
   selection: AISelection | null;
   pointed: { x: number; y: number; z: number } | null;
   pointId?: string;
-  shortcut?: boolean;
 }
 
 export class WorkspaceSystem extends createSystem({
@@ -346,11 +344,10 @@ export class WorkspaceSystem extends createSystem({
     };
     this.setCompact(workspacePreferences().compact);
     this.voice.bindMeter(this.doc);
-    on('ai-room',()=>this.setRoomMode(true));
     on('room-chat',()=>this.setRoomMode(false));
     on('room-close',app=>this.closeWorkspace(app));
     on('room-adjust',app=>this.beginMark(app,true));
-    on('room-hide',()=>{if(!this.busy){this.markings.preview.set();this.say('');}});
+    on('room-hide',()=>{if(!this.busy){this.markings.preview.set();this.say('');this.setRoomMode(false);}});
     on('room-save',()=>{
       const {store,review}=appContext().session;
       const reading=this.markings.preview.context();
@@ -362,7 +359,6 @@ export class WorkspaceSystem extends createSystem({
       this.roomNote=linked?'Saved and linked to this room object.':'Saved as tape lines in this plan.';
       feedback.emit('tap','right');
     });
-    on('room-ask',app=>{this.voice.playback.unlock();void this.speak(app);});
     on('room-finish',()=>this.voice.finish());
     on('room-stop',()=>{this.cancelAIRequest();this.cancelVoice();this.say('Stopped.');});
     on('room-camera',app=>this.openRoomCamera(app));
@@ -658,12 +654,12 @@ export class WorkspaceSystem extends createSystem({
       this.keyboard.blur();
     if (this.following && interaction.gripPanel === this.panel?.object3D) this.setFollowing(false);
     this.syncFollower(this.following && show && !marking && !camera);
+    this.keepWithYou(show && !marking && !camera, delta);
     if (show !== this.open) {
       this.open = show;
       if (!show) {this.setOptions(false);this.setRoomMode(false);}
       setPanelActive(this.panel, show && !marking && !camera);
       if (show) {
-        this.ensurePlacement();
         const preferences = workspacePreferences();
         this.voiceReplies = preferences.voiceReplies;
         this.setCompact(preferences.compact);
@@ -729,7 +725,7 @@ export class WorkspaceSystem extends createSystem({
       this.doc?.getElementById('ai-measure-hide')?.setProperties({display:measurement.active?'flex':'none'});
       this.doc?.getElementById('ai-measure-undo')?.setProperties({display:measurement.changed?'flex':'none'});
       const title=measurement.subject??(measurement.count+' span'+(measurement.count===1?'':'s'));
-      this.setText('ai-measurement-label',measurement.active?title+(measurement.changed?' · adjusted':measurement.refined?' · refined':measurement.recognized?' · recognized':' · estimate'):'Recent measurements');
+      this.setText('ai-measurement-label',measurement.active?title+(measurement.changed?' - adjusted':measurement.refined?' - refined':measurement.recognized?' - recognized':' - estimate'):'Recent measurements');
     }
     this.voice.paintMeter(this.doc);
     if (!show) return;
@@ -921,16 +917,32 @@ export class WorkspaceSystem extends createSystem({
     } else panel.removeComponent(Follower);
   }
 
-  private ensurePlacement(): void {
-    if (!this.placed) {
-      this.place();
-      this.placed = true;
-    }
+  private readonly companion = new PanelCompanion();
+  private onScreen = false;
+
+  /**
+   * The window is always where you are: each time it appears (opened, or back from marking or the camera)
+   * and after you walk away from it. Within reach it stays where you put it.
+   */
+  private keepWithYou(onScreen: boolean, delta: number): void {
+    const panel = this.panel?.object3D;
+    const appeared = onScreen && !this.onScreen;
+    this.onScreen = onScreen;
+    if (!panel || !onScreen) return this.companion.reset();
+    if (this.following || interaction.gripPanel === panel) return this.companion.reset();
+    const left = this.companion.leftBehind(panel, this.player.head, delta);
+    if (appeared ? this.placed && !isPanelOutOfRange(panel, this.player.head) : !left) return;
+    this.placed = true;
+    this.companion.reset();
+    this.keyboard?.blur();
+    this.place();
   }
 
   private place(): void {
     const object = this.panel?.object3D;
-    if (object) placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
+    if (!object) return;
+    if (this.roomMode) this.placeRoom();
+    else placePanelInFront(object, this.player.head, WORKSPACE_PLACEMENT);
   }
 
   /**
@@ -1139,21 +1151,14 @@ export class WorkspaceSystem extends createSystem({
     this.voice.playback.stop();
     const config = loadAIConfig();
     const live = isLiveAI(config);
-    const shortcut = !!here?.shortcut;
-    if (shortcut && !live) return say(app, 'Connect a provider in AI Setup first.', 'error');
     this.refreshChatControls(live);
 
     const draft = starter ?? this.transcript;
     const prompt = redactAISecrets(draft.trim());
     if (!prompt) return this.say(live ? 'Enter a request first.' : 'Enter a request first, or try the demo.');
-    // A design shortcut belongs to the selection. Leave the composer's draft,
-    // retry, photos, files, and marks available for its own next message.
-    if (!shortcut) {
-      this.keyboard?.blur();
-      this.retryDraft = null;
-    }
-    const inputs: AttachmentSet = shortcut ? { photos: [], files: [] } : this.attachments;
-    const userMessage = this.chat?.append('user', prompt, inputs.photos.length, inputs.files.length);
+    this.keyboard?.blur();
+    this.retryDraft = null;
+    const userMessage = this.chat?.append('user', prompt, this.attachments.photos.length, this.attachments.files.length);
     if (!live) {
       this.chat?.append(
         'assistant',
@@ -1174,7 +1179,7 @@ export class WorkspaceSystem extends createSystem({
     const kind = here ? here.selection?.kind : this.inspectorSelection?.kind ?? app.getValue(AppState, 'selectedKind');
     const id = here ? here.selection?.id : this.inspectorSelection?.id ?? app.getValue(AppState, 'selectedId');
     this.inspectorSelection = undefined;
-    const marks = shortcut ? [] : structuredClone(this.markings.marks);
+    const marks = structuredClone(this.markings.marks);
     const visible = review.effectivePlan(base);
     const selection = kind && kind !== 'none' && id ? {kind,id} : null;
     const automatic = !!here?.pointId && marks.length===1 && marks[0].id===here.pointId;
@@ -1184,12 +1189,12 @@ export class WorkspaceSystem extends createSystem({
     this.presence.clearFocus();
     this.retakeHint='';
     const request = this.request.start(session, userMessage);
-    const pending = shortcut ? inputs : this.takePendingDraft(draft);
+    const pending = this.takePendingDraft(draft);
     const measurements: string[] = [];
     const startedAt = performance.now();
     let logQuestion: ((outcome: { reply: string } | { error: string }) => Exchange) | undefined;
     let logged: Exchange | undefined;
-    if (!shortcut) this.clearTranscript();
+    this.clearTranscript();
     this.refreshChatControls(true);
     this.say('');
     this.chat?.beginAssistantTurn();
@@ -1215,10 +1220,10 @@ export class WorkspaceSystem extends createSystem({
         answeredBy: tools.answeredBy, tools: tools.calls, thinking: tools.thinking, frames: asked.map(p => p.frame), ...outcome });
       const result=await aiService.ask({
         tools,
-        visibleMeasurement: shortcut ? undefined : this.markings.preview.context(),
+        visibleMeasurement: this.markings.preview.context(),
         lastSubject:validSubject(visible,this.lastSubject),
         passiveSelection:passive,
-        askHere: !shortcut && !!here && (!marks.length || automatic),
+        askHere: !!here && (!marks.length || automatic),
         config,
         voiceMode,
         plan: base,
@@ -1258,7 +1263,7 @@ export class WorkspaceSystem extends createSystem({
       }
       // A rejected shot must not replace the last valid outline or enter
       // model history as a completed measurement. Keep the question editable.
-      if(!shortcut&&(result.retake||(result.action==='openCamera'&&pending.photos.length===1&&!pending.files.length&&
+      if((result.retake||(result.action==='openCamera'&&pending.photos.length===1&&!pending.files.length&&
         !tools.preview&&!result.surface&&!result.proposal&&!tools.edited&&!proposal&&!result.issue))){
         this.chat?.finishAssistantTurn(result.reply,this.request.seconds);
         this.disposePendingDraft();
@@ -1309,12 +1314,10 @@ export class WorkspaceSystem extends createSystem({
           else if(result.measurementNote!==undefined&&this.open&&!here&&!review.activeProposal)this.setRoomMode(true);
         }else if(this.roomMode&&!here)this.setRoomMode(false);
       }
-      if (!shortcut) {
-        this.disposePendingDraft();
-        this.paintPhotos();
-      }
+      this.disposePendingDraft();
+      this.paintPhotos();
       openCamera = result.action === 'openCamera';
-      if(openCamera&&!shortcut&&!pending.photos.length&&!pending.files.length&&!result.proposal){
+      if(openCamera&&!pending.photos.length&&!pending.files.length&&!result.proposal){
         this.updateTranscript(draft);
         saveWorkspacePreferences({draft});
         this.loadedDraft=draft;
@@ -1326,13 +1329,11 @@ export class WorkspaceSystem extends createSystem({
       else logQuestion?.({ error: failure });
       if (this.request.current(request)) {
         this.chat?.popPendingTurn(this.request.message);
-        if (!shortcut) {
-          this.restorePendingDraft();
-          this.retryDraft = this.transcript;
-        }
+        this.restorePendingDraft();
+        this.retryDraft = this.transcript;
         const reason =
           error instanceof Error ? redactAISecrets(error.message) : 'The AI request could not be completed.';
-        this.say(shortcut ? 'Could not load options. ' + reason : 'Could not send: ' + reason + ' Retry or edit your message.', 'error');
+        this.say('Could not send: ' + reason + ' Retry or edit your message.', 'error');
       }
     } finally {
       // A draft that never became an answer does not stay in the room.
@@ -1400,7 +1401,6 @@ export class WorkspaceSystem extends createSystem({
       !warning && result.proposal ? review.previewPlan?.materials : store.plan.materials,
     );
     recordDebugReply(reply, photos, measurements);
-    const shortcut = asked?.shortcut ? asked.selection ?? undefined : undefined;
     if (result.surface) {
       // Preserve the card even when concurrent edits invalidate its anchor.
       const surface = result.surface;
@@ -1414,7 +1414,7 @@ export class WorkspaceSystem extends createSystem({
             (kind, id) => review.resolveReference(kind, id),
             review.changeCount,
           );
-          this.showSurface(snapshot, binding, asked ? cardNote(reply) : undefined, shortcut);
+          this.showSurface(snapshot, binding, asked ? cardNote(reply) : undefined);
         } catch {
           warning = 'The spatial panel target changed. Re-open it or ask again.';
         }
@@ -1442,7 +1442,6 @@ export class WorkspaceSystem extends createSystem({
           ),
           binding,
           note,
-          shortcut,
         );
       }
     }
@@ -1459,18 +1458,9 @@ export class WorkspaceSystem extends createSystem({
     return warning || reply;
   }
 
-  private showSurface(surface: SpatialSurface, binding: { owner: Proposal | null }, note?: string, shortcut?: AISelection): void {
+  private showSurface(surface: SpatialSurface, binding: { owner: Proposal | null }, note?: string): void {
     const system = this.world.getSystem(SpatialSurfaceSystem);
     if (!system) return;
-    if (shortcut) {
-      const app = this.queries.app.entities.values().next().value;
-      if (!app || app.getValue(AppState, 'selectedKind') !== shortcut.kind ||
-          app.getValue(AppState, 'selectedId') !== shortcut.id ||
-          app.getValue(AppState, 'workspaceOpen') || app.getValue(AppState, 'settingsOpen')) {
-        if (app) say(app, 'Options saved in Ask AI.');
-        return;
-      }
-    }
     const { session } = appContext(),
       { store, review } = session;
     try {
@@ -1486,7 +1476,7 @@ export class WorkspaceSystem extends createSystem({
         review.changeCount,
         binding.owner === review.activeProposal && !!binding.owner,
       );
-      const shown = system.show(
+      system.show(
         resolved,
         (action) => {
           const app = this.queries.app.entities.values().next().value;
@@ -1537,18 +1527,11 @@ export class WorkspaceSystem extends createSystem({
           if (action.kind === 'applyProposal' || action.kind === 'discardProposal') {
             if (!binding.owner || review.activeProposal !== binding.owner) return 'No matching active preview.';
             const message = runProposalAction(app, action.kind === 'applyProposal' ? 'apply' : 'discard');
-            if (!review.activeProposal) {
-              binding.owner = null;
-              if (shortcut) system.dismiss();
-            }
+            if (!review.activeProposal) binding.owner = null;
             return message ?? undefined;
           }
           if (action.kind === 'sendPrompt') {
             if (this.busy) return 'Finish the current request first.';
-            if (shortcut) {
-              this.designInPlace(app, shortcut, action.prompt);
-              return 'Thinking...';
-            }
             if (resolved.anchor.kind === 'element')
               this.inspectorSelection = { kind: resolved.anchor.targetKind, id: resolved.anchor.id };
             void this.send(app, action.prompt);
@@ -1595,9 +1578,7 @@ export class WorkspaceSystem extends createSystem({
           subscribe: (fn) => review.subscribe(fn),
         },
         note,
-        shortcut,
       );
-      if (!shown && shortcut) this.say('Open Ask AI to see the saved reply.', 'error');
     } catch (error) {
       this.say(
         'Cannot open panel: ' + redactAISecrets(error instanceof Error ? error.message : String(error)),
@@ -1630,9 +1611,9 @@ export class WorkspaceSystem extends createSystem({
   private async speak(_app: Entity): Promise<void> {
     if (this.busy) return;
     const config = loadAIConfig();
-    if (!isLiveAI(config)) return this.say('Connect a live AI provider in AI Setup to use Speak.');
+    if (!isLiveAI(config)) return this.say('Connect a live AI provider in AI Setup to dictate.');
     if (!canSpeak(config))
-      return this.say('Set a transcription model in AI Setup to use Speak.');
+      return this.say('Set a transcription model in AI Setup to dictate.');
     this.keyboard?.blur();
     const listening = this.voice.listen(config, false, () => {
       this.refreshChatControls(true);
@@ -1674,9 +1655,9 @@ export class WorkspaceSystem extends createSystem({
   private async askHere(app: Entity, hold: boolean, typed?: string): Promise<void> {
     if (this.busy) return say(app, 'Finish the current request first.', 'error');
     const config = loadAIConfig();
-    if (!isLiveAI(config)) return say(app, 'Connect a live AI provider in AI Setup to use Ask here.', 'error');
+    if (!isLiveAI(config)) return say(app, 'Connect a live AI provider in AI Setup to ask by voice.', 'error');
     if (typed === undefined && !canSpeak(config))
-      return say(app, 'Set a transcription model in AI Setup to use Ask here.', 'error');
+      return say(app, 'Set a transcription model in AI Setup to ask by voice.', 'error');
     this.voice.playback.unlock();
     // Ask here needs its focus marker and answer card back.
     if (app.getValue(AppState, 'tool') === Tool.Walkthrough) app.setValue(AppState, 'tool', Tool.Select);
@@ -1716,7 +1697,7 @@ export class WorkspaceSystem extends createSystem({
       say(
         app,
         error instanceof Error && error.name === 'NotAllowedError'
-          ? 'Microphone permission denied. Enable it in the browser to use Ask here.'
+          ? 'Microphone permission denied. Enable it in the browser to ask by voice.'
           : 'Could not record or transcribe. Check the microphone and the speech model in AI Setup.',
         'error',
       );
@@ -1736,26 +1717,11 @@ export class WorkspaceSystem extends createSystem({
     return { origin: this.headPosition, direction: this.headDirection };
   }
 
-  private designInPlace(app: Entity, selection: AISelection, prompt: string): void {
-    const { session } = appContext();
-    const plan = session.review.effectivePlan(session.store.plan);
-    const pointed = elementAnchor(plan, selection.kind, selection.id);
-    if (!roomState.ready || !pointed) return say(app, 'Select the item again to see options.', 'error');
-    void this.send(app, prompt, { viewer: this.captureViewer(), selection, pointed, shortcut: true });
-  }
-
-  openFromInspector(app: Entity, mode: 'ask' | 'speak' | 'prompt', prompt?: string): void {
+  /** Ask AI on an item's panel. The selection stays, so the suggestions and the question are about it. */
+  openFromInspector(app: Entity): void {
     if (this.busy) return say(app, 'Finish the current request first.');
-    const kind = app.getValue(AppState, 'selectedKind'),
-      id = app.getValue(AppState, 'selectedId');
-    if (mode === 'prompt' && prompt && kind && id) return this.designInPlace(app, { kind, id }, prompt);
-    this.inspectorSelection = kind && id ? { kind, id } : undefined;
     app.setValue(AppState, 'workspaceOpen', true);
     app.setValue(AppState, 'tool', Tool.Workspace);
-    if (mode === 'speak') {
-      this.voice.playback.unlock();
-      void this.speak(app);
-    } else this.inspectorSelection = undefined;
   }
   private closeWorkspace(app: Entity): void {
     app.setValue(AppState, 'workspaceOpen', false);
@@ -1872,17 +1838,17 @@ export class WorkspaceSystem extends createSystem({
     const live=isLiveAI(loadAIConfig()), text=this.transcript.trim(), retry=!!this.retakeHint;
     const reading=preview.context();
     const adjust=!!reading&&!count&&!busy&&!retry&&!text;
-    let title='Room assistant',main='Point and hold Y',hint='Release to ask. Or take a photo to measure.';
-    if(!live){main='Connect a provider';hint='Open AI Setup to use the assistant.';}
-    else if(this.voice.busy){main=this.voice.transcribing?'Transcribing…':'Listening…';hint=this.askHeld?'Release Y to send.':'Pause when you finish speaking.';}
+    let title='Measure',main='Take a photo to measure',hint='Or open Ask AI to type or say what you need.';
+    if(!live){main='Connect a provider';hint='Open AI Setup to use Ask AI.';}
+    else if(this.voice.busy){main=this.voice.transcribing?'Transcribing...':'Listening...';hint=this.askHeld?'Release Y to send.':'Pause when you finish speaking.';}
     else if(this.request.busy){main=PROGRESS[stage??'waiting'];hint='You can keep looking around.';}
     else if(this.statusKind==='error'){main='Try again';hint=this.roomStatus;}
     else if(retry){main='Retake photo';hint=this.retakeHint;}
     else if(text||count){
       main=count?(count===1?'Photo ready':count+' photos ready'):'Ready to send';
-      hint=text?headsetText(text).slice(0,115):count===1?'Measure this object or ask a question.':'Open Chat to review your photos.';
+      hint=text?headsetText(text).slice(0,115):count===1?'Measure this object or ask a question.':'Open Ask AI to review your photos.';
     }else if(reading){
-      title=(reading.subject||'Measurement')+(preview.changed?' · Adjusted':' · Estimate');
+      title=(reading.subject||'Measurement')+(preview.changed?' - Adjusted':' - Estimate');
       main=readingTitle(reading);
       hint=this.roomNote||'Adjust the outline or save the lines to your plan.';
     }else if(this.roomStatus)hint=this.roomStatus;
@@ -1892,7 +1858,7 @@ export class WorkspaceSystem extends createSystem({
     this.setText('room-camera-label',retry||count===1?'Retake':'Camera');
     this.setText('room-submit',text?'Send':'Measure');
     const buttons:Record<string,boolean>={
-      ask:live&&!busy&&!retry&&!text&&count<=1,measure:live&&!busy&&!retry&&(!!text||count===1),
+      measure:live&&!busy&&!retry&&(!!text||count===1),
       camera:!busy&&count<=1,adjust,save:adjust,hide:adjust,finish:this.voice.busy&&!this.voice.transcribing,
       stop:busy||speaking
     };

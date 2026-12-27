@@ -90,13 +90,13 @@ function objectCaption(preset: ObjectPreset): string {
   if (preset.shape === 'point') {
     const surface = preset.surface === 'floor-or-wall' ? 'floor or wall' : preset.surface;
     const height = typeof preset.elevation === 'number' && preset.elevation > 0
-      ? ' · ' + formatLength(preset.elevation) + ' high' : '';
-    return preset.label + ' · ' + surface + height;
+      ? ' - ' + formatLength(preset.elevation) + ' high' : '';
+    return preset.label + ' - ' + surface + height;
   }
   const { width, depth, height } = preset.dimensions;
-  if (preset.shape === 'rect') return preset.label + ' · wall · ' + width + ' × ' + height + ' in';
-  if (height === 'joists') return preset.label + ' · ' + width + ' × ' + depth + ' in · floor to joists';
-  return preset.label + ' · floor · ' + width + ' × ' + depth + ' × ' + height + ' in';
+  if (preset.shape === 'rect') return preset.label + ' - wall - ' + width + ' x ' + height + ' in';
+  if (height === 'joists') return preset.label + ' - ' + width + ' x ' + depth + ' in - floor to joists';
+  return preset.label + ' - floor - ' + width + ' x ' + depth + ' x ' + height + ' in';
 }
 
 const OBJECT_HINTS: Record<ObjectPreset['shape'], string> = {
@@ -299,7 +299,6 @@ export class MenuSystem extends createSystem({
       'display',
       'view-scan',
       'tool-done',
-      'ask-here',
       'undo',
       'redo',
       ...Object.values(LAYERS).map((l) => l.button),
@@ -460,9 +459,6 @@ export class MenuSystem extends createSystem({
     );
     on('ai-background-finish', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'finish')));
     on('ai-background-stop', () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'stop')));
-    // Ask here: talk about what the right hand points at; a pause sends. (Controllers: hold left Y.)
-    for (const id of ['ask-here', 'preview-ask-here'])
-      on(id, () => this.withApp((app) => app.setValue(AppState, 'workspaceVoiceCommand', 'ask-here')));
     on('hide-area', () =>
       this.withApp((app) => {
         this.setTool(app, Tool.HideArea);
@@ -682,7 +678,7 @@ export class MenuSystem extends createSystem({
     if (!tour) return;
     const choice = tour.choice;
     this.layoutChip = choice ? 'Saved ' + tour.number + '/' + tour.count : 'Current';
-    const title = this.layoutChip + '  ·  ' + variantName(choice?.name ?? tour.currentName, 32);
+    const title = this.layoutChip + ' - ' + variantName(choice?.name ?? tour.currentName, 32);
     this.doc?.getElementById<UIKit.Text>('layout-title')?.setProperties({ text: title });
     this.doc?.getElementById<UIKit.Text>('layout-compare-label')?.setProperties({ text: choice ? 'Show current' : 'Show saved' });
     this.doc?.getElementById('layout-navigation')?.setProperties({ display: tour.count ? 'flex' : 'none' });

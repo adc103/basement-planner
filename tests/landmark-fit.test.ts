@@ -56,7 +56,7 @@ it('answers a simple photo measurement in one model turn with an editable previe
   });
   vi.spyOn(client,'createAIClient').mockReturnValue({complete,answeredBy:'test',sdk:{} as ReturnType<typeof client.createAIClient>['sdk']});
   const result=await aiService.ask({tools,photos,plan,marks:[],selection:null,prompt:'Measure this panel',config:defaultAIConfig()});
-  expect(result.reply).toContain('39.4″');
+  expect(result.reply).toContain('39.4"');
   expect(complete).toHaveBeenCalledOnce();
   expect(draft).toHaveBeenCalledOnce();
   expect(tools.previewFrame).toBe(frame);
