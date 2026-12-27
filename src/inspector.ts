@@ -11,8 +11,8 @@ import { inspectorAIChips } from './core/inspectorAI.js';
 import { openRoomKeyboard } from './ui/workspace-keyboard.js';
 import { bindTypingKey } from './ui/typing-key.js';
 import { regionForFixture } from './core/hidden-regions.js';
-import { alignedCapture, DiminishedViewSystem, hiddenRegionStatus, NO_SCAN_HINT } from './plan/diminished-view.js';
-import { canInpaint, loadAIConfig, isLiveAI } from './ai/config.js';
+import { hiddenRegionStatus } from './plan/diminished-view.js';
+import { loadAIConfig, isLiveAI } from './ai/config.js';
 import { saveShowPrefs } from './app/show-layers.js';
 import { slideWallTo } from './core/slide.js';
 import { clampRegionBrightness, CUTOUT_COLORS, CUTOUT_DEFAULT_COLOR } from './core/plan.js';
@@ -70,7 +70,7 @@ import {
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Finish, type Plan } from './core/plan.js';
+import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Finish, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
 import { FINISH_COLORS, FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
@@ -260,22 +260,37 @@ export class InspectorSystem extends createSystem({
       app.setValue(AppState, 'showHiddenRegions', true);
       saveShowPrefs(app);
       this.select(app, Selection.HiddenRegion, region.id);
-      say(this.app(), alignedCapture() ? 'Visual hide only. Physical object remains.' : NO_SCAN_HINT, 'done');
     });
-    for (const field of ['width', 'depth', 'height', 'z'] as const)
-      for (const step of [-6, 6])
-        on(this.doc, 'insp-hidden-' + field + (step < 0 ? '-less' : '-more'), () => {
-          const id = this.app()?.getValue(AppState, 'selectedId');
-          if (!id) return;
-          store().edit('Resize hidden region', (d) => {
-            const r = d.hiddenRegions.find((r) => r.id === id);
-            if (!r || r.locked) return;
-            r[field] =
-              field === 'z'
-                ? Math.max(0, Math.min(24000, r[field] + step))
-                : Math.max(6, Math.min(240, r[field] + step));
-          });
+    const editHidden = (label: string, change: (r: HiddenRegion) => void) => {
+      const id = this.app()?.getValue(AppState, 'selectedId');
+      if (id)
+        store().edit(label, (d) => {
+          const r = d.hiddenRegions.find((r) => r.id === id);
+          if (r && !r.locked) change(r);
         });
+    };
+    for (const field of ['width', 'depth', 'height', 'z'] as const)
+      on(this.doc, 'insp-hidden-' + field, () => this.openDimension('hidden-' + field));
+    for (const [button, step] of [['less', -1], ['more', 1]] as const) {
+      on(this.doc, 'insp-hidden-z-' + button, () =>
+        editHidden('Raise hidden area', (r) => {
+          r.z = Math.max(0, Math.min(24000, r.z + step * 6));
+        }),
+      );
+      on(this.doc, 'insp-hidden-turn-' + button, () =>
+        editHidden('Turn hidden area', (r) => {
+          // To the next 15 degrees, so a box that follows a real wall can still be squared up.
+          const at = (r.yaw * 12) / Math.PI;
+          r.yaw = (((step > 0 ? Math.floor(at + 1.001) : Math.ceil(at - 1.001)) * Math.PI) / 12) % (2 * Math.PI);
+        }),
+      );
+    }
+    for (const mode of ['auto', 'planned', 'ghost'] as const)
+      on(this.doc, 'insp-hidden-mode-' + mode, () =>
+        editHidden('Change what a hidden area shows', (r) => {
+          r.mode = mode;
+        }),
+      );
     for (const delta of [-0.15, 0.15])
       on(this.doc, 'insp-hidden-brightness-' + (delta < 0 ? 'less' : 'more'), () => {
         const id = this.app()?.getValue(AppState, 'selectedId');
@@ -286,35 +301,6 @@ export class InspectorSystem extends createSystem({
             region.brightness = clampRegionBrightness(Math.round((region.brightness + delta) * 100) / 100);
         });
       });
-    on(this.doc, 'insp-hidden-rotate', () => {
-      const id = this.app()?.getValue(AppState, 'selectedId');
-      if (id)
-        store().edit('Rotate hidden region', (d) => {
-          const r = d.hiddenRegions.find((r) => r.id === id);
-          if (r && !r.locked) r.yaw = (r.yaw + Math.PI / 4) % (2 * Math.PI);
-        });
-    });
-    on(this.doc, 'insp-hidden-mode', () => {
-      const id = this.app()?.getValue(AppState, 'selectedId');
-      if (id)
-        store().edit('Change hidden fill', (d) => {
-          const r = d.hiddenRegions.find((r) => r.id === id);
-          if (r && !r.locked) r.mode = r.mode === 'auto' ? 'planned' : r.mode === 'planned' ? 'ghost' : 'auto';
-        });
-    });
-    on(this.doc, 'insp-hidden-inpaint', () => {
-      const id = this.app()?.getValue(AppState, 'selectedId');
-      if (id && alignedCapture() && canInpaint(loadAIConfig())) {
-        const r = store().plan.hiddenRegions.find((r) => r.id === id);
-        if (!r || r.locked) return;
-        if (r.mode !== 'auto')
-          store().edit('Use scan fill', (d) => {
-            const region = d.hiddenRegions.find((r) => r.id === id);
-            if (region) region.mode = 'auto';
-          });
-        this.world.getSystem(DiminishedViewSystem)?.retry(id);
-      }
-    });
     on(this.doc, 'insp-hidden-restore', () => {
       const app = this.app(),
         id = app?.getValue(AppState, 'selectedId');
@@ -327,7 +313,7 @@ export class InspectorSystem extends createSystem({
       });
       const fixture = region.fixtureId && store().plan.fixtures.find((f) => f.id === region.fixtureId);
       this.select(app, fixture ? Selection.Fixture : Selection.None, fixture ? fixture.id : '');
-      say(this.app(), 'Real object restored.', 'done');
+      say(this.app(), 'Showing the real object.', 'done');
     });
     on(this.doc, 'insp-material-target', () => {
       this.materialCeiling = !this.materialCeiling;
@@ -1189,29 +1175,26 @@ export class InspectorSystem extends createSystem({
     if (kind === Selection.HiddenRegion) {
       const region = plan.hiddenRegions.find((r) => r.id === id)!;
       text('insp-title', 'Hidden: ' + region.label);
-      text('insp-info', hiddenRegionStatus(id));
+      const now = hiddenRegionStatus(id);
+      show('insp-info', false);
+      text('insp-hidden-status', now.title);
+      text('insp-hidden-detail', now.detail);
+      this.doc?.getElementById('insp-hidden-dot')?.setProperties({
+        backgroundColor: now.tone === 'good' ? '#288c70' : now.tone === 'busy' ? '#f6b94f' : '#899597',
+      });
       only('insp-hidden-row');
-      for (const [field, label] of [
-        ['width', 'Width'],
-        ['depth', 'Depth'],
-        ['height', 'Height'],
-        ['z', 'Elevation'],
-      ] as const) {
-        text('insp-hidden-' + field + '-value', label + ' ' + formatLength(region[field]));
-        for (const n of ['less', 'more'])
-          this.doc?.getElementById('insp-hidden-' + field + '-' + n)?.setProperties({ disabled: region.locked });
-      }
-      text('insp-hidden-brightness-value', 'Brightness ' + Math.round(region.brightness * 100) + '%');
-      this.doc
-        ?.getElementById('insp-hidden-brightness-less')
-        ?.setProperties({ disabled: region.locked || region.brightness <= 0.2 });
-      this.doc
-        ?.getElementById('insp-hidden-brightness-more')
-        ?.setProperties({ disabled: region.locked || region.brightness >= 1.8 });
-      text('insp-hidden-mode-label', 'Fill: ' + region.mode[0].toUpperCase() + region.mode.slice(1));
-      show('insp-hidden-inpaint', alignedCapture() && canInpaint(loadAIConfig()));
-      for (const btn of ['rotate', 'mode', 'restore', 'inpaint'])
-        this.doc?.getElementById('insp-hidden-' + btn)?.setProperties({ disabled: region.locked });
+      for (const field of ['width', 'depth', 'height', 'z'] as const)
+        text('insp-hidden-' + field + '-value', formatLength(region[field]));
+      text('insp-hidden-turn-value', (((Math.round((region.yaw * 180) / Math.PI) % 360) + 360) % 360) + '°');
+      text('insp-hidden-brightness-value', Math.round(region.brightness * 100) + '%');
+      for (const mode of ['auto', 'planned', 'ghost']) pick('insp-hidden-mode-' + mode, region.mode === mode);
+      const stopped: Record<string, boolean> = {
+        'z-less': region.z <= 0,
+        'brightness-less': region.brightness <= 0.2 || region.mode === 'ghost',
+        'brightness-more': region.brightness >= 1.8 || region.mode === 'ghost',
+      };
+      for (const btn of ['width', 'depth', 'height', 'z', 'z-less', 'z-more', 'turn-less', 'turn-more', 'brightness-less', 'brightness-more', 'mode-auto', 'mode-planned', 'mode-ghost', 'restore'])
+        this.doc?.getElementById('insp-hidden-' + btn)?.setProperties({ disabled: region.locked || !!stopped[btn] });
     } else if (kind === Selection.Wall) {
       const w = plan.walls.find((x) => x.id === id)!;
       text('insp-title', w.kind === 'existing' ? 'Real wall' : 'Planned wall');
@@ -1387,7 +1370,7 @@ export class InspectorSystem extends createSystem({
   private cutStatus(kind: string, id: string): string {
     const plan = editTarget().plan;
     if (kind === Selection.HiddenRegion)
-      return hiddenRegionStatus(id) + '|' + (alignedCapture() && canInpaint(loadAIConfig()));
+      return hiddenRegionStatus(id).title;
     if (kind === Selection.Cutout) return previewStatus(id);
     if (kind === Selection.Wall && plan.walls.find((w) => w.id === id)?.demolish) return previewStatus(id);
     if (kind === Selection.Door) {
@@ -1630,6 +1613,18 @@ export class InspectorSystem extends createSystem({
         key === 'z' ? 0 : 0.25,
         2400,
         (v) => store.edit('Resize fixture', (d) => (adjustFixture(d, id, { [key]: v }), true)),
+      );
+    }
+    const hidden = plan.hiddenRegions.find((x) => x.id === id);
+    if (hidden && !hidden.locked && field.startsWith('hidden-')) {
+      const key = field.slice(7) as 'width' | 'depth' | 'height' | 'z';
+      return spec(key === 'z' ? 'Off floor' : 'Box ' + key, hidden[key], key === 'z' ? 0 : 6, key === 'z' ? 120 : 240, (v) =>
+        store.edit('Resize hidden area', (d) => {
+          const r = d.hiddenRegions.find((r) => r.id === id);
+          if (!r || r.locked) return false;
+          r[key] = v;
+          return true;
+        }),
       );
     }
     if (field === 'ceiling') {

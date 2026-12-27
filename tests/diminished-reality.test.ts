@@ -1,6 +1,6 @@
 import { addWallBetween } from '../src/core/ops';
 import {describe,it,expect,vi} from 'vitest';
-import {CanvasTexture,Mesh,MeshBasicMaterial,OrthographicCamera,PlaneGeometry,Vector3,VisibilityState,type World} from '@iwsdk/core';
+import {type Mesh,type MeshBasicMaterial,Vector3,VisibilityState,type World} from '@iwsdk/core';
 import {HiddenRegionSchema,PlanSchema,createEmptyPlan} from '../src/core/plan';
 import {applyProposal,ProposalReview,ProposalSchema} from '../src/core/proposal';
 import {buildAIContext} from '../src/core/aiContext';
@@ -12,10 +12,8 @@ import {hiddenClip,writeHiddenClip} from '../src/capture/hidden-portals';
 import {PlanStore} from '../src/core/store';
 import {IDENTITY} from '../src/core/alignment';
 import {INCH_M} from '../src/core/units';
-import {defaultAIConfig,normalizeAIConfig} from '../src/ai/config';
-import {inpaintSurface} from '../src/ai/inpaint';
 import type {HideFill} from '../src/core/hide-fill';
-import {DiminishedView,DiminishedViewSystem,configureHiddenSnapshotCamera,hiddenSnapshotMask,hiddenRegionStatus,hiddenMaskPixels,featherPatchAlpha,specForFloor,specsForWalls,specsFor,hideTarget,sameFill,fillKey,HIDDEN_CONTEXT_SCALE} from '../src/plan/diminished-view';
+import {DiminishedView,DiminishedViewSystem,hiddenRegionStatus,hiddenStatusFor,hideTarget,HIDDEN_STATUS,type HiddenState} from '../src/plan/diminished-view';
 import {roomState} from '../src/app/plan-space';
 import { setAppContext } from '../src/app/context';
 import { statusBus } from '../src/app/status-bus';
@@ -60,40 +58,7 @@ describe('hidden regions',()=>{
   expect(picked?.region.id).toBe(r.id);
  });
 });
-describe('inpainting snapshot projection',()=>{
- it.each([[108,60,84,36],[60,108,36,84]])('clips a surface slab and preserves physical scale in a square %s by %s inch snapshot',(width,height,maskWidth,maskHeight)=>{
-  const cam=new OrthographicCamera(),span=Math.max(width,height)*INCH_M;
-  configureHiddenSnapshotCamera(cam,width*INCH_M,height*INCH_M);
-  expect(cam.near).toBeCloseTo(11.65);expect(cam.far).toBeCloseTo(12.35);
-  expect(cam.left).toBeCloseTo(-span/2);expect(cam.right).toBeCloseTo(span/2);
-  expect(cam.bottom).toBeCloseTo(-span/2);expect(cam.top).toBeCloseTo(span/2);
-  expect(cam.right-cam.left).toBe(span);expect(cam.top-cam.bottom).toBe(span);
-  expect((cam.right-cam.left)/(cam.top-cam.bottom)).toBe(1);
-  const {mw,mh,x,y}=hiddenSnapshotMask({width:width*INCH_M,height:height*INCH_M,maskWidth:maskWidth*INCH_M,maskHeight:maskHeight*INCH_M,offsetX:4*INCH_M,offsetY:-3*INCH_M});
-  expect(mw/mh).toBeCloseTo(maskWidth/maskHeight);
-  expect(mw).toBeCloseTo(512*maskWidth/Math.max(width,height));
-  expect(mh).toBeCloseTo(512*maskHeight/Math.max(width,height));
-  expect(x+mw/2).toBeCloseTo(256+512*4/Math.max(width,height));
-  expect(y+mh/2).toBeCloseTo(256+512*3/Math.max(width,height));
- });
-});
-describe('inpainting',()=>{
- const config={...defaultAIConfig('openrouter'),apiKey:'mock-token'},url='data:image/png;base64,AQIDBA==';
- it('posts multimodal masked input to OpenRouter and decodes the returned data URL',async()=>{
-  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(Response.json({choices:[{message:{images:[{image_url:{url}}]}}]}));
-  const result=await inpaintSurface(config,url,url,'floor',undefined,fetcher);
-  expect(result?.type).toBe('image/png');expect(Array.from(new Uint8Array(await result!.arrayBuffer()))).toEqual([1,2,3,4]);
-  const [endpoint,init]=fetcher.mock.calls[0];expect(endpoint).toBe('https://openrouter.ai/api/v1/chat/completions');
-  expect(JSON.parse(String(init?.body))).toMatchObject({model:'google/gemini-3.1-flash-image-preview',modalities:['image','text'],messages:[{role:'user',content:[{type:'text'},{type:'image_url',image_url:{url}},{type:'image_url',image_url:{url}}]}]});
-  expect(normalizeAIConfig({...config,imageModel:'custom/image'}).imageModel).toBe('custom/image');
- });
- it('returns neutral-fallback signals on HTTP, JSON, invalid image, and no provider',async()=>{
-  for(const result of [new Response('failed',{status:503}),new Response('invalid'),Response.json({choices:[]})])expect(await inpaintSurface(config,url,url,'wall',undefined,vi.fn<typeof fetch>().mockResolvedValue(result))).toBeNull();
-  const fetcher=vi.fn<typeof fetch>();expect(await inpaintSurface(defaultAIConfig(),url,url,'floor',undefined,fetcher)).toBeNull();expect(fetcher).not.toHaveBeenCalled();
-  const abort=new AbortController();abort.abort();await expect(inpaintSurface(config,url,url,'floor',abort.signal,fetcher)).rejects.toMatchObject({name:'AbortError'});
- });
-});
-it('keeps stencil bits independent, reuses the region cache and disposes render targets, patch textures and geometry',()=>{
+it('keeps stencil bits independent, reuses the region cache and disposes textures and geometry',()=>{
  expect(writeHiddenStencil.stencilWriteMask&testOpeningStencil.stencilFuncMask).toBe(0);expect(testHiddenStencil.stencilFuncMask).toBe(2);
  const world={createTransformEntity:(object3D:Mesh,parent?:{parent?:{object3D:Mesh}})=>{
   parent?.parent?.object3D.add(object3D);return {object3D,active:true,addComponent:vi.fn(),removeComponent:vi.fn(),dispose:()=>object3D.removeFromParent()};
@@ -113,21 +78,20 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  view.paint(true, head, false, '', 1);
  expect(entry.mask.visible).toBe(false);
  expect(entry.border.visible).toBe(true);
- expect(hiddenRegionStatus(r.id)).toBe('Getting close. Showing the real object.');
+ expect(hiddenRegionStatus(r.id)).toBe(HIDDEN_STATUS.near);
  expect(statusBus.toast(2)).toBe('Getting close. Showing the real object.');
  head.x = (r.x + r.width / 2 + 40) * INCH_M;
  view.paint(true, head, false, '', 3);
  expect(entry.mask.visible).toBe(true);
  statusBus.reset();
- const texture=new CanvasTexture({} as HTMLCanvasElement),geo=new PlaneGeometry(),mat=new MeshBasicMaterial({map:texture}),mesh=new Mesh(geo,mat);
- entry.patches.push({ mesh, texture });
- entry.attempted = true;
+ view.show([fillFor(r.id)], () => hiddenBoundsSignature(r));
+ const shown = entry.shown!, [picture] = shown.pictures;
  const fallbackRed = entry.backdrop.material.color.r;
  const dim = {...r, brightness: .55};
  view.sync({...plan, hiddenRegions: [dim]});
  expect(entry.backdrop.material.color.r).toBeCloseTo(fallbackRed * .55);
- expect(mat.color.r).toBeCloseTo(.55);
- const dispose = [texture, geo, mat].map(x => vi.spyOn(x, 'dispose'));
+ expect(picture!.material.color.r).toBeCloseTo(.55);
+ const dispose = [shown.textures[0]!, picture!.geometry, picture!.material].map(x => vi.spyOn(x, 'dispose'));
  view.sync({...plan, hiddenRegions: [{...dim, x: 80}]});
  for (const d of dispose) expect(d).toHaveBeenCalledOnce();
  expect(view.entries.get(r.id)).toBe(entry);
@@ -136,8 +100,8 @@ it('keeps stencil bits independent, reuses the region cache and disposes render 
  view.paint(true, head, false, '', 4);
  expect(entry.mask.visible).toBe(false);
  expect(entry.border.visible).toBe(true);
- const next=view.entries.get(r.id)!;const target=vi.spyOn(view.snapshot.target,'dispose'),box=vi.spyOn(next.mask.geometry,'dispose'),mask=vi.spyOn(next.mask.material as MeshBasicMaterial,'dispose');
- view.dispose();for(const d of [target,box,mask])expect(d).toHaveBeenCalledOnce();expect(view.entries.size).toBe(0);
+ const next=view.entries.get(r.id)!;const box=vi.spyOn(next.mask.geometry,'dispose'),mask=vi.spyOn(next.mask.material as MeshBasicMaterial,'dispose');
+ view.dispose();for(const d of [box,mask])expect(d).toHaveBeenCalledOnce();expect(view.entries.size).toBe(0);
 });
 
 it('keeps whole-floor visibility off when a hidden region uses a planned floor finish', () => {
@@ -151,7 +115,7 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
  };
  const paint = vi.fn(() => 1);
  const system = Object.assign(Object.create(DiminishedViewSystem.prototype), {
-   view: { sync: vi.fn(), paint },
+   view: { sync: vi.fn(), paint, ready: () => false },
    queries: { app: { entities: new Set([app]) } },
    world: { visibilityState: { peek: () => VisibilityState.Visible } },
    player: { head: { getWorldPosition: (out: Vector3) => out.set(0, 1.6, 0) } },
@@ -165,25 +129,6 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
    expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
  } finally { roomState.ready = ready; session.dispose(); }
 });
-
-it('renders a 2.5x context with a binary mask and smooth alpha feather',()=>{
- const spec=specForFloor(r);expect(spec.width/spec.maskWidth).toBeCloseTo(HIDDEN_CONTEXT_SCALE);expect(spec.height/spec.maskHeight).toBeCloseTo(2.5);
- const mask=hiddenMaskPixels(spec);expect(mask[0]).toBe(0);expect(mask[(256*512+256)*4]).toBe(255);expect(mask[3]).toBe(255);
- const rgba=new Uint8ClampedArray(20*20*4).fill(255);featherPatchAlpha(rgba,20,20,5,5);
- expect(rgba[3]).toBe(0);expect(rgba[(10*20+10)*4+3]).toBe(255);expect(rgba[(10*20+2)*4+3]).toBeGreaterThan(0);expect(rgba[(10*20+2)*4+3]).toBeLessThan(255);
-});
-
-it('includes both adjacent physical walls for a corner hide',()=>{
- const store=new PlanStore(createEmptyPlan());
- store.edit('corner',d=>{
-  addWallBetween(d,{x:28,y:-138},{x:28,y:0},{kind:'existing',height:96,thickness:4});
-  addWallBetween(d,{x:28,y:-138},{x:180,y:-138},{kind:'existing',height:96,thickness:4});
- });
- const specs=specsForWalls(store.plan,r);
- expect(specs).toHaveLength(2);
- expect(specs.every(s=>s.width>=s.maskWidth&&s.height>=s.maskHeight)).toBe(true);
-});
-
 
 const fillFor=(id:string):HideFill=>{
  const tri=()=>new Float32Array([0,0,0, 1,0,0, 0,1,0]);
@@ -219,14 +164,19 @@ it('shows the scan in place of a hidden object by itself, without an image model
  view.show([fillFor(r.id)],()=>hiddenBoundsSignature(r));expect(view.ready(r.id)).toBe(false);
  view.dispose();
 });
-it('asks an image model only when told to, over the scan fill',()=>{
- const view=new DiminishedView(fakeWorld()),plan=applyProposal(createEmptyPlan(),wrap(hide));view.sync(plan);
- const entry=view.entries.get(r.id)!;view.show([fillFor(r.id)],()=>hiddenBoundsSignature(r));
- expect(entry.wantsImage).toBe(false);
- view.retry(r.id);expect(entry).toMatchObject({wantsImage:true,fresh:false});
- entry.patches.push({mesh:new Mesh(new PlaneGeometry(),new MeshBasicMaterial()),texture:new CanvasTexture({} as HTMLCanvasElement)});
- view.retry(r.id);expect(entry.fresh).toBe(true);expect(entry.patches).toHaveLength(0);expect(view.ready(r.id)).toBe(true);
- view.dispose();
+it('says what a hidden area is really doing',()=>{
+ const base:HiddenState={on:true,mode:'auto',near:false,scan:true,chosen:true,ready:false,failed:false};
+ const now=(over:Partial<HiddenState>)=>hiddenStatusFor({...base,...over});
+ expect(now({})).toBe(HIDDEN_STATUS.working);expect(now({}).tone).toBe('busy');
+ expect(now({ready:true})).toBe(HIDDEN_STATUS.scan);
+ expect(now({failed:true})).toBe(HIDDEN_STATUS.failed);
+ expect(now({ready:true,failed:true})).toBe(HIDDEN_STATUS.scan);
+ expect(now({chosen:false})).toBe(HIDDEN_STATUS.limit);
+ expect(now({scan:false})).toBe(HIDDEN_STATUS.noScan);
+ expect(now({mode:'planned',scan:false})).toBe(HIDDEN_STATUS.planned);
+ expect(now({mode:'planned',near:true})).toBe(HIDDEN_STATUS.near);
+ expect(now({mode:'ghost',near:true})).toBe(HIDDEN_STATUS.outline);
+ expect(now({on:false,ready:true})).toBe(HIDDEN_STATUS.off);
 });
 it('tells the scan worker about the real walls beside it, even one marked for removal',()=>{
  const store=new PlanStore(createEmptyPlan());
@@ -297,29 +247,4 @@ it('covers a little past the sides and top, with the scan portal to match',()=>{
  expect([half.x,half.y,half.z]).toEqual(mask.scale.toArray().map(v=>expect.closeTo(v/2)));
  expect(center.y).toBeCloseTo(mask.position.y);
  writeHiddenClip([],IDENTITY);view.dispose();
-});
-it('drops a paid fill only when the surfaces behind the area change',()=>{
- const store=hiddenCouch(),view=new DiminishedView(fakeWorld());view.sync(store.plan);
- const entry=[...view.entries.values()][0]!;
- const fill=()=>{entry.attempted=true;entry.specs=specsFor(store.plan,entry.region);
-  entry.patches.push({mesh:new Mesh(new PlaneGeometry(),new MeshBasicMaterial()),texture:new CanvasTexture({} as HTMLCanvasElement)});};
- fill();
- store.edit('paint',d=>{d.walls[1]!.paint='white';});view.sync(store.plan);
- store.edit('far wall',d=>{addWallBetween(d,{x:600,y:0},{x:700,y:0},{kind:'new',height:96,thickness:4});});view.sync(store.plan);
- store.refreshScanFixtures(p=>reconcileScanFixtures(p,[{...scanned(61),id:'jitter'}]));view.sync(store.plan);
- expect(entry.region.x).toBe(61);expect(entry.patches).toHaveLength(1);
- store.refreshScanFixtures(p=>reconcileScanFixtures(p,[{...scanned(156),id:'moved'}]));view.sync(store.plan);
- expect(entry.patches).toHaveLength(0);expect(entry.attempted).toBe(false);
- fill();
- store.edit('take the wall out',d=>{d.walls[0]!.demolish=true;});view.sync(store.plan);
- expect(entry.patches).toHaveLength(0);
- view.dispose();
-});
-it('names a saved fill by scan, placement, model and patch',()=>{
- const [floor,wall]=specsFor(hiddenCouch().plan,HiddenRegionSchema.parse({...r,x:60}));
- const key=fillKey('scan:0,0,0','model-a',floor!);
- expect(fillKey('scan:0,0,0','model-a',specForFloor({...r,x:60}))).toBe(key);
- expect(new Set([key,fillKey('scan:1,0,0','model-a',floor!),fillKey('scan:0,0,0','model-b',floor!),fillKey('scan:0,0,0','model-a',wall!),
-  fillKey('scan:0,0,0','model-a',specForFloor({...r,x:80}))]).size).toBe(5);
- expect(sameFill([floor!],[floor!,wall!])).toBe(false);
 });

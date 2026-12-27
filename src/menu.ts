@@ -468,7 +468,7 @@ export class MenuSystem extends createSystem({
         this.setTool(app, Tool.HideArea);
         this.setGroup(null);
         if (app.getValue(AppState, 'tool') === Tool.HideArea)
-          say(app, 'Point at the floor and pinch to place a hidden area.');
+          say(app, 'Point at the floor by the thing you want to hide, then pinch.');
       }),
     );
     on('ai-mark-done', () => this.withApp((app) => app.setValue(AppState, 'workspaceMarking', false)));

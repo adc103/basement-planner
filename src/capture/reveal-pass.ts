@@ -30,7 +30,7 @@ const SCAN_BIT = 4;
 const RING_BITS = [8, 16] as const;
 export const HIDDEN_ORDER = {
   mask: -97.9, reset: -97.8, backdrop: -97.7, planes: -97.6, scanReset: -97.58, backing: -97.57, under: -97.55,
-  block: -97.53, patches: -97.5, inpaint: -97.49, splats: -97.4, soften: -97.35, border: 23,
+  block: -97.53, patches: -97.5, splats: -97.4, soften: -97.35, border: 23,
 } as const;
 export const writeHiddenStencil = { stencilWrite: true, stencilRef: HIDDEN_BIT, stencilWriteMask: HIDDEN_BIT, stencilZPass: ReplaceStencilOp };
 export const testHiddenStencil = { stencilWrite: true, stencilWriteMask: 0, stencilFunc: EqualStencilFunc, stencilFuncMask: HIDDEN_BIT, stencilRef: HIDDEN_BIT };

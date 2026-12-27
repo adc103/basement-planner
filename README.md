@@ -138,9 +138,10 @@ page with **Import capture**, then line it up with **Align photo capture**
   from the same surface around it, and its shadow is lifted. It takes a few
   seconds; until then, and without a scan, the planned finishes show. Large
   things that cover most of a surface (a sectional on a rug) leave little to
-  rebuild from: with an image model connected, **AI fill** redoes those. AI fills
-  are saved in this browser, so the same spot is not paid for twice. The area
-  follows its furniture when a new room scan finds it moved, unless you lock it. As you walk up to it the real object comes back,
+  rebuild from. In its panel, **Scan**, **Planned** or **Outline** picks what shows
+  in its place, and **Show real object** brings it back. The area follows its
+  furniture when a new room scan finds it moved, unless you lock it. As you walk
+  up to it the real object comes back,
   from the top down, starting 3 ft away and all of it by 2 ft.
 
 **Scan resolution** (under Photo capture on the page, and in the headset's

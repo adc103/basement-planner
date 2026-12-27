@@ -66,9 +66,6 @@ export class CutSplats {
   private tmpEye = new Vector3();
   private hiddenKey = '';
   private hiddenRequest = 0;
-  get hiddenScan(): CutSplatMesh | undefined {
-    return this.hiddenUnder;
-  }
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
   private faces: RoomFace[] = [];

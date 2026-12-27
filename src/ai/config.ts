@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 export const AI_CONFIG_KEY = 'bp:ai-config:v1';
 export const OPENROUTER_URL = 'https://openrouter.ai/api/v1';
-export const DEFAULT_IMAGE_MODEL='google/gemini-3.1-flash-image-preview';
 export const OPENAI_URL = 'https://api.openai.com/v1';
 export const AIProviders = z.enum(['demo', 'openrouter', 'openai', 'custom']);
 export type AIProvider = z.infer<typeof AIProviders>;
@@ -13,7 +12,6 @@ const configSchema = z.object({
   model: z.string().trim().max(256),
   voiceModel: z.string().trim().max(256).optional(),
   baseUrl: z.string().trim().max(2048),
-  imageModel:z.string().trim().max(256).optional(),
   sttModel: z.string().trim().max(256).optional(),
   ttsModel: z.string().trim().max(256).optional(),
   ttsVoice: z.string().trim().max(256).optional(),
@@ -45,7 +43,7 @@ export const MODEL_PRESETS: Record<AIProvider, readonly { id: string; label: str
 
 export function defaultAIConfig(provider: AIProvider = 'demo'): AIConfig {
   const urls = { demo: '', openrouter: OPENROUTER_URL, openai: OPENAI_URL, custom: 'http://localhost:11434/v1' };
-  return { provider, model: MODEL_PRESETS[provider][0]?.id ?? '', baseUrl: urls[provider],...(provider==='openrouter'?{imageModel:DEFAULT_IMAGE_MODEL}:{}) };
+  return { provider, model: MODEL_PRESETS[provider][0]?.id ?? '', baseUrl: urls[provider] };
 }
 
 function loopback(hostname: string): boolean {
@@ -60,8 +58,8 @@ function localHost(hostname: string): boolean {
 export function normalizeAIConfig(input: unknown): AIConfig {
   const parsed = configSchema.safeParse(input);
   if (!parsed.success) throw new Error('Enter a valid provider, model, and endpoint.');
-  const { provider, model, voiceModel, apiKey, baseUrl, sttModel, ttsModel, ttsVoice,imageModel, thinking } = parsed.data;
-  const voice = { ...(thinking === 'thorough' ? { thinking } : {}), ...(voiceModel ? { voiceModel } : {}), ...(imageModel||provider==='openrouter'?{imageModel:imageModel||DEFAULT_IMAGE_MODEL}:{}), ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
+  const { provider, model, voiceModel, apiKey, baseUrl, sttModel, ttsModel, ttsVoice, thinking } = parsed.data;
+  const voice = { ...(thinking === 'thorough' ? { thinking } : {}), ...(voiceModel ? { voiceModel } : {}), ...(sttModel ? { sttModel } : {}), ...(ttsModel ? { ttsModel } : {}), ...(ttsVoice ? { ttsVoice } : {}) };
   if (provider === 'demo') return defaultAIConfig();
   if (!model) throw new Error('Enter the provider’s Model ID.');
   if (apiKey && /[^!-~]/.test(apiKey)) throw new Error('Enter the API key without spaces or line breaks.');
@@ -159,6 +157,3 @@ export function voiceModels(config: AIConfig): { sttModel: string; ttsModel: str
   return { sttModel: config.sttModel || (router ? 'openai/gpt-audio-mini' : 'gpt-4o-mini-transcribe'),
     ttsModel, ttsVoice: config.ttsVoice || (router && /^google\/.*-tts$/.test(ttsModel) ? 'Zephyr' : 'alloy') };
 }
-
-export function imageModelFor(config:AIConfig):string|undefined{return config.imageModel||(config.provider==='openrouter'?DEFAULT_IMAGE_MODEL:undefined);}
-export function canInpaint(config:AIConfig):boolean{return (config.provider==='openrouter'||config.provider==='custom')&&!!imageModelFor(config)&&isLiveAI(config);}
