@@ -3,6 +3,7 @@ import { ScanReveal } from './scan-reveal.js';
 import { say } from '../app/say.js';
 import { statusBus } from '../app/status-bus.js';
 import { fixtureWallItems } from '../core/fixtures.js';
+import { followFixtures } from '../core/hidden-regions.js';
 import { fixturesFromScan, reconcileScanFixtures } from '../core/roomScan.js';
 import { formatLength } from '../core/units.js';
 import { createSystem, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
@@ -233,10 +234,13 @@ export class RoomImportSystem extends createSystem({
     const refusedBefore = store.blocked.count;
     let wallFixtures = 0;
     const imported = this.reveal && layerShown(app,'realWalls') ? new Map<string, number>() : undefined;
+    const { fixtures: before, hiddenRegions } = store.plan;
     store.edit('Import Space Setup', (d) => {
       count = replaceExistingWalls(d, result.walls, height, imported);
       const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
-      d.fixtures = reconcileScanFixtures(d, detected);
+      const fixtures = reconcileScanFixtures(d, detected);
+      d.hiddenRegions = followFixtures(hiddenRegions, before, fixtures);
+      d.fixtures = fixtures;
       wallFixtures = fixtureWallItems(d).length;
       delete d.roomMemory;
       d.settings.scanSignature = signature;

@@ -1,3 +1,4 @@
+import { followFixtures } from './hidden-regions.js';
 import { applyPatches, enablePatches, produce, produceWithPatches, type Draft, type Patch } from 'immer';
 import type { Fixture, Plan } from './plan.js';
 import { EditBlocked } from './blocked.js';
@@ -106,7 +107,10 @@ export class PlanStore {
         if (fixtures === plan.fixtures || fixtures === plan.roomMemory?.objects) return plan;
         return produce(plan,draft=>{draft.roomMemory={objects:fixtures,walls:memoryWalls};});
       }
-      return fixtures === plan.fixtures ? plan : produce(plan, draft => { draft.fixtures = fixtures; });
+      return fixtures === plan.fixtures ? plan : produce(plan, draft => {
+        draft.fixtures = fixtures;
+        draft.hiddenRegions = followFixtures(plan.hiddenRegions, plan.fixtures, fixtures);
+      });
     };
     const current = refresh(previous);
     if (current === previous) return true;

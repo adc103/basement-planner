@@ -20,6 +20,35 @@ export function coveredByHiddenRegion(r:HiddenRegion,center:readonly number[],si
  }
  return true;
 }
+/** Inches from a floor position to the area's footprint, 0 inside it. */
+export function hiddenRegionDistance(r:HiddenRegion,x:number,y:number):number{
+ const dx=x-r.x,dy=y-r.y,c=Math.cos(r.yaw),s=Math.sin(r.yaw);
+ return Math.hypot(Math.max(0,Math.abs(dx*c+dy*s)-r.width/2),Math.max(0,Math.abs(-dx*s+dy*c)-r.depth/2));
+}
+/** The real object comes back from the top down as you walk toward it: untouched
+ * at REVEAL_FROM_IN, all of it by REVEAL_BY_IN, before a leg can reach it. */
+export const REVEAL_FROM_IN=36,REVEAL_BY_IN=24;
+export function hiddenShare(distanceIn:number):number{
+ return Math.max(0,Math.min(1,(distanceIn-REVEAL_BY_IN)/(REVEAL_FROM_IN-REVEAL_BY_IN)));
+}
+/** Hidden areas go with the furniture they hide when a room scan finds it moved or
+ * resized. An area you adjusted keeps its adjustment, and a locked one stays put. */
+export function followFixtures(regions:readonly HiddenRegion[],before:readonly Fixture[],after:readonly Fixture[]):HiddenRegion[]{
+ let changed=false;
+ const next=regions.map(r=>{
+  if(r.locked||!r.fixtureId)return r;
+  const a=before.find(f=>f.id===r.fixtureId),b=after.find(f=>f.id===r.fixtureId);
+  if(!a||!b||a===b||a.shape!=='box'||b.shape!=='box')return r;
+  if(a.x===b.x&&a.y===b.y&&a.z===b.z&&a.width===b.width&&a.depth===b.depth&&a.height===b.height&&a.yaw===b.yaw)return r;
+  const turn=b.yaw-a.yaw,c=Math.cos(turn),s=Math.sin(turn),x=r.x-a.x,y=r.y-a.y;
+  const moved=HiddenRegionSchema.safeParse({...r,x:b.x+c*x-s*y,y:b.y+s*x+c*y,z:Math.max(0,r.z+b.z-a.z),yaw:r.yaw+turn,
+   width:Math.max(6,r.width+b.width-a.width),depth:Math.max(6,r.depth+b.depth-a.depth),height:Math.max(6,r.height+b.height-a.height)});
+  if(!moved.success)return r;
+  changed=true;
+  return moved.data;
+ });
+ return changed?next:regions as HiddenRegion[];
+}
 export interface HiddenRegionHit { region: HiddenRegion; distance: number }
 
 /** Ray-box slab intersection in plan inches, with distance in world meters.
@@ -68,7 +97,8 @@ export function sameHiddenBounds(a: HiddenRegion, b: HiddenRegion): boolean {
    a.depth === b.depth && a.height === b.height && a.yaw === b.yaw;
 }
 
-/** Pad sides and tabletop but retain the lower surface for reconstruction. */
+/** Room scans box furniture a little tight, so what is covered reaches past the sides
+ * and top. Not below: the lower surface is kept for reconstruction. */
 export const HIDDEN_EXCLUSION_PAD_IN=2.5;
 export function containsHiddenObjectSplat(r:HiddenRegion,x:number,y:number,z:number):boolean{
  const dx=x-r.x,dy=y-r.y,c=Math.cos(r.yaw),s=Math.sin(r.yaw),pad=HIDDEN_EXCLUSION_PAD_IN;

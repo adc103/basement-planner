@@ -1,8 +1,6 @@
-import { HiddenRegionSchema } from '../src/core/plan';
-import { INCH_M } from '../src/core/units';
 import { describe, expect, it } from 'vitest';
 import { shBasis } from '../src/core/shBake';
-import { buildCutData, buildHiddenData, HIDDEN_SPLAT_CAP, HIDDEN_RADIUS_IN, HIDDEN_SH_DEGREE, FLOATS_PER_SPLAT } from '../src/core/cutSplatData';
+import { buildCutData, FLOATS_PER_SPLAT } from '../src/core/cutSplatData';
 import type { DecodedSplats } from '../src/core/hyperscapeSpz';
 import type { VisRegion, VisWindow } from '../src/core/splatVisibility';
 
@@ -62,35 +60,4 @@ describe('cut-out data', () => {
     expect(out[13]).toBeCloseTo(Math.max(0, 0.5 + zTerm * -0.8), 4);
     expect(out[14]).toBeCloseTo(0.5 + zTerm * 0.2, 4);
   });
-});
-
-describe('bounded hidden portal data',()=>{
-  const portal=HiddenRegionSchema.parse({id:'hidden',label:'Hidden',x:0,y:0,z:0,width:10,depth:10,height:10});
-  it('excludes the removed region and points outside 200 inches and uses DC only',()=>{
-    const s=splats([[0,5*INCH_M,0],[199*INCH_M,5*INCH_M,0],[201*INCH_M,5*INCH_M,0]], [1,1,1,1,1,1,1,1,1]);
-    const data=buildHiddenData(s,identity,[portal]);
-    expect(HIDDEN_RADIUS_IN).toBe(200);expect(HIDDEN_SH_DEGREE).toBe(0);
-    expect(data.length).toBe(FLOATS_PER_SPLAT);
-    expect(data[0]).toBeCloseTo(199*INCH_M);
-    expect([...data.slice(12,15)]).toEqual([.5,.5,.5]);
-  });
-  it('caps packed splats by importance after filtering, then preserves back-to-front order',()=>{
-    const n=HIDDEN_SPLAT_CAP+10;
-    const s:DecodedSplats={count:n,degree:0,centers:new Float32Array(n*3),scales:new Float32Array(n*3).fill(.02),
-      quats:new Float32Array(n*4),opacity:new Float32Array(n).fill(.2),rgb:new Float32Array(n*3).fill(.5),sh:[],shMax:[]};
-    for(let i=0;i<n;i++){s.centers[i*3]=(30+i/n*20)*INCH_M;s.centers[i*3+1]=5*INCH_M;s.quats[i*4+3]=1;}
-    s.opacity[n-1]=1;s.rgb[(n-1)*3]=.9;
-    const data=buildHiddenData(s,identity,[portal]);
-    expect(data.length).toBe(150_000*FLOATS_PER_SPLAT);
-    expect(data[12]).toBeCloseTo(.9);
-    expect(data[0]).toBeGreaterThan(data[data.length-FLOATS_PER_SPLAT]);
-  });
-});
-
-it('filters giant stretched background Gaussians before the hidden portal cap',()=>{
- const n=HIDDEN_SPLAT_CAP+1,s:DecodedSplats={count:n,degree:0,centers:new Float32Array(n*3),scales:new Float32Array(n*3).fill(.8),quats:new Float32Array(n*4),opacity:new Float32Array(n).fill(.9),rgb:new Float32Array(n*3).fill(1),sh:[],shMax:[]};
- for(let i=0;i<n;i++){s.centers[i*3]=.8;s.centers[i*3+1]=.1;s.quats[i*4+3]=1;}
- s.scales.set([.01,.02,.03],(n-1)*3);s.rgb.set([.2,.3,.4],(n-1)*3);
- const region=HiddenRegionSchema.parse({id:'portal',label:'Hide',x:0,y:0,z:0,width:10,depth:10,height:10});
- const data=buildHiddenData(s,identity,[region]);expect(data.length).toBe(FLOATS_PER_SPLAT);expect(data[8]).toBeCloseTo(.01);expect(data[12]).toBeCloseTo(.2);
 });

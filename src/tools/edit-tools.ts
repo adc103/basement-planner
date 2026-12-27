@@ -1141,7 +1141,8 @@ export class EditToolsSystem extends createSystem({
    * The one picker for Select and Delete: writes the nearest thing under the
    * ray into this.aim. Pins first (they draw on top); then the nearest of a
    * fixture or measurement in front of the wall the ray meets; a hidden area
-   * (Select only, when shown) in front of those; then that wall, or the door
+   * (Select only, when shown) in front of those, unless planned furniture or a
+   * measurement shows through it; then that wall, or the door
    * or cut-out on it.
    */
   private aimAt(app: Entity, tool: string, plan: Plan): void {
@@ -1172,7 +1173,9 @@ export class EditToolsSystem extends createSystem({
         measure: measure.measure,
         locked: false,
       });
-    if (tool === Tool.Select && app.getValue(AppState, 'showHiddenRegions')) {
+    // Planned furniture shows through a hidden area, often standing right where the old piece was: it wins.
+    const seenThrough = aim.kind === 'measure' || (aim.kind === 'fixture' && fixture?.fixture.kind === 'new');
+    if (tool === Tool.Select && !seenThrough && app.getValue(AppState, 'showHiddenRegions')) {
       const limit = Math.min(aim.kind ? aim.distance : 15, wall?.distance ?? 15) + 0.04;
       const hidden = pickHiddenRegion(plan, transform, this.ray, limit, this.hiddenHitBuffer);
       if (hidden)

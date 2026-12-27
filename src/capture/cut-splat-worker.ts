@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 import { decodeHyperscapeSpz, gunzip, isHyperscapeSpz, type DecodedSplats } from '../core/hyperscapeSpz.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
-import { buildCutData, buildHiddenData, FLOATS_PER_SPLAT, HIDDEN_SH_DEGREE, packSplats } from '../core/cutSplatData.js';
+import { buildCutData, FLOATS_PER_SPLAT, HIDDEN_SH_DEGREE, packSplats } from '../core/cutSplatData.js';
+import { drawOrder, HideBuilder } from '../core/hide-fill.js';
 import { applyPruneMask, Pruner } from '../core/cutPrune.js';
 import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
 
@@ -19,6 +20,21 @@ let splats: DecodedSplats | null = null;
 let captureKey = '';
 let deferredSH:Uint8Array|null=null;
 let cutDegree=0;
+let hides: HideBuilder | null = null;
+let hiddenWanted = 0;
+let hiddenCenters: { id: number; under: Float32Array; over: Float32Array } | null = null;
+/** View-dependent colour is decoded the first time something needs it. */
+function fullColour(): void {
+  if (deferredSH) {
+    splats = decodeHyperscapeSpz(deferredSH, cutDegree);
+    deferredSH = null;
+  }
+}
+const centersOf = (data: Float32Array) => {
+  const n = data.length / FLOATS_PER_SPLAT, c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) c[i * 3 + a] = data[i * FLOATS_PER_SPLAT + a]!;
+  return c;
+};
 /** Send sets packed (32 bytes a splat), so the main thread only copies them to the GPU. */
 let packed = false;
 const out = (data: Float32Array) => (packed ? packSplats(data) : data);
@@ -40,14 +56,13 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   if (msg.type === 'load') {
     const t0 = performance.now();
     pruneQueue.length = 0;
-    deferredSH=null; splats=null;
+    deferredSH=null; splats=null; hides=null; hiddenCenters=null; hiddenWanted=0;
     try {
       const raw = await gunzip(msg.bytes);
       if (!isHyperscapeSpz(raw)) throw new Error('not a Hyperscape SPZ');
       cutDegree=msg.maxDegree;
       packed = msg.packed;
       splats = decodeHyperscapeSpz(raw, HIDDEN_SH_DEGREE);
-      // Hidden portals need only DC. Decode view-dependent bands lazily if a cut needs them.
       deferredSH=cutDegree>0?raw:null;
       captureKey = `${msg.key}|${msg.maxDegree}`;
       postMessage({ type: 'loaded', ok: true, count: splats.count, ms: performance.now() - t0 } satisfies CutWorkerReply);
@@ -56,12 +71,34 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
     }
     return;
   }
-  if(msg.type==='build-hidden'&&splats){const data=out(buildHiddenData(splats,msg.toPlan,msg.regions));postMessage({type:'hidden-built',id:msg.id,data} satisfies CutWorkerReply,[data.buffer]);return;}
+  if (msg.type === 'sort-hidden') {
+    if (hiddenCenters?.id !== msg.id) return;
+    const under = drawOrder(hiddenCenters.under, ...msg.eye), over = drawOrder(hiddenCenters.over, ...msg.eye);
+    postMessage({ type: 'hidden-sorted', id: msg.id, under, over } satisfies CutWorkerReply, [under.buffer, over.buffer]);
+    return;
+  }
+  if (msg.type === 'build-hidden' && splats) {
+    hiddenWanted = msg.id;
+    const t0 = performance.now();
+    try {
+      fullColour();
+      hides ??= new HideBuilder(splats);
+      const made = await hides.build(msg.toPlan, msg.targets, () => hiddenWanted !== msg.id, () => new Promise((r) => setTimeout(r, 0)));
+      if (!made) return;
+      hiddenCenters = { id: msg.id, under: centersOf(made.under), over: centersOf(made.over) };
+      const under = out(made.under), over = out(made.over);
+      // The fills stay here for next time, so they are copied over rather than handed over.
+      postMessage({ type: 'hidden-built', id: msg.id, under, over, fills: made.fills, ms: performance.now() - t0 } satisfies CutWorkerReply, [under.buffer, over.buffer]);
+    } catch (err) {
+      postMessage({ type: 'hidden-failed', id: msg.id, error: err instanceof Error ? err.message : String(err) } satisfies CutWorkerReply);
+    }
+    return;
+  }
   if (msg.type === 'build' && splats) {
     // Sets for another placement or other cuts won't be shown: don't spend time pruning them.
     for (let i = pruneQueue.length - 1; i >= 0; i--) if (pruneQueue[i]!.base !== msg.base) pruneQueue.splice(i, 1);
     const t0 = performance.now();
-    if(deferredSH){splats=decodeHyperscapeSpz(deferredSH,cutDegree);deferredSH=null;}
+    fullColour();
     const data = buildCutData(splats, msg.toPlan, msg.windows, msg.region);
     const n = data.length / FLOATS_PER_SPLAT;
     const key = msg.prune ? pruneKey(captureKey, msg.toPlan, msg.windows, msg.region) : '';

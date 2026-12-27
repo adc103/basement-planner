@@ -80,6 +80,10 @@ export class SplatSystem extends createSystem({
   get hiddenScan() {
     return this.cuts.hiddenScan;
   }
+  /** What the scan gives in place of the hidden objects. */
+  get hiddenFills() {
+    return this.cuts.hidden;
+  }
   init(): void {
     this.root.name = 'Splat';
     this.root.visible = false;
@@ -166,6 +170,8 @@ export class SplatSystem extends createSystem({
       pose,
       capture?.meta.analysis.floorY ?? 0,
       this.upright.quaternion,
+      this.world.camera,
+      planSpace,
     );
     this.root.visible = shows || hidden;
     const { session } = appContext();

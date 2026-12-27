@@ -6,7 +6,9 @@ import {
   FloatType,
   GLSL3,
   GreaterDepth, LessEqualDepth,
+  InstancedBufferAttribute,
   InstancedBufferGeometry,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   Mesh,
   NearestFilter,
@@ -21,7 +23,7 @@ import {
 } from '@iwsdk/core';
 import {HIDDEN_CLIP_GLSL,hiddenClip} from './hidden-portals.js';
 import { CLIP_DECLS, revealClip } from './reveal-clip.js';
-import { REVEAL_ORDER, testOpeningStencil,HIDDEN_ORDER,testHiddenStencil } from './reveal-pass.js';
+import { REVEAL_ORDER, testOpeningStencil,HIDDEN_ORDER, testScanStencil } from './reveal-pass.js';
 import { FLOATS_PER_SPLAT, PACKED_UINTS_PER_SPLAT, packSplats } from '../core/cutSplatData.js';
 import { splatWork } from '../app/perf-probe.js';
 import { splatSettings } from './splat-settings.js';
@@ -53,6 +55,12 @@ uniform usampler2D splatData;
 uniform sampler2D splatData;
 #endif
 uniform vec2 renderSize;
+#if ORDERED
+in uint drawIndex;
+#define SPLAT int(drawIndex)
+#else
+#define SPLAT gl_InstanceID
+#endif
 
 out vec4 vRgba;
 out vec2 vSplatUv;
@@ -96,14 +104,14 @@ void main() {
     vSplatUv = vec2(0.0);
     vCenterLength = 1.0;
 #if PACKED
-    int base = gl_InstanceID * 2;
+    int base = SPLAT * 2;
     ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
     uvec4 p0 = texelFetch(splatData, at, 0);
     vec3 center = uintBitsToFloat(p0.xyz);
     vec2 alphaScaleX = unpackHalf2x16(p0.w);
     float alpha = alphaScaleX.x;
 #else
-    int base = gl_InstanceID * 4;
+    int base = SPLAT * 4;
     ivec2 at = ivec2(base % ${DATA_WIDTH}, base / ${DATA_WIDTH});
     vec4 t0 = texelFetch(splatData, at, 0);
     vec3 center = t0.xyz;
@@ -217,9 +225,10 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
   /**
    * data: the set as cutSplatData builds it (FLOATS_PER_SPLAT floats a splat),
    * or already packed (a Uint32Array, see packSplats). Float data is packed
-   * here when `packed`.
+   * here when `packed`. hidden: the layer it is of what stands in for a hidden
+   * object; those are drawn in the order setOrder gives, as seen from the head.
    */
-  constructor(data: Float32Array | Uint32Array, hidden = false, packed = data instanceof Uint32Array || splatSettings.packed > 0) {
+  constructor(data: Float32Array | Uint32Array, hidden: 'under' | 'over' | false = false, packed = data instanceof Uint32Array || splatSettings.packed > 0) {
     const count = data instanceof Uint32Array ? data.length / PACKED_UINTS_PER_SPLAT : data.length / FLOATS_PER_SPLAT;
     const texels = Math.max(4, count * (packed ? 2 : 4));
     const height = Math.ceil(texels / DATA_WIDTH);
@@ -249,32 +258,37 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     geometry.instanceCount = count;
+    if (hidden) {
+      const order = new InstancedBufferAttribute(Uint32Array.from({ length: count }, (_, i) => i), 1);
+      order.setUsage(DynamicDrawUsage);
+      geometry.setAttribute('drawIndex', order);
+    }
 
     const material = new ShaderMaterial({
-      ...(hidden?testHiddenStencil:testOpeningStencil),
+      ...(hidden ? testScanStencil : testOpeningStencil),
       glslVersion: GLSL3,
-      defines: { EARLY_REJECT: splatSettings.early ? 1 : 0, PACKED: packed ? 1 : 0, ALPHA_CUTOFF: splatSettings.cutoff },
+      defines: { ORDERED: hidden ? 1 : 0, EARLY_REJECT: splatSettings.early ? 1 : 0, PACKED: packed ? 1 : 0, ALPHA_CUTOFF: splatSettings.cutoff },
       vertexShader,
       fragmentShader,
       // The clip uniforms are shared with the RevealSystem (same value objects).
-      uniforms: { ...revealClip,...hiddenClip,hiddenMode:{value:hidden},snapshotMode:{value:false}, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
+      uniforms: { ...revealClip,...hiddenClip,hiddenMode:{value:!!hidden},snapshotMode:{value:false}, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
       transparent: false,
       // A splat's quad follows its own axes, so it can face either way.
       side: DoubleSide,
       depthWrite: false,
-      depthTest: true,
+      depthTest: hidden !== 'under',
       depthFunc: hidden?LessEqualDepth:GreaterDepth,
       blending: CustomBlending,
       blendSrc: OneFactor,
       blendDst: OneMinusSrcAlphaFactor,
     });
     super(geometry, material);
-    this.name = hidden?'HiddenRegionSplats':'CutSplats';
+    this.name = hidden ? 'HiddenRegionSplats:' + hidden : 'CutSplats';
     this.count = count;
     this.bytes = pixels.byteLength;
     this.texture = texture;
     this.frustumCulled = false;
-    this.renderOrder = hidden?HIDDEN_ORDER.splats:REVEAL_ORDER.splats;
+    this.renderOrder = hidden === 'under' ? HIDDEN_ORDER.under : hidden ? HIDDEN_ORDER.splats : REVEAL_ORDER.splats;
   }
 
   /** The kernel's footprint depends on the eye's pixel size. */
@@ -292,6 +306,14 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
     if (vp && vp.z > 0) size.set(vp.z, vp.w);
     else renderer.getDrawingBufferSize(size);
   };
+
+  /** Back to front for where the head is now (hidden layers only). */
+  setOrder(order: Uint32Array): void {
+    const a = this.geometry.getAttribute('drawIndex') as InstancedBufferAttribute | undefined;
+    if (!a || order.length !== a.array.length) return;
+    a.array.set(order);
+    a.needsUpdate = true;
+  }
 
   /** Uploads the data texture now (it would otherwise go up on the first draw, in the frame that shows it); ms on the main thread. */
   upload(renderer: WebGLRenderer): number {

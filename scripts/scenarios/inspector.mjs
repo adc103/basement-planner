@@ -137,12 +137,16 @@ if (part === 'hidden') {
   let region=hidden();
   check('Hide in AR creates exact real box bounds and selects a hidden region',state(app).selectedKind==='hidden-region'&&region.width===36&&region.depth===24&&region.height===30&&region.border&&region.mask);
   {
-    // The couch front is at -108 in. Check just outside and just inside the six-inch footprint pad.
-    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-96*.0254}});
-    check('Hide stays active 12 inches from the fixture',hidden().mask);
-    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-103*.0254}});
+    // The couch front is at -108 in. The real one comes back from three feet away, all of it by two.
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-68*.0254}});
+    check('Hide stays active 40 inches from the fixture',hidden().mask);
+    const full=hidden().maskHeight;
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-78*.0254}});
+    region=hidden();
+    check('Part of the fixture shows 30 inches away',region.mask&&region.maskHeight<full*.6&&region.border,JSON.stringify({full,now:region.maskHeight}));
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.524,y:1.6,z:-85*.0254}});
     region = hidden();
-    check('Hide pauses five inches from the fixture', !region.mask && region.border);
+    check('Hide is off 23 inches from the fixture', !region.mask && region.border);
     cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
     check('Hide resumes after stepping back',hidden().mask);
   }
@@ -165,6 +169,15 @@ if (part === 'hidden') {
     check('global Hidden objects toggle restores the physical view', !region.mask && !region.border);
     await clickUi('show-hidden-regions');await sleep(200);
     check('global Hidden objects toggle restores visual portal',hidden().mask);
+    // Deselect first: the selected area's own move orb is in the way.
+    await clickUi('insp-close');
+    hidden('new-sofa');await sleep(350);
+    await pinch({x:1.524,y:.45,z:-3.048});
+    check('planned furniture standing in the hidden area is what gets selected',state(app).selectedKind==='fixture'&&state(app).selectedId==='hidden-test-sofa',state(app).selectedId);
+    await clickUi('insp-close');
+    hidden('remove-sofa');await sleep(350);
+    await pinch({x:1.524,y:.45,z:-3.048});
+    check('the hidden area is selectable again without it',state(app).selectedKind==='hidden-region');
     await clickUi('insp-hidden-restore');await sleep(200);
     region = hidden();
     check('Restore removes the portal but preserves the real fixture', !region.id && region.fixture);
