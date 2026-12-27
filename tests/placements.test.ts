@@ -30,6 +30,9 @@ it('turns a long item to fit a narrow room and reports when neither orientation 
   expect(result.fitting.length).toBeGreaterThan(0);
   expect(result.fitting.every(p => Math.abs(Math.sin(p.yaw)) > .99)).toBe(true);
   expect(findPlacements(plan, [], { ...query, yaw: 0 }).fitting).toHaveLength(0);
+  const here = findPlacements(plan, [], { ...query, at: query.near });
+  expect(here.fitting).toHaveLength(1);
+  expect(here.rejected).toHaveLength(1);
   expect(findPlacements(plan, [], { ...query, item: { ...query.item, depth: 80 } }).fitting).toHaveLength(0);
 });
 
@@ -48,6 +51,15 @@ it('distinguishes door swings, furniture collisions, and a narrow aisle with a m
   expect(at(230, 84).rejected[0]?.blockedBy).toContainEqual(expect.objectContaining({ reason: 'roomBoundary' }));
 });
 
+it('tries facing the opposite way when clearance is required in front', () => {
+  const { plan, ids } = evalBasement();
+  const query = { item, at: { x: 204, y: 125 }, roomId: ids.family, clearanceSide: 'front' as const };
+  const result = findPlacements(plan, [], query);
+  expect(result.positionsChecked).toBe(4);
+  expect(result.fitting.some(option => Math.cos(option.yaw) > .99)).toBe(true);
+  expect(result.rejected.some(option => Math.cos(option.yaw) < -.99)).toBe(true);
+});
+
 it('checks room memory and current scans without treating the moving item or another floor as a blocker', () => {
   const { plan, ids } = evalBasement();
   const cabinet = FixtureSchema.parse({ id: 'cabinet', kind: 'real', shape: 'box', category: 'cabinet',
@@ -59,7 +71,7 @@ it('checks room memory and current scans without treating the moving item or ano
   const live: AIDetectedObject = { id: 'scan', label: 'Bench', center: [205, 130, 15], size: [24, 24, 30] };
   expect(findPlacements(plan, [live], query).rejected[0]?.blockedBy[0]?.blocker.id).toBe('scan');
   expect(findPlacements(plan, [{ ...live, sameFloorAsViewer: false }], query).fitting).toHaveLength(1);
-  expect(findPlacements(plan, [], { item: { fixtureId: ids.couch }, at: { x: 130, y: 84 }, clearanceIn: 0 }).fitting).toHaveLength(1);
+  expect(findPlacements(plan, [], { item: { fixtureId: ids.couch }, at: { x: 130, y: 84 }, yaw: -Math.PI / 2, clearanceIn: 0 }).fitting).toHaveLength(1);
   expect(() => findPlacements(createEmptyPlan(), [], { item })).toThrow(/outline the room/);
 });
 

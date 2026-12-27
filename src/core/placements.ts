@@ -140,7 +140,10 @@ export function findPlacements(plan: Plan, detected: readonly AIDetectedObject[]
     return Array.from({ length: count + 1 }, (_, i) => count ? low + (high - low) * i / count : low);
   };
   const options: Option[] = [];
-  for (const yaw of at || request.yaw !== undefined ? [preferred] : [preferred, wrapAngle(preferred + Math.PI / 2)]) {
+  const directional = clearanceSide !== 'any' && clearanceSide !== 'all';
+  const turns = request.yaw !== undefined ? 1 : directional ? 4 : size.width === size.depth ? 1 : 2;
+  for (let turn = 0; turn < turns; turn++) {
+    const yaw = wrapAngle(preferred + turn * Math.PI / 2);
     if (at) {
       options.push(inspect(at, yaw));
       continue;
@@ -159,11 +162,11 @@ export function findPlacements(plan: Plan, detected: readonly AIDetectedObject[]
   const seen = new Set<string>();
   for (const option of options) {
     if (option.fits) {
-      if (fitting.length < 3 && fitting.every(p => dist(p, option) >= spread)) fitting.push(option);
+      if (at || (fitting.length < 3 && fitting.every(p => dist(p, option) >= spread))) fitting.push(option);
     } else {
       const conflict = option.blockedBy[0]!;
       const key = [conflict.reason, conflict.blocker.kind, conflict.blocker.id].join('|');
-      if (rejected.length < 3 && !seen.has(key)) rejected.push(option);
+      if (at || (rejected.length < 3 && !seen.has(key))) rejected.push(option);
       seen.add(key);
     }
   }
