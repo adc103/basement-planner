@@ -34,6 +34,12 @@
     color: #dddfe3;
   }
 
+  .move-review-button {
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
+
   .row {
     flex-direction: row;
     gap: 8px;
@@ -89,6 +95,7 @@
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">
     <div class="row"><div id="insp-title" class="title" style="flex-grow: 1; flex-shrink: 1; min-width: 0px">Wall</div><Button id="insp-lock" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile" id="insp-ask-ai" size="sm"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <Button id="insp-undo-move" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Undo move</ButtonLabel></Button>
     <div id="insp-ai-row" class="chips" style="display: none">
       <Button id="insp-speak" class="tactile" size="sm" variant="secondary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Speak</ButtonLabel></Button>
       <Button id="insp-ai-chip-0" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-ai-chip-0-label">Paint colors</ButtonLabel></Button>
@@ -435,6 +442,17 @@
       <Button class="tactile" id="insp-close" variant="secondary">
         <ButtonLabel>Done</ButtonLabel>
       </Button>
+    </div>
+  </div>
+  <div id="insp-move-review" class="content" style="display: none">
+    <div id="insp-move-title" class="title">Move furniture</div>
+    <div class="row">
+      <Button id="insp-move-before" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>Before</ButtonLabel></Button>
+      <Button id="insp-move-after" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>After</ButtonLabel></Button>
+    </div>
+    <div class="row">
+      <Button id="insp-move-discard" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+      <Button id="insp-move-apply" class="tactile move-review-button" size="sm" variant="primary"><ButtonLabel>Apply move</ButtonLabel></Button>
     </div>
   </div>
   <div id="insp-undo-row" class="content" style="display: none">

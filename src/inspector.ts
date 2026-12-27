@@ -1,3 +1,4 @@
+import { runProposalAction, singleFurnitureMove, syncFurnitureSelection } from './ui/proposal-actions.js';
 import { canSpeak } from './ai/browser-speech.js';
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
@@ -131,6 +132,7 @@ export class InspectorSystem extends createSystem({
   private sampleAge = 0;
   private sampleOwner = '';
   private shownKey = '';
+  private appliedMove?: { plan: Plan; id: string };
   private inspectorPaused = false;
   private detailsOpen = false;
   private planVersion = '';
@@ -221,6 +223,33 @@ export class InspectorSystem extends createSystem({
       this.lastLeaderPlan = undefined;
     };
     const store = editTarget;
+    for (const side of ['before', 'after'] as const)
+      on(this.doc, 'insp-move-' + side, () => {
+        const app = this.app();
+        if (app && this.selectedMove(app.getValue(AppState, 'selectedKind'), app.getValue(AppState, 'selectedId')))
+          runProposalAction(app, 'compare', side);
+      });
+    for (const action of ['apply', 'discard'] as const)
+      on(this.doc, 'insp-move-' + action, () => {
+        const app = this.app();
+        const move = app && this.selectedMove(app.getValue(AppState, 'selectedKind'), app.getValue(AppState, 'selectedId'));
+        if (!app || !move) return;
+        const {store} = appContext().session, before = store.plan;
+        runProposalAction(app, action);
+        if (action === 'apply' && before !== store.plan)
+          this.appliedMove = {plan: store.plan, id: move.resultId};
+      });
+    on(this.doc, 'insp-undo-move', () => {
+      const app = this.app(), {store, review} = appContext().session;
+      if (!app || review.isCurrent(store.plan) || this.appliedMove?.plan !== store.plan ||
+          this.appliedMove.id !== app.getValue(AppState, 'selectedId')) return;
+      const before = store.plan;
+      this.appliedMove = undefined;
+      if (editTarget().undo()) {
+        syncFurnitureSelection(app, before, store.plan);
+        say(app, 'Move undone.');
+      }
+    });
     on(this.doc, 'insp-lock', () => {
       const app = this.app(),
         id = app?.getValue(AppState, 'selectedId');
@@ -879,6 +908,7 @@ export class InspectorSystem extends createSystem({
   update(delta: number): void {
     const app = this.app();
     if (!app) return;
+    if (this.appliedMove && this.appliedMove.plan !== appContext().session.store.plan) this.appliedMove = undefined;
     const inXR = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
@@ -912,7 +942,8 @@ export class InspectorSystem extends createSystem({
       (!available || exists || plan !== this.deleted.plan || performance.now() >= this.deleted.expires)
     )
       this.deleted = null;
-    const key = available && exists ? `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
+    const move = available && exists ? this.selectedMove(kind, id) : undefined;
+    const key = available && exists ? move ? 'move:' + move.resultId : `${kind}:${id}` : this.deleted ? 'undo-delete' : '';
     // Pause the same inspector without resetting its details or its hand-placed pose.
     // Leave numeric entry and the short-lived delete undo action alone.
     const choices = this.world.getSystem(SpatialSurfaceSystem)?.syncInspector(
@@ -939,7 +970,8 @@ export class InspectorSystem extends createSystem({
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
       const undo = key === 'undo-delete';
-      this.doc?.getElementById('insp-edit')?.setProperties({ display: undo ? 'none' : 'flex' });
+      this.doc?.getElementById('insp-edit')?.setProperties({ display: undo || move ? 'none' : 'flex' });
+      this.doc?.getElementById('insp-move-review')?.setProperties({display: move ? 'flex' : 'none'});
       this.doc?.getElementById('insp-undo-row')?.setProperties({ display: undo ? 'flex' : 'none' });
       this.leaderReveal.start();
       this.leader.visible = key !== '' && !undo;
@@ -1062,6 +1094,13 @@ export class InspectorSystem extends createSystem({
     this.planVersion = '';
   }
 
+  private selectedMove(kind: string | null, id: string | null) {
+    const {store, review} = appContext().session;
+    if (kind !== Selection.Fixture || !review.isCurrent(store.plan) || !review.keptCount) return;
+    const move = singleFurnitureMove(review.activeProposal);
+    return move && (id === move.id || id === move.resultId) ? move : undefined;
+  }
+
   private refresh(kind: string, id: string): void {
     const plan = editTarget().plan;
     const text = (el: string, value: string) =>
@@ -1074,6 +1113,15 @@ export class InspectorSystem extends createSystem({
       this.doc?.getElementById(el)?.setProperties({ display: on ? 'flex' : 'none' });
     const pick = (el: string, on: boolean) =>
       this.doc?.getElementById(el)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
+    const move = this.selectedMove(kind, id);
+    if (move) {
+      const fixture = plan.fixtures.find(item => item.id === id);
+      text('insp-move-title', fixture?.label || fixture?.category || 'Move furniture');
+      pick('insp-move-before', review.previewCompareMode === 'before');
+      pick('insp-move-after', review.previewCompareMode === 'after');
+      return;
+    }
+    show('insp-undo-move', !review.isCurrent(store.plan) && this.appliedMove?.plan === store.plan && this.appliedMove.id === id);
     const ROWS = [
       'wall-row-1',
       'wall-height-steps',

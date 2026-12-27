@@ -154,22 +154,34 @@ try {
     const changed = await waitUntil(()=>Math.hypot((couch().preview?.x??115)-115,(couch().preview?.y??-120)+120)>5);
     const adjusted=couch().preview;
     check('hand adjustment only moves the preview', changed&&adjusted&&!couch().committed&&couch().source.x===60);
-    // This scenario starts 1.5 m to the right and 1.8 m farther into the room
-    // than the default wrist helper. Raise the wrist in front of this viewer.
-    cli(['xr','set-transform'],{device:LEFT,position:{x:1.4,y:1.3,z:-2.25}});
-    await sleep(450);
-    await clickWristControl('proposal-compare');
+    const inspector = cli(['ecs','find'],{namePattern:'^inspector$'}).result.entities[0].entityIndex;
+    const card = () => ['before','after','apply','discard'].every(action => shown('insp-move-'+action));
+    check('the selected couch offers all review controls in the room',await waitUntil(card));
+    const panelPose = () => state(inspector,'Transform').position;
+    const pose = panelPose();
+    await clickUi('insp-move-before');
     check('Before restores the selectable real couch',await waitUntil(()=>couch().side==='before'&&!couch().hidden&&!couch().preview&&
-      state(app).selectedId==='reading-couch'));
-    await clickWristControl('proposal-compare');
+      state(app).selectedId==='reading-couch'&&card()));
+    check('the review controls stay in place across the comparison',panelPose().every((value,i)=>Math.abs(value-pose[i])<.02));
+    await clickUi('insp-move-before');
+    check('tapping Before again keeps the original in view',couch().side==='before');
+    await clickUi('insp-move-after');
     check('After reselects the adjusted destination',await waitUntil(()=>couch().preview?.x===adjusted?.x&&
-      couch().preview?.y===adjusted?.y&&state(app).selectedId===adjusted?.id&&couch().hidden));
-    await clickWristControl('proposal-apply');
+      couch().preview?.y===adjusted?.y&&state(app).selectedId===adjusted?.id&&couch().hidden&&card()));
+    await clickUi('insp-move-apply');
     check('Apply saves the adjusted placement and visual hide together',await waitUntil(()=>!couch().active&&
-      couch().committedHidden&&couch().committed?.x===adjusted?.x&&couch().committed?.y===adjusted?.y));
-    await clickWristControl('undo');
-    check('one Undo removes the copy and returns selection to the real couch',await waitUntil(()=>
-      !couch().committed&&!couch().committedHidden&&state(app).selectedId==='reading-couch'));
+      couch().committedHidden&&couch().committed?.x===adjusted?.x&&couch().committed?.y===adjusted?.y&&shown('insp-undo-move')));
+    await clickUi('insp-undo-move');
+    check('Undo on the couch removes the copy and returns to the real couch',await waitUntil(()=>
+      !couch().committed&&!couch().committedHidden&&state(app).selectedId==='reading-couch'&&shown('insp-ask-ai')));
+    await clickUi('insp-ask-ai');
+    await send('Move this couch to the open spot');
+    check('the couch can start a fresh move after Undo',await waitUntil(()=>couch().active&&shown('ai-close')));
+    await clickUi('ai-close');
+    check('the fresh move opens the attached review card',await waitUntil(card));
+    await clickUi('insp-move-discard');
+    check('Discard returns to the real couch without saving a move',await waitUntil(()=>
+      !couch().active&&!couch().committed&&!couch().hidden&&state(app).selectedId==='reading-couch'&&!card()));
   }
 
   if (part === 'surfaces') {

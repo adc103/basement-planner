@@ -55,15 +55,15 @@ export function syncFurnitureSelection(app: Entity, before: Plan, after: Plan) {
   }
 }
 
-/** The same review actions serve the wrist dock and the inline workspace. */
-export function runProposalAction(app: Entity, action: ProposalAction): string | null {
+/** Run the same review action from the inspector, wrist dock or chat. */
+export function runProposalAction(app: Entity, action: ProposalAction, side?: 'before' | 'after'): string | null {
   const session = appContext().session;
   const { review, store } = session;
   if (!review.activeProposal || !review.isCurrent(store.plan)) return 'The plan changed. Create a new proposal.';
   const shown = review.effectivePlan(store.plan);
   if (action === 'compare') {
     review.clearComparisonFade();
-    review.previewCompareMode = review.previewCompareMode === 'after' ? 'before' : 'after';
+    review.previewCompareMode = side ?? (review.previewCompareMode === 'after' ? 'before' : 'after');
     syncFurnitureSelection(app, shown, review.effectivePlan(store.plan));
     return null;
   }
