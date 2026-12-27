@@ -119,7 +119,8 @@ describe('physical scene grounding', () => {
     expect(objects[0].center[2]).toBeCloseTo(1 / INCH_M);
     const plan = createEmptyPlan();
     expect(buildAIContext(plan, [], null, null, objects).detectedObjects).toEqual([
-      { label: 'table', center: [39.37, 0, 39.37], size: [78.74, 39.37, 78.74] },
+      { id: objects[0].id, label: 'table', source: 'mesh', center: [39.37, 0, 39.37], size: [78.74, 39.37, 78.74],
+        yaw: -1.5708, topIn: 78.74, footprint: [[19.69,39.37],[19.69,-39.37],[59.06,-39.37],[59.06,39.37]] },
     ]);
     expect(buildAIContext(plan, [], null)).not.toHaveProperty('detectedObjects');
     expect(buildAIContext(plan, [], null, null, [])).not.toHaveProperty('detectedObjects');
