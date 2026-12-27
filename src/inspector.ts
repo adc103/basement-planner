@@ -1,3 +1,4 @@
+import { canSpeak } from './ai/browser-speech.js';
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
 import { roomFloor } from './core/flooring.js';
@@ -1154,9 +1155,9 @@ export class InspectorSystem extends createSystem({
     const config = loadAIConfig(),
       live = isLiveAI(config),
       chips = inspectorAIChips(kind);
-    const canSpeak = live && (config.provider !== 'custom' || !!config.sttModel);
-    show('insp-ai-row', !quick && live && (canSpeak || chips.length > 0));
-    show('insp-speak', canSpeak);
+    const speak = live && canSpeak(config);
+    show('insp-ai-row', !quick && live && (speak || chips.length > 0));
+    show('insp-speak', speak);
     for (let i = 0; i < 2; i++) {
       show('insp-ai-chip-' + i, live && !!chips[i]);
       if (chips[i]) text('insp-ai-chip-' + i + '-label', chips[i].label);

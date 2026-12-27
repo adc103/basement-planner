@@ -1,6 +1,8 @@
 import { Quaternion, Vector3, type Object3D, type UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { VoicePlayback, VoiceRecorder, recordingToWav, transcribe, type VoicePlaybackStatus } from '../ai/voice.js';
 import type { AIConfig } from '../ai/config.js';
+import { BrowserSpeech, browserSpeech, canTranscribe, SpeechUnavailable } from '../ai/browser-speech.js';
+import { debugLog } from '../app/debug-report.js';
 
 /**
  * The workspace's voice: recording and transcribing a request, the mic level
@@ -10,7 +12,9 @@ export class WorkspaceVoice {
   readonly playback: VoicePlayback;
   /** Recording or transcribing. */
   transcribing = false;
-  private recorder = new VoiceRecorder();
+  private recorder: VoiceRecorder | BrowserSpeech = new VoiceRecorder();
+  /** The talk button was let go, so a recorder that takes over has nothing left to hear. */
+  private finished = false;
   private request: AbortController | null = null;
   private readonly micProps = [{ height: 8 }, { height: 8 }, { height: 8 }];
   private micShown = false;
@@ -31,16 +35,35 @@ export class WorkspaceVoice {
   }
 
   /**
-   * Record until a pause (or, with hold, until finish()) and transcribe.
+   * Listen until a pause (or, with hold, until finish()) and return the words.
+   * The browser's own speech recognition comes first; if it cannot listen, this
+   * records for the provider's transcription model instead, now and until a reload.
    * Resolves to the text, or null when cancelled; throws when recording or
    * transcribing fails. busy is true from the call until it settles.
    */
-  async listen(config: AIConfig, hold: boolean, onTranscribing?: () => void, askHere = false): Promise<string | null> {
+  async listen(config: AIConfig, hold: boolean, onTranscribing?: () => void, askHere = false, onRetry?: () => void): Promise<string | null> {
     this.playback.stop();
     const controller = new AbortController();
     this.request = controller;
     const current = () => !controller.signal.aborted && this.request === controller;
+    this.finished = false;
     try {
+      if (browserSpeech.ready) {
+        const speech = (this.recorder = new BrowserSpeech());
+        try {
+          debugLog.live.voiceInput = 'browser';
+          const text = await speech.listen(controller.signal, { hold, askHere });
+          browserSpeech.heard(text);
+          return current() ? text : null;
+        } catch (error) {
+          if (!(error instanceof SpeechUnavailable) || !current()) throw error;
+          browserSpeech.fail(error.message);
+          if (!canTranscribe(config)) throw error;
+          if (this.finished) return '';
+          onRetry?.();
+        }
+      }
+      debugLog.live.voiceInput = 'provider' + (browserSpeech.problem ? ' (browser: ' + browserSpeech.problem + ')' : '');
       const recorder = (this.recorder = new VoiceRecorder());
       const recorded = await recorder.record(controller.signal, { hold, askHere });
       if (!current()) return null;
@@ -60,8 +83,9 @@ export class WorkspaceVoice {
     }
   }
 
-  /** End a held recording and send it on to transcription. */
+  /** End a held recording and use what was said. */
   finish(): void {
+    this.finished = true;
     this.recorder.finish();
   }
 

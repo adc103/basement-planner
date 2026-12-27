@@ -154,7 +154,9 @@ on the wrist then, so where you look counts instead). The wall, door or object
 you point at is what "this" means, and the spot the ray lands on is "here".
 The answer appears as a card at that spot: its first sentences, **Apply** and
 **Discard** when it proposes a change, and **Chat** to open the whole reply and
-history. Ask here needs a speech-to-text model in AI Setup.
+history. Speech uses the browser's own recognition (Quest Browser 158 and later).
+If the browser cannot listen, the speech-to-text model in AI Setup takes over until
+you reload. The debug report shows which one ran, as `voiceInput`.
 
 Every proposal is checked against the plan before you see it: furniture that
 overlaps other furniture or a real object the headset sees, runs into a wall,
