@@ -79,7 +79,7 @@ it('keeps one preview object as the subject while pointing at a destination, inc
   expect(validSubject(review.effectivePlan(plan),subject)).toBeNull();
 });
 
-it('never guesses between several changed fixtures or repositions real or locked ones',()=>{
+it('never guesses between multiple fixtures and refuses to move locked furniture',()=>{
   const plan=room(), review=new ProposalReview();
   const f=FixtureSchema.parse({id:'one',kind:'new',shape:'box',category:'desk',attachment:{kind:'floor'},
     x:60,y:60,z:0,width:60,depth:36,height:30});
@@ -87,7 +87,7 @@ it('never guesses between several changed fixtures or repositions real or locked
     {kind:'placeFixture',fixture:f},{kind:'placeFixture',fixture:{...f,id:'two',y:130}}]});
   expect(singlePreviewSubject(review.previewPlan!,review)).toBeNull();
   const mark={kind:'point' as const,id:'m',surface:'floor' as const,x:50,y:90,z:0};
-  for(const fixture of [{...f,locked:true},{...f,kind:'real' as const}]) {
+  for(const fixture of [{...f,locked:true},{...f,kind:'real' as const,locked:true}]) {
     const turn=new PlannerTurn({plan:{...plan,fixtures:[fixture]},marks:[mark]},new ProposalReview(),[]);
     expect(turn.execute({id:'test',type:'function',function:{name:'moveObject',
       arguments:JSON.stringify({id:fixture.id,direction:'point',markId:'m'})}},()=>{})).toHaveProperty('error');

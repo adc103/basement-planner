@@ -22,7 +22,11 @@ export function validSubject(plan: Plan, item?: AISelection | null): Subject | n
 // An AI turn may create one object without returning a focus callout.
 // Use the actual preview diff, including IDs allocated by the plan engine.
 export function singlePreviewSubject(plan: Plan, review: ProposalReview) {
-  if (review.previewPlan !== plan || review.changedRooms.size || review.changedCutouts.size ||
+  if (review.previewPlan !== plan) return null;
+  const changes = review.selectedProposal?.changes;
+  if (changes?.length === 1 && changes[0]?.kind === 'relocateFixture')
+    return validSubject(plan, {kind: 'fixture', id: changes[0].resultId});
+  if (review.changedRooms.size || review.changedCutouts.size ||
       review.changedHiddenRegions.size || review.changedDefaultFloor ||
       review.changedFixtures.size + review.changedWalls.size + review.changedOpenings.size !== 1) return null;
   for (const id of review.changedFixtures) return validSubject(plan,{kind:'fixture',id});

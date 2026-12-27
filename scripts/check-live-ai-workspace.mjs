@@ -311,7 +311,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         const { session } = appContext();
         session.store.edit('Seed real couch', draft => {
           placeFixture(draft, {kind:'real',shape:'box',category:'couch',label:'Reading couch',
-            x:-20,y:-75,z:0,width:36,depth:22,height:24,attachment:{kind:'floor'}}, 'reading-couch');
+            x:60,y:-120,z:0,width:36,depth:24,height:30,attachment:{kind:'floor'}}, 'reading-couch');
         });
         return true;
       },
@@ -402,7 +402,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       if (last.role==='tool') {
         const result=JSON.parse(last.content);
         if (last.tool_call_id==='couch-move-call') {
-          if (result.relocatedFrom!=='reading-couch' || result.x!==40 || result.y!==-75)
+          if (result.relocatedFrom!=='reading-couch' || result.x!==115 || result.y!==-120)
             throw Error('Invalid couch move result: '+last.content);
           return Response.json({choices:[{message:{content:JSON.stringify({reply:'Previewing your couch in a new spot.'})}}]});
         }
@@ -440,7 +440,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
           throw Error('The selected real couch did not reach the model.');
         return Response.json({choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[
           {type:'function',id:'couch-move-call',function:{name:'moveObject',
-            arguments:JSON.stringify({id:'reading-couch',direction:'position',x:40,y:-75})}}
+            arguments:JSON.stringify({id:'reading-couch',direction:'position',x:115,y:-120})}}
         ]}}]});
       }
       if (prompt==='Try the other color' || prompt==='Switch back to the one I just had') {

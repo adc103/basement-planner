@@ -100,9 +100,16 @@ try {
   }
   if (part==='couch-move') {
     browser('seed-couch-move');
-    await sleep(400);
-    await pinch({x:-.5,y:.35,z:-1.85});
-    check('pointing and pinching selects the real couch', await waitUntil(()=>state(app).selectedId==='reading-couch'&&shown('insp-ask-ai')));
+    setState(app, 'tool', 'select');
+    cli(['xr','set-transform'],{device:'headset',position:{x:1.5,y:1.6,z:-1.8}});
+    cli(['xr','set-transform'],{device:RIGHT,position:{x:1.5,y:1.2,z:-1.8}});
+    await sleep(450);
+    await pinch({x:1.524,y:.45,z:-3.048});
+    const selected = await waitUntil(()=>state(app).selectedId==='reading-couch'&&shown('insp-ask-ai'),10000);
+    check('pointing and pinching selects the real couch', selected, JSON.stringify({
+      tool:state(app).tool, selected:state(app).selectedId, priority:state(app).interactionPriority, message:state(app).message,
+    }));
+    if (!selected) throw Error('Cannot open Ask AI without the real couch selected.');
     await clickUi('insp-ask-ai');
   } else {
     await wrist();
@@ -128,7 +135,7 @@ try {
     await send('Move this couch to the open spot');
     check('the proposed couch is already selected and the original placement is still saved', await waitUntil(()=>{
       const m=couch();
-      return m.active&&m.preview?.x===40&&m.hidden&&!m.committed&&m.source.x===-20&&state(app).selectedId===m.preview.id;
+      return m.active&&m.preview?.x===115&&m.hidden&&!m.committed&&m.source.x===60&&state(app).selectedId===m.preview.id;
     }), status());
     check('chat offers a direct handoff to adjustment', inspect(workspace,'#ai-close-label')?.text==='Adjust in room');
     await clickUi('ai-close');
@@ -144,9 +151,9 @@ try {
       await aim({x:orb.x+.32,y:orb.y,z:orb.z+.10});
       await sleep(650);
     } finally {cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:0}]});}
-    const changed = await waitUntil(()=>Math.hypot((couch().preview?.x??40)-40,(couch().preview?.y??-75)+75)>5);
+    const changed = await waitUntil(()=>Math.hypot((couch().preview?.x??115)-115,(couch().preview?.y??-120)+120)>5);
     const adjusted=couch().preview;
-    check('hand adjustment only moves the preview', changed&&adjusted&&!couch().committed&&couch().source.x===-20);
+    check('hand adjustment only moves the preview', changed&&adjusted&&!couch().committed&&couch().source.x===60);
     await wrist();
     await clickWristControl('proposal-compare');
     check('Before restores the selectable real couch',await waitUntil(()=>couch().side==='before'&&!couch().hidden&&!couch().preview&&

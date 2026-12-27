@@ -1,3 +1,4 @@
+import { singlePreviewSubject } from '../src/core/ai-followup';
 import { FixtureSchema } from '../src/core/plan';
 import { regionForFixture, restoreHiddenRegion, saveHiddenRegion } from '../src/core/hidden-regions';
 import { expect, it } from 'vitest';
@@ -289,6 +290,7 @@ it('moves a real couch as one preview operation and applies the hand-adjusted co
   review.propose(base,offer);
   const copy = review.previewPlan!.fixtures.find(f => f.kind==='new')!;
   expect(review.changeTarget(0)).toEqual({kind:'fixture',id:copy.id});
+  expect(singlePreviewSubject(review.previewPlan!,review)).toEqual({kind:'fixture',id:copy.id});
   expect(review.previewPlan!.hiddenRegions[0]).toMatchObject({fixtureId:'real-couch',x:80});
   expect(store.plan).toBe(base);
   edit.edit('Drag couch', draft => { draft.fixtures.find(f => f.id===copy.id)!.x=175; });
