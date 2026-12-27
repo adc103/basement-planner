@@ -326,6 +326,7 @@
       </div>
     </div>
     <div id="dock-review" class="strip" style="display: none">
+      <div id="proposal-move-view" class="status" style="display: none">Proposed move</div>
       <div class="groups" id="review-primary">
         <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
         <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Revise</ButtonLabel></Button>

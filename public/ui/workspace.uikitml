@@ -88,6 +88,7 @@
         </div>
       </div>
     </div>
+    <div id="ai-review-view" class="subject" style="display: none">Proposed move</div>
     <div id="ai-review" class="review" style="display: none">
       <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel id="ai-proposal-compare-label">Show before</ButtonLabel></Button>

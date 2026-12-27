@@ -236,6 +236,8 @@ export const FixtureSchema = z.discriminatedUnion('shape', [
     shape: z.literal('box'),
     attachment: floorAttachment,
     yaw: z.number().default(0),
+    /** The observed box represented by this planned move. */
+    relocatedFrom: z.string().optional(),
     /** Soffits drawn under measured joists can follow them until explicitly resized. */
     toJoists: z.boolean().default(false),
   }),

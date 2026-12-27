@@ -74,7 +74,7 @@ try {
   // Clear plan variants and any scan left by another scenario sharing a runner.
   setState(app,'startOverRequested',true);
   if (!await waitUntil(()=>!state(app).startOverRequested&&!state(app).captureLoaded)) throw Error('Could not reset plan and capture');
-  const emptyPlan = ['layout','camera','camera-monitor','attachments','workspace-grip'].includes(part);
+  const emptyPlan = ['layout','camera','camera-monitor','attachments','workspace-grip','couch-move'].includes(part);
   if (!emptyPlan) setState(app,'demoRequested',true);
   await sleep(450);
   await enterXR();
@@ -98,8 +98,16 @@ try {
     await pinch({ x: 0.6, y: 1.2, z: -1.02 });
     check('a planned wall is selected', state(app).selectedKind === 'wall', state(app).selectedKind);
   }
-  await wrist();
-  await clickWristControl('ask-ai');
+  if (part==='couch-move') {
+    browser('seed-couch-move');
+    await sleep(400);
+    await pinch({x:-.5,y:.35,z:-1.85});
+    check('pointing and pinching selects the real couch', await waitUntil(()=>state(app).selectedId==='reading-couch'&&shown('insp-ask-ai')));
+    await clickUi('insp-ask-ai');
+  } else {
+    await wrist();
+    await clickWristControl('ask-ai');
+  }
   if(!await waitUntil(()=>state(app).workspaceOpen&&shown('ai-send')))throw Error('Ask AI did not open the full workspace after a native wrist press: '+JSON.stringify({open:state(app).workspaceOpen,tool:state(app).tool,mode:state(app).activeToolMode,message:state(app).message}));
   const workspace = cli(['ecs', 'find'], { namePattern: '^AI Workspace$' }).result.entities[0].entityIndex;
   const hasFollower = () => cli(['ecs', 'query'], { entityIndex: workspace }).result.components.some(c => c.componentId === 'Follower');
@@ -112,6 +120,47 @@ try {
   const summary = () => inspect(menu, '#menu-status')?.text;
 
   if (part !== 'conversation' && browser('status').voiceReplies) await clickUi('ai-voice');
+
+  if (part==='couch-move') {
+    const couch = () => browser('couch-move');
+    check('Ask AI shows the named real couch as its subject', await waitUntil(()=>
+      inspect(workspace,'#ai-context')?.text?.includes('Reading couch')));
+    await send('Move this couch to the open spot');
+    check('the proposed couch is already selected and the original placement is still saved', await waitUntil(()=>{
+      const m=couch();
+      return m.active&&m.preview?.x===40&&m.hidden&&!m.committed&&m.source.x===-20&&state(app).selectedId===m.preview.id;
+    }), status());
+    check('chat offers a direct handoff to adjustment', inspect(workspace,'#ai-close-label')?.text==='Adjust in room');
+    await clickUi('ai-close');
+    check('Adjust in room retains the selected planned couch and returns to Select', await waitUntil(()=>
+      !state(app).workspaceOpen&&state(app).tool==='select'&&state(app).selectedId===couch().preview?.id));
+    const orb=moveOrb();
+    await aim(orb);
+    await sleep(500);
+    cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:1}]});
+    await sleep(150);
+    check('Grip on its move handle starts an in-room drag',state(app).interactionPriority==='object-drag');
+    try {
+      await aim({x:orb.x+.32,y:orb.y,z:orb.z+.10});
+      await sleep(650);
+    } finally {cli(['xr','set-gamepad-state'],{device:RIGHT,buttons:[{index:1,value:0}]});}
+    const changed = await waitUntil(()=>Math.hypot((couch().preview?.x??40)-40,(couch().preview?.y??-75)+75)>5);
+    const adjusted=couch().preview;
+    check('hand adjustment only moves the preview', changed&&adjusted&&!couch().committed&&couch().source.x===-20);
+    await wrist();
+    await clickWristControl('proposal-compare');
+    check('Before restores the selectable real couch',await waitUntil(()=>couch().side==='before'&&!couch().hidden&&!couch().preview&&
+      state(app).selectedId==='reading-couch'));
+    await clickWristControl('proposal-compare');
+    check('After reselects the adjusted destination',await waitUntil(()=>couch().preview?.x===adjusted?.x&&
+      couch().preview?.y===adjusted?.y&&state(app).selectedId===adjusted?.id&&couch().hidden));
+    await clickWristControl('proposal-apply');
+    check('Apply saves the adjusted placement and visual hide together',await waitUntil(()=>!couch().active&&
+      couch().committedHidden&&couch().committed?.x===adjusted?.x&&couch().committed?.y===adjusted?.y));
+    await clickWristControl('undo');
+    check('one Undo removes the copy and returns selection to the real couch',await waitUntil(()=>
+      !couch().committed&&!couch().committedHidden&&state(app).selectedId==='reading-couch'));
+  }
 
   if (part === 'surfaces') {
     const id=state(app).selectedId;

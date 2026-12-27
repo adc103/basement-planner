@@ -1,4 +1,4 @@
-import { restoreHiddenRegion, saveHiddenRegion } from './hidden-regions.js';
+import { regionForFixture, restoreHiddenRegion, saveHiddenRegion } from './hidden-regions.js';
 import { CustomMaterialSchema, MaterialIdSchema } from './materials.js';
 import { produce, type Draft } from 'immer';
 import { z } from 'zod';
@@ -152,6 +152,8 @@ export const ProposalSchema = z.object({
       z.discriminatedUnion('kind', [
         z.strictObject({ kind: z.literal('hideRealRegion'), region: HiddenRegionSchema }),
         z.strictObject({ kind: z.literal('restoreRealRegion'), id: z.string().min(1) }),
+        z.strictObject({ kind: z.literal('relocateFixture'), id: z.string().min(1),
+          resultId: z.string().min(1), regionId: z.string().min(1), x: coordinate, y: coordinate }),
         z.strictObject({ kind: z.literal('defineMaterial'), id: MaterialIdSchema, material: CustomMaterialSchema }),
         z.strictObject({
           kind: z.literal('setSurfaceMaterial'),
@@ -305,6 +307,26 @@ export function applyProposal(
         case 'hideRealRegion':
           saveHiddenRegion(draft, change.region);
           break;
+        case 'relocateFixture': {
+          const source = draft.fixtures.find(fixture => fixture.id === change.id);
+          if (source?.kind !== 'real' || source.shape !== 'box' || source.locked || source.category === 'soffit' ||
+              draft.hiddenRegions.some(region => region.fixtureId === source.id) ||
+              draft.fixtures.some(fixture => fixture.shape === 'box' && fixture.relocatedFrom === source.id))
+            throw Error('Choose an unlocked real furniture box that is still in its original spot.');
+          if (draft.hiddenRegions.some(region => region.id === change.regionId))
+            throw Error('That hidden area ID is already in use.');
+          const region = regionForFixture(draft, source)!;
+          saveHiddenRegion(draft, { ...region, id: change.regionId });
+          const assetId = source.assetId ?? (resolveFixtureModel(draft.models, source.category) ? source.category : undefined);
+          placeFixture(draft, {
+            kind: 'new', shape: 'box', attachment: { kind: 'floor' },
+            category: source.category, label: source.label || source.category,
+            x: change.x, y: change.y, z: source.z, yaw: source.yaw,
+            width: source.width, depth: source.depth, height: source.height,
+            materialId: source.materialId, assetId, relocatedFrom: source.id,
+          }, change.resultId);
+          break;
+        }
         case 'restoreRealRegion':
           restoreHiddenRegion(draft, change.id);
           break;
@@ -841,6 +863,7 @@ export class ProposalReview {
       case 'patchOpening': case 'deleteOpening': return target('door', c.id);
       case 'patchCutout': case 'deleteCutout': return target('cutout', c.id);
       case 'placeFixture': return {kind:'fixture', id:c.fixture.id};
+      case 'relocateFixture': return {kind:'fixture', id:c.resultId};
       case 'patchFixture': case 'deleteFixture': return {kind:'fixture', id:c.id};
       case 'patchRoom': return target('room', c.id);
       case 'upsertRoom': return target('room', c.id ?? c.ref ??

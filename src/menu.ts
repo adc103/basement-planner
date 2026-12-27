@@ -8,7 +8,7 @@ import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
-import { PROPOSAL_ACTIONS, runProposalAction, viewProposalInRoom } from './ui/proposal-actions.js';
+import { PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
@@ -479,7 +479,7 @@ export class MenuSystem extends createSystem({
       if (!review.isCurrent(store.plan)) return;
       if (app.getValue(AppState, 'tool') === Tool.Walkthrough) {
         // Edits belong to the proposed layout, even if the last view was Before.
-        review.previewCompareMode = 'after';
+        if (review.previewCompareMode === 'before') runProposalAction(app, 'compare');
         app.setValue(AppState, 'tool', Tool.Select);
       } else viewProposalInRoom(app);
     }));
@@ -545,7 +545,9 @@ export class MenuSystem extends createSystem({
     for (const id of ['undo', 'preview-undo'])
       on(id, () =>
         this.withApp((app) => {
-          const label = editTarget().undo();
+          const editor = editTarget(), before = editor.plan;
+          const label = editor.undo();
+          if (label) syncFurnitureSelection(app, before, editor.plan);
           const message = label && app.getValue(AppState, 'tool') === Tool.Walls && app.getValue(AppState, 'chain')
             ? 'Wall undone. Pick a replacement corner or Redo.'
             : label ? `Undid: ${label}` : 'Nothing to undo.';
@@ -556,7 +558,9 @@ export class MenuSystem extends createSystem({
     for (const id of ['redo', 'preview-redo'])
       on(id, () =>
         this.withApp((app) => {
-          const label = editTarget().redo();
+          const editor = editTarget(), before = editor.plan;
+          const label = editor.redo();
+          if (label) syncFurnitureSelection(app, before, editor.plan);
           const message = label && app.getValue(AppState, 'tool') === Tool.Walls && app.getValue(AppState, 'chain')
             ? 'Wall restored. Pick the next corner.'
             : label ? `Redid: ${label}` : 'Nothing to redo.';
@@ -940,12 +944,17 @@ export class MenuSystem extends createSystem({
       this.reviewCountKey = countKey;
       this.doc
         ?.getElementById<UIKit.Text>('proposal-apply-label')
-        ?.setProperties({ text: reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
+        ?.setProperties({ text: singleFurnitureMove(review.selectedProposal) ? 'Apply move' : reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
       this.doc?.getElementById('proposal-apply')?.setProperties({ disabled: !kept });
     }
-    const reviewChanged = key !== this.reviewKey;
+    const move = singleFurnitureMove(review.selectedProposal);
+    const reviewDisplay = key + (move ? ':move' : '');
+    const reviewChanged = reviewDisplay !== this.reviewKey;
     if (reviewChanged) {
-      this.reviewKey = key;
+      this.reviewKey = reviewDisplay;
+      this.doc?.getElementById<UIKit.Text>('proposal-move-view')?.setProperties({
+        display: move ? 'flex' : 'none', text: key === 'before' ? 'Original' : 'Proposed move',
+      });
       if (review.activeProposal) statusBus.clearTransient();
       this.doc?.getElementById('dock-tour')?.setProperties({ display: tour ? 'flex' : 'none' });
       if (tour) {

@@ -268,3 +268,39 @@ it('shares furniture hiding across the inspector, AI review, Apply and Undo', ()
   store.undo();
   expect(store.plan.hiddenRegions).toHaveLength(0);
 });
+
+it('moves a real couch as one preview operation and applies the hand-adjusted copy atomically', () => {
+  const { store, review, edit } = setup();
+  store.edit('Add couch', draft => {
+    draft.fixtures.push(FixtureSchema.parse({
+      id: 'real-couch', kind: 'real', source: 'scan', scanKey: 'scan-key',
+      shape: 'box', category: 'couch', label: 'Reading couch',
+      x: 80, y: 80, z: 0, width: 84, depth: 36, height: 34, yaw: .4,
+      attachment: { kind: 'floor' },
+    }));
+  });
+  const base = store.plan;
+  const turn = new PlannerTurn({plan:base,marks:[],viewer},review,[]);
+  const target = turn.execute(call('moveObject',{id:'real-couch',direction:'position',x:160,y:80}),()=>{});
+  expect(target).toMatchObject({kind:'new',relocatedFrom:'real-couch',assetId:'couch',x:160,width:84,yaw:.4});
+  const offer = turn.finish({reply:'Previewed the move.'}).proposal!;
+  expect(offer.changes).toHaveLength(1);
+  expect(offer.changes[0]?.kind).toBe('relocateFixture');
+  review.propose(base,offer);
+  const copy = review.previewPlan!.fixtures.find(f => f.kind==='new')!;
+  expect(review.changeTarget(0)).toEqual({kind:'fixture',id:copy.id});
+  expect(review.previewPlan!.hiddenRegions[0]).toMatchObject({fixtureId:'real-couch',x:80});
+  expect(store.plan).toBe(base);
+  edit.edit('Drag couch', draft => { draft.fixtures.find(f => f.id===copy.id)!.x=175; });
+  review.previewCompareMode='before';
+  expect(edit.plan).toBe(base);
+  review.previewCompareMode='after';
+  expect(edit.plan.fixtures.find(f => f.id===copy.id)?.x).toBe(175);
+  expect(review.apply(store)).toBe(true);
+  expect(store.plan.fixtures.find(f => f.id==='real-couch')).toEqual(base.fixtures[0]);
+  expect(store.plan.fixtures.find(f => f.id===copy.id)?.x).toBe(175);
+  expect(store.plan.hiddenRegions).toHaveLength(1);
+  store.undo();
+  expect(store.plan.fixtures).toEqual(base.fixtures);
+  expect(store.plan.hiddenRegions).toHaveLength(0);
+});

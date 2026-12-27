@@ -27,7 +27,7 @@ import { regionForFixture } from '../core/hidden-regions.js';
 import { proposalProblems } from '../core/proposal-check.js';
 import { applyProposal, ProposalReview, type Proposal } from '../core/proposal.js';
 import { resolveSpatialSurface, materialProposal, SurfaceMaterialSchema, SurfaceTargetSchema, type SurfaceAction } from '../core/spatialUI.js';
-import type { Plan } from '../core/plan.js';
+import { newId, type Plan } from '../core/plan.js';
 import type { AIFocus, AIRequest, AIResult } from './service.js';
 import type { CallBatch, FunctionCall } from './client.js';
 
@@ -67,8 +67,8 @@ const schemas={
   measure:z.strictObject({kind:element,id,dimension}),
   checkClearances:z.strictObject({kind:z.enum(['fixture','door']).optional(),id:id.optional()}),
   highlight:z.strictObject({kind:element,id,label:z.string().trim().min(1).max(48)}),
-  moveObject:z.strictObject({id,direction:z.enum(['left','right','forward','back','toward','away','point']),
-    inches:number.positive().max(1200).optional(),targetKind:element.optional(),targetId:id.optional(),markId:id.optional()}),
+  moveObject:z.strictObject({id,direction:z.enum(['left','right','forward','back','toward','away','point','position']),
+    x:number.optional(), y:number.optional(), inches:number.positive().max(1200).optional(),targetKind:element.optional(),targetId:id.optional(),markId:id.optional()}),
   setObjectHidden:z.strictObject({hidden:z.boolean(),target:z.strictObject({kind:z.enum(['fixture','hidden-region']),id})}),
   modifyElement:z.strictObject({kind:element,id,patch:z.strictObject({
     width:number.optional(),height:number.optional(),depth:number.optional(),length:number.optional(),
@@ -96,7 +96,7 @@ const descriptions:Record<Name,string>={
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
   checkClearances:'Check staged edits for conflicts. With kind and id check door swing or nearest fixture gap at mid-height.',
   highlight:'Identify an element in the room, using its actual geometry.',
-  moveObject:'Move planned floor furniture by inches relative to viewer, toward/away from targetKind and targetId, or to a floor point using markId.',
+  moveObject:'Preview a move of the selected real or planned floor furniture. Use a floor mark, a direction and inches, or direction position with the checked x and y from findPlacements. A real object stays in place physically and gets a movable planned copy.',
   setObjectHidden:'Preview Hide this or Show real object using the actual bounds and ID of the selected real fixture. To show it again, also accepts the ID of the hidden region. Only Apply keeps the change.',
   modifyElement:'Patch only the named element. Dimensions in inches, yaw in radians. Use flip:true to flip a door.',
   previewMaterial:'Try a swatch on a specific surface. Copy exact previous swatch data for color comparisons.',
@@ -624,14 +624,17 @@ export class PlannerTurn {
         case 'moveObject': {
           const a=schemas.moveObject.parse(args);
           const f=plan.fixtures.find(x=>x.id===a.id);
-          if (!f || f.locked || f.kind!=='new' || f.shape!=='box' || f.attachment.kind!=='floor' ||
-              !validSubject(plan,{kind:'fixture',id:f.id})) throw Error('Choose unlocked planned floor furniture.');
+          if (!f || f.locked || f.category==='soffit' || f.shape!=='box' || f.attachment.kind!=='floor' ||
+              !validSubject(plan,{kind:'fixture',id:f.id})) throw Error('Choose unlocked visible floor furniture.');
           let x=f.x,y=f.y;
           if (a.direction==='point') {
             const mark=this.input.marks.find(m=>m.id===a.markId);
             if (!mark || mark.kind!=='point' || mark.surface!=='floor' || Math.abs(mark.z)>=3)
               throw Error('Choose a current floor mark.');
             x=mark.x; y=mark.y;
+          } else if (a.direction==='position') {
+            if (a.x===undefined || a.y===undefined) throw Error('Specify both plan coordinates.');
+            x=a.x; y=a.y;
           } else {
             if (!a.inches) throw Error('Specify the movement distance in inches.');
             let axis:number[]|undefined;
@@ -644,9 +647,14 @@ export class PlannerTurn {
             const amount=a.inches*(a.direction==='left'||a.direction==='back'||a.direction==='away'?-1:1)/Math.hypot(...axis);
             x+=axis[0]*amount; y+=axis[1]*amount;
           }
-          this.write({summary:'Move '+(f.label||f.category),changes:[{kind:'patchFixture',id:f.id,patch:{x,y}}]});
-          this.point({kind:'fixture',id:f.id,label:'Moved'});
-          return getItem(this.plan,'fixture',f.id);
+          if (Math.hypot(x-f.x,y-f.y)<.01) throw Error('Choose a different spot.');
+          const resultId = f.kind==='real' ? newId('fx') : f.id;
+          const change: Proposal['changes'][number] = f.kind==='real'
+            ? {kind:'relocateFixture',id:f.id,resultId,regionId:newId('hide'),x,y}
+            : {kind:'patchFixture',id:f.id,patch:{x,y}};
+          this.write({summary:'Move '+(f.label||f.category),changes:[change]});
+          this.point({kind:'fixture',id:resultId,label:'Proposed location'});
+          return getItem(this.plan,'fixture',resultId);
         }
         case 'setObjectHidden': {
           const {hidden, target} = schemas.setObjectHidden.parse(args);

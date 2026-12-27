@@ -134,6 +134,8 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       return {finished:true};
     }
     if (action === 'marks') return window.plannerAIScenario.markStatus();
+    if(action==='couch-move')return window.plannerAIScenario.couchMove();
+    if(action==='seed-couch-move')return window.plannerAIScenario.seedCouchMove();
     if(action==='hidden')return window.plannerAIScenario.hidden();
     if(action==='seed-hidden-finish')return window.plannerAIScenario.seedHiddenFinish();
     if(action==='seed-color-cutout')return window.plannerAIScenario.seedColorCutout();
@@ -162,7 +164,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     const { planSpace } = await import('/src/app/plan-space.ts');
     const { appContext } = await import('/src/app/context.ts');
     const { captureService } = await import('/src/capture/capture-service.ts');
-    const { addWallBetween, addCutout, updateFixture } = await import('/src/core/ops.ts');
+    const { addWallBetween, addCutout, placeFixture, updateFixture } = await import('/src/core/ops.ts');
     const { editTarget } = await import('/src/app/edit-target.ts');
     if (window.plannerAIScenario) return { installed: true };
     const baseUrl = 'https://planner-live-ai-test.invalid/v1';
@@ -305,6 +307,27 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
        const mask=planSpace.getObjectByName('HiddenRegionMask:phase-four-area'),border=planSpace.getObjectByName('HiddenRegionSafety:phase-four-area'),planes=planSpace.getObjectByName('HiddenPortalPlannedSurfaces');
        return {region,committed:session.store.plan.hiddenRegions.some(r=>r.id==='phase-four-area'),mask:!!mask?.visible,border:!!border?.visible,planes:!!planes?.visible};
       },
+      seedCouchMove() {
+        const { session } = appContext();
+        session.store.edit('Seed real couch', draft => {
+          placeFixture(draft, {kind:'real',shape:'box',category:'couch',label:'Reading couch',
+            x:-20,y:-75,z:0,width:36,depth:22,height:24,attachment:{kind:'floor'}}, 'reading-couch');
+        });
+        return true;
+      },
+      couchMove() {
+        const { session } = appContext();
+        const { store, review } = session;
+        const visible = review.effectivePlan(store.plan);
+        const moved = p => p.fixtures.find(f => f.relocatedFrom === 'reading-couch') ?? null;
+        return {
+          source: store.plan.fixtures.find(f => f.id === 'reading-couch'),
+          preview: moved(visible), committed: moved(store.plan),
+          hidden: visible.hiddenRegions.some(region => region.fixtureId === 'reading-couch'),
+          committedHidden: store.plan.hiddenRegions.some(region => region.fixtureId === 'reading-couch'),
+          side: review.previewCompareMode, active: !!review.activeProposal,
+        };
+      },
       seedHiddenFinish(){
         const {session}=appContext();session.store.edit('Seed planned finish',d=>{d.settings.defaultFloorFinish='lvp';});return true;
       },
@@ -378,6 +401,11 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       const last=request.messages.at(-1);
       if (last.role==='tool') {
         const result=JSON.parse(last.content);
+        if (last.tool_call_id==='couch-move-call') {
+          if (result.relocatedFrom!=='reading-couch' || result.x!==40 || result.y!==-75)
+            throw Error('Invalid couch move result: '+last.content);
+          return Response.json({choices:[{message:{content:JSON.stringify({reply:'Previewing your couch in a new spot.'})}}]});
+        }
         if (!result.previewed || last.tool_call_id!=='color-call') throw Error('Invalid swatch tool response');
         calls.at(-1).toolResult=result.previewed;
         return Response.json({choices:[{message:{content:JSON.stringify({reply:'Previewing '+result.previewed})}}]});
@@ -407,6 +435,14 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         canceled: false,
       };
       calls.push(call);
+      if (prompt==='Move this couch to the open spot') {
+        if (context.plan.selection?.id!=='reading-couch' || !request.tools?.some(t=>t.function.name==='moveObject'))
+          throw Error('The selected real couch did not reach the model.');
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[
+          {type:'function',id:'couch-move-call',function:{name:'moveObject',
+            arguments:JSON.stringify({id:'reading-couch',direction:'position',x:40,y:-75})}}
+        ]}}]});
+      }
       if (prompt==='Try the other color' || prompt==='Switch back to the one I just had') {
         if (!request.tools?.some(t=>t.function.name==='previewMaterial')) throw Error('Missing planner tools');
         const {target,material}=context.review.swatches.other;

@@ -67,7 +67,7 @@ import { canSpeak } from './ai/browser-speech.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
-import { PROPOSAL_ACTIONS, runProposalAction, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
+import { PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
 import { setSpatialParam } from './app/spatial-surface-actions.js';
@@ -505,16 +505,20 @@ export class WorkspaceSystem extends createSystem({
       });
     on('ai-proposal-undo', (app) => {
       if (!appContext().session.review.activeProposal) return;
-      const label = editTarget().undo();
+      const editor = editTarget(), before = editor.plan;
+      const label = editor.undo();
       if (label) {
+        syncFurnitureSelection(app, before, editor.plan);
         say(app, `Undid: ${label}`);
         this.say(`Undid: ${label}`);
       }
     });
     on('ai-proposal-redo', (app) => {
       if (!appContext().session.review.activeProposal) return;
-      const label = editTarget().redo();
+      const editor = editTarget(), before = editor.plan;
+      const label = editor.redo();
       if (label) {
+        syncFurnitureSelection(app, before, editor.plan);
         say(app, `Redid: ${label}`);
         this.say(`Redid: ${label}`);
       }
@@ -733,18 +737,22 @@ export class WorkspaceSystem extends createSystem({
     if(this.roomMode&&session.review.activeProposal)this.setRoomMode(false);
     if(this.roomMode)this.paintRoom();
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
-    if (reviewKey !== this.reviewKey) {
-      this.reviewKey = reviewKey;
-      this.setText('ai-close-label', reviewKey ? 'View room' : 'Done');
+    const move = singleFurnitureMove(session.review.selectedProposal);
+    const reviewDisplay = reviewKey + (move ? ':move' : '');
+    if (reviewDisplay !== this.reviewKey) {
+      this.reviewKey = reviewDisplay;
+      this.setText('ai-close-label', move ? 'Adjust in room' : reviewKey ? 'View room' : 'Done');
+      this.setText('ai-review-view', reviewKey === 'before' ? 'Original' : 'Proposed move');
+      this.doc?.getElementById('ai-review-view')?.setProperties({display: move ? 'flex' : 'none'});
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
       this.setText('ai-proposal-compare-label', reviewKey === 'before' ? 'Show after' : 'Show before');
     }
     const count = session.review.changeCount,
       kept = session.review.keptCount;
-    const countKey = count ? kept + ':' + count : '';
+    const countKey = count ? kept + ':' + count + (move ? ':move' : '') : '';
     if (countKey !== this.reviewCountKey) {
       this.reviewCountKey = countKey;
-      this.setText('ai-proposal-apply-label', count ? 'Apply ' + kept + ' of ' + count : 'Apply');
+      this.setText('ai-proposal-apply-label', move ? 'Apply move' : count ? 'Apply ' + kept + ' of ' + count : 'Apply');
       this.doc?.getElementById('ai-proposal-apply')?.setProperties({ disabled: !kept });
     }
     if (this.shownBrief !== current.designBrief) {
@@ -801,7 +809,7 @@ export class WorkspaceSystem extends createSystem({
       const context: string[] = [];
       if (id && kind !== 'none')
         context.push(
-          'Selected ' + (session.review.effectivePlan(current).fixtures.find((f) => f.id === id)?.category ?? kind),
+          'Selected ' + (this.starterPlan.fixtures.find(f => f.id === id)?.label || this.starterPlan.fixtures.find(f => f.id === id)?.category || kind),
         );
       if (this.markings.marks.length)
         context.push(this.markings.marks.length + (this.markings.marks.length === 1 ? ' mark' : ' marks'));
@@ -1361,7 +1369,7 @@ export class WorkspaceSystem extends createSystem({
         const app = this.queries?.app.entities.values().next().value;
         if (app) {
           syncFurnitureSelection(app, before, review.effectivePlan(store.plan));
-          if (result.proposal.changes.some(change => change.kind === 'hideRealRegion'))
+          if (result.proposal.changes.some(change => change.kind === 'hideRealRegion' || change.kind === 'relocateFixture'))
             app.setValue(AppState, 'showHiddenRegions', true);
         }
       } catch {
@@ -1382,7 +1390,7 @@ export class WorkspaceSystem extends createSystem({
       if (targets.length) this.presence.setFocus(targets,shown);
     }
     const check = result.warnings?.length ? `Check: ${result.warnings.join(' ')}` : '';
-    const removal = result.proposal?.changes.some(c => c.kind === 'hideRealRegion')
+    const removal = result.proposal?.changes.some(c => c.kind === 'hideRealRegion' || c.kind === 'relocateFixture')
       ? 'Visual removal only. Physical objects remain in place.' : '';
     const reply = result.issue || [check, removal, result.reply].filter(Boolean).join('\n\n');
     this.chat?.finishAssistantTurn(
@@ -1440,7 +1448,7 @@ export class WorkspaceSystem extends createSystem({
     }
     this.say(
       warning ||
-        (result.proposal?.changes.some((c) => c.kind === 'hideRealRegion')
+        (result.proposal?.changes.some((c) => c.kind === 'hideRealRegion' || c.kind === 'relocateFixture')
           ? !alignedCapture()
             ? NO_SCAN_HINT
             : 'Review visual removal. Physical objects remain.'
@@ -1755,7 +1763,11 @@ export class WorkspaceSystem extends createSystem({
     app.setValue(AppState, 'workspaceCamera', false);
     this.inspectorSelection = undefined;
     const { review, store } = appContext().session;
-    if (review.isCurrent(store.plan)) viewProposalInRoom(app);
+    if (review.isCurrent(store.plan) && singleFurnitureMove(review.selectedProposal)) {
+      if (review.previewCompareMode === 'before') runProposalAction(app, 'compare');
+      app.setValue(AppState, 'tool', Tool.Select);
+      say(app, 'Drag the proposed furniture to adjust it. Use your wrist to compare or apply.');
+    } else if (review.isCurrent(store.plan)) viewProposalInRoom(app);
     else app.setValue(AppState, 'tool', Tool.Select);
   }
   private editBrief(): void {

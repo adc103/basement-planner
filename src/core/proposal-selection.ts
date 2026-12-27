@@ -76,6 +76,11 @@ export function proposalDependencies(changes: readonly Change[]): number[][] {
       case 'deleteFixture':
         use('fixture', c.id);
         break;
+      case 'relocateFixture':
+        use('fixture', c.id);
+        create('fixture', c.resultId);
+        create('hidden-region', c.regionId);
+        break;
       case 'hideRealRegion':
         use('fixture', c.region.fixtureId);
         create('hidden-region', c.region.id);

@@ -21,11 +21,26 @@ export function viewProposalInRoom(app: Entity): void {
   app.setValue(AppState, 'tool', Tool.Walkthrough);
 }
 
+export function singleFurnitureMove(proposal: import('../core/proposal.js').Proposal | null) {
+  const change = proposal?.changes[0];
+  return proposal?.changes.length === 1 && change?.kind === 'relocateFixture' ? change : undefined;
+}
+
 /** Keep inspecting the same piece when a preview swaps the visible representation. */
 export function syncFurnitureSelection(app: Entity, before: Plan, after: Plan) {
   const id = app.getValue(AppState, 'selectedId');
   const kind = app.getValue(AppState, 'selectedKind');
   if (kind === Selection.Fixture) {
+    const previous = before.fixtures.find(fixture => fixture.id === id);
+    const original = previous?.shape === 'box' ? previous.relocatedFrom : undefined;
+    const restored = original && !after.fixtures.some(fixture => fixture.id === id) &&
+      after.fixtures.find(fixture => fixture.id === original);
+    const moved = after.fixtures.find(fixture => fixture.shape === 'box' && fixture.relocatedFrom === id &&
+      !before.fixtures.some(previousFixture => previousFixture.id === fixture.id));
+    if (restored || moved) {
+      app.setValue(AppState, 'selectedId', (restored || moved)!.id);
+      return;
+    }
     const hidden = after.hiddenRegions.find(region => region.fixtureId === id);
     if (hidden && !before.hiddenRegions.some(region => region.id === hidden.id)) {
       app.setValue(AppState, 'selectedKind', Selection.HiddenRegion);

@@ -31,6 +31,7 @@ export function artifactChips(proposal:Proposal, materials:Plan['materials']={})
   const doors=proposal.changes.filter(c=>c.kind==='addOpening').length;
   if(doors)chips.push('+'+doors+' Openings');
   for(const c of proposal.changes){
+    if(c.kind==='relocateFixture')chips.push('Move real furniture');
     if(c.kind==='hideRealRegion')chips.push('Hide: '+c.region.label);
     if(c.kind==='restoreRealRegion')chips.push('Restore hidden object');
     if(c.kind==='defineMaterial'&&!chips.includes(c.material.name))chips.push(c.material.name);

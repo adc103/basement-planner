@@ -1583,7 +1583,7 @@ export function duplicateItem(d: Draft<Plan>, kind: DuplicateKind, id: string): 
       copyId,
     );
   }
-  return placeFixture(d, { ...f, x: f.x + f.width + 6, locked: false, source: 'manual', scanKey: undefined }, copyId);
+  return placeFixture(d, { ...f, x: f.x + f.width + 6, locked: false, source: 'manual', scanKey: undefined, relocatedFrom: undefined }, copyId);
 }
 
 export function centerItemOnWall(d: Draft<Plan>, kind: DuplicateKind, id: string): boolean {
