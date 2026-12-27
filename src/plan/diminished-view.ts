@@ -8,6 +8,11 @@ import {
   CanvasTexture,
   Color,
   CustomBlending,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  OneFactor,
+  ZeroFactor,
   DoubleSide,
   EdgesGeometry,
   FrontSide,
@@ -48,7 +53,7 @@ import { inpaintSurface, type InpaintSurface } from '../ai/inpaint.js';
 import { captureService } from '../capture/capture-service.js';
 import { SplatSystem } from '../capture/splat-system.js';
 import type { CutSplatMesh } from '../capture/cut-splat-mesh.js';
-import { HIDDEN_ORDER, writeHiddenStencil, testHiddenStencil } from '../capture/reveal-pass.js';
+import { HIDDEN_ORDER, writeHiddenStencil, testHiddenStencil, testRingStencil, testScanStencil, writeScanStencil } from '../capture/reveal-pass.js';
 import {
   hiddenPortalState,
   syncReadyHiddenRegions,
@@ -71,13 +76,15 @@ import type { HiddenRegion, Plan, Wall } from '../core/plan.js';
 import { computeFootprints, wallPrisms } from '../core/wallGeometry.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { holedWallTriangles } from '../core/wallHoles.js';
+import type { HideFill, HideTarget } from '../core/hide-fill.js';
 import { floorTexture } from './floor-texture.js';
 import { applyPhysicalUV, ProceduralMaterialCache } from './procedural-materials.js';
 
 export const NO_SCAN_HINT =
   'No scan loaded - showing planned room clear-out. Enable a floor/wall finish or load a Hyperscape scan for realistic fill. Physical objects remain.';
-export const NO_IMAGE_HINT =
-  'Connect an image-capable provider in AI Setup to inpaint scan blind spots. Physical objects remain.';
+export const FILLING_HINT = 'Hiding it. Rebuilding what is behind it from your scan. The real object is still there.';
+export const FILLED_HINT = 'Hidden, filled in from your scan. The real object is still there; do not walk through it.';
+export const NO_FILL_HINT = 'The scan could not fill this in, so it shows the planned finishes. The real object is still there.';
 const SAFE_HINT = 'Visual removal only. Real objects are still present; do not walk through them.';
 const SIZE = 512;
 export const HIDDEN_SNAPSHOT_BACKGROUND = 0x55524e;
@@ -113,6 +120,78 @@ interface Patch {
   mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   texture: CanvasTexture;
 }
+/** What the scan gives in place of a hidden object, as drawn. */
+interface Shown {
+  /** Tightest first, so each one's depth leaves the next in front of it. */
+  masks: Mesh<BufferGeometry, MeshBasicMaterial>[];
+  backing: Mesh<BufferGeometry, MeshBasicMaterial>;
+  block: Mesh<BufferGeometry, MeshBasicMaterial>;
+  pictures: Mesh<BufferGeometry, MeshBasicMaterial>[];
+  geometries: BufferGeometry[];
+  textures: DataTexture[];
+}
+const triangles = (positions: Float32Array) => new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
+/** Blending over what is there without letting the real object show through. */
+const patchBlending = {
+  blending: CustomBlending,
+  blendSrc: SrcAlphaFactor,
+  blendDst: OneMinusSrcAlphaFactor,
+  blendSrcAlpha: ZeroFactor,
+  blendDstAlpha: OneFactor,
+} as const;
+function showFill(fill: HideFill): Shown {
+  const geometries = [...fill.masks, fill.block].map(triangles), textures: DataTexture[] = [], block = geometries.at(-1)!;
+  const make = (g: BufferGeometry, m: MeshBasicMaterial, order: number, name: string) => {
+    const mesh = new Mesh(g, m);
+    mesh.name = name + ':' + fill.id;
+    mesh.renderOrder = order;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    return mesh;
+  };
+  const masks = fill.masks
+    .map((_, k) => make(geometries[k]!, new MeshBasicMaterial({ ...writeScanStencil(k), colorWrite: false, depthWrite: true, side: DoubleSide }), HIDDEN_ORDER.mask - k * 0.01, 'HiddenFillMask'))
+    .reverse();
+  const backing = make(
+    geometries[0]!,
+    new MeshBasicMaterial({ ...testScanStencil, depthTest: false, depthWrite: false, side: DoubleSide, toneMapped: false }),
+    HIDDEN_ORDER.backing,
+    'HiddenFillBacking',
+  );
+  backing.userData.color = new Color().setRGB(...fill.mean, SRGBColorSpace);
+  const pictures = fill.pictures.map((p) => {
+    const h = p.span / 2, at = (a: number, b: number) => [0, 1, 2].map((k) => p.origin[k]! + p.u[k]! * a + p.v[k]! * b);
+    const g = triangles(new Float32Array([at(-h, -h), at(h, -h), at(h, h), at(-h, -h), at(h, h), at(-h, h)].flat()));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+    geometries.push(g);
+    const map = new DataTexture(p.rgba as Uint8Array<ArrayBuffer>, p.size, p.size);
+    map.colorSpace = SRGBColorSpace;
+    map.magFilter = LinearFilter;
+    map.minFilter = LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+    textures.push(map);
+    return make(g, new MeshBasicMaterial({ ...testScanStencil, ...patchBlending, map, side: DoubleSide, depthWrite: false, toneMapped: false }), HIDDEN_ORDER.patches, 'HiddenFillPicture');
+  });
+  return {
+    masks,
+    backing,
+    block: make(block, new MeshBasicMaterial({ ...testScanStencil, colorWrite: false, depthWrite: true, side: DoubleSide }), HIDDEN_ORDER.block, 'HiddenFillBlock'),
+    pictures,
+    geometries,
+    textures,
+  };
+}
+const shownMeshes = (s: Shown) => [...s.masks, s.backing, s.block, ...s.pictures];
+function disposeShown(s: Shown): void {
+  for (const m of shownMeshes(s)) {
+    m.removeFromParent();
+    m.material.dispose();
+  }
+  for (const g of s.geometries) g.dispose();
+  for (const t of s.textures) t.dispose();
+}
 function disposePatch(p: Patch): void {
   p.mesh.removeFromParent();
   p.mesh.geometry.dispose();
@@ -125,7 +204,11 @@ interface Entry {
   entity: Entity;
   backdrop: Mesh<BoxGeometry, MeshBasicMaterial>;
   border: LineSegments<EdgesGeometry, LineBasicMaterial>;
+  /** Rebuilt from the scan, always there once the scan is lined up. */
+  shown?: Shown;
+  /** An image model's version of the same surfaces, when asked for. */
   patches: Patch[];
+  wantsImage: boolean;
   request?: AbortController;
   attempted: boolean;
   scanKey: string;
@@ -224,7 +307,8 @@ export class HiddenSnapshotRenderer {
   private readonly color = new Color();
   private readonly viewport = new Vector4();
   private readonly scissor = new Vector4();
-  snapshot(renderer: WebGLRenderer, scan: CutSplatMesh, spec: PatchSpec): HTMLCanvasElement {
+  /** pictures: surfaces already rebuilt from the scan, which the image model then starts from. */
+  snapshot(renderer: WebGLRenderer, scan: CutSplatMesh, spec: PatchSpec, pictures: readonly Mesh<BufferGeometry, MeshBasicMaterial>[] = []): HTMLCanvasElement {
     const cam = this.camera;
     configureHiddenSnapshotCamera(cam, spec.width, spec.height);
     planSpace.updateWorldMatrix(true, false);
@@ -242,6 +326,16 @@ export class HiddenSnapshotRenderer {
     proxy.matrix.copy(scan.matrixWorld);
     proxy.frustumCulled = false;
     this.scene.add(proxy);
+    const copies = pictures.map((p) => {
+      const copy = new Mesh(p.geometry, new MeshBasicMaterial({ map: p.material.map, transparent: true, side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }));
+      p.updateWorldMatrix(true, false);
+      copy.matrixAutoUpdate = false;
+      copy.matrix.copy(p.matrixWorld);
+      copy.frustumCulled = false;
+      copy.renderOrder = proxy.renderOrder + 1;
+      this.scene.add(copy);
+      return copy;
+    });
     const mat = scan.material,
       stencil = mat.stencilWrite,
       depth = mat.depthTest,
@@ -267,7 +361,8 @@ export class HiddenSnapshotRenderer {
       renderer.render(this.scene, cam);
       renderer.readRenderTargetPixels(this.target, 0, 0, SIZE, SIZE, this.pixels);
     } finally {
-      this.scene.remove(proxy);
+      this.scene.remove(proxy, ...copies);
+      for (const c of copies) c.material.dispose();
       mat.stencilWrite = stencil;
       mat.depthTest = depth;
       mat.uniforms.snapshotMode.value = mode;
@@ -393,6 +488,24 @@ function specForWall(plan: Plan, r: HiddenRegion, best: Wall): PatchSpec | undef
   };
 }
 
+/** The area as the scan worker takes it, with the real walls beside it (still there even when marked for removal). */
+export function hideTarget(plan: Plan, r: HiddenRegion): HideTarget {
+  const walls = plan.walls.flatMap((w) => {
+    if (w.kind !== 'existing') return [];
+    const { a, b } = wallEnds(plan, w), len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 12) return [];
+    const dx = (b.x - a.x) / len, dz = (b.y - a.y) / len, along = (r.x - a.x) * dx + (r.y - a.y) * dz;
+    const across = (r.x - a.x) * -dz + (r.y - a.y) * dx, side = across < 0 ? -1 : 1;
+    const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+    const deep = (Math.abs(-dz * c + dx * s) * r.width + Math.abs(dz * s + dx * c) * r.depth) / 2;
+    const wide = (Math.abs(dx * c + dz * s) * r.width + Math.abs(-dx * s + dz * c) * r.depth) / 2;
+    if (Math.abs(across) - w.thickness / 2 - deep > 14 || along + wide < 0 || along - wide > len) return [];
+    const nx = -dz * side, nz = dx * side;
+    const round = (v: number) => Math.round(v * 1e4) / 1e4;
+    return [{ nx: round(nx), nz: round(nz), d: round((a.x * nx + a.y * nz + w.thickness / 2) * INCH_M) }];
+  });
+  return { id: r.id, x: r.x * INCH_M, y: r.y * INCH_M, z: r.z * INCH_M, width: r.width * INCH_M, depth: r.depth * INCH_M, height: r.height * INCH_M, yaw: r.yaw, walls };
+}
 export function specsFor(plan: Plan, r: HiddenRegion): PatchSpec[] {
   return [specForFloor(r), ...specsForWalls(plan, r)];
 }
@@ -454,6 +567,32 @@ export class DiminishedView {
       fragmentShader: 'precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.);}',
     }),
   );
+  /** The planned surfaces' depth must not hide the scan where the scan stands in. */
+  private readonly scanReset = new Mesh(this.reset.geometry, this.reset.material.clone());
+  /** Fades the edge: one pass for each ring between two masks. */
+  private readonly soften = [0.3, 0.68].map((keep, k) => {
+    const m = new Mesh(
+      this.reset.geometry,
+      new ShaderMaterial({
+        ...testRingStencil(k),
+        depthTest: false,
+        depthWrite: false,
+        blending: CustomBlending,
+        blendSrc: ZeroFactor,
+        blendDst: SrcAlphaFactor,
+        blendSrcAlpha: ZeroFactor,
+        blendDstAlpha: SrcAlphaFactor,
+        glslVersion: GLSL3,
+        vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+        fragmentShader: `precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.,0.,0.,${keep.toFixed(2)});}`,
+      }),
+    );
+    m.name = 'HiddenFillEdge';
+    m.renderOrder = HIDDEN_ORDER.soften;
+    m.frustumCulled = false;
+    m.visible = false;
+    return m;
+  });
   private readonly surfaces = new Group();
   private readonly cache = new ProceduralMaterialCache();
   private readonly builtin = new Map<string, MeshStandardMaterial>();
@@ -465,7 +604,12 @@ export class DiminishedView {
     this.reset.visible = false;
     this.surfaces.name = 'HiddenPortalPlannedSurfaces';
     this.surfaces.visible = false;
-    planSpace.add(this.reset, this.surfaces);
+    this.scanReset.name = 'HiddenScanDepthReset';
+    Object.assign(this.scanReset.material, testScanStencil);
+    this.scanReset.renderOrder = HIDDEN_ORDER.scanReset;
+    this.scanReset.frustumCulled = false;
+    this.scanReset.visible = false;
+    planSpace.add(this.reset, this.surfaces, this.scanReset, ...this.soften);
   }
   sync(plan: Plan): void {
     const previous = this.plan;
@@ -487,11 +631,11 @@ export class DiminishedView {
         this.placeRegion(entry.backdrop, region, HIDDEN_EXCLUSION_PAD_IN);
         this.placeRegion(entry.border, region);
         entry.share = 1;
+        this.clearShown(entry);
       }
       // A fill costs a request, so only a change to the surfaces behind this area drops it.
       if ((boundsChanged || structureChanged) && entry.attempted && !sameFill(entry.specs, specsFor(plan, region))) {
         this.clearPatches(entry);
-        safetyStatus.delete(id);
       } else if (entry.region.mode !== region.mode && region.mode !== 'auto' && entry.request) {
         entry.request.abort();
         entry.request = undefined;
@@ -535,6 +679,7 @@ export class DiminishedView {
         backdrop,
         border,
         patches: [],
+        wantsImage: false,
         attempted: false,
         scanKey: '',
         specs: [],
@@ -570,6 +715,10 @@ export class DiminishedView {
     const brightness = entry.region.brightness ?? 1;
     entry.backdrop.material.color.copy(this.backgroundMat.color).multiplyScalar(brightness);
     for (const patch of entry.patches) patch.mesh.material.color.setScalar(brightness);
+    const s = entry.shown;
+    if (!s) return;
+    s.backing.material.color.copy(s.backing.userData.color as Color).multiplyScalar(brightness);
+    for (const p of s.pictures) p.material.color.setScalar(brightness);
   }
 
   private built(key: string, color: number | string, finish?: string): MeshStandardMaterial {
@@ -677,6 +826,25 @@ export class DiminishedView {
         );
     }
   }
+  /** Takes what the scan worker rebuilt. Areas that changed meanwhile wait for the next one. */
+  show(fills: readonly HideFill[], bounds: (id: string) => string | undefined): void {
+    for (const e of this.entries.values()) {
+      const fill = fills.find((f) => f.id === e.region.id);
+      this.clearShown(e);
+      if (!fill || !fill.masks[0]?.length || bounds(e.region.id) !== hiddenBoundsSignature(e.region)) continue;
+      e.shown = showFill(fill);
+      planSpace.add(...shownMeshes(e.shown));
+      e.share = 1;
+      this.updateBrightness(e);
+    }
+  }
+  ready(id: string): boolean {
+    return !!this.entries.get(id)?.shown;
+  }
+  private clearShown(e: Entry): void {
+    if (e.shown) disposeShown(e.shown);
+    e.shown = undefined;
+  }
   /** Visibility and safety distance use reusable transforms, not geometry allocations. */
   paint(
     enabled: boolean,
@@ -688,10 +856,12 @@ export class DiminishedView {
     hoveredId = '',
   ): number {
     let visible = 0,
-      portals = 0;
+      portals = 0,
+      filled = 0;
     for (const e of this.entries.values()) {
       if (e.scanKey !== scanKey) {
         this.clearPatches(e);
+        this.clearShown(e);
         e.scanKey = scanKey;
       }
       if (!enabled && e.request) {
@@ -708,26 +878,40 @@ export class DiminishedView {
         nearbyRegions.add(r.id);
       } else if (share === 1) nearbyRegions.delete(r.id);
       // Only the mask shrinks: it decides which pixels are replaced.
-      if (!e.safe && e.share !== share) this.placeRegion(e.mask, r, HIDDEN_EXCLUSION_PAD_IN, share);
+      if (!e.safe && e.share !== share) {
+        this.placeRegion(e.mask, r, HIDDEN_EXCLUSION_PAD_IN, share);
+        const base = r.z * INCH_M;
+        for (const m of e.shown?.masks ?? []) {
+          m.scale.y = share;
+          m.position.y = base * (1 - share);
+        }
+      }
       e.share = share;
       const show = enabled && !e.safe && r.mode !== 'ghost';
-      e.mask.visible = e.backdrop.visible = show;
+      const fromScan = show && scan && r.mode === 'auto' && !!e.shown;
+      e.mask.visible = e.backdrop.visible = show && !fromScan;
+      if (e.shown) for (const m of shownMeshes(e.shown)) m.visible = fromScan;
+      if (fromScan) filled++;
       const inpainting = e.request?.signal.aborted === false;
       e.border.visible =
         enabled && (share < 1 || r.mode === 'ghost' || inpainting || r.id === selectedId || r.id === hoveredId);
       e.border.material.opacity = inpainting ? 0.45 + 0.15 * Math.sin(now * 0.008) : share < 1 ? 0.85 : 0.55;
-      for (const p of e.patches) p.mesh.visible = show && scan && r.mode === 'auto';
+      for (const p of e.patches) p.mesh.visible = fromScan;
       if (enabled) visible++;
       if (show) portals++;
     }
     this.reset.visible = this.surfaces.visible = portals > 0;
+    this.scanReset.visible = filled > 0;
+    for (const m of this.soften) m.visible = filled > 0;
     return visible;
   }
+  /** Has the image model redo the surfaces, over what the scan gave. */
   retry(id: string): void {
     const e = this.entries.get(id);
     if (e) {
+      e.fresh = e.patches.length > 0;
       this.clearPatches(e);
-      e.fresh = true;
+      e.wantsImage = true;
     }
   }
   private clearPatches(e: Entry): void {
@@ -739,6 +923,7 @@ export class DiminishedView {
   }
   private release(e: Entry): void {
     this.clearPatches(e);
+    this.clearShown(e);
     if (e.entity.active) e.entity.dispose({ disposeResources: false });
     e.backdrop.removeFromParent();
     e.backdrop.material.dispose();
@@ -750,19 +935,15 @@ export class DiminishedView {
   async inpaint(e: Entry, scan: CutSplatMesh, plan: Plan, onStatus: (text: string) => void): Promise<void> {
     if (e.attempted || e.request) return;
     const config = loadAIConfig();
-    if (!canInpaint(config)) {
-      onStatus(NO_IMAGE_HINT);
-      return;
-    }
+    if (!canInpaint(config)) return;
     e.attempted = true;
     const request = (e.request = new AbortController()),
       signal = request.signal;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const fresh = e.fresh;
     e.fresh = false;
-    onStatus('Inpainting scan surfaces. Physical objects remain.');
-    // Publish the entire floor/wall patch set atomically. A partially completed
-    // request must not open a portal into the still-unpainted scan.
+    onStatus('AI is redoing the fill. The real object is still there.');
+    // All of the surfaces at once, so they match each other.
     const pending: Patch[] = [];
     try {
       const specs = (e.specs = specsFor(plan, e.region));
@@ -771,7 +952,7 @@ export class DiminishedView {
         clearTimeout(timeout);
         timeout = setTimeout(() => request.abort(new Error('Image request timed out')), 60000);
         signal.throwIfAborted();
-        const canvas = this.snapshot.snapshot(this.world.renderer, scan, spec),
+        const canvas = this.snapshot.snapshot(this.world.renderer, scan, spec, e.shown?.pictures),
           ctx = canvas.getContext('2d')!;
         const { mw, mh, x, y } = hiddenSnapshotMask(spec);
         // Keep scan context unmodified and pass a separate binary edit mask.
@@ -827,13 +1008,11 @@ export class DiminishedView {
         if (spec.floor) g.rotateX(-Math.PI / 2);
         // Stay in the ordered portal pass, blending over the scan and planned fill.
         const mat = new MeshBasicMaterial({
-          ...testHiddenStencil,
+          ...testScanStencil,
+          ...patchBlending,
           map: texture,
           side: DoubleSide,
           depthWrite: false,
-          blending: CustomBlending,
-          blendSrc: SrcAlphaFactor,
-          blendDst: OneMinusSrcAlphaFactor,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
@@ -849,7 +1028,7 @@ export class DiminishedView {
           mesh.position.y += spec.offsetY;
         }
         mesh.rotation.y = spec.floor ? -spec.yaw : spec.yaw;
-        mesh.renderOrder = HIDDEN_ORDER.splats + 0.01;
+        mesh.renderOrder = HIDDEN_ORDER.inpaint;
         mesh.visible = false;
         pending.push({ mesh, texture });
       }
@@ -866,17 +1045,17 @@ export class DiminishedView {
           e.patches.push(p);
         }
         pending.length = 0;
-        onStatus('Scan patch ready. Physical objects remain.');
-      } else onStatus('Inpaint unavailable. Planned fill remains; tap Regenerate fill to retry.');
+        onStatus('AI fill ready. The real object is still there.');
+      } else onStatus('AI fill was not available, so the scan fill stays. Tap AI fill to try again.');
     } catch {
-      if (!signal.aborted) onStatus('Inpaint failed. Planned fill remains; tap Regenerate fill to retry.');
+      if (!signal.aborted) onStatus('AI fill failed, so the scan fill stays. Tap AI fill to try again.');
     } finally {
       for (const p of pending) disposePatch(p);
       clearTimeout(timeout);
       if (e.request === request) {
         e.request = undefined;
         if (signal.aborted && signal.reason instanceof Error && signal.reason.message === 'Image request timed out')
-          onStatus('Inpaint timed out. Planned fill remains; tap Regenerate fill to retry.');
+          onStatus('AI fill timed out, so the scan fill stays. Tap AI fill to try again.');
       }
     }
   }
@@ -887,6 +1066,12 @@ export class DiminishedView {
     this.surfaces.removeFromParent();
     this.surfaces.clear();
     this.reset.removeFromParent();
+    this.scanReset.removeFromParent();
+    this.scanReset.material.dispose();
+    for (const m of this.soften) {
+      m.removeFromParent();
+      m.material.dispose();
+    }
     this.reset.geometry.dispose();
     this.reset.material.dispose();
     this.box.dispose();
@@ -915,7 +1100,11 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
   private scanVisibleKey = 0;
   private imageAvailable = false;
   private nextImageCheck = 0;
-  private readonly patchReady = (id: string) => (this.view.entries.get(id)?.patches.length ?? 0) > 0;
+  private readonly fillReady = (id: string) => this.view.ready(id);
+  /** The scan request whose fills the view has. */
+  private shownFills = 0;
+  /** What each area's box was when it was last sent to the worker. */
+  private readonly sentBounds = new Map<string, string>();
   private priorX = NaN;
   private priorZ = NaN;
   private priorTheta = NaN;
@@ -927,6 +1116,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
       hiddenPortalState.regions.length = 0;
       hiddenPortalState.key = '';
       hiddenPortalState.candidates.length = 0;
+      hiddenPortalState.targets.length = 0;
       hiddenPortalState.candidateKey = '';
       hiddenClipClear();
     });
@@ -985,12 +1175,18 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
       this.previousEnabled = enabled;
       this.captureKey = scanKey;
       this.previousDrag = moving;
-      const list = hiddenPortalState.candidates;
-      list.length = 0;
-      if (enabled && scan)
-        for (const r of plan.hiddenRegions)
-          if (r.mode === 'auto' && r.id !== moving && list.length < MAX_HIDDEN_SCAN_REGIONS) list.push(r);
-      hiddenPortalState.candidateKey = list.map((r) => r.id + ':' + hiddenBoundsSignature(r)).join('|');
+      // While one is being dragged the rest stay as they are; it is rebuilt when let go.
+      if (!moving) {
+        const list = hiddenPortalState.candidates;
+        list.length = 0;
+        if (enabled && scan)
+          for (const r of plan.hiddenRegions)
+            if (r.mode === 'auto' && list.length < MAX_HIDDEN_SCAN_REGIONS) list.push(r);
+        hiddenPortalState.targets = list.map((r) => hideTarget(plan, r));
+        this.sentBounds.clear();
+        for (const r of list) this.sentBounds.set(r.id, hiddenBoundsSignature(r));
+        hiddenPortalState.candidateKey = JSON.stringify(hiddenPortalState.targets);
+      }
       this.priorTheta = NaN;
       if (enabled && plan.hiddenRegions.some((r) => r.mode !== 'ghost')) {
         const finish =
@@ -998,12 +1194,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
           !!plan.settings.defaultFloorMaterialId ||
           plan.rooms.some((r) => r.finish !== 'none' || r.floorMaterialId);
         const wallFinish = plan.walls.some((w) => w.paint || w.materialId);
-        const status =
-          !scan && !finish && !wallFinish
-            ? NO_SCAN_HINT
-            : scan && !canInpaint(loadAIConfig())
-              ? NO_IMAGE_HINT
-              : SAFE_HINT;
+        const status = !scan && !finish && !wallFinish ? NO_SCAN_HINT : SAFE_HINT;
         if (this.statusKey !== status) {
           this.statusKey = status;
           say(app, status);
@@ -1012,14 +1203,25 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
           if (!safetyStatus.has(r.id) || !scan)
             safetyStatus.set(
               r.id,
-              scan && r.mode === 'auto' && r.id !== moving && !list.includes(r)
+              scan && r.mode === 'auto' && r.id !== moving && !hiddenPortalState.candidates.includes(r)
                 ? 'Scan portal limit reached; planned fill remains. Physical object remains.'
                 : status,
             );
       } else this.statusKey = '';
     }
-    // Async patch readiness can change without a plan edit.
-    if (syncReadyHiddenRegions(hiddenPortalState, this.patchReady)) this.priorTheta = NaN;
+    const splats = this.world.getSystem?.(SplatSystem),
+      made = splats?.hiddenFills;
+    if (made && made.id !== this.shownFills) {
+      this.shownFills = made.id;
+      this.view.show(made.fills, (id) => this.sentBounds.get(id));
+      if (made.id)
+        for (const r of hiddenPortalState.candidates) safetyStatus.set(r.id, this.view.ready(r.id) ? FILLED_HINT : NO_FILL_HINT);
+    }
+    if (scan && enabled)
+      for (const r of hiddenPortalState.candidates)
+        if (!this.view.ready(r.id) && !made?.failed) safetyStatus.set(r.id, FILLING_HINT);
+    // The fills arrive without a plan edit.
+    if (syncReadyHiddenRegions(hiddenPortalState, this.fillReady)) this.priorTheta = NaN;
     const visible = this.visibleScanRegions;
     visible.length = 0;
     let bits = 0;
@@ -1049,13 +1251,15 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
       this.imageAvailable = canInpaint(loadAIConfig());
     }
     if (!this.imageAvailable) return;
-    const splat = this.world.getSystem(SplatSystem)?.hiddenScan;
+    const splat = splats?.hiddenScan;
     if (!splat || !splat.count) return;
     for (const e of this.view.entries.values()) if (e.request) return;
     for (const e of this.view.entries.values())
       if (
         e.region.mode === 'auto' &&
         hiddenPortalState.candidates.includes(e.region) &&
+        e.wantsImage &&
+        !!e.shown &&
         !e.safe &&
         !e.attempted &&
         !e.request
@@ -1072,6 +1276,7 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
             return;
           }
           e.attempted = false;
+          e.wantsImage = false;
           void this.view.inpaint(e, splat, plan, (text) => {
             safetyStatus.set(e.region.id, text);
             say(app, text);

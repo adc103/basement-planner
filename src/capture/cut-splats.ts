@@ -19,6 +19,7 @@ import type { Plan } from '../core/plan.js';
 import { LatestJob } from './latest-job.js';
 import { CutSplatMesh } from './cut-splat-mesh.js';
 import { LowResSplats } from './low-res-splats.js';
+import type { HideFill } from '../core/hide-fill.js';
 import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { cutWindows } from './cut-windows.js';
 import { debugLog } from '../app/debug-report.js';
@@ -30,6 +31,8 @@ import { describeSplatSettings, perfOverride, scanResolution, splatSettings } fr
  * if needed again). A side of a big room is about 5-10 MB.
  */
 const SET_MEMORY_BYTES = 96 * 1048576;
+/** Walk this far and the hidden objects' stand-ins are put in order again. */
+const RESORT_M = 0.2;
 
 /**
  * The see-through cuts' splat renderer: one CutSplatMesh per
@@ -53,11 +56,18 @@ export class CutSplats {
   private nextId = 0;
   /** Sets shown in full, waiting for their pruned version: build id to which set. */
   private building = new Map<number, { base: string; combo: string; full: number }>();
-  private hiddenMesh?: CutSplatMesh;
+  private hiddenUnder?: CutSplatMesh;
+  private hiddenOver?: CutSplatMesh;
+  /** What stands in for the hidden objects, with the request it answers (0 for none yet). */
+  hidden: { id: number; key: string; fills: HideFill[]; failed: boolean } = { id: 0, key: '', fills: [], failed: false };
+  private hiddenToPlan: Matrix4 | null = null;
+  private sortedAt = new Vector3(Infinity, 0, 0);
+  private sorting = false;
+  private tmpEye = new Vector3();
   private hiddenKey = '';
   private hiddenRequest = 0;
   get hiddenScan(): CutSplatMesh | undefined {
-    return this.hiddenMesh;
+    return this.hiddenUnder;
   }
   private pending = new Map<number, (r: Extract<CutWorkerReply, { type: 'built' }>) => void>();
   private region: VisRegion | null = null;
@@ -101,14 +111,7 @@ export class CutSplats {
           if (r.type === 'loaded') resolve(r);
           else if (r.type === 'built') this.pending.get(r.id)?.(r);
           else if (r.type === 'pruned') this.swapPruned(r);
-          else if (r.type === 'hidden-built' && r.id === this.hiddenRequest && this.hiddenKey) {
-            this.hiddenMesh?.dispose();
-            const mesh = new CutSplatMesh(r.data, true);
-            mesh.visible = false;
-            this.parent.add(mesh);
-            this.hiddenMesh = mesh;
-            if (this.renderer) mesh.upload(this.renderer);
-          }
+          else if (r.type === 'hidden-built' || r.type === 'hidden-failed' || r.type === 'hidden-sorted') this.takeHidden(r);
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
         const req: CutWorkerRequest = {
@@ -137,8 +140,7 @@ export class CutSplats {
     this.jobs.cancel();
     this.hiddenRequest++;
     this.hiddenKey = '';
-    this.hiddenMesh?.dispose();
-    this.hiddenMesh = undefined;
+    this.dropHidden();
     for (const resolve of this.pending.values())
       resolve({ type: 'built', id: -1, data: new Float32Array(0), count: 0, ms: 0 });
     this.pending.clear();
@@ -208,29 +210,87 @@ export class CutSplats {
     this.lowRes.prepare(renderer, camera);
   }
 
+  /**
+   * Each frame: asks for what stands in for the hidden objects when they, the
+   * walls or the scan's placement change, and keeps it in order for the head.
+   * What is shown stays until the new one is ready.
+   */
   updateHidden(
     drawing: boolean,
     pose: { x: number; y: number; yaw: number } | null,
     floorY: number,
     upright: Quaternion,
+    head: Object3D,
+    planSpace: Object3D,
   ): boolean {
-    const regions = hiddenPortalState.candidates;
+    const targets = hiddenPortalState.targets;
     const key =
-      this.loaded && pose && regions.length
+      this.loaded && pose && targets.length
         ? hiddenPortalState.candidateKey + '|' + pose.x + ',' + pose.y + ',' + pose.yaw + ',' + floorY
         : '';
     if (key !== this.hiddenKey) {
       this.hiddenKey = key;
-      this.hiddenMesh?.dispose();
-      this.hiddenMesh = undefined;
       const id = ++this.hiddenRequest;
-      if (key && pose && this.worker) {
-        const req: CutWorkerRequest = { type: 'build-hidden', id, toPlan: splatToPlan(pose, floorY, upright), regions };
-        this.worker.postMessage(req);
+      if (!key) this.dropHidden();
+      else if (pose && this.worker) {
+        const toPlan = splatToPlan(pose, floorY, upright);
+        this.hiddenPlans.set(id, new Matrix4().fromArray(toPlan).invert());
+        this.worker.postMessage({ type: 'build-hidden', id, toPlan, targets } satisfies CutWorkerRequest);
       }
     }
-    if (this.hiddenMesh) this.hiddenMesh.visible = drawing && !!key;
-    return !!this.hiddenMesh?.visible;
+    const show = drawing && !!key;
+    for (const mesh of [this.hiddenUnder, this.hiddenOver]) if (mesh) mesh.visible = show;
+    if (show && this.hiddenOver && this.hiddenToPlan && !this.sorting) {
+      const p = head.getWorldPosition(this.tmpHead);
+      planSpace.updateMatrixWorld();
+      planSpace.worldToLocal(p);
+      if (p.distanceToSquared(this.sortedAt) > RESORT_M ** 2) {
+        this.sortedAt.copy(p);
+        this.sorting = true;
+        const e = this.tmpEye.copy(p).applyMatrix4(this.hiddenToPlan);
+        this.worker?.postMessage({ type: 'sort-hidden', id: this.hidden.id, eye: [e.x, e.y, e.z] } satisfies CutWorkerRequest);
+      }
+    }
+    return show && !!this.hiddenOver;
+  }
+  /** Plan space back to the capture's own frame, per request. */
+  private hiddenPlans = new Map<number, Matrix4>();
+  private takeHidden(r: Extract<CutWorkerReply, { type: 'hidden-built' | 'hidden-failed' | 'hidden-sorted' }>): void {
+    if (r.type === 'hidden-sorted') {
+      this.sorting = false;
+      if (r.id !== this.hidden.id) return;
+      this.hiddenUnder?.setOrder(r.under);
+      this.hiddenOver?.setOrder(r.over);
+      return;
+    }
+    if (r.id !== this.hiddenRequest || !this.hiddenKey) return;
+    if (r.type === 'hidden-failed') {
+      console.error(`[hidden] could not rebuild what is behind: ${r.error}`);
+      this.hidden = { ...this.hidden, id: r.id, key: this.hiddenKey, failed: true };
+      return;
+    }
+    const inverse = this.hiddenPlans.get(r.id) ?? null;
+    this.dropHidden();
+    this.hiddenToPlan = inverse;
+    this.hiddenUnder = new CutSplatMesh(r.under, 'under');
+    this.hiddenOver = new CutSplatMesh(r.over, 'over');
+    for (const mesh of [this.hiddenUnder, this.hiddenOver]) {
+      mesh.visible = false;
+      this.parent.add(mesh);
+      if (this.renderer) mesh.upload(this.renderer);
+    }
+    this.hidden = { id: r.id, key: this.hiddenKey, fills: r.fills, failed: false };
+    debugLog.live.hidden = `${r.fills.length} hidden, ${(this.hiddenUnder.count + this.hiddenOver.count).toLocaleString()} splats, built in ${Math.round(r.ms)} ms (worker)`;
+  }
+  private dropHidden(): void {
+    this.hiddenUnder?.dispose();
+    this.hiddenOver?.dispose();
+    this.hiddenUnder = this.hiddenOver = undefined;
+    this.hiddenPlans.clear();
+    this.hiddenToPlan = null;
+    this.sortedAt.set(Infinity, 0, 0);
+    this.sorting = false;
+    this.hidden = { id: 0, key: '', fills: [], failed: false };
   }
 
   private want(base: string, combo: string): void {

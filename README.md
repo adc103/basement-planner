@@ -130,12 +130,17 @@ page with **Import capture**, then line it up with **Align photo capture**
 
 - **Cut-outs, new doors and walls marked for removal** in real walls show the
   photo scan of what is behind them.
-- **Hide area** masks a real object (a couch, a water heater) and fills the
-  space with the scan, or with the planned finishes if there is no scan. With
-  an image model connected, gaps the scan never saw can be filled in. Fills are
-  saved in this browser, so the same spot is not paid for twice; **Regenerate
-  fill** asks again. The area follows its furniture when a new room scan finds it
-  moved, unless you lock it. As you walk up to it the real object comes back,
+- **Hide area** removes a real object (a couch, a TV, a water heater) and shows
+  what the scan says is behind it. This happens by itself, on the headset, with
+  no AI. The box only has to point at the object: the app finds the object's own
+  shape in the scan, so a box that is too big or crooked still leaves the couch
+  beside the table alone. The floor, wall or furniture top it covered is rebuilt
+  from the same surface around it, and its shadow is lifted. It takes a few
+  seconds; until then, and without a scan, the planned finishes show. Large
+  things that cover most of a surface (a sectional on a rug) leave little to
+  rebuild from: with an image model connected, **AI fill** redoes those. AI fills
+  are saved in this browser, so the same spot is not paid for twice. The area
+  follows its furniture when a new room scan finds it moved, unless you lock it. As you walk up to it the real object comes back,
   from the top down, starting 3 ft away and all of it by 2 ft.
 
 **Scan resolution** (under Photo capture on the page, and in the headset's
