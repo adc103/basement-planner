@@ -1,4 +1,4 @@
-import { cross, sub, type Vec2 } from './geom2d.js';
+import { add, cross, dot, perp, scale, sub, type Vec2 } from './geom2d.js';
 
 /** Convex hull (Andrew's monotone chain), counter-clockwise, no duplicate end point. */
 export function convexHull(points: Vec2[]): Vec2[] {
@@ -38,7 +38,7 @@ export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   return inside;
 }
 
-function segmentsIntersect(p1: Vec2, p2: Vec2, q1: Vec2, q2: Vec2): boolean {
+export function segmentsIntersect(p1: Vec2, p2: Vec2, q1: Vec2, q2: Vec2): boolean {
   const d1 = cross(sub(q2, q1), sub(p1, q1));
   const d2 = cross(sub(q2, q1), sub(p2, q1));
   const d3 = cross(sub(p2, p1), sub(q1, p1));
@@ -109,4 +109,33 @@ export function minimumAreaRectangleYaw(hull: readonly Vec2[]): number {
     }
   }
   return bestYaw;
+}
+
+/** A proper overlap of convex polygons, with an optional tolerance in plan units. */
+export function convexOverlap(a: Vec2[], b: Vec2[], tolerance = 0): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const axis = perp(sub(poly[(i + 1) % poly.length]!, poly[i]!));
+      const length = Math.hypot(axis.x, axis.y);
+      if (length < 1e-9) continue;
+      const slack = tolerance * length;
+      const first = a.map(p => dot(p, axis));
+      const second = b.map(p => dot(p, axis));
+      if (Math.min(...first) >= Math.max(...second) - slack ||
+          Math.min(...second) >= Math.max(...first) - slack) return false;
+    }
+  }
+  return true;
+}
+
+/** Keep the portion of a polygon on the positive side of an oriented line. */
+export function clipHalfPlane(poly: Vec2[], origin: Vec2, axis: Vec2): Vec2[] {
+  const result: Vec2[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+    const u = dot(sub(a, origin), axis), v = dot(sub(b, origin), axis);
+    if (u >= 0) result.push(a);
+    if ((u < 0) !== (v < 0)) result.push(add(a, scale(sub(b, a), u / (u - v))));
+  }
+  return result;
 }

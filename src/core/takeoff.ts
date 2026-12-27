@@ -3,7 +3,7 @@ import { WASTE, finishTotals, floorRegions } from './flooring.js';
 import { findRoomFaces, resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
 import { fixtureFootprint } from './fixtures.js';
-import { pointInPolygon } from './poly.js';
+import { clipHalfPlane, pointInPolygon } from './poly.js';
 import { polygonArea as floorArea, add, distToSegment, dot, norm, perp, scale, sub, type Vec2 } from './geom2d.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
 import type { Opening, Plan, Wall } from './plan.js';
@@ -95,14 +95,7 @@ export function passageWidth(outline: Vec2[], footprint?: Vec2[], explicitHall =
 export function hitsSwing(poly: Vec2[], hinge: Vec2, closed: Vec2, open: Vec2, radius: number): boolean {
   let clipped = poly;
   for (const axis of [closed, open]) {
-    const next: Vec2[] = [];
-    for (let i = 0; i < clipped.length; i++) {
-      const a = clipped[i], b = clipped[(i + 1) % clipped.length];
-      const u = dot(sub(a, hinge), axis), v = dot(sub(b, hinge), axis);
-      if (u >= 0) next.push(a);
-      if ((u < 0) !== (v < 0)) next.push(add(a, scale(sub(b, a), u / (u - v))));
-    }
-    clipped = next;
+    clipped = clipHalfPlane(clipped, hinge, axis);
     if (clipped.length < 3) return false;
   }
   return Math.abs(floorArea(clipped)) > 1e-7 &&

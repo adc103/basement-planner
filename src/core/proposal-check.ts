@@ -4,30 +4,13 @@ import { wallEnds } from './ops.js';
 import type { Fixture, Plan } from './plan.js';
 import { dragClearanceWarning } from './takeoff.js';
 import { importedFixture } from './scene-fusion.js';
+import { convexOverlap } from './poly.js';
 import { coveredByHiddenRegion } from './hidden-regions.js';
 import type { AIDetectedObject } from './aiContext.js';
 
 type Pt = { x: number; y: number };
 /** One problem: a sentence, and the fixture it is about (to point it out in the room; '' for none). */
 export type PlanProblem = { text: string; fixtureId: string };
-
-/** Whether two convex polygons overlap by more than `slack` inches (separating axis test). */
-function overlaps(a: readonly Pt[], b: readonly Pt[], slack = 0.5): boolean {
-  for (const poly of [a, b])
-    for (let i = 0; i < poly.length; i++) {
-      const p = poly[i]!,
-        q = poly[(i + 1) % poly.length]!;
-      const nx = q.y - p.y,
-        ny = p.x - q.x,
-        len = Math.hypot(nx, ny);
-      if (len < 1e-9) continue;
-      const project = (pts: readonly Pt[]) => pts.map((v) => (v.x * nx + v.y * ny) / len);
-      const pa = project(a),
-        pb = project(b);
-      if (Math.min(...pa) >= Math.max(...pb) - slack || Math.min(...pb) >= Math.max(...pa) - slack) return false;
-    }
-  return true;
-}
 
 // A vertical box collides if its footprint meets any solid part of the
 // wall within its height. Split at corners and crossing edges. Within a band
@@ -141,7 +124,7 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
       if (other.id === f.id || !solid(other) || hidden(other) || reported.has([other.id, f.id].sort().join())) continue;
       const otherTop = fixtureTop(after, other);
       if (f.z >= otherTop || other.z >= top) continue;
-      if (overlaps(foot, fixtureFootprint(after, other))) {
+      if (convexOverlap(foot, fixtureFootprint(after, other), .5)) {
         reported.add([other.id, f.id].sort().join());
         add(f.id, `The ${name(f)} overlaps the ${name(other)}.`);
       }
@@ -157,11 +140,11 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
         { x: cx + w / 2, y: cy + d / 2 },
         { x: cx - w / 2, y: cy + d / 2 },
       ];
-      if (overlaps(foot, box, 2))
+      if (convexOverlap(foot, box, 2))
         add(f.id, `The ${name(f)} overlaps a real ${object.label.toLowerCase()} in the room.`);
     }
     if (walls.some(({ wall, poly, holes, a, b, len, nx, ny }) => {
-      if (f.z >= wall.height || top <= 0 || !overlaps(foot, poly, 1)) return false;
+      if (f.z >= wall.height || top <= 0 || !convexOverlap(foot, poly, 1)) return false;
       if (!holes.length) return true;
       return hitsWall(foot, Math.max(0,f.z), Math.min(top,wall.height), holes, len, a, b, nx, ny);
     }))

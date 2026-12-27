@@ -16,7 +16,7 @@ type Context = {
 type Ref = {kind:string; id?:string};
 const round=(n:number)=>Math.round(n*100)/100;
 
-function locate(plan:Plan, ctx:Context, ref:Ref):Anchor {
+export function locateSpatialReference(plan:Plan, ctx:Context, ref:Ref):Anchor {
   const {kind,id}=ref;
   if (kind==='viewer' || kind==='gaze') {
     const p=kind==='viewer'?ctx.viewer?.position:ctx.viewer?.lookingAt?.point;
@@ -40,7 +40,7 @@ function locate(plan:Plan, ctx:Context, ref:Ref):Anchor {
 // Query the visible design at one elevation, only on a model tool call.
 // Distances to a footprint are deliberately separate from anchor distances.
 export function inspectSpace(plan:Plan, ctx:Context, query:{from:Ref;to?:Ref;heightIn?:number}) {
-  const a=locate(plan,ctx,query.from), b=query.to && locate(plan,ctx,query.to);
+  const a=locateSpatialReference(plan,ctx,query.from), b=query.to && locateSpatialReference(plan,ctx,query.to);
   const heightIn=query.heightIn ?? 30;
   const relative=(p:Vec2)=>{
     const d=sub(p,a);

@@ -85,6 +85,7 @@ const PROGRESS: Record<AIProgress, string> = {
   measureBetween: 'Measuring between points',
   inspectSpace: 'Checking nearby objects',
   inspectPlan: 'Inspecting your layout',
+  findPlacements: 'Finding places that fit',
   measure: 'Measuring dimensions',
   checkClearances: 'Checking clearances',
   highlight: 'Locating the item',

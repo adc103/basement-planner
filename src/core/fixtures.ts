@@ -193,11 +193,15 @@ export function fixtureFootprint(plan: Plan, f: Fixture) {
     x = a.x + f.attachment.offset * Math.cos(yaw) - face * Math.sin(yaw);
     y = a.y + f.attachment.offset * Math.sin(yaw) + face * Math.cos(yaw);
   }
+  return boxFootprint({ x, y }, f.width, f.depth, yaw);
+}
+
+export function boxFootprint({ x, y }: { x: number; y: number }, width: number, depth: number, yaw: number) {
   const c = Math.cos(yaw),
     s = Math.sin(yaw);
   return RECTANGLE.map((p) => ({
-    x: x + p.x * f.width * c - p.y * f.depth * s,
-    y: y + p.x * f.width * s + p.y * f.depth * c,
+    x: x + p.x * width * c - p.y * depth * s,
+    y: y + p.x * width * s + p.y * depth * c,
   }));
 }
 

@@ -19,7 +19,8 @@ import type { Anchor } from '../core/aiSpatial.js';
 import { z } from 'zod';
 import { elementAnchor } from '../core/aiSpatial.js';
 import { INCH_M } from '../core/units.js';
-import { inspectSpace } from '../core/ai-neighborhood.js';
+import { inspectSpace, locateSpatialReference } from '../core/ai-neighborhood.js';
+import { findPlacements } from '../core/placements.js';
 import { buildGuide } from '../core/ai-guides.js';
 import { validSubject } from '../core/ai-followup.js';
 import { proposalProblems } from '../core/proposal-check.js';
@@ -39,6 +40,8 @@ const uv=z.tuple([unit,unit]);
 const index=z.number().int().min(0).max(3);
 const sample=z.strictObject({photoIndex:index,at:uv.optional(),pointer:z.boolean().optional()});
 const endpoint=z.union([sample,z.strictObject({markId:id}),z.strictObject({measureId:id,end:z.enum(['a','b'])})]);
+const furnitureSize = number.min(2).max(240);
+const placementPoint = z.union([reference, z.strictObject({x:number,y:number})]);
 const schemas={
   viewPhoto:z.strictObject({photoIndex:index,view:z.enum(['photo','depth-guide']).optional(),
     box:z.tuple([unit,unit,unit,unit]).optional(),outline:z.array(uv).min(1).max(16).optional()}),
@@ -53,6 +56,12 @@ const schemas={
   inspectObject:z.strictObject({views:z.array(sample).min(1).max(4),yaw:number.min(-6.29).max(6.29)}),
   measureBetween:z.strictObject({from:endpoint,to:endpoint}),
   inspectSpace:z.strictObject({from:reference,to:reference.optional(),heightIn:number.min(0).max(1200).optional()}),
+  findPlacements:z.strictObject({
+    item:z.union([z.strictObject({fixtureId:id}),z.strictObject({width:furnitureSize,depth:furnitureSize,height:furnitureSize})]),
+    roomId:id.optional(), near:placementPoint.optional(), at:placementPoint.optional(),
+    yaw:number.min(-6.29).max(6.29).optional(), clearanceIn:number.min(0).max(120).optional(),
+    clearanceSide:z.enum(['any','all','front','right','back','left']).optional(),
+  }),
   inspectPlan:z.strictObject({kind:element.optional(),id:id.optional()}),
   measure:z.strictObject({kind:element,id,dimension}),
   checkClearances:z.strictObject({kind:z.enum(['fixture','door']).optional(),id:id.optional()}),
@@ -80,6 +89,7 @@ const descriptions:Record<Name,string>={
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
   inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark, scan top center or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
+  findPlacements:'Find floor placements in a modeled room, or check one exact spot with at. Give an existing floor fixture ID or the new item width, depth and height in inches. Specify roomId or near a point or reference. Optional yaw fixes the orientation in radians. Walking clearance defaults to 36 inches along any one full side. Use all or a named side when requested. Returns checked coordinates, walking gaps, and named blockers including door swings. Read-only.',
   inspectPlan:'Read a staged element by kind and id, or list review changes and recent edits. Door includes windows.',
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
   checkClearances:'Check staged edits for conflicts. With kind and id check door swing or nearest fixture gap at mid-height.',
@@ -393,7 +403,7 @@ export class PlannerTurn {
   private run(call:FunctionCall,progress:(name:Name)=>void,trace:unknown[]):unknown{
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['measureLandmarks','runCode','viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['measureLandmarks','runCode','viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','findPlacements','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -554,6 +564,31 @@ export class PlannerTurn {
           }),yaw);
         }
         case 'inspectSpace': return inspectSpace(plan,this.input,schemas.inspectSpace.parse(args));
+        case 'findPlacements': {
+          const {at,near,...query}=schemas.findPlacements.parse(args);
+          const resolve = (p: z.infer<typeof placementPoint>) =>
+            'kind' in p ? locateSpatialReference(plan, this.input, p) : p;
+          const viewer = this.input.viewer;
+          const eye = viewer?.position;
+          const result = findPlacements(plan, this.input.detectedObjects ?? [], {
+            ...query,
+            at: at && resolve(at),
+            near: near ? resolve(near) : !query.roomId && eye ? {x:eye[0],y:eye[1]} : undefined,
+          });
+          if (!result.fitting.length) {
+            for (const {blocker,reason} of result.rejected[0]?.blockedBy ?? []) {
+              const {kind,id,name}=blocker;
+              if (kind!=='scan' && id && validSubject(plan,{kind,id}))
+                this.point({kind,id,label:name.slice(0,48),...(reason==='doorSwing' && {guide:'swing'})});
+            }
+          }
+          if (!eye || !viewer) return result;
+          const describe = (option: typeof result.fitting[number]) => {
+            const relative = (axis: number[]) => Math.round((option.x-eye[0])*axis[0]!+(option.y-eye[1])*axis[1]!);
+            return { ...option, fromViewer: { rightIn: relative(viewer.right), forwardIn: relative(viewer.forward) } };
+          };
+          return { ...result, fitting: result.fitting.map(describe), rejected: result.rejected.map(describe) };
+        }
         case 'inspectPlan': {
           const {kind,id}=schemas.inspectPlan.parse(args);
           if (!kind && !id) return {...this.context,changes:changes(this.draft),swatches:this.colors};
