@@ -389,7 +389,9 @@ export const aiService = {
     }
     messages.push(user);
     const tools=input.tools;
-    const batch:CallBatch|undefined=tools ? {definitions:tools.definitions,calls:[],think:tools.definitions.some(d=>d.type==='function'&&d.function.name==='runCode'),
+    const definitions=tools?.definitions??[];
+    const local=definitions.some(d=>d.type==='function'&&d.function.name==='measureLandmarks');
+    const batch:CallBatch|undefined=tools ? {definitions,calls:[],think:!local&&definitions.some(d=>d.type==='function'&&d.function.name==='runCode'),
       withoutTools:()=>tools.depthNotes()} : undefined;
     let lastReply: string | undefined,
       reason = 'The model did not return valid JSON.';
@@ -417,7 +419,28 @@ export const aiService = {
           for (const call of batch.calls) {
             signal?.throwIfAborted();
             const report=(name:ToolName)=>onProgress?.(name);
-            const output=call.function.name==='runCode'?await tools.runCode(call,report,signal):tools.execute(call,report);
+            let output:unknown;
+            if(call.function.name==='measureLandmarks'){
+              const fit=await tools.measureLandmarks(call,report,signal);
+              output=fit;
+              if('dimensionsOnly' in fit&&fit.dimensionsOnly&&tools.calls.length===1&&batch.calls.length===1&&
+                photos.length===1&&!files.length&&!activeProposal&&!input.visibleMeasurement&&!tools.edited&&
+                !fit.flags.includes('no measured floor for height')){
+                const names:Record<string,string>={longSide:'long side',shortSide:'short side',heightAboveFloor:'height above floor',
+                  outsideWidth:'outside width',footLength:'foot length',tubeDiameter:'tube diameter'};
+                const sizes=Object.entries(fit.dimensionsIn).map(([key,n])=>(names[key]??key)+' '+Number(n.toFixed(1))+'″');
+                const note=fit.flags.includes('unconfirmed depth')?' Depth is unconfirmed.':
+                  fit.flags.some(f=>f.startsWith('shelf front'))?' I inferred the shelf front from the wall and back edges.':
+                  fit.flags.includes('thin rail')?' The tube diameter is uncertain.':
+                  fit.flags.includes('corner inferred')?' I inferred one corner. Check the outline.':
+                  fit.flags.length?' Depth varies along the surface. Check the outline.':'';
+                return tools.finish({reply:'Estimated '+sizes.join(', ')+'.'+note});
+              }
+              if('error' in fit)batch.think=true;
+            }else if(call.function.name==='runCode'){
+              batch.think=true;
+              output=await tools.runCode(call,report,signal);
+            }else output=tools.execute(call,report);
             const content=JSON.stringify(output,(_key,v)=>typeof v==='string'?redactAISecrets(v):v);
             messages.push({role:'tool',tool_call_id:call.id,content:content.length<=24000?content:
               call.function.name==='runCode'?'{"error":"Result too large. Log and return less."}':'{"error":"Result too large. Inspect one element by ID."}'});

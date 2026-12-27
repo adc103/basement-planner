@@ -1,3 +1,4 @@
+import {fitPhoto} from './landmarks.js';
 import {CODE_API,codeData,codeProgram,photoPixels,sandbox,type Sandbox} from './code-runner.js';
 import {recordAttempt} from '../capture/photo-diagnostics.js';
 import {renderPhotoView,viewBox,type PhotoViewSpec} from '../capture/photo-view.js';
@@ -42,6 +43,8 @@ const schemas={
     box:z.tuple([unit,unit,unit,unit]).optional(),outline:z.array(uv).min(1).max(16).optional()}),
   measurePhoto:z.strictObject({photoIndex:index,start:uv,end:uv}),
   probeSurface:sample,
+  measureLandmarks:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28),
+    kind:z.enum(['top','face','square','rail']),points:z.array(uv).min(4).max(10),dimensionsOnly:z.boolean()}),
   runCode:z.strictObject({photoIndex:index,code:z.string().min(1).max(12000)}),
   inspectPhotoRegion:z.strictObject({photoIndex:index,subject:z.string().trim().min(1).max(28).optional(),at:uv.optional(),pointer:z.boolean().optional(),box:z.tuple([unit,unit,unit,unit]).optional(),
     face:z.boolean().optional(),outline:z.array(uv).min(3).max(16).optional(),support:uv.optional(),
@@ -67,7 +70,8 @@ const schemas={
 export type ToolName=keyof typeof schemas;
 type Name=ToolName;
 const descriptions:Record<Name,string>={
-  runCode:'Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method. Answer what was asked, from this data first, in few runs.\n'+CODE_API,
+  measureLandmarks:'First choice for photo sizing. Give normalized [x,y] landmarks on the original photo from top left [0,0] to bottom right [1,1]. For top (level rectangular top), face (vertical or tilted rectangle), or square (open square wall shelf) give four outer corners in perimeter order, no repeat. For rail (one freestanding inverted U bar) give exactly 10 points in order: left and right upright bases at floor, left foot far then near ends, right foot far then near ends, upper tube top then underside at center, left then right outer upright edges at equal height. Set dimensionsOnly true ONLY for a simple request for all dimensions in inches of one object with no further question or action. This draws the outline and returns estimates and quality flags.',
+  runCode:'For other shapes, custom investigations or failed fits. Run your own JavaScript on a photo\'s headset data to find, size and draw things. You decide the method. Answer what was asked, from this data first, in few runs.\n'+CODE_API,
   viewPhoto:'Look closer at an attached photo. The next message holds an enlarged image of box [left,top,right,bottom] in normalized photo coordinates, with optional outline points drawn on it and a scale in whole-photo coordinates. Omit box to frame the outline.',
   measurePhoto:'Measure a line between normalized [x,y] image points on one xr-view photo. Top left is [0,0].',
   probeSurface:'Get a physical 3D point and local normal. Omit at to use the shutter target. Explicit coordinates require xr-view.',
@@ -208,6 +212,41 @@ export class PlannerTurn {
   private codeable(entry:{frame?:Frame;context?:import('../core/aiContext.js').AIPhotoContext}){
     return !!entry.frame&&entry.frame.epoch===this.input.epoch&&this.hasPhotoView(entry);
   }
+  /** One normalized set of landmarks in, one local measurement and editable preview out. */
+  async measureLandmarks(call:FunctionCall,progress:(name:Name)=>void,signal?:AbortSignal){
+    this.publishable=false;
+    progress('measureLandmarks');
+    let args:z.infer<typeof schemas.measureLandmarks>|undefined;
+    let f:Frame|undefined;
+    const log=<T extends object>(result:T,error?:string)=>{
+      this.calls.push({name:'measureLandmarks',arguments:call.function.arguments.slice(0,2000),error});
+      if(args&&f)recordAttempt(f,{name:'measureLandmarks',args,result});
+      return result;
+    };
+    try{
+      args=schemas.measureLandmarks.parse(JSON.parse(call.function.arguments));
+      const {photoIndex,kind,points,subject,dimensionsOnly}=args;
+      const entry=this.input.photos?.[photoIndex];
+      if(!entry?.frame||!entry.blob||!this.codeable(entry))throw Error('Need a current calibrated photo with depth.');
+      f=entry.frame;
+      const start=performance.now();
+      const {preview,dimensionsIn,flags,validation}=await fitPhoto(f,entry.blob,{kind,points,subject},signal);
+      signal?.throwIfAborted();
+      if(entry.context?.depthView?.unchecked)flags.push('unconfirmed depth');
+      const elapsedMs=Math.round(performance.now()-start);
+      this.preview=preview;
+      this.previewFrame=f;
+      this.regionChecks.push('photo '+photoIndex+' local '+kind+' (in) '+Object.values(dimensionsIn).join('/'));
+      this.onDraft?.(preview,f);
+      const result={dimensionsIn,flags,validation,elapsedMs,points:preview.points,edges:preview.edges};
+      log(result);
+      return {...result,dimensionsOnly};
+    }catch(error){
+      signal?.throwIfAborted();
+      const detail=(error instanceof Error?error.message:'Invalid landmarks').slice(0,400);
+      return log({error:detail},detail);
+    }
+  }
   async runCode(call:FunctionCall,progress:(name:Name)=>void,signal?:AbortSignal):Promise<unknown>{
     this.publishable=false;
     const record=<T extends object>(result:T&{error?:unknown})=>{
@@ -261,7 +300,7 @@ export class PlannerTurn {
     return plannerDefinitions.filter(d=>{
       if(d.type!=='function')return true;
       const name=d.function.name;
-      // With the data in the model's hands, the app's own fitting tools step aside.
+      if(name==='measureLandmarks')return !!frames?.some(p=>p.blob&&this.codeable(p));
       if(name==='runCode')return codeable;
       if(codeable&&['inspectPhotoRegion','measurePhoto','probeSurface','inspectObject'].includes(name))return false;
       if(name==='measurePhoto')return aligned;
@@ -349,7 +388,7 @@ export class PlannerTurn {
   private run(call:FunctionCall,progress:(name:Name)=>void,trace:unknown[]):unknown{
     const name=call.function.name as Name;
     this.publishable=false;
-    const readOnly=['runCode','viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
+    const readOnly=['measureLandmarks','runCode','viewPhoto','measurePhoto','measureBetween','inspectPhotoRegion','inspectObject','probeSurface','inspectSpace','inspectPlan','measure','checkClearances','highlight'].includes(name);
     // Do not let another call in a parallel batch silently clear a failed
     // edit. The model must first see its error, then correct that operation.
     if (this.failure && !readOnly && (this.failure.round===this.rounds || this.failure.name!==name))
@@ -360,6 +399,7 @@ export class PlannerTurn {
       const args=JSON.parse(call.function.arguments);
       const plan=this.plan;
       switch(name) {
+        case 'measureLandmarks': throw Error('Landmarks run asynchronously.');
         case 'runCode': throw Error('runCode runs on its own.');
         case 'measurePhoto': {
           const {photoIndex,start,end}=schemas.measurePhoto.parse(args);
