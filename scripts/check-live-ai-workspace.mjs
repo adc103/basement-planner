@@ -184,7 +184,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
     localStorage.setItem(prefsKey, JSON.stringify({...JSON.parse(savedPrefs??'{}'), camera:false,compact:false}));
     let photoSerial = 0;
     // Deterministic camera source. Exercise the real JPEG decoding, texture,
-    // viewfinder and attachment paths without requiring an emulator camera.
+    // camera and attachment paths without requiring an emulator camera.
     captureService.takePhoto = async (signal, annotate) => {
       signal.throwIfAborted();
       if (window.plannerAIScenario.failPhoto) {

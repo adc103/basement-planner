@@ -16,24 +16,19 @@ import { captureService } from '../capture/capture-service.js';
 import { feedback } from '../input/feedback.js';
 import { RightSelectTracker } from '../input/right-select.js';
 import type { AIPhotoContext } from '../core/aiContext.js';
-import { CameraViewfinder } from './camera-viewfinder.js';
 import { disposeWorkspacePhoto, makeWorkspacePhoto, type WorkspacePhoto } from './workspace-photos.js';
 
 /** How one shutter press ended. current is false when the camera was closed meanwhile. */
 export type Shot = { photo?: WorkspacePhoto; current: boolean };
 
 /**
- * The workspace camera: the viewfinder on the right hand, its live preview,
- * the shutter (a right select released off the UI) and taking the photo with
- * the head pose of the frame. What to do with the photo is the workspace's.
+ * The full camera stream, shutter and synchronized head pose.
  */
 export class WorkspaceCamera {
-  readonly viewfinder = new CameraViewfinder();
   /** Whether the camera tool is on, as last seen by the workspace. */
   mode = false;
   private readonly motion=new ShutterMotion();
   private readonly shutter = new RightSelectTracker();
-  private flashUntil = 0;
   private request: AbortController | null = null;
   private preview?: AbortController;
   private video?: HTMLVideoElement;
@@ -71,12 +66,10 @@ export class WorkspaceCamera {
     return !!this.request;
   }
 
-  /** Start the live preview in the viewfinder. */
+  /** Warm the stream so the first trigger can capture immediately. */
   open(): void {
     this.shutter.reset();
     this.clearPress();
-    this.flashUntil = 0;
-    this.viewfinder.status='';
     this.stopPreview();
     const preview = (this.preview = new AbortController());
     this.previewReady = captureService
@@ -84,7 +77,6 @@ export class WorkspaceCamera {
       .then((video) => {
         if (preview.signal.aborted || this.preview !== preview) return undefined;
         this.video = video;
-        this.viewfinder.setVideo(video);
         const watch = (_: number, frame: VideoFrameCallbackMetadata) => {
           if (this.video !== video) return;
           this.capturedAt = frame.captureTime;
@@ -103,7 +95,6 @@ export class WorkspaceCamera {
     this.video = undefined;
     this.capturedAt = undefined;
     this.previewReady = undefined;
-    this.viewfinder.setVideo(undefined);
   }
 
   /** Drop a photo in progress, if any. */
@@ -112,13 +103,12 @@ export class WorkspaceCamera {
     this.request = null;
   }
 
-  /** Close everything: preview, any photo in progress, the shutter and the viewfinder. */
+  /** Close the stream and abort any pending shot. */
   cancel(): void {
     this.stopPreview();
     this.abortShot();
     this.shutter.reset();
     this.clearPress();
-    this.viewfinder.mesh.visible = false;
   }
 
   resetShutter(): void {
@@ -126,24 +116,13 @@ export class WorkspaceCamera {
     this.clearPress();
   }
 
-  hide(head: Object3D): void {
-    this.viewfinder.update(head, false, false);
-  }
-
-  /**
-   * Draw the viewfinder (on the right grip when it is tracked) and watch the
-   * shutter. True when it was pressed and released off the UI.
-   */
   update(
     head: Object3D,
-    grip: Object3D | undefined,
-    delta: number,
     input: XRInputManager,
     session: XRSession | null,
     renderer?: WebGLRenderer,
   ): boolean {
     this.motion.record(head.matrixWorld.elements,performance.now());
-    this.viewfinder.update(head, true, performance.now() < this.flashUntil, grip, delta);
     this.renderer=renderer;
     const event = this.shutter.update(input, session, this.onPress);
     if(event&&(event.pressedUi||this.request))this.clearPress();
@@ -160,7 +139,6 @@ export class WorkspaceCamera {
     this.request = request;
     feedback.emit('shutter');
     const start=performance.now(),live=debugLog.live;
-    this.flashUntil = start + 180;
     let frame:HTMLCanvasElement|undefined;
     const evidence:CaptureEvidence={press:this.press};
     this.press=undefined;
@@ -168,8 +146,6 @@ export class WorkspaceCamera {
     let original:HTMLCanvasElement|undefined;
     const timestamp=new Date().toISOString();
     let drawn=start;
-    live.photoOverlayDraws=this.viewfinder.mesh.getObjectByName('Camera focus corners')?.userData.draws??0;
-    live.photoOverlayLabel=this.viewfinder.status||'aim';
     live.photoWaitMs=live.photoContextMs=live.photoEncodeMs=live.photoThumbMs=live.photoTotalMs=0;
     let photo: WorkspacePhoto | undefined;
     let spatial:ReturnType<NonNullable<typeof snapshot>>|undefined;
@@ -241,9 +217,6 @@ export class WorkspaceCamera {
       photo.frame=captured?.frame;
       if(photo.frame&&!photo.frame.registered&&at?.depthView)
         photo.guide=await depthGuide(photo.frame,request.signal);
-      // Let the flash finish before the photo shows up.
-      const remaining = this.flashUntil - performance.now();
-      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
       request.signal.throwIfAborted();
       if(this.request===request)rememberCapture({timestamp,photo:photo.blob,guide:photo.guide,context:at,
         frame:photo.frame,evidence,original,attempts:[],diagnostics:Object.fromEntries(Object.entries(live).filter(([k])=>k.startsWith('photo')))});
@@ -262,13 +235,11 @@ export class WorkspaceCamera {
       this.mode = false;
       this.shutter.reset();
       this.clearPress();
-      this.viewfinder.mesh.visible = false;
     }
     return { photo: taken, current };
   }
 
   dispose(): void {
     this.clearPress();
-    this.viewfinder.dispose();
   }
 }

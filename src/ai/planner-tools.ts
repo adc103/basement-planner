@@ -33,7 +33,7 @@ const id=z.string().min(1).max(160);
 const element=z.enum(['wall','door','fixture','cutout','room']);
 const dimension=z.enum(['width','height','depth','length','thickness']);
 const number=z.number().finite();
-const reference=z.strictObject({kind:z.enum(['viewer','gaze','mark','wall','fixture','door','room','cutout']),id:id.optional()});
+const reference=z.strictObject({kind:z.enum(['viewer','gaze','scan','mark','wall','fixture','door','room','cutout']),id:id.optional()});
 const unit=number.min(0).max(1);
 const uv=z.tuple([unit,unit]);
 const index=z.number().int().min(0).max(3);
@@ -79,7 +79,7 @@ const descriptions:Record<Name,string>={
   inspectPhotoRegion:'Name the object with subject (up to 28 characters). For any flat vertical or tilted surface use view + outline and face:true without support. For a level top use view + outline (3–16 perimeter points, no repeated first point) and optional support [x,y] just outside the base on the supporting surface for object height. For any shape supply view and points alone (1-16 normalized [x,y] landmarks in order) for position and consecutive 3D spans. Use photo when xr-view or questPhotoPoints, otherwise depth-guide if attached. Omit at for shutter target or use pointer:true for the indicated point. Optional [left,top,right,bottom] crop for xr-view only. For rectangular tops give corners in perimeter order, normalized [x,y] from top left, with view (photo for xr-view or questTableCorners, or depth-guide for the paired guide only), without at/box/pointer.',
   inspectObject:'Combine overlapping physical patches of the same subject. Supply width axis yaw in plan radians. Observed spans only.',
   measureBetween:'3D distance between two point marks, saved ruler endpoints or photo samples. Use pointer:true without at for tracked pointerHit endpoints, including without a depth map.',
-  inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
+  inspectSpace:'Find nearest plan edges and physical scan centers from viewer, plan gaze, point mark, scan top center or element. Supply id except for viewer/gaze. Optional to gives anchor span and plan intersections at heightIn (default 30 inches).',
   inspectPlan:'Read a staged element by kind and id, or list review changes and recent edits. Door includes windows.',
   measure:'Measure a dimension in inches and show its ruler. Walls use length, height or thickness.',
   checkClearances:'Check staged edits for conflicts. With kind and id check door swing or nearest fixture gap at mid-height.',

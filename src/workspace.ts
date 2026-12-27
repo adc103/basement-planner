@@ -293,7 +293,7 @@ export class WorkspaceSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['workspace-camera'], {
         id: 'workspace-camera',
-        onUpdate: (ctx, dt) => this.updateCamera(ctx, dt),
+        onUpdate: (ctx) => this.updateCamera(ctx),
         onExit: () => this.cancelCamera(),
       }),
     );
@@ -325,7 +325,6 @@ export class WorkspaceSystem extends createSystem({
       });
     setPanelActive(this.panel, false);
     this.markings = new WorkspaceMarks();
-    this.world.createTransformEntity(this.photoCamera.viewfinder.mesh);
     const depthEntity=this.world.createTransformEntity(this.depthField.points);
     this.cleanupFuncs.push(()=>{this.depthField.dispose();depthEntity.dispose();});
     const boundsEntity=this.world.createTransformEntity(this.cameraBounds.root);
@@ -699,7 +698,6 @@ export class WorkspaceSystem extends createSystem({
       this.markings.clear();
     }
     if (!camera || !show) {
-      this.photoCamera.hide(this.player.head);
       if(this.cameraBounds.root.visible)this.cameraBounds.hide();
       if(this.depthField.points.visible)this.depthField.hide();
     }
@@ -813,29 +811,16 @@ export class WorkspaceSystem extends createSystem({
     }
   }
 
-  private updateCamera({ app,dimensionHud }: ToolContext, delta: number): void {
+  private updateCamera({ app,dimensionHud }: ToolContext): void {
     this.depthField.update(this.world.renderer,performance.now());
     this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy,this.depthField.points.visible);
     if(this.cameraBounds.root.visible&&surfaceProbe.hit&&roomState.ready)
       this.cameraHits.add(surfaceProbe.p,roomState.alignmentEpoch,performance.now());
-    this.photoCamera.viewfinder.status=this.retakeHint?'Leave space on all sides':this.cameraBounds.status||'Leave room around every edge';
-    const xr = this.world.renderer.xr;
-    const session = xr.getSession(),
-      frame = xr.getFrame(),
-      reference = xr.getReferenceSpace();
-    let tracked = false;
-    if (session?.visibilityState === 'visible' && frame && reference)
-      for (const source of session.inputSources) {
-        if (source.handedness !== 'right') continue;
-        const space = source.gripSpace ?? source.hand?.get('wrist');
-        if (space && frame.getPose(space, reference)) tracked = true;
-        break;
-      }
-    const grip = tracked ? this.player.gripSpaces.right : undefined;
+    const session = this.world.renderer.xr.getSession();
     // Cancel may run in the same release frame as the camera tool. Never
     // interpret that release as a new shutter after the camera was closed.
     if (
-      this.photoCamera.update(this.player.head, grip, delta, this.input.xr, session, this.world.renderer) &&
+      this.photoCamera.update(this.player.head, this.input.xr, session, this.world.renderer) &&
       app.getValue(AppState, 'workspaceCamera')
     )
       void this.capturePhoto(app);
@@ -1203,7 +1188,7 @@ export class WorkspaceSystem extends createSystem({
     let openCamera = false;
     let drafted = false;
     try {
-      const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform);
+      const detectedObjects=this.headSurfaces.detectedObjects(this.queries.meshes.entities,appContext().transform,this.queries.planes.entities,viewer?.position);
       const editor=editTarget();
       const side=review.previewCompareMode, fade=review.comparisonFade;
       const requestEpoch=roomState.alignmentEpoch;
@@ -1991,6 +1976,7 @@ export class WorkspaceSystem extends createSystem({
     this.cameraBounds.dotDraws=0;
     this.depthField.draws=0;
     this.photoCamera.open();
+    say(app, "Center the subject and leave space around it. Press the trigger or pinch to capture.");
   }
 
   private photoContext(): AIPhotoContext | undefined {

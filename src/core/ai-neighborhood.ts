@@ -21,6 +21,9 @@ function locate(plan:Plan, ctx:Context, ref:Ref):Anchor {
   if (kind==='viewer' || kind==='gaze') {
     const p=kind==='viewer'?ctx.viewer?.position:ctx.viewer?.lookingAt?.point;
     if (p && !id) return {x:p[0],y:p[1],z:p[2]};
+  } else if (kind==='scan' && id) {
+    const object=ctx.detectedObjects?.find(o=>o.id===id);
+    if (object) return {x:object.center[0],y:object.center[1],z:object.topIn??object.center[2]+object.size[2]/2};
   } else if (kind==='mark') {
     const m=ctx.marks.find(m=>m.id===id);
     if (m?.kind==='point') return {x:m.x,y:m.y,z:m.z};
@@ -70,9 +73,12 @@ export function inspectSpace(plan:Plan, ctx:Context, query:{from:Ref;to?:Ref;hei
       nearby.set(key,{kind,id,name,origin,...relative(closest)});
   }
   const byDistance=(u:{horizontalIn:number},v:{horizontalIn:number})=>u.horizontalIn-v.horizontalIn;
-  const scanCenters=(ctx.detectedObjects ?? []).map(({center,size,label})=>({
-    label,...relative({x:center[0],y:center[1]}),
-    hiddenInDesign:plan.hiddenRegions.some(r=>coveredByHiddenRegion(r,center,size)),
+  const scanCenters=(ctx.detectedObjects ?? []).map(({center,size,label,id,footprint,source,floorId,topIn})=>({
+    id,label,source,floorId,
+    ...(topIn!=null && {topIn:round(topIn)}),
+    ...(footprint && {footprintGapIn:pointInPolygon(a,footprint)?0:
+      round(Math.min(...footprint.map((p,i)=>distToSegment(a,p,footprint[(i+1)%footprint.length]))))}),...relative({x:center[0],y:center[1]}),
+    hiddenInDesign:plan.hiddenRegions.some(r=>coveredByHiddenRegion(r,center,size,footprint)),
   })).sort(byDistance).slice(0,5);
   return {
     from:a, heightIn, nearestPlanFootprints:[...nearby.values()].sort(byDistance).slice(0,8),

@@ -12,7 +12,8 @@ export function containsRegionPoint(r:HiddenRegion,x:number,y:number,z:number,pa
  const dx=x-r.x,dy=y-r.y,c=Math.cos(r.yaw),s=Math.sin(r.yaw);
  return Math.abs(dx*c+dy*s)<=r.width/2+pad&&Math.abs(-dx*s+dy*c)<=r.depth/2+pad&&z>=r.z-pad&&z<=r.z+r.height+pad;
 }
-export function coveredByHiddenRegion(r:HiddenRegion,center:readonly number[],size:readonly number[]):boolean{
+export function coveredByHiddenRegion(r:HiddenRegion,center:readonly number[],size:readonly number[],footprint?:readonly {x:number;y:number}[]):boolean{
+ if(footprint?.length)return footprint.every(p=>containsRegionPoint(r,p.x,p.y,r.z,1));
  for(const sx of [-1,1])for(const sy of [-1,1]){
   const dx=center[0]+sx*size[0]/2,dy=center[1]+sy*size[1]/2;
   if(!containsRegionPoint(r,dx,dy,r.z,1))return false;

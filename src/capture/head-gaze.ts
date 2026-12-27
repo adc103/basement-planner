@@ -3,7 +3,8 @@ import { worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
 import type { AIDetectedObject, AIPhotoSurfaceHit } from '../core/aiContext.js';
 import { roomState } from '../app/plan-space.js';
-import { spaceSetupView } from '../plan/space-setup.js';
+import { describeScene, boxAxes } from '../core/scene-fusion.js';
+import { collectPlanes, collectBoxes, spaceSetupView } from '../plan/space-setup.js';
 
 type Depth = Pick<XRCPUDepthInformation,'getDepthInMeters'>;
 
@@ -97,27 +98,15 @@ export class HeadGazeSurfaces {
 
   private sizeIn(matrix: Matrix4): [number, number, number] {
     const s=this.localDir.setFromMatrixScale(matrix);
-    return [this.dimensions.x*s.x / INCH_M, this.dimensions.z*s.z / INCH_M, this.dimensions.y*s.y / INCH_M];
+    const size=this.dimensions.clone().multiply(s).divideScalar(INCH_M);
+    const [w,d,h]=boxAxes(matrix.elements);
+    return [size.getComponent(w),size.getComponent(d),size.getComponent(h)];
   }
 
-  /** Snapshot bounded physical objects only when sending a request (not every frame). */
-  detectedObjects(meshes: Iterable<Entity>, transform: PlanTransform): AIDetectedObject[] {
-    const objects: AIDetectedObject[] = [];
-    if (!roomState.ready || spaceSetupView.hidden) return objects;
-    for (const entity of meshes) {
-      if (!this.bounded(entity)) continue;
-      const object = entity.object3D!;
-      object.updateWorldMatrix(true, false);
-      this.bounds.getCenter(this.point).applyMatrix4(object.matrixWorld);
-      const p = worldToPlan(transform, this.point);
-      if (!Number.isFinite(p.x + p.y + this.point.y)) continue;
-      const label=entity.getValue(XRMesh,'semanticLabel') || 'object';
-      const size=this.sizeIn(object.matrixWorld);
-      if (shell.test(label) || !size.every(n=>Number.isFinite(n) && n>0)) continue;
-      objects.push({ label, center:[p.x,p.y,this.point.y / INCH_M], size });
-      if (objects.length >= 64) break;
-    }
-    return objects;
+  /** Join the current room only when sending a request. */
+  detectedObjects(meshes:Iterable<Entity>, transform:PlanTransform, planes:Iterable<Entity>=[], viewer?:number[]): AIDetectedObject[] {
+    if (!roomState.ready || spaceSetupView.hidden) return [];
+    return describeScene(collectPlanes(planes),collectBoxes(meshes),transform,viewer);
   }
 
   // The hardware probe can be on the table even when the head ray passes

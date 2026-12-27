@@ -1,3 +1,4 @@
+import { importedFixture } from './scene-fusion.js';
 import { coveredByHiddenRegion } from './hidden-regions.js';
 import { isScriptModel } from './proceduralModel.js';
 import { worldToPlan, type PlanTransform } from './alignment.js';
@@ -108,6 +109,14 @@ export type AIPhotoSurfaceHit = {
   objectSizeIn?: [number, number, number];
 };
 export interface AIDetectedObject {
+  id?: string;
+  floorId?: string;
+  floorIn?: number;
+  sameFloorAsViewer?: boolean;
+  footprint?: {x:number;y:number}[];
+  yaw?: number;
+  topIn?: number;
+  source?: 'plane'|'mesh'|'plane+mesh';
   label: string;
   center: [number, number, number];
   size: [number, number, number];
@@ -390,9 +399,14 @@ export function buildAIContext(
     ...(detectedObjects.length
       ? {
           detectedObjects: detectedObjects
-            .filter((object) => !plan.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size)))
+            .filter((object) => !plan.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size, object.footprint)))
             .map((object) => ({
-              label: object.label,
+              ...object,
+              fixtureId: importedFixture(plan,object)?.id,
+              ...(object.footprint && {footprint:object.footprint.map(p=>[inches(p.x),inches(p.y)])}),
+              ...(object.yaw!=null && {yaw:Math.round(object.yaw*10000)/10000}),
+              ...(object.floorIn!=null && {floorIn:inches(object.floorIn)}),
+              ...(object.topIn!=null && {topIn:inches(object.topIn)}),
               center: object.center.map(inches),
               size: object.size.map(inches),
             })),

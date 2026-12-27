@@ -3,6 +3,7 @@ import { fixtureFootprint, fixtureTop } from './fixtures.js';
 import { wallEnds } from './ops.js';
 import type { Fixture, Plan } from './plan.js';
 import { dragClearanceWarning } from './takeoff.js';
+import { importedFixture } from './scene-fusion.js';
 import { coveredByHiddenRegion } from './hidden-regions.js';
 import type { AIDetectedObject } from './aiContext.js';
 
@@ -132,6 +133,7 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
   // A real piece hidden in the preview (as when it is moved or swapped) no longer takes up its spot.
   const hidden = (f: Fixture) => f.kind === 'real' && after.hiddenRegions.some((r) => r.fixtureId === f.id);
   const reported = new Set<string>();
+  const unlinked=real.filter(o=>!importedFixture(after,o));
   for (const f of changed) {
     const foot = fixtureFootprint(after, f);
     const top = fixtureTop(after, f);
@@ -144,12 +146,12 @@ export function proposalProblems(before: Plan, after: Plan, real: readonly AIDet
         add(f.id, `The ${name(f)} overlaps the ${name(other)}.`);
       }
     }
-    for (const object of real) {
+    for (const object of unlinked) {
       const [cx, cy, cz] = object.center,
         [w, d, h] = object.size;
       if (h < 2 || f.z >= cz + h / 2 || cz - h / 2 >= top) continue;
-      if (after.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size))) continue;
-      const box = [
+      if (after.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size, object.footprint))) continue;
+      const box = object.footprint ?? [
         { x: cx - w / 2, y: cy - d / 2 },
         { x: cx + w / 2, y: cy - d / 2 },
         { x: cx + w / 2, y: cy + d / 2 },

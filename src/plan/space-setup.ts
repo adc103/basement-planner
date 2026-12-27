@@ -1,4 +1,5 @@
 import { say } from '../app/say.js';
+import { boxAxes, fuseScene, type ScanBox } from '../core/scene-fusion.js';
 import { fixtureCategory } from '../core/roomScan.js';
 import {
   BufferAttribute,
@@ -129,10 +130,44 @@ export function collectWallArt(
   return out;
 }
 
+/** Convert local mesh bounds once per import or assistant turn. Exclude room geometry. */
+export function collectBoxes(meshes:Iterable<Entity>): ScanBox[] {
+  const boxes:ScanBox[]=[];
+  if (spaceSetupView.hidden) return boxes;
+  for (const mesh of meshes) {
+    const object=mesh.object3D;
+    const raw=String(mesh.getValue(XRMesh,'semanticLabel')??'').trim().toLowerCase();
+    const label=fixtureCategory(raw);
+    if (!object || label==='wall art' || (!label && raw && raw!=='object')) continue;
+    if (!label && !mesh.getValue(XRMesh,'isBounded3D')) continue;
+    const lo=mesh.getVectorView(XRMesh,'min'),hi=mesh.getVectorView(XRMesh,'max');
+    if (![0,1,2].every(i=>Number.isFinite(hi[i]+lo[i]) && hi[i]>lo[i])) continue;
+    object.updateWorldMatrix(true,false);
+    const m=object.matrixWorld;
+    const [w,d,h]=boxAxes(m.elements);
+    const face=(level:number)=>[[0,0],[1,0],[1,1],[0,1]].map(([x,y])=>{
+      const p=[0,0,0];
+      p[w]=x?hi[w]:lo[w];
+      p[d]=y?hi[d]:lo[d];
+      p[h]=level;
+      return new Vector3().fromArray(p).applyMatrix4(m);
+    });
+    const up=m.elements[4*h+1]>0;
+    boxes.push({label:label??'',top:face(up?hi[h]:lo[h]),bottom:face(up?lo[h]:hi[h])});
+  }
+  return boxes;
+}
+
 /** Recognized objects' bounds in plan inches. */
 export function scanFixtureItems(planes: ScanPlane[], meshes: Iterable<Entity>, floorY: number): ScanItem[] {
   const t = appContext().transform;
-  const items = collectWallArt(planes, meshes);
+  const entities=Array.from(meshes);
+  const items = collectWallArt(planes, entities);
+  // Preserve existing tilted and wall-mounted fixtures. Only fill missing labels.
+  const boxes=collectBoxes(entities);
+  const inferred=fuseScene(planes,boxes);
+  for (const box of inferred) if (box.inferred)
+    items.push({label:box.label,corners:[...box.top,...box.bottom].map(p=>new Vector3(p.x,p.y,p.z))});
   for (const plane of planes) {
     const label = fixtureCategory(plane.label);
     if (label && label !== 'wall art')
@@ -143,22 +178,8 @@ export function scanFixtureItems(planes: ScanPlane[], meshes: Iterable<Entity>, 
       const label = fixtureCategory(item.label);
       if (label && label !== 'wall art') items.push({ ...item, label });
     }
-  if (!spaceSetupView.hidden)
-    for (const mesh of meshes) {
-      const label = fixtureCategory(String(mesh.getValue(XRMesh, 'semanticLabel') ?? ''));
-      const object = mesh.object3D;
-      if (!label || label === 'wall art' || !object) continue;
-      const lo = mesh.getVectorView(XRMesh, 'min');
-      const hi = mesh.getVectorView(XRMesh, 'max');
-      object.updateMatrixWorld(true);
-      const corners: Vector3[] = [];
-      for (const x of [lo[0]!, hi[0]!])
-        for (const y of [lo[1]!, hi[1]!])
-          for (const z of [lo[2]!, hi[2]!]) {
-            corners.push(new Vector3(x, y, z).applyMatrix4(object.matrixWorld));
-          }
-      items.push({ label, corners });
-    }
+  for (const box of boxes) if (box.label)
+    items.push({label:box.label,corners:[...box.top,...box.bottom].map(p=>new Vector3(p.x,p.y,p.z))});
   return items.map(({ label, corners }) => ({
     label,
     corners: corners.map((c) => ({ p: worldToPlan(t, c), z: mToIn(c.y - floorY) })),

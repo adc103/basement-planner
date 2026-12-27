@@ -230,7 +230,7 @@ try {
     browser('camera-enable');
     await send('Look at this wall');
     await wrist();
-    check('AI camera action opens the viewfinder and exposes cancel',await waitUntil(()=>state(app).activeToolMode==='workspace-camera'&&shown('ai-camera-cancel')));
+    check('AI camera action starts capture and exposes cancel',await waitUntil(()=>state(app).activeToolMode==='workspace-camera'&&shown('ai-camera-cancel')));
     await clickUi('ai-camera-cancel');
     check('Cancelling the AI-opened camera returns to chat',await waitUntil(()=>!state(app).workspaceCamera&&shown('ai-send')));
     await clickUi('ai-look');
@@ -645,22 +645,8 @@ try {
     if (part === 'camera-monitor') {
     await clickUi('ai-look');
     await wrist();
-    check('Camera opens a compact handheld viewfinder, hides chat, and exposes Cancel on wrist',
-      state(app).workspaceCamera && spatial().viewfinder?.visible && !shown('ai-send') && shown('ai-camera-cancel'));
-    check('live uncropped camera preview fits inside the compact monitor',await waitUntil(()=>{const s=spatial();return s.liveCamera?.visible&&Math.abs(s.liveCamera.scale[0]/s.liveCamera.scale[1]-168/104)<.02&&s.liveCamera.scale[0]<=.24&&s.liveCamera.scale[1]<=.14;}));
-    const first=spatial();
-    check('wrist camera draws animated corners without a continuous scanning sweep',await waitUntil(()=>{
-      const s=spatial();
-      return s.aperture?.visible&&s.sweep?.visible===false&&s.apertureDraws>first.apertureDraws;
-    }));
-    const oldMonitor=spatial().viewfinder.position;
-    cli(['xr','set-transform'],{device:RIGHT,position:{x:.4,y:1.1,z:-.5}});
-    check('monitor follows the right grip',await waitUntil(()=>{const p=spatial().viewfinder.position;return Math.hypot(p[0]-oldMonitor[0],p[1]-oldMonitor[1],p[2]-oldMonitor[2])>.08;}));
-    // The viewfinder movement above deliberately put the right controller
-    // behind the wrist panel. Return it to the normal front-facing interaction
-    // position before testing a native UI click (not a back-face shutter).
-    cli(['xr','set-transform'],{device:RIGHT,position:{x:.2,y:1.2,z:-.1}});
-    await sleep(300);
+    check('Camera hides chat, and exposes Cancel on wrist',
+      state(app).workspaceCamera && !shown('ai-send') && shown('ai-camera-cancel'));
     const cancelHit=await aimPanelControl('ai-camera-cancel');
     check('camera Cancel is an accepted native wrist hit',cancelHit.panel==='menu'&&cancelHit.ancestors.includes('ai-camera-cancel'),JSON.stringify(cancelHit));
     await clickUi('ai-camera-cancel');
@@ -681,14 +667,14 @@ try {
       const reticles=spatial();
       check('camera mode suppresses edit reticles', !reticles.pointer?.visible && !reticles.hover?.visible);
       await pinch({x:1.25,y:1.1,z:-1.5});
-      if (!await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send'))) throw Error('Viewfinder did not return after shutter');
+      if (!await waitUntil(()=>!state(app).workspaceCamera && shown('ai-send'))) throw Error('Chat did not return after shutter');
     };
     const tableGaze={x:moved[0]*0.0254,y:.70,z:moved[1]*0.0254};
     await takePhoto('ai-look',tableGaze);
     const afterPhoto=state(app), photoTargets=new Set(targets().map(t=>t.name)), photoScene=spatial();
     check('first shutter attaches a thumbnail and preserves room selection and geometry',
       afterPhoto.workspacePhotoCount===1 && afterPhoto.selectedId===selectedBefore && afterPhoto.selectionInfo===selectionBefore &&
-      photoTargets.has('ai-photo-remove-0') && photoTargets.has('ai-photo-add') && inspect(workspace,'#ai-photos')?.state.visible && !photoScene.viewfinder?.visible &&
+      photoTargets.has('ai-photo-remove-0') && photoTargets.has('ai-photo-add') && inspect(workspace,'#ai-photos')?.state.visible && 
       photoScene.photoThumbnails.some(t=>t.texture && Math.abs(t.size?.[0]-84)<1 && Math.abs(t.size?.[1]-52)<1));
     await takePhoto('ai-photo-add',{x:.7,y:1.1,z:-2});
     check('second camera angle adds another thumbnail',state(app).workspacePhotoCount===2 && shown('ai-photo-remove-1'));

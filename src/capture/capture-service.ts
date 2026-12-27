@@ -54,7 +54,7 @@ class CaptureService {
     }catch(error){signal.removeEventListener('abort',stop);stop();throw error;}
   }
 
-  /** Capture the full video frame, including the same aspect ratio as the viewfinder. */
+  /** Capture the full video frame. */
   async takePhoto(signal: AbortSignal, annotate: (ctx: CanvasRenderingContext2D) => void, preview?:HTMLVideoElement): Promise<Blob> {
     const owned=preview?undefined:new AbortController();
     const stop=()=>owned?.abort();

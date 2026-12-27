@@ -10,7 +10,7 @@ export const RENDER_ORDER = {
   staticLabel:-5, fixture:0, wallItem:0, doorPreview:5,
   scanGuide:18, inspectorLeader:19, wallGuide:19, selection:20, wallCursor:20, alignCursor:20,
   snapGuides:21, snapCursor:22, cutoutGuide:22, heldRibbon:23, heldDot:24, measureLine:24,
-  surfaceReticle:25, cameraViewfinder:25, planWallReticle:26, dimensionHud:26,
+  surfaceReticle:25, planWallReticle:26, dimensionHud:26,
 } as const;
 export const CUTAWAY_HEIGHT_IN=36;
 const styles = {

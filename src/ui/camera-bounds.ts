@@ -1,5 +1,6 @@
 import { Box3,BufferAttribute,BufferGeometry,Group,LineBasicMaterial,LineSegments,Matrix4,Mesh,
   MeshBasicMaterial,Ray,DoubleSide,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
+import { boxAxes } from '../core/scene-fusion.js';
 import { touchedTable,planeData,readObjectBox,tableBounds } from '../capture/head-gaze.js';
 import { surfaceProbe } from '../tools/surface-probe.js';
 import { interaction } from '../input/interaction-router.js';
@@ -55,7 +56,7 @@ export class CameraBounds{
   private next=0;
   private label='';
   private pointHeight=NaN;
-  get status(){return this.target?this.label:surfaceProbe.hit?this.pointText:'';}
+
   dotDraws=0;
   private pointText='';
   constructor(){
@@ -128,9 +129,10 @@ export class CameraBounds{
         o.getWorldQuaternion(this.brackets.quaternion);
         this.box.getSize(this.size).multiply(this.temp.setFromMatrixScale(o.matrixWorld));
         this.labelAt.copy(this.brackets.position);
-        this.labelAt.y+=this.size.y*.5+.09;
-        if(!this.label&&tabletop)this.label='Top ≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' in';
-        if(!this.label)this.label='≈ '+Math.round(this.size.x/INCH_M)+' × '+Math.round(this.size.z/INCH_M)+' × '+Math.round(this.size.y/INCH_M)+' in';
+        const [w,d,h]=boxAxes(o.matrixWorld.elements);
+        this.labelAt.y+=this.size.getComponent(h)*.5+.09;
+        if(!this.label&&tabletop)this.label='Top ≈ '+Math.round(this.size.getComponent(w)/INCH_M)+' × '+Math.round(this.size.getComponent(d)/INCH_M)+' in';
+        if(!this.label)this.label='≈ '+Math.round(this.size.getComponent(w)/INCH_M)+' × '+Math.round(this.size.getComponent(d)/INCH_M)+' × '+Math.round(this.size.getComponent(h)/INCH_M)+' in';
       }
     }
     this.brackets.visible=!!this.target;
