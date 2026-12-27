@@ -105,6 +105,8 @@ await clickUi('start-scan');
 s = st(app);
 check('Scan room opens the scan and waits', s.roomSetup === 'scanning' && /Scan your room/.test(s.message), `${s.roomSetup}; ${s.message}`);
 s = await waitFor(app, (v) => v.roomSetup === 'found', 8);
+// The card draws its buttons a moment after the state changes.
+for (let i = 0; i < 12 && !targets().some((t) => t.name === 'start-import'); i++) await sleep(250);
 check('the room that comes back is found and offered', s.roomSetup === 'found' && targets().some((t) => t.name === 'start-import'), s.roomSetup);
 check('the room scan only opens once a session', !s.roomScanAvailable);
 setState(app, 'spaceSetupHidden', true);
