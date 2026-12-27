@@ -14,6 +14,10 @@ step depends on files actually being served from it.
 
 User request is in `$ARGUMENTS`.
 
+Before the first deploy, run `npx @iwsdk/cli bundle report` and apply the
+`bundle.exclude` it suggests (see "Before you ship" in `AGENTS.md`). A smaller
+build is faster to load on a headset; do it before the origin is in use.
+
 ## 1. Ask about hosting before doing anything else
 
 **Never assume.** Ask the developer, up front, whether the app is already
@@ -176,4 +180,4 @@ trip:
 Packaging the hosted app into a signed Quest APK is the `iwsdk-pwa-packaging`
 skill, and keeping an offline copy on the device — with the `sw.js` cache
 headers that copy needs — is `iwsdk-offline`. This skill only gets it online.
-<!-- iwsdk-agent-guidance version=1.2.0 sha256=360be8c5297e0b33bdbdf82188b95dbbcfc586b00d0c0840a21094eb9745e21d name=iwsdk-hosting (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->
+<!-- iwsdk-agent-guidance version=1.3.0 sha256=981ceb24ab386f73296bedfd1f1faf07215f51b04b95b0cc431baf46540af731 name=iwsdk-hosting (installed by IWSDK; `npx @iwsdk/cli@latest agents sync` refreshes it and leaves it alone once edited) -->
