@@ -42,7 +42,8 @@ import { AppState, Selection } from '../app-state-component.js';
 import { appContext } from '../app/context.js';
 import { planSpace, PLAN_SPACE, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { reportDrawn } from '../app/show-layers.js';
-import { loadAIConfig, canInpaint } from '../ai/config.js';
+import { loadAIConfig, canInpaint, imageModelFor } from '../ai/config.js';
+import { readFill, writeFill } from './fill-cache.js';
 import { inpaintSurface, type InpaintSurface } from '../ai/inpaint.js';
 import { captureService } from '../capture/capture-service.js';
 import { SplatSystem } from '../capture/splat-system.js';
@@ -55,7 +56,8 @@ import {
   MAX_HIDDEN_SCAN_REGIONS,
 } from '../capture/hidden-portals.js';
 import {
-  containsRegionPoint,
+  hiddenRegionDistance,
+  hiddenShare,
   hiddenBoundsSignature,
   sameHiddenBounds,
   HIDDEN_EXCLUSION_PAD_IN,
@@ -85,7 +87,7 @@ const SNAPSHOT_DISTANCE = 12,
   SNAPSHOT_HALF_SLAB = 0.35;
 const safetyStatus = new Map<string, string>();
 const nearbyRegions = new Set<string>();
-const PROXIMITY_HINT = 'Visual hide paused (too close).';
+const PROXIMITY_HINT = 'Getting close. Showing the real object.';
 export function hiddenRegionStatus(id: string): string {
   return nearbyRegions.has(id) ? PROXIMITY_HINT : (safetyStatus.get(id) ?? SAFE_HINT);
 }
@@ -127,7 +129,14 @@ interface Entry {
   request?: AbortController;
   attempted: boolean;
   scanKey: string;
+  /** What the current or requested fill was made for. */
+  specs: PatchSpec[];
+  /** Regenerate was asked for: skip the saved images. */
+  fresh: boolean;
+  /** Close enough that all of the real object shows. */
   safe: boolean;
+  /** How much of the height is hidden now, 1 for all of it. */
+  share: number;
 }
 
 /** Match the square image's physical scale on both axes and keep only splats
@@ -384,6 +393,37 @@ function specForWall(plan: Plan, r: HiddenRegion, best: Wall): PatchSpec | undef
   };
 }
 
+export function specsFor(plan: Plan, r: HiddenRegion): PatchSpec[] {
+  return [specForFloor(r), ...specsForWalls(plan, r)];
+}
+const FILL_SLACK_M = 1.5 * INCH_M;
+/** The same surfaces in the same places, give or take the jitter between two room scans. */
+export function sameFill(a: readonly PatchSpec[], b: readonly PatchSpec[]): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= FILL_SLACK_M;
+  return (
+    a.length === b.length &&
+    a.every((p, i) => {
+      const q = b[i]!;
+      return (
+        p.surface === q.surface &&
+        p.center.distanceTo(q.center) <= FILL_SLACK_M &&
+        p.normal.dot(q.normal) > 0.999 &&
+        p.up.dot(q.up) > 0.999 &&
+        near(p.maskWidth, q.maskWidth) &&
+        near(p.maskHeight, q.maskHeight) &&
+        near(p.offsetX, q.offsetX) &&
+        near(p.offsetY, q.offsetY)
+      );
+    })
+  );
+}
+/** Names a saved fill: the scan and its placement, the model, and the patch to the centimeter. */
+export function fillKey(scanKey: string, model: string, s: PatchSpec): string {
+  const cm = [...s.center, s.width, s.height, s.maskWidth, s.maskHeight, s.offsetX, s.offsetY].map((v) => Math.round(v * 100));
+  const turn = [...s.normal, ...s.up].map((v) => Math.round(v * 100));
+  return [scanKey, model, s.surface, ...cm, ...turn].join('|');
+}
+
 /** Owns all portal resources. Rebuilds only immutable plan/region changes. */
 export class DiminishedView {
   readonly entries = new Map<string, Entry>();
@@ -432,6 +472,7 @@ export class DiminishedView {
     if (previous === plan) return;
     this.plan = plan;
     const wallChanged = previous?.walls !== plan.walls || previous.nodes !== plan.nodes;
+    const structureChanged = wallChanged || previous?.openings !== plan.openings || previous?.cutouts !== plan.cutouts;
     const hadRegions = this.entries.size > 0;
     for (const [id, entry] of this.entries) {
       const region = plan.hiddenRegions.find((item) => item.id === id);
@@ -441,14 +482,16 @@ export class DiminishedView {
         continue;
       }
       const boundsChanged = !sameHiddenBounds(entry.region, region);
-      if (boundsChanged || wallChanged) {
+      if (boundsChanged) {
+        this.placeRegion(entry.mask, region, HIDDEN_EXCLUSION_PAD_IN);
+        this.placeRegion(entry.backdrop, region, HIDDEN_EXCLUSION_PAD_IN);
+        this.placeRegion(entry.border, region);
+        entry.share = 1;
+      }
+      // A fill costs a request, so only a change to the surfaces behind this area drops it.
+      if ((boundsChanged || structureChanged) && entry.attempted && !sameFill(entry.specs, specsFor(plan, region))) {
         this.clearPatches(entry);
-        if (boundsChanged) {
-          this.placeRegion(entry.mask, region);
-          this.placeRegion(entry.backdrop, region);
-          this.placeRegion(entry.border, region);
-          safetyStatus.delete(id);
-        }
+        safetyStatus.delete(id);
       } else if (entry.region.mode !== region.mode && region.mode !== 'auto' && entry.request) {
         entry.request.abort();
         entry.request = undefined;
@@ -472,7 +515,7 @@ export class DiminishedView {
         }),
       );
       for (const mesh of [mask, backdrop, border]) {
-        this.placeRegion(mesh, region);
+        this.placeRegion(mesh, region, mesh === border ? 0 : HIDDEN_EXCLUSION_PAD_IN);
         mesh.frustumCulled = false;
         mesh.visible = false;
       }
@@ -494,7 +537,10 @@ export class DiminishedView {
         patches: [],
         attempted: false,
         scanKey: '',
+        specs: [],
+        fresh: false,
         safe: false,
+        share: 1,
       };
       this.updateBrightness(entry);
       this.entries.set(region.id, entry);
@@ -512,9 +558,11 @@ export class DiminishedView {
       this.rebuildSurfaces(plan);
   }
 
-  private placeRegion(mesh: Mesh | LineSegments, region: HiddenRegion): void {
-    mesh.position.set(region.x * INCH_M, (region.z + region.height / 2) * INCH_M, region.y * INCH_M);
-    mesh.scale.set(region.width * INCH_M, region.height * INCH_M, region.depth * INCH_M);
+  /** pad reaches past the sides and top. share keeps only that much of the height, from the bottom. */
+  private placeRegion(mesh: Mesh | LineSegments, region: HiddenRegion, pad = 0, share = 1): void {
+    const height = (region.height + pad) * share;
+    mesh.position.set(region.x * INCH_M, (region.z + height / 2) * INCH_M, region.y * INCH_M);
+    mesh.scale.set((region.width + 2 * pad) * INCH_M, height * INCH_M, (region.depth + 2 * pad) * INCH_M);
     mesh.rotation.y = -region.yaw;
   }
 
@@ -652,17 +700,22 @@ export class DiminishedView {
         e.attempted = e.patches.length > 0;
       }
       const r = e.region;
-      e.safe = enabled && r.mode !== 'ghost' && containsRegionPoint(r, head.x / INCH_M, head.z / INCH_M, r.z, 6);
-      if (e.safe) {
+      const share =
+        enabled && r.mode !== 'ghost' ? hiddenShare(hiddenRegionDistance(r, head.x / INCH_M, head.z / INCH_M)) : 1;
+      e.safe = share <= 0;
+      if (share < 0.9) {
         if (!nearbyRegions.has(r.id)) statusBus.confirm(PROXIMITY_HINT, now);
         nearbyRegions.add(r.id);
-      } else nearbyRegions.delete(r.id);
+      } else if (share === 1) nearbyRegions.delete(r.id);
+      // Only the mask shrinks: it decides which pixels are replaced.
+      if (!e.safe && e.share !== share) this.placeRegion(e.mask, r, HIDDEN_EXCLUSION_PAD_IN, share);
+      e.share = share;
       const show = enabled && !e.safe && r.mode !== 'ghost';
       e.mask.visible = e.backdrop.visible = show;
       const inpainting = e.request?.signal.aborted === false;
       e.border.visible =
-        enabled && (e.safe || r.mode === 'ghost' || inpainting || r.id === selectedId || r.id === hoveredId);
-      e.border.material.opacity = inpainting ? 0.45 + 0.15 * Math.sin(now * 0.008) : e.safe ? 0.85 : 0.55;
+        enabled && (share < 1 || r.mode === 'ghost' || inpainting || r.id === selectedId || r.id === hoveredId);
+      e.border.material.opacity = inpainting ? 0.45 + 0.15 * Math.sin(now * 0.008) : share < 1 ? 0.85 : 0.55;
       for (const p of e.patches) p.mesh.visible = show && scan && r.mode === 'auto';
       if (enabled) visible++;
       if (show) portals++;
@@ -674,7 +727,7 @@ export class DiminishedView {
     const e = this.entries.get(id);
     if (e) {
       this.clearPatches(e);
-      e.attempted = false;
+      e.fresh = true;
     }
   }
   private clearPatches(e: Entry): void {
@@ -704,14 +757,19 @@ export class DiminishedView {
     e.attempted = true;
     const request = (e.request = new AbortController()),
       signal = request.signal;
-    const timeout = setTimeout(() => request.abort(new Error('Image request timed out')), 60000);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const fresh = e.fresh;
+    e.fresh = false;
     onStatus('Inpainting scan surfaces. Physical objects remain.');
     // Publish the entire floor/wall patch set atomically. A partially completed
     // request must not open a portal into the still-unpainted scan.
     const pending: Patch[] = [];
     try {
-      const specs = [specForFloor(e.region), ...specsForWalls(plan, e.region)];
+      const specs = (e.specs = specsFor(plan, e.region));
       for (const spec of specs) {
+        // Each surface gets its own minute: a corner has three.
+        clearTimeout(timeout);
+        timeout = setTimeout(() => request.abort(new Error('Image request timed out')), 60000);
         signal.throwIfAborted();
         const canvas = this.snapshot.snapshot(this.world.renderer, scan, spec),
           ctx = canvas.getContext('2d')!;
@@ -723,18 +781,24 @@ export class DiminishedView {
           pixels = mc.createImageData(SIZE, SIZE);
         pixels.data.set(hiddenMaskPixels(spec));
         mc.putImageData(pixels, 0, 0);
-        const blob = await inpaintSurface(
-          config,
-          canvas.toDataURL('image/png'),
-          mask.toDataURL('image/png'),
-          spec.surface,
-          signal,
-        );
+        const key = fillKey(e.scanKey, imageModelFor(config) ?? '', spec);
+        const saved = fresh ? null : await readFill(key);
+        signal.throwIfAborted();
+        const blob =
+          saved ??
+          (await inpaintSurface(
+            config,
+            canvas.toDataURL('image/png'),
+            mask.toDataURL('image/png'),
+            spec.surface,
+            signal,
+          ));
         if (!blob) break;
         const bitmap = await createImageBitmap(blob);
         try {
           signal.throwIfAborted();
           if (!bitmap.width || !bitmap.height) break;
+          if (!saved) void writeFill(key, blob);
           ctx.drawImage(bitmap, 0, 0, SIZE, SIZE);
         } finally {
           bitmap.close();

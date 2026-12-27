@@ -1,5 +1,6 @@
 import { Vector4 } from '@iwsdk/core';
 import type { HiddenRegion } from '../core/plan.js';
+import { HIDDEN_EXCLUSION_PAD_IN as PAD } from '../core/hidden-regions.js';
 import { INCH_M } from '../core/units.js';
 import type { PlanTransform } from '../core/alignment.js';
 export const MAX_HIDDEN_SCAN_REGIONS = 8;
@@ -43,11 +44,11 @@ export function writeHiddenClip(regions: readonly HiddenRegion[], t: PlanTransfo
       z = r.y * INCH_M;
     hiddenClip.hiddenCenters.value[i].set(
       c * x - s * z + t.tx,
-      (r.z + r.height / 2) * INCH_M,
+      (r.z + (r.height + PAD) / 2) * INCH_M,
       s * x + c * z + t.tz,
       r.yaw + t.theta,
     );
-    hiddenClip.hiddenExtents.value[i].set((r.width / 2) * INCH_M, (r.height / 2) * INCH_M, (r.depth / 2) * INCH_M, 0);
+    hiddenClip.hiddenExtents.value[i].set((r.width / 2 + PAD) * INCH_M, ((r.height + PAD) / 2) * INCH_M, (r.depth / 2 + PAD) * INCH_M, 0);
   }
   hiddenClip.hiddenCount.value = n;
 }

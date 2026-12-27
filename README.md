@@ -132,7 +132,11 @@ page with **Import capture**, then line it up with **Align photo capture**
   photo scan of what is behind them.
 - **Hide area** masks a real object (a couch, a water heater) and fills the
   space with the scan, or with the planned finishes if there is no scan. With
-  an image model connected, gaps the scan never saw can be filled in.
+  an image model connected, gaps the scan never saw can be filled in. Fills are
+  saved in this browser, so the same spot is not paid for twice; **Regenerate
+  fill** asks again. The area follows its furniture when a new room scan finds it
+  moved, unless you lock it. As you walk up to it the real object comes back,
+  from the top down, starting 3 ft away and all of it by 2 ft.
 
 **Scan resolution** (under Photo capture on the page, and in the headset's
 Settings, once a capture is imported) draws the scan in cut-outs at a lower
