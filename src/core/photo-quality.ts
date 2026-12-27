@@ -1,5 +1,8 @@
 import type {Landmarks} from './landmark-fit.js';
 
+/** Sent with every failed quick fit, so a hidden corner goes to the code path. */
+export const FIT_FALLBACK='The quick fit cannot size this photo. Do not ask for another photo yet. Measure it with runCode: fit the surface from its readings and straight lines along the edges you can see, then intersect them, or use parallel sides and right angles, to place a hidden or cut-off corner. If nothing shows where a side ends, give the sides you can measure and the visible length of that side as a minimum. Say which corner or side you worked out.';
+
 // Normalized photo coordinates. A point at the image limit is a framing
 // warning, never evidence that the real edge is at exactly that pixel.
 export function framingHint({points}:Landmarks){

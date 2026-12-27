@@ -1,4 +1,4 @@
-import {measurementNote} from '../core/photo-quality.js';
+import {FIT_FALLBACK,measurementNote} from '../core/photo-quality.js';
 import type { PlannerTurn, ToolName } from './planner-tools.js';
 import type { CallBatch } from './client.js';
 import { proposalProblems, type PlanProblem } from '../core/proposal-check.js';
@@ -401,6 +401,7 @@ export const aiService = {
       reason = 'The model did not return valid JSON.';
     // A valid proposal sent back once for its problems; returned as is if the fix fails.
     let checked: AIResult | undefined;
+    let nudged = false;
     for (let attempt = 0; attempt <= 2; attempt++) {
       onProgress?.(attempt ? 'repairing' : 'waiting');
       let raw: string;
@@ -469,6 +470,16 @@ export const aiService = {
       let parsed = parseAIResponse(raw, plan, tools?.plan ?? input.adjustedPreviewPlan, tools?.proposal ?? input.activeProposal);
       if (parsed.result) {
         const { result } = parsed;
+        // Asking for a better photo is the last resort: have code try this one first.
+        if (batch && !batch.unavailable && !nudged && attempt < 2 && result.action === 'openCamera' && !result.proposal && tools?.codeUntried) {
+          nudged = true;
+          batch.think = true;
+          messages.push(
+            { role: 'assistant', content: repairContext(raw) },
+            { role: 'user', content: `From the app: if this is about a size and any of the object is visible, do not ask for another photo yet. ${FIT_FALLBACK} Otherwise return the same reply.` },
+          );
+          continue;
+        }
         try {
           if (tools?.used) {
             const completed=tools.finish(result);

@@ -1,4 +1,4 @@
-import {framingHint,geometryHint} from '../core/photo-quality.js';
+import {FIT_FALLBACK,framingHint,geometryHint} from '../core/photo-quality.js';
 import {fitPhoto} from './landmarks.js';
 import {CODE_API,codeData,codeProgram,photoPixels,sandbox,type Sandbox} from './code-runner.js';
 import {recordAttempt} from '../capture/photo-diagnostics.js';
@@ -241,14 +241,15 @@ export class PlannerTurn {
       if(!entry?.frame||!entry.blob||!this.codeable(entry))throw Error('Need a current calibrated photo with depth.');
       f=entry.frame;
       const framing=framingHint(args);
-      if(framing)return log({error:framing,retake:true},framing);
+      if(framing)return log({error:framing,next:FIT_FALLBACK},framing);
       const start=performance.now();
       const {preview,dimensionsIn,flags,validation}=await fitPhoto(f,entry.blob,{kind,points,subject},signal);
       signal?.throwIfAborted();
       if(entry.context?.depthView?.unchecked)flags.push('unconfirmed depth');
       const elapsedMs=Math.round(performance.now()-start);
       const hint=geometryHint(flags,validation.absolute);
-      if(hint)return log({error:hint,retake:true,flags,validation,elapsedMs},hint);
+      // Code would read the same unconfirmed depth, so only that needs a new photo.
+      if(hint)return log({error:hint,...(flags.includes('unconfirmed depth')?{retake:true}:{next:FIT_FALLBACK}),flags,validation,elapsedMs},hint);
       this.preview=preview;
       this.previewFrame=f;
       this.regionChecks.push('photo '+photoIndex+' local '+kind+' (in) '+Object.values(dimensionsIn).join('/'));
@@ -259,7 +260,7 @@ export class PlannerTurn {
     }catch(error){
       signal?.throwIfAborted();
       const detail=(error instanceof Error?error.message:'Invalid landmarks').slice(0,400);
-      return log({error:detail},detail);
+      return log({error:detail,next:FIT_FALLBACK},detail);
     }
   }
   async runCode(call:FunctionCall,progress:(name:Name)=>void,signal?:AbortSignal):Promise<unknown>{
@@ -326,6 +327,8 @@ export class PlannerTurn {
   get plan() {return this.before ? this.input.plan : this.draft.previewPlan ?? this.input.plan;}
   get proposal() {return this.draft.activeProposal;}
   get edited() {return this.dirty;}
+  /** A photo code could measure, that no code has looked at this turn. */
+  get codeUntried() {return !this.calls.some(c=>c.name==='runCode')&&!!this.input.photos?.some(p=>this.codeable(p));}
   get used() {return this.count>0;}
   get pending() {return this.publishable && this.existing && this.dirty ? this.draft : undefined;}
   get swatches() {return this.colors;}
