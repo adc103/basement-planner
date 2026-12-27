@@ -107,14 +107,14 @@ describe('plan edits and background scanning', () => {
     store.end();
     expect(store.refreshScanFixtures(refresh)).toBe(true);
     expect(store.undoLabel).toBe('Move fixture');
-    expect(store.plan.fixtures.map(item => item.id)).toEqual(['user', 'new-scan']);
+    expect(store.plan.fixtures.map(item => item.id)).toEqual(['user', 'old-scan']);
     expect(store.undo()).toBe('Move fixture');
     expect(store.plan.fixtures[0]!.x).toBe(0);
     expect(store.redo()).toBe('Move fixture');
     expect(store.plan.fixtures[0]!.x).toBe(24);
     expect(store.redo()).toBe('Rename fixture');
     expect(store.plan.fixtures[0]!.label).toBe('Saved name');
-    expect(store.plan.fixtures[1]!.id).toBe('new-scan');
+    expect(store.plan.fixtures[1]).toMatchObject({id:'old-scan',scanKey:'new-scan',observation:{state:'seen'}});
   });
 
   it('defers background fixture scans during an AI request and during proposal review', () => {
