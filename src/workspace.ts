@@ -1,10 +1,11 @@
+import {readingTitle,saveSpans} from './ui/room-assistant.js';
 import {RightSelectTracker} from './input/right-select.js';
 import {worldToPlan} from './core/alignment.js';
 import {INCH_M} from './core/units.js';
 import {sizeAtHit} from './core/local-size.js';
 import { CameraDepthField } from './ui/camera-depth-field.js';
 import { RecentHits } from './capture/recent-hits.js';
-import { allCaptures,discardCapture, newChat, recordExchange, type Exchange } from './capture/photo-diagnostics.js';
+import { discardCapture, newChat, recordExchange, type Exchange } from './capture/photo-diagnostics.js';
 import { clearDebugReply, debugLog, recordDebugReply } from './app/debug-report.js';
 import { surfaceProbe } from './tools/surface-probe.js';
 import { CameraBounds } from './ui/camera-bounds.js';
@@ -59,7 +60,7 @@ import { setPanelActive } from './ui/panel-active.js';
 import { WorkspaceChat } from './ui/workspace-chat.js';
 import { WorkspaceKeyboard } from './ui/workspace-keyboard.js';
 import { interaction } from './input/interaction-router.js';
-import { placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
+import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
 import { WorkspaceCamera } from './ui/workspace-camera.js';
 import { WorkspaceVoice } from './ui/workspace-voice.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
@@ -75,11 +76,11 @@ const ASK_BUTTONS = [InputComponent.Y_Button, InputComponent.Menu] as const;
 
 const PROGRESS: Record<AIProgress, string> = {
   viewPhoto: 'Looking closer',
-  measurePhoto: 'Measuring photo endpoints',
+  measurePhoto: 'Measuring the photo',
   probeSurface: 'Checking the physical surface',
   inspectPhotoRegion: 'Finding visible edges',
-  measureLandmarks: 'Fitting measured points',
-  runCode: 'Measuring with code',
+  measureLandmarks: 'Measuring the outline',
+  runCode: 'Checking dimensions',
   inspectObject: 'Comparing object dimensions',
   measureBetween: 'Measuring between points',
   inspectSpace: 'Checking nearby objects',
@@ -91,11 +92,11 @@ const PROGRESS: Record<AIProgress, string> = {
   modifyElement: 'Adjusting the preview',
   previewMaterial: 'Trying a finish',
   revertChange: 'Restoring the original',
-  prepare: 'Preparing context',
-  waiting: 'Thinking...',
+  prepare: 'Getting ready',
+  waiting: 'Working…',
   checking: 'Checking clearances',
-  compiling: 'Building 3D model',
-  repairing: 'Rechecking changes',
+  compiling: 'Building your preview',
+  repairing: 'Refining your preview',
 };
 
 // Keep the destination on the request. A canceled turn cannot redirect a later reply.
@@ -118,9 +119,9 @@ export class WorkspaceSystem extends createSystem({
   private following = false;
   private doc?: UIKitMLAsset;
   private markings!: WorkspaceMarks;
-  /** Ask here in progress: listening (presence shows it), Y held, and where it was asked. */
+  /** Release the held Y button to finish voice input. */
   private panelShown = false;
-  private askListening = false;
+
   private askHeld = false;
   private readonly conversation = new PreviewConversation();
   private passiveSelection: AISelection | null = null;
@@ -343,6 +344,29 @@ export class WorkspaceSystem extends createSystem({
     };
     this.setCompact(workspacePreferences().compact);
     this.voice.bindMeter(this.doc);
+    on('ai-room',()=>this.setRoomMode(true));
+    on('room-chat',()=>this.setRoomMode(false));
+    on('room-close',app=>this.closeWorkspace(app));
+    on('room-adjust',app=>this.beginMark(app,true));
+    on('room-hide',()=>{if(!this.busy){this.markings.preview.set();this.say('');}});
+    on('room-save',()=>{
+      const {store,review}=appContext().session;
+      const reading=this.markings.preview.context();
+      if(this.busy||!reading||review.activeProposal||!roomState.ready)return;
+      const blocked=store.blocked.count;
+      store.edit('Save measured spans',d=>saveSpans(d,reading));
+      if(store.blocked.count!==blocked)return this.say('Could not save the measurements.','error');
+      this.noteRevision=this.markings.preview.revision;
+      this.roomNote='Saved as tape lines in this plan.';
+      feedback.emit('tap','right');
+    });
+    on('room-ask',app=>{this.voice.playback.unlock();void this.speak(app);});
+    on('room-finish',()=>this.voice.finish());
+    on('room-stop',()=>{this.cancelAIRequest();this.cancelVoice();this.say('Stopped.');});
+    on('room-camera',app=>this.openRoomCamera(app));
+    on('ai-retake',app=>this.openRoomCamera(app));
+    on('room-measure',app=>this.submitRoom(app));
+    on('ai-photo-measure',app=>this.submitRoom(app));
     on('ai-more', () => this.setOptions(!this.optionsOpen));
     on('ai-size-toggle', () => {
       this.setCompact(!this.compact);
@@ -422,7 +446,7 @@ export class WorkspaceSystem extends createSystem({
       if (now > this.resetChatUntil) {
         this.resetChatUntil = now + 4500;
         this.setText('ai-new-chat-label', 'Tap again');
-        this.say('Tap again to clear chat, marks and attachments. The current preview stays.');
+        this.say('Tap again to clear chat, marks and attachments. Saved measurements stay.');
         return;
       }
       this.resetConversation();
@@ -613,13 +637,6 @@ export class WorkspaceSystem extends createSystem({
       session.review,
       appContext().transform,
       inXR && roomState.ready && !walking,
-      this.request.busy
-        ? PROGRESS[this.request.progress ?? 'waiting']
-        : this.askListening
-          ? this.voice.transcribing
-            ? 'Transcribing...'
-            : 'Listening...'
-          : '',
       interaction.objectDrag,
       performance.now(),
       this.player.head,
@@ -637,7 +654,7 @@ export class WorkspaceSystem extends createSystem({
     this.syncFollower(this.following && show && !marking && !camera);
     if (show !== this.open) {
       this.open = show;
-      if (!show) this.setOptions(false);
+      if (!show) {this.setOptions(false);this.setRoomMode(false);}
       setPanelActive(this.panel, show && !marking && !camera);
       if (show) {
         this.ensurePlacement();
@@ -671,6 +688,7 @@ export class WorkspaceSystem extends createSystem({
       setPanelActive(this.panel, show && !marking && !camera);
       if (!camera) this.photoCamera.stopPreview();
       if (!camera && show) {
+        this.replacing=undefined;
         this.photoCamera.abortShot();
         this.paintPhotos();
         this.say('Camera cancelled.');
@@ -699,6 +717,7 @@ export class WorkspaceSystem extends createSystem({
     this.checkOutline(showing&&!marking&&!this.request.busy&&!this.voice.busy&&!session.review.activeProposal);
     if(this.measurementRevision!==measurement.revision){
       this.measurementRevision=measurement.revision;
+      if(this.noteRevision!==measurement.revision)this.roomNote='';
       this.doc?.getElementById('ai-measurement')?.setProperties({display:measurement.available?'flex':'none'});
       this.doc?.getElementById('ai-recall')?.setProperties({display:measurement.available>1||!measurement.active?'flex':'none'});
       this.doc?.getElementById('ai-adjust')?.setProperties({display:measurement.active?'flex':'none'});
@@ -710,6 +729,8 @@ export class WorkspaceSystem extends createSystem({
     this.voice.paintMeter(this.doc);
     if (!show) return;
     if (camera) return;
+    if(this.roomMode&&session.review.activeProposal)this.setRoomMode(false);
+    if(this.roomMode)this.paintRoom();
     const reviewKey = session.review.activeProposal ? session.review.previewCompareMode : '';
     if (reviewKey !== this.reviewKey) {
       this.reviewKey = reviewKey;
@@ -797,7 +818,7 @@ export class WorkspaceSystem extends createSystem({
     this.cameraBounds.update(this.queries.meshes.entities,this.queries.planes.entities,this.player.head,dimensionHud,this.photoCamera.busy,this.depthField.points.visible);
     if(this.cameraBounds.root.visible&&surfaceProbe.hit&&roomState.ready)
       this.cameraHits.add(surfaceProbe.p,roomState.alignmentEpoch,performance.now());
-    this.photoCamera.viewfinder.status=this.cameraBounds.status;
+    this.photoCamera.viewfinder.status=this.retakeHint?'Leave space on all sides':this.cameraBounds.status||'Leave room around every edge';
     const xr = this.world.renderer.xr;
     const session = xr.getSession(),
       frame = xr.getFrame(),
@@ -922,6 +943,7 @@ export class WorkspaceSystem extends createSystem({
    */
   private say(text: string, kind: 'info' | 'error' = 'info'): void {
     this.setText('ai-status', text);
+    this.roomStatus=text;
     if (kind !== this.statusKind) {
       this.statusKind = kind;
       this.doc?.getElementById('ai-status')?.setProperties({ color: kind === 'error' ? '#f87171' : '#b8bbc0' });
@@ -973,7 +995,7 @@ export class WorkspaceSystem extends createSystem({
           ? 'Transcribing...'
           : 'Listening...'
         : busy
-          ? 'Waiting for reply...'
+          ? 'Request sent'
           : headsetText(this.transcript) || 'Type or dictate a request',
       color: busy ? '#a5a7ad' : '#f4f4f5',
     });
@@ -989,7 +1011,7 @@ export class WorkspaceSystem extends createSystem({
     if (seconds === null || !this.request.progress) return;
     const stage = PROGRESS[this.request.progress];
     this.chat?.updateThought(stage, seconds);
-    this.say(stage + (seconds > 0 ? ` | ${seconds}s` : ''));
+
   }
 
   private cancelAIRequest(): void {
@@ -1029,7 +1051,9 @@ export class WorkspaceSystem extends createSystem({
       this.retryDraft = null;
       this.paintRetry(isLiveAI(loadAIConfig()));
     }
+    if(!value)this.retakeHint='';
     this.transcript = value;
+    this.paintQuickActions();
     this.keyboard?.write(value);
     this.updateDraftClear();
     // Keep the most recent text in view even for drafts longer than the composer.
@@ -1086,7 +1110,8 @@ export class WorkspaceSystem extends createSystem({
     this.passiveSelection = null;
     this.lastSubject = null;
     this.markings.clear();
-    this.markings.preview.forget();
+    this.markings.preview.reset();
+    this.retakeHint='';
     this.retryDraft = null;
     this.cancelCamera();
     this.clearPhotos();
@@ -1162,20 +1187,7 @@ export class WorkspaceSystem extends createSystem({
       selection.kind===this.passiveSelection.kind;
     const viewer = here?.viewer ?? this.captureViewer();
     this.presence.clearFocus();
-    const mark = marks.at(-1);
-    const anchor =
-      mark?.kind === 'point'
-        ? { x: mark.x, y: mark.y, z: mark.z }
-        : mark?.kind === 'area'
-          ? {
-              x: mark.points.reduce((n, p) => n + p[0], 0) / mark.points.length,
-              y: mark.points.reduce((n, p) => n + p[1], 0) / mark.points.length,
-              z: mark.points.reduce((n, p) => n + p[2], 0) / mark.points.length,
-            }
-          : selection
-            ? elementAnchor(visible, selection.kind, selection.id)
-            : undefined;
-    this.presence.think(anchor ?? { x: viewer.inFrontPoint[0], y: viewer.inFrontPoint[1], z: 0 });
+    this.retakeHint='';
     const request = this.request.start(session, userMessage);
     const pending = shortcut ? inputs : this.takePendingDraft(draft);
     const measurements: string[] = [];
@@ -1184,6 +1196,7 @@ export class WorkspaceSystem extends createSystem({
     let logged: Exchange | undefined;
     if (!shortcut) this.clearTranscript();
     this.refreshChatControls(true);
+    this.say('');
     this.chat?.beginAssistantTurn();
     this.setProgress('prepare');
     const voiceMode = this.voiceReplies;
@@ -1248,6 +1261,23 @@ export class WorkspaceSystem extends createSystem({
           review.comparisonFade!==fade || !review.matchesRequest(base,requestState))) {
         throw Error('The plan or preview changed. Your edits were preserved.');
       }
+      // A rejected shot must not replace the last valid outline or enter
+      // model history as a completed measurement. Keep the question editable.
+      if(!shortcut&&(result.retake||(result.action==='openCamera'&&pending.photos.length===1&&!pending.files.length&&
+        !tools.preview&&!result.surface&&!result.proposal&&!tools.edited&&!proposal&&!result.issue))){
+        this.chat?.finishAssistantTurn(result.reply,this.request.seconds);
+        this.disposePendingDraft();
+        this.updateTranscript(draft);
+        saveWorkspacePreferences({draft});
+        this.loadedDraft=draft;
+        this.retakeHint=cardNote(result.reply,140)||'Leave room on all sides.';
+        this.paintPhotos();
+        this.say(result.reply);
+        if(this.open)this.setRoomMode(true);
+        else statusBus.confirm(result.reply,performance.now());
+        if(voiceMode)void this.voice.playback.play(config,result.reply);
+        return;
+      }
       if (tools.pending && !editor.publishPreview(tools.pending,requestState,fade))
         throw Error('The preview changed. Your edits were preserved.');
       const response = this.finishAIReply(session, result, tools.pending ? review.requestState(base) : requestState,
@@ -1269,13 +1299,24 @@ export class WorkspaceSystem extends createSystem({
       }
       if(!result.issue&&!result.warnings?.length&&roomState.ready&&requestEpoch===roomState.alignmentEpoch){
         if(tools.preview||pending.photos.length){this.markings.preview.set(tools.preview,tools.previewFrame);drafted=false;}
-        if(tools.preview&&!result.proposal)this.say('Choose Adjust to fine-tune the outline.');
+        if(tools.preview&&!result.proposal){
+          this.noteRevision=this.markings.preview.revision;
+          this.roomNote=result.measurementNote??'';
+          this.say(this.roomNote||'Adjust a corner or save the measured lines.');
+          if(this.roomMode)this.placeRoom();
+          else if(result.measurementNote!==undefined&&this.open&&!here&&!review.activeProposal)this.setRoomMode(true);
+        }else if(this.roomMode&&!here)this.setRoomMode(false);
       }
       if (!shortcut) {
         this.disposePendingDraft();
         this.paintPhotos();
       }
       openCamera = result.action === 'openCamera';
+      if(openCamera&&!shortcut&&!pending.photos.length&&!pending.files.length&&!result.proposal){
+        this.updateTranscript(draft);
+        saveWorkspacePreferences({draft});
+        this.loadedDraft=draft;
+      }
       if (voiceMode && this.voiceReplies) void this.voice.playback.play(config, response);
     } catch (error) {
       const failure = error instanceof Error ? error.message : 'Failed';
@@ -1507,6 +1548,7 @@ export class WorkspaceSystem extends createSystem({
           if (action.kind === 'openChat') {
             app.setValue(AppState, 'workspaceOpen', true);
             app.setValue(AppState, 'tool', Tool.Workspace);
+            this.setRoomMode(false);
             system.dismiss();
             return;
           }
@@ -1638,7 +1680,7 @@ export class WorkspaceSystem extends createSystem({
     const target = this.markings.markAtRay(app, aim);
     const mark = target?.mark;
     const pointed = mark ? { x: mark.x, y: mark.y, z: mark.z } : null;
-    this.askListening = true;
+
     this.askHeld = hold;
     // Typed text needs no recording; busy until it is sent.
     const listening =
@@ -1646,13 +1688,13 @@ export class WorkspaceSystem extends createSystem({
         ? this.voice.listen(config, hold, () => say(app, 'Transcribing...'), true)
         : Promise.resolve(typed.trim());
     this.refreshChatControls(true);
-    if (pointed) this.presence.think(pointed);
+
     feedback.emit('tap', 'left');
     if (typed === undefined) say(app, hold ? 'Listening. Let go of Y to send.' : 'Listening. Pause when finished.');
     try {
       const text = await listening;
       if (text === null) return;
-      this.askListening = false;
+
       if (!text) return say(app, "Didn't catch that. Try again.", 'error');
       say(app, `"${text}"`);
       if (!roomState.ready || epoch !== roomState.alignmentEpoch || session !== appContext().session ||
@@ -1669,7 +1711,7 @@ export class WorkspaceSystem extends createSystem({
         'error',
       );
     } finally {
-      this.askListening = false;
+
       this.askHeld = false;
       if (mark) this.markings.remove(mark.id);
       this.refreshChatControls(isLiveAI(loadAIConfig()));
@@ -1745,6 +1787,107 @@ export class WorkspaceSystem extends createSystem({
     });
   }
 
+  private roomMode=false;
+  private roomStatus='';
+  private roomNote='';
+  private noteRevision=-1;
+  private retakeHint='';
+  private replacing?:AttachmentSet['photos'][number];
+  private roomKey='';
+  private setRoomMode(enabled:boolean){
+    if(enabled===this.roomMode)return;
+    this.keyboard?.blur();
+    this.setOptions(false);
+    this.roomMode=enabled;
+    this.doc?.getElementById('ai-body')?.setProperties({display:enabled?'none':'flex'});
+    this.doc?.getElementById('ai-room-panel')?.setProperties({display:enabled?'flex':'none'});
+    this.setCompact(this.compact);
+    this.roomKey='';
+    if(enabled){
+      this.setFollowing(false);
+      this.paintRoom();
+      this.placeRoom();
+    }else if(this.open)this.place();
+  }
+
+  private placeRoom(){
+    const panel=this.panel?.object3D;
+    if(!panel||interaction.gripPanel===panel)return;
+    const reading=this.markings.preview.context();
+    // Put controls on the emptier side of the view. Stay put during edits.
+    let side=1;
+    if(reading?.points.length){
+      const {position,right}=this.captureViewer();
+      const offset=reading.points.reduce((sum,p)=>sum+(p.x-position[0])*right[0]+(p.y-position[1])*right[1],0);
+      if(offset>2*reading.points.length)side=-1;
+    }
+    placePanelInFront(panel,this.player.head,{distance:.88,elevation:-.16,lateral:side*.43});
+  }
+
+  private paintQuickActions(){
+    const single=this.attachments.photos.length===1&&!this.attachments.files.length&&!this.busy;
+    this.doc?.getElementById('ai-photo-measure')?.setProperties({display:single&&!this.transcript.trim()&&isLiveAI(loadAIConfig())?'flex':'none'});
+    this.doc?.getElementById('ai-retake')?.setProperties({display:single&&workspacePreferences().camera?'flex':'none'});
+  }
+
+  private openRoomCamera(app:Entity){
+    if(this.busy)return;
+    this.look(app);
+    if(app.getValue(AppState,'workspaceCamera'))
+      this.replacing=this.attachments.photos.length===1?this.attachments.photos[0]:undefined;
+  }
+
+  private submitRoom(app:Entity){
+    if(this.busy||this.retakeHint)return;
+    const prompt=this.transcript.trim();
+    if(!prompt&&this.attachments.photos.length!==1)return;
+    this.voice.playback.unlock();
+    if(!prompt)this.setRoomMode(true);
+    void this.send(app,prompt||'Measure the main object I pointed at in this photo. Give its dimensions in inches.');
+  }
+
+  private paintRoom(){
+    const preview=this.markings.preview;
+    const count=this.attachments.photos.length;
+    const busy=this.busy, speaking=this.voice.playback.active, stage=this.request.progress;
+    // Update only on transitions, never rebuild the text or geometry per frame.
+    const key=[preview.revision,count,this.attachments.files.length,this.transcript,busy,speaking,stage,
+      this.voice.transcribing,this.roomNote,this.roomStatus,this.retakeHint,this.statusKind].join('|');
+    if(key===this.roomKey)return;
+    this.roomKey=key;
+    const live=isLiveAI(loadAIConfig()), text=this.transcript.trim(), retry=!!this.retakeHint;
+    const reading=preview.context();
+    const adjust=!!reading&&!count&&!busy&&!retry&&!text;
+    let title='Room assistant',main='Point and hold Y',hint='Release to ask. Or take a photo to measure.';
+    if(!live){main='Connect a provider';hint='Open AI Setup to use the assistant.';}
+    else if(this.voice.busy){main=this.voice.transcribing?'Transcribing…':'Listening…';hint=this.askHeld?'Release Y to send.':'Pause when you finish speaking.';}
+    else if(this.request.busy){main=PROGRESS[stage??'waiting'];hint='You can keep looking around.';}
+    else if(this.statusKind==='error'){main='Try again';hint=this.roomStatus;}
+    else if(retry){main='Retake photo';hint=this.retakeHint;}
+    else if(text||count){
+      main=count?(count===1?'Photo ready':count+' photos ready'):'Ready to send';
+      hint=text?headsetText(text).slice(0,115):count===1?'Measure this object or ask a question.':'Open Chat to review your photos.';
+    }else if(reading){
+      title=(reading.subject||'Measurement')+(preview.changed?' · Adjusted':' · Estimate');
+      main=readingTitle(reading);
+      hint=this.roomNote||'Adjust the outline or save the lines to your plan.';
+    }else if(this.roomStatus)hint=this.roomStatus;
+    this.setText('room-heading',title);
+    this.setText('room-reading',main);
+    this.setText('room-hint',cardNote(hint,145));
+    this.setText('room-camera-label',retry||count===1?'Retake':'Camera');
+    this.setText('room-submit',text?'Send':'Measure');
+    const buttons:Record<string,boolean>={
+      ask:live&&!busy&&!retry&&!text&&count<=1,measure:live&&!busy&&!retry&&(!!text||count===1),
+      camera:!busy&&count<=1,adjust,save:adjust,hide:adjust,finish:this.voice.busy&&!this.voice.transcribing,
+      stop:busy||speaking
+    };
+    for(const [name,visible] of Object.entries(buttons))
+      this.doc?.getElementById('room-'+name)?.setProperties({display:visible?'flex':'none'});
+    const panel=this.panel?.object3D;
+    if(panel&&interaction.gripPanel!==panel&&isPanelOutOfRange(panel,this.player.head,1.45,47))this.placeRoom();
+  }
+
   private setOptions(open: boolean): void {
     if (this.optionsOpen === open) return;
     this.optionsOpen = open;
@@ -1765,7 +1908,7 @@ export class WorkspaceSystem extends createSystem({
 
   private setCompact(compact: boolean): void {
     this.compact = compact;
-    this.doc?.getElementById('workspace-root')?.setProperties({ width: compact ? 700 : 920 });
+    this.doc?.getElementById('workspace-root')?.setProperties({ width: this.roomMode ? 512 : compact ? 700 : 920 });
     this.resizeThread();
     this.setText('ai-size-label', compact ? 'Wide' : 'Compact');
     this.doc?.getElementById('ai-size-compact')?.setProperties({ display: compact ? 'none' : 'flex' });
@@ -1810,10 +1953,12 @@ export class WorkspaceSystem extends createSystem({
 
   private paintPhotos(): void {
     this.attachments.paint(this.doc, this.busy);
+    this.paintQuickActions();
   }
 
   private clearPhotos(): void {
     this.pendingDraft = null;
+    this.retakeHint='';
     this.attachments.clear();
     this.paintPhotos();
   }
@@ -1821,6 +1966,7 @@ export class WorkspaceSystem extends createSystem({
   private cancelCamera(): void {
     this.cameraBounds.hide();
     this.depthField.hide();
+    this.replacing=undefined;
     this.photoCamera.cancel();
     this.queries.app.entities.values().next().value?.setValue(AppState, 'workspaceCamera', false);
   }
@@ -1891,8 +2037,20 @@ export class WorkspaceSystem extends createSystem({
         (frame,ref)=>shutterPlanes(this.queries.planes.entities,frame,ref),
         this.cameraHits.snapshot(appContext().transform,roomState.alignmentEpoch,performance.now()),side,evidence),
     );
-    if (shot.photo) this.attachments.photos.push(shot.photo);
-    if (!shot.current) return;
+    if (!shot.current) {
+      if(shot.photo)disposeWorkspacePhoto(shot.photo);
+      return;
+    }
+    if(shot.photo){
+      const previous=this.replacing;
+      if(previous&&this.attachments.photos[0]===previous){
+        this.attachments.photos.shift();
+        disposeWorkspacePhoto(previous);
+      }
+      this.attachments.photos.push(shot.photo);
+      this.retakeHint='';
+    }
+    this.replacing=undefined;
     this.keyboard?.setEnabled(!this.request.busy && !this.voice.busy);
     app.setValue(AppState, 'workspaceCamera', false);
     this.paintPhotos();
@@ -1918,8 +2076,8 @@ export class WorkspaceSystem extends createSystem({
         String(debugLog.live.photoRowCheck).includes('looks upside down')?'Depth may be upside down. Export the capture ZIP.':
         hand?'Point ≈ '+Math.round(hand.point[2])+'″ above floor. Capture the opposite edge for a span.':
         'No scan size. Mark the edges or give a measurement.';
-      const saved=allCaptures().length;
-      this.say(this.attachments.photos.length+'/4 photos attached. '+(saved?saved+(saved===1?' shot':' shots')+' saved for export. ':'')+(shot.photo.guide?'Depth guide included for AI. ':'')+hint);
+      this.say(shot.photo.context?.questPhotoPoints||shot.photo.frame?.registered
+        ? 'Photo ready. Measure or ask a question.' : hint);
     }
     else this.say('The browser could not provide a camera frame. Check camera permission and try again.', 'error');
   }

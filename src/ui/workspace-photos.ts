@@ -35,7 +35,10 @@ export async function makeWorkspacePhoto(
     canvas.height = 104;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Photo preview unavailable.');
-    const scale = Math.max(canvas.width / source.width, canvas.height / source.height);
+    // Keep the actual photo boundaries visible, including portrait shots.
+    ctx.fillStyle = '#101a1c';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    const scale = Math.min(canvas.width / source.width, canvas.height / source.height);
     const w = source.width * scale,
       h = source.height * scale;
     ctx.drawImage(source, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);

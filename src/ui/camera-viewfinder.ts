@@ -165,11 +165,12 @@ export class CameraViewfinder {
     if(!this.active){this.started=now;this.wasFlash=false;this.lastPaint=0;}
     if(flash&&!this.wasFlash)this.captured=now;
     const age=now-this.started;
-    const phase=(age%2200)/2200;
+
     const shutter=Math.min(1,(now-this.captured)/180);
     const lock=1-Math.min(1,age/390);
-    const scale=flash?1-.42*shutter:1+.38*lock*lock+.06*Math.sin(phase*Math.PI*2);
-    this.corners.scale.set(scale,scale,1);
+    const scale=flash?1-.42*shutter:1-.08*lock*lock;
+    // Bracket the uncropped video, including its letterboxed edges.
+    this.corners.scale.set(scale*this.videoMesh.scale.x/.094,scale*this.videoMesh.scale.y/.094,1);
     this.corners.material.color.setHex(flash?0xffffff:0x60ffda);
     this.sweep.scale.x=this.videoMesh.scale.x*.96;
     this.sweep.visible=flash;

@@ -1,3 +1,4 @@
+import {framingHint,geometryHint} from '../core/photo-quality.js';
 import {fitPhoto} from './landmarks.js';
 import {CODE_API,codeData,codeProgram,photoPixels,sandbox,type Sandbox} from './code-runner.js';
 import {recordAttempt} from '../capture/photo-diagnostics.js';
@@ -229,11 +230,15 @@ export class PlannerTurn {
       const entry=this.input.photos?.[photoIndex];
       if(!entry?.frame||!entry.blob||!this.codeable(entry))throw Error('Need a current calibrated photo with depth.');
       f=entry.frame;
+      const framing=framingHint(args);
+      if(framing)return log({error:framing,retake:true},framing);
       const start=performance.now();
       const {preview,dimensionsIn,flags,validation}=await fitPhoto(f,entry.blob,{kind,points,subject},signal);
       signal?.throwIfAborted();
       if(entry.context?.depthView?.unchecked)flags.push('unconfirmed depth');
       const elapsedMs=Math.round(performance.now()-start);
+      const hint=geometryHint(flags,validation.absolute);
+      if(hint)return log({error:hint,retake:true,flags,validation,elapsedMs},hint);
       this.preview=preview;
       this.previewFrame=f;
       this.regionChecks.push('photo '+photoIndex+' local '+kind+' (in) '+Object.values(dimensionsIn).join('/'));

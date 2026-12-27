@@ -1,11 +1,6 @@
 import { buildGuide, ruler } from '../core/ai-guides.js';
 import {
   Group,
-  Mesh,
-  MeshBasicMaterial,
-  RingGeometry,
-  CylinderGeometry,
-  DoubleSide,
   Vector3,
   type Object3D,
 } from '@iwsdk/core';
@@ -26,29 +21,9 @@ export { floorDiffLabel } from '../core/review-badges.js';
 /** All meshes, ribbons and HUD textures are allocated once, outside update. */
 export class SpatialAIPresence {
   readonly root = new Group();
-  readonly ring = new Mesh(
-    new RingGeometry(0.12, 0.14, 48),
-    new MeshBasicMaterial({ color: 0x46e2bc, transparent: true, opacity: 0.7, side: DoubleSide, depthWrite: false }),
-  );
-  readonly ripple = new Mesh(
-    new RingGeometry(0.13, 0.145, 48),
-    new MeshBasicMaterial({ color: 0x46e2bc, transparent: true, opacity: 0, side: DoubleSide, depthWrite: false }),
-  );
-  readonly stem = new Mesh(
-    new CylinderGeometry(0.003, 0.003, 1, 8),
-    new MeshBasicMaterial({ color: 0x46e2bc, transparent: true, opacity: 0, depthWrite: false }),
-  );
   private readonly hud: DimensionHUD;
-  private beaconAlpha = 0;
-  private fadeFrom = 0;
-  private fadeTarget = 0;
-  private fadeAt = 0;
-  private pulseAt = 0;
-  private beaconStage = '';
-
   private readonly visuals = Array.from({ length: 4 }, (_, i) => new SelectionVisuals('AI focus ' + i));
   private readonly pos = new Vector3();
-  private target?: Anchor;
   private readonly focus: (AIFocus|null)[] = [];
   private focusBadges: (Badge | undefined)[] = [];
   private focusPlan?: Plan;
@@ -64,25 +39,11 @@ export class SpatialAIPresence {
   constructor(doc: Document = document) {
     this.hud = new DimensionHUD(9, doc);
     this.root.name = 'AI spatial presence';
-    this.ring.name = 'AI thinking anchor';
-    this.ring.rotation.x = -Math.PI / 2;
-    this.ring.visible = false;
-    this.ripple.name = 'AI thinking ripple';
-    this.ripple.rotation.x = -Math.PI / 2;
-    this.ripple.visible = false;
-    this.stem.name = 'AI thinking tether';
-    this.stem.visible = false;
-    this.root.add(this.hud.root, this.ring, this.ripple, this.stem);
+    this.root.add(this.hud.root);
     for (const v of this.visuals) {
       v.mesh.material.transparent = true;
       this.root.add(v.mesh);
     }
-  }
-  get hasTarget(): boolean {
-    return !!this.target;
-  }
-  think(anchor: Anchor): void {
-    this.target = anchor;
   }
   clearFocus(): void {
     if (!this.focus.length) return;
@@ -156,7 +117,6 @@ export class SpatialAIPresence {
     review: ProposalReview,
     t: PlanTransform,
     visible: boolean,
-    stage: string,
     dragging: boolean,
     now: number,
     head?: Object3D,
@@ -168,15 +128,10 @@ export class SpatialAIPresence {
       this.clearFocus();
       this.decision = undefined;
       this.side = undefined;
-      this.beaconAlpha = this.fadeTarget = this.fadeFrom = 0;
-      this.fadeAt = now;
-      this.beaconStage = '';
-      this.hideBeacon();
       return;
     }
     const moved = this.transform.x !== t.theta || this.transform.y !== t.tx || this.transform.z !== t.tz;
     if (moved) this.transform.set(t.theta, t.tx, t.tz);
-    this.updateBeacon(t, stage, now);
     // Callouts point at what is shown: new items exist only in the preview.
     const shown = review.effectivePlan(base);
     if (this.focus.length && (this.focusPlan !== shown || dragging)) this.clearFocus();
@@ -196,7 +151,7 @@ export class SpatialAIPresence {
         this.hud.show(
           i + 1,
           b.label,
-          this.world(t, b.anchor, b.anchor.z * INCH_M + 0.12 + 0.008 * Math.sin(now * 0.003 + i * 1.1)),
+          this.world(t, b.anchor, b.anchor.z * INCH_M + 0.12),
         );
       } else {
         this.visuals[i]!.hide();
@@ -235,53 +190,7 @@ export class SpatialAIPresence {
     this.hud.setOpacity(5+slot,opacity*(.35+.65*ease));
     this.hud.show(5+slot,badge.label,this.world(transform,p,p.z*INCH_M+.22-.035*(1-ease)));
   }
-  private hideBeacon(): void {
-    this.ring.visible = this.ripple.visible = this.stem.visible = false;
-    this.hud.hide(0);
-  }
-  private updateBeacon(t: PlanTransform, stage: string, now: number): void {
-    const active = !!stage && !!this.target,
-      target = active ? 1 : 0;
-    if (active) this.beaconStage = stage;
-    if (target !== this.fadeTarget) {
-      this.fadeFrom = this.beaconAlpha;
-      this.fadeTarget = target;
-      this.fadeAt = now;
-      if (active) this.pulseAt = now;
-    }
-    const fraction = Math.max(0, Math.min(1, (now - this.fadeAt) / (target ? 200 : 250)));
-    const eased = fraction * fraction * (3 - 2 * fraction);
-    this.beaconAlpha = this.fadeFrom + (target - this.fadeFrom) * eased;
-    if (!this.target || (!active && this.beaconAlpha <= 0)) {
-      this.hideBeacon();
-      return;
-    }
-    const age = Math.max(0, now - this.pulseAt),
-      pulse = Math.sin((age * Math.PI) / 900);
-    this.ring.visible = this.ripple.visible = this.stem.visible = true;
-    this.ring.position.copy(this.world(t, this.target, 0.012));
-    this.ring.scale.setScalar(1 + 0.1 * pulse);
-    this.ring.material.opacity = (0.6 + 0.12 * pulse) * this.beaconAlpha;
-    const phase = (age % 1800) / 1800;
-    this.ripple.position.copy(this.ring.position);
-    this.ripple.position.y += 0.002;
-    this.ripple.scale.setScalar(1 + 0.9 * phase);
-    this.ripple.material.opacity = 0.55 * (1 - phase) * this.beaconAlpha;
-    const y = Math.max(0.22, this.target.z * INCH_M + 0.15) + 0.015 * Math.sin((age * Math.PI) / 1000);
-    this.stem.position.copy(this.ring.position);
-    this.stem.position.y = (this.ring.position.y + y) / 2;
-    this.stem.scale.set(1, y - this.ring.position.y, 1);
-    this.stem.material.opacity = 0.2 * this.beaconAlpha;
-    this.hud.show(0, this.beaconStage, this.world(t, this.target, y));
-    this.hud.setOpacity(0, this.beaconAlpha);
-  }
   dispose(): void {
-    this.ring.geometry.dispose();
-    this.ring.material.dispose();
-    this.ripple.geometry.dispose();
-    this.ripple.material.dispose();
-    this.stem.geometry.dispose();
-    this.stem.material.dispose();
     this.hud.dispose();
     for (const v of this.visuals) v.dispose();
     this.root.removeFromParent();

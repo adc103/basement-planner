@@ -210,8 +210,7 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
         let root=planSpace;while(root.parent)root=root.parent;
         const presence=root.getObjectByName('AI spatial presence');
         const hud=presence?.getObjectByName('DimensionHUD');
-        return {thinking:!!presence?.visible&&!!presence.getObjectByName('AI thinking anchor')?.visible,
-          focus:!!presence?.visible&&!!presence.getObjectByName('AI focus 0')?.visible,
+        return {focus:!!presence?.visible&&!!presence.getObjectByName('AI focus 0')?.visible,
           diff:!!presence?.visible&&!!hud?.getObjectByName('DimensionHUD-5')?.visible};
       },
       async loadingFixture() {

@@ -394,13 +394,15 @@ try {
   }
 
   if (part === 'reasoning') {
+    await clickUi('ai-room');
+    check('Room view replaces the thread with a small assistant',await waitUntil(()=>shown('room-chat')&&!shown('ai-send')));
+    await clickUi('room-chat');
+    check('Chat restores the composer',await waitUntil(()=>shown('ai-send')&&!shown('room-chat')));
     await send('Hold this request until Stop');
-    check('the pending request leaves no duplicate draft in the composer', inspect(workspace, '#ai-transcript-label')?.text === 'Waiting for reply...' && browser('status').transcript === '');
-    check('a pending request shows Thinking and a Stop control without Send or Speak', status()?.startsWith('Thinking...') && shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
-    check('pending request shows an in-world anchor',browser('presence').thinking);
+    check('the pending request leaves no duplicate draft in the composer', browser('status').transcript === '');
+    check('a pending request offers Stop without Send or Speak', shown('ai-stop') && !shown('ai-send') && !shown('ai-speak'), status());
     check('streaming thought shows a status dot before any reasoning tokens',layout(workspace,'.chat-thought-dot').elements.at(-1)?.state.visible===true);
     await clickUi('ai-stop');
-    check('thinking beacon fades out on Stop',await waitUntil(()=>!browser('presence').thinking,2500));
     check('Stop aborts the fetch and leaves the draft available', browser('status').calls.find((call) => call.prompt === 'Hold this request until Stop')?.canceled === true
       && browser('status').transcript === 'Hold this request until Stop' && shown('ai-send'));
 

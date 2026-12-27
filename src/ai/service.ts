@@ -1,3 +1,4 @@
+import {measurementNote} from '../core/photo-quality.js';
 import type { PlannerTurn, ToolName } from './planner-tools.js';
 import type { CallBatch } from './client.js';
 import { proposalProblems, type PlanProblem } from '../core/proposal-check.js';
@@ -45,6 +46,9 @@ const focusSchema = z.object({
 });
 export type AIFocus = z.infer<typeof focusSchema>;
 export type AIResult = {
+  /** Local outcomes only. Never parsed from provider text. */
+  retake?:boolean;
+  measurementNote?:string;
   reply: string;
   action?: z.infer<typeof cameraAction>;
   focus?: AIFocus[];
@@ -423,18 +427,18 @@ export const aiService = {
             if(call.function.name==='measureLandmarks'){
               const fit=await tools.measureLandmarks(call,report,signal);
               output=fit;
+              if('error' in fit&&'retake' in fit&&fit.retake&&batch.calls.length===1&&photos.length===1&&!files.length&&
+                !tools.edited&&!activeProposal&&!tools.preview){
+                return tools.finish({reply:fit.error,retake:true});
+              }
               if('dimensionsOnly' in fit&&fit.dimensionsOnly&&tools.calls.length===1&&batch.calls.length===1&&
                 photos.length===1&&!files.length&&!activeProposal&&!input.visibleMeasurement&&!tools.edited&&
                 !fit.flags.includes('no measured floor for height')){
                 const names:Record<string,string>={longSide:'long side',shortSide:'short side',heightAboveFloor:'height above floor',
                   outsideWidth:'outside width',footLength:'foot length',tubeDiameter:'tube diameter'};
                 const sizes=Object.entries(fit.dimensionsIn).map(([key,n])=>(names[key]??key)+' '+Number(n.toFixed(1))+'″');
-                const note=fit.flags.includes('unconfirmed depth')?' Depth is unconfirmed.':
-                  fit.flags.some(f=>f.startsWith('shelf front'))?' I inferred the shelf front from the wall and back edges.':
-                  fit.flags.includes('thin rail')?' The tube diameter is uncertain.':
-                  fit.flags.includes('corner inferred')?' I inferred one corner. Check the outline.':
-                  fit.flags.length?' Depth varies along the surface. Check the outline.':'';
-                return tools.finish({reply:'Estimated '+sizes.join(', ')+'.'+note});
+                const note=measurementNote(fit.flags);
+                return tools.finish({reply:'Estimated '+sizes.join(', ')+'.'+(note?' '+note:''),measurementNote:note});
               }
               if('error' in fit)batch.think=true;
             }else if(call.function.name==='runCode'){

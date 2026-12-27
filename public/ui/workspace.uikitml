@@ -29,8 +29,33 @@
   .review { flex-direction: row; gap: 6px; width: 100%; flex-wrap: no-wrap; }
   .tactile:hover { background-color: #385b54; }
   .tactile:active { background-color: #1d453d; }
+  .room { width: 100%; flex-direction: column; padding: 14px; gap: 10px; }
+  .result { width: 100%; flex-direction: column; background-color: #122827; border-radius: 16px; padding: 16px; gap: 6px; }
+  .mode { font-size: 15px; font-weight: 600; color: #79e3c8; }
+  .reading { font-size: 25px; font-weight: 700; color: #f4faf8; line-height: 1.15; }
+  .detail { font-size: 16px; color: #c3d7d3; line-height: 1.25; }
+  .tools { flex-direction: row; gap: 8px; align-items: center; flex-wrap: wrap; }
 </style>
 <Panel id="workspace-root" class="root">
+  <div id="ai-room-panel" class="room" style="display: none">
+    <div class="result">
+      <div id="room-heading" class="mode">Room assistant</div>
+      <div id="room-reading" class="reading">Point and hold Y</div>
+      <div id="room-hint" class="detail">Release to ask about what you see.</div>
+    </div>
+    <div class="tools">
+      <Button id="room-ask" class="tactile" variant="primary"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel>Ask</ButtonLabel></Button>
+      <Button id="room-measure" class="tactile" variant="primary"><ButtonLabel id="room-submit">Measure</ButtonLabel></Button>
+      <Button id="room-adjust" class="tactile" variant="secondary"><ButtonLabel>Adjust</ButtonLabel></Button>
+      <Button id="room-save" class="tactile" variant="secondary"><ButtonLabel>Save</ButtonLabel></Button>
+      <Button id="room-hide" class="tactile" variant="tertiary"><ButtonLabel>Hide</ButtonLabel></Button>
+      <Button id="room-camera" class="tactile" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel id="room-camera-label">Camera</ButtonLabel></Button>
+      <Button id="room-finish" class="tactile" variant="primary"><ButtonLabel>Send</ButtonLabel></Button>
+      <Button id="room-stop" class="tactile" variant="secondary"><ButtonLabel>Stop</ButtonLabel></Button>
+      <Button id="room-chat" class="tactile" variant="tertiary"><ButtonLabel>Chat</ButtonLabel></Button>
+      <Button id="room-close" class="tactile" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
+    </div>
+  </div>
   <div id="ai-body" class="body">
     <div id="ai-header" class="row header">
       <div style="flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0px; gap: 1px">
@@ -38,6 +63,7 @@
         <div id="ai-context" class="subject"></div>
       </div>
       <div id="ai-header-actions" class="header-actions">
+        <Button id="ai-room" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel>Room</ButtonLabel></Button>
         <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel id="ai-voice-label">Read aloud off</ButtonLabel></Button>
         <Button id="ai-more" class="tactile" size="sm" variant="tertiary"><ButtonLabel>More</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
         <Button id="ai-close" class="header-button tactile" size="sm" variant="secondary"><ButtonLabel id="ai-close-label">Done</ButtonLabel></Button>
@@ -95,6 +121,8 @@
         <div id="ai-photo-thumb-3" style="width: 84px; height: 52px; flex-shrink: 0; border-radius: 6px"></div>
         <Button class="tactile" id="ai-photo-remove-3" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button>
       </div>
+      <Button id="ai-photo-measure" class="action tactile" size="sm" variant="primary" style="display: none"><ButtonLabel>Measure</ButtonLabel></Button>
+      <Button id="ai-retake" class="action tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Retake</ButtonLabel></Button>
       <Button id="ai-photo-add" class="action tactile" size="sm" variant="secondary"><ButtonLabel>+ Photo</ButtonLabel></Button>
       <div id="ai-file-slot-0" style="display: none; flex-direction: row; background-color: #1d453d; border-radius: 6px; padding: 4px; align-items: center"><div id="ai-file-label-0" class="muted">File</div><Button class="tactile" id="ai-file-remove-0" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button></div>
       <div id="ai-file-slot-1" style="display: none; flex-direction: row; background-color: #1d453d; border-radius: 6px; padding: 4px; align-items: center"><div id="ai-file-label-1" class="muted">File</div><Button class="tactile" id="ai-file-remove-1" size="sm" variant="tertiary"><ButtonIcon><X /></ButtonIcon></Button></div>
