@@ -9,7 +9,6 @@ import { floorRegions } from '../src/core/flooring';
 import { artifactChips } from '../src/core/chat-artifacts';
 import { ProceduralMaterialCache,synthesizeMaterial,physicalUV,applyPhysicalUV } from '../src/plan/procedural-materials';
 import { INCH_M } from '../src/core/units';
-import { viewfinderSize,CameraViewfinder } from '../src/ui/camera-viewfinder';
 import { FixtureModels } from '../src/plan/fixture-models';
 
 const oak=CustomMaterialSchema.parse({name:'Warm White Oak',pattern:'plank',baseColor:'#c8af91',secondaryColor:'#aa8665',groutColor:'#5f4633',tileWidthIn:7,tileHeightIn:48});
@@ -86,11 +85,4 @@ describe('procedural PBR atlases',()=>{
   expect((box.material as import('@iwsdk/core').MeshStandardMaterial).name).toBe('CustomMaterial:oak:fixture');
   models.dispose();
  });
-});
-it('fits the uncropped camera frame inside a fixed compact monitor',()=>{
- const size=viewfinderSize(1920,1080);expect(size.width).toBeLessThanOrEqual(.24);expect(size.height).toBeLessThanOrEqual(.135);expect(size.width/size.height).toBeCloseTo(16/9);
- const portrait=viewfinderSize(1080,1920);expect(portrait.width/portrait.height).toBeCloseTo(9/16);expect(portrait.height).toBeLessThanOrEqual(.135);
- expect(viewfinderSize(0,0).aspect).toBeCloseTo(16/9);
- const frame=new CameraViewfinder(),plane=frame.mesh.children[0] as import('@iwsdk/core').Mesh;
- const uv=plane.geometry.getAttribute('uv');expect(Array.from(uv.array)).toEqual([0,1,1,1,0,0,1,0]);frame.dispose();
 });

@@ -4,7 +4,7 @@ import { displayedWallHeight, RENDER_ORDER as r, resolveDisplayStyle } from '../
 import { reservePositions,setPositions,updateDashDistances } from '../src/ui/dynamic-geometry';
 import { floorTexture, FLOOR_TEXTURE_FINISHES } from '../src/plan/floor-texture';
 it('retains stencil order and a stable overlay hierarchy',()=>{
- const order=[r.revealWalls,r.revealMask,r.revealBackdrop,r.revealSplats,r.revealJambs,r.revealPlug,r.floor,r.walls,r.wallEdges,r.ghostOutlineDepth,r.cutoutEdges,r.proposalHighlight,r.fixture,r.inspectorLeader,r.selection,r.snapGuides,r.snapCursor,r.heldRibbon,r.heldDot,r.cameraViewfinder,r.dimensionHud];
+ const order=[r.revealWalls,r.revealMask,r.revealBackdrop,r.revealSplats,r.revealJambs,r.revealPlug,r.floor,r.walls,r.wallEdges,r.ghostOutlineDepth,r.cutoutEdges,r.proposalHighlight,r.fixture,r.inspectorLeader,r.selection,r.snapGuides,r.snapCursor,r.heldRibbon,r.heldDot,r.surfaceReticle,r.dimensionHud];
  expect(order.every((v,i)=>i===0||v>order[i-1]!)).toBe(true);
 });
 it.each([true,false])('preserves wall, ceiling and solid furniture rules (XR=%s)',inXR=>{
