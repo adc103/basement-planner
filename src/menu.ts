@@ -29,7 +29,8 @@ import { roomState } from './app/plan-space.js';
 import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
-import type { Plan } from './core/plan.js';
+import { FINISHES, type Plan } from './core/plan.js';
+import { setWholeFloorFinish } from './core/flooring.js';
 import { formatLength } from './core/units.js';
 import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
 import { OneEuroFilter } from './ui/one-euro.js';
@@ -43,7 +44,7 @@ export const menuWork = { holds: 0 };
 /** The wrist menu faces this far below the middle of the eyes, meters. */
 const AIM_BELOW_EYES_M = 0.15;
 
-type GroupId = 'room' | 'add' | 'view';
+type GroupId = 'add' | 'measure' | 'view' | 'room';
 
 /**
  * Dock groups and their tools. Room: getting the real room in and lined up.
@@ -54,6 +55,7 @@ type GroupId = 'room' | 'add' | 'view';
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
   add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Place, Tool.HideArea],
+  measure: [Tool.Measure, Tool.Size],
   view: [],
 };
 /** Tools whose picker closes once picked: you go straight to placing. */
@@ -67,21 +69,24 @@ function groupOf(tool: string): GroupId | null {
 const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch corners. Raise your left wrist for Done.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
-  ['tool-align', Tool.Align, 'Fitting to Space Setup; if it cannot, pinch two real corners, far apart.'],
+  ['tool-align', Tool.Align, 'Fitting the plan to your Quest room. If it cannot, pinch two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
   ['tool-cutout', Tool.Cutout, 'Pinch two corners of the hole on a real wall.'],
-  ['tool-size', Tool.Size, 'Point at the middle of a visible face and pinch for its bounds.'],
+  ['tool-size', Tool.Size, 'Point at the middle of an object and pinch to get its size.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Aim inside the walls. Pinch an outlined room to name it or change its floor.'],
-  ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch.'],
-  ['tool-scan', Tool.Scan, 'Line the photo capture up with the real walls.'],
+  ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch to set the ceiling height.'],
+  ['tool-scan', Tool.Scan, 'Line the photo scan up with the real walls.'],
 ];
 
+const DISPLAYS = [[Display.Ghost, 'see-through'], [Display.Cutaway, 'cut at waist height'], [Display.Solid, 'solid']] as const;
+
 const GROUP_HINTS: Record<GroupId, string> = {
-  room: 'Import Space Setup, trace missing walls, or align the plan and capture.',
+  room: 'Setup: match the plan to your real room.',
   add: 'Add: pick what to place.',
-  view: 'View: how walls and the scan show. Nothing here changes the plan.',
+  measure: 'Distance is between two points. Object size is for one thing.',
+  view: 'View: only changes what you see, not the plan.',
 };
 const HINTS = new Map<string, string>(TOOL_BUTTONS.map(([, t, h]) => [t, h]));
 // Build the wrist captions once. The same preset drives the placement tool.
@@ -116,19 +121,19 @@ function toolHint(app: Entity, tool: string): string | undefined {
   return preset ? `${preset.label}. ${OBJECT_HINTS[preset.shape]}` : HINTS.get(tool);
 }
 const TOOL_NAMES: Record<string, string> = {
-  [Tool.HideArea]: 'Hide area',
+  [Tool.HideArea]: 'Hide',
   walls: 'Wall',
   doors: 'Door',
   select: 'Select',
   delete: 'Delete',
   realwall: 'Trace wall',
   realdoor: 'Real door',
-  measure: 'Measure',
-  size: 'Size',
-  align: 'Align plan',
-  rooms: 'Room name',
-  ceiling: 'Ceiling',
-  scan: 'Align scan',
+  measure: 'Distance',
+  size: 'Object size',
+  align: 'Line up plan',
+  rooms: 'Room',
+  ceiling: 'Ceiling height',
+  scan: 'Line up scan',
   cutout: 'Cut-out',
   place: 'Place',
 };
@@ -188,7 +193,6 @@ export class MenuSystem extends createSystem({
   private holdUntil = 0;
   private statusText = '';
   private status: UIKit.Text | null | undefined;
-  private displayLabel: UIKit.Text | null | undefined;
   private toolBtns: [ToolId, UIKit.Component | null | undefined][] = [];
   private groupBtns: [GroupId, UIKit.Component | null | undefined][] = [];
   private strips: [GroupId, UIKit.Component | null | undefined][] = [];
@@ -273,12 +277,12 @@ export class MenuSystem extends createSystem({
     const doc = this.world.getSceneObject<UIKitMLAsset>('menu');
     this.doc = doc;
     this.status = doc?.getElementById<UIKit.Text>('menu-status');
-    this.displayLabel = doc?.getElementById<UIKit.Text>('display-label');
     // Name every control so tests can press them by id.
     for (const id of [
       'group-room',
       'group-add',
       'group-view',
+      'group-measure',
       'tool-walls',
       'tool-doors',
       'finish',
@@ -296,7 +300,6 @@ export class MenuSystem extends createSystem({
       'tool-rooms',
       'tool-objects',
       'tool-scan',
-      'display',
       'view-scan',
       'tool-done',
       'undo',
@@ -382,7 +385,7 @@ export class MenuSystem extends createSystem({
         const shown = !app.getValue(AppState, 'scanShown');
         app.setValue(AppState, 'scanShown', shown);
         saveShowPrefs(app);
-        say(app, shown ? 'Alignment overlay shown.' : 'Alignment overlay hidden.');
+        say(app, shown ? 'Photo scan: shown.' : 'Photo scan: hidden.');
       }),
     );
     // View > Show: hide a layer; it still shows while you edit it, and for what you select.
@@ -518,7 +521,7 @@ export class MenuSystem extends createSystem({
     on('import-room', () =>
       this.withApp((app) => {
         app.setValue(AppState, 'importRequested', true);
-        say(app, 'Importing walls from Space Setup...');
+        say(app, 'Importing the walls Quest saved...');
       }),
     );
     on('cutout-shape', () =>
@@ -647,23 +650,29 @@ export class MenuSystem extends createSystem({
         this.setGroup(null);
       }),
     );
-    on('display', () =>
-      this.withApp((app) => {
-        // See-through -> cutaway (waist high) -> solid -> see-through.
-        const order = [Display.Ghost, Display.Cutaway, Display.Solid];
-        const now = order.indexOf((app.getValue(AppState, 'display') ?? Display.Ghost) as (typeof order)[number]);
-        const next = order[(now + 1) % order.length];
-        app.setValue(AppState, 'display', next);
-        say(
-          app,
-          next === Display.Ghost
-            ? 'Planned walls: ghost.'
-            : next === Display.Cutaway
-              ? 'Planned walls: cut away at waist height.'
-              : 'Planned walls: solid.',
-        );
-      }),
-    );
+    for (const [look, name] of DISPLAYS)
+      on('display-' + look, () =>
+        this.withApp((app) => {
+          app.setValue(AppState, 'display', look);
+          say(app, `Planned walls: ${name}.`);
+        }),
+      );
+    on('tool-floors', () => {
+      const open = !this.floorPicker;
+      this.setObjectPicker(false);
+      this.setFloorPicker(open);
+    });
+    for (const finish of FINISHES)
+      on('floor-' + finish, () =>
+        this.withApp((app) => {
+          editTarget().edit('Whole-floor finish', (d) => setWholeFloorFinish(d, finish));
+          app.setValue(AppState, 'showFloorFinishes', finish !== 'none');
+          saveShowPrefs(app);
+          feedback.emit('commit');
+          this.paintFloorChoice();
+          say(app, finish === 'none' ? 'Floor finish removed from every room.' : 'Floor changed in every room. Pinch a room to change just that one.', 'done');
+        }),
+      );
   }
 
   private switchTour(app: Entity): void {
@@ -694,7 +703,7 @@ export class MenuSystem extends createSystem({
       say(
         app,
         roomState.status === 'lost'
-          ? 'First put the plan back in place: Setup > Align.'
+          ? 'First put the plan back in place: Setup > Line up plan.'
           : 'One moment: finding where your plan is in this room.',
       );
       return;
@@ -711,7 +720,7 @@ export class MenuSystem extends createSystem({
     say(
       app,
       tool === Tool.None
-        ? 'Walk around. Tap Select to edit.'
+        ? 'Walk around. Tap Edit to change things.'
         : tool === Tool.Select
           ? 'Point at anything to select it.'
           : (toolHint(app, tool) ?? ''),
@@ -736,7 +745,7 @@ export class MenuSystem extends createSystem({
   }
 
   private showRecentObjects(): void {
-    const visible = this.group === 'add' && !this.objectPicker && this.recentObjects.length > 0;
+    const visible = this.group === 'add' && !this.objectPicker && !this.floorPicker && this.recentObjects.length > 0;
     this.doc?.getElementById('object-recent')?.setProperties({ display: visible ? 'flex' : 'none' });
     if (!visible) return;
     for (let i = 0; i < 2; i++) {
@@ -758,7 +767,24 @@ export class MenuSystem extends createSystem({
     this.doc?.getElementById<UIKit.Text>('object-description')?.setProperties({ text: caption });
   }
 
+  private floorPicker = false;
+  private paintFloorChoice(): void {
+    const { defaultFloorFinish, defaultFloorMaterialId } = editTarget().plan.settings;
+    for (const finish of FINISHES)
+      this.doc?.getElementById('floor-' + finish)?.setProperties({
+        variant: finish === defaultFloorFinish && !defaultFloorMaterialId ? 'primary' : 'secondary',
+      } as never);
+  }
+  private setFloorPicker(open: boolean): void {
+    this.floorPicker = open;
+    this.showRecentObjects();
+    this.doc?.getElementById('floor-presets')?.setProperties({ display: open ? 'flex' : 'none' });
+    this.doc?.getElementById('tool-floors')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
+    if (open) this.paintFloorChoice();
+  }
+
   private setObjectPicker(open: boolean): void {
+    if (this.floorPicker) this.setFloorPicker(false);
     this.objectPicker = open;
     this.showRecentObjects();
     this.doc?.getElementById('object-presets')?.setProperties({ display: open ? 'flex' : 'none' });
@@ -823,17 +849,13 @@ export class MenuSystem extends createSystem({
     for (const l of Object.values(LAYERS)) shownKey += app.getValue(AppState, l.field) ? '1' : '0';
     if (shownKey !== this.shownKey) {
       this.shownKey = shownKey;
-      const lit = (id: string, on: boolean) =>
-        this.doc?.getElementById(id)?.setProperties({ variant: on ? 'primary' : 'secondary' } as never);
       const scanOn = !!app.getValue(AppState, 'scanShown');
-      lit('view-scan', scanOn);
       this.doc?.getElementById('view-scan-track')?.setProperties({
         backgroundColor: scanOn ? '#288c70' : '#62656a',
         justifyContent: scanOn ? 'flex-end' : 'flex-start',
       });
       for (const l of Object.values(LAYERS)) {
         const on = !!app.getValue(AppState, l.field);
-        lit(l.button, on);
         this.doc?.getElementById(l.button + '-track')?.setProperties({
           backgroundColor: on ? '#288c70' : '#62656a',
           justifyContent: on ? 'flex-end' : 'flex-start',
@@ -1020,7 +1042,7 @@ export class MenuSystem extends createSystem({
     }
     if (toolNow !== this.lastSelectTool) {
       this.lastSelectTool = toolNow;
-      this.doc?.getElementById<UIKit.Text>('select-label')?.setProperties({ text: toolNow === Tool.Select ? 'Done' : 'Select' });
+      this.doc?.getElementById<UIKit.Text>('select-label')?.setProperties({ text: toolNow === Tool.Select ? 'Done' : 'Edit' });
       this.doc
         ?.getElementById('tool-select')
         ?.setProperties({ variant: toolNow === Tool.Select ? 'primary' : 'secondary' });
@@ -1059,7 +1081,7 @@ export class MenuSystem extends createSystem({
       ? 'Look at what you want to capture and pinch anywhere. Raise wrist to cancel.'
       : marking
         ? !roomState.ready
-          ? 'Put the plan back in place (Setup > Align) before marking.'
+          ? 'Put the plan back in place (Setup > Line up plan) before marking.'
           : `${app.getValue(AppState, 'workspaceMarkCount') ?? 0} marks. Point and pinch; hold to draw.`
         : toolNow === Tool.Align || toolNow === Tool.Scan
           ? message || toolHint(app, toolNow)
@@ -1070,7 +1092,7 @@ export class MenuSystem extends createSystem({
         : 'Save a copy to compare after your next edit.'
       : review.activeProposal?.summary ?? '';
     context.toolHint =
-      toolNow === Tool.None ? 'Choose Select to edit or Add to build.' :
+      toolNow === Tool.None ? 'Tap Edit to change things, or Add to build.' :
       toolHint(app, toolNow) ?? 'Point at any wall, door or object and pinch to edit.';
     const selection = app.getValue(AppState, 'selectedKind');
     context.selectionSummary =
@@ -1138,6 +1160,7 @@ export class MenuSystem extends createSystem({
       // A Room or View tool turned on from elsewhere shows its group (Add's picker stays closed: you are placing).
       const g = groupOf(tool);
       if (g && g !== 'add' && g !== this.group) this.setGroup(g);
+      else if (!g && this.group === 'measure') this.setGroup(null);
       // Highlight the active tool button.
       for (const [t, btn] of this.toolBtns)
         btn?.setProperties({ variant: t === tool ? 'primary' : 'secondary' } as never);
@@ -1199,14 +1222,8 @@ export class MenuSystem extends createSystem({
     const display = app.getValue(AppState, 'display') ?? Display.Ghost;
     if (display !== this.lastDisplay) {
       this.lastDisplay = display;
-      this.displayLabel?.setProperties({
-        text:
-          display === Display.Ghost
-            ? 'Planned walls: ghost'
-            : display === Display.Cutaway
-              ? 'Planned walls: cutaway'
-              : 'Planned walls: solid',
-      });
+      for (const [look] of DISPLAYS)
+        this.doc?.getElementById('display-' + look)?.setProperties({ variant: look === display ? 'primary' : 'secondary' } as never);
     }
   }
 

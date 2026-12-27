@@ -1,65 +1,59 @@
 <style>
-  .root { width: 560px; flex-direction: column; gap: 10px; padding: 14px; }
-  .row { flex-direction: row; flex-wrap: wrap; gap: 6px; }
-  .title { font-size: 21px; font-weight: 600; color: #f4f4f5; }
-  .heading { font-size: 16px; font-weight: 600; color: #a6cebf; margin-top: 6px; }
-  .note { color: #b8bbc0; font-size: 14px; line-height: 1.3; }
-  .header { justify-content: space-between; align-items: center; width: 100%; flex-wrap: no-wrap; }
-  .floor-row { flex-direction: row; width: 100%; gap: 4px; }
-  .finish { flex-grow: 1; flex-basis: 0; min-width: 0px; padding-left: 4px; padding-right: 4px; }
+  .root { width: 560px; flex-direction: column; gap: 10px; padding: 18px; }
+  .row { flex-direction: row; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .title { font-size: 25px; font-weight: 600; color: #f4f4f5; }
+  .heading { font-size: 17px; font-weight: 600; color: #a6cebf; margin-top: 8px; }
+  .label { font-size: 17px; }
+  .note { color: #b8bbc0; font-size: 16px; line-height: 1.3; }
+  .header { justify-content: space-between; align-items: center; flex-wrap: no-wrap; }
+  .toggle { width: 258px; justify-content: space-between; padding-left: 16px; padding-right: 14px; flex-shrink: 0; }
+  .half { width: 258px; flex-shrink: 0; }
+  .nudge { width: 60px; min-width: 60px; padding-left: 0px; padding-right: 0px; flex-shrink: 0; }
+  .name { font-size: 17px; color: #f4f4f5; flex-grow: 1; }
+  .reading { width: 70px; font-size: 17px; text-align: center; color: #f4f4f5; }
+  .choice { flex-grow: 1; flex-basis: 0; min-width: 0px; padding-left: 4px; padding-right: 4px; }
   .tactile:hover { background-color: #385b54; }
   .tactile:active { background-color: #1d453d; }
 </style>
 <Panel id="settings-root" class="root">
-  <div class="row header"><div class="title">Settings</div><Button class="tactile" id="settings-done" variant="primary"><ButtonLabel>Done</ButtonLabel></Button></div>
-  <div class="row" id="settings-layout-row" style="display: none">
-    <Button id="settings-layout" class="tactile" variant="secondary"><ButtonLabel id="settings-layout-label">Layout</ButtonLabel></Button>
-    <Button id="settings-layout-open" class="tactile" variant="primary"><ButtonLabel>Open layout</ButtonLabel></Button>
-  </div>
-  <div class="heading">AI Settings</div>
-  <Button class="tactile" id="settings-model" variant="secondary"><ButtonLabel id="settings-model-label">Model</ButtonLabel></Button>
+  <div class="row header"><div class="title">Settings</div><Button class="tactile" id="settings-done" variant="primary"><ButtonLabel class="label">Done</ButtonLabel></Button></div>
+  <div class="heading">Sound and touch</div>
   <div class="row">
-    <Button class="tactile" id="settings-voice" variant="secondary"><ButtonLabel id="settings-voice-label">Voice replies</ButtonLabel><div id="settings-voice-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-voice-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-    <Button class="tactile" id="settings-test-voice" variant="secondary"><ButtonLabel>Test voice</ButtonLabel></Button>
-    <Button class="tactile" id="settings-camera" variant="secondary"><ButtonLabel id="settings-camera-label">Camera</ButtonLabel><div id="settings-camera-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-camera-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile toggle" id="settings-sounds" variant="secondary"><ButtonLabel class="label" id="settings-sounds-label">Sounds</ButtonLabel><div id="settings-sounds-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-sounds-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile toggle" id="settings-haptics" variant="secondary"><ButtonLabel class="label" id="settings-haptics-label">Vibration</ButtonLabel><div id="settings-haptics-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-haptics-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
   </div>
-  <div class="heading">Comfort &amp; Feedback</div>
+  <div class="heading">Picture</div>
   <div class="row">
-    <Button class="tactile" id="settings-sounds" variant="secondary"><ButtonLabel id="settings-sounds-label">Sounds</ButtonLabel><div id="settings-sounds-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-sounds-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-    <Button class="tactile" id="settings-haptics" variant="secondary"><ButtonLabel id="settings-haptics-label">Haptics</ButtonLabel><div id="settings-haptics-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-haptics-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-    <Button class="tactile" id="settings-depth" variant="secondary"><ButtonLabel id="settings-depth-label">Depth occlusion</ButtonLabel><div id="settings-depth-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-depth-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
-    <Button class="tactile" id="settings-sharp-text" variant="secondary"><ButtonLabel id="settings-sharp-text-label">Sharp text layers</ButtonLabel><div id="settings-sharp-text-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-sharp-text-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile toggle" id="settings-depth" variant="secondary"><ButtonLabel class="label" id="settings-depth-label">Real things in front</ButtonLabel><div id="settings-depth-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-depth-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile toggle" id="settings-sharp-text" variant="secondary"><ButtonLabel class="label" id="settings-sharp-text-label">Sharper text</ButtonLabel><div id="settings-sharp-text-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-sharp-text-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
   </div>
   <div class="row header">
-    <div id="settings-brightness-label" class="heading">Scene brightness: 100%</div>
-    <Button id="settings-brightness-less" class="tactile" variant="secondary"><ButtonLabel>-15%</ButtonLabel></Button>
-    <Button id="settings-brightness-more" class="tactile" variant="secondary"><ButtonLabel>+15%</ButtonLabel></Button>
+    <div class="name">Brightness of your plan</div>
+    <Button id="settings-brightness-less" class="tactile nudge" variant="secondary"><ButtonLabel class="label">-</ButtonLabel></Button>
+    <div id="settings-brightness-label" class="reading">100%</div>
+    <Button id="settings-brightness-more" class="tactile nudge" variant="secondary"><ButtonLabel class="label">+</ButtonLabel></Button>
   </div>
-  <div class="heading">Whole-floor finish</div>
-  <div class="floor-row">
-    <Button id="settings-floor-none" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>None</ButtonLabel></Button>
-    <Button id="settings-floor-lvp" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>LVP</ButtonLabel></Button>
-    <Button id="settings-floor-tile" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>Tile</ButtonLabel></Button>
-    <Button id="settings-floor-carpet" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>Carpet</ButtonLabel></Button>
-    <Button id="settings-floor-concrete" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>Concrete</ButtonLabel></Button>
-    <Button id="settings-floor-epoxy" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>Epoxy</ButtonLabel></Button>
-  </div>
-  <div id="settings-scan" style="display: none; flex-direction: column; gap: 6px; width: 100%">
-    <div class="heading">Scan resolution in cuts</div>
-    <div class="floor-row">
-      <Button id="settings-scan-100" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>Full</ButtonLabel></Button>
-      <Button id="settings-scan-85" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>85%</ButtonLabel></Button>
-      <Button id="settings-scan-70" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>70%</ButtonLabel></Button>
-      <Button id="settings-scan-50" class="finish tactile" size="sm" variant="secondary"><ButtonLabel>50%</ButtonLabel></Button>
+  <div id="settings-scan" style="display: none; flex-direction: column; gap: 8px; width: 100%">
+    <div class="name">Photo scan detail (lower runs smoother)</div>
+    <div class="row">
+      <Button id="settings-scan-100" class="choice tactile" variant="secondary"><ButtonLabel class="label">Full</ButtonLabel></Button>
+      <Button id="settings-scan-85" class="choice tactile" variant="secondary"><ButtonLabel class="label">85%</ButtonLabel></Button>
+      <Button id="settings-scan-70" class="choice tactile" variant="secondary"><ButtonLabel class="label">70%</ButtonLabel></Button>
+      <Button id="settings-scan-50" class="choice tactile" variant="secondary"><ButtonLabel class="label">50%</ButtonLabel></Button>
     </div>
   </div>
-  <div class="heading">Diagnostics</div>
+  <div class="heading">Ask AI</div>
+  <Button class="tactile" id="settings-model" variant="secondary"><ButtonLabel class="label" id="settings-model-label">Model</ButtonLabel></Button>
   <div class="row">
-    <Button class="tactile" id="settings-perf-test" variant="secondary"><ButtonLabel id="settings-perf-test-label">Run performance test (35 s)</ButtonLabel></Button>
+    <Button class="tactile toggle" id="settings-voice" variant="secondary"><ButtonLabel class="label" id="settings-voice-label">Read replies aloud</ButtonLabel><div id="settings-voice-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-voice-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile toggle" id="settings-camera" variant="secondary"><ButtonLabel class="label" id="settings-camera-label">Camera photos</ButtonLabel><div id="settings-camera-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-camera-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
+    <Button class="tactile half" id="settings-test-voice" variant="secondary"><ButtonLabel class="label">Test the voice</ButtonLabel></Button>
   </div>
+  <div class="heading">Fix a problem</div>
   <div class="row">
-    <Button class="tactile" id="settings-restart-ar" variant="secondary"><ButtonLabel>Restart AR (hides the boundary)</ButtonLabel></Button>
+    <Button class="tactile half" id="settings-restart-ar" variant="secondary"><ButtonLabel class="label">Restart AR</ButtonLabel></Button>
+    <Button class="tactile half" id="settings-perf-test" variant="secondary"><ButtonLabel class="label" id="settings-perf-test-label">Speed test (35 s)</ButtonLabel></Button>
   </div>
-  <div class="note" id="settings-status">Changes save here.</div>
+  <div class="note" id="settings-status">Restart AR if the boundary keeps showing. Changes save by themselves.</div>
     <div id="settings-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

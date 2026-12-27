@@ -10,7 +10,7 @@ import { AppState, Selection, Tool, tourView, type ToolId } from '../app-state-c
  */
 export const LAYERS = {
   pictures: { field: 'showPictures', button: 'show-pictures', label: 'Pictures', tools: [] as ActiveTool[] },
-  fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Fixtures', tools: [Placing.box] as ActiveTool[] },
+  fixtures: { field: 'showFixtures', button: 'show-fixtures', label: 'Objects', tools: [Placing.box] as ActiveTool[] },
   realWalls: { field: 'showRealWalls', button: 'show-realwalls', label: 'Real walls', tools: [Tool.RealWall, Tool.RealDoor, Tool.Cutout, Tool.Delete, Tool.Align] as ActiveTool[] },
   planWalls: { field: 'showPlanWalls', button: 'show-planwalls', label: 'Planned walls', tools: [Tool.Walls, Tool.Doors, Tool.Delete] as ActiveTool[] },
   hiddenRegions:{field:'showHiddenRegions',button:'show-hidden-regions',label:'Hidden objects',tools:[] as ActiveTool[]},

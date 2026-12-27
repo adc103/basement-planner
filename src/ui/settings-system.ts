@@ -1,6 +1,6 @@
 import { sharpTextLayersEnabled, setSharpTextLayers } from '../app/panel-layer-preference.js';
 import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
-import { AppState, Selection } from '../app-state-component.js';
+import { AppState } from '../app-state-component.js';
 import { AI_CONFIG_KEY, loadAIConfig, saveAIConfig, MODEL_PRESETS, type AIConfig } from '../ai/config.js';
 import { VoicePlayback } from '../ai/voice.js';
 import {
@@ -11,11 +11,6 @@ import {
   SCENE_BRIGHTNESS_STEP,
 } from '../app/workspace-preferences.js';
 import { feedback } from '../input/feedback.js';
-import { appContext } from '../app/context.js';
-import { editTarget } from '../app/edit-target.js';
-import { FINISHES } from '../core/plan.js';
-import { setWholeFloorFinish } from '../core/flooring.js';
-import { saveShowPrefs } from '../app/show-layers.js';
 import { setPanelActive } from './panel-active.js';
 import { placePanelInFront } from './spatial-panel.js';
 import { captureService } from '../capture/capture-service.js';
@@ -58,7 +53,6 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
   private panel?: Entity;
   private doc?: UIKitMLAsset;
   private shown = false;
-  private layoutChoice = '';
   private playback = new VoicePlayback(undefined, (status) => {
     if (this.shown) this.say(status.message, status.route === 'error');
   });
@@ -99,23 +93,6 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
         this.say('Could not save model.', true);
       }
     });
-    on('settings-layout', () => {
-      const { active, list } = appContext().session.readLayoutVariants();
-      const choices = list.filter((item) => item.id === active || item.plan);
-      const at = choices.findIndex((item) => item.id === (this.layoutChoice || active));
-      this.layoutChoice = choices[(at + 1) % choices.length]?.id ?? active;
-    });
-    on('settings-layout-open', (app) => {
-      if (!this.layoutChoice) return;
-      try {
-        const name = appContext().session.openLayoutVariant(this.layoutChoice);
-        app.setValue(AppState, 'selectedKind', Selection.None);
-        app.setValue(AppState, 'selectedId', '');
-        this.say(`Opened ${name}.`);
-      } catch (error) {
-        this.say(error instanceof Error ? error.message : 'Could not open this layout.', true);
-      }
-    });
     on('settings-voice', () => {
       const value = !workspacePreferences().voiceReplies;
       saveWorkspacePreferences({ voiceReplies: value });
@@ -136,9 +113,10 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       if (feedback.haptics) feedback.emit('commit');
     });
     on('settings-depth', () => {
-      if (!this.depth) return this.say('Depth occlusion is unavailable on this headset.');
+      if (!this.depth) return this.say('This headset cannot do that.');
       const enabled = !this.depth.config.enableOcclusion.peek();
       this.depth.config.enableOcclusion.value = enabled;
+      this.say(enabled ? 'Real things now cover the plan behind them.' : 'The plan now shows through real things.');
       try {
         localStorage.setItem(DEPTH_KEY, String(enabled));
       } catch {}
@@ -146,30 +124,22 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
     on('settings-sharp-text', () => {
       const enabled = !sharpTextLayersEnabled();
       setSharpTextLayers(enabled);
-      this.say(enabled ? 'Sharp text layers enabled where supported.' : 'Standard text rendering restored.');
+      this.say(enabled ? 'Sharper text is on where the headset supports it.' : 'Standard text.');
     });
     on('settings-brightness-less', () => this.adjustBrightness(-SCENE_BRIGHTNESS_STEP));
     on('settings-brightness-more', () => this.adjustBrightness(SCENE_BRIGHTNESS_STEP));
-    for (const finish of FINISHES)
-      on('settings-floor-' + finish, (app) => {
-        editTarget().edit('Whole-floor finish', (d) => setWholeFloorFinish(d, finish));
-        app.setValue(AppState, 'showFloorFinishes', finish !== 'none');
-        saveShowPrefs(app);
-        feedback.emit('commit');
-        this.say('Floor finish saved. Undo restores the previous finish.');
-      });
     for (const value of SCAN_RESOLUTIONS)
       on('settings-scan-' + Math.round(value * 100), () => {
         if (scanResolutionFromAddress) return this.say('Scan resolution is set by ?splat=lowres in the address.');
         setScanResolution(value);
         this.say(
           value < 1
-            ? `Scan drawn at ${Math.round(value * 100)}% in cuts, 90 Hz.`
-            : 'Scan drawn at full resolution in cuts, 72 Hz.',
+            ? `Photo scan at ${Math.round(value * 100)}% detail, 90 Hz.`
+            : 'Photo scan at full detail, 72 Hz.',
         );
       });
     on('settings-perf-test', (app) => {
-      if (perfTest.running) return this.say('The performance test is already running.');
+      if (perfTest.running) return this.say('The speed test is already running.');
       perfTest.start(app);
       this.say('Close Settings, look at the cut with your hands down, and hold still for about 35 s.');
     });
@@ -190,7 +160,6 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
     this.shown = show;
     setPanelActive(this.panel, show);
     if (show) {
-      this.layoutChoice = '';
       if (this.panel?.object3D) placePanelInFront(this.panel.object3D, this.player.head, PLACEMENT);
       this.refresh();
     } else {
@@ -200,7 +169,7 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
   }
   private adjustBrightness(delta: number): void {
     const saved = saveSceneBrightness(sceneBrightness() + delta);
-    this.say(saved ? 'Scene brightness saved.' : 'Brightness changed, but storage is unavailable.', !saved);
+    this.say(saved ? 'Brightness saved.' : 'Brightness changed, but storage is unavailable.', !saved);
   }
   private stopVoice(): void {
     this.playback.stop();
@@ -211,17 +180,6 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       ?.setProperties({ text, color: error ? '#f87171' : '#b8bbc0' });
   }
   private refresh(): void {
-    const variants = appContext().session.readLayoutVariants();
-    const choice = variants.list.find((item) => item.id === (this.layoutChoice || variants.active));
-    this.doc
-      ?.getElementById('settings-layout-row')
-      ?.setProperties({ display: variants.list.length > 1 ? 'flex' : 'none' });
-    this.doc
-      ?.getElementById<UIKit.Text>('settings-layout-label')
-      ?.setProperties({ text: 'Layout: ' + (choice?.name ?? 'Current') });
-    this.doc
-      ?.getElementById('settings-layout-open')
-      ?.setProperties({ disabled: !choice?.plan || choice.id === variants.active });
     const config = loadAIConfig(),
       prefs = workspacePreferences();
     this.doc?.getElementById<UIKit.Text>('settings-model-label')?.setProperties({
@@ -240,16 +198,16 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       });
       this.doc?.getElementById<UIKit.Text>('settings-' + id + '-label')?.setProperties({ text: label });
     };
-    toggle('voice', 'Voice replies', prefs.voiceReplies);
-    toggle('camera', 'Camera', prefs.camera);
+    toggle('voice', 'Read replies aloud', prefs.voiceReplies);
+    toggle('camera', 'Camera photos', prefs.camera);
     toggle('sounds', 'Sounds', feedback.soundEffects);
-    toggle('haptics', 'Haptics', feedback.haptics);
-    toggle('depth', 'Depth occlusion', this.depth?.config.enableOcclusion.peek() ?? false);
-    toggle('sharp-text', 'Sharp text layers', sharpTextLayersEnabled());
+    toggle('haptics', 'Vibration', feedback.haptics);
+    toggle('depth', 'Real things in front', this.depth?.config.enableOcclusion.peek() ?? false);
+    toggle('sharp-text', 'Sharper text', sharpTextLayersEnabled());
     const brightness = sceneBrightness();
     this.doc
       ?.getElementById<UIKit.Text>('settings-brightness-label')
-      ?.setProperties({ text: 'Scene brightness: ' + Math.round(brightness * 100) + '%' });
+      ?.setProperties({ text: Math.round(brightness * 100) + '%' });
     this.doc?.getElementById('settings-brightness-less')?.setProperties({ disabled: brightness <= 0.5 });
     this.doc?.getElementById('settings-brightness-more')?.setProperties({ disabled: brightness >= 1.5 });
     this.doc?.getElementById('settings-scan')?.setProperties({ display: captureService.current ? 'flex' : 'none' });
@@ -259,10 +217,5 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
         variant: value === resolution ? 'primary' : 'secondary',
         disabled: scanResolutionFromAddress,
       });
-    const finish = editTarget().plan.settings.defaultFloorFinish;
-    for (const value of FINISHES)
-      this.doc
-        ?.getElementById('settings-floor-' + value)
-        ?.setProperties({ variant: value === finish ? 'primary' : 'secondary' });
   }
 }

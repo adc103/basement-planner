@@ -552,7 +552,7 @@ export class AlignmentSystem extends createSystem({
     if (this.lockHistory.length > 8) this.lockHistory.shift();
     debugLog.live.roomLockStatus = `${status} (${this.lockChanges} changes: ${this.lockHistory.join(', ')})`;
     if (status === 'placed') this.logLandmarks();
-    if (status === 'lost') say(app, `${this.lock.reason} Use Setup > Align to put it back.`);
+    if (status === 'lost') say(app, `${this.lock.reason} Use Setup > Line up plan to put it back.`);
   }
 
   /**
@@ -729,7 +729,7 @@ export class AlignmentSystem extends createSystem({
       );
       return {
         error:
-          "The plan's walls don't match the Space Setup room well enough. Use Setup > Align and pinch two corners.",
+          "The plan's walls don't match the Space Setup room well enough. Use Setup > Line up plan and pinch two corners.",
       };
     }
     // Others about as good that its doorways don't rule out.
@@ -837,7 +837,7 @@ export class AlignmentSystem extends createSystem({
             app.getValue(AppState,'cornerAlignRequested') || app.getValue(AppState,'realignRequested') ||
             Array.from(this.queries.planes.entities).length!==count) return;
         if ('error' in fit || movedSince(fit.was) || !uniqueRoomFit(fit.best,fit.close.length)) {
-          say(app,'Saved room uncertain. Use Setup > Align to confirm its position.');
+          say(app,'Saved room uncertain. Use Setup > Line up plan to confirm its position.');
           return;
         }
         const offset=readOffset(ROOMFIT_PREFIX+plan.createdAt);
@@ -876,7 +876,7 @@ export class AlignmentSystem extends createSystem({
       console.info(`[room] check: ${debugLog.live.roomCheck}`);
       say(
         app,
-        'The plan may be off from the room, and the room fits more than one way. Use Setup > Align and pinch two corners.',
+        'The plan may be off from the room, and the room fits more than one way. Use Setup > Line up plan and pinch two corners.',
       );
       return;
     }

@@ -105,7 +105,7 @@ export function runProposalAction(app: Entity, action: ProposalAction, side?: 'b
     try {
       const saved = session.savePlanAsVariant(review.previewPlan!, review.activeProposal.summary);
       review.discard();
-      status = `Saved as variant "${saved.name}". Compare in View > Layouts.`;
+      status = `Saved as variant "${saved.name}". Compare in View > Saved layouts.`;
     } catch (error) {
       return error instanceof Error ? error.message : 'Could not save the variant.';
     }

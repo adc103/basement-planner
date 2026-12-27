@@ -20,15 +20,15 @@ you can also capture the room first.
 ### The wrist dock
 
 Raise your left wrist to open the dock; point and pinch (or pull the trigger)
-with your right hand. Tap **Select** to edit, then tap it again to walk around without editing. The dock
-always has **Select**, **Ask AI**, **Undo**, **Redo**, **Size** and **Measure**, plus
-three groups:
+with your right hand. Tap **Edit** to change things and **Done** to just walk around. The top row
+always has **Edit**, **Ask AI**, **Undo**, **Redo** and **Settings** (the gear). Below it are four groups:
 
 | Group | What's in it |
 | --- | --- |
-| **Setup** | **Import Space Setup** (Quest's own room scan becomes real walls and doors), **Ceiling joists** (point up at a joist to record the ceiling height), **Align** (match the plan to Quest's walls), **Save corners** (mark two recognizable floor corners at least 3 ft apart), **Use saved corners** (mark the same pair in order to recover placement), **Photo capture**, **Reset corners** (during alignment), **Start over**. |
-| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to selection, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Space Setup missed, **Room name** (aim to see the enclosed area, pinch to select, then point at a floor sample to preview it and tap to apply), **Objects** (Electrical, Utilities, Structure and Furniture), **Hide area**. |
-| **View** | Ghost / Cutaway / Solid walls, **Settings**, and **Show layers**: the scan, pictures, fixtures, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
+| **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to editing, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Quest's room scan missed, **Room** (aim to see the enclosed area, pinch to name it, then point at a floor sample to preview it and tap to apply), **Floor** (one finish in every room that is not locked), **Object** (Electrical, Utilities, Structure and Furniture), **Hide something real**. |
+| **Measure** | **Distance** between two points, or **Object size** for one thing. |
+| **View** | Planned walls see-through, waist high or solid; **Design vs real**; **Saved layouts**; and what to show or hide: the photo scan, pictures, objects, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
+| **Setup** | **Import Quest room** (Space Setup, Quest's own room scan, becomes real walls and doors), **Line up plan** (match the plan to Quest's walls), **Save corners** (mark two recognizable floor corners at least 3 ft apart), **Use saved corners** (mark the same pair in order to recover placement), **Ceiling height** (point up at a joist), **Line up photo scan** and **Reset corners** (while lining up), **Start over**. |
 
 On existing walls, a small field of dots spreads from your pointer when
 measuring or aiming a door, pin or wall-mounted object. Dots stay on the
@@ -44,13 +44,13 @@ Use `?roomfx=off` for the old shadows and no import reveal.
 
 ### Comparing designs in the room
 
-Choose **View → Walkthrough** to see your current design with solid walls,
+Choose **View → Design vs real** to see your current design with solid walls,
 furniture, flooring and ceilings. Pinch in the room or press the right trigger
 to alternate between your design and the real room. You can also use the
 switch on your wrist. **Done** restores your editing view and layer choices.
 No saved copy or AI proposal is needed.
 
-Choose **View → Layouts** to browse saved copies, or **View room** on an AI
+Choose **View → Saved layouts** to browse saved copies, or **View room** on an AI
 proposal. Lower your wrist and point into the room. Pinch with your right
 hand or press the right trigger once to switch between the two views.
 Press again to switch back. A brief label tells you which view is showing.
@@ -62,7 +62,7 @@ switches to the saved design and resets undo. To make a checkpoint, choose
 
 ### Choosing objects
 
-Open **Add → Objects** and point at a tile to see where it goes and its
+Open **Add → Object** and point at a tile to see where it goes and its
 starting size or mounting height. For floor objects the dimensions are width,
 depth and height in inches. Tap to start placement. The picker remembers
 your category, and **Add** shows the last two distinct choices in **Recent**
@@ -83,7 +83,7 @@ another wall rectangle or a door or window. Pinch to accept the shown position.
 The **Inspector** panel shows whatever you selected. Tap a wall’s length,
 height or thickness to enter an exact dimension. **Move by** and **Add door**
 stay in reach. **More** reveals height steps, framing, wall type, spacing
-when available and **Remove wall** for real walls. **Keep wall** stays visible
+when available and **Plan to remove** for real walls. **Keep wall** stays visible
 on a wall marked for removal.
 
 For doors, tap **Width**, **Height** or **Center**, or change the hinge and swing.
@@ -117,7 +117,7 @@ A move that has started keeps going even if the pointer crosses a panel.
 
 Point at a floor swatch for a moment to preview it in the selected room.
 Move away to restore the current floor, or tap to apply it. **Default** uses
-the whole-floor finish from Settings. With no default, **No finish** clears
+the finish from **Add → Floor**. With no default, **No finish** clears
 the room finish. The selected room can preview a hidden floor layer without
 changing your View settings. For measured open joists, tap a paint swatch
 to see the depth-based ceiling preview.
@@ -130,7 +130,7 @@ page with **Import capture**, then line it up with **Align photo capture**
 
 - **Cut-outs, new doors and walls marked for removal** in real walls show the
   photo scan of what is behind them.
-- **Hide area** removes a real object (a couch, a TV, a water heater) and shows
+- **Add → Hide something real** removes a real object (a couch, a TV, a water heater) and shows
   what the scan says is behind it. This happens by itself, on the headset, with
   no AI. The box only has to point at the object: the app finds the object's own
   shape in the scan, so a box that is too big or crooked still leaves the couch
@@ -204,7 +204,7 @@ to virtual zero and cannot establish object height by itself.
 
 ### One-tap sizing
 
-Choose **Size** on the wrist, point the dot near the center of a physical
+Choose **Measure → Object size** on the wrist, point the dot near the center of a physical
 surface and pinch or pull the trigger once. Keep the whole face in view.
 A teal frame shows the estimated extents of the connected surface, including
 round or irregular shapes. Faint guides extend down only when a level top
@@ -213,7 +213,7 @@ which may not be the object's base. A cabinet front gives face dimensions
 only. Touching surfaces can merge and clutter can hide boundaries.
 
 This runs on headset depth without capturing RGB, sending a request or
-changing the plan. Select **Size** again to leave. The result stays in
+changing the plan. Tap **Object size** again to leave. The result stays in
 session Recall and can be adjusted in Ask AI. **Measure** still saves a
 two-point distance.
 

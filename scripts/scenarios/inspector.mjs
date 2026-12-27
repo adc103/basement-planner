@@ -193,9 +193,8 @@ if (part === 'hidden-edit') {
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.1, y: 1.3, z: -.45 } });
   await sleep(400);
   await clickUi('group-add');
-  await clickUi('tool-objects');
   await clickUi('hide-area');
-  check('Hide area arms the floor placement tool', state(app).activeToolMode === 'hide-area');
+  check('Hide something real arms the floor placement tool', state(app).activeToolMode === 'hide-area');
   cli(['xr', 'set-transform'], { device: LEFT, position: { x: -.35, y: .85, z: -.15 } });
   const start = { x: 1.35, y: 0, z: -2.1 };
   await pinch(start);
