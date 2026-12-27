@@ -109,7 +109,7 @@ it('shows new focus targets on the same plan after the initial empty update and 
   const ctx={font:'',fillStyle:'',strokeStyle:'',lineWidth:0,textBaseline:'',measureText:()=>({width:130}),clearRect(){},beginPath(){},roundRect(){},fill(){},stroke(){},fillText(){}};
   const doc={createElement:()=>({width:0,height:0,getContext:()=>ctx})} as unknown as Document;
   const presence=new SpatialAIPresence(doc);
-  const update=()=>presence.update(store.plan,review,IDENTITY,true,'',false,0);
+  const update=()=>presence.update(store.plan,review,IDENTITY,true,false,0);
   try{
     update();
     presence.setFocus([{kind:'wall',id:wall,label:'Real wall'}],store.plan);
@@ -121,11 +121,11 @@ it('shows new focus targets on the same plan after the initial empty update and 
     const mesh=presence.root.getObjectByName('AI focus 0')!;
     guide();
     update();
-    presence.update(store.plan,review,{tx:2,tz:3,theta:.5},true,'',false,300);
+    presence.update(store.plan,review,{tx:2,tz:3,theta:.5},true,false,300);
     expect(mesh.visible).toBe(true);
     expect(mesh.position.toArray()).toEqual([2,0,3]);
     expect(mesh.rotation.y).toBeCloseTo(-.5);
-    presence.update(store.plan,review,IDENTITY,true,'',false,12001);
+    presence.update(store.plan,review,IDENTITY,true,false,12001);
     expect(mesh.visible).toBe(false);
     guide();
     update();
@@ -133,7 +133,7 @@ it('shows new focus targets on the same plan after the initial empty update and 
     update();
     expect(mesh.visible).toBe(false);
     guide();
-    presence.update(store.plan,review,IDENTITY,true,'',true,0);
+    presence.update(store.plan,review,IDENTITY,true,true,0);
     expect(mesh.visible).toBe(false);
     presence.setFocus([{kind:'wall',id:wall}],store.plan);
     update();
@@ -150,7 +150,7 @@ it('shows the actual review decision even for the last dropped item and retires 
   const presence=new SpatialAIPresence(doc);
   const unsubscribe=review.subscribe(()=>presence.syncReview(store.plan,review));
   const badge=presence.root.getObjectByName('DimensionHUD-5')!;
-  const update=(now:number)=>presence.update(store.plan,review,IDENTITY,true,'',false,now);
+  const update=(now:number)=>presence.update(store.plan,review,IDENTITY,true,false,now);
   try {
     review.propose(store.plan,{summary:'Wall',changes:[{kind:'addWall',a:{x:0,y:0},b:{x:100,y:0}}]});
     update(0);

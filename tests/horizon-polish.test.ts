@@ -1,10 +1,8 @@
 import { expect,it,vi } from 'vitest';
 import { Color, Group, Scene, Vector3, Quaternion, OrthographicCamera, Grabbed, XRLayerState, XRQuadLayer } from '@iwsdk/core';
 import { formatModelSlug } from '../src/ui/settings-system';
-import { floorDiffLabel, SpatialAIPresence } from '../src/ui/spatial-ai-presence';
+import { floorDiffLabel } from '../src/ui/spatial-ai-presence';
 import { nextRoomName } from '../src/core/rooms';
-import { createPlanSession } from '../src/app/planSession';
-import { IDENTITY } from '../src/core/alignment';
 import { PanelPointerState, panelPointers } from '../src/input/panel-pointer';
 import { PanelLayerCursors } from '../src/ui/panel-layer-cursors';
 import { NativePanelLayersSystem } from '../src/ui/native-panel-layers';
@@ -24,33 +22,6 @@ it('auto-names enclosed rooms using the lowest unused number without modifying e
   expect(nextRoomName(rooms)).toBe('Room 2');
   expect(nextRoomName([...rooms,{name:' room 2 '}])).toBe('Room 4');
   expect(rooms.map(r=>r.name)).toEqual(['Room 1','Room 3','Workshop']);
-});
-it('eases a reusable thinking beacon in and out, ripples and floats, and disposes all its resources',()=>{
-  const {store,review}=createPlanSession({storage:null});
-  const ctx={measureText:()=>({width:130}),clearRect:vi.fn(),beginPath(){},roundRect(){},fill(){},stroke(){},fillText(){}};
-  const doc={createElement:vi.fn(()=>({width:0,height:0,getContext:()=>ctx}))} as unknown as Document;
-  const presence=new SpatialAIPresence(doc);
-  const meshes=[presence.ring,presence.ripple,presence.stem];
-  const geometry=meshes.map(m=>m.geometry),materials=meshes.map(m=>m.material);
-  const disposed=[...geometry.map(g=>vi.spyOn(g,'dispose')),...materials.map(m=>vi.spyOn(m,'dispose'))];
-  const count=(doc.createElement as ReturnType<typeof vi.fn>).mock.calls.length;
-  const update=(stage:string,now:number)=>presence.update(store.plan,review,IDENTITY,true,stage,false,now);
-  presence.think({x:12,y:18,z:0});
-  update('Thinking...',0);
-  expect(presence.ring.material.opacity).toBe(0);
-  update('Thinking...',100);const half=presence.ring.material.opacity;
-  expect(half).toBeGreaterThan(0);expect(half).toBeLessThan(.4);
-  update('Thinking...',200);expect(presence.ring.material.opacity).toBeGreaterThan(half);
-  update('Thinking...',900);expect(presence.ripple.scale.x).toBeCloseTo(1.45);expect(presence.ripple.material.opacity).toBeCloseTo(.275);
-  update('Thinking...',1799);expect(presence.ripple.scale.x).toBeCloseTo(1.9,2);expect(presence.ripple.material.opacity).toBeLessThan(.002);
-  update('Thinking...',1800);expect(presence.ripple.scale.x).toBe(1);
-  update('',1800);expect(presence.ring.visible).toBe(true);
-  const initial=presence.ring.material.opacity;
-  update('',1925);expect(presence.ring.material.opacity).toBeGreaterThan(0);expect(presence.ring.material.opacity).toBeLessThan(initial);
-  update('',2050);expect(meshes.every(m=>!m.visible)).toBe(true);
-  expect((doc.createElement as ReturnType<typeof vi.fn>).mock.calls.length).toBe(count);
-  expect(meshes.map(m=>m.geometry)).toEqual(geometry);expect(meshes.map(m=>m.material)).toEqual(materials);
-  presence.dispose();for(const spy of disposed)expect(spy).toHaveBeenCalledOnce();
 });
 it('keeps a compositor attached and follows the transform throughout an active native grab',()=>{
   const old=sharpTextLayersEnabled(),storage={setItem:vi.fn()};
