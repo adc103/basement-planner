@@ -63,6 +63,7 @@ import { interaction } from './input/interaction-router.js';
 import { isPanelOutOfRange, placePanelInFront, WORKSPACE_PLACEMENT } from './ui/spatial-panel.js';
 import { WorkspaceCamera } from './ui/workspace-camera.js';
 import { WorkspaceVoice } from './ui/workspace-voice.js';
+import { canSpeak } from './ai/browser-speech.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
@@ -952,10 +953,9 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-voice-mute')?.setProperties({ display: this.voiceReplies ? 'none' : 'flex' });
     this.doc?.getElementById('ai-voice-unmute')?.setProperties({ display: this.voiceReplies ? 'flex' : 'none' });
     const config = loadAIConfig();
-    const canSpeak = config.provider !== 'custom' || !!config.sttModel;
-    this.doc
+        this.doc
       ?.getElementById('ai-speak')
-      ?.setProperties({ display: live && canSpeak && !recording && !busy ? 'flex' : 'none' });
+      ?.setProperties({ display: live && canSpeak(config) && !recording && !busy ? 'flex' : 'none' });
     this.doc
       ?.getElementById('ai-voice-send')
       ?.setProperties({ display: recording && !this.voice.transcribing ? 'flex' : 'none' });
@@ -1608,13 +1608,13 @@ export class WorkspaceSystem extends createSystem({
     if (this.busy) return;
     const config = loadAIConfig();
     if (!isLiveAI(config)) return this.say('Connect a live AI provider in AI Setup to use Speak.');
-    if (config.provider === 'custom' && !config.sttModel)
+    if (!canSpeak(config))
       return this.say('Set a transcription model in AI Setup to use Speak.');
     this.keyboard?.blur();
     const listening = this.voice.listen(config, false, () => {
       this.refreshChatControls(true);
       this.say('Transcribing...');
-    });
+    }, false, () => this.say('Listening another way. Please say that again.'));
     this.refreshChatControls(true);
     this.say('Listening. Pause when finished.');
     try {
@@ -1652,7 +1652,7 @@ export class WorkspaceSystem extends createSystem({
     if (this.busy) return say(app, 'Finish the current request first.', 'error');
     const config = loadAIConfig();
     if (!isLiveAI(config)) return say(app, 'Connect a live AI provider in AI Setup to use Ask here.', 'error');
-    if (config.provider === 'custom' && !config.sttModel && typed === undefined)
+    if (typed === undefined && !canSpeak(config))
       return say(app, 'Set a transcription model in AI Setup to use Ask here.', 'error');
     this.voice.playback.unlock();
     // Ask here needs its focus marker and answer card back.
@@ -1671,7 +1671,8 @@ export class WorkspaceSystem extends createSystem({
     // Typed text needs no recording; busy until it is sent.
     const listening =
       typed === undefined
-        ? this.voice.listen(config, hold, () => say(app, 'Transcribing...'), true)
+        ? this.voice.listen(config, hold, () => say(app, 'Transcribing...'), true,
+            () => say(app, 'Listening another way. Please say that again.'))
         : Promise.resolve(typed.trim());
     this.refreshChatControls(true);
 
