@@ -1042,7 +1042,7 @@ export class EditToolsSystem extends createSystem({
       saveShowPrefs(app);
       app.setValue(AppState, 'tool', Tool.Select);
       this.selectItem(app, Selection.HiddenRegion, region.data.id);
-      return say(app, 'Visual hide only. Physical objects remain.', 'done');
+      return say(app, 'Drag the orbs so the box roughly covers it. The real object is still there.', 'done');
     }
     if (tool === Placing.rect || tool === Placing.box) {
       const shape = tool === Placing.rect ? 'rect' : 'box';

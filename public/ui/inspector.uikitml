@@ -59,6 +59,20 @@
     color: #a6cebf;
   }
 
+  .status-card { flex-direction: row; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; background-color: #e6ebe9; }
+  .status-card:dark { background-color: #2b3532; }
+  .status-dot { width: 16px; height: 16px; border-radius: 8px; background-color: #288c70; flex-shrink: 0; }
+  .status-title { color: #1c1d20; font-size: 21px; font-weight: 700; line-height: 1.25; }
+  .status-title:dark { color: #fafaf7; }
+  .status-detail { color: #4a4d54; font-size: 17px; line-height: 1.3; }
+  .status-detail:dark { color: #c3c7cc; }
+  .choice { width: 142px; flex-shrink: 0; padding-left: 4px; padding-right: 4px; }
+  .half { width: 217px; flex-shrink: 0; flex-direction: column; gap: 4px; }
+  .stepper { flex-direction: row; align-items: center; gap: 5px; }
+  .nudge { width: 54px; min-width: 54px; flex-shrink: 0; padding-left: 0px; padding-right: 0px; }
+  .reading { width: 99px; text-align: center; font-size: 19px; }
+  .reading-button { width: 99px; min-width: 99px; flex-shrink: 0; padding-left: 0px; padding-right: 0px; }
+
   .floor-choice { width: 142px; flex-shrink: 0; padding-left: 4px; padding-right: 4px; gap: 7px; }
   .paint-choice { width: 105px; flex-shrink: 0; padding-left: 3px; padding-right: 3px; gap: 5px; }
   .finish-label { font-size: 17px; }
@@ -106,20 +120,65 @@
       </div>
     </div>
     <div id="insp-info" class="info">-</div>
-    <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide in AR</ButtonLabel></Button>
-    <div id="insp-hidden-row" style="display: none; flex-direction: column; gap: 4px">
-      <div class="info">Visual preview only. The real object remains.</div>
-      <div class="row"> <Button id="insp-hidden-width-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-width-value" class="info" style="flex-grow: 1">Width</div><Button id="insp-hidden-width-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
-      <div class="row"> <Button id="insp-hidden-depth-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-depth-value" class="info" style="flex-grow: 1">Depth</div><Button id="insp-hidden-depth-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
-      <div class="row"> <Button id="insp-hidden-height-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-height-value" class="info" style="flex-grow: 1">Height</div><Button id="insp-hidden-height-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
-      <div class="row"> <Button id="insp-hidden-z-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-6 in</ButtonLabel></Button><div id="insp-hidden-z-value" class="info" style="flex-grow: 1">Elevation</div><Button id="insp-hidden-z-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+6 in</ButtonLabel></Button></div>
-      <div class="row">
-        <Button id="insp-hidden-brightness-less" class="tactile" size="sm" variant="secondary"><ButtonLabel>-15%</ButtonLabel></Button>
-        <div id="insp-hidden-brightness-value" class="info" style="flex-grow: 1">Brightness</div>
-        <Button id="insp-hidden-brightness-more" class="tactile" size="sm" variant="secondary"><ButtonLabel>+15%</ButtonLabel></Button>
+    <Button id="insp-hide-real" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Hide this</ButtonLabel></Button>
+    <div id="insp-hidden-row" style="display: none; flex-direction: column; gap: 8px">
+      <div class="status-card">
+        <div id="insp-hidden-dot" class="status-dot"></div>
+        <div style="flex-direction: column; gap: 2px; flex-grow: 1; flex-shrink: 1; min-width: 0px">
+          <div id="insp-hidden-status" class="status-title">Hidden</div>
+          <div id="insp-hidden-detail" class="status-detail">-</div>
+        </div>
       </div>
-      <div class="row"><Button id="insp-hidden-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 45 degrees</ButtonLabel></Button><Button id="insp-hidden-mode" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-hidden-mode-label">Fill: Auto</ButtonLabel></Button></div>
-      <div class="row"><Button id="insp-hidden-inpaint" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>AI fill</ButtonLabel></Button><Button id="insp-hidden-restore" class="tactile" variant="primary"><ButtonLabel>Restore</ButtonLabel></Button></div>
+      <div class="section">Show in its place</div>
+      <div class="row">
+        <Button id="insp-hidden-mode-auto" class="tactile choice" variant="primary"><ButtonLabel>Scan</ButtonLabel></Button>
+        <Button id="insp-hidden-mode-planned" class="tactile choice" variant="secondary"><ButtonLabel>Planned</ButtonLabel></Button>
+        <Button id="insp-hidden-mode-ghost" class="tactile choice" variant="secondary"><ButtonLabel>Outline</ButtonLabel></Button>
+      </div>
+      <div class="row">
+        <div class="quick-axis">
+          <div class="section" style="text-align: center">Width</div>
+          <Button id="insp-hidden-width" class="tactile quick-size" variant="secondary"><ButtonLabel id="insp-hidden-width-value" class="quick-label">0 in</ButtonLabel></Button>
+        </div>
+        <div class="quick-axis">
+          <div class="section" style="text-align: center">Depth</div>
+          <Button id="insp-hidden-depth" class="tactile quick-size" variant="secondary"><ButtonLabel id="insp-hidden-depth-value" class="quick-label">0 in</ButtonLabel></Button>
+        </div>
+        <div class="quick-axis">
+          <div class="section" style="text-align: center">Height</div>
+          <Button id="insp-hidden-height" class="tactile quick-size" variant="secondary"><ButtonLabel id="insp-hidden-height-value" class="quick-label">0 in</ButtonLabel></Button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="half">
+          <div class="section">Off floor</div>
+          <div class="stepper">
+            <Button id="insp-hidden-z-less" class="tactile nudge" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+            <Button id="insp-hidden-z" class="tactile reading-button" variant="secondary"><ButtonLabel id="insp-hidden-z-value" class="quick-label">0 in</ButtonLabel></Button>
+            <Button id="insp-hidden-z-more" class="tactile nudge" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+          </div>
+        </div>
+        <div class="half">
+          <div class="section">Turn</div>
+          <div class="stepper">
+            <Button id="insp-hidden-turn-less" class="tactile nudge" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+            <div id="insp-hidden-turn-value" class="info reading">0</div>
+            <Button id="insp-hidden-turn-more" class="tactile nudge" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="align-items: flex-end">
+        <div class="half">
+          <div class="section">Brightness</div>
+          <div class="stepper">
+            <Button id="insp-hidden-brightness-less" class="tactile nudge" variant="secondary"><ButtonLabel>-</ButtonLabel></Button>
+            <div id="insp-hidden-brightness-value" class="info reading">0</div>
+            <Button id="insp-hidden-brightness-more" class="tactile nudge" variant="secondary"><ButtonLabel>+</ButtonLabel></Button>
+          </div>
+        </div>
+        <Button id="insp-hidden-restore" class="tactile half" variant="primary"><ButtonLabel>Show real object</ButtonLabel></Button>
+      </div>
+      <div class="status-detail">The box only needs to roughly cover it. Drag its orbs, or tap a size to type it.</div>
     </div>
     <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
       <div id="insp-material-name" class="info">Custom finish</div>

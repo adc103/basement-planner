@@ -69,7 +69,6 @@ flat out float vCenterLength;
 ${CLIP_DECLS}
 ${HIDDEN_CLIP_GLSL}
 uniform bool hiddenMode;
-uniform bool snapshotMode;
 
 // The rest of a splat's data: rotation t1 (xyzw), scales, colour t3.rgb.
 #if PACKED
@@ -118,17 +117,6 @@ void main() {
     float alpha = t0.w;
 #endif
     vec3 viewCenter = (modelViewMatrix * vec4(center, 1.0)).xyz;
-    if (snapshotMode) {
-      READ_REST
-      mat3 R=mat3(modelViewMatrix)*quatToMat3(t1);
-      vec3 x=R[0]*scales.x,y=R[1]*scales.y,z=R[2]*scales.z;
-      float a=x.x*x.x+y.x*y.x+z.x*z.x,b=x.x*x.y+y.x*y.y+z.x*z.y,d=x.y*x.y+y.y*y.y+z.y*z.y;
-      float angle=.5*atan(2.*b,a-d),ca=cos(angle),sa=sin(angle);
-      vec2 u=vec2(ca,sa),v=vec2(-sa,ca);
-      float l0=max(1e-9,a*ca*ca+2.*b*ca*sa+d*sa*sa),l1=max(1e-9,a*sa*sa-2.*b*ca*sa+d*ca*ca);
-      vSplatUv=position.xy*3.;vCenterLength=1e6;vRgba=vec4(t3.rgb,alpha);
-      gl_Position=projectionMatrix*vec4(viewCenter+vec3(u*sqrt(l0)*vSplatUv.x+v*sqrt(l1)*vSplatUv.y,0.),1.);
-    } else {
     // Cheap checks first, from the centre alone: in front of the eye, on screen, seen through a cut.
     vec4 clipCenter = projectionMatrix * vec4(viewCenter, 1.0);
     float clip = 1.4 * clipCenter.w;
@@ -192,7 +180,6 @@ void main() {
         vCenterLength = c;
         vSplatUv = extent * position.xy;
         gl_Position = projectionMatrix * vec4(viewCenter + qa * vSplatUv.x + qb * vSplatUv.y, 1.0);
-    }
     }
     }
 }
@@ -271,7 +258,7 @@ export class CutSplatMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> 
       vertexShader,
       fragmentShader,
       // The clip uniforms are shared with the RevealSystem (same value objects).
-      uniforms: { ...revealClip,...hiddenClip,hiddenMode:{value:!!hidden},snapshotMode:{value:false}, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
+      uniforms: { ...revealClip,...hiddenClip,hiddenMode:{value:!!hidden}, splatData: { value: texture }, renderSize: { value: new Vector2(1, 1) } },
       transparent: false,
       // A splat's quad follows its own axes, so it can face either way.
       side: DoubleSide,

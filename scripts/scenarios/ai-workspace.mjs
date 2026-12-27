@@ -547,7 +547,7 @@ try {
     setState(app, 'showFloorFinishes', false);
     await send('Hide the coffee table in this corner');
     check('no-scan hide previews a planned-finish portal without an unselected wireframe',await waitUntil(()=>{const h=browser('hidden');return h.region&&h.mask&&!h.border&&h.planes&&!h.committed&&!state(app).showFloorFinishes;}));
-    check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('No scan loaded')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
+    check('hide reply reports the no-scan protection and material-free capture context',status()?.includes('Showing your plan instead')&&status().includes('real object is still there')&&browser('status').calls.at(-1).hasCapture===false&&layout(workspace,'.chat-artifact-chip').elements.some(e=>e.text==='Hide: Coffee table'));
     await clickUi('ai-proposal-compare');
     check('Show before restores the physical view',await waitUntil(()=>!browser('hidden').mask&&!browser('hidden').region));
     await clickUi('ai-proposal-compare');

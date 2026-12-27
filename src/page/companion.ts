@@ -106,7 +106,6 @@ function setupAIConnection(doc: Document, activate: () => void): void {
   const model = doc.querySelector<HTMLInputElement>('#ai-model');
   const voiceModel = doc.querySelector<HTMLInputElement>('#ai-voice-model');
   const url = doc.querySelector<HTMLInputElement>('#ai-base-url');
-  const image=doc.querySelector<HTMLInputElement>('#ai-image-model');
   const stt = doc.querySelector<HTMLInputElement>('#ai-stt-model');
   const tts = doc.querySelector<HTMLInputElement>('#ai-tts-model');
   const voiceId = doc.querySelector<HTMLInputElement>('#ai-tts-voice');
@@ -117,7 +116,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
   const signIn = doc.querySelector<HTMLButtonElement>('#ai-openrouter-sign-in');
   const status = doc.getElementById('ai-connection-status');
   const win = doc.defaultView;
-  if (!form || !provider || !key || !model || !voiceModel || !image || !stt || !tts || !voiceId || !url || !preset || !thinking || !reveal || !test || !signIn || !status || !win) return;
+  if (!form || !provider || !key || !model || !voiceModel || !stt || !tts || !voiceId || !url || !preset || !thinking || !reveal || !test || !signIn || !status || !win) return;
   let current = loadAIConfig();
   let lastDefaultVoice = '';
   let request: AbortController | null = null;
@@ -140,7 +139,6 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     voiceModel.value = config.voiceModel ?? '';
     const voice = voiceModels(config);
     stt.value = voice.sttModel;
-    image.value=config.imageModel??'';
     tts.value = voice.ttsModel;
     voiceId.value = voice.ttsVoice;
     lastDefaultVoice = voiceModels({ ...config, ttsVoice: undefined }).ttsVoice;
@@ -167,7 +165,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     test.disabled = false;
   };
   const draft = (): AIConfig => {
-    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, voiceModel: voiceModel.value, baseUrl: url.value, imageModel:image.value, sttModel: stt.value, ttsModel: tts.value, ttsVoice: voiceId.value, thinking: thinking.value });
+    const next = normalizeAIConfig({ provider: provider.value, apiKey: key.value, model: model.value, voiceModel: voiceModel.value, baseUrl: url.value, sttModel: stt.value, ttsModel: tts.value, ttsVoice: voiceId.value, thinking: thinking.value });
     if (next.provider === 'custom' && current.provider === 'custom' && next.baseUrl !== current.baseUrl && next.apiKey === current.apiKey) {
       return { ...next, apiKey: undefined };
     }
@@ -185,7 +183,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     say('Save AI settings to use this configuration in the headset.');
   });
   thinking.addEventListener('change', cancelTest);
-  for (const field of [url, model, voiceModel, key, image, stt, tts, voiceId]) field.addEventListener('input', () => {
+  for (const field of [url, model, voiceModel, key, stt, tts, voiceId]) field.addEventListener('input', () => {
     cancelTest();
     if (field === model && preset.value !== model.value) preset.value = '';
     if (field === tts) {
@@ -256,7 +254,7 @@ function setupAIConnection(doc: Document, activate: () => void): void {
     say('Opening OpenRouter…');
     void Promise.resolve().then(async () => {
       const config = draft();
-      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model,voiceModel: config.voiceModel,imageModel:config.imageModel, sttModel: config.sttModel, ttsModel: config.ttsModel, ttsVoice: config.ttsVoice });
+      const link = await openRouterSignInUrl(win.location.href, win.sessionStorage, { model: config.model,voiceModel: config.voiceModel, sttModel: config.sttModel, ttsModel: config.ttsModel, ttsVoice: config.ttsVoice });
       win.location.assign(link);
     }).catch(() => {
       say('Could not start OpenRouter sign-in. Check that this browser can save site data, or enter an API key.');

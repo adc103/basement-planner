@@ -77,9 +77,6 @@ export class SplatSystem extends createSystem({
   private readonly foveation = new SplatFoveation();
   private readonly restoreFoveation = () => this.foveation.restore();
 
-  get hiddenScan() {
-    return this.cuts.hiddenScan;
-  }
   /** What the scan gives in place of the hidden objects. */
   get hiddenFills() {
     return this.cuts.hidden;
