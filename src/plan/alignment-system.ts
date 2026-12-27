@@ -34,6 +34,7 @@ import { debugLog } from '../app/debug-report.js';
 import { profiler } from '../app/frame-profiler.js';
 import { floorSpaceState } from '../app/floor-space.js';
 import { planSpace, roomState } from '../app/plan-space.js';
+import { uniqueRoomFit } from '../core/physical-memory.js';
 import { RoomLock, type LockAnchor } from './room-lock.js';
 import { segmentPoints, spaceSetupSegments } from '../capture/room-walls.js';
 import {
@@ -149,9 +150,23 @@ export class AlignmentSystem extends createSystem({
     },
     say: (m) => this.withApp((app) => say(app, m)),
     now: () => performance.now(),
+    needsRoomMatch: () => {
+      const p=appContext().session.store.plan;
+      return !!p.roomMemory || p.fixtures.some(f=>f.kind==='real' && f.observation);
+    },
     protectedHandles: () => {
       const session = appContext().session;
       const ids = new Set<string>();
+      // The SDK may own a separate anchor. Only reclaim handles created by
+      // this planner, never someone else's slots on the same Pages origin.
+      const owned=new Set<string>();
+      try {
+        for(let i=0;i<localStorage.length;i++){
+          const key=localStorage.key(i);
+          if(key?.startsWith(KEY_PREFIX)){const value=readHandle(key);if(value)owned.add(value);}
+        }
+      } catch { owned.clear(); }
+      for(const handle of this.session?.persistentAnchors??[]) if(!owned.has(handle))ids.add(handle);
       const protect = (createdAt: string) => {
         const handle = readHandle(KEY_PREFIX + createdAt);
         if (handle) ids.add(handle);
@@ -412,10 +427,11 @@ export class AlignmentSystem extends createSystem({
     refSpace: XRReferenceSpace,
   ): { theta: number; tx: number; tz: number } | null {
     const pose = frame.getPose(a.anchorSpace as XRSpace, refSpace);
-    if (!pose) return null;
+    if (!pose || pose.emulatedPosition) return null;
     const p = pose.transform.position;
     if (![p.x, p.y, p.z].every(Number.isFinite)) return null;
     const { x, y, z, w } = pose.transform.orientation;
+    if (![x,y,z,w].every(Number.isFinite) || 1-2*(x*x+z*z)<.9) return null;
     const ax = 1 - 2 * (y * y + z * z);
     const az = 2 * (x * z - w * y);
     // Test hook (anchorDriftTest): the restored anchor reads back off by a set amount.
@@ -685,6 +701,8 @@ export class AlignmentSystem extends createSystem({
         if (len > u + 1) pieces.push({ a: at(u), b: at(len), thickness: w.thickness });
         return pieces;
       });
+    if (!real.length && plan.roomMemory)
+      for (const {a,b,thickness} of plan.roomMemory.walls) real.push({a,b,thickness:thickness??plan.settings.foundationThickness});
     const segs = spaceSetupSegments(this.queries.planes.entities);
     const room = segs.filter((w) => w.label === 'wall');
     if (real.length < 2) return { error: 'There are no real walls in the plan to fit.' };
@@ -756,6 +774,11 @@ export class AlignmentSystem extends createSystem({
    * records the new offset instead.
    */
   private roomCheck(app: Entity): void {
+    if (this.lock.status==='lost') {
+      this.recoverRoom(app);
+      return;
+    }
+    this.recoveryKey='';
     if ((!this.checkPending && !this.recordPending) || this.lock.status !== 'placed' || this.fitting) return;
     const walls = [...this.queries.planes.entities].length;
     const now = performance.now();
@@ -777,6 +800,47 @@ export class AlignmentSystem extends createSystem({
         // Moved since the fit's inputs, even in this frame (a hand placement): the fit no longer applies.
         if (('error' in fit && fit.error === 'moved') || ('was' in fit && movedSince(fit.was))) return;
         this.finishRoomCheck(app, fit, recording);
+      };
+    });
+  }
+
+  private recoveryKey='';
+  private recoverySince=0;
+  private recoveryTried=false;
+
+  // Lost persistent handles can follow a headset reset. Require one unique,
+  // high-coverage structural fit. Never use furniture as a room anchor.
+  private recoverRoom(app:Entity) {
+    const {store,review,aiRequestPending}=appContext().session;
+    const plan=store.plan;
+    if (!this.session || !this.frame || !this.refSpace || this.fitting || review.activeProposal || aiRequestPending ||
+        !(plan.roomMemory || plan.fixtures.some(f=>f.kind==='real' && f.observation))) return;
+    const count=Array.from(this.queries.planes.entities).length;
+    const key=[plan.createdAt,this.seenResets,count,this.alignAttempt].join('|');
+    if (key!==this.recoveryKey) {
+      this.recoveryKey=key;
+      this.recoverySince=performance.now();
+      this.recoveryTried=false;
+      return;
+    }
+    if(count<4 || this.recoveryTried || performance.now()-this.recoverySince<ROOM_CHECK_SETTLE_MS)return;
+    this.recoveryTried=true;
+    const session=this.session, attempt=this.alignAttempt, reset=floorSpaceState.resets;
+    void this.roomFit().then(fit=>{
+      if(session!==this.session || attempt!==this.alignAttempt)return;
+      this.fitDone=()=>{
+        if (this.lock.status!=='lost' || session!==this.session || !this.frame || !this.refSpace ||
+            reset!==floorSpaceState.resets || attempt!==this.alignAttempt || store.plan!==plan ||
+            appContext().session.store!==store || app.getValue(AppState,'tool')===Tool.Align ||
+            app.getValue(AppState,'cornerAlignRequested') || app.getValue(AppState,'realignRequested') ||
+            Array.from(this.queries.planes.entities).length!==count) return;
+        if ('error' in fit || movedSince(fit.was) || !uniqueRoomFit(fit.best,fit.close.length)) {
+          say(app,'Saved room uncertain. Use Setup > Align to confirm its position.');
+          return;
+        }
+        const offset=readOffset(ROOMFIT_PREFIX+plan.createdAt);
+        const pose=offset?composePose(fit.best.pose,invertPose(offset)):fit.best.pose;
+        this.applyFit({...fit.best,pose},'Room matched. Saved a new room anchor.','recovered',false);
       };
     });
   }

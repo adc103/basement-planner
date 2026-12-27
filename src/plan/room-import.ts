@@ -9,7 +9,8 @@ import { createSystem, XRMesh, XRPlane, type Entity } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
 import { worldToPlan } from '../core/alignment.js';
-import { replaceExistingWalls } from '../core/ops.js';
+import { furniture, reconcileFurniture, sameLayout } from '../core/physical-memory.js';
+import { replaceExistingWalls, wallEnds } from '../core/ops.js';
 import { scanSignature, wallsFromScan, type ScanPlane } from '../core/roomScan.js';
 import { mToIn } from '../core/units.js';
 import { collectPlanes, scanFixtureItems } from './space-setup.js';
@@ -108,7 +109,9 @@ export class RoomImportSystem extends createSystem({
     if (session.aiRequestPending || session.review.activeProposal) return;
     const { store } = session;
     const plan = store.plan;
-    if (!plan.walls.some((w) => w.kind === 'existing' && w.source === 'scan')) return;
+    const imported=plan.walls.filter(w=>w.kind==='existing' && w.source==='scan');
+    const memoryOnly=!imported.length;
+    if (!this.world.renderer.xr.getSession() || session.comparison || this.elapsed-this.changedAt<SETTLE_S) return;
     const planes = collectPlanes(this.queries.planes.entities);
     // Only from a real look at this room: no planes (session ended, data
     // gone) or a different room's walls leave the saved pictures alone.
@@ -118,10 +121,35 @@ export class RoomImportSystem extends createSystem({
       (w) => ({ p: worldToPlan(transform, { x: w.x, z: w.z }), y: w.y }),
       plan.settings.foundationThickness,
     );
-    if (seen.walls.length < 2 || scanSignature(seen.walls, []) !== plan.settings.scanSignature) return;
+    if (seen.walls.length < 3) return;
+    const walls=seen.walls.map(({a,b,thickness})=>({a,b,thickness}));
+    const reference=memoryOnly ? plan.roomMemory?.walls : imported.map(w=>wallEnds(plan,w));
+    if (reference && scanSignature(walls,[])!==plan.settings.scanSignature && !sameLayout(reference,walls)) return;
     const floorY = floorHeight(planes);
     const detected = fixturesFromScan(plan, scanFixtureItems(planes, this.queries.meshes.entities, floorY));
-    const key = JSON.stringify(detected);
+    // Require the same set twice. Planes and boxes can arrive on different frames.
+    const key=JSON.stringify([plan.createdAt,roomState.alignmentEpoch,memoryOnly,detected.map(f=>f.scanKey)]);
+    // Motion below sensor noise should not churn the undo stack or autosave.
+    const previous=memoryOnly?plan.roomMemory?.objects:plan.fixtures;
+    const boxes=detected.filter(furniture);
+    const stable=previous?.filter(furniture).filter(f=>f.observation?.state==='seen')??[];
+    if (memoryOnly && stable.length===boxes.length && boxes.every(b=>stable.some(f=>{
+      const o=f.observation!;
+      return o.category===b.category && Math.hypot(o.x-b.x,o.y-b.y,o.z-b.z)<.5 &&
+        Math.max(Math.abs(o.width-b.width),Math.abs(o.depth-b.depth),Math.abs(o.height-b.height))<.5 &&
+        b.shape==='box' && Math.abs(Math.sin(o.yaw-b.yaw))<.01;
+    }))) return;
+    if (key!==this.pendingKey) {this.pendingKey=key;return;}
+    if (memoryOnly) {
+      if (!boxes.length || this.fixturesKey===key) return;
+      if(store.refreshScanFixtures(snapshot=>{
+        if (snapshot.createdAt!==plan.createdAt || snapshot.walls.some(w=>w.source==='scan')) return snapshot.fixtures;
+        const old=snapshot.roomMemory?.objects??[];
+        const next=reconcileFurniture(old,boxes,snapshot.settings.ignoredScanFixtures);
+        return JSON.stringify(old)===JSON.stringify(next)?old:next;
+      },reference??walls)) this.fixturesKey=key;
+      return;
+    }
     const wallsKey = plan.walls.map((w) => w.id).join(',');
     if (key === this.fixturesKey && wallsKey === this.fixturesWalls) return;
     const first = this.fixturesKey === null;
@@ -149,8 +177,10 @@ export class RoomImportSystem extends createSystem({
     // confirmation. A host-wall split can reattach fixtures without adding any.
     // A background refresh: a passing notice, never in place of what you just did.
     if (!first && !app.getValue(AppState, 'chain'))
-      statusBus.confirm(`Space Setup's wall fixtures updated: ${items.length} on the real walls.`, performance.now());
+      statusBus.confirm(store.plan.fixtures.some(f=>f.observation && f.observation.state!=='seen')
+        ? 'Room updated. Unconfirmed furniture kept at its last location.' : 'Room furniture updated.', performance.now());
   }
+  private pendingKey='';
   private fixturesAt = 0;
   private fixturesKey: string | null = null;
   private fixturesWalls = '';
@@ -200,6 +230,7 @@ export class RoomImportSystem extends createSystem({
       const detected = fixturesFromScan(d, scanFixtureItems(planes, this.queries.meshes.entities, result.floorY ?? 0));
       d.fixtures = reconcileScanFixtures(d, detected);
       wallFixtures = fixtureWallItems(d).length;
+      delete d.roomMemory;
       d.settings.scanSignature = signature;
       // New walls go up to the ceiling that Space Setup measured (the ceiling tool can refine it).
       if (height !== settings.wallHeight && height > 72 && height < 180) d.settings.wallHeight = height;

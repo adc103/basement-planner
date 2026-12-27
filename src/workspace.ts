@@ -353,10 +353,10 @@ export class WorkspaceSystem extends createSystem({
       const reading=this.markings.preview.context();
       if(this.busy||!reading||review.activeProposal||!roomState.ready)return;
       const blocked=store.blocked.count;
-      store.edit('Save measured spans',d=>saveSpans(d,reading));
+      const linked=store.edit('Save measured spans',d=>saveSpans(d,reading));
       if(store.blocked.count!==blocked)return this.say('Could not save the measurements.','error');
       this.noteRevision=this.markings.preview.revision;
-      this.roomNote='Saved as tape lines in this plan.';
+      this.roomNote=linked?'Saved and linked to this room object.':'Saved as tape lines in this plan.';
       feedback.emit('tap','right');
     });
     on('room-ask',app=>{this.voice.playback.unlock();void this.speak(app);});

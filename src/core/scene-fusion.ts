@@ -68,13 +68,19 @@ export function fuseScene(planes: ScanPlane[], boxes: ScanBox[]): ScanBox[] {
 // An imported box already participates in collision checks. Require a unique
 // physical match, including yaw, before linking the scan to the plan.
 export function importedFixture(plan:Plan,o:AIDetectedObject) {
+  return observedFixture(plan.fixtures,o);
+}
+
+export function observedFixture(fixtures:Plan['fixtures'],o:AIDetectedObject) {
   if (!o.footprint || !o.size[2]) return;
   // Imports measure from the scan floor and clip below-floor bounds.
   // Keep physical observations in XR space for the pointer and camera.
   const base=Math.max(0,o.center[2]-o.size[2]/2-(o.floorIn??0));
   const top=o.center[2]+o.size[2]/2-(o.floorIn??0);
-  const found=plan.fixtures.filter(f=>{
-    if (f.source!=='scan'||f.kind!=='real'||f.shape!=='box'||f.category!==o.label||
+  const found=fixtures.filter(item=>{
+    if (item.kind!=='real'||item.shape!=='box'||(!item.scanKey && item.source!=='scan')) return false;
+    const f=item.observation??item;
+    if (f.category!==o.label||
         Math.abs(f.z-base)>1 || Math.abs(f.z+f.height-top)>1) return false;
     const c=Math.cos(f.yaw),s=Math.sin(f.yaw);
     return o.footprint!.every(p=>{

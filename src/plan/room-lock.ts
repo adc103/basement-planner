@@ -37,6 +37,7 @@ export interface LockDeps {
   log(message: string): void;
   say(message: string): void;
   now(): number;
+  needsRoomMatch?(): boolean;
   protectedHandles?(): ReadonlySet<string>;
 }
 /** A pose read from an anchor this frame: the plan transform it gives, or null when not tracked. */
@@ -132,6 +133,11 @@ export class RoomLock {
       // After a reset: the anchor we had, waiting for its pose in the new space.
       this.status = 'restoring';
       this.restoringSince = this.deps.now();
+      return;
+    }
+    if (!handle && this.deps.needsRoomMatch?.()) {
+      this.status='lost';
+      this.reason='Checking the saved room against Space Setup.';
       return;
     }
     if (!handle) {

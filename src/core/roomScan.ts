@@ -1,3 +1,4 @@
+import { furniture, reconcileFurniture } from './physical-memory.js';
 import { boxFixture, rectFixture, type Fixture, type Plan } from './plan.js';
 import { attachWallItems, isWallArtLabel, type ScanItem } from './wallItems.js';
 import { add, dist, intersectLines, norm, scale, sub, type Vec2 } from './geom2d.js';
@@ -486,8 +487,11 @@ export function fixturesFromScan(plan: Plan, items: ScanItem[]): Fixture[] {
 }
 
 export function reconcileScanFixtures(plan: Plan, detected: Fixture[]): Fixture[] {
-  const kept = plan.fixtures.filter((f) => f.source !== 'scan' || f.locked);
+  const previous=plan.fixtures.filter(furniture);
+  const objects=reconcileFurniture(previous.length?previous:plan.roomMemory?.objects??[],
+    detected.filter(furniture),plan.settings.ignoredScanFixtures);
+  const kept = plan.fixtures.filter((f) => !furniture(f) && (f.source !== 'scan' || f.locked));
   const retained = new Set(kept.map((f) => f.scanKey));
   const ignored = new Set(plan.settings.ignoredScanFixtures);
-  return [...kept, ...detected.filter((f) => !retained.has(f.scanKey) && f.scanKey && !ignored.has(f.scanKey))];
+  return [...kept, ...objects, ...detected.filter((f) => !furniture(f) && !retained.has(f.scanKey) && f.scanKey && !ignored.has(f.scanKey))];
 }

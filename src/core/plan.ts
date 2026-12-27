@@ -217,6 +217,12 @@ const fixtureFields = {
   source: z.enum(['scan', 'manual']).default('manual'),
   /** Signature of the detected object, retained when a person edits it. */
   scanKey: z.string().optional(),
+  // Last raw box is separate from the editable fixture. All coordinates are plan inches.
+  observation: z.object({
+    x:z.number(),y:z.number(),z:z.number(),yaw:z.number(),
+    width:z.number().positive(),depth:z.number().positive(),height:z.number().positive(),
+    category:z.string(), state:z.enum(['seen','missing','ambiguous']),
+  }).optional(),
   assetId: z.string().optional(),
   materialId: z.string().optional(),
   ...elementFields,
@@ -326,6 +332,9 @@ export const MeasureSchema = z.object({
   a: Point3Schema,
   b: Point3Schema,
   /** What a real tape measure says for this distance (for checking accuracy), inches. */
+  subject: z.string().max(100).optional(),
+  physicalId: z.string().optional(),
+  adjusted: z.boolean().optional(),
   truth: z.number().positive().nullable().default(null),
 });
 export type Measure = z.infer<typeof MeasureSchema>;
@@ -400,6 +409,8 @@ export const PlanSchema = z.object({
   openings: z.array(OpeningSchema).default([]),
   cutouts: z.array(CutoutSchema).default([]),
   fixtures: z.array(FixtureSchema).default([]),
+  // Before importing walls, remember furniture without inserting it in the design.
+  roomMemory: z.object({objects:z.array(FixtureSchema),walls:z.array(z.object({a:PointSchema,b:PointSchema,thickness:z.number().positive().optional()}))}).optional(),
   models: z.record(ModelIdSchema, ProceduralModelSchema).default({}),
   materials: z.record(MaterialIdSchema, CustomMaterialSchema).default({}),
   hiddenRegions: z.array(HiddenRegionSchema).default([]),

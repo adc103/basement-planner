@@ -1,4 +1,4 @@
-import { importedFixture } from './scene-fusion.js';
+import { importedFixture, observedFixture } from './scene-fusion.js';
 import { coveredByHiddenRegion } from './hidden-regions.js';
 import { isScriptModel } from './proceduralModel.js';
 import { worldToPlan, type PlanTransform } from './alignment.js';
@@ -243,6 +243,11 @@ export function buildAIContext(
     swing: o.swing,
     locked: o.locked,
   }));
+  const links=new Map(detectedObjects.map(o=>[o,importedFixture(plan,o)?.id]));
+  const memoryLinks=new Map(detectedObjects.map(o=>[o,observedFixture(plan.roomMemory?.objects??[],o)?.id]));
+  const seen=new Set([...links.values(),...memoryLinks.values()]);
+  const status=(f:Plan['fixtures'][number])=>seen.has(f.id)?'observed':
+    f.observation?.state==='ambiguous'?'ambiguous':'last known';
   const fixtures = sorted(plan.fixtures).map((f) => {
     const poly = fixtureFootprint(plan, f);
     const xs = poly.length ? poly.map((p) => p.x) : [f.x];
@@ -256,6 +261,7 @@ export function buildAIContext(
       kind: f.kind,
       locked: f.locked,
       source: f.source,
+      ...(f.scanKey && {physicalStatus:status(f),corrected:f.source==='manual'}),
       attachment: f.attachment,
       yaw: f.shape === 'box' ? f.yaw : undefined,
       size: [f.width, f.depth, top - f.z].map(inches),
@@ -360,7 +366,8 @@ export function buildAIContext(
       side: f.attachment.kind === 'wall' ? f.attachment.side : null,
       planningEnvelope: [Math.max(30, inches(f.width)), 36, Math.max(78, inches(fixtureTop(plan, f)))],
     }));
-  const measures = sorted(plan.measures).map(({ id, a, b, truth }) => ({
+  const measures = sorted(plan.measures).map(({ id, a, b, truth,subject,physicalId,adjusted }) => ({
+    ...(subject && {subject}), ...(physicalId && {physicalId}), ...(adjusted && {adjusted}),
     id,
     a: [a.x, a.y, a.z].map(inches),
     b: [b.x, b.y, b.z].map(inches),
@@ -369,6 +376,9 @@ export function buildAIContext(
   }));
   return {
     designBrief: plan.designBrief,
+    ...(plan.roomMemory?.objects.length && {rememberedObjects:plan.roomMemory.objects
+      .filter(f=>!seen.has(f.id)).slice(0,64).map(f=>({id:f.id,label:f.label,physicalStatus:status(f),
+        center:[f.x,f.y,f.z+f.height/2].map(inches),size:[f.width,f.depth,f.height].map(inches)}))}),
     measures,
     revision: [plan.createdAt, plan.updatedAt],
     units: 'in',
@@ -402,7 +412,8 @@ export function buildAIContext(
             .filter((object) => !plan.hiddenRegions.some((r) => coveredByHiddenRegion(r, object.center, object.size, object.footprint)))
             .map((object) => ({
               ...object,
-              fixtureId: importedFixture(plan,object)?.id,
+              fixtureId: links.get(object),
+              ...(memoryLinks.get(object) && {physicalId:memoryLinks.get(object)}),
               ...(object.footprint && {footprint:object.footprint.map(p=>[inches(p.x),inches(p.y)])}),
               ...(object.yaw!=null && {yaw:Math.round(object.yaw*10000)/10000}),
               ...(object.floorIn!=null && {floorIn:inches(object.floorIn)}),

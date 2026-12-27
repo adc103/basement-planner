@@ -54,7 +54,7 @@ export class MeasurementPreview{
   usePlan(id:string){
     let cache:Storage|undefined;
     try{cache=localStorage;}catch{ /* storage disabled */ }
-    this.memory=id?new ObjectMemory(cache,id):undefined;
+    this.memory=id?new ObjectMemory(cache,id,()=>appContext().session.store.plan):undefined;
   }
   forget(){this.memory?.clear();this.reset();}
   get rechecking(){return this.active&&!!this.check&&!this.check.done&&!this.changed;}

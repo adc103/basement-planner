@@ -97,11 +97,15 @@ export class PlanStore {
    * snapshot too, since positional array patches may point at different items
    * after a scan changes the fixture list.
    */
-  refreshScanFixtures(reconcile: (plan: Plan) => Fixture[]): boolean {
+  refreshScanFixtures(reconcile: (plan: Plan) => Fixture[], memoryWalls?:NonNullable<Plan['roomMemory']>['walls']): boolean {
     if (this.group) return false;
     const previous = this._plan;
     const refresh = (plan: Plan): Plan => {
       const fixtures = reconcile(plan);
+      if (memoryWalls) {
+        if (fixtures === plan.fixtures || fixtures === plan.roomMemory?.objects) return plan;
+        return produce(plan,draft=>{draft.roomMemory={objects:fixtures,walls:memoryWalls};});
+      }
       return fixtures === plan.fixtures ? plan : produce(plan, draft => { draft.fixtures = fixtures; });
     };
     const current = refresh(previous);
