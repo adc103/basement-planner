@@ -169,6 +169,7 @@ export class SplatSystem extends createSystem({
       this.upright.quaternion,
       this.world.camera,
       planSpace,
+      hiddenPortalState.inView,
     );
     this.root.visible = shows || hidden;
     const { session } = appContext();

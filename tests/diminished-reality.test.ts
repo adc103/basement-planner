@@ -125,7 +125,7 @@ it('keeps whole-floor visibility off when a hidden region uses a planned floor f
  try {
    roomState.ready = true;
    system.update();
-   expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number), '', '');
+   expect(paint).toHaveBeenCalledWith(true, expect.any(Vector3), false, '', expect.any(Number), '', '', undefined);
    expect(app.setValue.mock.calls.some(([, field]) => field === 'showFloorFinishes')).toBe(false);
  } finally { roomState.ready = ready; session.dispose(); }
 });

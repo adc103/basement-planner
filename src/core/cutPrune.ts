@@ -232,17 +232,44 @@ export function applyPruneMask(data: Float32Array, keep: Uint8Array): Float32Arr
   return out;
 }
 
+/** An eye's view as the kernel needs it, and the coarse grid of pixels that count. */
+export interface EyeView {
+  eye: V3;
+  right: V3;
+  up: V3;
+  fwd: V3;
+}
+export interface EyeGrid {
+  mask: Uint8Array;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+export const GRID_W = Math.ceil(EYE_W / STEP), GRID_H = Math.ceil(EYE_H / STEP);
+export function eyeView(eye: V3, center: V3, worldUp: V3): EyeView {
+  const fwd = norm(sub(center, eye)), right = norm(cross(fwd, worldUp));
+  return { eye, right, up: cross(right, fwd), fwd };
+}
+/** View space as three.js: x right, y up, looking down -z. */
+export const toView = (v: EyeView, p: V3): V3 => {
+  const d = sub(p, v.eye);
+  return [dot(d, v.right), dot(d, v.up), -dot(d, v.fwd)];
+};
+/** A view-space point on the grid, in cells. */
+export const toCell = (v: V3): [number, number] => [((v[0] / -v[2]) * FX + EYE_W / 2) / STEP, ((v[1] / -v[2]) * FY + EYE_H / 2) / STEP];
+/** The direction through a grid position (cells, fractions allowed). */
+export const cellRay = (v: EyeView, x: number, y: number): V3 => {
+  const a = (x * STEP - EYE_W / 2) / FX, b = (y * STEP - EYE_H / 2) / FY;
+  return [v.right[0] * a + v.up[0] * b + v.fwd[0], v.right[1] * a + v.up[1] * b + v.fwd[1], v.right[2] * a + v.up[2] * b + v.fwd[2]];
+};
+/** Whether a view-space centre is near enough to the picture to draw, as CutSplatMesh tests it. */
+export const inPicture = (v: V3): boolean => v[2] < 0 && Math.abs(v[0] / TAN_X) <= -1.4 * v[2] && Math.abs(v[1] / TAN_Y) <= -1.4 * v[2];
+
 /** Draws the set from one eye through one hole, front to back, raising each splat's largest share. False if the hole can't be seen from there. */
 function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V3, share: Float32Array): boolean {
-  const fwd = norm(sub(hole.center, eye));
-  const right = norm(cross(fwd, worldUp));
-  const up = cross(right, fwd);
-  // View space as three.js: x right, y up, looking down -z.
-  const view = (p: V3): V3 => {
-    const d = sub(p, eye);
-    return [dot(d, right), dot(d, up), -dot(d, fwd)];
-  };
-  const viewDir = (d: V3): V3 => [dot(d, right), dot(d, up), -dot(d, fwd)];
+  const eyeV = eyeView(eye, hole.center, worldUp), { right, up, fwd } = eyeV;
+  const view = (p: V3): V3 => toView(eyeV, p);
   const px = (v: V3): [number, number] => [(v[0] / -v[2]) * FX + EYE_W / 2, (v[1] / -v[2]) * FY + EYE_H / 2];
   // The hole on screen: bounded by its outline on both faces of the slab.
   const outlinePx: [number, number][] = [];
@@ -254,7 +281,7 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
       outlinePx.push(px(v));
     }
   }
-  const gw = Math.ceil(EYE_W / STEP), gh = Math.ceil(EYE_H / STEP);
+  const gw = GRID_W, gh = GRID_H;
   const mask = new Uint8Array(gw * gh);
   let any = false;
   const minX = Math.max(0, Math.floor(Math.min(...outlinePx.map((p) => p[0])) / STEP)), maxX = Math.min(gw - 1, Math.floor(Math.max(...outlinePx.map((p) => p[0])) / STEP));
@@ -271,7 +298,7 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
     }
   }
   if (!any) return false;
-  const T = new Float32Array(gw * gh).fill(1);
+  const T = new Float32Array(gw * gh).fill(1), grid = { mask, minX, maxX, minY, maxY };
   // Front to back: the set is stored back to front.
   for (let k = n - 1; k >= 0; k--) {
     const f = k * FLOATS_PER_SPLAT;
@@ -279,94 +306,100 @@ function drawFrom(data: Float32Array, n: number, eye: V3, hole: Hole, worldUp: V
     // The live see-through clip, exactly: both faces of the slab.
     if (!holeShows(hole, eye, c)) continue;
     const vc = view(c);
-    const cw = -vc[2];
-    if (cw <= 0 || Math.abs(vc[0] / TAN_X) > 1.4 * cw || Math.abs(vc[1] / TAN_Y) > 1.4 * cw) continue;
-    // CutSplatMesh's kernel: R = view rotation x splat rotation.
-    const qx = data[f + 4]!, qy = data[f + 5]!, qz = data[f + 6]!, qw = data[f + 7]!;
-    const R: V3[] = [
-      viewDir([1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz), 2 * (qx * qz - qw * qy)]),
-      viewDir([2 * (qx * qy - qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx)]),
-      viewDir([2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)]),
-    ];
-    const p: V3 = [dot(vc, R[0]!), dot(vc, R[1]!), dot(vc, R[2]!)];
-    const sc: V3 = [data[f + 8]!, data[f + 9]!, data[f + 10]!];
-    const add = (0.1 * dot(p, p)) / (FX * FY);
-    const fs: V3 = [Math.sqrt(sc[0] * sc[0] + add), Math.sqrt(sc[1] * sc[1] + add), Math.sqrt(sc[2] * sc[2] + add)];
-    const wh: V3 = [p[0] / fs[0], p[1] / fs[1], p[2] / fs[2]];
-    const cl = Math.max(Math.hypot(wh[0], wh[1], wh[2]), 1e-6);
-    let op = (data[f + 3]! * Math.hypot(p[0] * sc[1] * sc[2], p[1] * sc[2] * sc[0], p[2] * sc[0] * sc[1])) / (fs[0] * fs[1] * fs[2] * cl);
-    if (!(cl > 1e-5 && op >= 0.0625)) continue;
-    const nn: V3 = [wh[0] / cl, wh[1] / cl, wh[2] / cl];
-    const sz = nn[2] > 0 ? 1 : -1;
-    const v: V3 = [nn[0], nn[1], nn[2] + sz];
-    const vv = dot(v, v);
-    const lu: V3 = [fs[0] * ((2 * v[0] * v[0]) / vv - 1) * sz, fs[1] * ((2 * v[1] * v[0]) / vv) * sz, fs[2] * ((2 * v[2] * v[0]) / vv) * sz];
-    const lw: V3 = [fs[0] * ((2 * v[0] * v[1]) / vv), fs[1] * ((2 * v[1] * v[1]) / vv - 1), fs[2] * ((2 * v[2] * v[1]) / vv)];
-    const rot = (q: V3): V3 => [R[0]![0] * q[0] + R[1]![0] * q[1] + R[2]![0] * q[2], R[0]![1] * q[0] + R[1]![1] * q[1] + R[2]![1] * q[2], R[0]![2] * q[0] + R[1]![2] * q[1] + R[2]![2] * q[2]];
-    const u = rot(lu), ww = rot(lw);
-    const a2 = dot(u, u), b2 = dot(u, ww), d2 = dot(ww, ww);
-    const ang = Math.abs(a2 - d2) + Math.abs(b2) > 1e-16 ? 0.5 * Math.atan2(2 * b2, a2 - d2) : 0;
-    const ca = Math.cos(ang), sa = Math.sin(ang);
-    const kk = 9 - 9 / (255 * op);
-    if (!(kk > 0 && cl * cl > kk)) continue;
-    if (op < 0.2) op *= 1 - Math.min(1, Math.max(0, (cw - 5) / 4));
-    if (op < 0.0625) continue;
-    const e = Math.sqrt((kk * cl * cl) / (cl * cl - kk));
-    const A: V3 = [(u[0] * ca + ww[0] * sa) * e, (u[1] * ca + ww[1] * sa) * e, (u[2] * ca + ww[2] * sa) * e];
-    const B: V3 = [(-u[0] * sa + ww[0] * ca) * e, (-u[1] * sa + ww[1] * ca) * e, (-u[2] * sa + ww[2] * ca) * e];
-    // Its quad on the coarse grid; each sample's alpha from the kernel.
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, behind = false;
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      const q: V3 = [vc[0] + A[0] * sx + B[0] * sy, vc[1] + A[1] * sx + B[1] * sy, vc[2] + A[2] * sx + B[2] * sy];
-      if (q[2] >= -0.01) behind = true;
-      const s = px(q);
-      x0 = Math.min(x0, s[0]);
-      x1 = Math.max(x1, s[0]);
-      y0 = Math.min(y0, s[1]);
-      y1 = Math.max(y1, s[1]);
-    }
-    if (behind) continue;
-    const gx0 = Math.max(minX, Math.floor(x0 / STEP)), gx1 = Math.min(maxX, Math.floor(x1 / STEP));
-    const gy0 = Math.max(minY, Math.floor(y0 / STEP)), gy1 = Math.min(maxY, Math.floor(y1 / STEP));
-    const nrm = cross(A, B), nd = dot(nrm, vc);
-    const AA = dot(A, A), BB = dot(B, B), AB = dot(A, B), det = AA * BB - AB * AB;
-    if (!(Math.abs(det) > 1e-18)) continue;
-    let hitAny = false;
-    let best = share[k]!;
-    for (let gy = gy0; gy <= gy1; gy++) {
-      for (let gx = gx0; gx <= gx1; gx++) {
-        const idx = gy * gw + gx;
-        if (!mask[idx]) continue;
-        const ray: V3 = [((gx + 0.5) * STEP - EYE_W / 2) / FX, ((gy + 0.5) * STEP - EYE_H / 2) / FY, -1];
-        const rd = dot(nrm, ray);
-        if (Math.abs(rd) < 1e-12) continue;
-        const tt = nd / rd;
-        if (!(tt > 0)) continue;
-        const dx = ray[0] * tt - vc[0], dy = ray[1] * tt - vc[1], dz = ray[2] * tt - vc[2];
-        const da = dx * A[0] + dy * A[1] + dz * A[2], db = dx * B[0] + dy * B[1] + dz * B[2];
-        const x = (BB * da - AB * db) / det, y = (AA * db - AB * da) / det;
-        if (x < -1 || x > 1 || y < -1 || y > 1) continue;
-        const radial = (x * x + y * y) * e * e;
-        const dd = radial / (1 + radial / (cl * cl));
-        const al = op * (1 - dd / 9);
-        if (al < 1 / 255) continue;
-        hitAny = true;
-        const wgt = T[idx]! * al;
-        if (wgt > best) best = wgt;
-        T[idx]! *= 1 - Math.min(al, 0.99);
-      }
-    }
-    // Smaller than a sample: judged at its centre's sample.
-    if (!hitAny) {
-      const s = px(vc);
-      const gx = Math.floor(s[0] / STEP), gy = Math.floor(s[1] / STEP);
-      if (gx >= minX && gx <= maxX && gy >= minY && gy <= maxY && mask[gy * gw + gx]) {
-        const idx = gy * gw + gx;
-        best = Math.max(best, T[idx]! * op);
-        T[idx]! *= 1 - Math.min(op, 0.99);
-      }
-    }
-    share[k] = best;
+    if (inPicture(vc)) drawSplat(data, k, eyeV, vc, grid, T, share);
   }
   return true;
+}
+
+/** Draws splat k (its centre at vc in view space) into the grid's transmittance T, raising its largest share. */
+export function drawSplat(data: Float32Array, k: number, eyeV: EyeView, vc: V3, grid: EyeGrid, T: Float32Array, share: Float32Array): void {
+  const { right, up, fwd } = eyeV, { mask, minX, maxX, minY, maxY } = grid, gw = GRID_W, f = k * FLOATS_PER_SPLAT, cw = -vc[2];
+  const viewDir = (d: V3): V3 => [dot(d, right), dot(d, up), -dot(d, fwd)];
+  const px = (v: V3): [number, number] => [(v[0] / -v[2]) * FX + EYE_W / 2, (v[1] / -v[2]) * FY + EYE_H / 2];
+  // CutSplatMesh's kernel: R = view rotation x splat rotation.
+  const qx = data[f + 4]!, qy = data[f + 5]!, qz = data[f + 6]!, qw = data[f + 7]!;
+  const R: V3[] = [
+    viewDir([1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz), 2 * (qx * qz - qw * qy)]),
+    viewDir([2 * (qx * qy - qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx)]),
+    viewDir([2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)]),
+  ];
+  const p: V3 = [dot(vc, R[0]!), dot(vc, R[1]!), dot(vc, R[2]!)];
+  const sc: V3 = [data[f + 8]!, data[f + 9]!, data[f + 10]!];
+  const add = (0.1 * dot(p, p)) / (FX * FY);
+  const fs: V3 = [Math.sqrt(sc[0] * sc[0] + add), Math.sqrt(sc[1] * sc[1] + add), Math.sqrt(sc[2] * sc[2] + add)];
+  const wh: V3 = [p[0] / fs[0], p[1] / fs[1], p[2] / fs[2]];
+  const cl = Math.max(Math.hypot(wh[0], wh[1], wh[2]), 1e-6);
+  let op = (data[f + 3]! * Math.hypot(p[0] * sc[1] * sc[2], p[1] * sc[2] * sc[0], p[2] * sc[0] * sc[1])) / (fs[0] * fs[1] * fs[2] * cl);
+  if (!(cl > 1e-5 && op >= 0.0625)) return;
+  const nn: V3 = [wh[0] / cl, wh[1] / cl, wh[2] / cl];
+  const sz = nn[2] > 0 ? 1 : -1;
+  const v: V3 = [nn[0], nn[1], nn[2] + sz];
+  const vv = dot(v, v);
+  const lu: V3 = [fs[0] * ((2 * v[0] * v[0]) / vv - 1) * sz, fs[1] * ((2 * v[1] * v[0]) / vv) * sz, fs[2] * ((2 * v[2] * v[0]) / vv) * sz];
+  const lw: V3 = [fs[0] * ((2 * v[0] * v[1]) / vv), fs[1] * ((2 * v[1] * v[1]) / vv - 1), fs[2] * ((2 * v[2] * v[1]) / vv)];
+  const rot = (q: V3): V3 => [R[0]![0] * q[0] + R[1]![0] * q[1] + R[2]![0] * q[2], R[0]![1] * q[0] + R[1]![1] * q[1] + R[2]![1] * q[2], R[0]![2] * q[0] + R[1]![2] * q[1] + R[2]![2] * q[2]];
+  const u = rot(lu), ww = rot(lw);
+  const a2 = dot(u, u), b2 = dot(u, ww), d2 = dot(ww, ww);
+  const ang = Math.abs(a2 - d2) + Math.abs(b2) > 1e-16 ? 0.5 * Math.atan2(2 * b2, a2 - d2) : 0;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const kk = 9 - 9 / (255 * op);
+  if (!(kk > 0 && cl * cl > kk)) return;
+  if (op < 0.2) op *= 1 - Math.min(1, Math.max(0, (cw - 5) / 4));
+  if (op < 0.0625) return;
+  const e = Math.sqrt((kk * cl * cl) / (cl * cl - kk));
+  const A: V3 = [(u[0] * ca + ww[0] * sa) * e, (u[1] * ca + ww[1] * sa) * e, (u[2] * ca + ww[2] * sa) * e];
+  const B: V3 = [(-u[0] * sa + ww[0] * ca) * e, (-u[1] * sa + ww[1] * ca) * e, (-u[2] * sa + ww[2] * ca) * e];
+  // Its quad on the coarse grid; each sample's alpha from the kernel.
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, behind = false;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+    const q: V3 = [vc[0] + A[0] * sx + B[0] * sy, vc[1] + A[1] * sx + B[1] * sy, vc[2] + A[2] * sx + B[2] * sy];
+    if (q[2] >= -0.01) behind = true;
+    const s = px(q);
+    x0 = Math.min(x0, s[0]);
+    x1 = Math.max(x1, s[0]);
+    y0 = Math.min(y0, s[1]);
+    y1 = Math.max(y1, s[1]);
+  }
+  if (behind) return;
+  const gx0 = Math.max(minX, Math.floor(x0 / STEP)), gx1 = Math.min(maxX, Math.floor(x1 / STEP));
+  const gy0 = Math.max(minY, Math.floor(y0 / STEP)), gy1 = Math.min(maxY, Math.floor(y1 / STEP));
+  const nrm = cross(A, B), nd = dot(nrm, vc);
+  const AA = dot(A, A), BB = dot(B, B), AB = dot(A, B), det = AA * BB - AB * AB;
+  if (!(Math.abs(det) > 1e-18)) return;
+  let hitAny = false;
+  let best = share[k]!;
+  for (let gy = gy0; gy <= gy1; gy++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const idx = gy * gw + gx;
+      if (!mask[idx]) continue;
+      const ray: V3 = [((gx + 0.5) * STEP - EYE_W / 2) / FX, ((gy + 0.5) * STEP - EYE_H / 2) / FY, -1];
+      const rd = dot(nrm, ray);
+      if (Math.abs(rd) < 1e-12) continue;
+      const tt = nd / rd;
+      if (!(tt > 0)) continue;
+      const dx = ray[0] * tt - vc[0], dy = ray[1] * tt - vc[1], dz = ray[2] * tt - vc[2];
+      const da = dx * A[0] + dy * A[1] + dz * A[2], db = dx * B[0] + dy * B[1] + dz * B[2];
+      const x = (BB * da - AB * db) / det, y = (AA * db - AB * da) / det;
+      if (x < -1 || x > 1 || y < -1 || y > 1) continue;
+      const radial = (x * x + y * y) * e * e;
+      const dd = radial / (1 + radial / (cl * cl));
+      const al = op * (1 - dd / 9);
+      if (al < 1 / 255) continue;
+      hitAny = true;
+      const wgt = T[idx]! * al;
+      if (wgt > best) best = wgt;
+      T[idx]! *= 1 - Math.min(al, 0.99);
+    }
+  }
+  // Smaller than a sample: judged at its centre's sample.
+  if (!hitAny) {
+    const s = px(vc);
+    const gx = Math.floor(s[0] / STEP), gy = Math.floor(s[1] / STEP);
+    if (gx >= minX && gx <= maxX && gy >= minY && gy <= maxY && mask[gy * gw + gx]) {
+      const idx = gy * gw + gx;
+      best = Math.max(best, T[idx]! * op);
+      T[idx]! *= 1 - Math.min(op, 0.99);
+    }
+  }
+  share[k] = best;
 }

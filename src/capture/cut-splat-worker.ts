@@ -4,6 +4,7 @@ import type { CutWorkerReply, CutWorkerRequest } from './cut-splat-messages.js';
 import { buildCutData, FLOATS_PER_SPLAT, HIDDEN_SH_DEGREE, packSplats } from '../core/cutSplatData.js';
 import { drawOrder, HideBuilder } from '../core/hide-fill.js';
 import { applyPruneMask, Pruner } from '../core/cutPrune.js';
+import { HidePruner } from '../core/hidePrune.js';
 import { pruneKey, readPruneMask, writePruneMask } from './prune-cache.js';
 
 /**
@@ -23,6 +24,27 @@ let cutDegree=0;
 let hides: HideBuilder | null = null;
 let hiddenWanted = 0;
 let hiddenCenters: { id: number; under: Float32Array; over: Float32Array } | null = null;
+let hiddenEye: [number, number, number] | null = null;
+let hiddenPrune: { id: number; key: string; under: Float32Array; over: Float32Array; pruner: HidePruner; ms: number } | null = null;
+/** Splats in the order to draw them from the last eye asked for, so the smaller set can take over mid-look. */
+function inOrder(data: Float32Array): Float32Array {
+  if (!hiddenEye) return data;
+  const order = drawOrder(centersOf(data), ...hiddenEye), sorted = new Float32Array(data.length);
+  order.forEach((from, to) => sorted.set(data.subarray(from * FLOATS_PER_SPLAT, (from + 1) * FLOATS_PER_SPLAT), to * FLOATS_PER_SPLAT));
+  return sorted;
+}
+function sendPruned(id: number, under: Float32Array, over: Float32Array, keep: Uint8Array, ms: number, eyes: number): void {
+  const first = under.length / FLOATS_PER_SPLAT, n = first + over.length / FLOATS_PER_SPLAT, both = new Float32Array(under.length + over.length);
+  both.set(under);
+  both.set(over, under.length);
+  let kept = 0;
+  for (let i = 0; i < first; i++) if (keep[i >> 3]! & (1 << (i & 7))) kept++;
+  if (!n) return;
+  const all = applyPruneMask(both, keep), a = inOrder(all.slice(0, kept * FLOATS_PER_SPLAT)), b = inOrder(all.slice(kept * FLOATS_PER_SPLAT));
+  hiddenCenters = { id, under: centersOf(a), over: centersOf(b) };
+  const u = out(a), o = out(b);
+  postMessage({ type: 'hidden-pruned', id, under: u, over: o, ms, eyes } satisfies CutWorkerReply, [u.buffer, o.buffer]);
+}
 /** View-dependent colour is decoded the first time something needs it. */
 function fullColour(): void {
   if (deferredSH) {
@@ -56,7 +78,7 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   if (msg.type === 'load') {
     const t0 = performance.now();
     pruneQueue.length = 0;
-    deferredSH=null; splats=null; hides=null; hiddenCenters=null; hiddenWanted=0;
+    deferredSH=null; splats=null; hides=null; hiddenCenters=null; hiddenWanted=0; hiddenPrune=null; hiddenEye=null;
     try {
       const raw = await gunzip(msg.bytes);
       if (!isHyperscapeSpz(raw)) throw new Error('not a Hyperscape SPZ');
@@ -72,6 +94,7 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
     return;
   }
   if (msg.type === 'sort-hidden') {
+    hiddenEye = msg.eye;
     if (hiddenCenters?.id !== msg.id) return;
     const under = drawOrder(hiddenCenters.under, ...msg.eye), over = drawOrder(hiddenCenters.over, ...msg.eye);
     postMessage({ type: 'hidden-sorted', id: msg.id, under, over } satisfies CutWorkerReply, [under.buffer, over.buffer]);
@@ -79,16 +102,26 @@ self.onmessage = async (e: MessageEvent<CutWorkerRequest>) => {
   }
   if (msg.type === 'build-hidden' && splats) {
     hiddenWanted = msg.id;
+    hiddenPrune = null;
     const t0 = performance.now();
     try {
       fullColour();
       hides ??= new HideBuilder(splats);
       const made = await hides.build(msg.toPlan, msg.targets, () => hiddenWanted !== msg.id, () => new Promise((r) => setTimeout(r, 0)));
       if (!made) return;
+      const count = (made.under.length + made.over.length) / FLOATS_PER_SPLAT;
+      const key = msg.prune ? pruneKey(captureKey + '|hidden', msg.toPlan, msg.targets as never, null as never) : '';
+      const saved = msg.prune ? await readPruneMask(key, count) : null;
+      if (hiddenWanted !== msg.id) return;
       hiddenCenters = { id: msg.id, under: centersOf(made.under), over: centersOf(made.over) };
       const under = out(made.under), over = out(made.over);
       // The fills stay here for next time, so they are copied over rather than handed over.
       postMessage({ type: 'hidden-built', id: msg.id, under, over, fills: made.fills, ms: performance.now() - t0 } satisfies CutWorkerReply, [under.buffer, over.buffer]);
+      if (saved) sendPruned(msg.id, made.under, made.over, saved, 0, 0);
+      else if (msg.prune) {
+        hiddenPrune = { id: msg.id, key, under: made.under, over: made.over, pruner: new HidePruner(made.under, made.over, msg.toPlan, msg.targets, made.fills), ms: 0 };
+        void pump();
+      }
     } catch (err) {
       postMessage({ type: 'hidden-failed', id: msg.id, error: err instanceof Error ? err.message : String(err) } satisfies CutWorkerReply);
     }
@@ -125,7 +158,21 @@ async function pump(): Promise<void> {
   if (pumping) return;
   pumping = true;
   try {
-    while (pruneQueue.length) {
+    while (pruneQueue.length || hiddenPrune) {
+      if (hiddenPrune) {
+        const job = hiddenPrune, t = performance.now(), done = job.pruner.step();
+        job.ms += performance.now() - t;
+        if (done) {
+          hiddenPrune = null;
+          const keep = job.pruner.result();
+          if (keep) {
+            void writePruneMask(job.key, (job.under.length + job.over.length) / FLOATS_PER_SPLAT, keep);
+            sendPruned(job.id, job.under, job.over, keep, job.ms, job.pruner.steps);
+          }
+        }
+        await new Promise((r) => setTimeout(r, 0));
+        continue;
+      }
       const job = pruneQueue[0]!;
       const t = performance.now();
       const done = job.pruner.step();

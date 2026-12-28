@@ -6,6 +6,7 @@ import {
   GLSL3,
   HalfFloatType,
   LinearFilter,
+  Matrix4,
   Mesh,
   OneFactor,
   OneMinusSrcAlphaFactor,
@@ -21,7 +22,29 @@ import {
 import { debugLog } from '../app/debug-report.js';
 import { profiler } from '../app/frame-profiler.js';
 import type { CutSplatMesh } from './cut-splat-mesh.js';
+import { openCorners } from './cut-windows.js';
 import { REVEAL_ORDER, testOpeningStencil } from './reveal-pass.js';
+
+/** Pixels kept round the openings, for the smoothing when the image is laid over the frame. */
+const EDGE_PX = 3;
+
+/**
+ * The part of a w x h image the openings can fill, as seen by these eyes together (x, y, w, h from the bottom left);
+ * all of it when a corner is beside or behind an eye.
+ */
+export function openingRect(corners: ArrayLike<number>, eyes: readonly Matrix4[], w: number, h: number, out: Vector4): Vector4 {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const { elements: m } of eyes)
+    for (let i = 0; i + 2 < corners.length; i += 3) {
+      const x = corners[i]!, y = corners[i + 1]!, z = corners[i + 2]!, d = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (d < 0.05) return out.set(0, 0, w, h);
+      const px = (((m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / d + 1) / 2) * w, py = (((m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / d + 1) / 2) * h;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+  if (x0 > x1) return out.set(0, 0, w, h);
+  const a = Math.max(0, Math.floor(x0) - EDGE_PX), b = Math.max(0, Math.floor(y0) - EDGE_PX);
+  return out.set(a, b, Math.max(1, Math.min(w, Math.ceil(x1) + EDGE_PX) - a), Math.max(1, Math.min(h, Math.ceil(y1) + EDGE_PX) - b));
+}
 
 /** A layer no camera of the app's own draws, so the main pass skips a set drawn here. */
 const LOW_RES_LAYER = 30;
@@ -76,6 +99,13 @@ export class LowResSplats {
   private multiviewUsed: boolean | null = null;
   private readonly size = new Vector2();
   private readonly clearColor = new Color();
+  private readonly seen = [new Matrix4(), new Matrix4()];
+  /** Only the part of the image the openings fill is cleared and drawn: splats at their edge reach far past them. */
+  private limit(target: WebGLRenderTarget, eyes: readonly PerspectiveCamera[]): void {
+    const views = eyes.map((e, i) => this.seen[i]!.multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse));
+    openingRect(openCorners, views, target.width, target.height, target.scissor);
+    target.scissorTest = true;
+  }
 
   /** Share of each side of the eye's resolution the splats are drawn at. */
   constructor(public scale: number) {
@@ -219,6 +249,7 @@ export class LowResSplats {
       e.matrixWorldInverse.copy(cam.matrixWorldInverse);
       source.renderSizeOverride = source.renderSizeOverride ?? new Vector2();
       source.renderSizeOverride.set(w, h);
+      this.limit(t, [e]);
       renderer.setRenderTarget(t);
       renderer.render(source, e);
       this.quad.material.uniforms[eye === 0 ? 'map0' : 'map1']!.value = t.texture;
@@ -307,6 +338,7 @@ export class LowResSplats {
       xr.isMultiview = true;
       renderer.autoClear = true;
       renderer.setClearColor(0x000000, 0);
+      this.limit(m.target, this.eyes);
       renderer.setRenderTarget(m.target);
       renderer.render(source, this.both);
     } finally {

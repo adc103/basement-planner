@@ -108,7 +108,7 @@ export class CutSplats {
           if (r.type === 'loaded') resolve(r);
           else if (r.type === 'built') this.pending.get(r.id)?.(r);
           else if (r.type === 'pruned') this.swapPruned(r);
-          else if (r.type === 'hidden-built' || r.type === 'hidden-failed' || r.type === 'hidden-sorted') this.takeHidden(r);
+          else if (r.type === 'hidden-built' || r.type === 'hidden-failed' || r.type === 'hidden-sorted' || r.type === 'hidden-pruned') this.takeHidden(r);
         };
         worker.onerror = (e) => resolve({ type: 'loaded', ok: false, error: e.message || 'worker failed' });
         const req: CutWorkerRequest = {
@@ -219,6 +219,7 @@ export class CutSplats {
     upright: Quaternion,
     head: Object3D,
     planSpace: Object3D,
+    inView = true,
   ): boolean {
     const targets = hiddenPortalState.targets;
     const key =
@@ -232,12 +233,13 @@ export class CutSplats {
       else if (pose && this.worker) {
         const toPlan = splatToPlan(pose, floorY, upright);
         this.hiddenPlans.set(id, new Matrix4().fromArray(toPlan).invert());
-        this.worker.postMessage({ type: 'build-hidden', id, toPlan, targets } satisfies CutWorkerRequest);
+        this.worker.postMessage({ type: 'build-hidden', id, toPlan, targets, prune: splatSettings.prune > 0 } satisfies CutWorkerRequest);
       }
     }
-    const show = drawing && !!key;
+    // Out of sight, nothing of it is drawn; it is still kept in order for when you look back.
+    const show = drawing && !!key && inView;
     for (const mesh of [this.hiddenUnder, this.hiddenOver]) if (mesh) mesh.visible = show;
-    if (show && this.hiddenOver && this.hiddenToPlan && !this.sorting) {
+    if (drawing && key && this.hiddenOver && this.hiddenToPlan && !this.sorting) {
       const p = head.getWorldPosition(this.tmpHead);
       planSpace.updateMatrixWorld();
       planSpace.worldToLocal(p);
@@ -252,7 +254,7 @@ export class CutSplats {
   }
   /** Plan space back to the capture's own frame, per request. */
   private hiddenPlans = new Map<number, Matrix4>();
-  private takeHidden(r: Extract<CutWorkerReply, { type: 'hidden-built' | 'hidden-failed' | 'hidden-sorted' }>): void {
+  private takeHidden(r: Extract<CutWorkerReply, { type: 'hidden-built' | 'hidden-failed' | 'hidden-sorted' | 'hidden-pruned' }>): void {
     if (r.type === 'hidden-sorted') {
       this.sorting = false;
       if (r.id !== this.hidden.id) return;
@@ -261,6 +263,16 @@ export class CutSplats {
       return;
     }
     if (r.id !== this.hiddenRequest || !this.hiddenKey) return;
+    if (r.type === 'hidden-pruned') {
+      if (r.id !== this.hidden.id) return;
+      const shown = !!this.hiddenOver?.visible, before = (this.hiddenUnder?.count ?? 0) + (this.hiddenOver?.count ?? 0);
+      this.hiddenUnder?.dispose();
+      this.hiddenOver?.dispose();
+      this.setHidden(r.under, r.over, shown);
+      const kept = this.hiddenUnder!.count + this.hiddenOver!.count;
+      debugLog.live.hidden = `${this.hidden.fills.length} hidden, ${kept.toLocaleString()} of ${before.toLocaleString()} splats kept after leaving out those that never show (${r.ms ? `${r.eyes} eyes in ${Math.round(r.ms)} ms, worker` : 'saved'})`;
+      return;
+    }
     if (r.type === 'hidden-failed') {
       console.error(`[hidden] could not rebuild what is behind: ${r.error}`);
       this.hidden = { ...this.hidden, id: r.id, key: this.hiddenKey, failed: true };
@@ -269,15 +281,18 @@ export class CutSplats {
     const inverse = this.hiddenPlans.get(r.id) ?? null;
     this.dropHidden();
     this.hiddenToPlan = inverse;
-    this.hiddenUnder = new CutSplatMesh(r.under, 'under');
-    this.hiddenOver = new CutSplatMesh(r.over, 'over');
+    this.setHidden(r.under, r.over, false);
+    this.hidden = { id: r.id, key: this.hiddenKey, fills: r.fills, failed: false };
+    debugLog.live.hidden = `${r.fills.length} hidden, ${(this.hiddenUnder!.count + this.hiddenOver!.count).toLocaleString()} splats, built in ${Math.round(r.ms)} ms (worker)`;
+  }
+  private setHidden(under: Float32Array | Uint32Array, over: Float32Array | Uint32Array, visible: boolean): void {
+    this.hiddenUnder = new CutSplatMesh(under, 'under');
+    this.hiddenOver = new CutSplatMesh(over, 'over');
     for (const mesh of [this.hiddenUnder, this.hiddenOver]) {
-      mesh.visible = false;
+      mesh.visible = visible;
       this.parent.add(mesh);
       if (this.renderer) mesh.upload(this.renderer);
     }
-    this.hidden = { id: r.id, key: this.hiddenKey, fills: r.fills, failed: false };
-    debugLog.live.hidden = `${r.fills.length} hidden, ${(this.hiddenUnder.count + this.hiddenOver.count).toLocaleString()} splats, built in ${Math.round(r.ms)} ms (worker)`;
   }
   private dropHidden(): void {
     this.hiddenUnder?.dispose();

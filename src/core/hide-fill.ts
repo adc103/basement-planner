@@ -481,46 +481,67 @@ class Hide {
   }
   /** The part of a surface within `far` of the object as triangles, clear of other things. */
   private tiles(f: Surface, far: number, clear: number, lift: number, out: number[]): void {
-    const step = f.span / N;
-    const at = (x: number, y: number) => { const a = (x - N / 2) * step, b = (y - N / 2) * step; return [0, 1, 2].map((k) => f.o[k]! + f.u[k]! * a + f.v[k]! * b + f.n[k]! * lift); };
-    for (let y = T / 2; y < N; y += T) {
-      // Joined along each row, for far fewer triangles.
-      let from = -1;
-      for (let x = T / 2; x < N + T; x += T) {
-        const i = y * N + x, in_ = x < N && f.near[i]! <= far && !(f.near[i]! > 0.05 && f.crowd[i]! < clear) && !(f.off[i] && f.off[Math.max(0, i - T - T * N)] && f.off[Math.min(N * N - 1, i + T + T * N)]);
-        if (in_ && from < 0) from = x - T / 2;
-        if (in_ || from < 0) continue;
-        const c = [at(from, y - T / 2), at(x - T / 2, y - T / 2), at(x - T / 2, y + T / 2), at(from, y + T / 2)];
-        for (const k of [0, 1, 2, 0, 2, 3]) out.push(...c[k]!);
-        from = -1;
-      }
+    const step = f.span / N, n = N / T, on = new Uint8Array(n * n);
+    const at = (x: number, y: number) => { const a = (x * T - N / 2) * step, b = (y * T - N / 2) * step; return [0, 1, 2].map((k) => f.o[k]! + f.u[k]! * a + f.v[k]! * b + f.n[k]! * lift); };
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = (y * T + T / 2) * N + x * T + T / 2;
+      if (f.near[i]! <= far && !(f.near[i]! > 0.05 && f.crowd[i]! < clear) && !(f.off[i] && f.off[Math.max(0, i - T - T * N)] && f.off[Math.min(N * N - 1, i + T + T * N)])) on[y * n + x] = 1;
     }
+    joined(on, n, n, (x0, y0, x1, y1) => quad(out, at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)));
   }
   /** Mask k (0 the widest): the object's cells grown a little, and the floor and wall around it that change. */
   private mask(k: number): Float32Array {
     const f = this.found, [nx, ny, nz] = f.dims, layer = nx * nz, H = ny + 2, on = new Uint8Array(layer * H), r = 0.084 - k * 0.03, out: number[] = [];
     for (let i = 0; i < f.cells.length; i++) if (f.cells[i]) on[i + layer] = 1;
     if (this.grounded) for (let i = 0; i < layer; i++) if (f.foot[i]) on[i] = on[i + layer] = 1;
-    const put = (c: number[][]) => { for (const j of [0, 1, 2, 0, 2, 3]) out.push(...c[j]!); };
     const is = (x: number, y: number, z: number) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < H && z < nz && !!on[y * layer + z * nx + x];
-    const floorY = this.grounded ? 0 : -Infinity;
-    for (let y = 0; y < H; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
-      if (!is(x, y, z)) continue;
-      // Joined along x where the same sides are open.
-      const open = (X: number) => (is(X, y + 1, z) ? 0 : 1) | (is(X, y - 1, z) ? 0 : 2) | (is(X, y, z + 1) ? 0 : 4) | (is(X, y, z - 1) ? 0 : 8);
-      const sides = open(x), begin = x, first = !is(x - 1, y, z);
-      while (is(x + 1, y, z) && open(x + 1) === sides) x++;
-      const last = !is(x + 1, y, z);
-      const x0 = f.origin[0] + begin * CELL - r, x1 = f.origin[0] + (x + 1) * CELL + r, y0 = Math.max(floorY, f.origin[1] + (y - 1) * CELL - r), y1 = f.origin[1] + y * CELL + r, z0 = f.origin[2] + z * CELL - r, z1 = f.origin[2] + (z + 1) * CELL + r;
-      if (sides & 1) put([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]);
-      if (sides & 2 && y0 > 0.01) put([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]);
-      if (sides & 4) put([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]);
-      if (sides & 8) put([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]);
-      if (first) put([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]);
-      if (last) put([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]);
+    const floorY = this.grounded ? 0 : -Infinity, size = [nx, H, nz], from = [f.origin[0], f.origin[1] - CELL, f.origin[2]];
+    // Each outer side, joined into the fewest rectangles, pushed out by r and reaching r past its own edges.
+    for (let a = 0; a < 3; a++) {
+      const u = (a + 1) % 3, v = (a + 2) % 3, nu = size[u]!, nv = size[v]!, side = new Uint8Array(nu * nv), c = [0, 0, 0];
+      for (const out_ of [1, -1]) for (let s = 0; s < size[a]!; s++) {
+        let any = false;
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+          c[a] = s; c[u] = i; c[v] = j;
+          const here = is(c[0]!, c[1]!, c[2]!);
+          c[a] = s + out_;
+          any = !!(side[j * nu + i] = here && !is(c[0]!, c[1]!, c[2]!) ? 1 : 0) || any;
+        }
+        if (!any) continue;
+        const flat = from[a]! + (out_ > 0 ? s + 1 : s) * CELL + out_ * r;
+        // The underside on the floor shows nothing.
+        if (a === 1 && out_ < 0 && Math.max(floorY, flat) <= 0.01) continue;
+        joined(side, nu, nv, (i0, j0, i1, j1) => {
+          const p = (i: number, j: number, gu: number, gv: number) => {
+            const q = [0, 0, 0];
+            q[a] = flat; q[u] = from[u]! + i * CELL + gu * r; q[v] = from[v]! + j * CELL + gv * r;
+            q[1] = Math.max(floorY, q[1]!);
+            return q;
+          };
+          quad(out, p(i0, j0, -1, -1), p(i1, j0, 1, -1), p(i1, j1, 1, 1), p(i0, j1, -1, 1));
+        });
+      }
     }
     for (const s of this.surfaces) this.tiles(s, s.kind === 'top' ? 0.12 - k * 0.03 : EDGE[s.kind] - k * 0.04, 0.03, 0.004 + (MASKS - 1 - k) * 0.004, out);
     return Float32Array.from(out);
+  }
+}
+function quad(out: number[], ...c: number[][]): void {
+  for (const j of [0, 1, 2, 0, 2, 3]) out.push(...c[j]!);
+}
+/** Covers the marked cells of a grid with few rectangles (clears `on`): as wide as they go, then as tall. */
+export function joined(on: Uint8Array, w: number, h: number, put: (x0: number, y0: number, x1: number, y1: number) => void): void {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!on[y * w + x]) continue;
+    let x1 = x + 1, y1 = y + 1;
+    while (x1 < w && on[y * w + x1]) x1++;
+    for (; y1 < h; y1++) {
+      let full = true;
+      for (let i = x; i < x1 && full; i++) full = !!on[y1 * w + i];
+      if (!full) break;
+    }
+    for (let j = y; j < y1; j++) on.fill(0, j * w + x, j * w + x1);
+    put(x, y, x1, y1);
   }
 }
 

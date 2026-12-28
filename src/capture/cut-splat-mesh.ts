@@ -196,7 +196,8 @@ void main() {
     float radial = dot(vSplatUv, vSplatUv), c2 = vCenterLength * vCenterLength;
     float d = radial / (1.0 + radial / c2);
     float alpha = vRgba.a * (1.0 - d / 9.0);
-    if (alpha < float(ALPHA_CUTOFF) / 255.0) discard;
+    // Nothing added rather than a discard: with a discard the GPU may shade pixels the stencil then throws away.
+    alpha = alpha < float(ALPHA_CUTOFF) / 255.0 ? 0.0 : alpha;
     fragColor = vec4(vRgba.rgb * alpha, alpha);
 }
 `;
