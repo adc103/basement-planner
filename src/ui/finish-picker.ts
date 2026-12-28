@@ -48,7 +48,7 @@ export class FinishPicker {
   }
 
   /** owner: what is being finished; a new one opens on the tab holding its finish. */
-  show(owner: string, library: LookGroup[], own: Look[], current: Look | undefined, words: { all: string; hint: string; locked: boolean; chosen: boolean }): void {
+  show(owner: string, library: LookGroup[], own: Look[], current: Look | undefined, words: { all: string; hint: string; locked: boolean; chosen: boolean; /** Leaving it plain can be used everywhere too. */ plain?: boolean }): void {
     // The newest nine of your own.
     this.groups = [...library, { id: OWN, label: 'Yours', looks: own.slice(-SLOTS) }];
     const picked = current && baseLook(current.id);
@@ -78,7 +78,7 @@ export class FinishPicker {
     this.text('fin-all-label', words.all);
     const off = words.locked || !words.chosen;
     this.set('fin-turn', { display: current && canTurn(current.material) ? 'flex' : 'none', disabled: off });
-    this.set('fin-all', { display: words.all ? 'flex' : 'none', disabled: off });
+    this.set('fin-all', { display: words.all ? 'flex' : 'none', disabled: words.locked || (!words.chosen && !words.plain) });
     this.set('fin-clear', { display: words.chosen ? 'flex' : 'none', disabled: words.locked });
   }
 

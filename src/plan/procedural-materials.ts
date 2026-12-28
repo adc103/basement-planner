@@ -77,7 +77,7 @@ function texel(d: CustomMaterial, colors: ReturnType<typeof palette>, u: number,
   let mix = 0.1 + n * 0.1,
     tone = fine * 3,
     height = 128 + fine * 14,
-    seam = false;
+    seam = 0;
   if (d.pattern === 'plank' || d.pattern === 'tile' || d.pattern === 'brick' || d.pattern === 'stone') {
     let a = u * MATERIAL_REPEAT,
       b = v * MATERIAL_REPEAT;
@@ -87,9 +87,10 @@ function texel(d: CustomMaterial, colors: ReturnType<typeof palette>, u: number,
     const ca = Math.floor(a) % MATERIAL_REPEAT,
       cb = Math.floor(b) % MATERIAL_REPEAT;
     const joint = d.pattern === 'plank' ? 0.055 : d.pattern === 'brick' ? 0.3 : d.pattern === 'stone' ? 0.25 : 0.14;
-    seam =
-      Math.min(frac(a), 1 - frac(a)) < Math.max(seamU, joint / d.tileWidthIn / 2) ||
-      Math.min(frac(b), 1 - frac(b)) < Math.max(seamV, joint / d.tileHeightIn / 2);
+    const thin = joint / d.tileHeightIn / 2;
+    if (Math.min(frac(a), 1 - frac(a)) < Math.max(seamU, joint / d.tileWidthIn / 2)) seam = 1;
+    // One dot of a long board is far wider than the crack at its end: draw that crack fainter, not fatter.
+    else if (Math.min(frac(b), 1 - frac(b)) < Math.max(seamV, thin)) seam = d.pattern === 'plank' ? Math.min(1, Math.sqrt(thin / seamV)) : 1;
     const piece = hash(ca + 11, cb + 5);
     mix = 0.08 + piece * 0.3;
     if (d.pattern === 'plank') {
@@ -136,12 +137,12 @@ function texel(d: CustomMaterial, colors: ReturnType<typeof palette>, u: number,
     tone += fine * 2;
     height += fine * 5;
   }
-  const at = (c: number) => clamp(seam ? grout[c]! + fine * 4 : base[c]! * (1 - mix) + secondary[c]! * mix + tone);
+  const at = (c: number) => clamp((grout[c]! + fine * 4) * seam + (base[c]! * (1 - mix) + secondary[c]! * mix + tone) * (1 - seam));
   out.r = at(0);
   out.g = at(1);
   out.b = at(2);
-  out.height = clamp(seam ? 45 : height);
-  out.rough = clamp(seam ? 255 : 220 + n * 30 + fine * 8);
+  out.height = clamp(45 * seam + height * (1 - seam));
+  out.rough = clamp(255 * seam + (220 + n * 30 + fine * 8) * (1 - seam));
   return out;
 }
 const scratch: Texel = { r: 0, g: 0, b: 0, height: 0, rough: 0 };

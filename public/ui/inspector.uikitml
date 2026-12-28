@@ -69,9 +69,6 @@
   .fin { width: 142px; height: 96px; flex-shrink: 0; flex-direction: column; gap: 4px; padding: 6px; border-radius: 14px; }
   .fin-swatch { width: 126px; height: 58px; border-radius: 8px; background-color: #1f2022; flex-shrink: 0; }
   .fin-label { font-size: 15px; }
-  .paint-choice { width: 105px; flex-shrink: 0; padding-left: 3px; padding-right: 3px; gap: 5px; }
-  .finish-label { font-size: 17px; }
-  .finish-sample { width: 24px; height: 24px; border-radius: 6px; border-width: 2px; border-color: #62656a; flex-shrink: 0; }
 
   .setting { width: 100%; justify-content: flex-start; gap: 10px; }
   .setting-name { width: 86px; flex-shrink: 0; font-size: 17px; opacity: 0.75; }
@@ -302,6 +299,27 @@
         <ButtonLabel id="rn-7-label">Utility</ButtonLabel>
       </Button>
     </div>
+    <div id="room-ceiling-row" class="chips">
+      <Button class="tactile" id="rc-open" variant="secondary">
+        <ButtonLabel>Open joists</ButtonLabel>
+      </Button>
+      <Button class="tactile" id="rc-drywall" variant="secondary">
+        <ButtonLabel>Drywall</ButtonLabel>
+      </Button>
+      <Button class="tactile" id="rc-drop" variant="secondary">
+        <ButtonLabel>Drop ceiling</ButtonLabel>
+      </Button>
+    </div>
+    <div id="room-height-row" class="row">
+      <Button class="tactile" id="rc-lower" variant="secondary">
+        <ButtonLabel>Lower 1 in</ButtonLabel>
+      </Button>
+      <Button class="tactile" id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
+      <Button class="tactile" id="rc-higher" variant="secondary">
+        <ButtonLabel>Raise 1 in</ButtonLabel>
+      </Button>
+    </div>
+    <div id="ceil-info" class="info">-</div>
     <div id="fin-tabs" class="chips">
       <Button class="tactile fin-tab" id="fin-tab-0" variant="secondary"><ButtonLabel id="fin-tab-0-label">Wood</ButtonLabel></Button>
       <Button class="tactile fin-tab" id="fin-tab-1" variant="secondary"><ButtonLabel id="fin-tab-1-label">Wood</ButtonLabel></Button>
@@ -327,45 +345,6 @@
       <Button class="tactile" id="fin-clear" variant="secondary"><ButtonLabel>Remove</ButtonLabel></Button>
       <Button class="tactile" id="fin-describe" variant="secondary"><ButtonLabel>Describe your own</ButtonLabel></Button>
     </div>
-    <div id="room-ceiling-row" class="chips">
-      <Button class="tactile" id="rc-open" variant="secondary">
-        <ButtonLabel>Open joists</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="rc-drywall" variant="secondary">
-        <ButtonLabel>Drywall</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="rc-drop" variant="secondary">
-        <ButtonLabel>Drop ceiling</ButtonLabel>
-      </Button>
-    </div>
-    <div id="room-paint-row" class="chips">
-      <Button class="tactile paint-choice" id="rp-none" variant="secondary">
-        <div id="rp-none-sample" class="finish-sample" style="pointer-events: none"></div>
-        <ButtonLabel id="rp-none-label" class="finish-label">As is</ButtonLabel>
-      </Button>
-      <Button class="tactile paint-choice" id="rp-black" variant="secondary">
-        <div id="rp-black-sample" class="finish-sample" style="pointer-events: none"></div>
-        <ButtonLabel id="rp-black-label" class="finish-label">Black</ButtonLabel>
-      </Button>
-      <Button class="tactile paint-choice" id="rp-white" variant="secondary">
-        <div id="rp-white-sample" class="finish-sample" style="pointer-events: none"></div>
-        <ButtonLabel id="rp-white-label" class="finish-label">White</ButtonLabel>
-      </Button>
-      <Button class="tactile paint-choice" id="rp-gray" variant="secondary">
-        <div id="rp-gray-sample" class="finish-sample" style="pointer-events: none"></div>
-        <ButtonLabel id="rp-gray-label" class="finish-label">Gray</ButtonLabel>
-      </Button>
-    </div>
-    <div id="room-height-row" class="row">
-      <Button class="tactile" id="rc-lower" variant="secondary">
-        <ButtonLabel>Lower 1 in</ButtonLabel>
-      </Button>
-      <Button class="tactile" id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
-      <Button class="tactile" id="rc-higher" variant="secondary">
-        <ButtonLabel>Raise 1 in</ButtonLabel>
-      </Button>
-    </div>
-    <div id="ceil-info" class="info">-</div>
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
       <div id="fixture-width-row" class="row dimension">
         <div class="info axis">Width</div>
