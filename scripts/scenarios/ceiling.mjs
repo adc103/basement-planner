@@ -67,11 +67,19 @@ await clickUi('rc-drywall');
 const dry = textOf('#ceil-info');
 check('drywall: finished height and the soffit under it', /^Drywall at .* under the soffit/.test(dry), dry);
 setState(app, 'display', 'solid');
+await clickUi('fin-tab-1');
+await clickUi('fin-0');
+check('drywall takes a finish from the same choices as walls', /White shiplap/i.test(textOf('#room-ceiling-value')), textOf('#room-ceiling-value'));
+check('the finish is drawn on the ceiling', cli(['ecs', 'find'], { namePattern: '^CustomCeilingMaterial:' }).result.total === 1);
 await sleep(300);
 console.log('drywall screenshot', cli(['browser', 'screenshot']).screenshotPath);
 await clickUi('rc-drop');
 const drop = textOf('#ceil-info');
 check('drop ceiling clears the duct and hides it', /^Drop ceiling at .*ducts hidden/.test(drop), drop);
+check('boards come off when it becomes a drop ceiling', !/shiplap/i.test(textOf('#room-ceiling-value')), textOf('#room-ceiling-value'));
+await clickUi('fin-2');
+check('drop ceilings have panels to pick', /Black panels/i.test(textOf('#room-ceiling-value')), textOf('#room-ceiling-value'));
+await sleep(300);
 console.log('drop screenshot', cli(['browser', 'screenshot']).screenshotPath);
 await clickUi('rc-lower');
 check('drop ceiling height adjusts by an inch', textOf('#ceil-info') !== drop, textOf('#ceil-info'));
@@ -92,7 +100,7 @@ if (process.env.SHOTS) {
 }
 await clickUi('rc-open');
 // Paint preview of the real joists (needs depth sensing).
-await clickUi('rp-black');
+await clickUi('fin-5');
 const depth = cli(['xr', 'status']).result;
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: -1.6 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 2.8, z: -3.4 } });

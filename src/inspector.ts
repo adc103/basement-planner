@@ -69,9 +69,9 @@ import {
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, MARKER_TYPES, PAINTS, type HiddenRegion, type Plan } from './core/plan.js';
+import { CEILING_TYPES, MARKER_TYPES, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
+import { CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
 import { FinishPicker } from './ui/finish-picker.js';
 import { floorName, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
@@ -85,6 +85,8 @@ import { previewStatus } from './capture/preview-status.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
 /** How far (radians) the Inspector may open from where you look, toward what it describes. */
+/** What a finish goes on. */
+type Surface = 'wall' | 'floor' | 'ceiling';
 const FINISH_ROWS = ['fin-tabs', 'fin-grid', 'fin-hint', 'fin-actions'];
 const HINT = 'Point to try it. Tap to use it.';
 const MAX_OFF_GAZE = (15 * Math.PI) / 180;
@@ -611,14 +613,15 @@ export class InspectorSystem extends createSystem({
       }));
     on(this.doc, 'fin-clear', edit('Remove finish', (id) => this.setFinish(id, null)));
     on(this.doc, 'fin-all', edit('Finish everywhere', (id) => {
-      const app = this.app(), look = this.finishOf(store().plan, app?.getValue(AppState, 'selectedKind') ?? '', id);
-      if (!app || !look) return;
-      const wall = app.getValue(AppState, 'selectedKind') === Selection.Wall;
-      store().edit('Finish everywhere', (d) => (wall ? setWallLook(d, null, look.id) : setFloorLook(d, WHOLE_FLOOR, look.id)));
-      say(app, wall ? 'Used on every planned wall.' : 'Used in every room.', 'done');
+      const app = this.app(), surface = this.surface(), look = this.finishOf(store().plan, surface, id);
+      if (!app || (!look && surface !== 'ceiling')) return;
+      const type = this.ceilingType(store().plan, id);
+      store().edit('Finish everywhere', (d) => (surface === 'ceiling' ? copyCeiling(d, id, type)
+        : surface === 'wall' ? setWallLook(d, null, look!.id) : setFloorLook(d, WHOLE_FLOOR, look!.id)));
+      say(app, surface === 'wall' ? 'Used on every planned wall.' : 'Used in every room.', 'done');
     }));
     on(this.doc, 'fin-turn', edit('Turn finish', (id) => {
-      const look = this.finishOf(store().plan, this.app()?.getValue(AppState, 'selectedKind') ?? '', id);
+      const look = this.finishOf(store().plan, this.surface(), id);
       if (!look) return;
       if (isLibraryLook(look.id)) return this.setFinish(id, turnedLook(look.id));
       if (this.materialLocked(store().plan, look.id)) return say(this.app(), 'Something locked uses this finish. Unlock it first.');
@@ -630,8 +633,7 @@ export class InspectorSystem extends createSystem({
     on(this.doc, 'fin-describe', () => {
       const app = this.app();
       if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,
-        app.getValue(AppState, 'selectedKind') === Selection.Wall ? 'Finish this wall with ' :
-          app.getValue(AppState, 'selectedKind') === Selection.Floor ? 'Make the whole floor ' : 'Make the floor in this room ');
+        { wall: 'Finish this wall with ', ceiling: 'Make the ceiling in this room ', floor: app.getValue(AppState, 'selectedKind') === Selection.Floor ? 'Make the whole floor ' : 'Make the floor in this room ' }[this.surface()]);
     });
     on(this.doc, 'wall-finish-open', () => {
       this.wallFinishOpen = !this.wallFinishOpen;
@@ -647,29 +649,12 @@ export class InspectorSystem extends createSystem({
             const room = d.rooms.find((x) => x.id === id);
             if (!room) return;
             room.ceilingType = t;
+            const look = ceilingLook(d, room);
+            if (look && !ceilingTakes(t, look.id)) setCeilingLook(d, id, null);
             room.ceilingHeight = null; // back to the height worked out from the joists and ducts
           });
           if (store().plan.settings.joistHeight === null && t !== 'open')
             say(this.app(), 'Measure the ceiling first: Setup > Ceiling height, then point at a joist.');
-        }),
-      );
-    }
-    const paintColors = { black: '#151515', white: '#f3f1ea', gray: '#707274' };
-    for (const p of ['none', ...PAINTS] as const) {
-      if (p !== 'none') this.doc?.getElementById(`rp-${p}-sample`)?.setProperties({ backgroundColor: paintColors[p] });
-      on(
-        this.doc,
-        `rp-${p}`,
-        edit('Paint preview', (id) => {
-          store().edit('Paint preview', (d) => {
-            const room = d.rooms.find((x) => x.id === id);
-            if (room) {
-              room.ceilingPaint = p === 'none' ? null : p;
-              delete room.ceilingMaterialId;
-            }
-          });
-          if (p !== 'none' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
-            say(this.app(), 'This headset session has no depth data, so the paint preview cannot show.');
         }),
       );
     }
@@ -882,38 +867,51 @@ export class InspectorSystem extends createSystem({
     return this.queries.app.entities.values().next().value;
   }
 
-  /** The finish on the selected room's floor, the whole floor or a wall. */
-  private finishOf(plan: Plan, kind: string, id: string): Look | undefined {
-    if (kind === Selection.Wall) {
+  /** What the finish choices are for right now. */
+  private surface(kind = this.app()?.getValue(AppState, 'selectedKind')): Surface {
+    return kind === Selection.Wall ? 'wall' : kind === Selection.Room && this.roomOpen === 'ceiling' ? 'ceiling' : 'floor';
+  }
+  private ceilingType(plan: Plan, id: string) {
+    const room = plan.rooms.find((r) => r.id === id);
+    return room?.ceilingType ?? plan.settings.ceilingType;
+  }
+  /** The finish on the selected room's floor or ceiling, the whole floor or a wall. */
+  private finishOf(plan: Plan, surface: Surface, id: string): Look | undefined {
+    if (surface === 'wall') {
       const wall = plan.walls.find((w) => w.id === id);
       const own = wall?.materialId ? plan.materials[wall.materialId] : undefined;
       return own && { id: wall!.materialId!, material: own };
     }
-    return floorLook(plan, roomFloor(plan.settings, plan.rooms.find((r) => r.id === id)));
+    const room = plan.rooms.find((r) => r.id === id);
+    return surface === 'ceiling' ? ceilingLook(plan, room) : floorLook(plan, roomFloor(plan.settings, room));
   }
 
   private setFinish(id: string, look: string | null): void {
     const app = this.app();
     if (!app) return;
-    const wall = app.getValue(AppState, 'selectedKind') === Selection.Wall;
+    const surface = this.surface(), put = { wall: setWallLook, floor: setFloorLook, ceiling: setCeilingLook }[surface];
     this.clearSample(app);
-    editTarget().edit(look ? 'Change finish' : 'Remove finish', (d) => (wall ? setWallLook(d, id, look) : setFloorLook(d, id, look)));
-    // A floor you just picked should show even if floors were switched off.
-    if (!wall && look && !app.getValue(AppState, 'showFloorFinishes')) {
-      app.setValue(AppState, 'showFloorFinishes', true);
+    editTarget().edit(look ? 'Change finish' : 'Remove finish', (d) => put(d, id, look));
+    // What you just picked should show even if floors or ceilings were switched off.
+    const layer = surface === 'floor' ? 'showFloorFinishes' : surface === 'ceiling' ? 'showCeilings' : null;
+    if (layer && look && !app.getValue(AppState, layer)) {
+      app.setValue(AppState, layer, true);
       saveShowPrefs(app);
     }
+    if (surface === 'ceiling' && look && this.ceilingType(editTarget().plan, id) === 'open' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
+      say(app, 'This headset session has no depth data, so paint on the joists cannot show.');
     feedback.emit('commit');
   }
 
   /** Draw the finish buttons for what is selected. */
   private showFinishes(plan: Plan, kind: string, id: string, locked: boolean): void {
-    const wall = kind === Selection.Wall, room = plan.rooms.find((r) => r.id === id);
-    const chosen = wall ? !!this.finishOf(plan, kind, id) : room ? room.finish !== 'none' || !!room.floorMaterialId
+    const surface = this.surface(kind), room = plan.rooms.find((r) => r.id === id), type = this.ceilingType(plan, id), look = this.finishOf(plan, surface, id);
+    const chosen = surface !== 'floor' ? !!look : room ? room.finish !== 'none' || !!room.floorMaterialId
       : plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
-    this.finishes.show(`${kind}:${id}`, wall ? WALL_LOOKS : FLOOR_LOOKS, ownLooks(plan), this.finishOf(plan, kind, id), {
-      all: kind === Selection.Floor ? '' : wall ? 'Use on every wall' : 'Use in every room',
-      hint: locked ? 'Locked' : wall ? 'Tap to use it.' : HINT, locked, chosen,
+    const looks = { wall: WALL_LOOKS, floor: FLOOR_LOOKS, ceiling: CEILING_LOOKS[type] }[surface];
+    this.finishes.show(`${kind}:${id}:${surface}:${surface === 'ceiling' ? type : ''}`, looks, ownLooks(plan), look, {
+      all: kind === Selection.Floor ? '' : surface === 'wall' ? 'Use on every wall' : 'Use in every room',
+      hint: locked ? 'Locked' : surface === 'floor' ? HINT : 'Tap to use it.', locked, chosen, plain: surface === 'ceiling',
     });
   }
 
@@ -939,7 +937,7 @@ export class InspectorSystem extends createSystem({
     this.sampleAge += delta;
     if (this.sampleAge < .14) return;
     const plan = editTarget().plan, room = plan.rooms.find((r) => r.id === id);
-    if (room?.locked || this.finishOf(plan, room ? Selection.Room : Selection.Floor, id)?.id === look.id) return;
+    if (room?.locked || this.finishOf(plan, 'floor', id)?.id === look.id) return;
     app.setValue(AppState, 'floorPreviewFinish', look.id);
     app.setValue(AppState, 'floorPreviewRoom', id);
     this.finishes.hint('Trying ' + look.material.name + '. Tap to use it.');
@@ -1085,20 +1083,13 @@ export class InspectorSystem extends createSystem({
   ):
     | {
         materialId: string;
-        field: 'materialId' | 'ceilingMaterialId';
         locked: boolean;
       }
     | undefined {
-    if (kind === Selection.Room) {
-      const room = plan.rooms.find((r) => r.id === id);
-      if (!room) return;
-      const ceiling = room.ceilingMaterialId;
-      return ceiling && plan.materials[ceiling] ? { materialId: ceiling, field: 'ceilingMaterialId', locked: room.locked } : undefined;
-    }
-    // Floors and walls have their own finish choices (FinishPicker).
+    // Floors, walls and ceilings have their own finish choices (FinishPicker).
     const item = kind === Selection.Fixture ? plan.fixtures.find((f) => f.id === id) : undefined;
     return item?.materialId && plan.materials[item.materialId]
-      ? { materialId: item.materialId, field: 'materialId', locked: item.locked }
+      ? { materialId: item.materialId, locked: item.locked }
       : undefined;
   }
 
@@ -1124,13 +1115,8 @@ export class InspectorSystem extends createSystem({
         m.rotationDeg = (((m.rotationDeg + 90) % 360) + 360) % 360;
         return;
       }
-      if (kind === Selection.Room) {
-        const r = d.rooms.find((r) => r.id === id);
-        if (r) delete r.ceilingMaterialId;
-      } else {
-        const f = d.fixtures.find((f) => f.id === id);
-        if (f) delete f.materialId;
-      }
+      const f = d.fixtures.find((f) => f.id === id);
+      if (f) delete f.materialId;
     });
     feedback.emit('commit');
     this.planVersion = '';
@@ -1184,7 +1170,6 @@ export class InspectorSystem extends createSystem({
       ...FINISH_ROWS,
       'room-ceiling-open',
       'room-ceiling-row',
-      'room-paint-row',
       'room-height-row',
       'ceil-info',
       'pin-row',
@@ -1205,9 +1190,9 @@ export class InspectorSystem extends createSystem({
     show('fixture-details', furniture);
     text('fixture-details-label', quick ? 'More' : 'Less');
     const surface = quick ? null : this.selectedMaterial(plan, kind, id);
-    show('insp-material-row', !!surface && (kind !== Selection.Room || this.roomOpen === 'ceiling'));
+    show('insp-material-row', !!surface);
     if (surface) {
-      text('insp-material-name', (surface.field === 'ceilingMaterialId' ? 'Ceiling: ' : '') + plan.materials[surface.materialId].name);
+      text('insp-material-name', plan.materials[surface.materialId].name);
       this.doc
         ?.getElementById('insp-material-rotate')
         ?.setProperties({ disabled: surface.locked || this.materialLocked(plan, surface.materialId) });
@@ -1324,7 +1309,7 @@ export class InspectorSystem extends createSystem({
         text('wall-remove-label', 'Plan to remove');
         only('wall-row-1', 'wall-row-4');
         show('wall-height-steps', !compact);
-        const wallLook = this.finishOf(plan, kind, id);
+        const wallLook = this.finishOf(plan, 'wall', id);
         text('wall-finish-value', wallLook?.material.name ?? (wall?.paint ? wall.paint[0]!.toUpperCase() + wall.paint.slice(1) + ' paint' : 'None'));
         pick('wall-finish-open', this.wallFinishOpen);
         show('wall-finish-open', !!wall && !wall.locked);
@@ -1375,9 +1360,9 @@ export class InspectorSystem extends createSystem({
       text('room-name-value', r.name);
       const ownFloor = r.finish !== 'none' || !!r.floorMaterialId;
       text('room-floor-value', floor.finish === 'none' && !floor.materialId ? 'None' : floorName(plan, floor) + (ownFloor ? '' : ' (whole floor)'));
-      if (open === 'floor') this.showFinishes(plan, kind, id, r.locked);
+      if (open === 'floor' || open === 'ceiling') this.showFinishes(plan, kind, id, r.locked);
       text('room-ceiling-value', { open: 'Open joists', drywall: 'Drywall', drop: 'Drop ceiling' }[c.type] +
-        (c.height === null ? '' : ', ' + formatLength(c.height)));
+        (ceilingLook(plan, r) ? ', ' + ceilingLook(plan, r)!.material.name.toLowerCase() : c.height === null ? '' : ', ' + formatLength(c.height)));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only(
         'room-name-open',
@@ -1386,10 +1371,9 @@ export class InspectorSystem extends createSystem({
         ...(open === 'floor' ? FINISH_ROWS : []),
         'room-ceiling-open',
         ...(open === 'ceiling'
-          ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? [] : [c.type === 'open' ? 'room-paint-row' : 'room-height-row'])]
+          ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? [] : [...(c.type === 'open' ? [] : ['room-height-row']), ...FINISH_ROWS])]
           : []),
       );
-      for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, !r.ceilingMaterialId && (r.ceilingPaint ?? 'none') === p);
     } else if (kind === Selection.Floor) {
       text('insp-title', 'Whole floor');
       text('insp-info', plan.rooms.some((r) => r.locked) ? 'One finish for every room that is not locked.' : 'One finish for every room.');

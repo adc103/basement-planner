@@ -1,5 +1,5 @@
 import type { CustomMaterial } from './materials.js';
-import type { Finish, Plan } from './plan.js';
+import type { CeilingType, Finish, Plan, Room } from './plan.js';
 
 /**
  * The finishes you can pick from, for floors and walls. They are the same kind of thing Ask AI makes
@@ -100,7 +100,25 @@ export const WALL_LOOKS: LookGroup[] = [
   ] },
 ];
 
-const ALL = new Map([...FLOOR_LOOKS, ...WALL_LOOKS].flatMap((g) => g.looks).map((l) => [l.id, l.material]));
+const wallGroup = (id: string) => WALL_LOOKS.find((g) => g.id === id)!;
+const panel = make({ pattern: 'tile', roughness: 0.95, bumpStrength: 0.4, groutColor: '#8f8e8a' });
+/** What a drop ceiling's panels can be. */
+const PANELS: LookGroup = { id: 'panels', label: 'Panels', looks: [
+  panel('white-panel', 'White panels', '#f1f0ec', '#e6e4df'),
+  panel('long-panel', 'Long white', '#f1f0ec', '#e6e4df', { tileWidthIn: 24, tileHeightIn: 48 }),
+  panel('black-panels', 'Black panels', '#2b2c2e', '#222325', { groutColor: '#6a6c6f' }),
+  panel('gray-panels', 'Gray panels', '#8f9192', '#7f8182', { groutColor: '#4c4e50' }),
+  panel('oak-panels', 'Oak panels', '#c9a477', '#b98f5f', { groutColor: '#6d4f30' }),
+  panel('walnut-panels', 'Walnut panels', '#7d583d', '#66462f', { groutColor: '#33231a' }),
+] };
+/** Bare joists can only be painted; drywall also takes boards. */
+export const CEILING_LOOKS: Record<CeilingType, LookGroup[]> = {
+  open: [wallGroup('paint')],
+  drywall: [wallGroup('paint'), wallGroup('panel')],
+  drop: [PANELS],
+};
+
+const ALL = new Map([...FLOOR_LOOKS, ...WALL_LOOKS, PANELS].flatMap((g) => g.looks).map((l) => [l.id, l.material]));
 
 export const isLibraryLook = (id: string): boolean => id.startsWith(LIBRARY);
 /** A library finish by ID, including the same one turned a quarter. */
@@ -188,4 +206,41 @@ export function setWallLook(plan: Plan, target: string | null, id: string | null
     wall.paint = null;
   }
   prune(plan);
+}
+
+/** A paint color saved before ceilings had finishes, as the finish it matches. */
+const OLD_PAINT = { black: 'look-black-paint', white: 'look-white-paint', gray: 'look-gray-paint' } as const;
+export function ceilingLook(plan: Pick<Plan, 'materials'>, room?: Pick<Room, 'ceilingMaterialId' | 'ceilingPaint'>): Look | undefined {
+  const id = room?.ceilingMaterialId, own = id ? plan.materials[id] : undefined;
+  if (own) return { id: id!, material: own };
+  const old = room?.ceilingPaint && OLD_PAINT[room.ceilingPaint];
+  return old ? { id: old, material: libraryLook(old)! } : undefined;
+}
+/** Put a finish on one room's ceiling; null leaves it plain. */
+export function setCeilingLook(plan: Plan, target: string, id: string | null): void {
+  if (id !== null && !hold(plan, id)) return;
+  const room = plan.rooms.find((r) => r.id === target);
+  if (!room || room.locked) return;
+  if (id) room.ceilingMaterialId = id;
+  else delete room.ceilingMaterialId;
+  room.ceilingPaint = null;
+  prune(plan);
+}
+/** Give every other unlocked room this room's kind of ceiling and its finish. */
+export function copyCeiling(plan: Plan, from: string, type: CeilingType): void {
+  const source = plan.rooms.find((r) => r.id === from);
+  const look = ceilingLook(plan, source);
+  for (const room of plan.rooms) {
+    if (room.locked) continue;
+    if (room.id !== from) {
+      // Heights stay worked out for each room, from its own joists and ducts.
+      if (room.ceilingType !== type) room.ceilingHeight = null;
+      room.ceilingType = type;
+    }
+    setCeilingLook(plan, room.id, look?.id ?? null);
+  }
+}
+/** Whether a ceiling of this kind can have this finish: another kind's panels or boards come off when it changes. */
+export function ceilingTakes(type: CeilingType, id: string): boolean {
+  return !isLibraryLook(id) || CEILING_LOOKS[type].some((g) => g.looks.some((l) => l.id === baseLook(id)));
 }

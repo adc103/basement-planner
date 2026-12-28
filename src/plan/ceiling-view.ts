@@ -22,7 +22,9 @@ import {
 } from '@iwsdk/core';
 import { PLAN_SPACE, planSpace, planSpaceEntity } from '../app/plan-space.js';
 import { planToWorld } from '../core/alignment.js';
-import { ceilingFor, gridSegments } from '../core/ceiling.js';
+import { ceilingFor, gridSegments, soffitsIn } from '../core/ceiling.js';
+import { ceilingLook, type Look } from '../core/finishes.js';
+import type { CustomMaterial } from '../core/materials.js';
 import { prismEdges, prismPositions } from '../core/prismMesh.js';
 import { resolveRooms } from '../core/rooms.js';
 import { primaryAxis } from '../core/snapping.js';
@@ -31,6 +33,9 @@ import type { WallPrism } from '../core/wallGeometry.js';
 import { appContext } from '../app/context.js';
 import { AppState, Display, tourView, Selection } from '../app-state-component.js';
 import { layerShown, reportDrawn, selectedOf } from '../app/show-layers.js';
+
+/** A plain color, with no boards or joints to draw. */
+const isPaint = (m: CustomMaterial): boolean => m.pattern === 'drywall' || m.pattern === 'solid';
 
 /** Drywall and drop-tile thickness as drawn, inches. */
 const SLAB_IN = 0.75;
@@ -144,13 +149,17 @@ export class CeilingViewSystem extends createSystem({
     this.customMaterials.sync(plan.materials);
     const slabs: WallPrism[] = [];
     const grid: number[] = [];
+    /** Boxes around ducts under a finished drywall ceiling: finished to match it. */
+    const boxed = new Map<string, Look>();
     const axis = primaryAxis(plan);
     for (const { room, face } of resolveRooms(plan)) {
       if (!face) continue;
       const c = ceilingFor(plan, room, face.outline);
-      const id = room.ceilingMaterialId,
-        definition = id ? plan.materials[id] : undefined;
-      if (id && definition && c.height !== null) {
+      const look = ceilingLook(plan, room);
+      if (look && c.type === 'drywall') for (const s of soffitsIn(plan, face.outline)) boxed.set(s.id, look);
+      // Paint on open joists is its own see-through sheet (drawPaint).
+      if (look && c.height !== null && !(c.type === 'open' && isPaint(look.material))) {
+        const { id, material: definition } = look;
         const open = c.type === 'open',
           height = open ? (c.lowest ?? c.height) - 1 : c.height;
         const outline = face.inner.map((p) => new Vector2(p.x, p.y)),
@@ -184,11 +193,11 @@ export class CeilingViewSystem extends createSystem({
         const entity = this.world.createTransformEntity(mesh, { parent: planSpaceEntity(this.world as never) });
         entity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
         this.customCeilings.push({ entity, open });
-        continue;
       }
       if (c.type === 'open' || c.height === null) continue;
-      slabs.push({ wallId: room.id, poly: face.inner, z0: c.height, z1: c.height + SLAB_IN });
-      if (c.type === 'drop') {
+      if (!look) slabs.push({ wallId: room.id, poly: face.inner, z0: c.height, z1: c.height + SLAB_IN });
+      // Panel finishes have their own joints.
+      if (c.type === 'drop' && look?.material.pattern !== 'tile') {
         const y = (c.height - 0.05) * INCH_M;
         for (const [a, b] of gridSegments(face.inner, axis)) {
           const wa = planToWorld(transform, a);
@@ -209,12 +218,13 @@ export class CeilingViewSystem extends createSystem({
     this.fill(this.ceilings, prismPositions(slabs, transform));
     const builtinBoxes: WallPrism[] = [];
     for (const box of boxes) {
-      const id = plan.fixtures.find((f) => f.id === box.wallId)?.materialId,
-        definition = id ? plan.materials[id] : undefined;
-      if (!id || !definition) {
+      const own = plan.fixtures.find((f) => f.id === box.wallId)?.materialId;
+      const look = own && plan.materials[own] ? { id: own, material: plan.materials[own] } : boxed.get(box.wallId);
+      if (!look) {
         builtinBoxes.push(box);
         continue;
       }
+      const { id, material: definition } = look;
       const geo = new BufferGeometry().setAttribute(
         'position',
         new BufferAttribute(prismPositions([box], transform), 3),
@@ -262,13 +272,14 @@ export class CeilingViewSystem extends createSystem({
   ): void {
     this.clearPaint();
     for (const { room, face } of resolveRooms(plan)) {
-      if (!face || !room.ceilingPaint || (room.ceilingMaterialId && plan.materials[room.ceilingMaterialId])) continue;
+      const look = ceilingLook(plan, room);
+      if (!face || !look || !isPaint(look.material)) continue;
       const c = ceilingFor(plan, room, face.outline);
       if (c.type !== 'open' || c.lowest === null) continue;
       const sheet: WallPrism = { wallId: room.id, poly: face.inner, z0: c.lowest - 1, z1: c.lowest - 1 };
       const geo = new BufferGeometry();
       geo.setAttribute('position', new BufferAttribute(prismPositions([sheet], transform), 3));
-      const mesh = new Mesh(geo, this.paintMat(room.ceilingPaint));
+      const mesh = new Mesh(geo, this.paintMat(look.material.baseColor));
       mesh.name = `Paint:${room.name}`;
       mesh.frustumCulled = false;
       mesh.renderOrder = RENDER_ORDER.ceilingPaint;
@@ -298,20 +309,11 @@ export class CeilingViewSystem extends createSystem({
     this.paintEntities.length = 0;
   }
 
-  private paintMat(paint: string): MeshBasicMaterial {
-    let m = this.paintMats.get(paint);
+  private paintMat(color: string): MeshBasicMaterial {
+    let m = this.paintMats.get(color);
     if (!m) {
-      const look = { black: [0x151515, 0.7], white: [0xf3f1ea, 0.72], gray: [0x707274, 0.78] }[paint as 'black'] ?? [
-        0x151515, 0.8,
-      ];
-      m = new MeshBasicMaterial({
-        color: look[0],
-        transparent: true,
-        opacity: look[1],
-        side: DoubleSide,
-        depthWrite: false,
-      });
-      this.paintMats.set(paint, m);
+      m = new MeshBasicMaterial({ color, transparent: true, opacity: 0.74, side: DoubleSide, depthWrite: false });
+      this.paintMats.set(color, m);
     }
     return m;
   }
