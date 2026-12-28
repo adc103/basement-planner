@@ -283,11 +283,15 @@ export function openPlanFiles() {
   return cli(['browser', 'snapshot'], {}).result.elements;
 }
 
+// The network, not the app. The SDK gets controller models from jsdelivr; an error page from there has no CORS
+// header, so the browser reports it as a blocked fetch.
+const OUTSIDE_FAILURE = /net::ERR_|Failed to load resource|^Access to fetch at 'https:\/\/cdn\.jsdelivr\.net\/npm\/@webxr-input-profiles\//;
+
 export function errorsSinceReload() {
   const logs = cli(['browser', 'logs'], { count: 200 }).result;
   const since = Math.max(0, ...logs.filter((l) => l.kind === 'navigation').map((l) => l.timestamp));
   return logs
-    .filter((l) => l.level === 'error' && l.timestamp > since && !/net::ERR_|Failed to load resource/.test(l.message))
+    .filter((l) => l.level === 'error' && l.timestamp > since && !OUTSIDE_FAILURE.test(l.message))
     .map((l) => l.message.slice(0, 300));
 }
 
