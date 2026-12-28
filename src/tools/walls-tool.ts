@@ -330,11 +330,9 @@ export class WallsToolSystem extends createSystem({
     this.points.push(p);
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
-    if (room) return say(app, `${room.name} closed: ${area!.toFixed(0)} sq ft. Next corner, or tap Done to name and finish it.`, 'done');
-    say(
-      app,
-      `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added. Next corner, or pinch the same spot to finish.`,
-    );
+    const added = `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added.`;
+    if (room) return say(app, `${added} ${room.name} closed: ${area!.toFixed(0)} sq ft. Tap Done to name and finish it.`, 'done');
+    say(app, `${added} Next corner, or pinch the same spot to finish.`);
   }
 
   private endChain(app?: Entity, message?: string): void {
