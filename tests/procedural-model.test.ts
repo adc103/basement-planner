@@ -29,9 +29,8 @@ describe('declarative fixture models', () => {
   it('loads old plans with an empty catalog and assigns schema-valid assets to standard presets', () => {
     const { models: _models, ...legacy } = createEmptyPlan();
     expect(parsePlan(legacy).models).toEqual({});
-    for (const preset of OBJECT_PRESETS) if ('assetId' in preset) {
+    for (const preset of OBJECT_PRESETS) if (preset.assetId)
       expect(ProceduralModelSchema.safeParse(BUILTIN_MODELS[preset.assetId]).success, preset.id).toBe(true);
-    }
     expect(OBJECT_PRESETS.find((preset) => preset.id === 'custom-box')).not.toHaveProperty('assetId');
   });
 

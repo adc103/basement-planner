@@ -1,7 +1,8 @@
 import { ROOM_COLOR } from './room-colors.js';
 import { BoxGeometry, EdgesGeometry, Group, MeshStandardMaterial, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial } from '@iwsdk/core';
-import { BUILTIN_MODELS, resolveFixtureModel } from '../core/builtinModels.js';
-import { OBJECT_PRESETS } from '../core/fixtures.js';
+import { resolveFixtureModel } from '../core/builtinModels.js';
+import { isScriptModel, type ProceduralModel } from '../core/proceduralModel.js';
+import { preparedCommands } from '../plan/model-sandbox.js';
 import { compileFixtureModel } from '../plan/fixture-models.js';
 import { settle } from '../core/edit-motion.js';
 import { reducedMotion } from './motion-preference.js';
@@ -21,7 +22,7 @@ export class FloorPreview {
   private readonly outline = new LineSegments(new EdgesGeometry(this.mesh.geometry),
     new LineBasicMaterial({ transparent: true, opacity: .95, depthWrite: false }));
   private readonly label = this.mesh.position.clone();
-  private readonly models = new Map<string, Group>();
+  private readonly models = new Map<ProceduralModel, Group>();
   private readonly ghost = new MeshStandardMaterial({
     vertexColors: true, transparent: true, depthWrite: false, roughness: .8,
   });
@@ -40,23 +41,27 @@ export class FloorPreview {
     this.mesh.renderOrder = RENDER_ORDER.doorPreview;
     this.outline.renderOrder = RENDER_ORDER.selection;
     this.mesh.add(this.outline);
-    // Only the small built-in floor models. Normalize once into the same
-    // centered unit box, using the placed model's width / height / depth axes.
-    for (const preset of OBJECT_PRESETS) {
-      if (preset.shape !== 'box' || !('assetId' in preset)) continue;
-      const model = BUILTIN_MODELS[preset.assetId];
-      if (!model || this.models.has(preset.assetId)) continue;
-      const group = new Group();
-      group.name = 'Preview:' + preset.assetId;
-      group.position.y = -.5;
-      group.scale.set(1 / model.bounds[0], 1 / model.bounds[2], 1 / model.bounds[1]);
-      for (const { geometry } of compileFixtureModel(model).values()) {
-        const part = new Mesh(geometry, this.ghost);
-        part.renderOrder = RENDER_ORDER.doorPreview;
-        group.add(part);
-      }
-      this.models.set(preset.assetId, group);
+  }
+
+  /** The model of what is being placed, made the first time it is picked, in a centered unit box. */
+  private model(p: FloorPlacement): Group | undefined {
+    const id = p.preset.assetId, model = id ? resolveFixtureModel(p.plan.models, id) : undefined;
+    if (!id || !model) return undefined;
+    const kept = this.models.get(model);
+    if (kept) return kept;
+    const commands = isScriptModel(model) ? preparedCommands(model) : undefined;
+    if (isScriptModel(model) && !commands) return undefined;
+    const group = new Group();
+    group.name = 'Preview:' + id;
+    group.position.y = -.5;
+    group.scale.set(1 / model.bounds[0], 1 / model.bounds[2], 1 / model.bounds[1]);
+    for (const { geometry } of compileFixtureModel(model, commands).values()) {
+      const part = new Mesh(geometry, this.ghost);
+      part.renderOrder = RENDER_ORDER.doorPreview;
+      group.add(part);
     }
+    this.models.set(model, group);
+    return group;
   }
 
   show(p: FloorPlacement, t: PlanTransform, hud: DimensionHUD, dt: number): void {
@@ -65,9 +70,7 @@ export class FloorPreview {
       this.last = p;
       this.age = 0;
       this.active?.removeFromParent();
-      const id = p.preset.assetId;
-      this.active = id && resolveFixtureModel(p.plan.models, id) === BUILTIN_MODELS[id]
-        ? this.models.get(id) : undefined;
+      this.active = this.model(p);
       if (this.active) this.mesh.add(this.active);
       this.mesh.material.visible = !this.active;
       // A thin floor outline shows the exact footprint without a cage around the model.

@@ -62,10 +62,13 @@ switches to the saved design and resets undo. To make a checkpoint, choose
 
 ### Choosing objects
 
-Open **Add → Object** and point at a tile to see where it goes and its
-starting size or mounting height. For floor objects the dimensions are width,
-depth and height in inches. Tap to start placement. The picker remembers
-your category, and **Add** shows the last two distinct choices in **Recent**
+Open **Add → Object** for picture buttons in eight tabs: **Living**, **Bedroom**,
+**Bath**, **Kitchen**, **Utility**, **Electrical**, **Structure** and **Yours**. Yours
+holds everything Ask AI has made for this plan, and keeps it after you delete the
+item. Point at a picture for its starting size or mounting height (width, depth
+and height in inches for floor items). Tap to start placement. **Back** returns to
+the other things to add. The picker remembers
+your tab, and **Add** shows the last two distinct choices in **Recent**
 for the current session. A recent choice starts placement with the preset’s
 original dimensions. It does not copy edits from an existing object.
 
@@ -77,6 +80,10 @@ alignment. A wall snap takes priority so furniture can slide along the wall.
 Wall frames and electrical panels show a full-size outline before placement.
 Guides match items on the same wall face. Orange warns of an overlap with
 another wall rectangle or a door or window. Pinch to accept the shown position.
+
+**Add → Window** puts a framed window in a wall, in four sizes. **Egress** is
+36 x 48 in with its sill at 36 in. Whether a window counts as a way out depends on how
+far the one you buy opens, so check your local code.
 
 ### Editing what you select
 
@@ -103,8 +110,8 @@ settles exactly on a mark. Keep turning to move freely between marks.
 The guides clear on release.
 Select planned furniture and tap its width, depth or height to enter
 an exact size. **Rotate 90°** and **Duplicate** are on the same panel.
-Choose **More** for step-by-step adjustments, elevation, smaller turns and
-locking. **Less** returns to the compact view. Every item can be locked against edits.
+Choose **More** for step-by-step adjustments, elevation, smaller turns,
+locking and **Swap for...**, which puts another item in the same place. **Less** returns to the compact view. Every item can be locked against edits.
 
 Editing works one way for everything: **pinch an object to select it, then use
 its orbs.** A pinch never moves anything. Every selected object has a center

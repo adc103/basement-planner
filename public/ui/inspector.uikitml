@@ -379,7 +379,7 @@
       </div>
       <div class="row">
         <Button class="tactile" id="fixture-kind" variant="secondary"><ButtonLabel id="fixture-kind-label">Mark as real</ButtonLabel></Button>
-        <Button class="tactile" id="fixture-category" variant="secondary"><ButtonLabel id="fixture-category-label">Category</ButtonLabel></Button>
+        <Button class="tactile" id="fixture-swap" variant="secondary"><ButtonLabel>Swap for...</ButtonLabel></Button>
       </div>
     </div>
     <div id="soffit-clearance-row" class="row" style="display: none">

@@ -4,7 +4,7 @@ import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { registerSpatialTool, registerSurfaceProbe, type ToolContext } from './tool-host.js';
 import type { DimensionHUD } from '../ui/dimension-hud.js';
-import { fixtureMarkers, objectPreset, OBJECT_PRESETS } from '../core/fixtures.js';
+import { fixtureMarkers, objectPreset } from '../core/fixtures.js';
 import { interaction } from '../input/interaction-router.js';
 import {
   XRPlane,
@@ -56,6 +56,7 @@ import { RightSelectTracker } from '../input/right-select.js';
 import { disposeTextSprite, makeTextSprite } from '../ui/text-sprite.js';
 import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 import { layerShown, reportDrawn } from '../app/show-layers.js';
+import { DOOR_HEIGHT } from '../core/openings.js';
 
 class DoorError extends Error {}
 
@@ -71,7 +72,6 @@ const CORNER_JOIN_IN = 6;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
-const DOOR_HEIGHT = 80;
 /** Avoid placing a second pin within this distance of an existing pin, meters. */
 const PIN_HIT_M = 0.1;
 
@@ -697,7 +697,8 @@ export class RealToolsSystem extends createSystem({
     });
     if (near) return say(app, 'Pin already here. Use Select or the Inspector to edit it, or Delete to remove it.');
     const selected = objectPreset(app.getValue(AppState, 'objectPreset'));
-    const preset = selected?.shape === 'point' ? selected : OBJECT_PRESETS[0];
+    const preset = selected?.shape === 'point' ? selected : objectPreset('outlet');
+    if (preset?.shape !== 'point') return;
     const type = preset.category;
     const p = worldToPlan(transform, { x: hit.p.x, z: hit.p.z });
     const vertical = Math.abs(hit.n.y) < 0.5;

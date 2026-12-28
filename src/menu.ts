@@ -34,7 +34,10 @@ import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-l
 import type { Plan } from './core/plan.js';
 import { WHOLE_FLOOR } from './core/finishes.js';
 import { formatLength } from './core/units.js';
-import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
+import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, OBJECT_SLOTS, objectPreset, type ObjectPreset } from './core/fixtures.js';
+import { DOOR_SIZES, WINDOW_SIZES, windowSize } from './core/openings.js';
+import { swapFixture } from './core/ops.js';
+import { ObjectPicker } from './ui/object-picker.js';
 import { OneEuroFilter } from './ui/one-euro.js';
 import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 
@@ -56,7 +59,7 @@ type GroupId = 'add' | 'measure' | 'view' | 'room';
  */
 const GROUPS: Record<GroupId, ToolId[]> = {
   room: [Tool.Ceiling, Tool.Align, Tool.Scan],
-  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Rooms, Tool.Place, Tool.HideArea],
+  add: [Tool.Walls, Tool.RealWall, Tool.Doors, Tool.RealDoor, Tool.Windows, Tool.Rooms, Tool.Place, Tool.HideArea],
   measure: [Tool.Measure, Tool.Size],
   view: [],
 };
@@ -71,6 +74,7 @@ function groupOf(tool: string): GroupId | null {
 const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-walls', Tool.Walls, 'Pinch where the wall starts, then each corner. Tap Done when finished.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
+  ['tool-windows', Tool.Windows, 'Point at a wall and pinch to add a window.'],
   ['tool-align', Tool.Align, 'Fitting the plan to your Quest room. If it cannot, pinch two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
@@ -126,6 +130,7 @@ const TOOL_NAMES: Record<string, string> = {
   [Tool.HideArea]: 'Hide',
   walls: 'Wall',
   doors: 'Door',
+  windows: 'Window',
   select: 'Select',
   delete: 'Delete',
   realwall: 'Trace wall',
@@ -143,12 +148,6 @@ const ERROR_NOTICE = 'Something went wrong, but the app kept going. On the page,
 const WELCOME = 'Raise your left wrist for the menu.';
 
 /** Door sizes the menu cycles through: width in inches, door or plain opening. */
-const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
-  { width: 30, door: true, label: '30 in door' },
-  { width: 32, door: true, label: '32 in door' },
-  { width: 36, door: true, label: '36 in door' },
-  { width: 36, door: false, label: '36 in opening' },
-];
 const TRACKED_MIN_Y = 0.2;
 /** The dock opens when your left wrist is within this angle of where you look, and closes past the second. */
 const SHOW_DEG = 40;
@@ -241,10 +240,12 @@ export class MenuSystem extends createSystem({
   private redoAvailable?: boolean;
   private backgroundAI = '';
   private objectPicker = false;
+  private lastWindow = '';
   private readonly recentObjects: ObjectPreset[] = [];
-  private readonly objectCaptions = new Map<Object3D, string>();
+  private objects?: ObjectPicker;
+  private objectsPlan?: Plan;
+  private swapShown = '';
   private objectCaptionShown = '';
-  private objectGroup: ObjectGroup = 'electrical';
   private drawnVersion = -1;
 
   init(): void {
@@ -287,6 +288,7 @@ export class MenuSystem extends createSystem({
       'group-measure',
       'tool-walls',
       'tool-doors',
+      'tool-windows',
       'finish',
       'tool-realwall',
       'tool-realdoor',
@@ -424,26 +426,36 @@ export class MenuSystem extends createSystem({
         }),
       );
     }
-    on('tool-objects', () => this.setObjectPicker(!this.objectPicker));
-    for (const group of OBJECT_GROUPS) {
+    on('tool-objects', () => this.setObjectPicker(true));
+    // Back from a swap leaves the item as it is.
+    on('objects-back', () => (this.swapShown ? this.setGroup(null) : this.setObjectPicker(false)));
+    for (const size of WINDOW_SIZES)
+      on('window-' + size.id, () =>
+        this.withApp((app) => {
+          app.setValue(AppState, 'windowSize', size.id);
+          this.setTool(app, Tool.Windows);
+          this.setGroup(null);
+          say(app, size.hint ?? `${size.width} x ${size.height} in window. Point at a wall and pinch to place it.`);
+        }),
+      );
+    for (const group of OBJECT_GROUPS)
       on(`objects-${group}`, () => {
-        this.objectGroup = group;
+        this.objects?.open(group);
         this.setObjectPicker(true);
       });
-    }
-    for (const preset of OBJECT_PRESETS) {
-      const id = 'pick-' + preset.id;
-      const button = doc?.getElementById(id);
-      if (button) this.objectCaptions.set(button, objectCaption(preset));
-      on(id, () => this.chooseObject(preset));
-    }
+    this.objects = new ObjectPicker(doc);
+    this.cleanupFuncs.push(() => this.objects?.dispose());
+    for (let i = 0; i < OBJECT_SLOTS; i++)
+      on(`obj-${i}`, () => {
+        const preset = this.objects?.preset(i);
+        if (preset) this.chooseObject(preset);
+      });
     for (const index of [0, 1]) {
       on('recent-' + index, () => {
         const preset = this.recentObjects[index];
         if (preset) this.chooseObject(preset);
       });
     }
-    this.cleanupFuncs.push(() => this.objectCaptions.clear());
     const openWorkspace = () =>
       this.withApp((app) => {
         app.setValue(AppState, 'settingsOpen', false);
@@ -724,11 +736,22 @@ export class MenuSystem extends createSystem({
 
   private chooseObject(preset: ObjectPreset): void {
     this.withApp(app => {
+      const swap = app.getValue(AppState, 'swapFixture') ?? '';
+      if (swap) {
+        if (preset.shape !== 'box' && preset.shape !== 'rect') return say(app, 'That is not a piece you can swap in. Pick another.');
+        const store = editTarget(), before = store.plan;
+        store.edit(`Swap for ${preset.label}`, (d) => swapFixture(d, swap, preset));
+        // A refused edit says why itself; keep the picker open to choose again.
+        if (store.plan === before) return;
+        this.setGroup(null);
+        say(app, `Swapped for ${preset.label.toLowerCase()}.`, 'done');
+        return;
+      }
       if (!roomState.ready) {
         this.setTool(app, Tool.Place); // Same alignment hint as other placement tools.
         return;
       }
-      this.objectGroup = preset.group;
+      this.objects?.open(preset.group);
       const previous = this.recentObjects.indexOf(preset);
       if (previous !== -1) this.recentObjects.splice(previous, 1);
       this.recentObjects.unshift(preset);
@@ -752,11 +775,11 @@ export class MenuSystem extends createSystem({
 
   private updateObjectCaption(): void {
     const hit = panelPointers.hits.right;
-    let caption: string | undefined;
-    if (hit.owner?.id === 'menu') {
-      for (let node = hit.target; node && !caption; node = node.parent) caption = this.objectCaptions.get(node);
-    }
-    caption ??= 'Point at an object for details.';
+    const preset = hit.owner?.id === 'menu' ? this.objects?.presetAt(hit.target) : undefined;
+    const caption = preset ? objectCaption(preset)
+      : this.swapShown ? 'Pick what to put in its place.'
+      : this.objects?.group === 'yours' && !this.objects.preset(0) ? 'Things you make with Ask AI are kept here.'
+      : 'Point at an object for details.';
     if (this.objectCaptionShown === caption) return;
     this.objectCaptionShown = caption;
     this.doc?.getElementById<UIKit.Text>('object-description')?.setProperties({ text: caption });
@@ -766,24 +789,21 @@ export class MenuSystem extends createSystem({
     this.objectPicker = open;
     this.showRecentObjects();
     this.doc?.getElementById('object-presets')?.setProperties({ display: open ? 'flex' : 'none' });
+    // The picker takes the place of the other things to add.
+    this.strips.find(([id]) => id === 'add')?.[1]?.setProperties({ display: this.group === 'add' && !open ? 'flex' : 'none' });
     this.doc?.getElementById('tool-objects')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
     if (!open) return;
-    for (const group of OBJECT_GROUPS) {
-      this.doc
-        ?.getElementById(`objects-${group}`)
-        ?.setProperties({ variant: group === this.objectGroup ? 'primary' : 'secondary' } as never);
-    }
-    for (const preset of OBJECT_PRESETS) {
-      this.doc
-        ?.getElementById(`pick-${preset.id}`)
-        ?.setProperties({ display: preset.group === this.objectGroup ? 'flex' : 'none' });
-    }
+    this.objectsPlan = appContext().session.displayPlan;
+    this.objects?.show(this.objectsPlan);
   }
 
   private setGroup(g: GroupId | null): void {
     if (g !== 'room') this.cancelStartOver();
     this.group = g;
-    if (g !== 'add') this.setObjectPicker(false);
+    if (g !== 'add') {
+      this.setObjectPicker(false);
+      this.withApp((app) => app.setValue(AppState, 'swapFixture', ''));
+    }
     else this.showRecentObjects();
     for (const [id, btn] of this.groupBtns)
       btn?.setProperties({ variant: id === g ? 'primary' : 'secondary' } as never);
@@ -817,6 +837,26 @@ export class MenuSystem extends createSystem({
     if (!this.prefsLoaded) {
       this.prefsLoaded = true;
       loadShowPrefs(app);
+    }
+    const swap = app.getValue(AppState, 'swapFixture') ?? '';
+    if (swap !== this.swapShown) {
+      this.swapShown = swap;
+      const f = swap ? appContext().session.displayPlan.fixtures.find((x) => x.id === swap) : undefined;
+      if (f) {
+        this.setGroup('add');
+        const like = OBJECT_PRESETS.find((p) => 'assetId' in p && p.assetId === f.assetId) ?? OBJECT_PRESETS.find((p) => p.category === f.category);
+        if (like) this.objects?.open(like.group);
+        this.setObjectPicker(true);
+      }
+    }
+    if (this.objectPicker) {
+      const shown = appContext().session.displayPlan;
+      if (this.objectsPlan !== shown) {
+        const changed = this.objectsPlan?.models !== shown.models || (this.objects?.group === 'yours' && this.objectsPlan?.fixtures !== shown.fixtures);
+        this.objectsPlan = shown;
+        if (changed) this.objects?.show(shown);
+      }
+      this.objects?.update();
     }
     const sum = drawnSummary();
     if (sum.version !== this.drawnVersion) {
@@ -1154,6 +1194,7 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById('wall-kind-controls')?.setProperties({ display: walls ? 'flex' : 'none' });
       this.doc?.getElementById('door-kind-controls')?.setProperties({ display: doors ? 'flex' : 'none' });
       this.doc?.getElementById('door-sizes')?.setProperties({ display: tool === Tool.Doors ? 'flex' : 'none' });
+      this.doc?.getElementById('window-sizes')?.setProperties({ display: tool === Tool.Windows ? 'flex' : 'none' });
       this.doc
         ?.getElementById('wall-planned')
         ?.setProperties({ variant: tool === Tool.Walls ? 'primary' : 'secondary' } as never);
@@ -1181,6 +1222,14 @@ export class MenuSystem extends createSystem({
     if (this.showNewRun !== showNewRun) {
       this.showNewRun = showNewRun;
       this.doc?.getElementById('finish')?.setProperties({ display: showNewRun ? 'flex' : 'none' });
+    }
+    if (tool === Tool.Windows) {
+      const size = windowSize(app.getValue(AppState, 'windowSize')).id;
+      if (size !== this.lastWindow) {
+        this.lastWindow = size;
+        for (const { id } of WINDOW_SIZES)
+          this.doc?.getElementById('window-' + id)?.setProperties({ variant: id === size ? 'primary' : 'secondary' } as never);
+      }
     }
     if (tool === Tool.Doors) {
       const width = app.getValue(AppState, 'doorWidth');

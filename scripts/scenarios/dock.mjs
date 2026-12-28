@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting. Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
+import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, objectButton, pickObject, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -47,11 +47,11 @@ check('wrist action reads Edit when you are not editing', dockLayout('#select-la
 await clickUi('group-add');
 check('opening Add only shows what to place (no tool on yet)', state(app).tool === 'none' && /pick what to place/i.test(state(app).message), `${state(app).tool} | ${state(app).message}`);
 t = shown();
-const add = ['tool-walls', 'tool-doors', 'tool-rooms', 'tool-floors', 'tool-objects'];
+const add = ['tool-walls', 'tool-doors', 'tool-windows', 'tool-rooms', 'tool-floors', 'tool-objects'];
 const addLayout = dockLayout('#strip-add .add-choice');
-check('Add shows Wall, Door, Room, Floor, Object and Hide', add.every((id) => t.has(id))
-  && addLayout.elements.length === 5 && t.has('hide-area') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display-solid'));
-check('all five Add buttons fit within the dock width', fits(addLayout, add));
+check('Add shows Wall, Door, Window, Room, Floor, Object and Hide', add.every((id) => t.has(id))
+  && addLayout.elements.length === 6 && t.has('hide-area') && !t.has('tool-realwall') && !t.has('tool-realdoor') && !t.has('display-solid'));
+check('all six Add buttons fit within the dock width', fits(addLayout, add));
 await clickUi('tool-doors');
 t = shown();
 const doorControls = ['door-planned', 'tool-realdoor', 'door-30', 'door-32', 'door-36', 'door-open'];
@@ -72,32 +72,35 @@ await clickUi('tool-doors');
 check('reopening Door remembers the 30 in preset', state(app).tool === 'doors' && state(app).doorWidth === 30 && state(app).doorIsDoor);
 await clickUi('tool-done');
 await clickUi('group-add');
+await clickUi('tool-windows');
+const windows = ['window-hopper', 'window-medium', 'window-wide', 'window-egress'];
+check('Window offers its sizes, and not the door ones', state(app).tool === 'windows' && windows.every((id) => shown().has(id)) && !shown().has('door-32') &&
+  fits(dockLayout('#window-sizes .object-choice'), windows));
+await clickUi('window-egress');
+check('Egress says what makes a window a way out', state(app).windowSize === 'egress' && /5\.7 sq ft/.test(state(app).message), state(app).message);
+await clickUi('tool-done');
+await clickUi('group-add');
 await clickUi('tool-objects');
-const groups = ['objects-electrical', 'objects-mechanical', 'objects-structure', 'objects-furnishings'];
+const tabs = ['living', 'bedroom', 'bath', 'kitchen', 'utility', 'electrical', 'structure', 'yours'], groups = tabs.map((id) => 'objects-' + id);
 const objectTargets=shown();
-check('all four Objects categories fit in the first row', groups.every((id) => objectTargets.has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
-const choices = {
-  electrical: ['outlet', 'switch', 'light', 'panel'],
-  mechanical: ['furnace', 'water-heater', 'drain', 'pipe'],
-  structure: ['post', 'soffit'],
-  furnishings: ['wall-frame', 'couch', 'table', 'storage', 'custom-box'],
-};
-for (const [group, options] of Object.entries(choices)) {
-  if (group !== 'electrical') await clickUi(`objects-${group}`);
-  const ids = options.map((id) => `pick-${id}`);
+check('all eight Objects tabs fit', groups.every((id) => objectTargets.has(id)) && fits(dockLayout('#object-groups .object-choice'), groups));
+const counts = { living: 10, bedroom: 7, bath: 7, kitchen: 9, utility: 10, electrical: 4, structure: 4, yours: 0 };
+for (const [group, count] of Object.entries(counts)) {
+  await clickUi(`objects-${group}`);
+  const ids = Array.from({ length: count }, (_, i) => 'obj-' + i);
   const layout = dockLayout('#object-options .object-choice');
   const visible = layout.elements.filter((el) => el.state.displayed).map((el) => el.id);
-  check(`only ${group} choices fill the second row without overflowing`, visible.join() === ids.join() && fits(layout, ids),
-    `${layout.panel.computedSize?.width} wide; ${layout.elements.filter((el) => el.state.displayed)
-      .map((el) => `${el.id}@${el.layout.relativeCenter?.[0]}±${el.layout.size?.[0] / 2}${el.state.clipped ? ' clipped' : ''}`).join(' ')}`);
+  check(`${group} shows its ${count} items without overflowing`, visible.join() === ids.join() && fits(layout, ids), visible.join());
 }
+check('an empty Yours tab says what goes there', /make with Ask AI/.test(dockLayout('#object-description').elements[0]?.text ?? ''), dockLayout('#object-description').elements[0]?.text);
+await clickUi('objects-living');
 const toolBeforeHover = state(app).tool;
-await aimPanelControl('pick-couch');
+await aimPanelControl(objectButton('Couch'));
 const caption = dockLayout('#object-description').elements[0];
 check('pointing at a couch shows its floor footprint and height without switching tools',
   caption?.text === 'Couch - floor - 84 x 36 x 34 in' && !caption.state.clipped &&
   state(app).tool === toolBeforeHover, caption?.text);
-await clickUi('pick-couch');
+await clickUi(objectButton('Couch'));
 const footerLabel = () => dockLayout('#tool-title').elements[0]?.text;
 check('a box preset closes the picker and names itself above Done', state(app).tool === 'place'
   && state(app).objectPreset === 'couch' && footerLabel() === 'Couch' && !shown().has('tool-objects'));
@@ -110,18 +113,18 @@ await clickUi('group-add');
 check('closing Add restores the active object', state(app).objectPreset === 'couch' && shown().has('tool-done'));
 await clickUi('group-add');
 await clickUi('tool-objects');
-check('picker remembers Furniture and hides the recent row', shown().has('pick-table') && !shown().has('recent-0'));
-await clickUi('pick-table');
+check('picker remembers the tab and hides the recent row', objectButton('Couch') === 'obj-0' && !shown().has('recent-0'));
+await pickObject('kitchen', 'Table');
 await clickUi('tool-done');
 await clickUi('group-add');
 const recent = () => [0,1].map(i => dockLayout('#recent-label-' + i).elements[0]?.text);
-check('the two most recent choices fit in Add', recent().join('|') === 'Table / Desk|Couch' &&
+check('the two most recent choices fit in Add', recent().join('|') === 'Table|Couch' &&
   fits(dockLayout('#object-recent .recent-choice'), ['recent-0','recent-1']));
 await clickUi('recent-1');
 check('a recent pick goes directly to placement', state(app).tool === 'place' &&
   state(app).objectPreset === 'couch' && !shown().has('recent-0') && footerLabel() === 'Couch');
 await clickUi('group-add');
-check('repeating a preset moves it to the front without duplicates', recent().join('|') === 'Couch|Table / Desk');
+check('repeating a preset moves it to the front without duplicates', recent().join('|') === 'Couch|Table');
 await clickUi('group-add');
 await clickUi('tool-done');
 const head = { x: 0, y: 1.6, z: 0 };

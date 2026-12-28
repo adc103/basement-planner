@@ -137,9 +137,12 @@ import { stickAxis } from '../input/manipulation-system.js';
 import { formatLength, INCH_M } from '../core/units.js';
 import { footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
+import { DOOR_HEIGHT, windowSize } from '../core/openings.js';
+
+/** The tools that put a hole in a wall. */
+const isOpening = (tool: string): boolean => tool === Tool.Doors || tool === Tool.Windows;
 
 const COLOR = { select: ROOM_COLOR.pick, delete: ROOM_COLOR.remove, door: ROOM_COLOR.aligned, blocked: ROOM_COLOR.remove };
-const DOOR_HEIGHT = 80;
 /** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
 const snapTolerance = (reachM: number) => Math.max(2, (reachM / INCH_M) * 0.04);
 const HANDLE_COLOR = ROOM_COLOR.pick;
@@ -729,9 +732,9 @@ export class EditToolsSystem extends createSystem({
       this.snapVis.hide();
       this.hud?.clearFrom(0);
     } else {
-      if ((tool === Tool.Doors || tool === Placing.rect) && this.wallHit && !this.drag && layerShown(app,'realWalls'))
+      if ((isOpening(tool) || tool === Placing.rect) && this.wallHit && !this.drag && layerShown(app,'realWalls'))
         ctx.contact?.aim(plan, this.wallHit, transform.theta);
-      if (tool === Tool.Doors) this.drawHover(tool);
+      if (isOpening(tool)) this.drawHover(tool);
       else this.setHighlight('', null);
       if (!this.drag) this.aimPointer();
     }
@@ -1119,6 +1122,12 @@ export class EditToolsSystem extends createSystem({
         if (face) say(app, 'To name this room, choose Add > Room.');
       }
       return this.selectItem(app, Selection.None, '');
+    }
+    if (tool === Tool.Windows) {
+      if (!hit) return say(app, 'Point at a wall to add a window.');
+      const { width, height, sill } = windowSize(app.getValue(AppState, 'windowSize'));
+      const id = store.edit('Add window', (d) => addOpening(d, { wallId: hit.wall.id, type: 'window', offset: hit.along, width, height, sill }));
+      return say(app, id ? `${width} x ${height} in window added.` : 'No room for it there.', id ? 'done' : 'error', sound);
     }
     if (tool === Tool.Doors) {
       if (!hit) return say(app, 'Point at a wall to add a door.');
@@ -2469,13 +2478,15 @@ export class EditToolsSystem extends createSystem({
     const app = this.queries.app.entities.values().next().value;
     const hit = this.wallHit;
     if (this.drag?.kind === 'fixture') return this.setHighlight('', null);
-    if (tool === Tool.Doors && hit && !this.drag) {
-      const width = app?.getValue(AppState, 'doorWidth') ?? 32;
+    if (isOpening(tool) && hit && !this.drag) {
+      const window = tool === Tool.Windows ? windowSize(app?.getValue(AppState, 'windowSize')) : undefined;
+      const width = window?.width ?? app?.getValue(AppState, 'doorWidth') ?? 32;
+      const sill = window?.sill ?? 0, height = window?.height ?? DOOR_HEIGHT;
       const offset = clampOpeningOffset(hit.length, width, hit.along);
       const blocked = offset === null || openingOverlaps(plan, hit.wall.id, offset, width);
-      const key = `door:${hit.wall.id}:${Math.round(offset ?? hit.along)}:${width}:${blocked}`;
+      const key = `${tool}:${height}:${hit.wall.id}:${Math.round(offset ?? hit.along)}:${width}:${blocked}`;
       if (key !== this.hoverKey) {
-        const prism = offset === null ? null : this.openingPrism(hit.wall.id, offset, width, DOOR_HEIGHT);
+        const prism = offset === null ? null : this.openingPrism(hit.wall.id, offset, width, height, sill);
         this.setHighlight(key, prism ? [prism] : null, blocked ? COLOR.blocked : COLOR.door);
       }
       return;
@@ -2483,7 +2494,7 @@ export class EditToolsSystem extends createSystem({
     this.setHighlight('', null);
   }
 
-  private openingPrism(wallId: string, offset: number, width: number, height: number): WallPrism | null {
+  private openingPrism(wallId: string, offset: number, width: number, height: number, sill = 0): WallPrism | null {
     const plan = editTarget().plan;
     const fp = wallFootprints(plan).get(wallId);
     if (!fp) return null;
@@ -2495,7 +2506,7 @@ export class EditToolsSystem extends createSystem({
       const l = Math.hypot(dx, dy) || 1;
       return { x: p.x + (dx / l) * pad, y: p.y + (dy / l) * pad };
     });
-    return { wallId, poly, z0: 0, z1: height };
+    return { wallId, poly, z0: sill, z1: sill + height };
   }
 
   private clearancePlan?: Plan;

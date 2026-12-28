@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixtureMarkers, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, objectPresetDimensions } from '../src/core/fixtures';
+import { fixtureMarkers, OBJECT_GROUPS, OBJECT_PRESETS, OBJECT_SLOTS, objectPreset, objectPresetDimensions } from '../src/core/fixtures';
 import { createEmptyPlan, parsePlan } from '../src/core/plan';
 import { addPin } from '../src/core/ops';
 import { PlanStore } from '../src/core/store';
@@ -50,9 +50,15 @@ describe('wrist position filter', () => {
 describe('object presets', () => {
   const settings = { ...createEmptyPlan().settings, joistHeight: 104, wallHeight: 92 };
 
-  it('defines the four picker groups, the pin surfaces and elevations, and the two-point soffit', () => {
-    expect(OBJECT_GROUPS.map((group) => OBJECT_PRESETS.filter((preset) => preset.group === group).length)).toEqual([4, 4, 2, 5]);
-    expect(new Set(OBJECT_PRESETS.map((preset) => preset.id)).size).toBe(15);
+  it('fills every tab but yours, each item once, the pin surfaces and elevations, and the two-point soffit', () => {
+    for (const group of OBJECT_GROUPS) {
+      const count = OBJECT_PRESETS.filter((preset) => preset.group === group).length;
+      expect(count, group).toBeLessThanOrEqual(OBJECT_SLOTS);
+      expect(count > 0, group).toBe(group !== 'yours');
+    }
+    expect(new Set(OBJECT_PRESETS.map((preset) => preset.id)).size).toBe(OBJECT_PRESETS.length);
+    // Longer names are cut on the button.
+    for (const preset of OBJECT_PRESETS) expect(preset.label.length, preset.id).toBeLessThanOrEqual(14);
     expect(objectPreset('outlet')).toMatchObject({ shape: 'point', category: 'outlet', surface: 'wall', elevation: 12 });
     expect(objectPreset('switch')).toMatchObject({ shape: 'point', category: 'switch', surface: 'wall', elevation: 48 });
     expect(objectPreset('light')).toMatchObject({ shape: 'point', category: 'light', surface: 'ceiling', elevation: 'joists' });
@@ -64,7 +70,7 @@ describe('object presets', () => {
   it('defines the wall and floor fixture dimensions in inches', () => {
     const volumes = OBJECT_PRESETS.flatMap((preset) => (preset.shape === 'rect' || preset.shape === 'box')
       ? [[preset.id, { shape: preset.shape, ...objectPresetDimensions(settings, preset) }]] : []);
-    expect(Object.fromEntries(volumes)).toEqual({
+    expect(Object.fromEntries(volumes)).toMatchObject({
       panel: { shape: 'rect', width: 16, depth: 1, height: 30 },
       furnace: { shape: 'box', width: 24, depth: 28, height: 60 },
       'water-heater': { shape: 'box', width: 22, depth: 22, height: 60 },
@@ -77,7 +83,8 @@ describe('object presets', () => {
     });
     expect(objectPreset('panel')).toMatchObject({ elevation: 42, category: 'panel' });
     expect(objectPreset('wall-frame')).toMatchObject({ elevation: 'aim', category: 'wall art' });
-    const post = OBJECT_PRESETS.find((preset) => preset.id === 'post')!;
+    const post = objectPreset('post');
+    if (post?.shape !== 'box') throw new Error('post');
     expect(objectPresetDimensions({ ...settings, joistHeight: null }, post).height).toBe(92);
   });
 
