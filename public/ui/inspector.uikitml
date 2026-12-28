@@ -297,6 +297,12 @@
       <Button class="tactile" id="rn-7" variant="secondary">
         <ButtonLabel id="rn-7-label">Utility</ButtonLabel>
       </Button>
+      <Button class="tactile" id="rn-8" variant="secondary">
+        <ButtonLabel id="rn-8-label">Bar</ButtonLabel>
+      </Button>
+      <Button class="tactile" id="rn-9" variant="secondary">
+        <ButtonLabel id="rn-9-label">Closet</ButtonLabel>
+      </Button>
     </div>
     <div id="room-ceiling-row" class="chips">
       <Button class="tactile" id="rc-open" variant="secondary">
@@ -311,11 +317,11 @@
     </div>
     <div id="room-height-row" class="row">
       <Button class="tactile" id="rc-lower" variant="secondary">
-        <ButtonLabel>Lower 1 in</ButtonLabel>
+        <ButtonLabel>Lower</ButtonLabel>
       </Button>
       <Button class="tactile" id="ceiling-height-val" variant="secondary"><ButtonLabel id="ceiling-height-value">Height</ButtonLabel></Button>
       <Button class="tactile" id="rc-higher" variant="secondary">
-        <ButtonLabel>Raise 1 in</ButtonLabel>
+        <ButtonLabel>Raise</ButtonLabel>
       </Button>
     </div>
     <div id="ceil-info" class="info">-</div>

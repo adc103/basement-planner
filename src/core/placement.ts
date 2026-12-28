@@ -1,7 +1,7 @@
-import { FurnitureGuides } from './furniture-guides.js';
+import { blocked, FurnitureGuides, isSeat } from './furniture-guides.js';
 import { fixtureFootprint, fixtureTop, objectPresetDimensions, type ObjectPreset } from './fixtures.js';
 import type { Vec2 } from './geom2d.js';
-import type { Plan } from './plan.js';
+import type { Fixture, Plan } from './plan.js';
 import { snapBoxToWall, type BoxSnapResult, type PlacementGuide } from './surfaceSnap.js';
 import { swingAxes } from './takeoff.js';
 import { wallFootprints, wallPrisms } from './wallGeometry.js';
@@ -34,6 +34,31 @@ function separated(a: Vec2[], b: Vec2[]): boolean {
 }
 
 type Pose = Vec2 & { yaw: number };
+
+/** What a chair pulls up to. */
+const TABLES = new Set(['table', 'island', 'desk', 'workbench', 'pool-table']);
+/** How far a chair's middle can be from the edge of a table and still be meant for it, inches. */
+const PULL_UP_IN = 26;
+
+/** A seat put down by a table faces it, with its front at the edge. */
+export function seatAtTable(plan: Pick<Plan, 'fixtures'>, point: Vec2, depth: number): Pose | null {
+  let best: Pose | null = null, near = PULL_UP_IN;
+  for (const t of plan.fixtures) {
+    if (t.shape !== 'box' || t.z !== 0 || !TABLES.has(t.assetId ?? t.category)) continue;
+    const c = Math.cos(t.yaw), s = Math.sin(t.yaw), dx = point.x - t.x, dy = point.y - t.y;
+    const u = dx * c + dy * s, v = dy * c - dx * s;
+    const past = [Math.abs(u) - t.width / 2, Math.abs(v) - t.depth / 2];
+    const side = past[0]! > past[1]! ? 0 : 1;
+    // Beside it, not off a corner; a little under the top still means that side.
+    if (Math.abs(past[side]!) >= near || past[1 - side]! > 0) continue;
+    near = Math.abs(past[side]!);
+    const nu = side ? 0 : Math.sign(u) || 1, nv = side ? Math.sign(v) || 1 : 0;
+    const au = side ? u : nu * (t.width / 2 + depth / 2), av = side ? nv * (t.depth / 2 + depth / 2) : v;
+    const nx = nu * c - nv * s, ny = nu * s + nv * c;
+    best = { x: t.x + au * c - av * s, y: t.y + au * s + av * c, yaw: Math.atan2(nx, -ny) };
+  }
+  return best;
+}
 type Size = { width: number; depth: number; height: number };
 
 /** Shared by placement and dragging so an alignment cannot introduce an
@@ -43,8 +68,8 @@ export class FloorFit {
   private readonly obstacles: Obstacle[] = [];
   readonly guides: FurnitureGuides;
 
-  constructor(plan: Plan, readonly size: Size, ignoreId = '', hideRemoved = false) {
-    this.guides = new FurnitureGuides(plan, ignoreId, hideRemoved);
+  constructor(plan: Plan, readonly size: Size, ignoreId = '', hideRemoved = false, category = plan.fixtures.find((f) => f.id === ignoreId)?.category) {
+    this.guides = new FurnitureGuides(plan, ignoreId, hideRemoved, undefined, !isSeat(category));
     const footprints = wallFootprints(plan);
     for (const wall of plan.walls) {
       const fp = footprints.get(wall.id);
@@ -121,7 +146,7 @@ export class FloorPlacement {
   constructor(readonly plan: Plan, readonly preset: Preset, hideRemoved = false) {
     this.size = objectPresetDimensions(plan.settings, preset);
     this.snaps = preset.id !== 'post';
-    this.fit = new FloorFit(plan, this.size, '', hideRemoved);
+    this.fit = new FloorFit(plan, this.size, '', hideRemoved, preset.category);
   }
 
   aim(point: Vec2, turn: -1 | 0 | 1 = 0): void {
@@ -130,16 +155,18 @@ export class FloorPlacement {
       this.guide.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
       this.heading = (Math.round(this.guide.yaw * 180 / Math.PI) + 360) % 360 + '°';
     }
-    const snap = this.snaps
+    const seat = isSeat(this.preset.category) && this.guide.yaw === undefined ? seatAtTable(this.plan, point, this.size.depth) : null;
+    const snap = this.snaps && !seat
       ? snapBoxToWall(this.plan, point, this.size, this.snapped ? this.snap : null, this.snap, this.guide)
       : null;
     this.snapped = !!snap;
     const p = this.pose;
-    p.x = snap?.x ?? point.x;
-    p.y = snap?.y ?? point.y;
-    p.yaw = snap?.yaw ?? this.guide.yaw ?? 0;
+    p.x = seat?.x ?? snap?.x ?? point.x;
+    p.y = seat?.y ?? snap?.y ?? point.y;
+    p.yaw = seat?.yaw ?? snap?.yaw ?? this.guide.yaw ?? 0;
     const x = p.x, y = p.y;
-    this.warning = this.snaps
+    if (seat) this.fit.guides.reset();
+    this.warning = this.snaps && !seat
       ? this.fit.align(p, snap ? this.guide.angle : undefined)
       : this.fit.check(p);
     if (snap) {
@@ -147,4 +174,30 @@ export class FloorPlacement {
       this.guide.y += p.y - y;
     }
   }
+}
+
+/** Where a copy of a floor item goes: the nearest free spot beside it, along its own width and on its side of the walls. */
+export function spotBeside(plan: Plan, f: Fixture, gap: number): Vec2 | null {
+  if (f.shape !== 'box') return null;
+  const fit = new FloorFit(plan, { width: f.width, depth: f.depth, height: fixtureTop(plan, f) });
+  const walls = plan.walls.flatMap((w) => {
+    const a = plan.nodes.find((n) => n.id === w.a), b = plan.nodes.find((n) => n.id === w.b);
+    return a && b && !w.demolish ? [{ a, b }] : [];
+  });
+  const c = Math.cos(f.yaw), s = Math.sin(f.yaw);
+  // A second nightstand is for the other side of the bed.
+  if (f.category === 'nightstand')
+    for (const bed of plan.fixtures) {
+      if (bed.shape !== 'box' || bed.category !== 'bed') continue;
+      const u = (bed.x - f.x) * c + (bed.y - f.y) * s;
+      if (Math.abs(u) > (bed.width + f.width) / 2 + 12 || Math.abs((bed.y - f.y) * c - (bed.x - f.x) * s) > bed.depth / 2) continue;
+      const at = { x: f.x + 2 * u * c, y: f.y + 2 * u * s, yaw: f.yaw };
+      if (!fit.check(at) && !blocked(f, at, walls)) return { x: at.x, y: at.y };
+    }
+  for (let away = f.width + gap; away <= f.width + gap + 120; away += 1)
+    for (const side of [1, -1]) {
+      const at = { x: f.x + side * away * c, y: f.y + side * away * s, yaw: f.yaw };
+      if (!fit.check(at) && !blocked(f, at, walls)) return { x: at.x, y: at.y };
+    }
+  return null;
 }

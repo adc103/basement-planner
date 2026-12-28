@@ -27,6 +27,8 @@ export const ROOM_NAMES = [
   'Laundry',
   'Storage',
   'Utility',
+  'Bar',
+  'Closet',
   'Room',
 ];
 const LABEL_Y_M = 0.17; // clear of the floor at full size (labels grow with distance)
@@ -117,7 +119,7 @@ export class RoomsToolSystem extends createSystem({
       cover.active =
         !!cover.panel.object3D?.visible &&
         !!size &&
-        this.panelProjection.panel(cover.root, size[0] * 0.01, size[1] * 0.01, cover.bounds);
+        this.panelProjection.panel(cover.root, 1, 1, cover.bounds);
     }
     for (const label of this.labels.children) {
       label.visible = true;

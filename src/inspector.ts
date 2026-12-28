@@ -29,7 +29,7 @@ import {
 } from './core/ops.js';
 import { editTarget } from './app/edit-target.js';
 import { isPanelOutOfRange, PanelCompanion, placePanelInFront } from './ui/spatial-panel.js';
-import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop } from './core/fixtures.js';
+import { fixtureFootprint, fixtureMarkers, fixtureSoffits, fixtureTop , objectPreset } from './core/fixtures.js';
 import { adjustFixture, deleteFixture, deleteMeasure, updateFixture } from './core/ops.js';
 import {
   createSystem,
@@ -71,7 +71,8 @@ import {
 import { formatLength, parseLength } from './core/units.js';
 import { CEILING_TYPES, fixtureMaterialIds, MARKER_TYPES, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { DOOR_LOOKS, isPlainModel, fixtureLook, setDoorLook, fixtureParts, goodsLooks, matchingPart, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, type Shine, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
+import { spotBeside } from './core/placement.js';
+import { DOOR_LOOKS, isCabinet, isPlainModel, fixtureLook, setDoorLook, fixtureParts, goodsLooks, matchingPart, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, type Shine, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
 import { MAKE_REALISTIC } from './core/ai-starters.js';
 import { FinishPicker } from './ui/finish-picker.js';
 import { floorName, MARKER_INFO } from './core/plan2d.js';
@@ -375,7 +376,14 @@ export class InspectorSystem extends createSystem({
         id = app?.getValue(AppState, 'selectedId'),
         kind = app?.getValue(AppState, 'selectedKind');
       if (!app || !id || !kind || !['door', 'cutout', 'fixture'].includes(kind)) return;
-      const copy = store().edit('Duplicate', (d) => duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id));
+      const copy = store().edit('Duplicate', (d) => {
+        const from = store().plan.fixtures.find((f) => f.id === id);
+        // Cabinets make a run; anything else gets room to breathe.
+        const spot = kind === 'fixture' && from ? spotBeside(store().plan, from, isCabinet(store().plan, from) && objectPreset(from.assetId)?.group !== 'bedroom' ? 0 : 6) : null;
+        const made = duplicateItem(d, kind as Parameters<typeof duplicateItem>[1], id);
+        if (made && spot) updateFixture(d, made, spot);
+        return made;
+      });
       if (typeof copy === 'string') {
         this.select(app, kind as (typeof Selection)[keyof typeof Selection], copy);
         say(this.app(), 'Duplicated.', 'done');
@@ -1385,7 +1393,7 @@ export class InspectorSystem extends createSystem({
       });
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
-      text('ceiling-height-value', c.height === null ? 'Height' : 'Height ' + formatLength(c.height));
+      text('ceiling-height-value', c.height === null ? 'Height' : formatLength(c.height));
       const open = this.roomOpen;
       for (const part of ['name', 'floor', 'ceiling']) pick(`room-${part}-open`, open === part);
       text('room-name-value', r.name);

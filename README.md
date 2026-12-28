@@ -110,7 +110,13 @@ width steps, duplication and conversion. **Less** returns to the compact view.
 
 A room offers
 its name, floor finish and ceiling (open joists, drywall or drop, painted or as
-is, raised or lowered an inch at a time). Before placing a floor object, flick the right stick left or right to turn it 15°.
+is, raised or lowered an inch at a time). A wall that splits a room leaves
+its floor and ceiling on both sides.
+
+Cabinets and other pieces put down about side by side close up with no gap. A chair or
+stool put down by a table, desk or island turns to face it. The next item of a kind takes the
+finish of the last one nearby, and so does the next cabinet. **Duplicate** finds a free spot beside
+the item, or the other side of the bed for a nightstand. Before placing a floor object, flick the right stick left or right to turn it 15°.
 The line along the wall shows the snapped footprint. Pinch to place it.
 A gold line traces a floor move from its starting point. Drag a side or corner
 to see the dimensions you are resizing. The turn handle shows the heading,

@@ -4,11 +4,11 @@ import { formatLength } from './units.js';
 
 type Pose = Vec2 & { yaw: number };
 type Size = { width: number; depth: number };
-type Peer = Pose & Size & { id: string };
+type Peer = Pose & Size & { id: string; category?: string };
 type Barrier = { a: Vec2; b: Vec2 };
 
 /** Do not infer a row through a wall, even with the wall overlay off. */
-function blocked(p: Vec2, q: Vec2, walls: readonly Barrier[]): boolean {
+export function blocked(p: Vec2, q: Vec2, walls: readonly Barrier[]): boolean {
   const x = q.x - p.x, y = q.y - p.y;
   for (let i = 0; i < walls.length; i++) {
     const { a, b } = walls[i];
@@ -24,6 +24,9 @@ function blocked(p: Vec2, q: Vec2, walls: readonly Barrier[]): boolean {
 }
 const REACH = 96; // inches between footprints
 const CAPTURE = 1.5, RELEASE = 2.5;
+/** Pieces put down about side by side close up: a run of cabinets has no gaps. Seats keep the room you give them. */
+const CLOSE = 3, PART = 4.5;
+export const isSeat = (category: string | undefined): boolean => category === 'chair';
 
 /** One axis of the held piece. Coordinates are in the piece's local frame,
  * relative to its unsnapped center. Reuse the two guide segments while aiming. */
@@ -65,7 +68,23 @@ class Axis {
     this.end = across;
   }
 
-  solve(peers: readonly Peer[], p: Pose, dx: number, dy: number, half: number, cross: number): void {
+  private close(id: string, delta: number, side: number, half: number, across: number): void {
+    const key = 'close:' + id;
+    const error = Math.abs(delta);
+    if (error > (key === this.previous && side === this.previousEdge ? PART : CLOSE)) return;
+    // Ahead of any line-up, which would leave the gap.
+    const score = error * .1 - 1;
+    if (score >= this.score) return;
+    this.score = score;
+    this.target = key;
+    this.edge = side;
+    this.kind = 'Side by side';
+    this.shift = delta;
+    this.along = side * half;
+    this.end = across;
+  }
+
+  solve(peers: readonly Peer[], p: Pose, dx: number, dy: number, half: number, cross: number, closes = false): void {
     this.clear();
     let left = -Infinity, right = Infinity, leftFar = 0, rightFar = 0;
     let prev = -Infinity, next = Infinity;
@@ -86,6 +105,7 @@ class Axis {
       }
       // Require the centerline of the row to pass through both pieces.
       if (Math.abs(v) > Math.min(h, cross)) continue;
+      if (closes && !isSeat(f.category)) this.close(f.id, u < 0 ? u + w + half : u - w - half, u < 0 ? -1 : 1, half, v);
       if (u + w <= -half + .01) {
         if (u + w > left) { prev = left; left = u + w; leftFar = u - w; }
         else prev = Math.max(prev, u + w);
@@ -94,6 +114,7 @@ class Axis {
         else next = Math.min(next, u - w);
       }
     }
+    if (this.kind === 'Side by side') return;
     // Center between neighbours or extend the nearest pair's existing gap.
     let gap: number, shift: number, first: number, second: number;
     if (left >= -half - REACH && right <= half + REACH) {
@@ -150,7 +171,7 @@ export class FurnitureGuides {
   private lastGap = -1;
   private gapLabel = '';
 
-  constructor(plan: Plan, ignoreId = '', hideRemoved = false, face?: { wallId: string; side: number }) {
+  constructor(plan: Plan, ignoreId = '', hideRemoved = false, face?: { wallId: string; side: number }, private readonly closes = true) {
     if (face) {
       for (const f of plan.fixtures) {
         if (f.shape !== 'rect' || f.id === ignoreId || f.attachment.wallId !== face.wallId ||
@@ -189,7 +210,7 @@ export class FurnitureGuides {
     }
     // A wall owns its normal. Only allow motion parallel to the wall.
     if (wallAngle === undefined || Math.abs(Math.sin(wallAngle - p.yaw)) < 1e-6)
-      this.u.solve(nearby, p, c, s, size.width / 2, size.depth / 2);
+      this.u.solve(nearby, p, c, s, size.width / 2, size.depth / 2, this.closes);
     else this.u.clear();
     if (wallAngle === undefined || Math.abs(Math.cos(wallAngle - p.yaw)) < 1e-6)
       this.v.solve(nearby, p, -s, c, size.depth / 2, size.width / 2);

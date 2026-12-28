@@ -61,6 +61,8 @@ import {
 } from '@iwsdk/core';
 import { appContext } from '../app/context.js';
 import { AppState, Selection, Tool } from '../app-state-component.js';
+import { matchNearby } from '../core/finishes.js';
+import { OpenPanels } from '../ui/toast-place.js';
 import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { HiddenRegionSchema, newId, type Fixture, type HiddenRegion, type Measure, type Plan } from '../core/plan.js';
 import {
@@ -423,6 +425,7 @@ export class EditToolsSystem extends createSystem({
   private handlesKey = '';
   private handlesPlan?: Plan;
   private handleGroup!: Group;
+  private openPanels?: OpenPanels;
   private handleGeo!: SphereGeometry;
   private turnGeo!: TorusGeometry;
   private moveMat!: MeshBasicMaterial;
@@ -728,6 +731,12 @@ export class EditToolsSystem extends createSystem({
     if (this.handlesAnimating) this.animateHandles(delta);
     // The held pointer and live dimensions already mark the active grip.
     this.handleGroup.visible = interaction.roomPointerActive && !moving;
+    // The dots draw over everything, which put them on top of a panel's buttons.
+    if (this.handleGroup.visible && this.handleGroup.children.length) {
+      this.openPanels ??= new OpenPanels(this.world);
+      this.openPanels.read(this.player.head);
+      for (const dot of this.handleGroup.children) dot.visible = !this.openPanels.hides(dot, 0.03);
+    }
     if (!interaction.roomPointerActive) {
       this.setHighlight('', null);
       this.snapVis.hide();
@@ -1063,7 +1072,12 @@ export class EditToolsSystem extends createSystem({
         label: preset.label,
         assetId: preset.assetId,
       };
-      let id: string | undefined;
+      let id: string | undefined, matched = false;
+      const put = (draft: Parameters<typeof placeFixture>[0], input: Parameters<typeof placeFixture>[1]) => {
+        const placed = placeFixture(draft, input);
+        matched = matchNearby(draft as Plan, placed);
+        return placed;
+      };
       if (preset.shape === 'rect') {
         if (!hit) return say(app, 'Point at a wall.');
         if (dims.width > hit.length || dims.height > hit.wall.height)
@@ -1075,7 +1089,7 @@ export class EditToolsSystem extends createSystem({
         this.mount = undefined;
         this.hud.hide(0);
         id = store.edit(`Place ${preset.label}`, (draft) =>
-          placeFixture(draft, {
+          put(draft, {
             ...common,
             shape: 'rect',
             x: 0,
@@ -1090,7 +1104,7 @@ export class EditToolsSystem extends createSystem({
           return say(app, 'Point at the floor and pinch again.');
         this.clearPlacement();
         id = store.edit(`Place ${preset.label}`, (draft) =>
-          placeFixture(draft, {
+          put(draft, {
             ...common,
             ...shown.pose,
             shape: 'box',
@@ -1107,7 +1121,7 @@ export class EditToolsSystem extends createSystem({
         // Once a session: the simple shape is a start, not the end.
         const hint = !this.realisticHinted && preset.group !== 'yours' && preset.group !== 'structure';
         this.realisticHinted ||= hint;
-        say(app, `${preset.label} added.${hint ? ' Want it lifelike? Tap Make it realistic.' : ''}`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
+        say(app, `${preset.label} added${matched ? ', finished to match' : ''}.${hint ? ' Want it lifelike? Tap Make it realistic.' : ''}`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
     }

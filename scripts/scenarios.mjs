@@ -24,7 +24,7 @@ const SECONDS = {
   'ceiling.mjs': 65, 'cut-status.mjs': 25, 'dock.mjs': 123, 'edit-snapping.mjs': 18,
   'far-drag.mjs': 22, 'furniture-finishes.mjs': 60, 'first-steps.mjs': 45, 'fixtures-and-review.mjs': 83, 'handles.mjs': 34, 'inspector.mjs:editing': 133,
   'inspector.mjs:hidden': 141, 'inspector.mjs:hidden-edit': 44, 'measure-and-door.mjs': 54, 'menu-over-walls.mjs': 17,
-  'menu-up-tools.mjs': 155, 'new-user-flow.mjs': 27, 'pin-drag.mjs': 21, 'plan-a-bathroom.mjs': 180, 'reentry.mjs': 53,
+  'menu-up-tools.mjs': 155, 'new-user-flow.mjs': 27, 'pin-drag.mjs': 21, 'plan-a-bar.mjs': 120, 'plan-a-bathroom.mjs': 90, 'plan-a-bedroom.mjs': 120, 'reentry.mjs': 53,
   'room-flow.mjs': 27, 'see-through.mjs:geometry': 148, 'see-through.mjs:history': 123, 'show-layers.mjs': 43,
   'space-setup.mjs': 57, 'start-over.mjs': 57, 'wall-controls.mjs': 30,
 };

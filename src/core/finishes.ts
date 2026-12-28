@@ -1,6 +1,7 @@
 import type { CustomMaterial } from './materials.js';
 import { resolveFixtureModel } from './builtinModels.js';
 import { isScriptModel, type ProceduralModel } from './proceduralModel.js';
+import { fixtureFootprint, objectPreset } from './fixtures.js';
 import { fixtureMaterialIds, type CeilingType, type Finish, type Fixture, type Plan, type Room } from './plan.js';
 
 /**
@@ -404,12 +405,50 @@ export function setFixtureLook(plan: Plan, target: string, partId: string | null
   prune(plan);
 }
 /** Cabinets: every planned item with doors or drawers. Finishing them alike is the usual wish. */
-const isCabinet = (plan: Pick<Plan, 'models'>, f: Fixture): boolean =>
+export const isCabinet = (plan: Pick<Plan, 'models'>, f: Fixture): boolean =>
   f.kind === 'new' && fixtureParts(plan, f).some((p) => p.keys.includes('fronts'));
 /** What "use on all" says for this part, or empty when it stands alone. */
 export function matchingPart(plan: Pick<Plan, 'models' | 'fixtures'>, f: Fixture, part: ModelPart | undefined): string {
   if (!part || !isCabinet(plan, f) || !plan.fixtures.some((x) => x.id !== f.id && isCabinet(plan, x))) return '';
   return part.id === 'top' ? 'Use on all tops' : part.id === 'handles' ? 'Use on all handles' : part.keys.includes('fronts') ? 'Use on all cabinets' : '';
+}
+/** How far away an item can be and still be part of the same set, inches. */
+const SET_IN = 180;
+/**
+ * A new item takes the finish of the last one like it nearby: the same model, or for a cabinet any of its
+ * kind, part by part. Finishing one and then having the next arrive plain meant doing it all again. True if it did.
+ */
+export function matchNearby(plan: Plan, id: string): boolean {
+  const f = plan.fixtures.find((x) => x.id === id);
+  if (!f || f.kind !== 'new' || f.shape === 'point' || !f.assetId) return false;
+  const middle = (x: Fixture) => {
+    const at = fixtureFootprint(plan, x);
+    return { x: at.reduce((s, p) => s + p.x, 0) / (at.length || 1), y: at.reduce((s, p) => s + p.y, 0) / (at.length || 1) };
+  };
+  const here = middle(f);
+  const near = plan.fixtures.filter((x) => {
+    if (x.id === id || x.kind !== 'new' || x.shape === 'point') return false;
+    const at = middle(x);
+    return Math.hypot(at.x - here.x, at.y - here.y) <= SET_IN;
+  }).reverse();
+  const same = near.find((x) => x.assetId === f.assetId);
+  if (same) {
+    if (same.materialId) f.materialId = same.materialId;
+    if (same.partMaterials) f.partMaterials = { ...same.partMaterials };
+    return !!same.materialId || !!same.partMaterials;
+  }
+  // A vanity is not part of the kitchen, nor a nightstand of the bath.
+  const group = objectPreset(f.assetId)?.group;
+  const cabinet = isCabinet(plan, f) ? near.find((x) => isCabinet(plan, x) && objectPreset(x.assetId)?.group === group) : undefined;
+  if (!cabinet) return false;
+  let matched = false;
+  for (const part of fixtureParts(plan, cabinet)) {
+    const look = fixtureLook(plan, cabinet, part);
+    if (!look || !fixtureParts(plan, f).some((p) => p.id === part.id)) continue;
+    setFixtureLook(plan, id, part.id, look.id);
+    matched = true;
+  }
+  return matched;
 }
 export function setMatchingLook(plan: Plan, partId: string, id: string): void {
   for (const f of plan.fixtures)
