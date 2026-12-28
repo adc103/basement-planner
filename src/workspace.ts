@@ -1,3 +1,4 @@
+import { PALETTE } from './ui/palette.js';
 import {readingTitle,saveSpans} from './ui/room-assistant.js';
 import {RightSelectTracker} from './input/right-select.js';
 import {worldToPlan} from './core/alignment.js';
@@ -957,7 +958,7 @@ export class WorkspaceSystem extends createSystem({
     this.roomStatus=text;
     if (kind !== this.statusKind) {
       this.statusKind = kind;
-      this.doc?.getElementById('ai-status')?.setProperties({ color: kind === 'error' ? '#f87171' : '#b8bbc0' });
+      this.doc?.getElementById('ai-status')?.setProperties({ color: kind === 'error' ? PALETTE.danger : PALETTE.muted });
     }
     if (kind === 'error') {
       feedback.emit('error');
@@ -1009,7 +1010,7 @@ export class WorkspaceSystem extends createSystem({
         : busy
           ? 'Request sent'
           : headsetText(this.transcript) || 'Type or dictate a request',
-      color: busy ? '#a5a7ad' : '#f4f4f5',
+      color: busy ? PALETTE.muted : PALETTE.ink,
     });
   }
 

@@ -1,3 +1,4 @@
+import { PALETTE } from '../src/ui/palette';
 import { WorkspaceAttachments } from '../src/ui/workspace-attachments';
 import { ThoughtBuffer } from '../src/ai/client';
 import { describe, expect, it, vi } from 'vitest';
@@ -312,7 +313,7 @@ describe('shared XR ribbons and inline assistant turn', () => {
     const dot=pill.children[1] as UIKit.Container;
     chat.update(350);const bright=dot.properties.peek().opacity;
     chat.update(1050);expect(dot.properties.peek().opacity).toBeLessThan(Number(bright));
-    expect(section.properties.peek().backgroundColor).toBe('#232a33');
+    expect(section.properties.peek().backgroundColor).toBe(PALETTE.raised);
     chat.finishAssistantTurn('Table preview', 4);
     expect(label.properties.peek().text).toContain('Thought for 4s');
     expect(body.properties.peek().display).toBe('none');

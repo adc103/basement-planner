@@ -1,3 +1,4 @@
+import { PALETTE } from './palette.js';
 import { sharpTextLayersEnabled, setSharpTextLayers } from '../app/panel-layer-preference.js';
 import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
 import { AppState } from '../app-state-component.js';
@@ -177,7 +178,7 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
   private say(text: string, error = false): void {
     this.doc
       ?.getElementById<UIKit.Text>('settings-status')
-      ?.setProperties({ text, color: error ? '#f87171' : '#b8bbc0' });
+      ?.setProperties({ text, color: error ? PALETTE.danger : PALETTE.muted });
   }
   private refresh(): void {
     const config = loadAIConfig(),
@@ -193,7 +194,7 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
     const toggle = (id: string, label: string, value: boolean) => {
       this.doc?.getElementById('settings-' + id)?.setProperties({ variant: 'secondary' });
       this.doc?.getElementById('settings-' + id + '-track')?.setProperties({
-        backgroundColor: value ? '#288c70' : '#62656a',
+        backgroundColor: value ? PALETTE.accent : PALETTE.pressed,
         justifyContent: value ? 'flex-end' : 'flex-start',
       });
       this.doc?.getElementById<UIKit.Text>('settings-' + id + '-label')?.setProperties({ text: label });

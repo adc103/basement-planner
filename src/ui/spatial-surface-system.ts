@@ -1,3 +1,4 @@
+import { PALETTE, TEXT } from './palette.js';
 import { applyLabel } from './proposal-actions.js';
 import {
   createSystem,
@@ -175,18 +176,18 @@ export class SpatialSurfaceSystem extends createSystem({}) {
         group.add(row);
         for (const item of block.items) {
           const pill = new UIKit.Container({
-            backgroundColor: '#35434b',
+            backgroundColor: PALETTE.button,
             borderRadius: 7,
             padding: 8,
             gap: 3,
             flexGrow: 1,
             flexBasis: 90,
           });
-          pill.add(this.text(item.label, 13, '#b8bbc0'), this.text(item.value, 19));
+          pill.add(this.text(item.label, TEXT.small, PALETTE.muted), this.text(item.value, TEXT.title));
           row.add(pill);
         }
       } else if (block.kind === 'swatches') {
-        if (block.label) group.add(this.text(block.label, 17));
+        if (block.label) group.add(this.text(block.label, TEXT.body));
         const row = new UIKit.Container({ flexDirection: 'row', gap: 6, flexWrap: 'wrap' });
         group.add(row);
         for (const item of block.items) {
@@ -211,20 +212,20 @@ export class SpatialSurfaceSystem extends createSystem({}) {
         if (block.prompt) group.add(this.text(block.prompt, 17));
         for (const item of block.items) {
           const button = this.button('choice', item.label, item.action);
-          if (item.subtitle) button.add(this.text(item.subtitle, 13, '#b8bbc0'));
+          if (item.subtitle) button.add(this.text(item.subtitle, TEXT.small, PALETTE.muted));
           group.add(button);
         }
       } else if (block.kind === 'slider') {
-        group.add(this.text(block.label, 17));
+        group.add(this.text(block.label, TEXT.body));
         const row = new UIKit.Container({ flexDirection: 'row', alignItems: 'center', gap: 6 });
         group.add(row);
         const track = new UIKit.Container({ flexGrow: 1, minWidth: 70, gap: 4, flexDirection: 'column' });
         const label = this.text('', 16);
-        const rail = new UIKit.Container({ height: 8, width: '100%', backgroundColor: '#36404b', borderRadius: 4 });
+        const rail = new UIKit.Container({ height: 8, width: '100%', backgroundColor: PALETTE.line, borderRadius: 4 });
         const bar = new UIKit.Container({
           height: 8,
           width: '0%',
-          backgroundColor: '#46e2bc',
+          backgroundColor: PALETTE.accent,
           borderRadius: 4,
           pointerEvents: 'none',
         });
@@ -286,7 +287,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     this.unsubscribe = read?.subscribe(() => this.refreshControls());
     return true;
   }
-  private text(text: string, fontSize = 16, color = '#f4f4f5'): UIKit.Text {
+  private text(text: string, fontSize: number = TEXT.body, color: string = PALETTE.ink): UIKit.Text {
     return new UIKit.Text({ text, fontSize, color, pointerEvents: 'none', minWidth: 0, flexShrink: 1 });
   }
   private button(
@@ -303,15 +304,17 @@ export class SpatialSurfaceSystem extends createSystem({}) {
         gap: 4,
         minHeight: 40,
         padding: 8,
-        borderRadius: 7,
-        backgroundColor: primary ? '#176b60' : '#35434b',
+        borderRadius: 20,
+        paddingX: 16,
+        justifyContent: 'center',
+        backgroundColor: primary ? PALETTE.ink : PALETTE.button,
         pointerEvents: 'auto',
         cursor: 'pointer',
       },
-      ['tactile'],
+      [primary ? 'pressable-main' : 'pressable'],
     );
     button.name = id;
-    const text = this.text(label);
+    const text = this.text(label, TEXT.body, primary ? PALETTE.onPrimary : PALETTE.ink);
     button.add(text);
     if (typeof action !== 'function' && action.kind === 'applyProposal') this.applyLabels.push(text);
     const click = () => {
@@ -351,7 +354,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     for (const { index, label } of this.checkRows)
       label.setProperties({
         text: this.read.included(index) ? 'Drop' : 'Keep',
-        color: this.read.included(index) ? '#9ef3d7' : '#ffb4a8',
+        color: this.read.included(index) ? PALETTE.accent : PALETTE.danger,
       });
     const count = this.read.count(),
       kept = this.read.kept();

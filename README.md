@@ -27,7 +27,7 @@ always has **Edit**, **Ask AI**, **Undo**, **Redo** and **Settings** (the gear).
 | --- | --- |
 | **Add** | **Wall** (pinch corners; snaps to corners, 90° guides and whole inches; **Done** returns to editing, **New run** starts a separate wall after the first segment), **Door** (30, 32 or 36 in door, or a 36 in opening); both switch between **Planned** and **Real** to trace what Quest's room scan missed, **Room** (aim to see the enclosed area, pinch to name it, then point at a floor sample to preview it and tap to apply), **Floor** (one finish in every room that is not locked), **Object** (Electrical, Utilities, Structure and Furniture), **Hide something real**. |
 | **Measure** | **Distance** between two points, or **Object size** for one thing. |
-| **View** | Planned walls see-through, waist high or solid; **Design vs real**; **Saved layouts**; and what to show or hide: the photo scan, pictures, objects, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
+| **View** | Planned walls see-through, waist-high or solid; **Design vs real**; **Saved layouts**; and what to show or hide: the photo scan, pictures, objects, real walls, planned walls, hidden objects, floor finishes, ceilings, measurements and room names. |
 | **Setup** | **Import Quest room** (Space Setup, Quest's own room scan, becomes real walls and doors), **Line up plan** (match the plan to Quest's walls), **Save corners** (mark two recognizable floor corners at least 3 ft apart), **Use saved corners** (mark the same pair in order to recover placement), **Ceiling height** (point up at a joist), **Line up photo scan** and **Reset corners** (while lining up), **Start over**. |
 
 On existing walls, a small field of dots spreads from your pointer when
@@ -117,7 +117,7 @@ A move that has started keeps going even if the pointer crosses a panel.
 
 Point at a floor swatch for a moment to preview it in the selected room.
 Move away to restore the current floor, or tap to apply it. **Default** uses
-the finish from **Add → Floor**. With no default, **No finish** clears
+the finish from **Add → Floor**. With no default, **None** clears
 the room finish. The selected room can preview a hidden floor layer without
 changing your View settings. For measured open joists, tap a paint swatch
 to see the depth-based ceiling preview.

@@ -1,3 +1,4 @@
+import { PALETTE } from './ui/palette.js';
 import { panelPointers } from './input/panel-pointer.js';
 import { interaction } from './input/interaction-router.js';
 import { PanelReveal } from './core/edit-motion.js';
@@ -852,13 +853,13 @@ export class MenuSystem extends createSystem({
       this.shownKey = shownKey;
       const scanOn = !!app.getValue(AppState, 'scanShown');
       this.doc?.getElementById('view-scan-track')?.setProperties({
-        backgroundColor: scanOn ? '#288c70' : '#62656a',
+        backgroundColor: scanOn ? PALETTE.accent : PALETTE.pressed,
         justifyContent: scanOn ? 'flex-end' : 'flex-start',
       });
       for (const l of Object.values(LAYERS)) {
         const on = !!app.getValue(AppState, l.field);
         this.doc?.getElementById(l.button + '-track')?.setProperties({
-          backgroundColor: on ? '#288c70' : '#62656a',
+          backgroundColor: on ? PALETTE.accent : PALETTE.pressed,
           justifyContent: on ? 'flex-end' : 'flex-start',
         });
       }

@@ -1,3 +1,4 @@
+import { PALETTE } from './ui/palette.js';
 import { runProposalAction, singleFurnitureMove, syncFurnitureSelection } from './ui/proposal-actions.js';
 import { PanelReveal } from './core/edit-motion.js';
 import { reducedMotion } from './ui/motion-preference.js';
@@ -1225,7 +1226,7 @@ export class InspectorSystem extends createSystem({
       text('insp-hidden-status', now.title);
       text('insp-hidden-detail', now.detail);
       this.doc?.getElementById('insp-hidden-dot')?.setProperties({
-        backgroundColor: now.tone === 'good' ? '#288c70' : now.tone === 'busy' ? '#f6b94f' : '#899597',
+        backgroundColor: now.tone === 'good' ? PALETTE.accent : now.tone === 'busy' ? PALETTE.busy : PALETTE.line,
       });
       only('insp-hidden-row');
       for (const field of ['width', 'depth', 'height', 'z'] as const)
@@ -1301,7 +1302,7 @@ export class InspectorSystem extends createSystem({
       const floor = roomFloor(plan.settings, r);
       const custom = floor.materialId && plan.materials[floor.materialId];
       const inherited = plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
-      text('rf-none-label', inherited ? 'Default' : 'No finish');
+      text('rf-none-label', inherited ? 'Default' : 'None');
       text('room-floor-head', r.locked ? 'Floor - Locked' : 'Floor - Point to preview, tap to apply');
       this.doc?.getElementById('rf-none-sample')?.setProperties({
         backgroundColor: FINISH_COLORS[plan.settings.defaultFloorFinish],

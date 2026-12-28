@@ -1,11 +1,15 @@
 <style>
   .root { width: 400px; padding: 14px; flex-direction: column; gap: 9px; }
   .header { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
-  .title { font-size: 22px; font-weight: 600; color: #f4f4f5; flex-shrink: 1; }
-  .status { font-size: 15px; color: #b8bbc0; }
-  .pill { width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: .65; align-self: center; pointer-events: none; }
-  .tactile:hover { background-color: #385b54; }
-  .tactile:active { background-color: #1d453d; }
+  .title { font-size: 21px; font-weight: 600; color: #f4f4f5; flex-shrink: 1; }
+  .status { font-size: 15px; color: #c3c6cb; }
+  .pill { width: 84px; height: 5px; border-radius: 3px; background-color: #62656a; opacity: .65; align-self: center; pointer-events: none; }
+  .tactile { font-size: 17px; }
+  .pressable { cursor: pointer; }
+  .pressable:hover { background-color: #62656a; }
+  .pressable:active { background-color: #7b7e83; }
+  .pressable-main:hover { background-color: #ffffff; }
+  .pressable-main:active { background-color: #c3c6cb; }
 </style>
 <Panel id="spatial-surface-root" class="root">
   <div class="header">

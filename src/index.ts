@@ -1,4 +1,5 @@
 import {DiminishedViewSystem} from './plan/diminished-view.js';
+import { stylePanels } from './ui/panel-theme.js';
 import { drawMoreCharacters } from './ui/panel-font.js';
 import { FloatingPanelMotionSystem } from './ui/spatial-panel.js';
 import {
@@ -76,6 +77,7 @@ import { LightEstimationSystem } from './plan/light-estimation.js';
 
 // Started here so the font has them before the first panel loads it.
 drawMoreCharacters();
+stylePanels();
 
 /** Systems by name: class names are shortened in the build, so the debug report and ?sysoff= use these. */
 const SYSTEM_NAMES = new Map<unknown, string>(

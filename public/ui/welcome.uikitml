@@ -16,45 +16,29 @@
   }
 
   .eyebrow {
-    color: #205d4a;
-    font-size: 14px;
+    color: #46c29b;
+    font-size: 15px;
     font-weight: 700;
     letter-spacing: 1.4px;
   }
 
-  .eyebrow:dark {
-    color: #91e8cb;
-  }
-
   .heading {
-    color: #1c1d20;
-    font-size: 30px;
+    color: #f4f4f5;
+    font-size: 28px;
     font-weight: 700;
     line-height: 36px;
   }
 
-  .heading:dark {
-    color: #fafaf7;
-  }
-
   .body {
-    color: #3a3b40;
-    font-size: 20px;
+    color: #c3c6cb;
+    font-size: 21px;
     line-height: 27px;
   }
 
-  .body:dark {
-    color: #dddfe3;
-  }
-
   .dev {
-    color: #3a3b40;
-    font-size: 14px;
+    color: #c3c6cb;
+    font-size: 15px;
     margin-top: 6px;
-  }
-
-  .dev:dark {
-    color: #9da1a8;
   }
 
   .button {
@@ -66,18 +50,17 @@
   }
 
   .button-label {
-    font-size: 19px;
+    font-size: 21px;
     transform-translate-y: 1px;
   }
-  .tactile:hover { background-color: #385b54; }
-  .tactile:active { background-color: #1d453d; }
+  .tactile { font-size: 17px; }
 </style>
 <Panel class="panel-root">
   <div class="panel-content">
     <div class="eyebrow">BASEMENT PLANNER</div>
     <div id="welcome-heading" class="heading">Plan walls in your real room</div>
     <div id="welcome-body" class="body">Use a room saved on your Quest or draw your own walls.</div>
-    <div id="welcome-room" class="eyebrow" style="display: none; font-size: 18px; letter-spacing: 0px">Room details</div>
+    <div id="welcome-room" class="eyebrow" style="display: none; font-size: 17px; letter-spacing: 0px">Room details</div>
     <div id="dev-stats" class="dev" style="display: none">-- fps</div>
   </div>
   <Button id="start-import" class="button tactile" style="display: none">

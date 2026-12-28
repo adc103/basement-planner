@@ -1,3 +1,4 @@
+import { PALETTE } from './palette.js';
 import { interaction } from '../input/interaction-router.js';
 import { reducedMotion } from './motion-preference.js';
 import { PanelReveal } from '../core/edit-motion.js';
@@ -71,8 +72,8 @@ export class PanelCompanion {
   }
 }
 
-const REST = { backgroundColor: '#9daea9', opacity: .72 };
-const HELD = { backgroundColor: '#75f4cc', opacity: 1 };
+const REST = { backgroundColor: PALETTE.line, opacity: .72 };
+const HELD = { backgroundColor: PALETTE.accent, opacity: 1 };
 
 interface FloatingPanel {
   object: Object3D;
