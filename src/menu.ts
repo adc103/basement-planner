@@ -38,6 +38,7 @@ import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, OBJECT_SLOTS, objectPreset, 
 import { DOOR_SIZES, WINDOW_SIZES, windowSize } from './core/openings.js';
 import { swapFixture } from './core/ops.js';
 import { ObjectPicker } from './ui/object-picker.js';
+import { WorkspaceSystem } from './workspace.js';
 import { OneEuroFilter } from './ui/one-euro.js';
 import { nextStartOverDeadline } from './core/start-over-confirmation.js';
 
@@ -427,6 +428,14 @@ export class MenuSystem extends createSystem({
       );
     }
     on('tool-objects', () => this.setObjectPicker(true));
+    on('objects-ask', () =>
+      this.withApp((app) => {
+        this.setGroup(null);
+        app.setValue(AppState, 'selectedKind', Selection.None);
+        app.setValue(AppState, 'selectedId', '');
+        this.world.getSystem(WorkspaceSystem)?.openFromInspector(app, 'Make me ');
+      }),
+    );
     // Back from a swap leaves the item as it is.
     on('objects-back', () => (this.swapShown ? this.setGroup(null) : this.setObjectPicker(false)));
     for (const size of WINDOW_SIZES)
@@ -778,7 +787,7 @@ export class MenuSystem extends createSystem({
     const preset = hit.owner?.id === 'menu' ? this.objects?.presetAt(hit.target) : undefined;
     const caption = preset ? objectCaption(preset)
       : this.swapShown ? 'Pick what to put in its place.'
-      : this.objects?.group === 'yours' && !this.objects.preset(0) ? 'Things you make with Ask AI are kept here.'
+      : this.objects?.group === 'yours' && !this.objects.preset(0) ? 'Things you make with Ask AI are kept here. Tap below to make one.'
       : 'Point at an object for details.';
     if (this.objectCaptionShown === caption) return;
     this.objectCaptionShown = caption;
@@ -793,6 +802,7 @@ export class MenuSystem extends createSystem({
     this.strips.find(([id]) => id === 'add')?.[1]?.setProperties({ display: this.group === 'add' && !open ? 'flex' : 'none' });
     this.doc?.getElementById('tool-objects')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
     if (!open) return;
+    this.doc?.getElementById('objects-ask')?.setProperties({ display: this.swapShown ? 'none' : 'flex' });
     this.objectsPlan = appContext().session.displayPlan;
     this.objects?.show(this.objectsPlan);
   }

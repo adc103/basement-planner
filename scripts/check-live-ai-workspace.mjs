@@ -535,6 +535,12 @@ export default async function checkLiveAIWorkspace({ page, frame }) {
       }
       if(prompt==='Describe attached photo' && calls.filter(c=>c.prompt===prompt).length<=2)
         return Response.json({error:{message:'Temporary provider failure'}},{status:503});
+      if(prompt==='Make it realistic'){
+        const code='const b=(w,d,h,p,part,color)=>add(roundedBox(w,d,h,.3),{pos:p,part,color,finish:"matte"});b(72,36,1.5,[0,0,35.25],"top","#eeeeee");b(68,24,30,[0,3,19],"body","#445544");for(let i=0;i<4;i++)b(16,.8,28,[-25.5+i*17,-9.4,19],"fronts","#445544");b(66,20,4,[0,3,2],undefined,"#222222");';
+        return Response.json({choices:[{message:{content:JSON.stringify({reply:'Here is a detailed island, same size and place.',proposal:{summary:'Make the island realistic',changes:[
+          {kind:'defineModel',id:'isle-real',model:{kind:'script',bounds:[72,36,36],code,parts:{top:'matte',body:'matte',fronts:'matte'}}},
+          {kind:'patchFixture',id:'isle',patch:{assetId:'isle-real'}}]}})}}]});
+      }
       if(prompt==='Describe attached photo')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I received your photo.'})}}]});
       if(prompt==='Finish whole floor')return Response.json({choices:[{message:{content:JSON.stringify({reply:'I suggest vinyl plank throughout.',proposal:{summary:'Finish whole floor',changes:[{kind:'patchSettings',patch:{defaultFloorFinish:'lvp',applyToRooms:true}}]}})}}]});
       if (retryStopped) return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'Ready to continue.' }) } }] });

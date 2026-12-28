@@ -88,14 +88,14 @@ const roundedBox=(w,d,h,r)=>new Geometry('roundedBox',[w,d,h,r]);
 const add=(g,o={})=>{
   if(!(g instanceof Geometry))throw Error('add requires a supported geometry');
   cap(commands.length+1,120,'Model command count');
-  const {color='#aaaaaa',finish='matte',roughness,metalness,opacity,pos=[0,0,0],rot=[0,0,0],scale=[1,1,1],mirrorX=false}=o;
+  const {color='#aaaaaa',finish='matte',roughness,metalness,opacity,part,pos=[0,0,0],rot=[0,0,0],scale=[1,1,1],mirrorX=false}=o;
   const matrix=new Matrix4().compose(new Vector3(...pos),new Quaternion().setFromEuler(new Euler(...rot)),new Vector3(...scale)).multiply(g.matrix);
-  commands.push({type:g.type,args:g.args,matrix:matrix.elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity},mirrorX});
+  commands.push({type:g.type,args:g.args,matrix:matrix.elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity,part},mirrorX});
 };
 const walk=(obj,parent,depth=0)=>{
   cap(depth,12,'Group depth');const q=obj.quaternion;
   const m=parent.clone().multiply(new Matrix4().compose(obj.position,q.x||q.y||q.z||q.w!==1?q:new Quaternion().setFromEuler(obj.rotation),obj.scale));
-  if(obj.geometry){cap(commands.length+1,120,'Model command count');const {color='#aaaaaa',finish='matte',roughness,metalness,opacity}=obj.material||{};commands.push({type:obj.geometry.type,args:obj.geometry.args,matrix:m.clone().multiply(obj.geometry.matrix).elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity},mirrorX:false})}
+  if(obj.geometry){cap(commands.length+1,120,'Model command count');const {color='#aaaaaa',finish='matte',roughness,metalness,opacity,part}=obj.material||{};commands.push({type:obj.geometry.type,args:obj.geometry.args,matrix:m.clone().multiply(obj.geometry.matrix).elements,style:{color:normalizeColor(color),finish,roughness,metalness,opacity,part},mirrorX:false})}
   for(const child of obj.children)walk(child,m,depth+1)
 };
 `;

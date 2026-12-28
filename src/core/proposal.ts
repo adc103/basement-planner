@@ -45,6 +45,7 @@ import { isSimplePolygon, ModelIdSchema, ProceduralModelSchema } from './procedu
 import { pointInPolygon } from './poly.js';
 import { faceAt, findRoomFaces, type RoomFace } from './rooms.js';
 import type { PlanStore } from './store.js';
+import { keepPartMaterials } from './finishes.js';
 import { materialProposal, type SurfaceTarget, type SurfaceMaterial } from './spatialUI.js';
 import {
   proposalDependencies,
@@ -444,8 +445,8 @@ export function applyProposal(
             ...rest,
             ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
             ...(materialId === undefined ? {} : { materialId: materialId ?? undefined }),
-            // Finishes on single parts belong to the model and look being replaced.
-            ...(assetId === undefined && materialId === undefined ? {} : { partMaterials: undefined }),
+            // A new model keeps the finishes on parts it shares with the old one; one finish over everything ends them.
+            ...(materialId !== undefined ? { partMaterials: undefined } : assetId === undefined ? {} : { partMaterials: keepPartMaterials(draft, fixture, assetId ?? undefined) }),
             ...(attachment === undefined
               ? {}
               : {

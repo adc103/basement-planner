@@ -19,7 +19,7 @@ const SECONDS = {
   'ai-setup.mjs': 36, 'ai-workspace.mjs:artifacts': 128, 'ai-workspace.mjs:attachments': 49, 'ai-workspace.mjs:camera': 144,
   'ai-workspace.mjs:camera-monitor': 84, 'ai-workspace.mjs:colors': 49, 'ai-workspace.mjs:conversation': 179, 'ai-workspace.mjs:hidden': 93,
   'ai-workspace.mjs:layout': 121, 'ai-workspace.mjs:materials': 126, 'ai-workspace.mjs:reasoning': 178, 'ai-workspace.mjs:surface-review': 59, 'ai-workspace.mjs:couch-move': 100,
-  'ai-workspace.mjs:surfaces': 127, 'ai-workspace.mjs:voice-camera': 60, 'ai-workspace.mjs:workspace-grip': 50, 'auto-align.mjs': 57,
+  'ai-workspace.mjs:surfaces': 127, 'ai-workspace.mjs:voice-camera': 60, 'ai-workspace.mjs:workspace-grip': 50, 'ask-ai-items.mjs': 90, 'auto-align.mjs': 57,
   'auto-walls.mjs': 26, 'busy-delete.mjs': 63, 'capture-align.mjs': 47, 'capture-import.mjs': 24,
   'ceiling.mjs': 65, 'cut-status.mjs': 25, 'dock.mjs': 123, 'edit-snapping.mjs': 18,
   'far-drag.mjs': 22, 'furniture-finishes.mjs': 60, 'first-steps.mjs': 45, 'fixtures-and-review.mjs': 83, 'handles.mjs': 34, 'inspector.mjs:editing': 133,

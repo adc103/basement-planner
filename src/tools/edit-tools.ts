@@ -396,6 +396,7 @@ export class EditToolsSystem extends createSystem({
   private readonly preview = new FloorPreview();
   private readonly ruler = new EditRulerView();
   private readonly furnitureGuide = new FurnitureGuideView();
+  private realisticHinted = false;
   private placement?: FloorPlacement;
   private mount?: WallMount;
   private readonly mountEye = { x: 0, y: 0 };
@@ -1103,7 +1104,10 @@ export class EditToolsSystem extends createSystem({
         this.selectItem(app, Selection.Fixture, id);
         // Let placement feedback finish before a new grip under the ray can prompt.
         this.hintsResumeAt = performance.now() + 1000;
-        say(app, `${preset.label} added.`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
+        // Once a session: the simple shape is a start, not the end.
+        const hint = !this.realisticHinted && preset.group !== 'yours' && preset.group !== 'structure';
+        this.realisticHinted ||= hint;
+        say(app, `${preset.label} added.${hint ? ' Want it lifelike? Tap Make it realistic.' : ''}`, 'done', sound ?? this.soundAtDistance(-this.ray.origin.y / this.ray.dir.y));
       }
       return;
     }

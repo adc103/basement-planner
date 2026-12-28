@@ -126,8 +126,19 @@ Select a planned item and open **Finish**. Pick the part (a vanity has **Top**,
 **Cabinet** and **Handles**; a couch has **Body**, **Cushions** and **Legs**), then a
 paint, wood, stone, metal or fabric. **Matte**, **Satin** and **Polished** set how shiny
 it is. **Use on all cabinets** gives every planned cabinet the same finish, and works for
-tops and handles too. **Remove** puts the part back as it came. An item Ask AI built from
-code is finished whole.
+tops and handles too. **Remove** puts the part back as it came. An item Ask AI made
+has the parts it named, or is finished whole when it named none.
+
+### Realistic furniture with Ask AI
+
+The built-in items are simple shapes, for planning quickly. Ask AI can go further:
+
+- **Make it realistic**, on a planned item's panel, asks for a detailed version of that item at
+  the same size and place. Finishes you chose stay on. Look it over, then **Apply** or **Discard**.
+- **Add → Object → Make anything with Ask AI** starts a request for something that is not in the
+  tabs. Describe it, or add a photo of one to copy.
+
+What it makes is kept under **Yours**. How lifelike it is depends on the AI model you connected.
 
 ### Trying room finishes
 
