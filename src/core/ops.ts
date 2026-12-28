@@ -551,7 +551,7 @@ export function replaceExistingWalls(
     if (spread > CORNER_AGREE_IN) {
       const at = P(n);
       throw new EditBlocked(
-        `Import Space Setup refused: Space Setup puts the corner at (${Math.round(at.x)}, ${Math.round(at.y)}) in two places ${Math.round(spread)} in apart. Re-run Space Setup, or trace that corner by hand.`,
+        `Room import refused: Space Setup puts the corner at (${Math.round(at.x)}, ${Math.round(at.y)}) in two places ${Math.round(spread)} in apart. Re-run Space Setup, or trace that corner by hand.`,
       );
     }
     const avg = { x: ps.reduce((s, p) => s + p.x, 0) / ps.length, y: ps.reduce((s, p) => s + p.y, 0) / ps.length };
@@ -565,7 +565,7 @@ export function replaceExistingWalls(
     if (edits.length) {
       const l = Math.round(dist(P(w.a), P(w.b)));
       throw new EditBlocked(
-        `Import Space Setup refused: Space Setup no longer has a real wall (${l} in long) that has ${edits.join(', ')}. Nothing was changed. If that wall really moved, delete or redo those edits, then import again.`,
+        `Room import refused: Space Setup no longer has a real wall (${l} in long) that has ${edits.join(', ')}. Nothing was changed. If that wall really moved, delete or redo those edits, then import again.`,
       );
     }
   }
@@ -687,11 +687,11 @@ export function replaceExistingWalls(
   const touched = d.walls.filter((w) => moves.has(w.a) || moves.has(w.b) || faceShifts.has(w.a) || faceShifts.has(w.b));
   for (const w of touched) {
     if (wallLength(d, w as Wall) < 1)
-      throw new EditBlocked('Import Space Setup refused: it would shrink a wall to nothing. Nothing was changed.');
+      throw new EditBlocked('Room import refused: it would shrink a wall to nothing. Nothing was changed.');
     try {
       settleWallAttachments(d, w);
     } catch (e) {
-      if (e instanceof EditBlocked) throw new EditBlocked(`Import Space Setup refused (nothing changed): ${e.message}`);
+      if (e instanceof EditBlocked) throw new EditBlocked(`Room import refused (nothing changed): ${e.message}`);
       throw e;
     }
   }
@@ -1149,7 +1149,7 @@ export function placeDoorBetween(
     })
     .filter((c) => c.near && c.gap < width + 48)
     .sort((x, y) => x.gap - y.gap);
-  if (!inLine.length) return { error: 'No wall in the plan there. Add it with Real wall or Import Space Setup first.' };
+  if (!inLine.length) return { error: 'No wall in the plan there. Add it with Real wall, or Setup > Import Quest room, first.' };
   const host = inLine[0];
   const len = dist(host.a, host.b);
   const along = (p: Vec2) => (p.x - host.a.x) * host.u.x + (p.y - host.a.y) * host.u.y;

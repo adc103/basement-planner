@@ -10,7 +10,7 @@ export function setupCard(state: string, info: string, canScan: boolean, ready: 
       return { ...actions, draw: false, dismiss: '', heading: 'Adding your room', detail: info, body: 'Checking the walls before adding them.' };
     case 'import-failed':
       return { ...actions, heading: 'Your plan is unchanged', detail: 'Room import paused',
-        body: info || 'Check the room scan, then try Setup > Import Space Setup.' };
+        body: info || 'Check the room scan, then try Setup > Import Quest room.' };
     case 'none':
     case 'failed':
       return { ...actions, scan: canScan && ready,

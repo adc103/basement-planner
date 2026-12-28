@@ -617,7 +617,7 @@ export class InspectorSystem extends createSystem({
             room.ceilingHeight = null; // back to the height worked out from the joists and ducts
           });
           if (store().plan.settings.joistHeight === null && t !== 'open')
-            say(this.app(), 'Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+            say(this.app(), 'Measure the ceiling first: Setup > Ceiling height, then point at a joist.');
         }),
       );
     }
@@ -647,7 +647,7 @@ export class InspectorSystem extends createSystem({
         if (!r) return;
         const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
         if (c.height === null)
-          return say(this.app(), 'Measure the ceiling first: Setup, then Ceiling joists, and point at a joist.');
+          return say(this.app(), 'Measure the ceiling first: Setup > Ceiling height, then point at a joist.');
         if (by < 0 && c.height <= 60) return say(this.app(), 'A ceiling cannot be lowered below 60 inches.');
         const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
         const joists = plan.settings.joistHeight;
@@ -1161,7 +1161,8 @@ export class InspectorSystem extends createSystem({
         ?.setProperties({ disabled: surface.locked || this.materialLocked(plan, surface.materialId) });
       this.doc?.getElementById('insp-material-clear')?.setProperties({ disabled: surface.locked });
     }
-    show('insp-hide-real', kind === Selection.Fixture && fixture?.shape === 'box' && fixture.kind === 'real');
+    const hideable = kind === Selection.Fixture && fixture?.shape === 'box' && fixture.kind === 'real';
+    show('insp-hide-real', hideable);
     const lockable = inspectorLockable(plan, kind, id);
     show('insp-lock', !!lockable && !quick);
     text('insp-lock-label', lockable?.locked ? 'Unlock' : 'Lock');
@@ -1187,7 +1188,7 @@ export class InspectorSystem extends createSystem({
     show('insp-duplicate', editable);
     show('insp-center-wall', center);
     show('wall-space', spacing);
-    show('insp-actions-row', !compact && (editable || center || spacing));
+    show('insp-actions-row', !compact && (editable || center || spacing || hideable));
     show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'hidden-region'].includes(kind));
     if (fixture) {
       show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
@@ -1200,7 +1201,7 @@ export class InspectorSystem extends createSystem({
       show('fixture-elev-val', fixture.shape !== 'point');
       show('pin-elev-val', fixture.shape === 'point');
       text('pin-elev-value', formatLength(fixture.z));
-      text('fixture-kind-label', fixture.kind === 'real' ? 'Mark planned' : 'Mark existing');
+      text('fixture-kind-label', fixture.kind === 'real' ? 'Mark as planned' : 'Mark as real');
       const dimensions = {
         width: fixture.width,
         depth: fixture.depth,
@@ -1252,13 +1253,13 @@ export class InspectorSystem extends createSystem({
               ? ', set by you'
               : '';
       text('insp-info', w.kind === 'existing' ? `${lengthText}, ${formatLength(w.thickness)} thick${from}`
-        : w.locked ? 'Unlock to edit' : Math.abs(clear - centre) > .25 ? 'Length is measured between wall faces.' : 'Tap a dimension to set its exact value.');
+        : w.locked ? 'Unlock to edit' : Math.abs(clear - centre) > .25 ? 'Length is measured between wall faces.' : 'Tap a size to type it.');
       show('insp-info', !compact || w.kind === 'existing' || Math.abs(clear - centre) > .25);
       text('wall-length-value', formatLength(clear));
       text('wall-height-value', formatLength(w.height));
       text('wall-thick-value', formatLength(w.thickness));
       show('wall-studs', w.kind === 'new');
-      text('wall-studs-label', w.framing.studSize === '2x4' ? 'Make 2x6' : 'Make 2x4');
+      text('wall-studs-label', w.framing.studSize === '2x4' ? 'Use 2x6 studs' : 'Use 2x4 studs');
       text('wall-kind-label', w.kind === 'new' ? 'Mark as real' : 'Mark as planned');
       show('wall-cutout', w.kind === 'existing' && !w.demolish);
       show('wall-remove', !compact);
@@ -1268,7 +1269,7 @@ export class InspectorSystem extends createSystem({
         text('wall-remove-label', 'Keep wall');
         only('wall-row-3');
       } else {
-        text('wall-remove-label', 'Remove wall');
+        text('wall-remove-label', 'Plan to remove');
         only('wall-row-1', 'wall-row-4');
         show('wall-height-steps', !compact);
         show('wall-row-2', !compact);
@@ -1282,7 +1283,7 @@ export class InspectorSystem extends createSystem({
     } else if (kind === Selection.Fixture && panelKind(plan, kind, id) === 'fixture') {
       const f = plan.fixtures.find((item) => item.id === id)!;
       text('insp-title', view + (f.label || f.category));
-      if (!quick) text('insp-info', (f.kind === 'real' ? 'Existing' : 'Planned') + (f.locked ? '  /  Unlock to edit' : '  /  Tap a value for exact size'));
+      if (!quick) text('insp-info', (f.kind === 'real' ? 'Real' : 'Planned') + (f.locked ? '. Unlock to edit.' : '. Tap a size to type it.'));
       if (quick) only();
       else only('fixture-row');
     } else if (panelKind(plan, kind, id) === 'pin') {
@@ -1374,9 +1375,9 @@ export class InspectorSystem extends createSystem({
       if (onReal) {
         text(
           'insp-title',
-          `${o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening'} in real wall (${o.kind === 'new' ? 'new cut' : 'already there'})`,
+          `${o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening'} in real wall (${o.kind === 'new' ? 'planned' : 'already there'})`,
         );
-        text('door-kind-label', o.kind === 'new' ? 'Mark as existing' : 'Mark as planned');
+        text('door-kind-label', o.kind === 'new' ? 'Mark as real' : 'Mark as planned');
         if (status) text('insp-info', status);
       }
       show('insp-info', !compact || !!status);

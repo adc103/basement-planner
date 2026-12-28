@@ -78,7 +78,7 @@ export class RoomImportSystem extends createSystem({
       if (requested) {
         app.setValue(AppState, 'importRequested', false);
         if (app.getValue(AppState, 'roomSetup') === 'importing') app.setValue(AppState, 'roomSetup', 'looking');
-        say(app, 'Put the plan back in place first (Setup > Align), then import.', 'error');
+        say(app, 'Put the plan back in place first (Setup > Line up plan), then import.', 'error');
       }
       return;
     }
@@ -220,7 +220,7 @@ export class RoomImportSystem extends createSystem({
         this.hinted = signature;
         // A passing notice (the start card offers the import too), never in place of what you just did.
         statusBus.confirm(
-          `Space Setup has ${result.walls.length} walls. Use Import Space Setup to add them as real walls.`,
+          `Space Setup has ${result.walls.length} walls. Add them with Setup > Import Quest room.`,
           performance.now(),
         );
       }
@@ -255,7 +255,7 @@ export class RoomImportSystem extends createSystem({
         app,
         manual
           ? store.blocked.message
-          : `Space Setup changed, but updating the real walls would lose your edits. Use Import Space Setup to see why.`,
+          : `Space Setup changed, but updating the real walls would lose your edits. Use Setup > Import Quest room to see why.`,
       );
       return;
     }

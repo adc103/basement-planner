@@ -201,11 +201,11 @@ if (part === 'geometry') {
   const settings = cli(['ecs', 'find'], { namePattern: '^Settings Panel$' }).result.entities[0].entityIndex;
   const scanKey = (v) => cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-scan-' + v }).result.elements[0];
   const keys = ['100', '85', '70', '50'].map(scanKey);
-  check('Settings show the four Scan resolution choices in one row', keys.every((k) => k && !k.state?.clipped && Math.abs(k.layout.relativeCenter[1] - keys[0].layout.relativeCenter[1]) < 2), JSON.stringify(keys.map((k) => k?.layout?.relativeCenter)));
+  check('Settings show the four scan detail choices in one row', keys.every((k) => k && !k.state?.clipped && Math.abs(k.layout.relativeCenter[1] - keys[0].layout.relativeCenter[1]) < 2), JSON.stringify(keys.map((k) => k?.layout?.relativeCenter)));
   await clickUi('settings-scan-50');
   await sleep(300);
   const status = cli(['ui', 'inspect'], { entityIndex: settings, selector: '#settings-status' }).result.elements[0]?.text;
-  check('choosing 50% in the headset applies it, at 90 Hz', /50% in cuts, 90 Hz/.test(status ?? ''), status);
+  check('choosing 50% in the headset applies it, at 90 Hz', /50% detail, 90 Hz/.test(status ?? ''), status);
   await clickUi('settings-scan-70');
   // Restart AR: a new session (the only thing that hides Quest's boundary again), with the plan placed again.
   const pressedAt = Date.now();

@@ -1115,7 +1115,7 @@ export class EditToolsSystem extends createSystem({
         const face = faceAt(faces, floor);
         const named = face && resolveRooms(plan, faces).find((room) => room.face?.key === face.key);
         if (named) return this.selectItem(app, Selection.Room, named.room.id);
-        if (face) say(app, 'To name this room, choose Add > Room name.');
+        if (face) say(app, 'To name this room, choose Add > Room.');
       }
       return this.selectItem(app, Selection.None, '');
     }

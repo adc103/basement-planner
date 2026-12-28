@@ -89,7 +89,7 @@ export class PerfTest {
     this.state = 'waiting';
     this.waitFrom = 0;
     this.results = [];
-    say(app, 'Performance test: close Settings, look at the cut, hands down, and hold still for about 35 s.');
+    say(app, 'Speed test: close Settings, look at the cut, hands down, and hold still for about 35 s.');
   }
 
   setDepth(on: boolean | null): void {
