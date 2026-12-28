@@ -96,6 +96,7 @@ export function doorLeafBars(w: number, h: number, look: Opening['look']): Recor
 /** Meters: a door in a planned wall opens as you come this near, and shuts once you are past the second. */
 const OPEN_WITHIN = 1.7;
 const SHUT_PAST = 2.2;
+const AJAR = 0.2;
 /** Seconds to swing a quarter turn. */
 const SWING_S = 0.55;
 interface Leaf {
@@ -161,11 +162,12 @@ export class OpeningsViewSystem extends createSystem({ app: { required: [AppStat
     space?.worldToLocal(this.head);
     for (const leaf of this.leaves) {
       const away = Math.hypot(this.head.x - leaf.middle.x, this.head.z - leaf.middle.z);
-      leaf.wants = leaf.held || leaf.id === selected || away < (leaf.wants ? SHUT_PAST : OPEN_WITHIN);
-      const to = leaf.wants ? 1 : 0;
+      leaf.wants = leaf.held || away < (leaf.wants ? SHUT_PAST : OPEN_WITHIN);
+      // Being changed: nearly shut, so its style shows and it is not in the way of its own panel, but enough to see which way it swings.
+      const to = leaf.id === selected && !leaf.held ? AJAR : leaf.wants ? 1 : 0;
       if (leaf.open === to) continue;
       const step = reducedMotion() ? 1 : delta / SWING_S;
-      leaf.open = to > leaf.open ? Math.min(1, leaf.open + step) : Math.max(0, leaf.open - step);
+      leaf.open = to > leaf.open ? Math.min(to, leaf.open + step) : Math.max(to, leaf.open - step);
       this.pose(leaf);
     }
   }
@@ -180,16 +182,19 @@ export class OpeningsViewSystem extends createSystem({ app: { required: [AppStat
     this.finishes.sync(plan.materials);
     const footprints = wallFootprints(plan);
     for (const real of [false, true]) {
-      const frame: number[] = [], glass: number[] = [];
       for (const o of plan.openings) {
         const wall = plan.walls.find((w) => w.id === o.wallId), fp = footprints.get(o.wallId);
         if (o.type === 'opening' || o.kind === 'existing' || !wall || wall.demolish || !fp || (wall.kind === 'existing') !== real) continue;
+        const frame: number[] = [], glass: number[] = [];
         if (o.type === 'window') {
           for (const bar of windowBars(o.width, o.height, wall.thickness)) put(bar, fp, o, o.sill + o.height / 2, frame);
           put({ at: [0, 0, 0], size: [o.width - FRAME_IN, o.height - FRAME_IN, 0.3] }, fp, o, o.sill + o.height / 2, glass);
+          this.add('OpeningFrames', frame, this.frameMat, real);
+          this.add('WindowGlass', glass, this.glassMat, real);
           continue;
         }
         for (const bar of doorFrameBars(o.width, o.height, wall.thickness)) put(bar, fp, o, 0, frame);
+        this.add('OpeningFrames', frame, this.frameMat, real);
         const { hinge, closed, open } = swingAxes(plan, wall, o);
         // It hangs at the face it opens toward, so it clears the trim when it turns.
         const out = wall.thickness / 2 - LEAF_IN / 2, inset = LINING_IN + 0.125;
@@ -229,8 +234,6 @@ export class OpeningsViewSystem extends createSystem({ app: { required: [AppStat
         this.pose(made);
         this.own(pivot, real);
       }
-      this.add('OpeningFrames', frame, this.frameMat, real);
-      this.add('WindowGlass', glass, this.glassMat, real);
     }
   }
 
@@ -239,6 +242,11 @@ export class OpeningsViewSystem extends createSystem({ app: { required: [AppStat
     const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     g.computeVertexNormals();
     const mesh = new Mesh(g, material);
+    // Each stands at its own place: soft-edged ones draw by how far their origin is, and one shared
+    // origin by your feet put every window in front of an open panel.
+    g.computeBoundingBox();
+    g.boundingBox!.getCenter(mesh.position);
+    g.translate(-mesh.position.x, -mesh.position.y, -mesh.position.z);
     mesh.name = name;
     mesh.renderOrder = RENDER_ORDER.fixture;
     this.own(mesh, real);

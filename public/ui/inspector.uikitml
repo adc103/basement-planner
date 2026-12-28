@@ -319,6 +319,7 @@
       </Button>
     </div>
     <div id="ceil-info" class="info">-</div>
+    <Button id="ceil-measure" class="tactile" variant="primary"><ButtonLabel>Measure the ceiling</ButtonLabel></Button>
     <Button id="item-finish-open" class="tactile setting" variant="secondary"><ButtonLabel class="setting-name">Finish</ButtonLabel><ButtonLabel id="item-finish-value" class="setting-value">-</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
     <div id="fin-parts" class="chips">
       <Button class="tactile" id="fin-part-0" variant="secondary"><ButtonLabel id="fin-part-0-label">Part</ButtonLabel></Button>

@@ -81,6 +81,15 @@ Wall frames and electrical panels show a full-size outline before placement.
 Guides match items on the same wall face. Orange warns of an overlap with
 another wall rectangle or a door or window. Pinch to accept the shown position.
 
+**Add → Wall**: when the walls close off a space it becomes a room. **Done** opens
+it, to name it and pick its floor and ceiling. If the ceiling has not been
+measured, **Measure the ceiling** is right there.
+
+**Add → Door** puts a door in a wall and opens its panel: **Panel**, **Flat** or
+**Glass**, and a **Finish** (paint or wood), for this door or every door. A door in
+a planned wall opens as you walk up and shuts behind you. A door in a real wall
+stays open, so you can see through the hole.
+
 **Add → Window** puts a framed window in a wall, in four sizes. **Egress** is
 36 x 48 in with its sill at 36 in. Whether a window counts as a way out depends on how
 far the one you buy opens, so check your local code.
@@ -93,7 +102,7 @@ stay in reach. **More** reveals height steps, framing, wall type, spacing
 when available and **Plan to remove** for real walls. **Keep wall** stays visible
 on a wall marked for removal.
 
-For doors, tap **Width**, **Height** or **Center**, or change the hinge and swing.
+For doors, pick a style and finish, tap **Width**, **Height** or **Center**, or change the hinge and swing.
 **Left gap** and **Right gap** position the edge of a door, window or opening
 from the corresponding wall end as you face it. The chosen end stays fixed
 while the keypad is open. Windows and openings show sill height instead of door hardware. **More** reveals

@@ -146,6 +146,8 @@ export class InspectorSystem extends createSystem({
   private keepTop = 0;
   private height = 0;
   /** Which of a room's settings shows its choices. */
+  /** The room whose ceiling is being measured from its panel. */
+  private measuringRoom = '';
   private roomOpen: 'name' | 'floor' | 'ceiling' | '' = '';
   private planVersion = '';
   private lastInfoPlan?: Plan;
@@ -592,6 +594,14 @@ export class InspectorSystem extends createSystem({
         this.keepTop = 0.5;
         this.planVersion = '';
       });
+    // From the ceiling you want to the one measurement it needs, and back here with it in place.
+    on(this.doc, 'ceil-measure', () => {
+      const app = this.app();
+      if (!app) return;
+      this.measuringRoom = app.getValue(AppState, 'selectedId') ?? '';
+      app.setValue(AppState, 'tool', Tool.Ceiling);
+      say(app, 'Point up at a joist or the ceiling and pinch.');
+    });
     ROOM_CHIPS.forEach((name, i) => {
       on(
         this.doc,
@@ -682,7 +692,7 @@ export class InspectorSystem extends createSystem({
             room.ceilingHeight = null; // back to the height worked out from the joists and ducts
           });
           if (store().plan.settings.joistHeight === null && t !== 'open')
-            say(this.app(), 'Measure the ceiling first: Setup > Ceiling height, then point at a joist.');
+            say(this.app(), 'Tap Measure the ceiling to see it in place.');
         }),
       );
     }
@@ -693,7 +703,7 @@ export class InspectorSystem extends createSystem({
         if (!r) return;
         const c = ceilingFor(plan, r, faceAt(findRoomFaces(plan), r.seed)?.outline ?? null);
         if (c.height === null)
-          return say(this.app(), 'Measure the ceiling first: Setup > Ceiling height, then point at a joist.');
+          return say(this.app(), 'Tap Measure the ceiling first.');
         if (by < 0 && c.height <= 60) return say(this.app(), 'A ceiling cannot be lowered below 60 inches.');
         const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
         const joists = plan.settings.joistHeight;
@@ -927,6 +937,9 @@ export class InspectorSystem extends createSystem({
   }
 
   /** Draw the finish buttons for what is selected. */
+  /** The finish rows that have something in them now (set by showFinishes). */
+  private finishRows: string[] = FINISH_ROWS;
+
   private showFinishes(plan: Plan, kind: string, id: string, locked: boolean): void {
     const surface = this.surface(kind), room = plan.rooms.find((r) => r.id === id), type = this.ceilingType(plan, id), look = this.finishOf(plan, surface, id);
     const chosen = surface !== 'floor' ? !!look : room ? room.finish !== 'none' || !!room.floorMaterialId
@@ -945,8 +958,10 @@ export class InspectorSystem extends createSystem({
       if (parts[i]) this.doc?.getElementById<UIKit.Text>(`fin-part-${i}-label`)?.setProperties({ text: parts[i]!.label });
     }
     // Yours keep the shine they were made with.
+    const shines = (surface === 'item' || surface === 'door') && !!look && isLibraryLook(look.id);
+    this.finishRows = FINISH_ROWS.filter((row) => row === 'fin-parts' ? parts.length > 1 : row === 'fin-shine' ? shines : true);
     for (const shine of Object.keys(SHINES) as Shine[])
-      set(`fin-shine-${shine}`, (surface === 'item' || surface === 'door') && !!look && isLibraryLook(look.id), !!look && shineOf(look.material) === shine);
+      set(`fin-shine-${shine}`, shines, !!look && shineOf(look.material) === shine);
   }
 
   private clearSample(app: Entity): void {
@@ -1009,10 +1024,16 @@ export class InspectorSystem extends createSystem({
       this.select(app, Selection.None, '');
       return;
     }
-    // Lining up has its own panel and moves everything: an item's panel would only be in its way.
+    // Lining up has its own panel and moves everything, and measuring the ceiling means looking up:
+    // an item's panel would only be in the way.
     const tool = app.getValue(AppState, 'tool');
+    if (this.measuringRoom && tool === Tool.Ceiling && plan.settings.joistHeight !== null) {
+      app.setValue(AppState, 'tool', Tool.Select);
+      say(app, `Ceiling measured at ${formatLength(plan.settings.joistHeight)}.`, 'done');
+      return;
+    }
     const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen') &&
-      tool !== Tool.Align && tool !== Tool.Scan;
+      tool !== Tool.Align && tool !== Tool.Scan && tool !== Tool.Ceiling;
     if (
       this.deleted &&
       (!available || exists || plan !== this.deleted.plan || performance.now() >= this.deleted.expires)
@@ -1040,6 +1061,10 @@ export class InspectorSystem extends createSystem({
       this.detailsOpen = false;
       // A room just made has no real name yet: start there.
       this.roomOpen = kind === Selection.Room && /^Room \d+$/.test(plan.rooms.find((r) => r.id === id)?.name ?? '') ? 'name' : '';
+      if (key && this.measuringRoom) {
+        if (kind === Selection.Room && id === this.measuringRoom) this.roomOpen = 'ceiling';
+        this.measuringRoom = '';
+      }
       this.wallFinishOpen = false;
       this.itemFinishOpen = false;
       this.itemPart = '';
@@ -1172,6 +1197,7 @@ export class InspectorSystem extends createSystem({
       'room-ceiling-row',
       'room-height-row',
       'ceil-info',
+      'ceil-measure',
       'pin-row',
       'item-finish-open',
       'fixture-row',
@@ -1197,7 +1223,7 @@ export class InspectorSystem extends createSystem({
       show('item-finish-open', true);
       if (!this.itemFinishOpen) return;
       this.showFinishes(plan, kind, id, false);
-      for (const row of FINISH_ROWS) show(row, true);
+      for (const row of this.finishRows) show(row, true);
     };
     show('quick-rotate', quick);
     show('quick-size-row', quick);
@@ -1319,7 +1345,7 @@ export class InspectorSystem extends createSystem({
         show('wall-finish-open', !!wall && !wall.locked);
         if (this.wallFinishOpen && wall && !wall.locked) {
           this.showFinishes(plan, kind, id, false);
-          for (const row of FINISH_ROWS) show(row, true);
+          for (const row of this.finishRows) show(row, true);
         }
         show('wall-row-2', !compact);
         show('wall-row-3', w.kind === 'existing');
@@ -1373,17 +1399,17 @@ export class InspectorSystem extends createSystem({
         'room-name-open',
         ...(open === 'name' ? ['room-row'] : []),
         'room-floor-open',
-        ...(open === 'floor' ? FINISH_ROWS : []),
+        ...(open === 'floor' ? this.finishRows : []),
         'room-ceiling-open',
         ...(open === 'ceiling'
-          ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? [] : [...(c.type === 'open' ? [] : ['room-height-row']), ...FINISH_ROWS])]
+          ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? ['ceil-measure'] : [...(c.type === 'open' ? [] : ['room-height-row']), ...this.finishRows])]
           : []),
       );
     } else if (kind === Selection.Floor) {
       text('insp-title', 'Whole floor');
       text('insp-info', plan.rooms.some((r) => r.locked) ? 'One finish for every room that is not locked.' : 'One finish for every room.');
       this.showFinishes(plan, kind, id, false);
-      only(...FINISH_ROWS);
+      only(...this.finishRows);
     } else if (kind === Selection.Cutout) {
       const c = plan.cutouts.find((x) => x.id === id)!;
       const us = c.points.map((p) => p.u);
@@ -1517,15 +1543,31 @@ export class InspectorSystem extends createSystem({
       ux = Math.sin(yaw);
       uz = -Math.cos(yaw);
     }
-    const reach = Math.min(Math.max(flat - 0.35, 0.6), 0.9);
     // Your right, across the line of sight (the dock is on your left hand).
     const rx = -uz;
     const rz = ux;
+    const reach = Math.min(Math.max(flat - 0.35, 0.6), 0.9, this.reachBeforeWall(kind, id, ux, uz));
     const obj = this.panel?.object3D;
     if (!obj) return;
     obj.position.set(this.head.x + ux * reach + rx * 0.24, this.head.y - 0.15, this.head.z + uz * reach + rz * 0.24);
     obj.lookAt(this.head);
     this.leaderPanelPosition.set(Infinity, Infinity, Infinity);
+  }
+
+  /** How far out the panel can sit and still be on your side of the door's wall, clear of the door standing ajar. */
+  private reachBeforeWall(kind: string, id: string, ux: number, uz: number): number {
+    if (kind !== Selection.Door) return Infinity;
+    const { plan } = editTarget(), { transform } = appContext();
+    const wall = plan.walls.find((w) => w.id === plan.openings.find((o) => o.id === id)?.wallId);
+    if (!wall) return Infinity;
+    const ends = wallEnds(plan, wall), a = planToWorld(transform, ends.a), b = planToWorld(transform, ends.b);
+    const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    let nx = (b.z - a.z) / length, nz = -(b.x - a.x) / length;
+    let away = (a.x - this.head.x) * nx + (a.z - this.head.z) * nz;
+    if (away < 0) [nx, nz, away] = [-nx, -nz, -away];
+    const toward = ux * nx + uz * nz, right = -uz * nx + ux * nz;
+    // The panel spans about 4 to 44 cm to your right.
+    return toward < 0.2 ? Infinity : Math.max(0.42, (away - 0.22 - Math.max(0.04 * right, 0.44 * right)) / toward);
   }
 
   private refreshLeader(): void {

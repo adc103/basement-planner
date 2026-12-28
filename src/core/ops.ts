@@ -23,6 +23,7 @@ import {
   type Wall,
 } from './plan.js';
 import { EditBlocked } from './blocked.js';
+import { faceAt, findRoomFaces, nextRoomName, openSpot, resolveRooms } from './rooms.js';
 export { EditBlocked };
 
 /** Input shapes: schema defaults fill in anything left out. */
@@ -929,6 +930,21 @@ export function upsertRoom(
   const id = preferredId ?? newId('r');
   d.rooms.push(RoomSchema.parse({ ...patch, id, seed: { ...seed }, name: patch.name ?? 'Room' }));
   return id;
+}
+
+/**
+ * Walls that newly close off a space make it a room, so it can be named and
+ * finished without a separate step. A space that was already closed and left
+ * unnamed stays that way. Returns the new rooms' ids.
+ */
+export function nameNewRooms(d: Draft<Plan>, before: Plan): string[] {
+  const known = new Set(findRoomFaces(before).map((f) => f.key));
+  const faces = findRoomFaces(d as Plan);
+  const named = new Set(resolveRooms(d as Plan, faces).map((r) => r.face?.key));
+  return faces
+    .filter((f) => !known.has(f.key) && !named.has(f.key))
+    // The middle of an L or U can lie outside it.
+    .map((f) => upsertRoom(d, faceAt(faces, f.center) === f ? f.center : openSpot(f.inner, f.holes), { name: nextRoomName(d.rooms) }));
 }
 
 export function deleteRoom(d: Draft<Plan>, id: string): void {

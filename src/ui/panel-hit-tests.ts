@@ -51,3 +51,22 @@ export function skipInnerHitTests(root: Object3D): void {
     } else if (o instanceof UIKit.Text && !interactive(o)) o.setProperties({ pointerEvents: 'none' });
   });
 }
+
+/**
+ * A fingertip or controller tip within 20 cm of a panel is measured against
+ * every element in it, by inverting the element's matrix. An element with no
+ * height (a row whose buttons are all hidden) has no inverse, so its distance
+ * came back NaN, which the SDK's hover check reads as "touching": the ray was
+ * switched off and the whole panel stopped taking presses until the hand
+ * moved away. Nothing can touch an element with no area, so leave it out.
+ */
+export function skipEmptyTouchTests(root: Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof UIKit.Component) || !o.spherecast) return;
+    const cast = o.spherecast;
+    o.spherecast = (sphere, hits) => {
+      const size = o.size.peek();
+      if (size && size[0] > 0 && size[1] > 0) cast(sphere, hits);
+    };
+  });
+}
