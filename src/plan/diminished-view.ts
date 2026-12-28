@@ -1,6 +1,10 @@
 import { say } from '../app/say.js';
 import {
   AlwaysDepth,
+  Box3,
+  Frustum,
+  Matrix4,
+  Sphere,
   BackSide,
   BoxGeometry,
   BufferAttribute,
@@ -107,6 +111,8 @@ export function alignedCapture(): boolean {
 
 /** What the scan gives in place of a hidden object, as drawn. */
 interface Shown {
+  /** Everything it covers, plan space. */
+  bounds: Box3;
   /** Tightest first, so each one's depth leaves the next in front of it. */
   masks: Mesh<BufferGeometry, MeshBasicMaterial>[];
   backing: Mesh<BufferGeometry, MeshBasicMaterial>;
@@ -137,12 +143,17 @@ function showFill(fill: HideFill): Shown {
   const masks = fill.masks
     .map((_, k) => make(geometries[k]!, new MeshBasicMaterial({ ...writeScanStencil(k), colorWrite: false, depthWrite: true, side: DoubleSide }), HIDDEN_ORDER.mask - k * 0.01, 'HiddenFillMask'))
     .reverse();
+  const bounds = new Box3().setFromArray(fill.masks[0]!).expandByScalar(0.02);
+  // One plain colour under everything, wherever the mask is: the far sides of a box do, without the mask's thousands of triangles.
   const backing = make(
-    geometries[0]!,
-    new MeshBasicMaterial({ ...testScanStencil, depthTest: false, depthWrite: false, side: DoubleSide, toneMapped: false }),
+    new BoxGeometry(1, 1, 1),
+    new MeshBasicMaterial({ ...testScanStencil, depthTest: false, depthWrite: false, side: BackSide, toneMapped: false }),
     HIDDEN_ORDER.backing,
     'HiddenFillBacking',
   );
+  geometries.push(backing.geometry);
+  bounds.getCenter(backing.position);
+  bounds.getSize(backing.scale);
   backing.userData.color = new Color().setRGB(...fill.mean, SRGBColorSpace);
   const pictures = fill.pictures.map((p) => {
     const h = p.span / 2, at = (a: number, b: number) => [0, 1, 2].map((k) => p.origin[k]! + p.u[k]! * a + p.v[k]! * b);
@@ -160,6 +171,7 @@ function showFill(fill: HideFill): Shown {
     return make(g, new MeshBasicMaterial({ ...testScanStencil, ...patchBlending, map, side: DoubleSide, depthWrite: false, toneMapped: false }), HIDDEN_ORDER.patches, 'HiddenFillPicture');
   });
   return {
+    bounds,
     masks,
     backing,
     block: make(block, new MeshBasicMaterial({ ...testScanStencil, colorWrite: false, depthWrite: true, side: DoubleSide }), HIDDEN_ORDER.block, 'HiddenFillBlock'),
@@ -177,7 +189,29 @@ function disposeShown(s: Shown): void {
   for (const g of s.geometries) g.dispose();
   for (const t of s.textures) t.dispose();
 }
+/**
+ * The far sides of boxes round the areas, to run a step over only their part of the picture: drawn at any
+ * depth, and still there with your head inside one. The stencil picks the exact pixels.
+ */
+const COVER_VERTEX = 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}';
+class Cover {
+  readonly geometry = new BufferGeometry();
+  private key = '';
+  /** Boxes as matrices of a unit cube. */
+  set(key: string, boxes: () => Matrix4[]): void {
+    if (key === this.key) return;
+    this.key = key;
+    const unit = new BoxGeometry(1, 1, 1).toNonIndexed().getAttribute('position'), list = boxes(), at = new Float32Array(list.length * unit.count * 3), p = new Vector3();
+    list.forEach((m, b) => {
+      for (let i = 0; i < unit.count; i++) p.fromBufferAttribute(unit, i).applyMatrix4(m).toArray(at, (b * unit.count + i) * 3);
+    });
+    this.geometry.dispose();
+    this.geometry.setAttribute('position', new BufferAttribute(at, 3));
+  }
+}
 interface Entry {
+  /** Was in sight last frame. */
+  seen: boolean;
   region: HiddenRegion;
   mask: Mesh;
   entity: Entity;
@@ -227,24 +261,27 @@ export class DiminishedView {
     side: BackSide,
     depthWrite: false,
   });
+  private readonly planCover = new Cover();
+  private readonly scanCover = new Cover();
   private readonly reset = new Mesh(
-    new PlaneGeometry(2, 2),
+    this.planCover.geometry,
     new ShaderMaterial({
       ...testHiddenStencil,
       colorWrite: false,
       depthWrite: true,
       depthFunc: AlwaysDepth,
+      side: BackSide,
       glslVersion: GLSL3,
-      vertexShader: 'void main(){gl_Position=vec4(position.xy,1.,1.);}',
+      vertexShader: COVER_VERTEX,
       fragmentShader: 'precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.);}',
     }),
   );
   /** The planned surfaces' depth must not hide the scan where the scan stands in. */
-  private readonly scanReset = new Mesh(this.reset.geometry, this.reset.material.clone());
+  private readonly scanReset = new Mesh(this.scanCover.geometry, this.reset.material.clone());
   /** Fades the edge: one pass for each ring between two masks. */
   private readonly soften = [0.3, 0.68].map((keep, k) => {
     const m = new Mesh(
-      this.reset.geometry,
+      this.scanCover.geometry,
       new ShaderMaterial({
         ...testRingStencil(k),
         depthTest: false,
@@ -254,8 +291,9 @@ export class DiminishedView {
         blendDst: SrcAlphaFactor,
         blendSrcAlpha: ZeroFactor,
         blendDstAlpha: SrcAlphaFactor,
+        side: BackSide,
         glslVersion: GLSL3,
-        vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+        vertexShader: COVER_VERTEX,
         fragmentShader: `precision highp float; layout(location=0) out vec4 fragColor; void main(){fragColor=vec4(0.,0.,0.,${keep.toFixed(2)});}`,
       }),
     );
@@ -342,6 +380,7 @@ export class DiminishedView {
         backdrop,
         border,
         scanKey: '',
+        seen: true,
         safe: false,
         share: 1,
       };
@@ -503,10 +542,13 @@ export class DiminishedView {
     now: number,
     selectedId = '',
     hoveredId = '',
+    sees?: (center: Vector3, radius: number) => boolean,
   ): number {
     let visible = 0,
       portals = 0,
-      filled = 0;
+      filled = 0,
+      planKey = '',
+      scanKeys = '';
     for (const e of this.entries.values()) {
       if (e.scanKey !== scanKey) {
         this.clearShown(e);
@@ -530,11 +572,16 @@ export class DiminishedView {
         }
       }
       e.share = share;
-      const show = enabled && !e.safe && r.mode !== 'ghost';
+      // Out of sight, none of it is drawn.
+      e.seen = !sees || this.inSight(e, sees);
+      const show = enabled && !e.safe && r.mode !== 'ghost' && e.seen;
       const fromScan = show && scan && r.mode === 'auto' && !!e.shown;
       e.mask.visible = e.backdrop.visible = show && !fromScan;
       if (e.shown) for (const m of shownMeshes(e.shown)) m.visible = fromScan;
-      if (fromScan) filled++;
+      if (fromScan) {
+        filled++;
+        scanKeys += r.id + e.shown!.bounds.min.toArray() + e.shown!.bounds.max.toArray();
+      } else if (show) planKey += r.id + hiddenBoundsSignature(r);
       const working = show && !e.shown && statuses.get(r.id) === HIDDEN_STATUS.working;
       e.border.visible =
         enabled && (share < 1 || r.mode === 'ghost' || working || r.id === selectedId || r.id === hoveredId);
@@ -542,10 +589,31 @@ export class DiminishedView {
       if (enabled) visible++;
       if (show) portals++;
     }
-    this.reset.visible = this.surfaces.visible = portals > 0;
+    this.inSightFromScan = filled > 0;
+    if (planKey) this.planCover.set(planKey, () => this.listed((e) => e.mask.visible).map((e) => { e.mask.updateMatrix(); return e.mask.matrix.clone(); }));
+    if (scanKeys) this.scanCover.set(scanKeys, () => this.listed((e) => !!e.shown && e.shown.backing.visible).map((e) => { e.shown!.backing.updateMatrix(); return e.shown!.backing.matrix.clone(); }));
+    // What the scan fills in covers the planned walls and floor: they are drawn only for an area that shows them.
+    this.reset.visible = this.surfaces.visible = portals > filled;
     this.scanReset.visible = filled > 0;
     for (const m of this.soften) m.visible = filled > 0;
     return visible;
+  }
+  /** Whether anything the scan fills in is in sight. */
+  inSightFromScan = false;
+  private listed(which: (e: Entry) => boolean): Entry[] {
+    return [...this.entries.values()].filter(which);
+  }
+  private readonly sight = new Vector3();
+  private inSight(e: Entry, sees: (center: Vector3, radius: number) => boolean): boolean {
+    const r = e.region, half = Math.hypot(r.width, r.depth, r.height) * 0.5 * INCH_M;
+    this.sight.set(r.x * INCH_M, (r.z + r.height / 2) * INCH_M, r.y * INCH_M);
+    let radius = half;
+    if (e.shown) {
+      e.shown.bounds.getCenter(this.sight);
+      radius = 0.5 * Math.hypot(e.shown.backing.scale.x, e.shown.backing.scale.y, e.shown.backing.scale.z);
+    }
+    // Generous, so turning never catches it missing, and a little more once out so it does not flicker at the edge.
+    return sees(this.sight, radius + (e.seen ? 0.5 : 0.35));
   }
   private release(e: Entry): void {
     this.clearShown(e);
@@ -570,7 +638,8 @@ export class DiminishedView {
       m.removeFromParent();
       m.material.dispose();
     }
-    this.reset.geometry.dispose();
+    this.planCover.geometry.dispose();
+    this.scanCover.geometry.dispose();
     this.reset.material.dispose();
     this.box.dispose();
     this.borderGeometry.dispose();
@@ -587,6 +656,14 @@ export class DiminishedView {
 
 export class DiminishedViewSystem extends createSystem({ app: { required: [AppState] } }) {
   private view!: DiminishedView;
+  private readonly frustum = new Frustum();
+  private readonly viewProj = new Matrix4();
+  private readonly sphere = new Sphere();
+  private readonly sees = (center: Vector3, radius: number): boolean => {
+    this.sphere.center.copy(center);
+    this.sphere.radius = radius;
+    return this.frustum.intersectsSphere(this.sphere);
+  };
   private head = new Vector3();
   private scanKey = '';
   private previousPlan?: Plan;
@@ -650,6 +727,13 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
       app.getValue(AppState, 'selectedKind') === Selection.HiddenRegion
         ? (app.getValue(AppState, 'selectedId') ?? '')
         : '';
+    // What you can see, in plan space (both eyes).
+    const renderer = this.world.renderer as typeof this.world.renderer | undefined;
+    if (renderer) {
+      const camera = renderer.xr.isPresenting ? renderer.xr.getCamera() : this.world.camera;
+      this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(planSpace.matrixWorld);
+      this.frustum.setFromProjectionMatrix(this.viewProj);
+    }
     reportDrawn(
       'hiddenRegions',
       this.view.paint(
@@ -660,8 +744,10 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
         performance.now(),
         selected,
         moving || interaction.hoveredHiddenRegion,
+        renderer ? this.sees : undefined,
       ),
     );
+    hiddenPortalState.inView = this.view.inSightFromScan;
     if (
       plan !== this.previousPlan ||
       enabled !== this.previousEnabled ||
@@ -716,7 +802,8 @@ export class DiminishedViewSystem extends createSystem({ app: { required: [AppSt
     let bits = 0;
     for (let i = 0; i < hiddenPortalState.regions.length; i++) {
       const r = hiddenPortalState.regions[i];
-      if (!this.view.entries.get(r.id)?.safe) {
+      const entry = this.view.entries.get(r.id);
+      if (entry && !entry.safe && entry.seen) {
         visible.push(r);
         bits |= 1 << i;
       }

@@ -13,8 +13,10 @@ export const hiddenPortalState = {
   /** The same areas as the scan worker takes them. */
   targets: [] as HideTarget[],
   candidateKey: '',
+  /** Any of what the scan stands in for is in sight. */
+  inView: false,
 };
-export function syncReadyHiddenRegions(state: typeof hiddenPortalState, ready: (id: string) => boolean): boolean {
+export function syncReadyHiddenRegions(state: Pick<typeof hiddenPortalState, 'regions' | 'candidates' | 'key'>, ready: (id: string) => boolean): boolean {
   let n = 0,
     changed = false;
   for (const r of state.candidates) {

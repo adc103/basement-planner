@@ -44,7 +44,7 @@ import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { AppState } from '../app-state-component.js';
 import { captureService } from './capture-service.js';
-import { cutWindows } from './cut-windows.js';
+import { cutWindows, openCorners } from './cut-windows.js';
 import { SplatSystem } from './splat-system.js';
 import { previewState } from './preview-status.js';
 import { REVEAL_ORDER, testOpeningStencil, writeOpeningStencil } from './reveal-pass.js';
@@ -438,10 +438,11 @@ export class RevealSystem extends createSystem({
     this.clipDirty = false;
     this.clipPose = tKey;
     this.lastInView = [...list];
-    const n = writeClipUniforms(
-      revealClip,
-      list.map((w) => clipToWorld(w.clip, t)),
-    );
+    const clips = list.map((w) => clipToWorld(w.clip, t));
+    const n = writeClipUniforms(revealClip, clips);
+    openCorners.length = 0;
+    for (const c of clips)
+      for (const a of [c.a0, c.a1]) for (const p of c.outline) openCorners.push(c.ox + c.dx * p.u - c.dz * a, p.v, c.oz + c.dz * p.u + c.dx * a);
     debugLog.live.revealInView = `${n} of ${this.windows.length}`;
     if (n < list.length)
       console.warn(`[reveal] only ${n} of ${list.length} see-through windows in view can be shown at once`);

@@ -7,26 +7,20 @@ void main(){
   gl_Position=vec4(uv*2.-1.,0.,1.);
 }`;
 
-export function readTexture(g:WebGL2RenderingContext, source:WebGLTexture, w:number,h:number,
-  signal:AbortSignal, depth?:{matrix:Float32Array;scale:number;array:boolean;layer:number;integer?:boolean;normalized?:boolean}):Promise<Uint8Array> {
-  const target=depth?.array?g.TEXTURE_2D_ARRAY:g.TEXTURE_2D;
-  const state={
-    read:g.getParameter(g.READ_FRAMEBUFFER_BINDING),draw:g.getParameter(g.DRAW_FRAMEBUFFER_BINDING),
-    program:g.getParameter(g.CURRENT_PROGRAM),viewport:g.getParameter(g.VIEWPORT),
-    active:g.getParameter(g.ACTIVE_TEXTURE),mask:g.getParameter(g.COLOR_WRITEMASK),
-    pbo:g.getParameter(g.PIXEL_PACK_BUFFER_BINDING),vao:g.getParameter(g.VERTEX_ARRAY_BINDING),
-    caps:[g.BLEND,g.DEPTH_TEST,g.STENCIL_TEST,g.SCISSOR_TEST,g.CULL_FACE,g.DITHER,g.RASTERIZER_DISCARD].map(c=>[c,g.isEnabled(c)] as const),
-    packing:[g.PACK_ALIGNMENT,g.PACK_ROW_LENGTH,g.PACK_SKIP_PIXELS,g.PACK_SKIP_ROWS].map(c=>[c,g.getParameter(c)] as const)
-  };
-  g.activeTexture(g.TEXTURE0);
-  const old2=g.getParameter(g.TEXTURE_BINDING_2D), oldArray=g.getParameter(g.TEXTURE_BINDING_2D_ARRAY);
-  const oldSampler=g.getParameter(g.SAMPLER_BINDING);
-  const p=g.createProgram(), tex=g.createTexture(), fb=g.createFramebuffer(), vao=g.createVertexArray();
-  const sampler=g.createSampler(), buffer=g.createBuffer();
-  let fence:WebGLSync|null=null;
-  try {
-    if (!p||!tex||!fb||!vao||!sampler||!buffer) throw Error('GPU allocation');
-    const fragment=`#version 300 es
+type Depth={matrix:Float32Array;scale:number;array:boolean;layer:number;integer?:boolean;normalized?:boolean};
+/**
+ * The copying program, made once for each kind of texture and kept. Compiling one and waiting for it held up
+ * the frame on every reading, so a measured outline stuttered each time it was checked again as you walked.
+ */
+const programs=new WeakMap<WebGL2RenderingContext,Map<string,WebGLProgram>>();
+function copier(g:WebGL2RenderingContext,depth?:Depth):WebGLProgram{
+  const made=programs.get(g)??new Map<string,WebGLProgram>();
+  programs.set(g,made);
+  const kind=depth?`depth${+!!depth.integer}${+!!depth.array}${+!!depth.normalized}`:'colour';
+  const kept=made.get(kind);
+  // Gone when the context was lost and came back.
+  if(kept&&g.isProgram(kept))return kept;
+  const fragment=`#version 300 es
 precision highp float;
 uniform highp ${depth?.integer?'u':''}${depth?.array?'sampler2DArray':'sampler2D'} src;
 uniform mat4 transform;
@@ -45,13 +39,41 @@ void main(){
   outColor=vec4(mod(mm,256.),floor(mm/256.),mod(bits,256.),floor(bits/256.))/255.;`
   :'outColor=texture(src,vec2(uv.x,1.-uv.y));'}
 }`;
-    for (const [kind,code] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]] as const) {
-      const s=g.createShader(kind);
+  const p=g.createProgram();
+  if(!p)throw Error('GPU allocation');
+  try{
+    for (const [type,code] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]] as const) {
+      const s=g.createShader(type);
       if (!s) throw Error('GPU shader');
       g.shaderSource(s,code);g.compileShader(s);g.attachShader(p,s);g.deleteShader(s);
     }
     g.linkProgram(p);
     if (!g.getProgramParameter(p,g.LINK_STATUS)) throw Error('GPU link');
+  }catch(e){g.deleteProgram(p);throw e;}
+  made.set(kind,p);
+  return p;
+}
+
+export function readTexture(g:WebGL2RenderingContext, source:WebGLTexture, w:number,h:number,
+  signal:AbortSignal, depth?:Depth):Promise<Uint8Array> {
+  const target=depth?.array?g.TEXTURE_2D_ARRAY:g.TEXTURE_2D;
+  const state={
+    read:g.getParameter(g.READ_FRAMEBUFFER_BINDING),draw:g.getParameter(g.DRAW_FRAMEBUFFER_BINDING),
+    program:g.getParameter(g.CURRENT_PROGRAM),viewport:g.getParameter(g.VIEWPORT),
+    active:g.getParameter(g.ACTIVE_TEXTURE),mask:g.getParameter(g.COLOR_WRITEMASK),
+    pbo:g.getParameter(g.PIXEL_PACK_BUFFER_BINDING),vao:g.getParameter(g.VERTEX_ARRAY_BINDING),
+    caps:[g.BLEND,g.DEPTH_TEST,g.STENCIL_TEST,g.SCISSOR_TEST,g.CULL_FACE,g.DITHER,g.RASTERIZER_DISCARD].map(c=>[c,g.isEnabled(c)] as const),
+    packing:[g.PACK_ALIGNMENT,g.PACK_ROW_LENGTH,g.PACK_SKIP_PIXELS,g.PACK_SKIP_ROWS].map(c=>[c,g.getParameter(c)] as const)
+  };
+  g.activeTexture(g.TEXTURE0);
+  const old2=g.getParameter(g.TEXTURE_BINDING_2D), oldArray=g.getParameter(g.TEXTURE_BINDING_2D_ARRAY);
+  const oldSampler=g.getParameter(g.SAMPLER_BINDING);
+  const tex=g.createTexture(), fb=g.createFramebuffer(), vao=g.createVertexArray();
+  const sampler=g.createSampler(), buffer=g.createBuffer();
+  let fence:WebGLSync|null=null;
+  try {
+    if (!tex||!fb||!vao||!sampler||!buffer) throw Error('GPU allocation');
+    const p=copier(g,depth);
     g.bindTexture(g.TEXTURE_2D,tex);
     g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,w,h);
     g.bindFramebuffer(g.FRAMEBUFFER,fb);
@@ -91,7 +113,7 @@ void main(){
     g.viewport(v[0],v[1],v[2],v[3]);g.colorMask(m[0],m[1],m[2],m[3]);
     for(const [c,on] of state.caps) if(on)g.enable(c);
     for(const [c,n] of state.packing)g.pixelStorei(c,n);
-    g.deleteSampler(sampler);g.deleteProgram(p);g.deleteTexture(tex);g.deleteFramebuffer(fb);g.deleteVertexArray(vao);
+    g.deleteSampler(sampler);g.deleteTexture(tex);g.deleteFramebuffer(fb);g.deleteVertexArray(vao);
     if(!fence)g.deleteBuffer(buffer);
   }
   const sync=fence, deadline=performance.now()+750;
