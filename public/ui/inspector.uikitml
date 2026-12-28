@@ -15,23 +15,15 @@
   }
 
   .title {
-    color: #1c1d20;
+    color: #f4f4f5;
     font-size: 28px;
     font-weight: 700;
   }
 
-  .title:dark {
-    color: #fafaf7;
-  }
-
   .info {
-    color: #3a3b40;
+    color: #c3c6cb;
     font-size: 21px;
     line-height: 1.3;
-  }
-
-  .info:dark {
-    color: #dddfe3;
   }
 
   .move-review-button {
@@ -42,6 +34,7 @@
 
   .row {
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -55,47 +48,40 @@
   .turn { width: 98px; padding-left: 0px; padding-right: 0px; }
 
   .section {
-    color: #5b5e66;
-    font-size: 16px;
+    color: #c3c6cb;
+    font-size: 17px;
     font-weight: 600;
     margin-top: 4px;
   }
 
-  .section:dark {
-    color: #a6cebf;
-  }
-
-  .status-card { flex-direction: row; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; background-color: #e6ebe9; }
-  .status-card:dark { background-color: #2b3532; }
-  .status-dot { width: 16px; height: 16px; border-radius: 8px; background-color: #288c70; flex-shrink: 0; }
-  .status-title { color: #1c1d20; font-size: 21px; font-weight: 700; line-height: 1.25; }
-  .status-title:dark { color: #fafaf7; }
-  .status-detail { color: #4a4d54; font-size: 17px; line-height: 1.3; }
-  .status-detail:dark { color: #c3c7cc; }
+  .status-card { flex-direction: row; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; background-color: #1f2022; }
+  .status-dot { width: 16px; height: 16px; border-radius: 8px; background-color: #46c29b; flex-shrink: 0; }
+  .status-title { color: #f4f4f5; font-size: 21px; font-weight: 700; line-height: 1.25; }
+  .status-detail { color: #c3c6cb; font-size: 17px; line-height: 1.3; }
   .choice { width: 142px; flex-shrink: 0; padding-left: 4px; padding-right: 4px; }
   .half { width: 217px; flex-shrink: 0; flex-direction: column; gap: 4px; }
   .stepper { flex-direction: row; align-items: center; gap: 5px; }
   .nudge { width: 54px; min-width: 54px; flex-shrink: 0; padding-left: 0px; padding-right: 0px; }
-  .reading { width: 99px; text-align: center; font-size: 19px; }
+  .reading { width: 99px; text-align: center; font-size: 21px; }
   .reading-button { width: 99px; min-width: 99px; flex-shrink: 0; padding-left: 0px; padding-right: 0px; }
 
   .floor-choice { width: 142px; flex-shrink: 0; padding-left: 4px; padding-right: 4px; gap: 7px; }
   .paint-choice { width: 105px; flex-shrink: 0; padding-left: 3px; padding-right: 3px; gap: 5px; }
   .finish-label { font-size: 17px; }
-  .finish-sample { width: 24px; height: 24px; border-radius: 6px; border-width: 2px; border-color: #899597; flex-shrink: 0; }
+  .finish-sample { width: 24px; height: 24px; border-radius: 6px; border-width: 2px; border-color: #62656a; flex-shrink: 0; }
 
   .chips {
     flex-direction: row;
     flex-wrap: wrap;
     gap: 6px;
   }
-  .tactile:hover { background-color: #385b54; }
-  .tactile:active { background-color: #1d453d; }
+  .tactile { font-size: 17px; }
+  .small { font-size: 15px; }
 </style>
 <Panel id="inspector-root" class="root">
   <div id="insp-edit" class="content">
-    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1; flex-shrink: 1; min-width: 0px">Wall</div><Button id="insp-lock" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile" id="insp-ask-ai" size="sm" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
-    <Button id="insp-undo-move" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Undo move</ButtonLabel></Button>
+    <div class="row"><div id="insp-title" class="title" style="flex-grow: 1; flex-shrink: 1; min-width: 0px">Wall</div><Button id="insp-lock" class="tactile small" size="sm" variant="secondary" style="display: none"><ButtonLabel id="insp-lock-label">Lock</ButtonLabel></Button><Button class="tactile small" id="insp-ask-ai" size="sm" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button></div>
+    <Button id="insp-undo-move" class="tactile small" size="sm" variant="secondary" style="display: none"><ButtonLabel>Undo move</ButtonLabel></Button>
     <div id="quick-size-row" class="row" style="display: none">
       <div class="quick-axis">
         <div class="section" style="text-align: center">Width</div>
@@ -179,9 +165,9 @@
     <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
       <div id="insp-material-name" class="info">Custom finish</div>
       <div class="row">
-        <Button id="insp-material-target" class="tactile" size="sm" variant="secondary"><ButtonLabel id="insp-material-target-label">Floor</ButtonLabel></Button>
-        <Button id="insp-material-rotate" class="tactile" size="sm" variant="secondary"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
-        <Button id="insp-material-clear" class="tactile" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
+        <Button id="insp-material-target" class="tactile small" size="sm" variant="secondary"><ButtonLabel id="insp-material-target-label">Floor</ButtonLabel></Button>
+        <Button id="insp-material-rotate" class="tactile small" size="sm" variant="secondary"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
+        <Button id="insp-material-clear" class="tactile small" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
       </div>
     </div>
     <div id="wall-row-1" class="row">
@@ -311,7 +297,7 @@
     <div id="room-floor-row" class="chips">
       <Button class="tactile floor-choice" id="rf-none" variant="secondary">
         <div id="rf-none-sample" class="finish-sample" style="pointer-events: none"></div>
-        <ButtonLabel id="rf-none-label" class="finish-label">No finish</ButtonLabel>
+        <ButtonLabel id="rf-none-label" class="finish-label">None</ButtonLabel>
       </Button>
       <Button class="tactile floor-choice" id="rf-carpet" variant="secondary">
         <div id="rf-carpet-sample" class="finish-sample" style="pointer-events: none"></div>
@@ -442,17 +428,17 @@
   <div id="insp-move-review" class="content" style="display: none">
     <div id="insp-move-title" class="title">Move furniture</div>
     <div class="row">
-      <Button id="insp-move-before" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>Before</ButtonLabel></Button>
-      <Button id="insp-move-after" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>After</ButtonLabel></Button>
+      <Button id="insp-move-before" class="tactile move-review-button small" size="sm" variant="secondary"><ButtonLabel>Before</ButtonLabel></Button>
+      <Button id="insp-move-after" class="tactile move-review-button small" size="sm" variant="secondary"><ButtonLabel>After</ButtonLabel></Button>
     </div>
     <div class="row">
-      <Button id="insp-move-discard" class="tactile move-review-button" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
-      <Button id="insp-move-apply" class="tactile move-review-button" size="sm" variant="primary"><ButtonLabel>Apply move</ButtonLabel></Button>
+      <Button id="insp-move-discard" class="tactile move-review-button small" size="sm" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+      <Button id="insp-move-apply" class="tactile move-review-button small" size="sm" variant="primary"><ButtonLabel>Apply move</ButtonLabel></Button>
     </div>
   </div>
   <div id="insp-undo-row" class="content" style="display: none">
     <div class="info">Deleted from your plan</div>
     <div class="row"><Button class="tactile" id="insp-undo-delete" variant="primary"><ButtonLabel>Undo</ButtonLabel></Button><Button class="tactile" id="insp-dismiss-delete" variant="secondary"><ButtonLabel>Close</ButtonLabel></Button></div>
   </div>
-    <div id="inspector-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
+    <div id="inspector-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #62656a; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>

@@ -1,3 +1,4 @@
+import { PALETTE, TEXT } from './palette.js';
 import type { Plan } from '../core/plan.js';
 import { UIKit, type UIKitMLAsset } from '@iwsdk/core';
 import { artifactChips, artifactFixture } from '../core/chat-artifacts.js';
@@ -116,9 +117,9 @@ export class WorkspaceChat {
       gap: 4,
       width: '100%',
       minWidth: 0,
-      backgroundColor: '#232a33',
+      backgroundColor: PALETTE.raised,
       borderLeftWidth: 3,
-      borderColor: '#46e2bc',
+      borderColor: PALETTE.accent,
       borderRadius: 9,
       padding: 8,
     });
@@ -135,18 +136,18 @@ export class WorkspaceChat {
         alignItems: 'center',
         pointerEvents: 'auto',
         borderRadius: 7,
-        backgroundColor: '#232a33',
+        backgroundColor: PALETTE.raised,
         cursor: 'pointer',
       },
-      ['chat-thought-pill', 'tactile'],
+      ['chat-thought-pill', 'pressable'],
     );
     pill.name = id;
     const label = new UIKit.Text(
-      { text: 'Thinking 0s', flexGrow: 1, fontWeight: 600, fontSize: 15, pointerEvents: 'none', color: '#d0d2d5' },
+      { text: 'Thinking 0s', flexGrow: 1, fontWeight: 600, fontSize: TEXT.small, pointerEvents: 'none', color: PALETTE.muted },
       ['chat-thought-label'],
     );
     const dot = new UIKit.Container(
-      { width: 8, height: 8, flexShrink: 0, borderRadius: 4, backgroundColor: '#46e2bc', pointerEvents: 'none' },
+      { width: 8, height: 8, flexShrink: 0, borderRadius: 4, backgroundColor: PALETTE.accent, pointerEvents: 'none' },
       ['chat-thought-dot'],
     );
     const body = new UIKit.Text(
@@ -157,15 +158,15 @@ export class WorkspaceChat {
         flexShrink: 1,
         maxHeight: 110,
         overflow: 'hidden',
-        color: '#b8bbc0',
-        fontSize: 15,
+        color: PALETTE.muted,
+        fontSize: TEXT.small,
         lineHeight: 1.2,
         whiteSpace: 'pre-line',
       },
       ['chat-thought-copy'],
     );
     const toggle = new UIKit.Text(
-      { text: 'Hide', flexShrink: 0, fontSize: 14, color: '#c4ded8', pointerEvents: 'none' },
+      { text: 'Hide', flexShrink: 0, fontSize: TEXT.small, color: PALETTE.muted, pointerEvents: 'none' },
       ['chat-thought-toggle-label'],
     );
     pill.add(label, dot, toggle);
@@ -316,19 +317,19 @@ export class WorkspaceChat {
           gap: 3,
           padding: 4,
           borderLeftWidth: 1,
-          borderColor: '#46e2bc',
+          borderColor: PALETTE.accent,
           opacity: 0,
         });
         const id = 'ai-thought-step-' + ++this.serial,
           header = new UIKit.Container({ id, pointerEvents: 'auto', cursor: 'pointer', width: '100%', padding: 4 }, [
             'chat-thought-step',
-            'tactile',
+            'pressable',
           ]);
         header.name = id;
         header.setProperties({ pointerEvents: 'auto' });
-        const label = new UIKit.Text({ text: '', fontSize: 14, color: '#c4ded8', pointerEvents: 'none' });
+        const label = new UIKit.Text({ text: '', fontSize: TEXT.small, color: PALETTE.muted, pointerEvents: 'none' });
         const detail = new UIKit.Text(
-          { text: '', fontSize: 15, color: '#b8bbc0', width: '100%', display: 'none', whiteSpace: 'pre-line' },
+          { text: '', fontSize: TEXT.small, color: PALETTE.muted, width: '100%', display: 'none', whiteSpace: 'pre-line' },
           ['chat-thought-step-copy'],
         );
         row = { root, label, detail, step, expanded: false, born: this.lastUpdate || performance.now() };
@@ -361,15 +362,17 @@ export class WorkspaceChat {
         id,
         pointerEvents: 'auto',
         cursor: 'pointer',
-        padding: 6,
-        borderRadius: 6,
-        backgroundColor: '#253f50',
+        paddingY: 7,
+        paddingX: 14,
+        borderRadius: 20,
+        alignSelf: 'flex-start',
+        backgroundColor: PALETTE.button,
         flexShrink: 0,
       },
-      id.startsWith('ai-artifact-preview-') ? ['chat-artifact-preview', 'tactile'] : ['tactile'],
+      id.startsWith('ai-artifact-preview-') ? ['chat-artifact-preview', 'pressable'] : ['pressable'],
     );
     button.name = id;
-    const label = new UIKit.Text({ text, fontSize: 17, color: '#d8eef5', pointerEvents: 'none' });
+    const label = new UIKit.Text({ text, fontSize: TEXT.body, color: PALETTE.ink, pointerEvents: 'none' });
     button.add(label);
     button.addEventListener('click', action);
     return { button, label };
@@ -390,18 +393,18 @@ export class WorkspaceChat {
       width: '100%',
       flexDirection: 'column',
       gap: 6,
-      padding: 9,
-      borderRadius: 8,
+      padding: 12,
+      borderRadius: 14,
       borderWidth: 1,
-      borderColor: '#46e2bc',
-      backgroundColor: '#232a33',
+      borderColor: PALETTE.accent,
+      backgroundColor: PALETTE.raised,
     });
     card.add(
-      new UIKit.Text({ text: surface.title, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }),
+      new UIKit.Text({ text: surface.title, fontSize: TEXT.title, fontWeight: 700, color: PALETTE.ink }),
       new UIKit.Text({
         text: 'Choices to try in your room',
-        fontSize: 14,
-        color: '#b8bbc0',
+        fontSize: TEXT.small,
+        color: PALETTE.muted,
       }),
     );
     card.add(this.button('ai-surface-reopen-' + ++this.serial, 'Open the choices', reopen).button);
@@ -419,32 +422,32 @@ export class WorkspaceChat {
           width: '100%',
           flexDirection: 'column',
           gap: 6,
-          padding: 9,
-          borderRadius: 8,
+          padding: 12,
+          borderRadius: 14,
           borderWidth: 1,
-          borderColor: '#46e2bc',
-          backgroundColor: '#232a33',
+          borderColor: PALETTE.accent,
+          backgroundColor: PALETTE.raised,
         },
         ['chat-artifact'],
       );
     const current = proposal === this.activeArtifact;
     const applied = proposal === this.appliedArtifact;
     const status = new UIKit.Text(
-      { text: current ? 'Showing in your room' : applied ? 'Applied' : 'Saved in chat', color: '#46e2bc', fontSize: 14 },
+      { text: current ? 'Showing in your room' : applied ? 'Applied' : 'Saved in chat', color: PALETTE.accent, fontSize: TEXT.small },
       ['chat-artifact-status'],
     );
-    card.add(new UIKit.Text({ text: snapshot.summary, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }), status);
+    card.add(new UIKit.Text({ text: snapshot.summary, fontSize: TEXT.title, fontWeight: 700, color: PALETTE.ink }), status);
     const chips = new UIKit.Container({ flexDirection: 'row', flexWrap: 'wrap', gap: 4 });
     for (const chip of artifactChips(snapshot, materials))
       chips.add(
         new UIKit.Text(
           {
             text: headsetText(chip),
-            fontSize: 14,
-            backgroundColor: '#35434b',
+            fontSize: TEXT.small,
+            backgroundColor: PALETTE.button,
             borderRadius: 5,
             padding: 5,
-            color: '#e2e8f0',
+            color: PALETTE.ink,
           },
           ['chat-artifact-chip'],
         ),
@@ -495,11 +498,11 @@ export class WorkspaceChat {
             new UIKit.Text(
               {
                 text: headsetText(chip),
-                fontSize: 14,
-                backgroundColor: '#35434b',
+                fontSize: TEXT.small,
+                backgroundColor: PALETTE.button,
                 borderRadius: 5,
                 padding: 5,
-                color: '#e2e8f0',
+                color: PALETTE.ink,
               },
               ['chat-artifact-chip'],
             ),
@@ -537,12 +540,12 @@ export class WorkspaceChat {
         maxWidth: '100%',
         minWidth: 0,
         gap: 5,
-        borderRadius: 10,
+        borderRadius: 14,
         paddingTop: 9,
         paddingBottom: 9,
         paddingLeft: 11,
         paddingRight: 11,
-        backgroundColor: user ? '#41454b' : '#303236',
+        backgroundColor: user ? PALETTE.raised : PALETTE.inset,
         opacity: 0,
       },
       [user ? 'chat-user-bubble' : 'chat-assistant-bubble'],
@@ -551,15 +554,15 @@ export class WorkspaceChat {
     header.add(
       new UIKit.Text({
         text: user ? 'You' : 'AI',
-        fontSize: 14,
+        fontSize: TEXT.small,
         fontWeight: 700,
-        color: '#d0d2d5',
+        color: PALETTE.muted,
       }),
     );
     if (editId) {
       const edit = new UIKit.Text(
-        { id: editId, text: 'Edit', fontSize: 13, color: '#d0d2d5', paddingX: 8, paddingY: 4, borderRadius: 5 },
-        ['tactile'],
+        { id: editId, text: 'Edit', fontSize: TEXT.small, color: PALETTE.muted, paddingX: 8, paddingY: 4, borderRadius: 5 },
+        ['pressable'],
       );
       edit.name = editId;
       edit.addEventListener('click', () => this.onEdit?.(text));
@@ -572,11 +575,11 @@ export class WorkspaceChat {
         new UIKit.Text(
           {
             text: photoCount + (photoCount === 1 ? ' photo' : ' photos'),
-            color: '#c3e6ff',
-            fontSize: 14,
+            color: PALETTE.ink,
+            fontSize: TEXT.small,
             fontWeight: 600,
             alignSelf: 'flex-start',
-            backgroundColor: '#253f50',
+            backgroundColor: PALETTE.button,
             borderRadius: 6,
             padding: 5,
           },
@@ -588,9 +591,9 @@ export class WorkspaceChat {
       bubble.add(
         new UIKit.Text({
           text: fileCount + (fileCount === 1 ? ' file' : ' files'),
-          color: '#c3e6ff',
-          fontSize: 14,
-          backgroundColor: '#253f50',
+          color: PALETTE.ink,
+          fontSize: TEXT.small,
+          backgroundColor: PALETTE.button,
           padding: 5,
           borderRadius: 6,
           alignSelf: 'flex-start',
@@ -613,7 +616,7 @@ export class WorkspaceChat {
     for (const block of blocks) {
       if ('rows' in block && block.rows) {
         const table = new UIKit.Container(
-          { width: '100%', flexDirection: 'column', borderWidth: 1, borderColor: '#525d69', borderRadius: 6 },
+          { width: '100%', flexDirection: 'column', borderWidth: 1, borderColor: PALETTE.line, borderRadius: 6 },
           ['chat-markdown-table'],
         );
         let n = 0;
@@ -621,7 +624,7 @@ export class WorkspaceChat {
           const row = new UIKit.Container({
             width: '100%',
             flexDirection: 'row',
-            backgroundColor: n === 0 ? '#2b333d' : n % 2 ? '#303236' : '#292d32',
+            backgroundColor: n === 0 ? PALETTE.raised : n % 2 ? PALETTE.raised : PALETTE.inset,
           });
           for (const field of fields) {
             const cell = new UIKit.Container({
@@ -630,7 +633,7 @@ export class WorkspaceChat {
               minWidth: 0,
               padding: 6,
               borderWidth: 1,
-              borderColor: '#414b56',
+              borderColor: PALETTE.line,
               flexDirection: 'row',
               flexWrap: 'wrap',
             });
@@ -651,7 +654,7 @@ export class WorkspaceChat {
           flexWrap: 'wrap',
           padding: 3,
           ...(block.kind === 'quote'
-            ? { borderLeftWidth: 3, borderColor: '#46e2bc', backgroundColor: '#232a33', padding: 8, borderRadius: 6 }
+            ? { borderLeftWidth: 3, borderColor: PALETTE.accent, backgroundColor: PALETTE.raised, padding: 8, borderRadius: 6 }
             : {}),
         });
         const list = block.kind === 'list' && 'marker' in block && block.marker;
@@ -666,11 +669,11 @@ export class WorkspaceChat {
                   width: 5,
                   height: 5,
                   borderRadius: 3,
-                  backgroundColor: '#f4f4f5',
+                  backgroundColor: PALETTE.ink,
                   marginTop: 9,
                   flexShrink: 0,
                 })
-              : new UIKit.Text({ text: list, fontSize: 18, color: '#f4f4f5', flexShrink: 0 }),
+              : new UIKit.Text({ text: list, fontSize: TEXT.body, color: PALETTE.ink, flexShrink: 0 }),
             target,
           );
         }
@@ -691,7 +694,7 @@ export class WorkspaceChat {
           width: '100%',
           minWidth: 0,
           flexShrink: 1,
-          color: '#f4f4f5',
+          color: PALETTE.ink,
           fontSize: block.kind === 'heading' ? ('level' in block && block.level && block.level >= 3 ? 19 : 21) : 18,
           fontWeight: block.kind === 'heading' ? 700 : 400,
           lineHeight: 1.3,
@@ -699,7 +702,7 @@ export class WorkspaceChat {
           paddingLeft: 0,
           marginTop: block.kind === 'heading' ? 5 : 0,
           marginBottom: block.kind === 'heading' ? 3 : 0,
-          ...(block.kind === 'code' ? { backgroundColor: '#111e21', paddingLeft: 5 } : {}),
+          ...(block.kind === 'code' ? { backgroundColor: PALETTE.inset, paddingLeft: 5 } : {}),
         },
         [user ? 'chat-user-copy' : 'chat-assistant-copy'],
       );
@@ -715,11 +718,11 @@ export class WorkspaceChat {
             text: run.text,
             fontSize,
             fontWeight: bold || run.kind === 'bold' ? 700 : 400,
-            color: '#f4f4f5',
+            color: PALETTE.ink,
             flexShrink: 1,
             minWidth: 0,
             ...(run.kind === 'spec'
-              ? { backgroundColor: '#17262e', borderRadius: 4, paddingLeft: 4, paddingRight: 4 }
+              ? { backgroundColor: PALETTE.inset, borderRadius: 4, paddingLeft: 4, paddingRight: 4 }
               : {}),
           },
           ['chat-assistant-copy'],

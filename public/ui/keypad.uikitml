@@ -9,50 +9,39 @@
 
   .content {
     flex-direction: column;
-    gap: 0px;
+    gap: 6px;
     padding: 18px;
   }
 
   .label {
-    color: #3a3b40;
-    font-size: 16px;
+    color: #c3c6cb;
+    font-size: 17px;
   }
 
-  .label:dark {
-    color: #c9ccd2;
-  }
-
-  .error { color: #b91c1c; font-size: 14px; margin-top: 4px; }
-  .error:dark { color: #fca5a5; }
+  .error { color: #f87171; font-size: 15px; margin-top: 4px; }
 
   .value {
-    color: #1c1d20;
-    font-size: 34px;
+    color: #f4f4f5;
+    font-size: 28px;
     font-weight: 700;
-  }
-
-  .value:dark {
-    color: #fafaf7;
   }
 
   .row {
     flex-direction: row;
-    gap: 0px;
+    gap: 6px;
   }
 
   .key {
     flex-grow: 1;
     flex-basis: 0;
     min-width: 0px;
-    border-width: 1px;
-    border-color: #202833;
-    border-radius: 0px;
+    height: 48px;
+    border-radius: 14px;
+    padding-left: 0px;
+    padding-right: 0px;
     justify-content: center;
   }
-  .key:hover { background-color: #385b54; }
-  .key:active { background-color: #1d453d; }
-  .tactile:hover { background-color: #385b54; }
-  .tactile:active { background-color: #1d453d; }
+  .tactile { font-size: 17px; }
 </style>
 <Panel id="keypad-root" class="root">
   <div class="content">
@@ -90,5 +79,5 @@
       <Button class="tactile" id="kcancel" variant="secondary"><ButtonLabel>Cancel</ButtonLabel></Button>
     </div>
   </div>
-    <div id="keypad-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #6b7280; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
+    <div id="keypad-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #62656a; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>
 </Panel>
