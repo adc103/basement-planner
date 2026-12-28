@@ -71,7 +71,6 @@ import {
 import { formatLength, parseLength } from './core/units.js';
 import { CEILING_TYPES, fixtureMaterialIds, MARKER_TYPES, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { needsEgress } from './core/openings.js';
 import { spotBeside } from './core/placement.js';
 import { DOOR_LOOKS, isCabinet, isPlainModel, fixtureLook, setDoorLook, fixtureParts, goodsLooks, matchingPart, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, type Shine, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
 import { MAKE_REALISTIC } from './core/ai-starters.js';
@@ -1384,7 +1383,7 @@ export class InspectorSystem extends createSystem({
       text(
         'insp-info',
         face
-          ? `${face.areaSqFt.toFixed(0)} sq ft${needsEgress(plan, r, face) ? '. No egress window yet. Bedrooms usually need one; check your local code.' : ''}`
+          ? `${face.areaSqFt.toFixed(0)} sq ft`
           : 'Walls around it are no longer closed.',
       );
       ROOM_CHIPS.forEach((n, i) => {

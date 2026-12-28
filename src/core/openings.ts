@@ -1,6 +1,3 @@
-import type { Plan, Room } from './plan.js';
-import type { RoomFace } from './rooms.js';
-
 /** Sizes offered for new doors. */
 export const DOOR_SIZES: { width: number; door: boolean; label: string }[] = [
   { width: 30, door: true, label: '30 in door' },
@@ -28,15 +25,3 @@ export const WINDOW_SIZES: WindowSize[] = [
   { id: 'egress', label: 'Egress', width: 36, height: 48, sill: 36, hint: 'Egress window, 36 x 48 in. To count as a way out it must usually open to 5.7 sq ft, sill 44 in or lower. Check your local code.' },
 ];
 export const windowSize = (id?: string | null): WindowSize => WINDOW_SIZES.find((w) => w.id === id) ?? WINDOW_SIZES[1]!;
-
-/**
- * A bedroom with no window you could climb out of. The hole has to be big enough for the opening the US model
- * code asks for (IRC R310); how far the window opens is up to the one you buy. Real windows count too.
- */
-export function needsEgress(plan: Pick<Plan, 'walls' | 'openings'>, room: Pick<Room, 'name'>, face: Pick<RoomFace, 'nodeIds'>): boolean {
-  if (!/\bbed ?room\b/i.test(room.name)) return false;
-  const sides = new Set(face.nodeIds.map((id, i) => [id, face.nodeIds[(i + 1) % face.nodeIds.length]!].sort().join('|')));
-  const walls = new Set(plan.walls.filter((w) => !w.demolish && sides.has([w.a, w.b].sort().join('|'))).map((w) => w.id));
-  return !plan.openings.some((o) => o.type === 'window' && walls.has(o.wallId) &&
-    o.width >= 20 && o.height >= 24 && o.width * o.height >= 5.7 * 144 && o.sill <= 44);
-}

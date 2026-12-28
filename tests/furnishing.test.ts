@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { fixtureFootprint, objectPreset } from '../src/core/fixtures';
 import { matchNearby, setFixtureLook, setMatchingLook } from '../src/core/finishes';
-import { findRoomFaces } from '../src/core/rooms';
-import { needsEgress, windowSize } from '../src/core/openings';
-import { addOpening, addWallBetween, nameNewRooms, placeFixture } from '../src/core/ops';
+import { addWallBetween, nameNewRooms, placeFixture } from '../src/core/ops';
 import { FloorPlacement, spotBeside } from '../src/core/placement';
 import { createEmptyPlan, type Plan } from '../src/core/plan';
 
@@ -59,15 +57,6 @@ describe('furnishing by eye', () => {
     const bed = put(room(), 'bed-queen', 100, 44), one = put(bed.plan, 'nightstand', 148, 11);
     const at = spotBeside(one.plan, one.plan.fixtures.find((f) => f.id === one.id)!, 6)!;
     expect([Math.round(at.x), Math.round(at.y)]).toEqual([52, 11]);
-  });
-  it('says a bedroom has no window to get out of, until it has one', () => {
-    let plan = createEmptyPlan();
-    const corners: [number, number][] = [[0, 0], [120, 0], [120, 120], [0, 120], [0, 0]];
-    for (let i = 1; i < corners.length; i++) plan = produce(plan, (d) => { addWallBetween(d, { x: corners[i - 1]![0], y: corners[i - 1]![1] }, { x: corners[i]![0], y: corners[i]![1] }, { height: 96, thickness: 4 }); });
-    const add = (id: string) => produce(plan, (d) => { const { width, height, sill } = windowSize(id); addOpening(d, { wallId: d.walls[0]!.id, type: 'window', offset: 60, width, height, sill }); });
-    const warns = (p: Plan, name: string) => needsEgress(p, { name }, findRoomFaces(p)[0]!);
-    expect([warns(plan, 'Bedroom 2'), warns(plan, 'Office')]).toEqual([true, false]);
-    expect([warns(add('hopper'), 'Bedroom'), warns(add('egress'), 'Bedroom')]).toEqual([true, false]);
   });
   it('keeps the floor and ceiling in both halves of a split room', () => {
     let plan = createEmptyPlan();
