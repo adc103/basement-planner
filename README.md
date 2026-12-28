@@ -92,7 +92,8 @@ stays open, so you can see through the hole.
 
 **Add → Window** puts a framed window in a wall, in four sizes. **Egress** is
 36 x 48 in with its sill at 36 in. Whether a window counts as a way out depends on how
-far the one you buy opens, so check your local code.
+far the one you buy opens, so check your local code. A room named Bedroom says so in its panel
+until one of its walls has a window that size.
 
 ### Editing what you select
 

@@ -231,24 +231,27 @@ function setupAIConnection(doc: Document, activate: () => void): void {
       current = saveAIConfig(draft());
       render(current);
       say(savedStatus());
+      // Better to find a bad key here than in the headset.
+      if (isLiveAI(current)) runTest('AI settings saved and the connection works. Ask AI is ready in the headset.', 'AI settings saved, but the test failed. ');
     } catch (error) {
       say(errorText(error));
     }
   });
-  test.addEventListener('click', () => {
+  const runTest = (worked: string, before = '') => {
     cancelTest();
     const controller = new AbortController();
     request = controller;
     test.disabled = true;
-    say('Testing connection…');
+    say(before ? 'AI settings saved. Testing connection…' : 'Testing connection…');
     void Promise.resolve().then(() => testConnection(draft(), controller.signal)).then(() => {
-      if (request === controller) say('Connection worked. Save AI settings to use this configuration in the headset.');
+      if (request === controller) say(worked);
     }).catch((error: unknown) => {
-      if (request === controller) say(errorText(error));
+      if (request === controller) say(before + errorText(error));
     }).finally(() => {
       if (request === controller) cancelTest();
     });
-  });
+  };
+  test.addEventListener('click', () => runTest('Connection worked. Save AI settings to use this configuration in the headset.'));
   signIn.addEventListener('click', () => {
     signIn.disabled = true;
     say('Opening OpenRouter…');

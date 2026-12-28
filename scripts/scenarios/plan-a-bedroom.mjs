@@ -6,6 +6,8 @@ const { check, st, shot, shown, clickUi, menu, go, add, done, text, place, walls
 await go(0, 0, { x: 0, y: 0.6, z: -2 });
 await walls(-2.1, 2.1, -0.5, -3.3);
 await clickUi('rn-1');
+check('a bedroom says it still needs a way out', /No egress window yet/.test(text('insp-info')), text('insp-info'));
+shot('egress note');
 await clickUi('room-floor-open');
 await clickUi('fin-tab-2');
 await clickUi('fin-0');

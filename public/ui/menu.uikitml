@@ -234,9 +234,9 @@
         <Button class="tactile dock-button" id="door-open" variant="secondary"><ButtonLabel>No door</ButtonLabel></Button>
       </div>
       <div id="window-sizes" class="groups" style="display: none">
-        <Button class="tactile object-choice category" id="window-hopper" variant="secondary"><ButtonLabel class="category-label">32 x 16</ButtonLabel></Button>
-        <Button class="tactile object-choice category" id="window-medium" variant="secondary"><ButtonLabel class="category-label">36 x 36</ButtonLabel></Button>
-        <Button class="tactile object-choice category" id="window-wide" variant="secondary"><ButtonLabel class="category-label">60 x 36</ButtonLabel></Button>
+        <Button class="tactile object-choice category" id="window-hopper" variant="secondary"><ButtonLabel class="category-label">32 x 16 in</ButtonLabel></Button>
+        <Button class="tactile object-choice category" id="window-medium" variant="secondary"><ButtonLabel class="category-label">36 x 36 in</ButtonLabel></Button>
+        <Button class="tactile object-choice category" id="window-wide" variant="secondary"><ButtonLabel class="category-label">60 x 36 in</ButtonLabel></Button>
         <Button class="tactile object-choice category" id="window-egress" variant="secondary"><ButtonLabel class="category-label">Egress</ButtonLabel></Button>
       </div>
       <div class="footer">
