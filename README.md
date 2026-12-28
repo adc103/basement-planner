@@ -83,7 +83,8 @@ another wall rectangle or a door or window. Pinch to accept the shown position.
 
 **Add → Wall**: when the walls close off a space it becomes a room, planned or real. Under **Real**, one pinch
 follows a wall end to end from Space Setup or the photo scan, square with the house, and
-carries it to the corner. Pinch near both ends of a wall neither of them saw. **Done** opens
+carries it to the corner. Pinch near both ends of a wall neither of them saw. At an opening, pinch the part above it: the
+opening is found under its header. It counts only when it is clear from the floor to head height. **Done** opens
 it, to name it and pick its floor and ceiling. If the ceiling has not been
 measured, **Measure the ceiling** is right there.
 

@@ -112,7 +112,7 @@ class CaptureService {
     if (measured.triangles < 12) return this.emit('The room mesh in that ZIP is nearly empty.');
     const { up, analysis, walls } = measured;
     scene = upright(scene, up);
-    const { wallSlice: _slice, upperSlice: _upper, sheets: _sheets, ...summary } = analysis;
+    const { wallSlice: _slice, upperSlice: _upper, rows: _rows, sheets: _sheets, ...summary } = analysis;
     const name = typeof files.info?.name === 'string' ? (files.info.name as string) : fileName.replace(/\.zip$/i, '');
     let meta: CaptureMeta;
     try {

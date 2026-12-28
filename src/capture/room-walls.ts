@@ -1,6 +1,7 @@
 import { Vector3, XRPlane, type Entity } from '@iwsdk/core';
 import { worldToPlan } from '../core/alignment.js';
 import { applyPose } from '../core/scanFit.js';
+import type { ScanRow } from '../core/capture.js';
 import { wallsFromScan } from '../core/roomScan.js';
 import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
@@ -108,8 +109,8 @@ export function segmentPoints(segs: RoomSegment[], step = 0.05): Float32Array {
 export interface ScanWalls {
   /** Where the walls run: just under the ceiling when the scan has one, else at waist height. */
   walls: Float32Array;
-  /** Everything at waist height, to find the doorways in them. */
-  waist: Float32Array;
+  /** Everything at each height, to find the openings in them. */
+  rows: ScanRow[];
   /** Which way they run, radians on the plan. */
   square: number;
   /** Floor to ceiling, meters, when the scan has a ceiling. */
@@ -138,13 +139,18 @@ export function scanWalls(): ScanWalls | null {
       }
       return out;
     };
-    const { wallSlice, upperSlice, sheets } = c.analysis;
+    const flat = (s: Float32Array): Float32Array => {
+      const out = new Float32Array(s.length);
+      for (let i = 0; i < s.length; i += 2) [out[i], out[i + 1]] = applyPose(pose, s[i]!, s[i + 1]!);
+      return out;
+    };
+    const { wallSlice, upperSlice, rows, sheets } = c.analysis;
     // The sheets a scan is closed with are not walls.
     const real = (s: Float32Array) => s.filter((_, i) => {
       const o = i - (i % 4);
       return !sheets.some(([nx, nz, d]) => Math.abs(nx * s[o]! + nz * s[o + 1]! - d) < 0.03 && Math.abs(nx * s[o + 2]! + nz * s[o + 3]!) > 0.99);
     });
-    cache = { walls: onPlan(real(upperSlice ?? wallSlice)), waist: onPlan(wallSlice), square: c.analysis.wallYaw + pose.yaw,
+    cache = { walls: onPlan(real(upperSlice ?? wallSlice)), rows: rows.map(({ y, points }) => ({ y, points: flat(points) })), square: c.analysis.wallYaw + pose.yaw,
       height: c.analysis.ceilingY === null ? null : c.analysis.ceilingY - c.analysis.floorY };
   }
   return cache;

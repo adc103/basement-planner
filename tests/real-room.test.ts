@@ -35,12 +35,17 @@ describe('tracing a wall from a real scan', () => {
     const w = detectWall(pts([[0, 0, 3, 0.8]]), { x: 1.5, y: 0.4 }, { square: 0 })!;
     expect(Math.abs((w.b.y - w.a.y) / (w.b.x - w.a.x))).toBeCloseTo(0.8 / 3, 1);
   });
-  it('finds doorways at waist height, and takes a bump or a cabinet for wall', () => {
+  it('finds an opening with its header, not a cabinet or a hole in the scan', () => {
     const above = pts([[0, 0, 5, 0]]);
-    const waist = pts([[0, 0, 1, 0], [1, 0.18, 2, 0.18], [2, 0, 3, 0], [3.9, 0, 5, 0]]);
-    const w = detectWall(above, { x: 2.5, y: 0 }, { square: 0 }, waist)!;
+    // An opening from 3 to 3.9 under a header at 2.1, a cabinet at 1 to 2, and a hole in the scan at 4.2 to 4.7, waist up.
+    const rows = Array.from({ length: 22 }, (_, i) => 0.15 + i * 0.1).map((y) => ({ y, points: pts([
+      [0, 0, 1, 0], y < 1 ? [1, 0.18, 2, 0.18] : [1, 0, 2, 0], [2, 0, 3, 0], [3.9, 0, 4.2, 0], [4.7, 0, 5, 0],
+      ...(y > 2.1 ? [[3, 0, 3.9, 0]] : []), ...(y < 1 || y > 2 ? [[4.2, 0, 4.7, 0]] : []),
+    ] as [number, number, number, number][]).filter((_, i) => i % 4 < 2) }));
+    const w = detectWall(above, { x: 2.5, y: 0 }, { square: 0 }, rows)!;
     expect(w.gaps).toHaveLength(1);
-    expect(w.gaps[0]!.to - w.gaps[0]!.from).toBeCloseTo(0.9, 1);
+    expect(Math.abs(w.gaps[0]!.to - w.gaps[0]!.from - 0.9)).toBeLessThan(0.1);
+    expect(w.gaps[0]!.top).toBeCloseTo(2.1, 1);
   });
   it('stops at an opening rather than taking in the edge of the wall past it', () => {
     expect(span(detectWall(pts([[0, 0, 3, 0], [3.8, 0, 3.9, 0]]), { x: 1, y: 0 }, { square: 0 })!)).toBeLessThan(3.1);

@@ -42,6 +42,7 @@ import {
   findNodeNear,
   placeDoorBetween,
   meetRealWalls,
+  OPENING_END_CLEARANCE,
   nameNewRooms,
   wallEnds,
 } from '../core/ops.js';
@@ -74,6 +75,8 @@ interface SurfaceHit {
 /** Real-wall ends within this distance of an existing corner join it, inches. */
 /** How much a scanned wall may stray from flat, rms: Hyperscape's own are 3 to 5 cm. */
 const SCAN_ROUGH_M = 0.06;
+/** Wider than this is one space, not an opening in a wall. */
+const WIDEST_OPENING_M = 3.7;
 const CORNER_JOIN_IN = 6;
 /** How far short of a corner a real wall can stop and still be meant to meet the next one: the scan rounds corners off. */
 const MEET_IN = 20;
@@ -433,7 +436,7 @@ export class RealToolsSystem extends createSystem({
       b: Vec2M;
       source: string;
       height?: number;
-      doors: { from: number; to: number; height: number }[];
+      doors: { from: number; to: number; height: number; open?: boolean }[];
     } | null = null;
     const room = app.getValue(AppState, 'spaceSetupIgnored') ? [] : spaceSetupSegments(this.queries.planes.entities);
     for (const s of room) {
@@ -459,11 +462,14 @@ export class RealToolsSystem extends createSystem({
     }
     if (!face) {
       const scan = scanWalls();
-      const w = scan && detectWall(scan.walls, pm, { square: scan.square }, scan.waist);
+      const ahead = this.toPlanM({ x: hit.p.x + hit.n.x, z: hit.p.z + hit.n.z });
+      const facing = { x: ahead.x - pm.x, y: ahead.y - pm.y };
+      const w = scan && detectWall(scan.walls, pm, { square: scan.square, facing }, scan.rows);
       if (w && w.support >= 10 && w.rms < SCAN_ROUGH_M) {
         const doors = w.gaps
-          .filter((g) => g.to - g.from >= 0.6 && g.to - g.from <= 1.3)
-          .map((g) => ({ ...g, height: DOOR_HEIGHT * INCH_M }));
+          .filter((g) => g.to - g.from >= 0.55 && g.to - g.from <= WIDEST_OPENING_M)
+          // The scan sees through it, so there is an opening; whether a door hangs there it cannot say.
+          .map((g) => ({ ...g, height: g.top ?? DOOR_HEIGHT * INCH_M, open: true }));
         face = { a: w.a, b: w.b, source: 'the scan', height: scan!.height === null ? undefined : Math.round(scan!.height / INCH_M), doors };
       }
     }
@@ -527,12 +533,14 @@ export class RealToolsSystem extends createSystem({
       const uy = (ends.b.y - ends.a.y) / length;
       const shift = (start.x - ends.a.x) * ux + (start.y - ends.a.y) * uy;
       for (const g of face!.doors) {
-        const width = Math.round((g.to - g.from) / INCH_M);
-        const offset = shift + (g.from + g.to) / 2 / INCH_M;
-        if (width < 20 || offset - width / 2 < 0 || offset + width / 2 > length) continue;
+        // One that runs to the corner stops just short of it, where the next wall is.
+        const from = Math.max(OPENING_END_CLEARANCE, shift + g.from / INCH_M), to = Math.min(length - OPENING_END_CLEARANCE, shift + g.to / INCH_M);
+        const width = Math.floor(to - from);
+        const offset = (from + to) / 2;
+        if (width < 20) continue;
         addOpening(d, {
           wallId: id,
-          type: 'door',
+          type: g.open ? 'opening' : 'door',
           offset,
           width,
           height: Math.min(Math.round(g.height / INCH_M), plan.settings.wallHeight),
@@ -547,7 +555,7 @@ export class RealToolsSystem extends createSystem({
     });
     const made = noteClosedRooms(rooms);
     const doorsText = doorCount
-      ? `, with ${doorCount} doorway${doorCount > 1 ? 's' : ''} (delete any that are not)`
+      ? `, with ${doorCount} ${face.source === 'the scan' ? 'opening' : 'doorway'}${doorCount > 1 ? 's' : ''} (delete any that are not)`
       : '';
     say(
       app,
@@ -596,7 +604,7 @@ export class RealToolsSystem extends createSystem({
             const t = along + side * (k / INCH_M);
             const seed = { x: (a.x + ux * t) * INCH_M, y: (a.y + uy * t) * INCH_M };
             // The seed is on the wall's middle line; the scan sees its face, half a thickness away.
-            const w = detectWall(scan.walls, seed, { search: Math.max(0.3, (hit.wall.thickness * INCH_M) / 2 + 0.2), square: scan.square }, scan.waist);
+            const w = detectWall(scan.walls, seed, { search: Math.max(0.3, (hit.wall.thickness * INCH_M) / 2 + 0.2), square: scan.square }, scan.rows);
             if (!w) continue;
             const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
             const wux = (w.b.x - w.a.x) / wl;
@@ -607,7 +615,7 @@ export class RealToolsSystem extends createSystem({
             const toWall = (m: number) =>
               ((w.a.x + wux * m) / INCH_M - a.x) * ux + ((w.a.y + wuy * m) / INCH_M - a.y) * uy;
             const [t0, t1] = [toWall(g.from), toWall(g.to)].sort((p, q) => p - q);
-            gap = { from: t0!, to: t1!, height: DOOR_HEIGHT };
+            gap = { from: t0!, to: t1!, height: g.top === null ? DOOR_HEIGHT : Math.round(g.top / INCH_M) };
             break;
           }
       }

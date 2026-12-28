@@ -2,10 +2,13 @@
  * Finding a whole real wall from one point: the scan's (or Space Setup's)
  * wall points around where you pointed are fitted with a line, which is then
  * followed in both directions as long as the wall continues, bridging gaps up
- * to a doorway's width. Doorways are gaps in that line.
+ * to a doorway's width. Openings are where it is clear from the floor up to
+ * about head height.
  *
  * Points: x, y, nx, ny per point, plan meters (normals may point either way).
  */
+
+import type { ScanRow } from './capture.js';
 
 export interface DetectedWall {
   /** Ends on the plan, meters (on the wall face the points lie on). */
@@ -13,8 +16,8 @@ export interface DetectedWall {
   b: { x: number; y: number };
   /** Unit normal of the face. */
   n: { x: number; y: number };
-  /** Gaps along the wall from a, meters (doorway-sized or not). */
-  gaps: { from: number; to: number }[];
+  /** Openings along the wall from a, meters. `top` is how high they go, or null when they reach the ceiling. */
+  gaps: { from: number; to: number; top: number | null }[];
   /** Points that make it up, and how far they stray from the line (rms, meters). */
   support: number;
   rms: number;
@@ -31,6 +34,8 @@ export interface DetectOptions {
   minLength: number;
   /** Which way the house's walls run, radians on the plan (any one of them). */
   square?: number;
+  /** Which way the face that was pointed at looks, on the plan: near a corner it tells one wall from the next. */
+  facing?: { x: number; y: number };
 }
 
 export const DETECT_DEFAULTS: DetectOptions = { search: 0.3, band: 0.04, maxGap: 1.3, minLength: 0.4 };
@@ -41,11 +46,16 @@ const SAME_WAY = 0.75;
 const SQUARE_WITHIN = (6 * Math.PI) / 180;
 const CLEAN_RMS = 0.03;
 const CLEAN_COVER = 0.8;
-/** Something this near the line at waist height means the wall carries on there: a bump, a shut door, a cabinet. */
+/** Something this near the line means the wall carries on there: a bump, a shut door, a cabinet. */
 const FILLED = 0.25;
 
-/** `waist` is where to look for doorways when `points` were taken above them. */
-export function detectWall(points: Float32Array, at: { x: number; y: number }, opts: Partial<DetectOptions> = {}, waist = points): DetectedWall | null {
+/** An opening is clear from the floor to at least this high, meters: a hole in the scan of a wall is not. */
+const CLEAR_TO = 1.75;
+const NARROWEST = 0.3;
+const COLUMN = 0.04;
+
+/** `rows` is everything at each height, to find the openings; without it `points` stand for all of them. */
+export function detectWall(points: Float32Array, at: { x: number; y: number }, opts: Partial<DetectOptions> = {}, rows?: ScanRow[]): DetectedWall | null {
   const o = { ...DETECT_DEFAULTS, ...opts };
   const n = points.length / 4;
   // 1. Seed: points near the spot; their main direction (normals folded to one side).
@@ -55,6 +65,7 @@ export function detectWall(points: Float32Array, at: { x: number; y: number }, o
     const x = points[i * 4]!, y = points[i * 4 + 1]!;
     if (Math.hypot(x - at.x, y - at.y) > o.search) continue;
     let px = points[i * 4 + 2]!, py = points[i * 4 + 3]!;
+    if (o.facing && Math.abs(px * o.facing.x + py * o.facing.y) < 0.5) continue;
     if (cnt && px * nx0 + py * ny0 < 0) {
       px = -px;
       py = -py;
@@ -95,22 +106,23 @@ export function detectWall(points: Float32Array, at: { x: number; y: number }, o
       cy = at.y + ty * off;
     }
   }
-  const free = follow(points, waist, at, o, { nx, ny, cx, cy }, false);
+  const free = follow(points, rows, at, o, { nx, ny, cx, cy }, false);
   if (o.square === undefined || !free) return free;
   // Houses are square: a wall within a few degrees of the others runs their way, and what is left is the bow of
-  // the scan. Kept free if that loses any of the wall, as it does one that is really at an angle.
+  // the scan. Kept free when there is little of it that way, as with one that is really at an angle.
   const quarter = Math.PI / 2, from = Math.atan2(free.n.y, free.n.x);
   const to = o.square + Math.round((from - o.square) / quarter) * quarter;
   const turned = Math.abs(from - to) > SQUARE_WITHIN;
-  // At an angle to the rest of the house: rare, and what a rounded corner or a pile of things also looks like.
-  if (turned && free.rms < CLEAN_RMS && solid(points, free) >= CLEAN_COVER) return free;
-  // Those are tried square instead, starting from the spot.
+  // Tried from the spot when the first line was off: a pile of things or a rounded corner leans it.
   const mid = turned ? { cx: at.x, cy: at.y } : { cx: (free.a.x + free.b.x) / 2, cy: (free.a.y + free.b.y) / 2 };
   const way = turned ? o.square + Math.round((lean - o.square) / quarter) * quarter : to;
-  const square = follow(points, waist, at, { ...o, band: o.band * 2 }, { nx: Math.cos(way), ny: Math.sin(way), ...mid }, true);
-  if (turned) return square && solid(points, square) >= CLEAN_COVER * 0.8 ? square : null;
+  const square = follow(points, rows, at, { ...o, band: o.band * 2 }, { nx: Math.cos(way), ny: Math.sin(way), ...mid }, true);
   const length = (w: DetectedWall) => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
-  return square && length(square) >= length(free) * 0.9 ? square : free;
+  const covers = square && solid(points, square) >= CLEAN_COVER ? length(square) / length(free) : 0;
+  if (!turned) return covers >= 0.9 ? square : free;
+  // At an angle to the rest of the house is rare, so it has to be clean, and most of it lost by going square.
+  if (covers >= 0.5) return square;
+  return free.rms < CLEAN_RMS && solid(points, free) >= CLEAN_COVER ? free : covers ? square : null;
 }
 
 /** How much of a wall's length has scan points on it, 0 to 1, in 10 cm steps. */
@@ -125,7 +137,7 @@ function solid(points: Float32Array, w: DetectedWall): number {
 }
 
 /** From a first line, the wall on it: refit, then followed both ways from the spot. `fixed` keeps the direction. */
-function follow(points: Float32Array, waist: Float32Array, at: { x: number; y: number }, o: DetectOptions,
+function follow(points: Float32Array, rows: ScanRow[] | undefined, at: { x: number; y: number }, o: DetectOptions,
   line: { nx: number; ny: number; cx: number; cy: number }, fixed: boolean): DetectedWall | null {
   let { nx, ny, cx, cy } = line;
   const n = points.length / 4;
@@ -200,17 +212,8 @@ function follow(points: Float32Array, waist: Float32Array, at: { x: number; y: n
   // The wall itself runs on past its last points by about half a spacing too.
   const from = ts[lo]! - spacing / 2;
   const to = ts[hi]! + spacing / 2;
-  const gaps: { from: number; to: number }[] = [];
-  const there: number[] = [];
-  for (let i = 0; i < waist.length; i += 4) {
-    const x = waist[i]! - cx, y = waist[i + 1]! - cy;
-    if (Math.abs(x * nx + y * ny) > FILLED) continue;
-    const t = x * ux + y * uy;
-    if (t > from && t < to) there.push(t);
-  }
-  there.sort((p, q) => p - q);
-  for (let i = 0; i + 1 < there.length; i++)
-    if (there[i + 1]! - there[i]! > 0.3) gaps.push({ from: there[i]! - from + spacing / 2, to: there[i + 1]! - from - spacing / 2 });
+  const all = rows ?? [{ y: 0, points: points.filter((_, i) => i % 4 < 2) }];
+  const gaps = openings(all, { x: cx + ux * from, y: cy + uy * from }, { x: ux, y: uy }, to - from);
   let sq = 0;
   for (const i of onLine) sq += ((points[i * 4]! - cx) * nx + (points[i * 4 + 1]! - cy) * ny) ** 2;
   return {
@@ -223,8 +226,55 @@ function follow(points: Float32Array, waist: Float32Array, at: { x: number; y: n
   };
 }
 
+/** Where a line `length` long is clear from the floor to head height. */
+function openings(rows: ScanRow[], start: { x: number; y: number }, along: { x: number; y: number }, length: number): DetectedWall['gaps'] {
+  const n = Math.max(1, Math.ceil(length / COLUMN));
+  // How far each row's points leave each column clear: a scan has a point every few centimeters, so a column
+  // counts as filled when one is within half the smallest opening worth having.
+  const filled = rows.map(({ points }) => {
+    const ts: number[] = [];
+    for (let i = 0; i < points.length; i += 2) {
+      const x = points[i]! - start.x, y = points[i + 1]! - start.y;
+      if (Math.abs(y * along.x - x * along.y) > FILLED) continue;
+      const t = x * along.x + y * along.y;
+      if (t > -NARROWEST && t < length + NARROWEST) ts.push(t);
+    }
+    ts.sort((p, q) => p - q);
+    const row = new Uint8Array(n);
+    const fill = (a: number, b: number) => {
+      for (let c = Math.max(0, Math.floor(a / COLUMN)); c < Math.min(n, Math.ceil(b / COLUMN)); c++) row[c] = 1;
+    };
+    for (let i = 0; i < ts.length; i++) {
+      fill(ts[i]! - 0.02, ts[i]! + 0.02);
+      if (i && ts[i]! - ts[i - 1]! <= NARROWEST) fill(ts[i - 1]!, ts[i]!);
+    }
+    return row;
+  });
+  const low = rows.map((_, i) => i).filter((i) => rows[i]!.y <= CLEAR_TO);
+  // A sill, a baseboard or a stray bump at the edge does not close it.
+  const clear = (c: number) => low.filter((i) => filled[i]![c]).length <= low.length * 0.15;
+  const out: DetectedWall['gaps'] = [];
+  for (let c = 0; c < n; c++) {
+    if (!clear(c)) continue;
+    let end = c;
+    while (end + 1 < n && clear(end + 1)) end++;
+    if ((end + 1 - c) * COLUMN > NARROWEST) {
+      // The header over it: the first height at which most of it is wall again.
+      const over = rows.findIndex((row, i) => {
+        let hit = 0;
+        for (let k = c; k <= end; k++) hit += filled[i]![k]!;
+        return row.y > CLEAR_TO && hit > (end + 1 - c) / 2;
+      });
+      const top = over < 0 ? null : over ? (rows[over]!.y + rows[over - 1]!.y) / 2 : rows[over]!.y;
+      out.push({ from: c * COLUMN, to: Math.min(length, (end + 1) * COLUMN), top });
+    }
+    c = end;
+  }
+  return out;
+}
+
 /** The doorway-sized gap of a wall at a spot along it (meters from a), if any. */
-export function doorwayAt(wall: DetectedWall, along: number, minWidth = 0.55, maxWidth = 1.3): { from: number; to: number } | null {
+export function doorwayAt(wall: DetectedWall, along: number, minWidth = 0.55, maxWidth = 3): DetectedWall['gaps'][number] | null {
   for (const g of wall.gaps) {
     const w = g.to - g.from;
     if (w >= minWidth && w <= maxWidth && along >= g.from - 0.1 && along <= g.to + 0.1) return g;

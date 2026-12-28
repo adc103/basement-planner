@@ -200,19 +200,29 @@ export interface MeshAnalysis {
    */
   wallSlice: Float32Array;
   /**
-   * The same just under the ceiling, where furniture, counters and doorways don't break the walls up.
-   * Null when the scan has no ceiling (or too low a one). What tracing a wall follows.
+   * The same just under the ceiling, a few heights together, where furniture and doorways don't break the
+   * walls up and the header over an opening still shows. Null when the scan has no ceiling (or too low a one). What tracing a wall follows.
    */
   upperSlice: Float32Array | null;
+  /** Everything in the scan at each height from the floor up, x and z per point: where a wall is open. */
+  rows: ScanRow[];
   /** Flat sheets a scanner closes the edge of the scan with, where it never saw a wall: nx, nz, offset each. */
   sheets: [number, number, number][];
 }
 
+export interface ScanRow {
+  /** Height above the floor, meters. */
+  y: number;
+  /** Two numbers per point. */
+  points: Float32Array;
+}
+
 const SLICE_ABOVE_FLOOR = 1.2;
-/** The upper slice sits this far under the ceiling, and no higher than this off the floor. */
-const SLICE_UNDER_CEILING = 0.25;
-const UPPER_SLICE_MAX = 2.25;
+/** The upper slices sit this far under the ceiling, and are only taken this high off the floor. */
+const SLICES_UNDER_CEILING = [0.1, 0.25, 0.4];
 const UPPER_SLICE_MIN = 1.8;
+const ROW_FROM = 0.15;
+const ROW_STEP = 0.1;
 const SLICE_STEP = 0.05;
 const BIN = 0.02;
 
@@ -283,11 +293,11 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
     rasterize(positions, i, cell, cells);
   }
 
-  const sliceAt = (sliceY: number): Float32Array => {
+  const sliceAt = (sliceY: number, steepest = 0.3): Float32Array => {
   const slice: number[] = [];
   for (let i = 0; i < n; i++) {
     const t = tri(i);
-    if (Math.abs(t.ny) > 0.3) continue;
+    if (Math.abs(t.ny) > steepest) continue;
     const seg = sliceTriangle(positions, i, sliceY);
     if (!seg) continue;
     const [x0, z0, x1, z1] = seg;
@@ -313,7 +323,11 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
   }
   return new Float32Array(slice);
   };
-  const upper = ceilingY === null ? 0 : Math.min(ceilingY - floorY - SLICE_UNDER_CEILING, UPPER_SLICE_MAX);
+  const top = ceilingY === null ? 0 : ceilingY - floorY;
+  const upper = SLICES_UNDER_CEILING.map((d) => top - d).filter((y) => y >= UPPER_SLICE_MIN).map((y) => sliceAt(floorY + y));
+  const rows: ScanRow[] = [];
+  for (let y = ROW_FROM; y < (top || 2.1) - 0.05; y += ROW_STEP)
+    rows.push({ y, points: sliceAt(floorY + y, 1).filter((_, i) => i % 4 < 2) });
 
   // Smoothed peak of the wall-direction histogram.
   let best = 0;
@@ -330,7 +344,17 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
   const wallYaw = ((((best + 0.5 + offset) % 90) + 90) % 90) * (Math.PI / 180);
 
   return { triangles: n, min, max, floorY, ceilingY, floorAreaM2: cells.size * cell * cell, wallYaw, wallSlice: sliceAt(floorY + SLICE_ABOVE_FLOOR),
-    upperSlice: upper >= UPPER_SLICE_MIN ? sliceAt(floorY + upper) : null, sheets: closingSheets(positions, n) };
+    upperSlice: upper.length ? joined(upper) : null, rows, sheets: closingSheets(positions, n) };
+}
+
+function joined(parts: Float32Array[]): Float32Array {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
 
 /**

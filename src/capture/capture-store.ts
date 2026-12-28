@@ -9,7 +9,7 @@ export interface CaptureMeta {
   importedAt: string;
   bytes: number;
   hasSplat: boolean;
-  analysis: Omit<MeshAnalysis, 'wallSlice' | 'upperSlice' | 'sheets'>;
+  analysis: Omit<MeshAnalysis, 'wallSlice' | 'upperSlice' | 'rows' | 'sheets'>;
   /** Which way is up in the mesh as stored (found at import). */
   up: Up;
   /** Where the capture sits in the plan (capture x/z to plan meters); null until placed. */
