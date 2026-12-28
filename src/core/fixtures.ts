@@ -9,8 +9,11 @@ import {
   type WallItem,
 } from './plan.js';
 
-export const OBJECT_GROUPS = ['electrical', 'mechanical', 'structure', 'furnishings'] as const;
+/** The picker's tabs, in order. "Yours" holds the models Ask AI made for this plan. */
+export const OBJECT_GROUPS = ['living', 'bedroom', 'bath', 'kitchen', 'utility', 'electrical', 'structure', 'yours'] as const;
 export type ObjectGroup = (typeof OBJECT_GROUPS)[number];
+/** Buttons in the picker: the most a tab holds. */
+export const OBJECT_SLOTS = 12;
 
 type Dimensions = { width: number; depth: number; height: number | 'joists' };
 type PresetBase = { id: string; group: ObjectGroup; label: string; assetId?: string };
@@ -27,141 +30,97 @@ export type ObjectPreset = PresetBase &
     | { shape: 'soffit'; category: 'soffit' }
   );
 
-export const OBJECT_PRESETS = [
-  {
-    id: 'outlet',
-    group: 'electrical',
-    label: 'Outlet',
-    shape: 'point',
-    category: 'outlet',
-    surface: 'wall',
-    elevation: 12,
-  },
-  {
-    id: 'switch',
-    group: 'electrical',
-    label: 'Switch',
-    shape: 'point',
-    category: 'switch',
-    surface: 'wall',
-    elevation: 48,
-  },
-  {
-    id: 'light',
-    group: 'electrical',
-    label: 'Light',
-    shape: 'point',
-    category: 'light',
-    surface: 'ceiling',
-    elevation: 'joists',
-  },
-  {
-    id: 'panel',
-    assetId: 'panel',
-    group: 'electrical',
-    label: 'Panel',
-    shape: 'rect',
-    category: 'panel',
-    dimensions: { width: 16, depth: 1, height: 30 },
-    elevation: 42,
-  },
-  {
-    id: 'furnace',
-    assetId: 'furnace',
-    group: 'mechanical',
-    label: 'Furnace',
-    shape: 'box',
-    category: 'furnace',
-    dimensions: { width: 24, depth: 28, height: 60 },
-  },
-  {
-    id: 'water-heater',
-    assetId: 'water-heater',
-    group: 'mechanical',
-    label: 'Water heater',
-    shape: 'box',
-    category: 'water-heater',
-    dimensions: { width: 22, depth: 22, height: 60 },
-  },
-  {
-    id: 'drain',
-    group: 'mechanical',
-    label: 'Drain',
-    shape: 'point',
-    category: 'drain',
-    surface: 'floor',
-    elevation: 0,
-  },
-  {
-    id: 'pipe',
-    group: 'mechanical',
-    label: 'Pipe',
-    shape: 'point',
-    category: 'pipe',
-    surface: 'floor-or-wall',
-    elevation: 'hit',
-  },
-  {
-    id: 'post',
-    assetId: 'post',
-    group: 'structure',
-    label: 'Post',
-    shape: 'box',
-    category: 'post',
-    dimensions: { width: 6, depth: 6, height: 'joists' },
-  },
+/** A floor item drawn with the built-in model of the same ID, at that model's size unless told otherwise. */
+const floorItem = (group: ObjectGroup, id: string, label: string, width: number, depth: number, height: number | 'joists', category = id): ObjectPreset =>
+  ({ id, assetId: id, group, label, shape: 'box', category, dimensions: { width, depth, height } });
+const wallItem = (group: ObjectGroup, id: string, label: string, width: number, depth: number, height: number, elevation: number | 'aim', category = id): ObjectPreset =>
+  ({ id, assetId: id, group, label, shape: 'rect', category, dimensions: { width, depth, height }, elevation });
+const pin = (group: ObjectGroup, id: Marker['type'], label: string, surface: 'wall' | 'ceiling' | 'floor' | 'floor-or-wall', elevation: number | 'joists' | 'hit'): ObjectPreset =>
+  ({ id, group, label, shape: 'point', category: id, surface, elevation });
+
+export const OBJECT_PRESETS: readonly ObjectPreset[] = [
+  floorItem('living', 'couch', 'Couch', 84, 36, 34),
+  floorItem('living', 'sectional', 'Sectional', 108, 84, 34, 'couch'),
+  floorItem('living', 'armchair', 'Armchair', 34, 34, 34, 'chair'),
+  floorItem('living', 'coffee-table', 'Coffee table', 48, 24, 18, 'table'),
+  floorItem('living', 'tv-stand', 'TV stand', 60, 16, 22, 'storage'),
+  wallItem('living', 'tv', 'TV', 57, 2.5, 33, 30, 'screen'),
+  floorItem('living', 'bookshelf', 'Bookshelf', 36, 12, 72, 'storage'),
+  wallItem('living', 'wall-frame', 'Wall art', 36, 1, 24, 'aim', 'wall art'),
+  floorItem('living', 'pool-table', 'Pool table', 100, 56, 32),
+  floorItem('living', 'treadmill', 'Treadmill', 34, 74, 56),
+  floorItem('bedroom', 'bed-queen', 'Queen bed', 64, 84, 44, 'bed'),
+  floorItem('bedroom', 'bed-twin', 'Twin bed', 42, 79, 44, 'bed'),
+  floorItem('bedroom', 'nightstand', 'Nightstand', 22, 18, 26),
+  floorItem('bedroom', 'dresser', 'Dresser', 60, 18, 34),
+  floorItem('bedroom', 'wardrobe', 'Wardrobe', 40, 24, 80),
+  floorItem('bedroom', 'desk', 'Desk', 55, 28, 30),
+  floorItem('bedroom', 'desk-chair', 'Desk chair', 26, 26, 38, 'chair'),
+  floorItem('bath', 'vanity', 'Vanity', 36, 21, 42),
+  floorItem('bath', 'vanity-double', 'Wide vanity', 60, 21, 42, 'vanity'),
+  floorItem('bath', 'toilet', 'Toilet', 19, 28, 30),
+  floorItem('bath', 'tub', 'Bathtub', 60, 30, 24),
+  floorItem('bath', 'shower', 'Shower', 48, 36, 80),
+  wallItem('bath', 'mirror', 'Mirror', 30, 1, 36, 40),
+  floorItem('bath', 'linen-tower', 'Tall cabinet', 18, 16, 80, 'storage'),
+  floorItem('kitchen', 'island', 'Island', 72, 36, 36),
+  floorItem('kitchen', 'base-cabinet', 'Cabinet', 36, 25, 36, 'cabinet'),
+  floorItem('kitchen', 'sink-cabinet', 'Sink', 36, 25, 44, 'sink'),
+  wallItem('kitchen', 'wall-cabinet', 'Wall cabinet', 36, 13, 30, 54, 'cabinet'),
+  floorItem('kitchen', 'fridge', 'Fridge', 36, 30, 70),
+  floorItem('kitchen', 'stove', 'Stove', 30, 27, 40),
+  floorItem('kitchen', 'table', 'Table', 60, 30, 30),
+  floorItem('kitchen', 'chair', 'Chair', 18, 20, 34),
+  floorItem('kitchen', 'bar-stool', 'Bar stool', 17, 18, 38, 'chair'),
+  floorItem('utility', 'washer', 'Washer', 27, 30, 39),
+  floorItem('utility', 'dryer', 'Dryer', 27, 30, 39),
+  floorItem('utility', 'utility-sink', 'Utility sink', 24, 24, 42, 'sink'),
+  floorItem('utility', 'shelving', 'Shelves', 48, 18, 72, 'storage'),
+  floorItem('utility', 'storage', 'Storage', 36, 18, 36),
+  floorItem('utility', 'workbench', 'Workbench', 60, 24, 36, 'table'),
+  floorItem('utility', 'furnace', 'Furnace', 24, 28, 60),
+  floorItem('utility', 'water-heater', 'Water heater', 22, 22, 60),
+  pin('utility', 'drain', 'Drain', 'floor', 0),
+  pin('utility', 'pipe', 'Pipe', 'floor-or-wall', 'hit'),
+  pin('electrical', 'outlet', 'Outlet', 'wall', 12),
+  pin('electrical', 'switch', 'Switch', 'wall', 48),
+  pin('electrical', 'light', 'Light', 'ceiling', 'joists'),
+  wallItem('electrical', 'panel', 'Panel', 16, 1, 30, 42),
+  floorItem('structure', 'stairs', 'Stairs', 36, 130, 'joists'),
+  floorItem('structure', 'post', 'Post', 6, 6, 'joists'),
   { id: 'soffit', group: 'structure', label: 'Soffit', shape: 'soffit', category: 'soffit' },
-  {
-    id: 'wall-frame',
-    assetId: 'wall-frame',
-    group: 'furnishings',
-    label: 'Wall frame / TV',
-    shape: 'rect',
-    category: 'wall art',
-    dimensions: { width: 36, depth: 1, height: 24 },
-    elevation: 'aim',
-  },
-  {
-    id: 'couch',
-    assetId: 'couch',
-    group: 'furnishings',
-    label: 'Couch',
-    shape: 'box',
-    category: 'couch',
-    dimensions: { width: 84, depth: 36, height: 34 },
-  },
-  {
-    id: 'table',
-    assetId: 'table',
-    group: 'furnishings',
-    label: 'Table / Desk',
-    shape: 'box',
-    category: 'table',
-    dimensions: { width: 60, depth: 30, height: 30 },
-  },
-  {
-    id: 'storage',
-    assetId: 'storage',
-    group: 'furnishings',
-    label: 'Storage',
-    shape: 'box',
-    category: 'storage',
-    dimensions: { width: 36, depth: 18, height: 36 },
-  },
-  {
-    id: 'custom-box',
-    group: 'furnishings',
-    label: 'Custom box',
-    shape: 'box',
-    category: 'box',
-    dimensions: { width: 24, depth: 24, height: 24 },
-  },
-] as const satisfies readonly ObjectPreset[];
+  { id: 'custom-box', group: 'structure', label: 'Plain box', shape: 'box', category: 'box', dimensions: { width: 24, depth: 24, height: 24 } },
+];
 
 const PRESETS_BY_ID = new Map<string, ObjectPreset>(OBJECT_PRESETS.map((preset) => [preset.id, preset]));
 
+const OWN = 'yours:';
+let own: { models?: Plan['models']; fixtures?: Plan['fixtures']; presets: ObjectPreset[] } = { presets: [] };
+/**
+ * The models Ask AI made for this plan, newest first, as things to place. One stays here after you delete the
+ * item it was made for. The same preset object is kept until its model or name changes.
+ */
+export function ownPresets(plan: Pick<Plan, 'models' | 'fixtures'>): readonly ObjectPreset[] {
+  if (own.models === plan.models && own.fixtures === plan.fixtures) return own.presets;
+  const before = new Map(own.presets.map((p) => [p.id, p]));
+  const presets = Object.keys(plan.models).reverse().slice(0, OBJECT_SLOTS).map((modelId): ObjectPreset => {
+    const used = plan.fixtures.find((f) => f.assetId === modelId);
+    const [width, depth, height] = plan.models[modelId]!.bounds;
+    const words = modelId.replace(/[-_]+/g, ' ').trim();
+    const base = { id: OWN + modelId, assetId: modelId, group: 'yours' as const, label: (used?.label || words[0]!.toUpperCase() + words.slice(1)).slice(0, 24), category: used?.category ?? words };
+    const next: ObjectPreset = used?.shape === 'rect'
+      ? { ...base, shape: 'rect', dimensions: { width, depth, height }, elevation: used.z }
+      : { ...base, shape: 'box', dimensions: { width, depth, height } };
+    const old = before.get(next.id);
+    return old && JSON.stringify(old) === JSON.stringify(next) ? old : next;
+  });
+  own = { models: plan.models, fixtures: plan.fixtures, presets };
+  return presets;
+}
+
+/** What to place, by ID: a built-in item, or one of yours as last listed by `ownPresets`. */
 export function objectPreset(id?: string | null): ObjectPreset | undefined {
-  return PRESETS_BY_ID.get(id ?? '');
+  return PRESETS_BY_ID.get(id ?? '') ?? own.presets.find((p) => p.id === id);
 }
 
 export function objectPresetDimensions(

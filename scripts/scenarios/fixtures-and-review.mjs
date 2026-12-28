@@ -1,5 +1,5 @@
 // Manual fixture parity and proposal review through the actual Quest UI.
-import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, hands, makeChecker, moveOrb, pinch, setState, sleep, state } from '../lib.mjs';
+import { LEFT, RIGHT, aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, hands, makeChecker, pickObject, moveOrb, pinch, setState, sleep, state } from '../lib.mjs';
 const { check, failed } = makeChecker();
 await ensureSession();
 const app = await freshApp();
@@ -32,26 +32,25 @@ const showDock = async (shown) => {
     ? { x: -0.1, y: 1.3, z: -0.45 } : { x: -0.3, y: 0.9, z: -0.15 } });
   await sleep(350);
 };
-const pickObject = async (group, id) => {
+const pick = async (group, label) => {
   await showDock(true);
   await clickUi('group-add');
   await clickUi('tool-objects');
-  await clickUi(`objects-${group}`);
-  await clickUi(`pick-${id}`);
+  await pickObject(group, label);
   await showDock(false);
 };
 
-await pickObject('electrical', 'panel');
+await pick('electrical', 'Panel');
 await pinch({ x: 0.6, y: 1.2, z: -1.02 });
 check('Panel places a wall rectangle with its category and dimensions', state(app).selectedKind === 'fixture'
-  && inspect('#fixture-category-label')?.text === 'Category: Panel'
+  && inspect('#insp-title')?.text === 'Panel'
   && inspect('#fixture-width-value')?.text === '1\' 4"'
   && inspect('#fixture-depth-value')?.text === '1"'
   && inspect('#fixture-height-value')?.text === '2\' 6"'
   && inspect('#fixture-z-value')?.text === '3\' 6"');
 await clickUi('insp-delete');
 
-await pickObject('furnishings', 'wall-frame');
+await pick('living', 'Wall art');
 await aim({ x: 0.6, y: 1.2, z: -1.02 });
 await sleep(400);
 const framePreview = spatial().alignment;
@@ -68,9 +67,13 @@ const frameElevation = Number(state(app).selectionInfo.split(',')[1]);
 check('wall preview commits at press height and clears the guide', Math.abs(frameElevation - (1.2 / .0254 - 12)) < 1 &&
   !spatial().alignment.visible, state(app).selectionInfo);
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
-check('the category button names the wall fixture category', inspect('#fixture-category-label')?.text === 'Category: Wall Art');
-await clickUi('fixture-category');
-check('cycling updates the category label', inspect('#fixture-category-label')?.text === 'Category: Screen');
+await showDock(true);
+await clickUi('fixture-swap');
+await pickObject('living', 'Couch');
+check('a floor item cannot take the place of one on the wall', inspect('#insp-title')?.text === 'Wall art' && /stands on the floor/.test(state(app).message), state(app).message);
+await pickObject('bath', 'Mirror');
+check('Swap puts another wall item in its place', inspect('#insp-title')?.text === 'Mirror' && inspect('#fixture-width-value')?.text === '2\' 6"' && !state(app).swapFixture, state(app).message);
+await showDock(false);
 await clickUi('fixture-height-less');
 const rect = state(app).selectionInfo.split(',').map(Number);
 // Selected (just placed): its move orb slides it along the wall and up.
@@ -81,7 +84,7 @@ check('the move orb slides a wall fixture along the wall and up', movedRect.leng
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 
-await pickObject('furnishings', 'custom-box');
+await pick('structure', 'Plain box');
 await aim({ x: -0.5, y: 0, z: -0.68 });
 await sleep(550);
 const initialPreview = spatial();

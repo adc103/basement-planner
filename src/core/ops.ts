@@ -1,6 +1,6 @@
 import { BoxWallContact, wallFaces } from './surfaceSnap.js';
 import { isSimplePolygon } from './proceduralModel.js';
-import { validateFixture } from './fixtures.js';
+import { objectPresetDimensions, validateFixture, type ObjectPreset } from './fixtures.js';
 import type { Draft } from 'immer';
 import { soffitPoly } from './ceiling.js';
 import { add, dist, distToSegment, dot, norm, projectOnSegment, scale, sub, type Vec2 } from './geom2d.js';
@@ -869,6 +869,15 @@ export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): 
         : { toJoists: false }),
   });
   d.fixtures[index] = next;
+}
+
+/** Replace an item with another of the same kind (floor or wall) where it stands. */
+export function swapFixture(d: Draft<Plan>, id: string, preset: Extract<ObjectPreset, { shape: 'rect' | 'box' }>): void {
+  const f = d.fixtures.find((item) => item.id === id);
+  if (!f || f.shape !== preset.shape || f.category === 'soffit')
+    throw new EditBlocked(preset.shape === 'box' ? 'That one stands on the floor. Pick something for the wall.' : 'That one goes on a wall. Pick something for the floor.');
+  adjustFixture(d, id, objectPresetDimensions(d.settings, preset));
+  updateFixture(d, id, { category: preset.category, label: preset.label, assetId: preset.assetId, materialId: undefined });
 }
 
 /** Move a volume fixture along its attachment, preserving shape and dimensions. */

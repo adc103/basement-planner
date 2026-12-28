@@ -108,6 +108,8 @@ export class FloorFit {
  * in history until the user confirms the displayed pose. */
 export class FloorPlacement {
   readonly size;
+  /** Backs up to walls and lines up with its neighbors. A post stands where the load is. */
+  private readonly snaps: boolean;
   readonly pose = { x: 0, y: 0, yaw: 0 };
   readonly fit: FloorFit;
   private readonly snap: BoxSnapResult = { wallId: '', side: 1, x: 0, y: 0, yaw: 0 };
@@ -118,6 +120,7 @@ export class FloorPlacement {
 
   constructor(readonly plan: Plan, readonly preset: Preset, hideRemoved = false) {
     this.size = objectPresetDimensions(plan.settings, preset);
+    this.snaps = preset.id !== 'post';
     this.fit = new FloorFit(plan, this.size, '', hideRemoved);
   }
 
@@ -127,7 +130,7 @@ export class FloorPlacement {
       this.guide.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
       this.heading = (Math.round(this.guide.yaw * 180 / Math.PI) + 360) % 360 + '°';
     }
-    const snap = this.preset.group === 'furnishings'
+    const snap = this.snaps
       ? snapBoxToWall(this.plan, point, this.size, this.snapped ? this.snap : null, this.snap, this.guide)
       : null;
     this.snapped = !!snap;
@@ -136,7 +139,7 @@ export class FloorPlacement {
     p.y = snap?.y ?? point.y;
     p.yaw = snap?.yaw ?? this.guide.yaw ?? 0;
     const x = p.x, y = p.y;
-    this.warning = this.preset.group === 'furnishings'
+    this.warning = this.snaps
       ? this.fit.align(p, snap ? this.guide.angle : undefined)
       : this.fit.check(p);
     if (snap) {

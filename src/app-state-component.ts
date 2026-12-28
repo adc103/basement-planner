@@ -4,6 +4,7 @@ export const Tool = {
   None: 'none',
   Walls: 'walls',
   Doors: 'doors',
+  Windows: 'windows',
   Select: 'select',
   Delete: 'delete',
   Align: 'align',
@@ -65,6 +66,10 @@ export const AppState = createComponent('AppState', {
   doorWidth: { type: Types.Float32, default: 32 },
   /** New openings are doors (true) or plain wide openings (false). */
   doorIsDoor: { type: Types.Boolean, default: true },
+  /** Size for new windows (WINDOW_SIZES in core/openings.ts). */
+  windowSize: { type: Types.String, default: 'medium' },
+  /** The item the object picker will replace, or empty when it places a new one. */
+  swapFixture: { type: Types.String, default: '' },
   /** What the Select tool has picked; `selectedId` is its plan id. */
   selectedKind: { type: Types.Enum, default: Selection.None, enum: Selection },
   selectedId: { type: Types.String, default: '' },

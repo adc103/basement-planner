@@ -3,7 +3,7 @@
 // goes onto the side wall; pulled well away it comes off, and its bottom
 // sets on the floor. The hand is moved so the held point goes exactly where
 // asked (the pin is held on the end of the ray).
-import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
+import { aim, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pickObject, pinch, setState, sleep, state, LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
 await ensureSession();
@@ -25,7 +25,7 @@ cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.
 await sleep(350);
 await clickUi('group-add');
 await clickUi('tool-objects');
-await clickUi('pick-outlet');
+await pickObject('electrical', 'Outlet');
 check('Objects > Outlet starts point placement', state(app).tool === 'place' && state(app).objectPreset === 'outlet');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(350);

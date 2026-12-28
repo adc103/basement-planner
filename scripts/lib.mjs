@@ -355,3 +355,18 @@ export function moveOrb() {
   if (!orb) throw new Error('The selection has no move orb: ' + JSON.stringify(orbs()));
   return { x: orb.x, y: orb.y, z: orb.z };
 }
+
+/** Which button of the open object tab has this name. */
+export function objectButton(label) {
+  const panel = cli(['ecs', 'find'], { namePattern: '^Menu$' }).result.entities[0].entityIndex;
+  for (let i = 0; i < 12; i++) {
+    const el = cli(['ui', 'inspect'], { entityIndex: panel, selector: `#obj-${i}-label` }).result.elements[0];
+    if (el?.text === label && el.state.displayed !== false) return `obj-${i}`;
+  }
+  throw new Error(`No object called ${label} in this tab`);
+}
+/** With Add > Object open: go to a tab and pick by name. */
+export async function pickObject(group, label) {
+  await clickUi(`objects-${group}`);
+  await clickUi(objectButton(label));
+}

@@ -22,7 +22,7 @@ export function resolveToolMode(inXR: boolean, ready: boolean, tool: ToolId, mar
     case Tool.HideArea: return 'hide-area';
     case Tool.Delete: return 'delete';
     case Tool.Walls: return 'walls';
-    case Tool.Doors: return 'doors';
+    case Tool.Doors: case Tool.Windows: return 'doors';
     case Tool.Cutout: return 'cutout';
     case Tool.Rooms: return 'rooms';
     case Tool.Measure: return 'measure';

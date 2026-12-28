@@ -1,6 +1,6 @@
 // Ceilings from what's really there: measure the joists, point out a duct,
 // then try each finish in a room and read the headroom. Saves screenshots.
-import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pickObject, pinch, setState, sleep, state } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -25,8 +25,7 @@ cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.1, y: 1.3, z: -0.
 await sleep(350);
 await clickUi('group-add');
 await clickUi('tool-objects');
-await clickUi('objects-structure');
-await clickUi('pick-soffit');
+await pickObject('structure', 'Soffit');
 check('Objects > Structure > Soffit starts the two-point tool', state(app).tool === 'place' && state(app).objectPreset === 'soffit');
 cli(['xr', 'set-transform'], { device: LEFT, position: { x: -0.3, y: 0.9, z: -0.15 } });
 await sleep(350);

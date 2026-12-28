@@ -753,35 +753,12 @@ export class InspectorSystem extends createSystem({
         });
       }),
     );
-    on(
-      this.doc,
-      'fixture-category',
-      edit('Fixture category', (id) => {
-        store().edit('Fixture category', (d) => {
-          const f = d.fixtures.find((item) => item.id === id);
-          if (!f || f.shape === 'point' || f.category === 'soffit') return;
-          const categories =
-            f.shape === 'rect'
-              ? ['wall art', 'screen', 'mirror', 'window', 'panel', 'whiteboard']
-              : [
-                  'box',
-                  'storage',
-                  'couch',
-                  'table',
-                  'chair',
-                  'desk',
-                  'bed',
-                  'stairs',
-                  'column',
-                  'furnace',
-                  'water-heater',
-                  'post',
-                ];
-          const category = categories[(categories.indexOf(f.category) + 1) % categories.length]!;
-          updateFixture(d, id, { category, label: category });
-        });
-      }),
-    );
+    on(this.doc, 'fixture-swap', edit('Swap', (id) => {
+      const app = this.app();
+      if (!app) return;
+      app.setValue(AppState, 'swapFixture', id);
+      say(app, 'Look at your wrist menu and pick what to put in its place.');
+    }));
     for (const field of ['width', 'depth', 'height', 'z'] as const) {
       if (field !== 'z') on(this.doc, `quick-${field}`, () => this.openDimension('fixture-' + field));
       on(this.doc, `fixture-${field === 'z' ? 'elev' : field}-val`, () => this.openDimension('fixture-' + field));
@@ -1231,9 +1208,7 @@ export class InspectorSystem extends createSystem({
       show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
       const angle = fixture.shape === 'box' ? Math.round(fixture.yaw * 180 / Math.PI) : 0;
       text('fixture-angle', 'Turn ' + ((angle % 360 + 360) % 360) + '°');
-      show('fixture-category', fixture.shape !== 'point' && fixture.category !== 'soffit');
-      const category = fixture.category.replace(/(^|[ -])\w/g, (part) => part.toUpperCase());
-      text('fixture-category-label', `Category: ${category}`);
+      show('fixture-swap', editable && fixture.shape !== 'point' && fixture.category !== 'soffit');
       for (const dimension of ['width', 'depth', 'height']) show(`fixture-${dimension}-row`, fixture.shape !== 'point');
       show('fixture-elev-val', fixture.shape !== 'point');
       show('pin-elev-val', fixture.shape === 'point');
@@ -1416,6 +1391,7 @@ export class InspectorSystem extends createSystem({
       text('insp-title', o.type === 'door' ? 'Door' : o.type === 'window' ? 'Window' : 'Opening');
       text('insp-info', o.locked ? 'Unlock to edit' : 'Drag the center to move or an edge to resize.');
       text('door-width-label', formatLength(o.width));
+      show('door-type', o.type !== 'window');
       text('door-type-label', o.type === 'door' ? 'Make opening' : 'Make door');
       const onReal = plan.walls.find((w) => w.id === o.wallId)?.kind === 'existing';
       const status = this.cutStatus(kind, id);
