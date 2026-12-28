@@ -14,6 +14,12 @@ const point = async (x, z) => {
 for (const x of [-1.2, 1.2]) {
   setState(app, 'tool', 'place');
   await point(x, -2.2);
+  // A slow runner needs longer than a fixed pause for the outline to arrive.
+  for (let i = 0; i < 20; i++) {
+    const p = read().floorPreview;
+    if (p?.visible && Math.abs(p.position[0] - x) < .1) break;
+    await sleep(250);
+  }
   await pinch(null, { after: 550 });
   check('placed outer piece', state(app).selectedKind === 'fixture', state(app).message);
   await clickUi('insp-close');
