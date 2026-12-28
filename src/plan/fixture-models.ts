@@ -35,7 +35,8 @@ import {
 } from '@iwsdk/core';
 import { resolveFixtureModel } from '../core/builtinModels.js';
 import { fixtureTop } from '../core/fixtures.js';
-import type { Fixture, Plan } from '../core/plan.js';
+import { partMaterialId } from '../core/finishes.js';
+import { fixtureMaterialIds, type Fixture, type Plan } from '../core/plan.js';
 import {
   MODEL_FINISHES,
   isScriptModel,
@@ -157,11 +158,14 @@ interface MeshBuffer {
   translucent: boolean;
 }
 interface CompiledFinish {
+  finish: ModelFinish;
   geometry: BufferGeometry;
   translucent: boolean;
 }
 
 interface GeometryPart {
+  /** The model's name for its material; none in a scripted model. */
+  key?: string;
   source: BufferGeometry;
   transform: Matrix4;
   style: ModelMaterial;
@@ -184,6 +188,7 @@ function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand
     const pos = new Vector3(...('pos' in part ? part.pos : [0, 0, 0]));
     const rot = new Euler(...('rot' in part && part.rot ? part.rot : [0, 0, 0]));
     yield {
+      key: part.material,
       source: makePart(part),
       transform: new Matrix4().compose(pos, new Quaternion().setFromEuler(rot), new Vector3(1, 1, 1)),
       style: model.materials[part.material],
@@ -191,24 +196,29 @@ function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand
     };
   }
 }
-/** Bake transforms, winding, and both model variants into one mesh per finish. */
+/**
+ * Bake transforms, winding, and both model variants into one mesh per finish. `split` names the mesh a
+ * material goes in instead, for materials that wear a finish of their own.
+ */
 export function compileFixtureModel(
   model: ProceduralModel,
   commands?: readonly ModelCommand[],
-): Map<ModelFinish, CompiledFinish> {
-  const buffers = new Map<ModelFinish, MeshBuffer>();
+  split?: (key: string) => string | undefined,
+): Map<string, CompiledFinish> {
+  const buffers = new Map<string, MeshBuffer & { finish: ModelFinish }>();
   const position = new Vector3(),
     normal = new Vector3();
   const normalMatrix = new Matrix3(),
     color = new Color();
   const root = new Matrix4().makeRotationX(-Math.PI / 2);
-  for (const { source, transform, style, mirrorX } of geometryParts(model, commands)) {
+  for (const { key, source, transform, style, mirrorX } of geometryParts(model, commands)) {
     const defaults = DEFAULT_STYLE[style.finish];
     const opacity = style.finish === 'glass' ? (style.opacity ?? defaults[2]) : 1;
-    let out = buffers.get(style.finish);
+    const group = (key !== undefined && split?.(key)) || style.finish;
+    let out = buffers.get(group);
     if (!out) {
-      out = { positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
-      buffers.set(style.finish, out);
+      out = { finish: style.finish, positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
+      buffers.set(group, out);
     }
     out.translucent ||= opacity < 1;
     const points = source.getAttribute('position'),
@@ -240,8 +250,8 @@ export function compileFixtureModel(
     source.dispose();
   }
 
-  const compiled = new Map<ModelFinish, CompiledFinish>();
-  for (const [finish, mesh] of buffers) {
+  const compiled = new Map<string, CompiledFinish>();
+  for (const [group, mesh] of buffers) {
     const attribute = (values: number[], size: number) => new BufferAttribute(new Float32Array(values), size);
     const geometry = new BufferGeometry()
       .setAttribute('position', attribute(mesh.positions, 3))
@@ -250,12 +260,12 @@ export function compileFixtureModel(
       .setAttribute('color', attribute(mesh.colors, 3))
       .setAttribute('partStyle', attribute(mesh.styles, 3));
     geometry.computeBoundingSphere();
-    compiled.set(finish, { geometry, translucent: mesh.translucent });
+    compiled.set(group, { finish: mesh.finish, geometry, translucent: mesh.translucent });
   }
   return compiled;
 }
 
-export function disposeFixtureModel(compiled: ReadonlyMap<ModelFinish, CompiledFinish>): void {
+export function disposeFixtureModel(compiled: ReadonlyMap<string, CompiledFinish>): void {
   for (const { geometry } of compiled.values()) geometry.dispose();
 }
 
@@ -306,14 +316,27 @@ function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opa
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPartStyle.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPartStyle.y;');
   };
+  // Depth occlusion wraps every material's hook in the same function, and three.js tells programs apart by that
+  // function's text: without a key of its own this could be drawn by another material's program, with no
+  // see-through glass and no shine.
+  material.customProgramCacheKey = function (this: MeshStandardMaterial) {
+    return 'fixture-parts|' + this.onBeforeCompile.toString();
+  };
   return material;
 }
 
 interface CachedModel {
   source: ProceduralModel;
   signature: string;
-  finishes: Map<ModelFinish, CompiledFinish>;
+  finishes: Map<string, CompiledFinish>;
   used: boolean;
+}
+/** Mesh names for parts with a finish: a material ID that cannot be mistaken for a model finish. */
+const WORN = 'worn:';
+/** Everything that decides how an item's finishes are drawn; empty when it is as it came. */
+function finishKey(plan: Plan, f: Fixture): string {
+  const ids = fixtureMaterialIds(f).filter((id) => plan.materials[id]);
+  return ids.length ? JSON.stringify([f.materialId, f.partMaterials, ids.map((id) => plan.materials[id]), f.width, f.depth, fixtureTop(plan, f) - f.z]) : '';
 }
 type Materials = { map: CanvasTexture | null; solid: MeshStandardMaterial; translucent: MeshStandardMaterial };
 
@@ -391,18 +414,8 @@ export class FixtureModels {
 
   rebuild(plan: Plan, retain: Plan | null, preview = false, hiddenOn = false): void {
     for (const [id, instance] of this.instances) {
-      const fixture = plan.fixtures.find((f) => f.id === id),
-        definition = fixture?.materialId ? plan.materials[fixture.materialId] : undefined;
-      const key =
-        fixture && definition
-          ? JSON.stringify([
-              fixture.materialId,
-              definition,
-              fixture.width,
-              fixture.depth,
-              fixtureTop(plan, fixture) - fixture.z,
-            ])
-          : '';
+      const fixture = plan.fixtures.find((f) => f.id === id);
+      const key = fixture ? finishKey(plan, fixture) : '';
       if (instance.customKey !== key) {
         this.releaseInstance(instance);
         this.instances.delete(id);
@@ -585,15 +598,7 @@ export class FixtureModels {
       yaw = fixture.yaw;
     }
     const definition = fixture.materialId ? plan.materials[fixture.materialId] : undefined;
-    const customKey = definition
-      ? JSON.stringify([
-          fixture.materialId,
-          definition,
-          fixture.width,
-          fixture.depth,
-          fixtureTop(plan, fixture) - fixture.z,
-        ])
-      : '';
+    const customKey = finishKey(plan, fixture);
     const custom = definition && fixture.materialId && !loading;
     let item = this.instances.get(fixture.id);
     const priorLoading = !!item?.loading;
@@ -642,13 +647,21 @@ export class FixtureModels {
         wire.renderOrder = RENDER_ORDER.fixture;
         group.add(fill, wire);
       }
-      if (cached)
-        for (const [finish, { geometry, translucent }] of cached.finishes) {
-          const geo = custom ? geometry.clone() : geometry;
-          if (custom)
+      if (cached) {
+        // One mesh for each finish it wears, and the rest of it as designed.
+        const worn = customKey && !loading;
+        const scripted = isScriptModel(model!);
+        const finishes = worn && !scripted
+          ? compileFixtureModel(model!, undefined, (key) => { const id = partMaterialId(plan, fixture, key); return id && WORN + id; })
+          : cached.finishes;
+        for (const [name, { finish, geometry, translucent }] of finishes) {
+          const id = worn && scripted ? fixture.materialId : name.startsWith(WORN) ? name.slice(WORN.length) : undefined;
+          const look = id ? plan.materials[id] : undefined;
+          const geo = look && geometry === cached.finishes.get(name)?.geometry ? geometry.clone() : geometry;
+          if (look)
             applyPhysicalUV(
               geo,
-              definition!,
+              look,
               'box',
               1,
               0,
@@ -656,18 +669,14 @@ export class FixtureModels {
               ((fixtureTop(plan, fixture) - fixture.z) * INCH_M) / model!.bounds[2],
               (fixture.depth * INCH_M) / model!.bounds[1],
             );
-          const mesh = new Mesh(
-            geo,
-            custom
-              ? this.customMaterials.get(fixture.materialId!, definition!, 'fixture')
-              : this.look(finish, translucent),
-          );
-          mesh.userData.ownedMaterialGeometry = !!custom;
+          const mesh = new Mesh(geo, look ? this.customMaterials.get(id!, look, 'fixture') : this.look(finish, translucent));
+          mesh.userData.ownedMaterialGeometry = geo !== cached.finishes.get(name)?.geometry;
           mesh.renderOrder = RENDER_ORDER.fixture;
           mesh.userData.finish = finish;
           mesh.userData.translucent = translucent;
           group.add(mesh);
         }
+      }
       const parent = fixture.shape === 'box' ? this.boxParent : this.rectParent;
       let entity: Entity | undefined;
       if (this.world && parent) {

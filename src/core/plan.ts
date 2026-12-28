@@ -225,6 +225,8 @@ const fixtureFields = {
   }).optional(),
   assetId: z.string().optional(),
   materialId: z.string().optional(),
+  /** Finishes for single parts of its model, by the model's own material names. They go over `materialId`. */
+  partMaterials: z.record(z.string(), z.string()).optional(),
   ...elementFields,
 };
 const attachment = z.discriminatedUnion('kind', [floorAttachment, wallAttachment]);
@@ -243,6 +245,9 @@ export const FixtureSchema = z.discriminatedUnion('shape', [
   }),
 ]);
 export type Fixture = z.infer<typeof FixtureSchema>;
+/** Every finish an item wears. */
+export const fixtureMaterialIds = (f: Pick<Fixture, 'materialId' | 'partMaterials'>): string[] =>
+  [...(f.materialId ? [f.materialId] : []), ...Object.values(f.partMaterials ?? {})];
 
 export function rectFixture(item: WallItem): Fixture {
   return FixtureSchema.parse({

@@ -166,13 +166,6 @@
       </div>
       <div class="status-detail">The box only needs to roughly cover it. Drag its orbs, or tap a size to type it.</div>
     </div>
-    <div id="insp-material-row" style="display: none; flex-direction: column; gap: 4px">
-      <div id="insp-material-name" class="info">Custom finish</div>
-      <div class="row">
-        <Button id="insp-material-rotate" class="tactile small" size="sm" variant="secondary"><ButtonLabel>Rotate 90°</ButtonLabel></Button>
-        <Button id="insp-material-clear" class="tactile small" size="sm" variant="secondary"><ButtonLabel>Clear finish</ButtonLabel></Button>
-      </div>
-    </div>
     <div id="wall-row-1" class="row">
       <div class="quick-axis">
         <div class="section" style="text-align: center">Length</div>
@@ -320,6 +313,14 @@
       </Button>
     </div>
     <div id="ceil-info" class="info">-</div>
+    <Button id="item-finish-open" class="tactile setting" variant="secondary"><ButtonLabel class="setting-name">Finish</ButtonLabel><ButtonLabel id="item-finish-value" class="setting-value">-</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
+    <div id="fin-parts" class="chips">
+      <Button class="tactile" id="fin-part-0" variant="secondary"><ButtonLabel id="fin-part-0-label">Part</ButtonLabel></Button>
+      <Button class="tactile" id="fin-part-1" variant="secondary"><ButtonLabel id="fin-part-1-label">Part</ButtonLabel></Button>
+      <Button class="tactile" id="fin-part-2" variant="secondary"><ButtonLabel id="fin-part-2-label">Part</ButtonLabel></Button>
+      <Button class="tactile" id="fin-part-3" variant="secondary"><ButtonLabel id="fin-part-3-label">Part</ButtonLabel></Button>
+      <Button class="tactile" id="fin-part-4" variant="secondary"><ButtonLabel id="fin-part-4-label">Part</ButtonLabel></Button>
+    </div>
     <div id="fin-tabs" class="chips">
       <Button class="tactile fin-tab" id="fin-tab-0" variant="secondary"><ButtonLabel id="fin-tab-0-label">Wood</ButtonLabel></Button>
       <Button class="tactile fin-tab" id="fin-tab-1" variant="secondary"><ButtonLabel id="fin-tab-1-label">Wood</ButtonLabel></Button>
@@ -338,12 +339,17 @@
       <Button class="tactile fin" id="fin-7" variant="secondary"><div id="fin-7-swatch" class="fin-swatch" style="pointer-events: none"></div><ButtonLabel id="fin-7-label" class="fin-label">Finish</ButtonLabel></Button>
       <Button class="tactile fin" id="fin-8" variant="secondary"><div id="fin-8-swatch" class="fin-swatch" style="pointer-events: none"></div><ButtonLabel id="fin-8-label" class="fin-label">Finish</ButtonLabel></Button>
     </div>
+    <div id="fin-shine" class="chips">
+      <Button class="tactile" id="fin-shine-matte" variant="secondary"><ButtonLabel>Matte</ButtonLabel></Button>
+      <Button class="tactile" id="fin-shine-satin" variant="secondary"><ButtonLabel>Satin</ButtonLabel></Button>
+      <Button class="tactile" id="fin-shine-polished" variant="secondary"><ButtonLabel>Polished</ButtonLabel></Button>
+    </div>
     <div id="fin-hint" class="section">Point to try it. Tap to use it.</div>
     <div id="fin-actions" class="chips">
       <Button class="tactile" id="fin-turn" variant="secondary"><ButtonLabel>Turn 90°</ButtonLabel></Button>
       <Button class="tactile" id="fin-all" variant="secondary"><ButtonLabel id="fin-all-label">Use in every room</ButtonLabel></Button>
       <Button class="tactile" id="fin-clear" variant="secondary"><ButtonLabel>Remove</ButtonLabel></Button>
-      <Button class="tactile" id="fin-describe" variant="secondary"><ButtonLabel>Describe your own</ButtonLabel></Button>
+      <Button class="tactile" id="fin-describe" style="flex-shrink: 0" variant="secondary"><ButtonLabel>Describe your own</ButtonLabel></Button>
     </div>
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
       <div id="fixture-width-row" class="row dimension">
