@@ -61,13 +61,12 @@ import { worldToPlan, planToWorld } from '../core/alignment.js';
 import { floorRegions } from '../core/flooring.js';
 import { wallEnds } from '../core/ops.js';
 import { INCH_M } from '../core/units.js';
-import { FINISH_COLORS } from '../core/plan2d.js';
+import { floorLook } from '../core/finishes.js';
 import type { HiddenRegion, Plan } from '../core/plan.js';
 import { computeFootprints, wallPrisms } from '../core/wallGeometry.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { holedWallTriangles } from '../core/wallHoles.js';
 import type { HideFill, HideTarget } from '../core/hide-fill.js';
-import { floorTexture } from './floor-texture.js';
 import { applyPhysicalUV, ProceduralMaterialCache } from './procedural-materials.js';
 
 /** What a hidden area is doing, for its panel and for announcing. */
@@ -379,7 +378,7 @@ export class DiminishedView {
     for (const p of s.pictures) p.material.color.setScalar(brightness);
   }
 
-  private built(key: string, color: number | string, finish?: string): MeshStandardMaterial {
+  private built(key: string, color: number | string): MeshStandardMaterial {
     let m = this.builtin.get(key);
     if (!m) {
       m = new MeshStandardMaterial({
@@ -387,10 +386,6 @@ export class DiminishedView {
         color,
         side: DoubleSide,
         roughness: 0.9,
-        map:
-          finish && finish !== 'none' && typeof document !== 'undefined'
-            ? floorTexture(finish as Exclude<Plan['settings']['defaultFloorFinish'], 'none'>)
-            : null,
       });
       this.builtin.set(key, m);
     }
@@ -428,18 +423,14 @@ export class DiminishedView {
         .setAttribute('position', new BufferAttribute(new Float32Array(p), 3))
         .setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
       g.computeVertexNormals();
-      const d = r.materialId ? plan.materials[r.materialId] : undefined;
-      if (d && r.materialId) {
-        applyPhysicalUV(g, d);
-        this.addSurface(g, this.cache.get(r.materialId, d, 'hidden-floor', testHiddenStencil));
+      const look = floorLook(plan, r);
+      if (look) {
+        applyPhysicalUV(g, look.material);
+        this.addSurface(g, this.cache.get(look.id, look.material, 'hidden-floor', testHiddenStencil));
       } else
         this.addSurface(
           g,
-          this.built(
-            'floor:' + r.finish,
-            r.finish === 'none' ? 0x88847c : (FINISH_COLORS[r.finish] ?? 0x88847c),
-            r.finish,
-          ),
+          this.built('floor:none', 0x88847c),
         );
     }
     const footprints = computeFootprints(plan);

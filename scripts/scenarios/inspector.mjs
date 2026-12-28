@@ -101,14 +101,19 @@ const material=(action='read')=>{
  process.env.BP_MATERIAL_ACTION=action;process.env.BP_MATERIAL_WALL=selectedWall;
  return cli(['browser','run','scripts/check-material-inspector.mjs']).result;
 };
-const materialRow=()=>cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-material-row'}).result.elements[0];
-check('custom material row hidden without a custom finish',materialRow()?.state.displayed===false);
+const finish=()=>cli(['ui','inspect'],{entityIndex:panel,selector:'#wall-finish-value'}).result.elements[0]?.text;
+check('a bare wall says it has no finish',finish()==='None',finish());
 material('seed');await sleep(450);
-check('custom material name and rotate/clear controls appear',materialRow()?.state.visible&&cli(['ui','inspect'],{entityIndex:panel,selector:'#insp-material-name'}).result.elements[0]?.text==='Sage Subway Tile');
-await clickUi('insp-material-rotate');await sleep(200);
+check('a finish made elsewhere is named on the wall',finish()==='Sage Subway Tile',finish());
+await clickUi('wall-finish-open');
+check('and is offered with your own finishes',targets().some(t=>t.name==='fin-0')&&!targets().some(t=>t.name==='fin-1')&&cli(['ui','inspect'],{entityIndex:panel,selector:'#fin-0-label'}).result.elements[0]?.text==='Sage Subway Tile');
+await clickUi('fin-turn');await sleep(200);
 check('Rotate 90 changes the reusable definition',material().rotation===90&&material().rendered);
-await clickUi('insp-material-clear');await sleep(200);
-check('Clear finish restores built-in wall and hides the row',!material().materialId&&!material().rendered&&materialRow()?.state.displayed===false);
+await clickUi('fin-tab-2');await clickUi('fin-3');await sleep(300);
+check('one tap puts brick on the wall',material().materialId==='look-red-brick'&&material().rendered&&finish()==='Red brick',finish());
+await clickUi('fin-clear');await sleep(200);
+check('Remove takes it off again',!material().materialId&&!material().rendered&&finish()==='None');
+await clickUi('wall-finish-open');
 
 await clickUi('insp-ask-ai');
 check('Ask AI opens with the inspected wall still attached',state(app).workspaceOpen&&state(app).selectedId===selectedWall&&state(app).selectedKind==='wall');

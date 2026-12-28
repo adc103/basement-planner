@@ -9,6 +9,7 @@ import {
   type MeshStandardMaterialParameters,
 } from '@iwsdk/core';
 import type { CustomMaterial } from '../core/materials.js';
+import { libraryLook } from '../core/finishes.js';
 import { INCH_M } from '../core/units.js';
 
 export const TEXTURE_SIZE = 512;
@@ -41,98 +42,176 @@ function noise(x: number, y: number, period: number): number {
     vn = (v + 1) % period;
   return (hash(u, v) * (1 - a) + hash(un, v) * a) * (1 - b) + (hash(u, vn) * (1 - a) + hash(un, vn) * a) * b;
 }
+/** Noise finer across than along, for wood grain. Tiles like `noise`. */
+function streaks(x: number, y: number, across: number, along: number): number {
+  x *= across;
+  y *= along;
+  const i = Math.floor(x),
+    j = Math.floor(y),
+    a = frac(x);
+  let b = frac(y);
+  b = b * b * (3 - 2 * b);
+  const u = i % across,
+    un = (u + 1) % across,
+    v = j % along,
+    vn = (v + 1) % along;
+  return (hash(u, v) * (1 - a) + hash(un, v) * a) * (1 - b) + (hash(u, vn) * (1 - a) + hash(un, vn) * a) * b;
+}
+/** A finish's colors as numbers, ready to sample many times. */
+function palette(d: CustomMaterial) {
+  const base = color(d.baseColor);
+  return {
+    base,
+    secondary: d.secondaryColor ? color(d.secondaryColor) : base.map((v) => v * 0.72),
+    grout: d.groutColor ? color(d.groutColor) : base.map((v) => v * 0.45),
+  };
+}
+type Texel = { r: number; g: number; b: number; height: number; rough: number };
+/** One point of the repeating texture, u and v from 0 to 1. seamU and seamV: the thinnest a joint may be, in units. */
+function texel(d: CustomMaterial, colors: ReturnType<typeof palette>, u: number, v: number, x: number, y: number,
+  seamU: number, seamV: number, out: Texel): Texel {
+  const { base, secondary, grout } = colors;
+  const n = noise(u, v, 16) - 0.5,
+    m = noise(u, v, 4) - 0.5,
+    fine = hash(x, y) - 0.5;
+  let mix = 0.1 + n * 0.1,
+    tone = fine * 3,
+    height = 128 + fine * 14,
+    seam = false;
+  if (d.pattern === 'plank' || d.pattern === 'tile' || d.pattern === 'brick' || d.pattern === 'stone') {
+    let a = u * MATERIAL_REPEAT,
+      b = v * MATERIAL_REPEAT;
+    // Boards start at uneven places, like a real floor; bricks step by half.
+    if (d.pattern === 'plank') b += [0, 0.38, 0.71, 0.17][Math.floor(a) % 4]!;
+    if (d.pattern === 'brick') a += (Math.floor(b) % 2) * 0.5;
+    const ca = Math.floor(a) % MATERIAL_REPEAT,
+      cb = Math.floor(b) % MATERIAL_REPEAT;
+    const joint = d.pattern === 'plank' ? 0.055 : d.pattern === 'brick' ? 0.3 : d.pattern === 'stone' ? 0.25 : 0.14;
+    seam =
+      Math.min(frac(a), 1 - frac(a)) < Math.max(seamU, joint / d.tileWidthIn / 2) ||
+      Math.min(frac(b), 1 - frac(b)) < Math.max(seamV, joint / d.tileHeightIn / 2);
+    const piece = hash(ca + 11, cb + 5);
+    mix = 0.08 + piece * 0.3;
+    if (d.pattern === 'plank') {
+      // Long uneven streaks, different on every board, over broad light and dark bands.
+      const shift = piece * 7;
+      const long = streaks(frac(u + shift), frac(v + shift), 160, 6) - 0.5,
+        band = streaks(frac(u + shift), frac(v + shift * 2), 36, 3) - 0.5;
+      mix += (long * 0.45 + band * 0.55) * 0.8;
+      mix = Math.max(0, Math.min(1, mix));
+      tone += long * 10 + (piece - 0.5) * 16;
+      height += long * 46;
+    } else if (d.pattern === 'stone') {
+      tone += n * 30 + m * 18 + fine * 9 + (piece - 0.5) * 20;
+      mix += n * 0.24;
+      height += n * 48 + fine * 15;
+    } else if (d.pattern === 'brick') {
+      tone += n * 19 + fine * 13 * Math.min(1, d.roughness * 1.2);
+      height += n * 35 + fine * 24 * d.roughness;
+    } else {
+      tone += n * 5;
+      height += n * 12;
+    }
+  } else if (d.pattern === 'fabric' || d.pattern === 'carpet') {
+    const weave = Math.sin(tau * u * 96) * Math.sin(tau * v * 96);
+    if (d.pattern === 'carpet') {
+      const tuft = noise(u, v, 256) - 0.5;
+      tone += tuft * 18 + fine * 20 + m * 8;
+      height += tuft * 90 + fine * 35;
+      mix += Math.max(0, -tuft) * 0.45;
+    } else {
+      tone += weave * 12 + fine * 8;
+      height += weave * 35 + fine * 35;
+      mix += Math.abs(weave) * 0.18;
+    }
+  } else if (d.pattern === 'concrete') {
+    const cloud = noise(u, v, 8) - 0.5;
+    mix = Math.max(0, 0.3 + m * 0.7 + cloud * 0.45 + n * 0.25);
+    tone += n * 8 + fine * 6;
+    height += n * 30;
+  } else if (d.pattern === 'drywall') {
+    tone += fine * 3 + n * 2;
+    height += fine * 25 + n * 14;
+  } else {
+    tone += fine * 2;
+    height += fine * 5;
+  }
+  const at = (c: number) => clamp(seam ? grout[c]! + fine * 4 : base[c]! * (1 - mix) + secondary[c]! * mix + tone);
+  out.r = at(0);
+  out.g = at(1);
+  out.b = at(2);
+  out.height = clamp(seam ? 45 : height);
+  out.rough = clamp(seam ? 255 : 220 + n * 30 + fine * 8);
+  return out;
+}
+const scratch: Texel = { r: 0, g: 0, b: 0, height: 0, rough: 0 };
+
 export function synthesizeMaterial(d: CustomMaterial, size = TEXTURE_SIZE) {
   const albedo = new Uint8ClampedArray(size * size * 4),
     bump = new Uint8ClampedArray(albedo.length),
-    roughness = new Uint8ClampedArray(albedo.length);
-  const base = color(d.baseColor),
-    secondary = d.secondaryColor ? color(d.secondaryColor) : base.map((v) => v * 0.72),
-    grout = d.groutColor ? color(d.groutColor) : base.map((v) => v * 0.45);
+    roughness = new Uint8ClampedArray(albedo.length),
+    colors = palette(d);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / size,
-        v = (y + 0.5) / size,
-        n = noise(u, v, 16) - 0.5,
-        m = noise(u, v, 4) - 0.5,
-        fine = hash(x, y) - 0.5;
-      let mix = 0.1 + n * 0.1,
-        tone = fine * 3,
-        height = 128 + fine * 14,
-        seam = false;
-      if (d.pattern === 'plank' || d.pattern === 'tile' || d.pattern === 'brick' || d.pattern === 'stone') {
-        let a = u * MATERIAL_REPEAT,
-          b = v * MATERIAL_REPEAT;
-        if (d.pattern === 'plank') b += (Math.floor(a) % 2) * 0.5;
-        if (d.pattern === 'brick') a += (Math.floor(b) % 2) * 0.5;
-        const ca = Math.floor(a) % MATERIAL_REPEAT,
-          cb = Math.floor(b) % MATERIAL_REPEAT;
-        const sw = (d.pattern === 'plank' ? 0.055 : 0.1) / d.tileWidthIn,
-          sh = (d.pattern === 'plank' ? 0.055 : 0.1) / d.tileHeightIn;
-        seam =
-          Math.min(frac(a), 1 - frac(a)) < Math.max(0.004, sw / 2) ||
-          Math.min(frac(b), 1 - frac(b)) < Math.max(0.004, sh / 2);
-        mix = 0.12 + hash(ca, cb) * 0.27;
-        if (d.pattern === 'plank') {
-          const grain = Math.sin(tau * (u * 72 + 1.2 * Math.sin(tau * v * 2) + n * 0.8));
-          tone += grain * 9 + n * 12;
-          mix += Math.max(0, grain) * 0.13;
-          height += grain * 23;
-        } else if (d.pattern === 'stone') {
-          tone += n * 30 + m * 18 + fine * 9;
-          mix += n * 0.24;
-          height += n * 48 + fine * 15;
-        } else if (d.pattern === 'brick') {
-          tone += n * 19 + fine * 13;
-          height += n * 35 + fine * 24;
-        } else {
-          tone += n * 5;
-          height += n * 12;
-        }
-      } else if (d.pattern === 'fabric' || d.pattern === 'carpet') {
-        const weave = Math.sin(tau * u * 96) * Math.sin(tau * v * 96);
-        tone += weave * 12 + fine * (d.pattern === 'carpet' ? 25 : 8);
-        height += weave * 35 + fine * 35;
-        mix += Math.abs(weave) * 0.18;
-      } else if (d.pattern === 'concrete') {
-        tone += m * 20 + n * 14 + fine * 6;
-        height += n * 30;
-      } else if (d.pattern === 'drywall') {
-        tone += fine * 5 + n * 4;
-        height += fine * 25 + n * 14;
-      } else {
-        tone += fine * 2;
-        height += fine * 5;
-      }
+      const t = texel(d, colors, (x + 0.5) / size, (y + 0.5) / size, x, y, 0.004, 0.004, scratch);
       const i = (y * size + x) * 4;
-      for (let c = 0; c < 3; c++)
-        albedo[i + c] = clamp(seam ? grout[c] + fine * 4 : base[c] * (1 - mix) + secondary[c] * mix + tone);
-      const h = clamp(seam ? 45 : height),
-        r = clamp(seam ? 255 : 220 + n * 30 + fine * 8);
-      for (let c = 0; c < 3; c++) {
-        bump[i + c] = h;
-        roughness[i + c] = r;
-      }
+      albedo[i] = t.r;
+      albedo[i + 1] = t.g;
+      albedo[i + 2] = t.b;
+      bump[i] = bump[i + 1] = bump[i + 2] = t.height;
+      roughness[i] = roughness[i + 1] = roughness[i + 2] = t.rough;
       albedo[i + 3] = bump[i + 3] = roughness[i + 3] = 255;
     }
   return { albedo, bump, roughness };
 }
+
+/** A small picture of a finish at true proportions, `spanIn` inches wide, for a button. */
+export function synthesizeSwatch(d: CustomMaterial, width: number, height: number, spanIn = 30): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4),
+    colors = palette(d),
+    step = spanIn / width,
+    turned = Math.round(d.rotationDeg / 90) % 2 !== 0,
+    unitU = d.tileWidthIn * MATERIAL_REPEAT,
+    unitV = d.tileHeightIn * MATERIAL_REPEAT;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const px = (x + 0.5) * step,
+        py = (y + 0.5) * step;
+      const t = texel(d, colors, frac((turned ? py : px) / unitU), frac((turned ? px : py) / unitV), x, y,
+        (step * 0.55) / d.tileWidthIn, (step * 0.55) / d.tileHeightIn, scratch);
+      const i = (y * width + x) * 4;
+      out[i] = t.r;
+      out[i + 1] = t.g;
+      out[i + 2] = t.b;
+      out[i + 3] = 255;
+    }
+  return out;
+}
 type CanvasFactory = () => HTMLCanvasElement;
 function texture(bytes: Uint8ClampedArray, factory: CanvasFactory, srgb = false): CanvasTexture {
   const canvas = factory();
-  canvas.width = canvas.height = TEXTURE_SIZE;
+  const size = Math.sqrt(bytes.length / 4);
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Material canvas unavailable');
-  const image = ctx.createImageData(TEXTURE_SIZE, TEXTURE_SIZE);
+  const image = ctx.createImageData(size, size);
   image.data.set(bytes);
   ctx.putImageData(image, 0, 0);
   const map = new CanvasTexture(canvas);
   map.wrapS = map.wrapT = RepeatWrapping;
+  // Floors are seen at a low angle: keep the pattern sharp further away.
+  map.anisotropy = 8;
   if (srgb) map.colorSpace = SRGBColorSpace;
   return map;
 }
-type Entry = { signature: string; maps: CanvasTexture[]; variants: Map<string, MeshStandardMaterial> };
+/** A finish only being tried out: half the detail, so pointing at one does not stall a frame for long. */
+export const TRY = 'try:';
+/** Finishes no surface holds any more that stay ready, so trying several back and forth is quick. */
+const SPARE = 8;
+type Entry = { signature: string; used: number; maps: CanvasTexture[]; variants: Map<string, MeshStandardMaterial> };
 export class ProceduralMaterialCache {
   private readonly entries = new Map<string, Entry>();
+  private clock = 0;
   constructor(
     private readonly canvas: CanvasFactory | undefined = typeof document === 'undefined'
       ? undefined
@@ -140,11 +219,13 @@ export class ProceduralMaterialCache {
   ) {}
   /** Call on immutable plan changes, before rebinding surface meshes. */
   sync(definitions: Record<string, CustomMaterial>): void {
-    for (const [id, entry] of this.entries)
-      if (!Object.hasOwn(definitions, id) || entry.signature !== JSON.stringify(definitions[id])) {
-        this.release(entry);
-        this.entries.delete(id);
-      }
+    const spare: [string, Entry][] = [];
+    for (const [id, entry] of this.entries) {
+      if (!Object.hasOwn(definitions, id) && (id.startsWith(TRY) || libraryLook(id))) spare.push([id, entry]);
+      else if (!Object.hasOwn(definitions, id) || entry.signature !== JSON.stringify(definitions[id])) this.drop(id, entry);
+    }
+    if (spare.length > SPARE)
+      for (const [id, entry] of spare.sort((a, b) => a[1].used - b[1].used).slice(0, -SPARE)) this.drop(id, entry);
   }
   get(
     id: string,
@@ -163,7 +244,7 @@ export class ProceduralMaterialCache {
       const maps: CanvasTexture[] = [];
       try {
         if (this.canvas) {
-          const pixels = synthesizeMaterial(definition);
+          const pixels = synthesizeMaterial(definition, id.startsWith(TRY) ? TEXTURE_SIZE / 2 : TEXTURE_SIZE);
           maps.push(texture(pixels.albedo, this.canvas, true));
           maps.push(texture(pixels.bump, this.canvas));
           maps.push(texture(pixels.roughness, this.canvas));
@@ -172,9 +253,10 @@ export class ProceduralMaterialCache {
         for (const map of maps) map.dispose();
         throw error;
       }
-      entry = { signature, maps, variants: new Map() };
+      entry = { signature, used: 0, maps, variants: new Map() };
       this.entries.set(id, entry);
     }
+    entry.used = ++this.clock;
     let material = entry.variants.get(variant);
     if (!material) {
       material = new MeshStandardMaterial({
@@ -192,6 +274,10 @@ export class ProceduralMaterialCache {
       entry.variants.set(variant, material);
     }
     return material;
+  }
+  private drop(id: string, entry: Entry) {
+    this.release(entry);
+    this.entries.delete(id);
   }
   private release(entry: Entry) {
     for (const mat of entry.variants.values()) mat.dispose();

@@ -27,7 +27,7 @@ describe('2D plan', () => {
     const svg = renderPlanSvg(sample().plan, { title: 'Basement' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('Bedroom');
-    expect(svg).toContain('Carpet');
+    expect(svg).toContain('Oatmeal carpet');
     expect(svg).toMatch(/\d+ sq ft/);
     expect(svg).toContain("12' 0&quot;"); // 144" wall dimension
     expect(svg).toContain(' A 32 32 '); // door swing arc

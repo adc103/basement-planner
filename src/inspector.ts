@@ -69,9 +69,11 @@ import {
   wallClearLength,
 } from './core/ops.js';
 import { formatLength, parseLength } from './core/units.js';
-import { CEILING_TYPES, FINISHES, MARKER_TYPES, PAINTS, type Finish, type HiddenRegion, type Plan } from './core/plan.js';
+import { CEILING_TYPES, MARKER_TYPES, PAINTS, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { FINISH_COLORS, FINISH_NAMES, MARKER_INFO } from './core/plan2d.js';
+import { FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
+import { FinishPicker } from './ui/finish-picker.js';
+import { floorName, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
 import { availableRoomName, faceAt, findRoomFaces } from './core/rooms.js';
 import { ROOM_NAMES } from './tools/rooms-tool.js';
@@ -83,6 +85,8 @@ import { previewStatus } from './capture/preview-status.js';
 
 const DOOR_WIDTHS = [24, 28, 30, 32, 36];
 /** How far (radians) the Inspector may open from where you look, toward what it describes. */
+const FINISH_ROWS = ['fin-tabs', 'fin-grid', 'fin-hint', 'fin-actions'];
+const HINT = 'Point to try it. Tap to use it.';
 const MAX_OFF_GAZE = (15 * Math.PI) / 180;
 /** Finished thickness (stud plus drywall both sides) for each stud size, inches. */
 const THICKNESS = { '2x4': 4.5, '2x6': 6.5 };
@@ -125,8 +129,7 @@ export class InspectorSystem extends createSystem({
   private keypad: Entity | undefined;
   private doc: UIKitMLAsset | undefined;
   private kpDoc: UIKitMLAsset | undefined;
-  private readonly floorButtons = new Map<Object3D, Finish>();
-  private floorCandidate?: Finish;
+  private floorCandidate: string | undefined;
   private sampleAge = 0;
   private sampleOwner = '';
   private shownKey = '';
@@ -156,7 +159,9 @@ export class InspectorSystem extends createSystem({
   /** The selected cut's preview line as last shown. */
   private statusShown = '';
   private typing = false;
-  private materialCeiling = false;
+  private finishes!: FinishPicker;
+  /** The selected wall's finish choices are open. */
+  private wallFinishOpen = false;
   private buffer = '';
   private head = new Vector3();
   private quat = new Quaternion();
@@ -356,13 +361,6 @@ export class InspectorSystem extends createSystem({
       say(app, review.isEditingPreview(committed.plan)
         ? 'Real object shown in the preview. Apply to keep it.'
         : 'Showing the real object. Undo hides it again.', 'done');
-    });
-    on(this.doc, 'insp-material-target', () => {
-      this.materialCeiling = !this.materialCeiling;
-      const app = this.app(),
-        id = app?.getValue(AppState, 'selectedId'),
-        kind = app?.getValue(AppState, 'selectedKind');
-      if (id && kind) this.refresh(kind, id);
     });
     on(this.doc, 'insp-material-rotate', () => this.editMaterial(false));
     on(this.doc, 'insp-material-clear', () => this.editMaterial(true));
@@ -595,30 +593,51 @@ export class InspectorSystem extends createSystem({
       );
     });
     this.cleanupFuncs.push(() => {
-      this.floorButtons.clear();
       const app = this.app();
       if (app) this.clearSample(app);
     });
-    for (const f of FINISHES) {
-      const button = this.doc?.getElementById(`rf-${f}`);
-      if (button) this.floorButtons.set(button, f);
-      if (f !== 'none') this.doc?.getElementById(`rf-${f}-sample`)?.setProperties({ backgroundColor: FINISH_COLORS[f] });
-      on(
-        this.doc,
-        `rf-${f}`,
-        edit('Room floor', (id) => {
-          const app = this.app();
-          if (app) this.clearSample(app);
-          store().edit('Room floor', (d) => {
-            const room = d.rooms.find((x) => x.id === id);
-            if (room) {
-              room.finish = f;
-              delete room.floorMaterialId;
-            }
-          });
-        }),
-      );
-    }
+    this.finishes = new FinishPicker(this.doc);
+    this.cleanupFuncs.push(() => this.finishes.dispose());
+    for (let i = 0; i < 5; i++)
+      on(this.doc, `fin-tab-${i}`, () => {
+        this.finishes.openTab(i);
+        this.keepTop = 0.5;
+        this.planVersion = '';
+      });
+    for (let i = 0; i < 9; i++)
+      on(this.doc, `fin-${i}`, edit('Finish', (id) => {
+        const look = this.finishes.look(i);
+        if (look) this.setFinish(id, look.id);
+      }));
+    on(this.doc, 'fin-clear', edit('Remove finish', (id) => this.setFinish(id, null)));
+    on(this.doc, 'fin-all', edit('Finish everywhere', (id) => {
+      const app = this.app(), look = this.finishOf(store().plan, app?.getValue(AppState, 'selectedKind') ?? '', id);
+      if (!app || !look) return;
+      const wall = app.getValue(AppState, 'selectedKind') === Selection.Wall;
+      store().edit('Finish everywhere', (d) => (wall ? setWallLook(d, null, look.id) : setFloorLook(d, WHOLE_FLOOR, look.id)));
+      say(app, wall ? 'Used on every planned wall.' : 'Used in every room.', 'done');
+    }));
+    on(this.doc, 'fin-turn', edit('Turn finish', (id) => {
+      const look = this.finishOf(store().plan, this.app()?.getValue(AppState, 'selectedKind') ?? '', id);
+      if (!look) return;
+      if (isLibraryLook(look.id)) return this.setFinish(id, turnedLook(look.id));
+      if (this.materialLocked(store().plan, look.id)) return say(this.app(), 'Something locked uses this finish. Unlock it first.');
+      store().edit('Turn finish', (d) => {
+        const m = d.materials[look.id];
+        if (m) m.rotationDeg = (((m.rotationDeg + 90) % 360) + 360) % 360;
+      });
+    }));
+    on(this.doc, 'fin-describe', () => {
+      const app = this.app();
+      if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app,
+        app.getValue(AppState, 'selectedKind') === Selection.Wall ? 'Finish this wall with ' :
+          app.getValue(AppState, 'selectedKind') === Selection.Floor ? 'Make the whole floor ' : 'Make the floor in this room ');
+    });
+    on(this.doc, 'wall-finish-open', () => {
+      this.wallFinishOpen = !this.wallFinishOpen;
+      this.keepTop = 0.5;
+      this.planVersion = '';
+    });
     for (const t of CEILING_TYPES) {
       on(
         this.doc,
@@ -863,47 +882,67 @@ export class InspectorSystem extends createSystem({
     return this.queries.app.entities.values().next().value;
   }
 
-  private floorHeading(text: string): void {
-    this.doc?.getElementById<UIKit.Text>('room-floor-head')?.setProperties({ text });
+  /** The finish on the selected room's floor, the whole floor or a wall. */
+  private finishOf(plan: Plan, kind: string, id: string): Look | undefined {
+    if (kind === Selection.Wall) {
+      const wall = plan.walls.find((w) => w.id === id);
+      const own = wall?.materialId ? plan.materials[wall.materialId] : undefined;
+      return own && { id: wall!.materialId!, material: own };
+    }
+    return floorLook(plan, roomFloor(plan.settings, plan.rooms.find((r) => r.id === id)));
+  }
+
+  private setFinish(id: string, look: string | null): void {
+    const app = this.app();
+    if (!app) return;
+    const wall = app.getValue(AppState, 'selectedKind') === Selection.Wall;
+    this.clearSample(app);
+    editTarget().edit(look ? 'Change finish' : 'Remove finish', (d) => (wall ? setWallLook(d, id, look) : setFloorLook(d, id, look)));
+    // A floor you just picked should show even if floors were switched off.
+    if (!wall && look && !app.getValue(AppState, 'showFloorFinishes')) {
+      app.setValue(AppState, 'showFloorFinishes', true);
+      saveShowPrefs(app);
+    }
+    feedback.emit('commit');
+  }
+
+  /** Draw the finish buttons for what is selected. */
+  private showFinishes(plan: Plan, kind: string, id: string, locked: boolean): void {
+    const wall = kind === Selection.Wall, room = plan.rooms.find((r) => r.id === id);
+    const chosen = wall ? !!this.finishOf(plan, kind, id) : room ? room.finish !== 'none' || !!room.floorMaterialId
+      : plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
+    this.finishes.show(`${kind}:${id}`, wall ? WALL_LOOKS : FLOOR_LOOKS, ownLooks(plan), this.finishOf(plan, kind, id), {
+      all: kind === Selection.Floor ? '' : wall ? 'Use on every wall' : 'Use in every room',
+      hint: locked ? 'Locked' : wall ? 'Tap to use it.' : HINT, locked, chosen,
+    });
   }
 
   private clearSample(app: Entity): void {
     if (!app.getValue(AppState, 'floorPreviewRoom')) return;
     app.setValue(AppState, 'floorPreviewRoom', '');
     app.setValue(AppState, 'floorPreviewFinish', '');
-    this.floorHeading('Point to preview, tap to apply');
+    this.finishes.hint(HINT);
   }
 
   /** Use the router's accepted hit, including children of the button. A
    * brief dwell avoids rebuilding floors while crossing the swatch grid. */
   private sampleFloor(app: Entity, id: string, delta: number): void {
     const hit = panelPointers.hits.right;
-    let finish: Finish | undefined;
-    if (id && hit.owner?.id === 'inspector' && !interaction.gripPanel) {
-      for (let node = hit.target; node; node = node.parent) {
-        finish = this.floorButtons.get(node);
-        if (finish) break;
-      }
-    }
-    if (finish !== this.floorCandidate || id !== this.sampleOwner) {
+    const look = id && hit.owner?.id === 'inspector' && !interaction.gripPanel ? this.finishes.lookAt(hit.target) : undefined;
+    if (look?.id !== this.floorCandidate || id !== this.sampleOwner) {
       this.clearSample(app);
       this.sampleOwner = id;
-      this.floorCandidate = finish;
+      this.floorCandidate = look?.id;
       this.sampleAge = 0;
     }
-    if (!finish || this.sampleAge >= .14) return;
+    if (!look || this.sampleAge >= .14) return;
     this.sampleAge += delta;
     if (this.sampleAge < .14) return;
-    const rooms = editTarget().plan.rooms;
-    for (const room of rooms) {
-      if (room.id !== id || room.locked || (room.finish === finish && !room.floorMaterialId)) continue;
-      app.setValue(AppState, 'floorPreviewFinish', finish);
-      app.setValue(AppState, 'floorPreviewRoom', id);
-      const sample = roomFloor(editTarget().plan.settings, room, finish);
-      const label = sample.materialId ? 'Default' : FINISH_NAMES[sample.finish];
-      this.floorHeading('Preview - ' + label + ' - Tap to apply');
-      break;
-    }
+    const plan = editTarget().plan, room = plan.rooms.find((r) => r.id === id);
+    if (room?.locked || this.finishOf(plan, room ? Selection.Room : Selection.Floor, id)?.id === look.id) return;
+    app.setValue(AppState, 'floorPreviewFinish', look.id);
+    app.setValue(AppState, 'floorPreviewRoom', id);
+    this.finishes.hint('Trying ' + look.material.name + '. Tap to use it.');
   }
 
   update(delta: number): void {
@@ -914,7 +953,7 @@ export class InspectorSystem extends createSystem({
     const kind = app.getValue(AppState, 'selectedKind') ?? Selection.None;
     const id = app.getValue(AppState, 'selectedId') ?? '';
     const walking = inXR && app.getValue(AppState, 'tool') === Tool.Walkthrough;
-    this.sampleFloor(app, inXR && !walking && kind === Selection.Room && this.panel?.object3D?.visible &&
+    this.sampleFloor(app, inXR && !walking && (kind === Selection.Floor || (kind === Selection.Room && this.roomOpen === 'floor')) && this.panel?.object3D?.visible &&
       !this.typing && !interaction.movingObject && !app.getValue(AppState, 'settingsOpen') &&
       !app.getValue(AppState, 'workspaceOpen') ? id : '', delta);
     this.world.getSystem(SpatialSurfaceSystem)?.setWalkthrough(walking);
@@ -930,6 +969,7 @@ export class InspectorSystem extends createSystem({
       (kind === Selection.Wall && plan.walls.some((w) => w.id === id)) ||
       (kind === Selection.Door && plan.openings.some((o) => o.id === id)) ||
       (kind === Selection.Room && plan.rooms.some((r) => r.id === id)) ||
+      kind === Selection.Floor ||
       (kind === Selection.Cutout && plan.cutouts.some((x) => x.id === id)) ||
       (kind === Selection.HiddenRegion && plan.hiddenRegions.some((r) => r.id === id));
     if (kind !== Selection.None && !exists) {
@@ -968,7 +1008,7 @@ export class InspectorSystem extends createSystem({
       this.detailsOpen = false;
       // A room just made has no real name yet: start there.
       this.roomOpen = kind === Selection.Room && /^Room \d+$/.test(plan.rooms.find((r) => r.id === id)?.name ?? '') ? 'name' : '';
-      this.materialCeiling = false;
+      this.wallFinishOpen = false;
       this.typing = false;
       setPanelActive(this.keypad, false);
       setPanelActive(this.panel, key !== '');
@@ -1002,6 +1042,7 @@ export class InspectorSystem extends createSystem({
       this.leader.visible = this.selectionAnchor(plan, kind, id, this.anchor);
     }
     this.holdTop(delta);
+    this.finishes.update();
     this.refreshLeader();
     if (this.leader.visible && !this.leaderReveal.finished) {
       const progress = this.leaderReveal.step(delta, reducedMotion() || interaction.gripPanel === this.panel?.object3D);
@@ -1044,36 +1085,20 @@ export class InspectorSystem extends createSystem({
   ):
     | {
         materialId: string;
-        field: 'materialId' | 'floorMaterialId' | 'ceilingMaterialId';
+        field: 'materialId' | 'ceilingMaterialId';
         locked: boolean;
-        both: boolean;
       }
     | undefined {
     if (kind === Selection.Room) {
       const room = plan.rooms.find((r) => r.id === id);
       if (!room) return;
-      const floor = room.floorMaterialId && plan.materials[room.floorMaterialId] ? room.floorMaterialId : undefined;
-      const ceiling =
-        room.ceilingMaterialId && plan.materials[room.ceilingMaterialId] ? room.ceilingMaterialId : undefined;
-      const useCeiling = !!ceiling && (!floor || this.materialCeiling),
-        materialId = useCeiling ? ceiling : floor;
-      return materialId
-        ? {
-            materialId,
-            field: useCeiling ? 'ceilingMaterialId' : 'floorMaterialId',
-            locked: room.locked,
-            both: !!floor && !!ceiling,
-          }
-        : undefined;
+      const ceiling = room.ceilingMaterialId;
+      return ceiling && plan.materials[ceiling] ? { materialId: ceiling, field: 'ceilingMaterialId', locked: room.locked } : undefined;
     }
-    const item =
-      kind === Selection.Wall
-        ? plan.walls.find((w) => w.id === id)
-        : kind === Selection.Fixture
-          ? plan.fixtures.find((f) => f.id === id)
-          : undefined;
+    // Floors and walls have their own finish choices (FinishPicker).
+    const item = kind === Selection.Fixture ? plan.fixtures.find((f) => f.id === id) : undefined;
     return item?.materialId && plan.materials[item.materialId]
-      ? { materialId: item.materialId, field: 'materialId', locked: item.locked, both: false }
+      ? { materialId: item.materialId, field: 'materialId', locked: item.locked }
       : undefined;
   }
 
@@ -1101,10 +1126,7 @@ export class InspectorSystem extends createSystem({
       }
       if (kind === Selection.Room) {
         const r = d.rooms.find((r) => r.id === id);
-        if (r) delete r[surface.field === 'ceilingMaterialId' ? 'ceilingMaterialId' : 'floorMaterialId'];
-      } else if (kind === Selection.Wall) {
-        const w = d.walls.find((w) => w.id === id);
-        if (w) delete w.materialId;
+        if (r) delete r.ceilingMaterialId;
       } else {
         const f = d.fixtures.find((f) => f.id === id);
         if (f) delete f.materialId;
@@ -1158,8 +1180,8 @@ export class InspectorSystem extends createSystem({
       'room-name-open',
       'room-row',
       'room-floor-open',
-      'room-floor-head',
-      'room-floor-row',
+      'wall-finish-open',
+      ...FINISH_ROWS,
       'room-ceiling-open',
       'room-ceiling-row',
       'room-paint-row',
@@ -1183,11 +1205,9 @@ export class InspectorSystem extends createSystem({
     show('fixture-details', furniture);
     text('fixture-details-label', quick ? 'More' : 'Less');
     const surface = quick ? null : this.selectedMaterial(plan, kind, id);
-    show('insp-material-row', !!surface);
+    show('insp-material-row', !!surface && (kind !== Selection.Room || this.roomOpen === 'ceiling'));
     if (surface) {
-      text('insp-material-name', plan.materials[surface.materialId].name);
-      show('insp-material-target', surface.both);
-      text('insp-material-target-label', surface.field === 'ceilingMaterialId' ? 'Ceiling' : 'Floor');
+      text('insp-material-name', (surface.field === 'ceilingMaterialId' ? 'Ceiling: ' : '') + plan.materials[surface.materialId].name);
       this.doc
         ?.getElementById('insp-material-rotate')
         ?.setProperties({ disabled: surface.locked || this.materialLocked(plan, surface.materialId) });
@@ -1198,7 +1218,7 @@ export class InspectorSystem extends createSystem({
     const lockable = inspectorLockable(plan, kind, id);
     show('insp-lock', !!lockable && !quick);
     text('insp-lock-label', lockable?.locked ? 'Unlock' : 'Lock');
-    show('insp-delete', kind !== Selection.HiddenRegion && !lockable?.locked);
+    show('insp-delete', kind !== Selection.HiddenRegion && kind !== Selection.Floor && !lockable?.locked);
 
     const opening = plan.openings.find((x) => x.id === id),
       cutout = plan.cutouts.find((x) => x.id === id),
@@ -1221,7 +1241,7 @@ export class InspectorSystem extends createSystem({
     show('insp-center-wall', center);
     show('wall-space', spacing);
     show('insp-actions-row', !compact && (editable || center || spacing || hideable));
-    show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'fixture', 'hidden-region'].includes(kind));
+    show('insp-ask-ai', ['wall', 'door', 'cutout', 'room', 'floor', 'fixture', 'hidden-region'].includes(kind));
     if (fixture) {
       show('fixture-turns', editable && fixture.shape === 'box' && fixture.category !== 'soffit');
       const angle = fixture.shape === 'box' ? Math.round(fixture.yaw * 180 / Math.PI) : 0;
@@ -1304,6 +1324,14 @@ export class InspectorSystem extends createSystem({
         text('wall-remove-label', 'Plan to remove');
         only('wall-row-1', 'wall-row-4');
         show('wall-height-steps', !compact);
+        const wallLook = this.finishOf(plan, kind, id);
+        text('wall-finish-value', wallLook?.material.name ?? (wall?.paint ? wall.paint[0]!.toUpperCase() + wall.paint.slice(1) + ' paint' : 'None'));
+        pick('wall-finish-open', this.wallFinishOpen);
+        show('wall-finish-open', !!wall && !wall.locked);
+        if (this.wallFinishOpen && wall && !wall.locked) {
+          this.showFinishes(plan, kind, id, false);
+          for (const row of FINISH_ROWS) show(row, true);
+        }
         show('wall-row-2', !compact);
         show('wall-row-3', w.kind === 'existing');
       }
@@ -1328,14 +1356,6 @@ export class InspectorSystem extends createSystem({
       const face = faceAt(findRoomFaces(plan), r.seed);
       text('insp-title', r.name);
       const floor = roomFloor(plan.settings, r);
-      const custom = floor.materialId && plan.materials[floor.materialId];
-      const inherited = plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
-      text('rf-none-label', inherited ? 'Default' : 'None');
-      text('room-floor-head', r.locked ? 'Locked' : 'Point to preview, tap to apply');
-      this.doc?.getElementById('rf-none-sample')?.setProperties({
-        backgroundColor: FINISH_COLORS[plan.settings.defaultFloorFinish],
-        backgroundOpacity: inherited && !plan.settings.defaultFloorMaterialId ? 1 : 0,
-      });
       text(
         'insp-info',
         face
@@ -1347,14 +1367,15 @@ export class InspectorSystem extends createSystem({
         text(`rn-${i}-label`, label);
         pick(`rn-${i}`, r.name === label);
       });
-      for (const f of FINISHES) pick(`rf-${f}`, !r.floorMaterialId && r.finish === f);
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
       text('ceiling-height-value', c.height === null ? 'Height' : 'Height ' + formatLength(c.height));
       const open = this.roomOpen;
       for (const part of ['name', 'floor', 'ceiling']) pick(`room-${part}-open`, open === part);
       text('room-name-value', r.name);
-      text('room-floor-value', custom ? custom.name : floor.finish === 'none' ? 'None' : FINISH_NAMES[floor.finish]);
+      const ownFloor = r.finish !== 'none' || !!r.floorMaterialId;
+      text('room-floor-value', floor.finish === 'none' && !floor.materialId ? 'None' : floorName(plan, floor) + (ownFloor ? '' : ' (whole floor)'));
+      if (open === 'floor') this.showFinishes(plan, kind, id, r.locked);
       text('room-ceiling-value', { open: 'Open joists', drywall: 'Drywall', drop: 'Drop ceiling' }[c.type] +
         (c.height === null ? '' : ', ' + formatLength(c.height)));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
@@ -1362,13 +1383,18 @@ export class InspectorSystem extends createSystem({
         'room-name-open',
         ...(open === 'name' ? ['room-row'] : []),
         'room-floor-open',
-        ...(open === 'floor' ? ['room-floor-head', 'room-floor-row'] : []),
+        ...(open === 'floor' ? FINISH_ROWS : []),
         'room-ceiling-open',
         ...(open === 'ceiling'
           ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? [] : [c.type === 'open' ? 'room-paint-row' : 'room-height-row'])]
           : []),
       );
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, !r.ceilingMaterialId && (r.ceilingPaint ?? 'none') === p);
+    } else if (kind === Selection.Floor) {
+      text('insp-title', 'Whole floor');
+      text('insp-info', plan.rooms.some((r) => r.locked) ? 'One finish for every room that is not locked.' : 'One finish for every room.');
+      this.showFinishes(plan, kind, id, false);
+      only(...FINISH_ROWS);
     } else if (kind === Selection.Cutout) {
       const c = plan.cutouts.find((x) => x.id === id)!;
       const us = c.points.map((p) => p.u);

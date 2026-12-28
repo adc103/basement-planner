@@ -60,24 +60,26 @@ await clickUi('room-floor-open');
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const textOf = (sel) => cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result.elements?.[0]?.text ?? '';
 const original = floorState();
-await aimPanelControl('rf-tile');
+await clickUi('fin-tab-1');
+await aimPanelControl('fin-4');
 await sleep(350);
 const sample = floorState();
-check('the preview identifies Tile and keeps the selected outline', sample.roomOutline?.visible &&
-  /Preview.*Tile/.test(textOf('#room-floor-head')), textOf('#room-floor-head'));
+check('the preview names the finish and keeps the selected outline', sample.roomOutline?.visible &&
+  /Trying Slate/.test(textOf('#fin-hint')), textOf('#fin-hint'));
 check('pointing previews the tile mesh without editing the saved room',
-  state(app).floorPreviewFinish === 'tile' && sample.floorVisible && sample.floorMaterial === 1 &&
+  state(app).floorPreviewFinish === 'look-slate' && sample.floorVisible && sample.floorMaterial === 0 &&
   sample.savedRoomFloor === original.savedRoomFloor, JSON.stringify([state(app).floorPreviewFinish, sample.floorMaterial]));
 await aimPanelControl('insp-close');
 await sleep(300);
 const restored = floorState();
-check('the preview heading clears when leaving the swatch', !/Preview/.test(textOf('#room-floor-head')));
+check('the preview heading clears when leaving the swatch', !/Trying/.test(textOf('#fin-hint')));
 check('leaving the swatch restores the original floor', !state(app).floorPreviewRoom &&
   restored.floorMaterial === original.floorMaterial && restored.savedRoomFloor === original.savedRoomFloor);
-await clickUi('rf-lvp');
-check('tap commits LVP and ends the temporary sample', floorState().savedRoomFloor === 'lvp' && !state(app).floorPreviewRoom);
+await clickUi('fin-tab-0');
+await clickUi('fin-3');
+check('tap commits walnut and ends the temporary sample', floorState().savedRoomFloor === 'lvp' && !state(app).floorPreviewRoom);
 check('one tap names it Bedroom', textOf('#insp-title') === 'Bedroom', textOf('#insp-title'));
-check('one tap sets the LVP floor', /lvp/i.test(textOf('#room-floor-value')), textOf('#room-floor-value'));
+check('and the panel names it', /Walnut/.test(textOf('#room-floor-value')), textOf('#room-floor-value'));
 await clickUi('insp-close');
 
 await pinch({ x: 0.2, y: 0, z: -2.4 });

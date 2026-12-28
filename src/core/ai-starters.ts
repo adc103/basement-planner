@@ -58,5 +58,9 @@ export function startersFor(plan: Plan, kind: string, id: string, photos: number
     title: 'Plan this room',
     actions: ['Furnish this room', 'Suggest flooring for this room', 'How much flooring do I need?'],
   };
+  if (kind === 'floor') return {
+    title: 'Finish the whole floor',
+    actions: ['Suggest flooring for a basement', 'How much flooring do I need?', 'Compare vinyl plank and carpet'],
+  };
   return general;
 }
