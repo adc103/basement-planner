@@ -90,7 +90,7 @@ const wallPatch = z
     dy: coordinate.optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0);
-const openingPatch = OpeningSchema.pick({ height: true, sill: true, type: true, kind: true })
+const openingPatch = OpeningSchema.pick({ height: true, sill: true, type: true, kind: true, look: true, materialId: true })
   .partial()
   .extend({
     offset: z.number().optional(),
@@ -191,6 +191,8 @@ export const ProposalSchema = z.object({
             hinge: true,
             swing: true,
             kind: true,
+            look: true,
+            materialId: true,
           }),
         }),
         z.object({ kind: z.literal('deleteWall'), id: z.string() }),
@@ -336,6 +338,7 @@ export function applyProposal(
           const id = change.id;
           if (
             draft.walls.some((w) => w.locked && w.materialId === id) ||
+            draft.openings.some((o) => o.locked && o.materialId === id) ||
             draft.rooms.some((r) => r.locked && (r.floorMaterialId === id || r.ceilingMaterialId === id)) ||
             draft.fixtures.some((f) => f.locked && fixtureMaterialIds(f).includes(id))
           )
@@ -417,6 +420,7 @@ export function applyProposal(
           const height = patch.height ?? opening.height;
           if ((type === 'door' && sill !== 0) || height + sill > wall.height)
             throw new Error('Doors need a zero sill and every opening must fit its wall height.');
+          checkMaterial(patch.materialId);
           Object.assign(opening, patch, { sill });
           if (width !== undefined && !setOpeningWidth(draft, opening.id, width))
             throw new Error('That opening width does not fit.');
@@ -515,6 +519,7 @@ export function applyProposal(
         }
         case 'addOpening': {
           const wall = wallForEdit(change.opening.wallId);
+          checkMaterial(change.opening.materialId);
           const id = addOpening(draft, { ...change.opening, wallId: wall.id }, false, stableId('o'));
           if (!id)
             throw new Error('That opening does not fit at the requested offset and height. Doors require a zero sill.');
@@ -642,6 +647,7 @@ function validatePreviewGeometry(plan: Plan, result: Plan): void {
   const changedMaterial = (id?: string) => !!id && plan.materials[id] !== result.materials[id];
   if (
     plan.walls.some((w) => w.locked && changedMaterial(w.materialId)) ||
+    plan.openings.some((o) => o.locked && changedMaterial(o.materialId)) ||
     plan.rooms.some((r) => r.locked && (changedMaterial(r.floorMaterialId) || changedMaterial(r.ceilingMaterialId))) ||
     plan.fixtures.some((f) => f.locked && fixtureMaterialIds(f).some(changedMaterial))
   )
@@ -995,6 +1001,7 @@ export class ProposalReview {
       const used = new Set([
         d.settings.defaultFloorMaterialId,
         ...d.walls.map((w) => w.materialId),
+        ...d.openings.map((o) => o.materialId),
         ...d.rooms.flatMap((r) => [r.floorMaterialId, r.ceilingMaterialId]),
         ...d.fixtures.flatMap(fixtureMaterialIds),
       ]);

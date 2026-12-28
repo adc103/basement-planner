@@ -238,6 +238,11 @@
         <ButtonLabel class="quick-label" id="gap-right-value">Right gap</ButtonLabel>
       </Button>
     </div>
+    <div id="door-look-row" class="row">
+      <Button class="tactile" id="door-look-panel" variant="secondary"><ButtonLabel>Panel</ButtonLabel></Button>
+      <Button class="tactile" id="door-look-flat" variant="secondary"><ButtonLabel>Flat</ButtonLabel></Button>
+      <Button class="tactile" id="door-look-glass" variant="secondary"><ButtonLabel>Glass</ButtonLabel></Button>
+    </div>
     <div id="door-hardware" class="row">
       <Button class="tactile value" id="door-flip" variant="secondary"><ButtonLabel>Swap hinge</ButtonLabel></Button>
       <Button class="tactile value" id="door-swing" variant="secondary"><ButtonLabel>Reverse swing</ButtonLabel></Button>

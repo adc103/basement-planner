@@ -91,7 +91,10 @@ export const OpeningSchema = z.object({
   height: z.number().positive(),
   /** Bottom of the opening above the floor (0 for doors). */
   sill: z.number().min(0).default(0),
-  /** Door swing side, for later drawing. */
+  /** What a door looks like, and its finish. */
+  look: z.enum(['panel', 'flat', 'glass']).default('panel'),
+  materialId: MaterialIdSchema.optional(),
+  /** Door swing side. */
   hinge: z.enum(['a', 'b']).default('a'),
   swing: z.enum(['left', 'right']).default('left'),
   /** 'existing' = already there; 'new' = to be cut or framed. */
