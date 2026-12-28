@@ -137,7 +137,7 @@ export function ceilingSummary(c: CeilingInfo, measured: boolean): string {
   const ft = (v: number) => formatLength(Math.round(v * 4) / 4);
   if (!measured && c.height === null) return 'Measure it once and every room can show its ceiling.';
   const parts: string[] = [];
-  if (c.type === 'open') parts.push(c.height !== null ? `Open joists at ${ft(c.height)}` : 'Open joists');
+  if (c.type === 'open') parts.push(c.height !== null ? `As it is, at ${ft(c.height)}` : 'As it is');
   else if (c.type === 'drywall') parts.push(c.height !== null ? `Drywall at ${ft(c.height)}` : 'Drywall');
   else parts.push(c.height !== null ? `Drop ceiling at ${ft(c.height)}` : 'Drop ceiling');
   if (c.type === 'drop' && c.soffits.length && c.ductsHidden) parts.push('ducts hidden above it');

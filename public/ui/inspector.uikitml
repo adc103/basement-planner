@@ -306,7 +306,7 @@
     </div>
     <div id="room-ceiling-row" class="chips">
       <Button class="tactile" id="rc-open" variant="secondary">
-        <ButtonLabel>Open joists</ButtonLabel>
+        <ButtonLabel>As it is</ButtonLabel>
       </Button>
       <Button class="tactile" id="rc-drywall" variant="secondary">
         <ButtonLabel>Drywall</ButtonLabel>

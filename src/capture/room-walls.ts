@@ -105,31 +105,47 @@ export function segmentPoints(segs: RoomSegment[], step = 0.05): Float32Array {
   return new Float32Array(out);
 }
 
+export interface ScanWalls {
+  /** Where the walls run: just under the ceiling when the scan has one, else at waist height. */
+  walls: Float32Array;
+  /** Everything at waist height, to find the doorways in them. */
+  waist: Float32Array;
+  /** Which way they run, radians on the plan. */
+  square: number;
+  /** Floor to ceiling, meters, when the scan has a ceiling. */
+  height: number | null;
+}
 let cacheKey = '';
-let cache: Float32Array | null = null;
+let cache: ScanWalls | null = null;
 
-/** The lined-up scan's wall points on the plan, or null without a placed scan. */
-export function scanWallPoints(): Float32Array | null {
+/** The lined-up scan's walls on the plan (x, y, nx, ny per point), or null without a placed scan. */
+export function scanWalls(): ScanWalls | null {
   const c = captureService.current;
   const pose = c?.meta.pose;
   if (!c || !pose) return null;
-  const t = appContext().transform;
   const key = `${c.meta.importedAt}:${pose.yaw},${pose.x},${pose.y}`;
   if (key !== cacheKey) {
     cacheKey = key;
-    const s = c.analysis.wallSlice;
-    const out = new Float32Array(s.length);
-    const cs = Math.cos(pose.yaw);
-    const sn = Math.sin(pose.yaw);
-    for (let i = 0; i < s.length; i += 4) {
-      const [x, y] = applyPose(pose, s[i]!, s[i + 1]!);
-      out[i] = x;
-      out[i + 1] = y;
-      out[i + 2] = cs * s[i + 2]! - sn * s[i + 3]!;
-      out[i + 3] = sn * s[i + 2]! + cs * s[i + 3]!;
-    }
-    cache = out;
+    const cs = Math.cos(pose.yaw), sn = Math.sin(pose.yaw);
+    const onPlan = (s: Float32Array): Float32Array => {
+      const out = new Float32Array(s.length);
+      for (let i = 0; i < s.length; i += 4) {
+        const [x, y] = applyPose(pose, s[i]!, s[i + 1]!);
+        out[i] = x;
+        out[i + 1] = y;
+        out[i + 2] = cs * s[i + 2]! - sn * s[i + 3]!;
+        out[i + 3] = sn * s[i + 2]! + cs * s[i + 3]!;
+      }
+      return out;
+    };
+    const { wallSlice, upperSlice, sheets } = c.analysis;
+    // The sheets a scan is closed with are not walls.
+    const real = (s: Float32Array) => s.filter((_, i) => {
+      const o = i - (i % 4);
+      return !sheets.some(([nx, nz, d]) => Math.abs(nx * s[o]! + nz * s[o + 1]! - d) < 0.03 && Math.abs(nx * s[o + 2]! + nz * s[o + 3]!) > 0.99);
+    });
+    cache = { walls: onPlan(real(upperSlice ?? wallSlice)), waist: onPlan(wallSlice), square: c.analysis.wallYaw + pose.yaw,
+      height: c.analysis.ceilingY === null ? null : c.analysis.ceilingY - c.analysis.floorY };
   }
-  void t;
   return cache;
 }

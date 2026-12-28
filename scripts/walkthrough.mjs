@@ -1,8 +1,8 @@
 // A plan made the way a person makes one: every step is a button or a pinch, no state is set by hand.
 import { aim, cli, enterXR, ensureSession, errorsSinceReload, freshApp, LEFT, makeChecker, objectButton, pinch, RIGHT, sleep, state, targets } from './lib.mjs';
 
-/** SHOTS=1 prints a picture and the message at each step. */
-export async function walkthrough() {
+/** SHOTS=1 prints a picture and the message at each step. `before` runs with the page open, before the headset goes on. */
+export async function walkthrough({ before } = {}) {
   const { check, failed } = makeChecker();
   /** Point at a control, settle on it and press, as a person does: steady even when frames are slow. */
   const clickUi = async (name) => {
@@ -24,6 +24,7 @@ export async function walkthrough() {
   };
   await ensureSession();
   const app = await freshApp();
+  await before?.();
   await enterXR();
   const shot = (name) => process.env.SHOTS && console.log('SHOT', name, cli(['browser', 'screenshot']).screenshotPath, '|', state(app).message);
   const shown = (id) => targets().some((t) => t.name === id);

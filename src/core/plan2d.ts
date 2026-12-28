@@ -295,7 +295,7 @@ function cap(s: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-export const CEILING_NAMES: Record<CeilingType, string> = { drywall: 'Drywall ceiling', drop: 'Drop ceiling', open: 'Open joists' };
+export const CEILING_NAMES: Record<CeilingType, string> = { drywall: 'Drywall ceiling', drop: 'Drop ceiling', open: 'Ceiling as it is' };
 
 function ceilingLine(plan: Plan, room: Room, outline: Vec2[]): string[] {
   const c = ceilingFor(plan, room, outline);

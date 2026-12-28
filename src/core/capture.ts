@@ -199,9 +199,20 @@ export interface MeshAnalysis {
    * normal z per point, every ~5 cm. What alignment fits to.
    */
   wallSlice: Float32Array;
+  /**
+   * The same just under the ceiling, where furniture, counters and doorways don't break the walls up.
+   * Null when the scan has no ceiling (or too low a one). What tracing a wall follows.
+   */
+  upperSlice: Float32Array | null;
+  /** Flat sheets a scanner closes the edge of the scan with, where it never saw a wall: nx, nz, offset each. */
+  sheets: [number, number, number][];
 }
 
 const SLICE_ABOVE_FLOOR = 1.2;
+/** The upper slice sits this far under the ceiling, and no higher than this off the floor. */
+const SLICE_UNDER_CEILING = 0.25;
+const UPPER_SLICE_MAX = 2.25;
+const UPPER_SLICE_MIN = 1.8;
 const SLICE_STEP = 0.05;
 const BIN = 0.02;
 
@@ -272,8 +283,7 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
     rasterize(positions, i, cell, cells);
   }
 
-  // Wall slice.
-  const sliceY = floorY + SLICE_ABOVE_FLOOR;
+  const sliceAt = (sliceY: number): Float32Array => {
   const slice: number[] = [];
   for (let i = 0; i < n; i++) {
     const t = tri(i);
@@ -301,6 +311,9 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
       slice.push(x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, nx, nz);
     }
   }
+  return new Float32Array(slice);
+  };
+  const upper = ceilingY === null ? 0 : Math.min(ceilingY - floorY - SLICE_UNDER_CEILING, UPPER_SLICE_MAX);
 
   // Smoothed peak of the wall-direction histogram.
   let best = 0;
@@ -316,7 +329,51 @@ export function analyzeMesh(positions: Float32Array): MeshAnalysis {
   const offset = (w[2] - w[0]) / (w[0] + w[1] + w[2] || 1);
   const wallYaw = ((((best + 0.5 + offset) % 90) + 90) % 90) * (Math.PI / 180);
 
-  return { triangles: n, min, max, floorY, ceilingY, floorAreaM2: cells.size * cell * cell, wallYaw, wallSlice: new Float32Array(slice) };
+  return { triangles: n, min, max, floorY, ceilingY, floorAreaM2: cells.size * cell * cell, wallYaw, wallSlice: sliceAt(floorY + SLICE_ABOVE_FLOOR),
+    upperSlice: upper >= UPPER_SLICE_MIN ? sliceAt(floorY + upper) : null, sheets: closingSheets(positions, n) };
+}
+
+/**
+ * Hyperscape closes the outside of its room mesh with big flat sheets from one wall end to the next. They are
+ * not walls: a real one is a fine, bumpy mesh. A sheet is upright, made of triangles far bigger than the rest,
+ * and has the whole scan on one side.
+ */
+export function closingSheets(positions: Float32Array, n = Math.floor(positions.length / 9)): [number, number, number][] {
+  const longest = new Float32Array(n);
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < 3; k++) {
+      const p = i * 9 + k * 3, q = i * 9 + ((k + 1) % 3) * 3;
+      longest[i] = Math.max(longest[i]!, Math.hypot(positions[q]! - positions[p]!, positions[q + 1]! - positions[p + 1]!, positions[q + 2]! - positions[p + 2]!));
+    }
+  const usual = [...longest].sort((a, b) => a - b)[Math.floor(n / 2)] ?? 0;
+  const big = Math.max(0.3, usual * 4);
+  const sheets: { plane: [number, number, number]; area: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    if (longest[i]! < big) continue;
+    const o = i * 9;
+    const ax = positions[o]!, ay = positions[o + 1]!, az = positions[o + 2]!;
+    const bx = positions[o + 3]! - ax, by = positions[o + 4]! - ay, bz = positions[o + 5]! - az;
+    const cx = positions[o + 6]! - ax, cy = positions[o + 7]! - ay, cz = positions[o + 8]! - az;
+    const x = by * cz - bz * cy, y = bz * cx - bx * cz, z = bx * cy - by * cx, len = Math.hypot(x, y, z), flat = Math.hypot(x, z);
+    if (!len || Math.abs(y) / len > 0.05) continue;
+    const nx = x / flat, nz = z / flat, d = nx * ax + nz * az;
+    const same = sheets.find(({ plane: [px, pz, pd] }) => {
+      const dot = px * nx + pz * nz;
+      return Math.abs(dot) > 0.9995 && Math.abs(pd - Math.sign(dot) * d) < 0.03;
+    });
+    if (same) same.area += len / 2;
+    else sheets.push({ plane: [nx, nz, d], area: len / 2 });
+  }
+  return sheets.filter(({ plane: [nx, nz, d], area }) => {
+    if (area < 0.5) return false;
+    let front = 0, behind = 0;
+    for (let i = 0; i < n * 9; i += 3) {
+      const off = nx * positions[i]! + nz * positions[i + 2]! - d;
+      if (off > 0.03) front++;
+      else if (off < -0.03) behind++;
+    }
+    return Math.min(front, behind) <= n * 3 * 0.001;
+  }).map((s) => s.plane);
 }
 
 /** Is there scanned floor within a cell of (x, z)? */

@@ -84,7 +84,7 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-size', Tool.Size, 'Point at the middle of an object and pinch to get its size.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Aim inside the walls. Pinch an outlined room to name it or change its floor.'],
-  ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch to set the ceiling height.'],
+  ['tool-ceiling', Tool.Ceiling, 'Point up at the ceiling or a joist and pinch to set the ceiling height.'],
   ['tool-scan', Tool.Scan, 'Line the photo scan up with the real walls.'],
 ];
 

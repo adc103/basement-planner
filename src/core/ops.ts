@@ -23,6 +23,7 @@ import {
   type Wall,
 } from './plan.js';
 import { EditBlocked } from './blocked.js';
+import { snapWallEnds } from './wallDetect.js';
 import { faceAt, findRoomFaces, nextRoomName, openSpot, resolveRooms } from './rooms.js';
 export { EditBlocked };
 
@@ -857,7 +858,7 @@ export function updateFixture(d: Draft<Plan>, id: string, patch: FixturePatch): 
   if (f.shape === 'box' && f.category === 'soffit' && patch.z !== undefined) {
     const top = d.settings.joistHeight ?? d.settings.wallHeight;
     if (!(patch.z > 0 && patch.z <= top - 1))
-      throw new EditBlocked('Clearance must be at least 1 inch below the joists.');
+      throw new EditBlocked('Clearance must be at least 1 inch below the ceiling.');
     patch = { ...patch, height: top - patch.z };
   }
   const next = validateFixture(d, {
@@ -930,6 +931,37 @@ export function upsertRoom(
   const id = preferredId ?? newId('r');
   d.rooms.push(RoomSchema.parse({ ...patch, id, seed: { ...seed }, name: patch.name ?? 'Room' }));
   return id;
+}
+
+/** How far past a corner a real wall can run and be cut back to it, inches: the scan of the next wall's edge. */
+const CORNER_PAST_IN = 18;
+/**
+ * Where a real wall's ends go so it meets the ones already traced: their corners, or where the lines cross. A
+ * traced wall stops where the scan saw it last, a foot or so short of the corner, so one that ends loose nearby
+ * is carried to the corner too (its loose end moves in `d`). Inches.
+ */
+export function meetRealWalls(d: Draft<Plan>, a: Vec2, b: Vec2, tol: number): { a: Vec2; b: Vec2 } {
+  const real = d.walls.filter((w) => w.kind === 'existing' && !w.demolish);
+  const uses = (id: string) => d.walls.filter((w) => w.a === id || w.b === id).length;
+  const lines = real.map((w) => wallEnds(d as Plan, w as Wall));
+  const met = snapWallEnds(lines, d.nodes.filter((n) => uses(n.id) > 1), a, b, tol);
+  // Nothing crosses there: carry on from a loose end in line with it.
+  const loose = snapWallEnds([], d.nodes.filter((n) => uses(n.id) === 1), a, b, tol);
+  const ends = { a: dist(met.a, a) < 1e-6 ? loose.a : met.a, b: dist(met.b, b) < 1e-6 ? loose.b : met.b };
+  for (const p of [ends.a, ends.b])
+    for (const w of real) {
+      const e = wallEnds(d as Plan, w as Wall);
+      const len = dist(e.a, e.b);
+      if (len < 1 || Math.abs(((p.x - e.a.x) * (e.b.y - e.a.y) - (p.y - e.a.y) * (e.b.x - e.a.x)) / len) > 0.6) continue;
+      for (const id of [w.a, w.b]) {
+        const node = d.nodes.find((n) => n.id === id)!;
+        const gap = dist(node, p);
+        // Short of the corner: carried to it. A little past it: cut back. Further along is a wall meeting it midway.
+        const short = dist(node, p) <= tol + 1 && Math.max(dist(e.a, p), dist(e.b, p)) > len - 1e-6;
+        if (uses(id) === 1 && gap > 1e-6 && (short || gap <= CORNER_PAST_IN)) moveNode(d, id, { ...p });
+      }
+    }
+  return ends;
 }
 
 /**

@@ -41,10 +41,14 @@ import {
   deleteMeasure,
   findNodeNear,
   placeDoorBetween,
+  meetRealWalls,
+  nameNewRooms,
   wallEnds,
 } from '../core/ops.js';
-import { detectWall, doorwayAt, snapWallEnds } from '../core/wallDetect.js';
-import { scanWallPoints, spaceSetupSegments } from '../capture/room-walls.js';
+import { produce } from 'immer';
+import { noteClosedRooms, openClosedRoom } from './closed-room.js';
+import { detectWall, doorwayAt } from '../core/wallDetect.js';
+import { scanWalls, spaceSetupSegments } from '../capture/room-walls.js';
 import type { Plan } from '../core/plan.js';
 
 /** A point on the plan in meters. */
@@ -68,12 +72,23 @@ interface SurfaceHit {
 }
 
 /** Real-wall ends within this distance of an existing corner join it, inches. */
+/** How much a scanned wall may stray from flat, rms: Hyperscape's own are 3 to 5 cm. */
+const SCAN_ROUGH_M = 0.06;
 const CORNER_JOIN_IN = 6;
+/** How far short of a corner a real wall can stop and still be meant to meet the next one: the scan rounds corners off. */
+const MEET_IN = 20;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
 /** Avoid placing a second pin within this distance of an existing pin, meters. */
 const PIN_HIT_M = 0.1;
+
+/** Whether two picks are on walls facing different ways: the line between them leaves one face head on, or both at a slant. */
+function acrossRoom(a: SurfaceHit, b: SurfaceHit): boolean {
+  const x = b.p.x - a.p.x, z = b.p.z - a.p.z, len = Math.hypot(x, z) || 1;
+  const [s, t] = [a, b].map(({ n }) => Math.abs(x * n.x + z * n.z) / len / (Math.hypot(n.x, n.z) || 1)) as [number, number];
+  return Math.max(s, t) > 0.85 || Math.min(s, t) > 0.45;
+}
 
 /**
  * Tools that aim at real surfaces through WebXR hit-test (the right ray
@@ -163,7 +178,10 @@ export class RealToolsSystem extends createSystem({
       registerSpatialTool(this.world, ['measure', 'real-surface'], {
         id: 'real-surface',
         onUpdate: (ctx) => this.onUpdate(ctx),
-        onExit: () => this.onExit(),
+        onExit: (ctx) => {
+          this.onExit();
+          openClosedRoom(ctx.app);
+        },
       }),
     );
     this.cleanupFuncs.push(registerSurfaceProbe(this.world, (ctx) => this.syncProbe(ctx)));
@@ -360,6 +378,12 @@ export class RealToolsSystem extends createSystem({
       return say(app, next);
     }
     const [a, b] = this.picks;
+    // The second pinch was on another wall (the first one missed): a wall between the two would cut the room.
+    if (tool === Tool.RealWall && acrossRoom(a, b)) {
+      this.dots.remove(this.dots.children[0]!);
+      this.picks.shift();
+      return say(app, 'That is a different wall. Now pinch this one near its other end.');
+    }
     this.clearPicks();
     if (tool === Tool.RealWall) this.addRealWall(app, a, b);
     else if (tool === Tool.RealDoor) this.addRealDoor(app, a, b);
@@ -370,10 +394,10 @@ export class RealToolsSystem extends createSystem({
   /** Ceiling tool: the joist underside you pointed at becomes the structure height. */
   private setCeiling(app: Entity, hit: SurfaceHit): void {
     if (hit.n.y > -0.5)
-      return say(app, 'Aim up at the bottom of a joist (the dot should be on a surface facing down).');
+      return say(app, 'Aim up at the ceiling or the bottom of a joist (the dot should be on a surface facing down).');
     const h = Math.round(mToIn(hit.p.y) * 4) / 4;
     appContext().session.store.edit('Measure ceiling', (d) => setJoistHeight(d, h));
-    say(app, `Joists at ${formatLength(h)}. New walls now go up to them. Pick each room's ceiling in its panel.`);
+    say(app, `Ceiling at ${formatLength(h)}. New walls now go up to it. Pick each room's ceiling in its panel.`);
   }
 
   /** Soffit tool: two points on a duct or beam's underside make a box around it. */
@@ -434,13 +458,13 @@ export class RealToolsSystem extends createSystem({
       break;
     }
     if (!face) {
-      const pts = scanWallPoints();
-      const w = pts && detectWall(pts, pm);
-      if (w && w.support >= 10 && w.rms < 0.03) {
+      const scan = scanWalls();
+      const w = scan && detectWall(scan.walls, pm, { square: scan.square }, scan.waist);
+      if (w && w.support >= 10 && w.rms < SCAN_ROUGH_M) {
         const doors = w.gaps
           .filter((g) => g.to - g.from >= 0.6 && g.to - g.from <= 1.3)
           .map((g) => ({ ...g, height: DOOR_HEIGHT * INCH_M }));
-        face = { a: w.a, b: w.b, source: 'the scan', doors };
+        face = { a: w.a, b: w.b, source: 'the scan', height: scan!.height === null ? undefined : Math.round(scan!.height / INCH_M), doors };
       }
     }
     if (!face) return false;
@@ -459,8 +483,11 @@ export class RealToolsSystem extends createSystem({
     }
     const back = (thickness / 2) * INCH_M;
     const inch = (p: Vec2M): Vec2 => ({ x: (p.x - nx * back) / INCH_M, y: (p.y - ny * back) / INCH_M });
-    const real = plan.walls.filter((w) => w.kind === 'existing').map((w) => wallEnds(plan, w));
-    const ends = snapWallEnds(real, plan.nodes, inch(face.a), inch(face.b), CORNER_JOIN_IN * 2);
+    // Worked out on a copy first: the same wall twice is refused before anything moves.
+    let ends = { a: inch(face.a), b: inch(face.b) };
+    produce(plan, (d) => {
+      ends = meetRealWalls(d, ends.a, ends.b, MEET_IN);
+    });
     const length = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
     if (length < 12) return false;
     // Already traced?
@@ -481,9 +508,11 @@ export class RealToolsSystem extends createSystem({
       return true;
     }
     let doorCount = 0;
+    let rooms: string[] = [];
     store.edit('Add real wall', (d) => {
       // Space Setup knows how tall the wall is; otherwise the plan's wall height.
       const height = face!.height && face!.height > 48 ? face!.height : plan.settings.wallHeight;
+      meetRealWalls(d, inch(face!.a), inch(face!.b), MEET_IN);
       const id = addWallBetween(d, ends.a, ends.b, {
         height,
         thickness,
@@ -512,13 +541,17 @@ export class RealToolsSystem extends createSystem({
         });
         doorCount++;
       }
+      // The scan saw the ceiling too: no need to point up at it.
+      if (face!.source === 'the scan' && face!.height && plan.settings.joistHeight === null) setJoistHeight(d, face!.height);
+      rooms = nameNewRooms(d, plan);
     });
+    const made = noteClosedRooms(rooms);
     const doorsText = doorCount
       ? `, with ${doorCount} doorway${doorCount > 1 ? 's' : ''} (delete any that are not)`
       : '';
     say(
       app,
-      `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}. Undo if it is wrong.`,
+      `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}. ${made ? `${made} Tap Done to name and finish it.` : 'Undo if it is wrong.'}`,
       'done',
     );
     return true;
@@ -555,15 +588,15 @@ export class RealToolsSystem extends createSystem({
     }
     // Else the gap in the scan's points along this wall.
     if (!gap) {
-      const pts = scanWallPoints();
-      if (pts) {
+      const scan = scanWalls();
+      if (scan) {
         // Seed on the wall a little to one side of the doorway, where the scan has wall.
         for (const side of [-1, 1])
           for (const k of [0.8, 1.2, 1.6]) {
             const t = along + side * (k / INCH_M);
             const seed = { x: (a.x + ux * t) * INCH_M, y: (a.y + uy * t) * INCH_M };
             // The seed is on the wall's middle line; the scan sees its face, half a thickness away.
-            const w = detectWall(pts, seed, { search: Math.max(0.3, (hit.wall.thickness * INCH_M) / 2 + 0.2) });
+            const w = detectWall(scan.walls, seed, { search: Math.max(0.3, (hit.wall.thickness * INCH_M) / 2 + 0.2), square: scan.square }, scan.waist);
             if (!w) continue;
             const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
             const wux = (w.b.x - w.a.x) / wl;
@@ -614,7 +647,7 @@ export class RealToolsSystem extends createSystem({
     const room =
       !app.getValue(AppState, 'spaceSetupIgnored') &&
       spaceSetupSegments(this.queries.planes.entities).some((s) => s.label === 'wall');
-    return room || scanWallPoints() !== null;
+    return room || scanWalls() !== null;
   }
 
   private toPlanM(p: { x: number; z: number }): Vec2M {
@@ -641,12 +674,17 @@ export class RealToolsSystem extends createSystem({
     const pb = toPlan(b);
     const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
     if (length < 6) return say(app, 'Those points are too close. Pinch near both ends of the wall.');
-    const id = store.edit('Add real wall', (d) =>
-      addWallBetween(d, pa, pb, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture' }),
-    );
+    let rooms: string[] = [];
+    const id = store.edit('Add real wall', (d) => {
+      const ends = meetRealWalls(d, pa, pb, MEET_IN);
+      const wall = addWallBetween(d, ends.a, ends.b, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture' });
+      rooms = wall ? nameNewRooms(d, plan) : [];
+      return wall;
+    });
+    const room = noteClosedRooms(rooms);
     say(
       app,
-      id ? `Real wall added: ${formatLength(length)}.` : 'That wall is already in the plan.',
+      id ? `Real wall added: ${formatLength(length)}.${room ? ` ${room} Tap Done to name and finish it.` : ''}` : 'That wall is already in the plan.',
       id ? 'done' : 'info',
     );
   }
@@ -705,7 +743,7 @@ export class RealToolsSystem extends createSystem({
     if (preset.surface === 'wall' && !vertical)
       return say(app, `Point at a wall to place the ${preset.label.toLowerCase()}.`);
     if (preset.surface === 'ceiling' && hit.n.y > -0.5)
-      return say(app, 'Point up at a ceiling or joist to place the light.');
+      return say(app, 'Point up at the ceiling to place the light.');
     if ((preset.surface === 'floor' && hit.n.y < 0.5) || (preset.surface === 'floor-or-wall' && hit.n.y <= -0.5)) {
       return say(
         app,
