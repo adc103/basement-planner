@@ -22,12 +22,12 @@ const color = (hex: string) => [
   parseInt(hex.slice(3, 5), 16),
   parseInt(hex.slice(5, 7), 16),
 ];
-function hash(x: number, y: number): number {
+export function hash(x: number, y: number): number {
   let n = Math.imul(x + 714, 374761393) ^ Math.imul(y + 337, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
-function noise(x: number, y: number, period: number): number {
+export function noise(x: number, y: number, period: number): number {
   x *= period;
   y *= period;
   const i = Math.floor(x),
@@ -43,7 +43,7 @@ function noise(x: number, y: number, period: number): number {
   return (hash(u, v) * (1 - a) + hash(un, v) * a) * (1 - b) + (hash(u, vn) * (1 - a) + hash(un, vn) * a) * b;
 }
 /** Noise finer across than along, for wood grain. Tiles like `noise`. */
-function streaks(x: number, y: number, across: number, along: number): number {
+export function streaks(x: number, y: number, across: number, along: number): number {
   x *= across;
   y *= along;
   const i = Math.floor(x),

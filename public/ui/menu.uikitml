@@ -182,6 +182,7 @@
         <Button id="obj-10" class="tactile object-choice preset" variant="secondary"><div id="obj-10-picture" class="object-picture" style="pointer-events: none"></div><ButtonLabel id="obj-10-label" class="preset-label">Object</ButtonLabel></Button>
         <Button id="obj-11" class="tactile object-choice preset" variant="secondary"><div id="obj-11-picture" class="object-picture" style="pointer-events: none"></div><ButtonLabel id="obj-11-label" class="preset-label">Object</ButtonLabel></Button>
       </div>
+      <Button id="objects-ask" class="tactile" style="width: 416px" variant="primary"><ButtonIcon><Sparkles style="width: 20px; height: 20px" /></ButtonIcon><ButtonLabel>Make anything with Ask AI</ButtonLabel></Button>
     </div>
     <div id="strip-view" class="strip">
       <div class="show-title">Planned walls</div>

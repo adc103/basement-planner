@@ -40,6 +40,7 @@ const style = z.object({
   roughness: z.number().min(0).max(1).optional(),
   metalness: z.number().min(0).max(1).optional(),
   opacity: z.number().min(0).max(1).optional(),
+  part: z.string().max(64).optional(),
 });
 const common = { matrix: z.array(number).length(16), style, mirrorX: z.boolean() };
 const commandSchema = z.discriminatedUnion('type', [
@@ -328,14 +329,37 @@ export async function prepareModelScript(model: ScriptModel, signal?: AbortSigna
   let commands = preparedCommands(model);
   if (!commands) commands = await executeModelScript(model.code, signal);
   signal?.throwIfAborted();
-  validateGeometryBudget(commands, model.bounds);
+  commands = fitToBounds(commands, model.bounds, validateGeometryBudget(commands));
   if (prepared.size >= 32) prepared.delete(prepared.keys().next().value!);
   prepared.set(key(model), commands);
   preparedByModel.set(model, commands);
   preparedModelRevision++;
   return commands;
 }
-export function validateGeometryBudget(commands: readonly ModelCommand[], bounds?: ScriptModel['bounds']): void {
+/** Lowest and highest x, y and z a model reaches, before it is mirrored. */
+type Extents = { min: [number, number, number]; max: [number, number, number] };
+/** How far past its stated size a model may reach and still be fitted to it. */
+const OVERSHOOT = 0.25;
+/**
+ * Detail adds up: piping, handles and bulging cushions reach a little past the size a model says it is. That is
+ * squeezed back in, so an item still measures what the plan says. A model that is far off is wrong, not detailed.
+ */
+export function fitToBounds(commands: ModelCommand[], bounds: ScriptModel['bounds'], { min, max }: Extents): ModelCommand[] {
+  const [w, d, h] = bounds, slack = 0.05, reach = Math.max(-min[0], max[0]) * 2, size = [reach, max[1] - min[1], max[2] - min[2]];
+  if (reach <= w + slack * 2 && min[1] >= -d / 2 - slack && max[1] <= d / 2 + slack && min[2] >= -slack && max[2] <= h + slack) return commands;
+  if (size.some((v, k) => v > bounds[k]! * (1 + OVERSHOOT) + 1)) {
+    const got = size.map((v) => v.toFixed(1)).join(' x ');
+    throw new Error(`Model geometry is ${got} in (width x depth x height), past its declared width, depth, or height of ${bounds.join(' x ')}. Center X/Y and place the bottom at Z = 0.`);
+  }
+  // Mirrored parts turn about x = 0, so width only ever scales about it.
+  const scale = size.map((v, k) => Math.min(1, bounds[k]! / v));
+  const into = (lo: number, hi: number, from: number, to: number) => (lo < from ? from - lo : hi > to ? to - hi : 0);
+  const y = into(min[1] * scale[1]!, max[1] * scale[1]!, -d / 2, d / 2), z = into(min[2] * scale[2]!, max[2] * scale[2]!, 0, h);
+  const fit = new Matrix4().makeScale(scale[0]!, scale[1]!, scale[2]!).setPosition(0, y, z);
+  return commands.map((c) => ({ ...c, matrix: new Matrix4().fromArray(c.matrix).premultiply(fit).toArray() }));
+}
+export function validateGeometryBudget(commands: readonly ModelCommand[], bounds?: ScriptModel['bounds']): Extents {
+  const all: Extents = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   let triangles = 0;
   let outsideBounds = false;
   const tolerance = 0.05;
@@ -357,6 +381,8 @@ export function validateGeometryBudget(commands: readonly ModelCommand[], bounds
       const box = g.boundingBox;
       if (!box || [...box.min.toArray(), ...box.max.toArray()].some((n) => !Number.isFinite(n) || Math.abs(n) > 2400))
         throw new Error('Model geometry has non-finite or excessive bounds.');
+      box.min.toArray().forEach((v, k) => { all.min[k] = Math.min(all.min[k]!, v); });
+      box.max.toArray().forEach((v, k) => { all.max[k] = Math.max(all.max[k]!, v); });
       if (
         bounds &&
         (box.min.x < -xLimit ||
@@ -375,4 +401,5 @@ export function validateGeometryBudget(commands: readonly ModelCommand[], bounds
     throw new Error(
       'Model geometry exceeds its declared width, depth, or height. Center X/Y and place the bottom at Z = 0.',
     );
+  return all;
 }

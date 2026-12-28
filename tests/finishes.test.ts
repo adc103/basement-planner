@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Mesh, type MeshStandardMaterial } from '@iwsdk/core';
 import { BUILTIN_MODELS } from '../src/core/builtinModels';
 import { FixtureModels } from '../src/plan/fixture-models';
-import { baseLook, matchingPart, modelParts, partMaterialId, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, goodsLooks, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorKind, floorLook, libraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR } from '../src/core/finishes';
+import { applyProposal } from '../src/core/proposal';
+import { isPlainModel, baseLook, matchingPart, modelParts, partMaterialId, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, goodsLooks, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorKind, floorLook, libraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR } from '../src/core/finishes';
 import { boughtFloor, roomFloor } from '../src/core/flooring';
 import { CustomMaterialSchema } from '../src/core/materials';
 import { createEmptyPlan, FixtureSchema, parsePlan, RoomSchema, WallSchema } from '../src/core/plan';
@@ -173,4 +174,18 @@ it('keeps the program for furniture parts apart from other materials, wrapped fo
   expect(wrapped.customProgramCacheKey()).toMatch(/^fixture-parts/);
   expect(wrapped.customProgramCacheKey()).not.toBe(key);
   models.dispose();
+});
+
+it('finishes a detailed model by the parts it names, and carries finishes over from the plain one', () => {
+  const p = plan();
+  p.materials.mine = CustomMaterialSchema.parse({ name: 'Mine', pattern: 'solid', baseColor: '#112233' });
+  p.models.real = { kind: 'script', bounds: [36, 21, 42], code: 'x', parts: { top: 'matte', body: 'wood', fronts: 'wood', cushions: 'fabric' } };
+  expect(modelParts(p.models.real).map((x) => [x.label, x.cloth])).toEqual([['Top', false], ['Cabinet', false], ['Cushions', true]]);
+  p.fixtures = [FixtureSchema.parse({ id: 'v', kind: 'new', shape: 'box', category: 'vanity', x: 0, y: 0, z: 0, width: 36, depth: 21, height: 42, attachment: { kind: 'floor' }, assetId: 'vanity', partMaterials: { top: 'mine', handles: 'mine' } })];
+  expect(isPlainModel(p, p.fixtures[0]!)).toBe(true);
+  const after = applyProposal(p, { summary: 'Real', changes: [{ kind: 'patchFixture', id: 'v', patch: { assetId: 'real' } }] });
+  expect(after.fixtures[0]).toMatchObject({ assetId: 'real', partMaterials: { top: 'mine' } });
+  expect(isPlainModel(after, after.fixtures[0]!)).toBe(false);
+  const whole = applyProposal(p, { summary: 'One finish', changes: [{ kind: 'patchFixture', id: 'v', patch: { materialId: 'mine' } }] });
+  expect(whole.fixtures[0]!.partMaterials).toBeUndefined();
 });

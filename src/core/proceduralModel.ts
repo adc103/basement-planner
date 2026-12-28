@@ -93,7 +93,11 @@ export const DeclarativeModelSchema = z.object({
   });
 });
 
-export const ScriptModelSchema = z.object({ kind: z.literal('script'), bounds: dimensions, code: z.string().min(1).max(12000) });
+export const ScriptModelSchema = z.object({
+  kind: z.literal('script'), bounds: dimensions, code: z.string().min(1).max(12000),
+  /** Named parts the code uses, and what each is made of, so they can be finished one at a time. */
+  parts: z.record(ModelIdSchema, z.enum(MODEL_FINISHES)).refine((p) => Object.keys(p).length <= 24, 'Use at most 24 parts.').optional(),
+});
 export type ScriptModel = z.infer<typeof ScriptModelSchema>;
 export type DeclarativeModel = z.infer<typeof DeclarativeModelSchema>;
 export const ProceduralModelSchema = z.union([ScriptModelSchema, DeclarativeModelSchema]);

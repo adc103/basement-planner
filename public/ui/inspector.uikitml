@@ -106,6 +106,7 @@
         </Button>
       </div>
     </div>
+    <Button id="insp-realistic" class="tactile" style="display: none" variant="secondary"><ButtonIcon><Sparkles style="width: 18px; height: 18px" /></ButtonIcon><ButtonLabel>Make it realistic</ButtonLabel></Button>
     <div id="insp-info" class="info">-</div>
     <div id="insp-hidden-row" style="display: none; flex-direction: column; gap: 8px">
       <div class="status-card">

@@ -39,7 +39,7 @@ export function firstStepCard(step: number, drawing: boolean, selected: boolean,
             : `Point at the wall and ${press} to select it.` };
     default:
       return { count: 'ALL SET', heading: 'That is all you need to start', button: 'Done',
-        body: 'Undo and Ask AI are on your wrist too. See these steps again any time in Settings.' };
+        body: 'Ask AI, on your wrist, can build any item you describe. See these steps again any time in Settings.' };
   }
 }
 

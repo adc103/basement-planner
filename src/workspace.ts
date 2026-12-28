@@ -805,6 +805,11 @@ export class WorkspaceSystem extends createSystem({
     this.renderProgress();
     const kind = app.getValue(AppState, 'selectedKind') ?? '';
     const id = app.getValue(AppState, 'selectedId') ?? '';
+    if (this.pendingAsk && !this.busy) {
+      const request = this.pendingAsk;
+      this.pendingAsk = '';
+      void this.send(app, request);
+    }
     if (
       this.starterPlan !== session.review.effectivePlan(current) ||
       id !== this.selectedId ||
@@ -1007,8 +1012,8 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-starters')?.setProperties({ display: live ? 'flex' : 'none' });
     this.setText('ai-empty-hint', live
       ? interaction.rightIsHand
-        ? 'Tap a question, or type or dictate your own.'
-        : 'Tap a question, or type or dictate your own. Shortcut: point at something, hold left Y and talk.'
+        ? 'Describe any item and it gets built, like "a walnut bar with a brass rail". Or add a photo of one to copy.'
+        : 'Describe any item and it gets built, like "a walnut bar with a brass rail". Or add a photo of one to copy. Shortcut: point at something, hold left Y and talk.'
       : 'Local demo. Choose Preview demo below, or connect a provider in AI Setup.');
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });
@@ -1743,6 +1748,14 @@ export class WorkspaceSystem extends createSystem({
   }
 
   /** Ask AI on an item's panel. The selection stays, so the suggestions and the question are about it. */
+  /** Asked from a button elsewhere: sent as soon as the panel is up. */
+  private pendingAsk = '';
+  /** Open Ask AI and send this at once, about what is selected. */
+  askNow(app: Entity, request: string): void {
+    if (this.busy) return say(app, 'Finish the current request first.');
+    this.openFromInspector(app);
+    this.pendingAsk = request;
+  }
   openFromInspector(app: Entity, start = ''): void {
     if (this.busy) return say(app, 'Finish the current request first.');
     // The start of a sentence for you to finish, unless you were already writing one.

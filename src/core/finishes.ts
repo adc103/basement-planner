@@ -324,10 +324,12 @@ export interface ModelPart {
 }
 /** The parts of a model that can have their own finish, at most five; none when it can only be finished whole. */
 export function modelParts(model: ProceduralModel | undefined): ModelPart[] {
-  if (!model || isScriptModel(model)) return [];
-  const used = new Set(model.parts.map((p) => p.material)), out: ModelPart[] = [];
-  for (const [key, style] of Object.entries(model.materials)) {
-    if (!used.has(key) || FITTINGS.has(key) || style.finish === 'glass') continue;
+  if (!model) return [];
+  const named = isScriptModel(model) ? Object.entries(model.parts ?? {})
+    : Object.entries(model.materials).filter(([key]) => model.parts.some((p) => p.material === key)).map(([key, m]) => [key, m.finish] as const);
+  const out: ModelPart[] = [];
+  for (const [key, finish] of named) {
+    if (FITTINGS.has(key) || finish === 'glass') continue;
     // A cabinet and its doors are one color unless you design otherwise.
     const body = key === 'fronts' ? out.find((p) => p.id === 'body') : undefined;
     if (body) {
@@ -336,7 +338,7 @@ export function modelParts(model: ProceduralModel | undefined): ModelPart[] {
       continue;
     }
     const words = key.replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').trim().toLowerCase();
-    out.push({ id: key, label: key === 'fronts' ? 'Cabinet' : (words[0]!.toUpperCase() + words.slice(1)).slice(0, 12), keys: [key], cloth: style.finish === 'fabric' });
+    out.push({ id: key, label: key === 'fronts' ? 'Cabinet' : (words[0]!.toUpperCase() + words.slice(1)).slice(0, 12), keys: [key], cloth: finish === 'fabric' });
   }
   return out.slice(0, 5);
 }
@@ -344,13 +346,21 @@ export const fixtureParts = (plan: Pick<Plan, 'models'>, f: Pick<Fixture, 'asset
   modelParts(f.assetId ? resolveFixtureModel(plan.models, f.assetId) : undefined);
 
 /** The finish on one of a model's materials, or undefined to leave it as designed. */
-export function partMaterialId(plan: Pick<Plan, 'models' | 'materials'>, f: Pick<Fixture, 'assetId' | 'materialId' | 'partMaterials'>, key: string): string | undefined {
+export function partMaterialId(plan: Pick<Plan, 'models' | 'materials'>, f: Pick<Fixture, 'assetId' | 'materialId' | 'partMaterials'>, key = ''): string | undefined {
   const own = f.partMaterials?.[key];
   if (own && plan.materials[own]) return own;
   if (!f.materialId || !plan.materials[f.materialId]) return undefined;
   const builtin = !!f.assetId && !Object.hasOwn(plan.models, f.assetId);
   return builtin && FITTINGS.has(key) ? undefined : f.materialId;
 }
+/** The finishes that still fit when an item gets another model: those on parts the new one has too. */
+export function keepPartMaterials(plan: Pick<Plan, 'models'>, f: Pick<Fixture, 'partMaterials'>, assetId: string | undefined): Record<string, string> | undefined {
+  const keys = new Set(fixtureParts(plan, { assetId }).flatMap((p) => p.keys));
+  const kept = Object.entries(f.partMaterials ?? {}).filter(([key]) => keys.has(key));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+/** Whether an item still has the plain model it was placed with, not one Ask AI made. */
+export const isPlainModel = (plan: Pick<Plan, 'models'>, f: Pick<Fixture, 'assetId'>): boolean => !f.assetId || !Object.hasOwn(plan.models, f.assetId);
 /** The finish on an item, or on one part of it. */
 export function fixtureLook(plan: Pick<Plan, 'models' | 'materials'>, f: Fixture | undefined, part?: ModelPart): Look | undefined {
   const id = f && (part ? partMaterialId(plan, f, part.keys[0]!) : f.materialId), material = id ? plan.materials[id] : undefined;

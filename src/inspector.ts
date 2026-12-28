@@ -71,7 +71,8 @@ import {
 import { formatLength, parseLength } from './core/units.js';
 import { CEILING_TYPES, fixtureMaterialIds, MARKER_TYPES, type HiddenRegion, type Plan } from './core/plan.js';
 import { ceilingFor, ceilingSummary } from './core/ceiling.js';
-import { fixtureLook, fixtureParts, goodsLooks, matchingPart, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, type Shine, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
+import { isPlainModel, fixtureLook, fixtureParts, goodsLooks, matchingPart, setFixtureLook, setMatchingLook, shinedLook, shineOf, SHINES, type Shine, CEILING_LOOKS, ceilingLook, ceilingTakes, copyCeiling, FLOOR_LOOKS, floorLook, isLibraryLook, ownLooks, setCeilingLook, setFloorLook, setWallLook, turnedLook, WALL_LOOKS, WHOLE_FLOOR, type Look } from './core/finishes.js';
+import { MAKE_REALISTIC } from './core/ai-starters.js';
 import { FinishPicker } from './ui/finish-picker.js';
 import { floorName, MARKER_INFO } from './core/plan2d.js';
 import { captureService } from './capture/capture-service.js';
@@ -395,6 +396,10 @@ export class InspectorSystem extends createSystem({
     on(this.doc, 'insp-ask-ai', () => {
       const app = this.app();
       if (app) this.world.getSystem(WorkspaceSystem)?.openFromInspector(app);
+    });
+    on(this.doc, 'insp-realistic', () => {
+      const app = this.app();
+      if (app) this.world.getSystem(WorkspaceSystem)?.askNow(app, MAKE_REALISTIC);
     });
     on(this.doc, 'wall-space', () => this.openDimension('wall-space'));
 
@@ -1169,6 +1174,8 @@ export class InspectorSystem extends createSystem({
       fixture.category !== 'soffit' && fixture.kind === 'new' && !fixture.locked;
     const quick = furniture && !this.detailsOpen;
     const finishable = kind === Selection.Fixture && !!fixture && fixture.shape !== 'point' && fixture.kind === 'new' && !fixture.locked;
+    // Items Ask AI made are already as detailed as it could; changing those starts from what you ask.
+    show('insp-realistic', finishable && fixture.category !== 'soffit' && isPlainModel(plan, fixture));
     /** An item's finish, under whatever else its panel shows. */
     const showItemFinish = () => {
       if (!finishable) return;

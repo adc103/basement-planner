@@ -1,4 +1,8 @@
+import { isPlainModel } from './finishes.js';
 import type { Plan } from './plan.js';
+
+/** Said by the button on an item's panel too. */
+export const MAKE_REALISTIC = 'Make it realistic';
 
 export type Starters = { title: string; actions: readonly [string, string, string] };
 export const general: Starters = {
@@ -39,7 +43,8 @@ export function startersFor(plan: Plan, kind: string, id: string, photos: number
     };
     if (item && item.shape !== 'point') return {
       title: item.kind === 'real' ? 'Explore this existing object' : 'Explore this planned object',
-      actions: ['How wide is it?', 'Check the space around it', 'Suggest a matching finish'],
+      actions: item.kind === 'real' ? ['How wide is it?', 'Check the space around it', 'Suggest a matching finish']
+        : [isPlainModel(plan, item) ? MAKE_REALISTIC : 'Add more detail to it', 'Check the space around it', 'Suggest a matching finish'],
     };
   }
   if (id && kind === 'door') {

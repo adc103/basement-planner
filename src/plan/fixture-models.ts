@@ -1,11 +1,12 @@
 import { SHADOW_LIMIT, shadowOpacity, shadowSpan } from '../core/shadow-profile.js';
-import { ProceduralMaterialCache, applyPhysicalUV } from './procedural-materials.js';
+import { hash, noise, ProceduralMaterialCache, applyPhysicalUV, streaks } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle } from './surface-style.js';
 import {
   ContactShadow,
   DepthOccludable,
   OcclusionShadersMode,
   type Entity,
+  type InterleavedBufferAttribute,
   type World,
   BoxGeometry,
   BufferAttribute,
@@ -164,7 +165,7 @@ interface CompiledFinish {
 }
 
 interface GeometryPart {
-  /** The model's name for its material; none in a scripted model. */
+  /** The model's name for its material; a scripted model may not name one. */
   key?: string;
   source: BufferGeometry;
   transform: Matrix4;
@@ -177,6 +178,7 @@ function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand
     if (!prepared) throw new Error('Model script has not been compiled.');
     for (const command of prepared)
       yield {
+        key: command.style.part,
         source: commandGeometry(command),
         transform: new Matrix4().fromArray(command.matrix),
         style: command.style,
@@ -196,6 +198,27 @@ function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand
     };
   }
 }
+/** Inches a finish's texture covers. */
+const TEXTURE_IN = 24;
+/** Which way a piece's grain runs: along its longest side (0 across, 1 up, 2 toward the front). */
+function grainAxis(points: BufferAttribute | InterleavedBufferAttribute, transform: Matrix4, p: Vector3): number {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < points.count; i++) {
+    p.fromBufferAttribute(points, i).applyMatrix4(transform);
+    // Models are z up; baked geometry is y up.
+    [p.x, p.z, p.y].forEach((v, k) => { min[k] = Math.min(min[k]!, v); max[k] = Math.max(max[k]!, v); });
+  }
+  const size = max.map((v, k) => v - min[k]!);
+  return size.indexOf(Math.max(...size));
+}
+/** Texture at real size on every face, whatever shape it came from, with the grain along the piece. */
+function textureUV(out: number[], p: Vector3, n: Vector3, grain: number): void {
+  const at = [p.x, p.y, p.z], a = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
+  const face = a.indexOf(Math.max(...a));
+  const [first, second] = [0, 1, 2].filter((k) => k !== face) as [number, number];
+  const along = grain === second ? second : first;
+  out.push(at[along]! / TEXTURE_IN, at[along === first ? second : first]! / TEXTURE_IN);
+}
 /**
  * Bake transforms, winding, and both model variants into one mesh per finish. `split` names the mesh a
  * material goes in instead, for materials that wear a finish of their own.
@@ -203,7 +226,7 @@ function* geometryParts(model: ProceduralModel, commands?: readonly ModelCommand
 export function compileFixtureModel(
   model: ProceduralModel,
   commands?: readonly ModelCommand[],
-  split?: (key: string) => string | undefined,
+  split?: (key: string | undefined) => string | undefined,
 ): Map<string, CompiledFinish> {
   const buffers = new Map<string, MeshBuffer & { finish: ModelFinish }>();
   const position = new Vector3(),
@@ -214,7 +237,7 @@ export function compileFixtureModel(
   for (const { key, source, transform, style, mirrorX } of geometryParts(model, commands)) {
     const defaults = DEFAULT_STYLE[style.finish];
     const opacity = style.finish === 'glass' ? (style.opacity ?? defaults[2]) : 1;
-    const group = (key !== undefined && split?.(key)) || style.finish;
+    const group = split?.(key) || style.finish;
     let out = buffers.get(group);
     if (!out) {
       out = { finish: style.finish, positions: [], normals: [], colors: [], uv: [], styles: [], translucent: false };
@@ -222,10 +245,10 @@ export function compileFixtureModel(
     }
     out.translucent ||= opacity < 1;
     const points = source.getAttribute('position'),
-      normals = source.getAttribute('normal'),
-      uv = source.getAttribute('uv');
+      normals = source.getAttribute('normal');
     const indices = source.index;
     color.set(style.color);
+    const grain = grainAxis(points, transform, position);
     const copies = mirrorX ? 2 : 1;
     for (let copy = 0; copy < copies; copy++) {
       const mirrored = copy === 1;
@@ -242,7 +265,7 @@ export function compileFixtureModel(
         normal.fromBufferAttribute(normals, vertex).applyNormalMatrix(normalMatrix);
         out.positions.push(position.x, position.y, position.z);
         out.normals.push(normal.x, normal.y, normal.z);
-        out.uv.push(uv.getX(vertex), uv.getY(vertex));
+        textureUV(out.uv, position, normal, grain);
         out.colors.push(color.r, color.g, color.b);
         out.styles.push(style.roughness ?? defaults[0], style.metalness ?? defaults[1], opacity);
       }
@@ -270,29 +293,30 @@ export function disposeFixtureModel(compiled: ReadonlyMap<string, CompiledFinish
 }
 
 function finishTexture(finish: Exclude<ModelFinish, 'glass'>): CanvasTexture | null {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
+  const size = 256, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  const image = ctx.createImageData(32, 32);
-  for (let y = 0; y < 32; y++)
-    for (let x = 0; x < 32; x++) {
-      const noise = ((x * 97 + y * 57 + x * y * 23) % 29) / 29;
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size, fine = hash(x, y) - 0.5;
       const shade =
         finish === 'wood'
-          ? 205 + 32 * Math.sin(y * 0.98 + 0.44 * Math.sin(x * 0.19))
+          ? 214 + 52 * (streaks(v, u, 110, 5) - 0.5) + 46 * (streaks(v, u, 26, 2) - 0.5) + 6 * fine
           : finish === 'fabric'
-            ? 198 + ((x + y) % 2) * 32
+            ? 220 + 12 * Math.sin(Math.PI * x / 2) * Math.sin(Math.PI * y / 2) + 20 * (noise(u, v, 12) - 0.5) + 26 * fine
             : finish === 'metal'
-              ? 218 + 23 * Math.sin(y * 2)
-              : 240;
-      const i = (y * 32 + x) * 4;
-      image.data[i] = image.data[i + 1] = image.data[i + 2] = shade + 12 * noise;
+              ? 236 + 12 * (streaks(v, u, 128, 3) - 0.5)
+              : 246 + 5 * fine;
+      const i = (y * size + x) * 4;
+      image.data[i] = image.data[i + 1] = image.data[i + 2] = shade;
       image.data[i + 3] = 255;
     }
   ctx.putImageData(image, 0, 0);
   const texture = new CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.anisotropy = 8;
   return texture;
 }
 
@@ -650,17 +674,15 @@ export class FixtureModels {
       if (cached) {
         // One mesh for each finish it wears, and the rest of it as designed.
         const worn = customKey && !loading;
-        const scripted = isScriptModel(model!);
-        const finishes = worn && !scripted
+        const finishes = worn
           ? compileFixtureModel(model!, undefined, (key) => { const id = partMaterialId(plan, fixture, key); return id && WORN + id; })
           : cached.finishes;
         for (const [name, { finish, geometry, translucent }] of finishes) {
-          const id = worn && scripted ? fixture.materialId : name.startsWith(WORN) ? name.slice(WORN.length) : undefined;
+          const id = name.startsWith(WORN) ? name.slice(WORN.length) : undefined;
           const look = id ? plan.materials[id] : undefined;
-          const geo = look && geometry === cached.finishes.get(name)?.geometry ? geometry.clone() : geometry;
           if (look)
             applyPhysicalUV(
-              geo,
+              geometry,
               look,
               'box',
               1,
@@ -669,8 +691,8 @@ export class FixtureModels {
               ((fixtureTop(plan, fixture) - fixture.z) * INCH_M) / model!.bounds[2],
               (fixture.depth * INCH_M) / model!.bounds[1],
             );
-          const mesh = new Mesh(geo, look ? this.customMaterials.get(id!, look, 'fixture') : this.look(finish, translucent));
-          mesh.userData.ownedMaterialGeometry = geo !== cached.finishes.get(name)?.geometry;
+          const mesh = new Mesh(geometry, look ? this.customMaterials.get(id!, look, 'fixture') : this.look(finish, translucent));
+          mesh.userData.ownedMaterialGeometry = finishes !== cached.finishes;
           mesh.renderOrder = RENDER_ORDER.fixture;
           mesh.userData.finish = finish;
           mesh.userData.translucent = translucent;

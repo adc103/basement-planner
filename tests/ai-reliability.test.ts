@@ -6,7 +6,7 @@ import { createEmptyPlan } from '../src/core/plan';
 import { addWallBetween } from '../src/core/ops';
 import { PlanStore } from '../src/core/store';
 import { applyProposal, ProposalReview } from '../src/core/proposal';
-import { validateCommands, validateGeometryBudget } from '../src/plan/model-sandbox';
+import { fitToBounds, validateCommands, validateGeometryBudget } from '../src/plan/model-sandbox';
 
 const config = defaultAIConfig('custom');
 const reply = () => Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
@@ -94,4 +94,18 @@ it('deletes a cutout created earlier in the same proposal using its temporary re
   ]});
   expect(after.cutouts).toHaveLength(0);
   expect(store.plan).toBe(before);
+});
+
+it('fits detail that reaches a little past the stated size, and refuses a model that is simply the wrong size', () => {
+  const at = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+  const box = (w: number, d: number, h: number, x: number, y: number, z: number, mirrorX = false) =>
+    ({ type: 'box', args: [w, d, h], matrix: at(x, y, z), style: { color: '#ffffff', finish: 'matte' }, mirrorX });
+  const commands = validateCommands([box(40, 20, 30, 0, 0, 15), box(2, 2, 2, 20.5, -10.5, 14, true)]);
+  const fitted = fitToBounds(commands, [40, 20, 30], validateGeometryBudget(commands));
+  expect(() => validateGeometryBudget(fitted, [40, 20, 30])).not.toThrow();
+  expect(fitToBounds(commands, [43, 23, 30], validateGeometryBudget(commands))).toBe(commands);
+  // Only sitting too low is a move, not a squeeze.
+  const low = validateCommands([box(10, 10, 10, 0, 0, 4)]);
+  expect(validateGeometryBudget(fitToBounds(low, [10, 10, 10], validateGeometryBudget(low)))).toEqual({ min: [-5, -5, 0], max: [5, 5, 10] });
+  expect(() => fitToBounds(commands, [20, 20, 30], validateGeometryBudget(commands))).toThrow(/43\.0 x 21\.5 x 30\.0 in/);
 });
