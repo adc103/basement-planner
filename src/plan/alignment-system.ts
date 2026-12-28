@@ -973,7 +973,7 @@ export class AlignmentSystem extends createSystem({
     this.picks.length = 0;
     if (app.getValue(AppState, 'captureLoaded')) {
       app.setValue(AppState, 'tool', Tool.Scan);
-      return ' Next: line up the photo capture with the walls, or Done if it already fits.';
+      return ' Next: line up the photo scan with the walls, or Done if it already fits.';
     }
     app.setValue(AppState, 'tool', Tool.Select);
     return '';

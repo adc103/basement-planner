@@ -119,7 +119,7 @@ class CaptureService {
       if (revision !== this.captureRevision) return;
       meta = await saveCapture({ name, importedAt: new Date().toISOString(), bytes: bytes.length, hasSplat: !!files.spz, analysis: summary, up, pose: null, fit: null }, files.mesh, files.spz);
     } catch {
-      if (revision === this.captureRevision) this.emit('Not enough storage on this device to keep the capture.');
+      if (revision === this.captureRevision) this.emit('Not enough storage on this device to keep the photo scan.');
       return;
     }
     if (revision !== this.captureRevision) return;
@@ -135,7 +135,7 @@ class CaptureService {
     if (!meta) return;
     const mesh = await loadCaptureMesh(meta);
     if (revision !== this.captureRevision) return;
-    if (!mesh) return this.emit('The saved capture is missing; import it again.');
+    if (!mesh) return this.emit('The saved photo scan is missing; import it again.');
     try {
       const t0 = performance.now();
       const { scene, parts } = await loadMesh(mesh);
@@ -150,7 +150,7 @@ class CaptureService {
       this.candidate = null;
       this.emit(describe(meta));
     } catch {
-      if (revision === this.captureRevision) this.emit('The saved capture could not be read; import it again.');
+      if (revision === this.captureRevision) this.emit('The saved photo scan could not be read; import it again.');
     }
   }
 
@@ -168,7 +168,7 @@ class CaptureService {
     pose = { ...pose, yaw };
     this.current.meta = { ...this.current.meta, pose, fit: fit ?? this.current.meta.fit ?? null };
     this.candidate = null;
-    if (!saveCaptureMeta(this.current.meta)) this.emit('Capture placement could not be saved on this device.');
+    if (!saveCaptureMeta(this.current.meta)) this.emit('Photo scan placement could not be saved on this device.');
   }
 
   /** Show a placement to consider, leaving the accepted one as it is. */
@@ -190,7 +190,7 @@ class CaptureService {
     return this.candidate?.pose ?? this.current?.meta.pose ?? null;
   }
 
-  async remove(status = 'Capture removed.'): Promise<void> {
+  async remove(status = 'Photo scan removed.'): Promise<void> {
     const revision = ++this.captureRevision;
     this.current = null;
     this.candidate = null;
@@ -205,7 +205,7 @@ export function describe(meta: CaptureMeta): string {
   const a = meta.analysis;
   const sqft = Math.round(a.floorAreaM2 * 10.7639);
   const ceiling = a.ceilingY !== null ? `, ceiling ${formatLength((a.ceilingY - a.floorY) / 0.0254, 1)}` : '';
-  return `Capture "${meta.name}": ${sqft.toLocaleString()} sq ft of floor scanned${ceiling}, ${a.triangles.toLocaleString()} triangles.`;
+  return `Photo scan "${meta.name}" loaded: ${sqft.toLocaleString()} sq ft of floor${ceiling}.`;
 }
 
 /** Wrap the loaded mesh so it shows the right way up (Y up). */

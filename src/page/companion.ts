@@ -41,7 +41,7 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
   if (camera) {
     camera.checked = prefs.camera;
     camera.addEventListener('change', () => {
-      if (saveWorkspacePreferences({ camera: camera.checked })) say(camera.checked ? 'Camera input enabled for on-demand captures.' : 'Camera input disabled.');
+      if (saveWorkspacePreferences({ camera: camera.checked })) say(camera.checked ? 'Ask AI can use the camera when you tap Camera.' : 'Camera off for Ask AI.');
       else {
         camera.checked = workspacePreferences().camera;
         say('This browser could not save the setting.');
@@ -71,7 +71,7 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
   };
   const save = (state: Variants): boolean => {
     if (session.saveLayoutVariants(state)) return true;
-    say('This browser could not save variants. Export a plan backup before switching.');
+    say('This browser could not save layouts. Export a plan backup before switching.');
     refresh();
     return false;
   };
@@ -87,9 +87,9 @@ export function setupCompanion(session: PlanSession, doc: Document = document): 
   });
   doc.getElementById('variant-copy')?.addEventListener('click', () => {
     const title = variantName(name?.value ?? '');
-    if (!title) return say('Enter a name for the new variant.');
-    if (variants.list.length >= VARIANT_LIMIT) return say('This browser already has 20 saved variants.');
-    if (variants.list.some((item) => item.name.toLowerCase() === title.toLowerCase())) return say('Choose a different variant name.');
+    if (!title) return say('Enter a name for the copy.');
+    if (variants.list.length >= VARIANT_LIMIT) return say('This browser already has 20 saved layouts.');
+    if (variants.list.some((item) => item.name.toLowerCase() === title.toLowerCase())) return say('Choose a different name.');
     const entry = { id: globalThis.crypto.randomUUID(), name: title, plan: null };
     session.flush();
     if (session.saveFailed) return say('The current plan could not be saved. Export it before duplicating.');

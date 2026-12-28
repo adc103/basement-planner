@@ -25,7 +25,7 @@ describe('room setup choices', () => {
 
   it('explains a refused import and keeps a manual way forward', () => {
     expect(setupCard('import-failed', 'Edited wall', false, true)).toMatchObject({
-      body: 'Edited wall', draw: true, use: false, dismiss: 'Use wrist menu',
+      body: 'Edited wall', draw: true, use: false, dismiss: 'Not now',
     });
   });
 });

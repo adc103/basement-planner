@@ -21,12 +21,12 @@ export const previewState = {
 /** The preview for the cut `id` (a removed wall, an opening in a real wall, or a cut-out), in a sentence. */
 export function previewStatus(id: string): string {
   const capture = captureService.current;
-  if (!capture) return 'To see what is behind it, import your capture (on the page: Import capture).';
+  if (!capture) return 'To see what is behind it, import a photo scan on the web page, under Layouts & files.';
   if (!capture.meta.hasSplat) return 'Your capture has no photo scan (.spz), so cuts cannot show what is behind.';
   if (!capture.meta.pose) {
     return captureService.candidate
-      ? 'To see what is behind it, accept the scan fit: Room, Align scan, Use this fit.'
-      : 'To see what is behind it, line up the scan: Room, Align scan.';
+      ? 'To see what is behind it, accept the scan fit: Setup > Line up plan, Line up photo scan, Use this fit.'
+      : 'To see what is behind it, line up the scan: Setup > Line up plan, then Line up photo scan.';
   }
   if (!roomState.ready) return 'Waiting for the room position before showing what is behind.';
   if (previewState.splat === 'failed') return 'The photo scan could not be shown on this device.';

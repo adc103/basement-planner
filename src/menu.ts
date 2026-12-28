@@ -8,7 +8,7 @@ import type { Object3D } from '@iwsdk/core';
 import { feedback } from './input/feedback.js';
 import { statusBus } from './app/status-bus.js';
 import { editTarget } from './app/edit-target.js';
-import { PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
+import { applyLabel, PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
 import { devPartsOff } from './dev-stats.js';
 import { debugLog } from './app/debug-report.js';
 import { captureService } from './capture/capture-service.js';
@@ -22,6 +22,7 @@ import {
   VisibilityState,
   type Entity,
 } from '@iwsdk/core';
+import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { DimensionHUD } from './ui/dimension-hud.js';
 import { variantName } from './app/plan-variants.js';
 import { appContext } from './app/context.js';
@@ -67,7 +68,7 @@ function groupOf(tool: string): GroupId | null {
 }
 
 const TOOL_BUTTONS: [string, ToolId, string][] = [
-  ['tool-walls', Tool.Walls, 'Pinch corners. Raise your left wrist for Done.'],
+  ['tool-walls', Tool.Walls, 'Pinch where the wall starts, then each corner. Tap Done when finished.'],
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
   ['tool-align', Tool.Align, 'Fitting the plan to your Quest room. If it cannot, pinch two real corners, far apart.'],
   ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
@@ -497,7 +498,7 @@ export class MenuSystem extends createSystem({
         this.startOverDeadline = nextStartOverDeadline(this.startOverDeadline, now);
         if (this.startOverDeadline) {
           label?.setProperties({ text: 'Press again to erase' });
-          say(app, 'Start over clears the plan, its variants and the photo scan. Press Start over again to do it.');
+          say(app, 'Start over erases the plan, your saved layouts and the photo scan. Press Start over again to do it.');
           return;
         }
         label?.setProperties({ text: 'Start over' });
@@ -883,6 +884,9 @@ export class MenuSystem extends createSystem({
     }
     const undo = editTarget().canUndo,
       redo = editTarget().canRedo;
+    // In a suggestion they are yours only: nothing to show until you change something in it.
+    if (undo !== this.undoAvailable || redo !== this.redoAvailable)
+      this.doc?.getElementById('review-history')?.setProperties({ display: undo || redo ? 'flex' : 'none' });
     if (undo !== this.undoAvailable) {
       this.undoAvailable = undo;
       this.doc?.getElementById('undo')?.setProperties({ disabled: !undo });
@@ -939,7 +943,7 @@ export class MenuSystem extends createSystem({
       this.compareHintPending = canCompare;
       this.compareHintUntil = this.compareResultUntil = 0;
       this.walkthrough = walking;
-      this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Back to edit' : 'View room' });
+      this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Adjust it' : 'Just look' });
     }
     const hasHiddenRegions = effectivePlan.hiddenRegions.length > 0;
     if (hasHiddenRegions !== this.hasHiddenRegions) {
@@ -963,7 +967,7 @@ export class MenuSystem extends createSystem({
       this.reviewCountKey = countKey;
       this.doc
         ?.getElementById<UIKit.Text>('proposal-apply-label')
-        ?.setProperties({ text: move ? 'Apply move' : reviewCount ? 'Apply ' + kept + ' of ' + reviewCount : 'Apply' });
+        ?.setProperties({ text: move ? 'Apply move' : applyLabel(kept, reviewCount) });
       this.doc?.getElementById('proposal-apply')?.setProperties({ disabled: !kept });
     }
     const reviewDisplay = key + (move ? ':move' : '');
@@ -971,7 +975,7 @@ export class MenuSystem extends createSystem({
     if (reviewChanged) {
       this.reviewKey = reviewDisplay;
       this.doc?.getElementById<UIKit.Text>('proposal-move-view')?.setProperties({
-        display: move ? 'flex' : 'none', text: key === 'before' ? 'Original' : 'Proposed move',
+        text: key === 'before' ? move ? 'Original' : 'Before the change' : move ? 'Proposed move' : 'AI suggestion',
       });
       if (review.activeProposal) statusBus.clearTransient();
       this.doc?.getElementById('dock-tour')?.setProperties({ display: tour ? 'flex' : 'none' });
@@ -1179,7 +1183,13 @@ export class MenuSystem extends createSystem({
         ?.getElementById('door-planned')
         ?.setProperties({ variant: tool === Tool.Doors ? 'primary' : 'secondary' } as never);
       this.doc?.getElementById('tool-done')?.setProperties({ display: placing ? 'flex' : 'none' });
-      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: tool === Tool.Walls ? 'Done' : `Done (${toolName})` });
+      this.doc?.getElementById<UIKit.Text>('tool-done-label')?.setProperties({ text: 'Done' });
+      this.doc?.getElementById<UIKit.Text>('tool-title')?.setProperties({ text: toolName });
+      // Lining the plan up is one job: put the rest of Setup away until it is done.
+      const aligning = tool === Tool.Align || tool === Tool.Scan;
+      if (aligning) this.world.getSystem(SpatialSurfaceSystem)?.dismiss();
+      for (const id of ['import-room', 'tool-ceiling', 'start-over', 'start-over-title'])
+        this.doc?.getElementById(id)?.setProperties({ display: aligning ? 'none' : 'flex' });
     }
     // Hide placement options while browsing another tray. Keep the tool
     // and any in-progress corner intact until the user picks a replacement.

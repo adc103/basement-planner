@@ -38,7 +38,7 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
       svgBox.innerHTML = `<div class="plan-start">
         <h2>Start with your room</h2>
         <p>Open mixed reality on Quest to use a saved room or draw your first wall.</p>
-        <p>Already have a plan? Open <strong>Plans &amp; Variants</strong> to import it.</p>
+        <p>Already have a plan? Open <strong>Layouts &amp; files</strong> to import it.</p>
       </div>`;
       return;
     }

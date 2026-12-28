@@ -369,7 +369,7 @@ export class WorkspaceChat {
       id.startsWith('ai-artifact-preview-') ? ['chat-artifact-preview', 'tactile'] : ['tactile'],
     );
     button.name = id;
-    const label = new UIKit.Text({ text, fontSize: 14, color: '#d8eef5', pointerEvents: 'none' });
+    const label = new UIKit.Text({ text, fontSize: 17, color: '#d8eef5', pointerEvents: 'none' });
     button.add(label);
     button.addEventListener('click', action);
     return { button, label };
@@ -378,9 +378,9 @@ export class WorkspaceChat {
     if (!this.actions) return;
     const serial = ++this.serial;
     const row = new UIKit.Container({ flexDirection: 'row', gap: 6 });
-    row.add(this.button('ai-replay-' + serial, 'Replay', () => this.actions?.replay(entry.text)).button);
+    row.add(this.button('ai-replay-' + serial, 'Read aloud', () => this.actions?.replay(entry.text)).button);
     if (hasProposal)
-      row.add(this.button('ai-revise-' + serial, 'Revise', () => this.actions?.revise(entry.text)).button);
+      row.add(this.button('ai-revise-' + serial, 'Ask for changes', () => this.actions?.revise(entry.text)).button);
     entry.bubble.add(row);
   }
   addSurfaceCard(surface: SpatialSurface, reopen: () => void): void {
@@ -399,12 +399,12 @@ export class WorkspaceChat {
     card.add(
       new UIKit.Text({ text: surface.title, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }),
       new UIKit.Text({
-        text: 'Spatial panel - ' + surface.blocks.map((b) => b.kind).join(', '),
+        text: 'Choices to try in your room',
         fontSize: 14,
         color: '#b8bbc0',
       }),
     );
-    card.add(this.button('ai-surface-reopen-' + ++this.serial, 'Re-open panel', reopen).button);
+    card.add(this.button('ai-surface-reopen-' + ++this.serial, 'Open the choices', reopen).button);
     entry.bubble.add(card);
     this.scrollTo = entry;
     this.scrollTarget = -1;
@@ -430,7 +430,7 @@ export class WorkspaceChat {
     const current = proposal === this.activeArtifact;
     const applied = proposal === this.appliedArtifact;
     const status = new UIKit.Text(
-      { text: current ? 'Active preview' : applied ? 'Applied' : 'Saved in chat', color: '#46e2bc', fontSize: 14 },
+      { text: current ? 'Showing in your room' : applied ? 'Applied' : 'Saved in chat', color: '#46e2bc', fontSize: 14 },
       ['chat-artifact-status'],
     );
     card.add(new UIKit.Text({ text: snapshot.summary, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }), status);
@@ -509,7 +509,7 @@ export class WorkspaceChat {
         kept = artifact.snapshot.changes.length;
       artifact.status.setProperties({
         text: current
-          ? 'Active preview'
+          ? 'Showing in your room'
           : artifact.applied
             ? kept < total
               ? 'Applied ' + kept + ' of ' + total
@@ -550,7 +550,7 @@ export class WorkspaceChat {
     const header = new UIKit.Container({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' });
     header.add(
       new UIKit.Text({
-        text: user ? 'You' : 'Design assistant',
+        text: user ? 'You' : 'AI',
         fontSize: 14,
         fontWeight: 700,
         color: '#d0d2d5',

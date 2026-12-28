@@ -277,8 +277,8 @@ export async function clickUi(name) {
 // Open the companion tab before looking up capture or plan-file actions.
 export function openPlanFiles() {
   const page = cli(['browser', 'snapshot'], {}).result.elements;
-  const tab = page.find((e) => e.name === 'Plans & Variants' && e.visible);
-  if (!tab) throw new Error('The Plans & Variants tab is not visible.');
+  const tab = page.find((e) => e.name === 'Layouts & files' && e.visible);
+  if (!tab) throw new Error('The Layouts & files tab is not visible.');
   cli(['browser', 'interact'], { steps: [{ action: 'click', ref: tab.ref }] });
   return cli(['browser', 'snapshot'], {}).result.elements;
 }

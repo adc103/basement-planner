@@ -1,3 +1,4 @@
+import { applyLabel } from './proposal-actions.js';
 import {
   createSystem,
   Euler,
@@ -45,7 +46,8 @@ export function placeSpatialSurface(
   if (ray.lengthSq() < 1e-6) ray.copy(forward);
   // A target behind the viewer opens in front instead of requiring a blind turn.
   if (ray.dot(forward) < 0.15) ray.copy(forward).multiplyScalar(0.95).addScaledVector(right, 0.24);
-  const distance = Math.max(0.55, Math.min(1.8, ray.length()));
+  // Near enough to read and press, toward what it is about.
+  const distance = Math.max(0.55, Math.min(1.1, ray.length()));
   p.copy(viewer).addScaledVector(ray.normalize(), distance);
   // Reserve separate sightlines for the full chat and its spatial controls.
   // This is a spawn-time decision; never move the user's chat or track the head each frame.
@@ -59,8 +61,9 @@ export function placeSpatialSurface(
       const targetAngle = Math.atan2(target.dot(right), targetDepth);
       // Wide chat (920 px) and 400 px surface at the scene's authored scale.
       const gap = Math.atan2(0.4, Math.hypot(chat.x, chat.z)) + Math.atan2(0.18, Math.hypot(target.x, target.z)) + 0.06;
-      if (Math.abs(targetAngle - chatAngle) < gap) {
-        const angle = chatAngle + gap < 1.3 ? chatAngle + gap : chatAngle - gap;
+      if (Math.abs(targetAngle - chatAngle) < gap || Math.abs(targetAngle) > 0.6) {
+        // The side nearer to where you look: the other can be a blind turn away.
+        const angle = Math.abs(chatAngle - gap) < Math.abs(chatAngle + gap) ? chatAngle - gap : chatAngle + gap;
         const radius = Math.hypot(target.x, target.z);
         p.copy(viewer)
           .addScaledVector(forward, Math.cos(angle) * radius)
@@ -353,7 +356,7 @@ export class SpatialSurfaceSystem extends createSystem({}) {
     const count = this.read.count(),
       kept = this.read.kept();
     for (const label of this.applyLabels)
-      label.setProperties({ text: count ? 'Apply ' + kept + ' of ' + count : 'Apply preview' });
+      label.setProperties({ text: count ? applyLabel(kept, count) : 'Apply preview' });
   }
   say(text: string): void {
     this.status?.setProperties({ text });

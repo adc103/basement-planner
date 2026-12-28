@@ -190,6 +190,9 @@ try {
     const id=state(app).selectedId;
     const chatPose=()=>state(workspace,'Transform').position;
     const poseBefore=chatPose();
+    // The choices open on the left, behind a raised wrist menu. Lower it, as you would to point at them.
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    await sleep(400);
     await send('Explore paint colors');
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
     check('assistant spawns one native spatial panel with color options',await waitUntil(()=>shown('spatial-swatch-1')&&shown('spatial-surface-dismiss')));
@@ -246,6 +249,8 @@ try {
     check('raised wrist returns when the keyboard closes',await waitUntil(()=>shown('ask-ai')&&!shown('key-send')));
     check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
     await clickUi('ai-more');
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    await sleep(400);
     await send('Review a layout with sliders');
     check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
@@ -256,10 +261,11 @@ try {
     check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
     // The wrist dock is physically closer than the spatial surface. Lower
     // the left wrist just as a headset user would before reaching past it.
-    check('raised wrist exposes review controls',shown('review-history')&&shown('proposal-apply'));
+    await wrist();
+    check('raised wrist exposes review controls',shown('proposal-apply')&&shown('proposal-discard'));
     cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
     check('lowering the wrist clears the dock while keeping the spatial review visible',
-      await waitUntil(()=>!shown('review-history')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
+      await waitUntil(()=>!shown('proposal-discard')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
     // Require the real native pointer hit, not merely a listed UI target.
     const compareHit=await aimPanelControl('spatial-slider-less-6');
     await clickUi('spatial-slider-less-6');
@@ -312,15 +318,15 @@ try {
     const initialComposer=inspect(workspace,'#ai-transcript').layout.relativeCenter[1];
     await clickUi('ai-more');
     check('More keeps the composer steady',Math.abs(inspect(workspace,'#ai-transcript').layout.relativeCenter[1]-initialComposer)<2);
-    check('Follow is off by default', !hasFollower() && followLabel() === 'Follow off');
+    check('Follow is off by default', !hasFollower() && followLabel() === 'Stay in view: off');
     await clickUi('ai-follow');
-    check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Follow on' &&
+    check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Stay in view: on' &&
       cli(['ecs','query'],{entityIndex:workspace}).result.components.find(c=>c.componentId==='Follower')?.values.behavior === 'pivot-y');
     await clickUi('ai-follow');
-    check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Follow off');
+    check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Stay in view: off');
     await clickUi('ai-follow');await clickUi('ai-close');await wrist();await clickUi('ask-ai');
     await clickUi('ai-more');
-    check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Follow on'));await clickUi('ai-follow');
+    check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Stay in view: on'));await clickUi('ai-follow');
     const gap = () => {
       const at = (id) => cli(['ecs','query'],{entityIndex:id}).result.components.find(c=>c.componentId==='Transform').values.position;
       const head = cli(['xr','get-transform'],{device:'headset'}).result.position, w = at(workspace);
@@ -571,10 +577,10 @@ try {
     await clickUi('ai-proposal-compare');
     await clickUi('ai-proposal-save-variant');
     const savedVariant = browser('phase-two');
-    check('Save variant stores After even while showing Before, and refreshes the Companion picker',
+    check('Save layout stores After even while showing Before, and refreshes the Companion picker',
       savedVariant.active === 'original' && !savedVariant.activeHasFixture && !savedVariant.activeHasModel &&
         savedVariant.savedFixture?.assetId === 'phase-two-oak-chair' && savedVariant.savedRoom?.ceilingType === 'drop' &&
-        savedVariant.pickerRefreshed && /^Saved as variant/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
+        savedVariant.pickerRefreshed && /^Saved as "/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
 
     const artifact=layout(workspace,'.chat-artifact').elements.at(-1);
     check('saved proposal has a chat artifact card',!!artifact);
@@ -812,7 +818,7 @@ try {
       const pose = await gripPanel(workspace, 'ai-close', true);
       check('grip moves the workspace and release preserves its position and orientation', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.releasedRotation < 0.02 && pose.depthMovement > 0.1 && pose.pullMovement > 0.06 && pose.upright && pose.facing > .995 && pose.reach >= .45 && pose.reach <= 2.5,
         JSON.stringify(pose));
-      check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
+      check('manual grip disables Follow', !hasFollower() && followLabel() === 'Stay in view: off');
       check('moving the AI panel hides the keyboard rather than orphaning it',!shown('key-q')&&shown('ai-transcript'));
     }
     await clickUi('ai-follow');

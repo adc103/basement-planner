@@ -6,6 +6,12 @@ import { AppState, Selection, Tool } from '../app-state-component.js';
 import { appContext } from '../app/context.js';
 import { changedWallLayerMask, saveShowPrefs } from '../app/show-layers.js';
 
+/** Counts only when they tell you something. */
+export function applyLabel(kept: number, count: number): string {
+  if (count <= 1) return 'Apply';
+  return kept === count ? `Apply all ${count}` : `Apply ${kept} of ${count}`;
+}
+
 export const PROPOSAL_ACTIONS = ['apply', 'compare', 'save-variant', 'discard'] as const;
 export type ProposalAction = (typeof PROPOSAL_ACTIONS)[number];
 
@@ -105,9 +111,9 @@ export function runProposalAction(app: Entity, action: ProposalAction, side?: 'b
     try {
       const saved = session.savePlanAsVariant(review.previewPlan!, review.activeProposal.summary);
       review.discard();
-      status = `Saved as variant "${saved.name}". Compare in View > Saved layouts.`;
+      status = `Saved as "${saved.name}". See it in View > Saved layouts.`;
     } catch (error) {
-      return error instanceof Error ? error.message : 'Could not save the variant.';
+      return error instanceof Error ? error.message : 'Could not save the layout.';
     }
   } else {
     review.discard();

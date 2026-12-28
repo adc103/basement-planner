@@ -86,25 +86,27 @@ describe('spatial surface contract',()=>{
   });
   it('keeps a visible workspace fixed and separates the surface sightline',()=>{
     const panel=new Group(),head=new Group(),chat=new Group();
-    head.position.set(0,1.6,0);chat.position.set(.42,1.4,-.92);
+    head.position.set(0,1.6,0);chat.position.set(.15,1.4,-.92);
     const before=chat.position.clone();
     placeSpatialSurface(panel,head,undefined,undefined,chat);
     expect(chat.position.equals(before)).toBe(true);
-    expect(panel.position.x).toBeGreaterThan(chat.position.x);
-    expect(panel.position.distanceTo(head.position)).toBeLessThanOrEqual(1.8);
-    expect(Math.atan2(panel.position.x,-panel.position.z)-Math.atan2(chat.position.x,-chat.position.z)).toBeGreaterThan(.4);
+    expect(panel.position.distanceTo(head.position)).toBeLessThanOrEqual(1.1);
+    const angle=(o:Group)=>Math.atan2(o.position.x,-o.position.z);
+    expect(Math.abs(angle(panel)-angle(chat))).toBeGreaterThan(.4);
+    // In front of you, not off past the far side of the chat.
+    expect(Math.abs(angle(panel))).toBeLessThan(.5);
   });
   it('places a reachable upright surface without inheriting headset roll',()=>{
     const panel=new Group(),head=new Group(),space=new Group();
     head.position.set(0,1.6,0);head.rotation.set(0,0,.4);
     placeSpatialSurface(panel,head,{x:0,y:-400,z:45},space);
     const position=panel.getWorldPosition(new Vector3());
-    expect(position.distanceTo(head.position)).toBeCloseTo(1.8);
+    expect(position.distanceTo(head.position)).toBeCloseTo(1.1);
     expect(position.z).toBeLessThan(0);
     expect(new Euler().setFromQuaternion(panel.quaternion,'YXZ').z).toBeCloseTo(0);
     placeSpatialSurface(panel,head,undefined,space);
     expect(panel.position.distanceTo(head.position)).toBeGreaterThan(.55);
-    expect(panel.position.distanceTo(head.position)).toBeLessThan(1.8);
+    expect(panel.position.distanceTo(head.position)).toBeLessThanOrEqual(1.1);
     expect(panel.position.x).toBeGreaterThan(0);
   });
 });

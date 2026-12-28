@@ -78,6 +78,8 @@
     flex-wrap: no-wrap;
   }
 
+  .tool-title { font-size: 18px; font-weight: 700; color: #f4f4f5; }
+
   .show-title {
     width: 100%;
     font-size: 14px;
@@ -144,7 +146,7 @@
       <Button class="tactile half-button" id="align-corners" variant="secondary"><ButtonLabel id="align-corners-label">Save corners</ButtonLabel></Button>
       <Button class="tactile half-button" id="align-reset" variant="secondary" style="display: none"><ButtonLabel>Reset corners</ButtonLabel></Button>
       <Button class="tactile half-button" id="tool-ceiling" variant="secondary"><ButtonLabel>Ceiling height</ButtonLabel></Button>
-      <div class="show-title">Erase everything and begin again</div>
+      <div id="start-over-title" class="show-title">Erase everything and begin again</div>
       <Button class="tactile half-button" id="start-over" variant="secondary"><ButtonLabel id="start-over-label">Start over</ButtonLabel></Button>
     </div>
     <div id="strip-measure" class="strip">
@@ -280,6 +282,7 @@
       <div id="show-roomnames-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #62656a; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div style="width: 16px; height: 16px; border-radius: 8px; background-color: #f5f5f5; pointer-events: none"></div></div></Button>
     </div>
     <div id="tool-controls" style="display: none; flex-direction: column; gap: 6px">
+      <div id="tool-title" class="tool-title">Wall</div>
       <div id="wall-kind-controls" class="groups" style="display: none">
         <Button class="tactile" id="wall-planned" variant="primary"><ButtonLabel>Planned</ButtonLabel></Button>
         <Button class="tactile" id="tool-realwall" variant="secondary"><ButtonLabel>Real</ButtonLabel></Button>
@@ -292,7 +295,7 @@
         <Button class="tactile dock-button" id="door-30" variant="secondary"><ButtonLabel>30 in</ButtonLabel></Button>
         <Button class="tactile dock-button" id="door-32" variant="primary"><ButtonLabel>32 in</ButtonLabel></Button>
         <Button class="tactile dock-button" id="door-36" variant="secondary"><ButtonLabel>36 in</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="door-open" variant="secondary"><ButtonLabel>Open</ButtonLabel></Button>
+        <Button class="tactile dock-button" id="door-open" variant="secondary"><ButtonLabel>No door</ButtonLabel></Button>
       </div>
       <div class="footer">
       <Button class="tactile" id="finish" variant="secondary" style="display: none">
@@ -328,20 +331,19 @@
       </div>
     </div>
     <div id="dock-review" class="strip" style="display: none">
-      <div id="proposal-move-view" class="status" style="display: none">Proposed move</div>
+      <div id="proposal-move-view" class="tool-title">AI suggestion</div>
       <div class="groups" id="review-primary">
-        <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+        <Button class="tactile half-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
+        <Button class="tactile half-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-secondary">
-        <Button class="tactile dock-button" id="proposal-room" variant="secondary" style="width: 122px; padding-left: 4px; padding-right: 4px"><ButtonLabel id="proposal-room-label">View room</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save variant</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-room" variant="secondary"><ButtonLabel id="proposal-room-label">Just look</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-revise" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       </div>
-      <div class="groups" id="review-history">
-        <Button class="tactile dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
+      <div class="groups" id="review-history" style="display: none">
+        <Button class="tactile half-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo my change</ButtonLabel></Button>
+        <Button class="tactile half-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
       </div>
     </div>
     <div id="dock-marking" class="groups" style="display: none">

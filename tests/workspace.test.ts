@@ -191,7 +191,7 @@ describe('saving a proposal as a layout variant', () => {
     expect(duplicate.name).not.toBe(saved.name);
     for (let i = 3; i < 20; i++) session.savePlanAsVariant(next, `Layout ${i}`);
     const original = values.get(VARIANTS_KEY);
-    expect(() => session.savePlanAsVariant(next, 'Overflow')).toThrow(/20 saved variants/);
+    expect(() => session.savePlanAsVariant(next, 'Overflow')).toThrow(/20 saved layouts/);
     expect(values.get(VARIANTS_KEY)).toBe(original);
     expect(count).toBe(20);
     session.dispose();
@@ -444,14 +444,14 @@ it('keeps a detached proposal snapshot on the completed assistant card',()=>{
  const card=(messages.children[0] as UIKit.Container).children.at(-1) as UIKit.Container;
  const status=card.children[1] as UIKit.Text,buttons=card.children[3] as UIKit.Container;
  chat.syncArtifacts(initial, null);
- expect(status.properties.peek().text).toBe('Active preview');
+ expect(status.properties.peek().text).toBe('Showing in your room');
  expect(buttons.properties.peek().display).toBe('none');
  expect(card.children).toHaveLength(4);
  expect(buttons.children.map(button => button.name)).toEqual([expect.stringMatching(/^ai-artifact-preview-/)]);
  chat.syncArtifacts(null, null);expect(status.properties.peek().text).toBe('Saved in chat');expect(buttons.properties.peek().display).toBe('flex');
  initial.summary='Edited elsewhere';(buttons.children[0] as UIKit.Container).dispatchEvent({type:'click'} as never);
  expect(preview).toHaveBeenCalledWith(expect.objectContaining({summary:'Floor layout'}));
- chat.syncArtifacts(reloaded, null);expect(status.properties.peek().text).toBe('Active preview');expect(buttons.properties.peek().display).toBe('none');
+ chat.syncArtifacts(reloaded, null);expect(status.properties.peek().text).toBe('Showing in your room');expect(buttons.properties.peek().display).toBe('none');
  chat.syncArtifacts(null,reloaded);expect(status.properties.peek().text).toBe('Applied');
  chat.clear();messages.dispose();
 });
