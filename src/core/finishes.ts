@@ -167,6 +167,9 @@ const GOODS: Record<'wood' | 'stone' | 'fabric' | 'metal', LookGroup> = {
 export const goodsLooks = (cloth: boolean): LookGroup[] =>
   cloth ? [GOODS.fabric, wallGroup('paint')] : [wallGroup('paint'), GOODS.wood, GOODS.stone, GOODS.metal];
 
+/** What a door can be. */
+export const DOOR_LOOKS: LookGroup[] = [wallGroup('paint'), GOODS.wood];
+
 const ALL = new Map([...FLOOR_LOOKS, ...WALL_LOOKS, PANELS, ...Object.values(GOODS)].flatMap((g) => g.looks).map((l) => [l.id, l.material]));
 
 export const isLibraryLook = (id: string): boolean => id.startsWith(LIBRARY);
@@ -240,7 +243,7 @@ function hold(plan: Plan, id: string): boolean {
 function prune(plan: Plan): void {
   const used = new Set<string | undefined>([plan.settings.defaultFloorMaterialId,
     ...plan.rooms.flatMap((r) => [r.floorMaterialId, r.ceilingMaterialId]),
-    ...plan.walls.map((w) => w.materialId), ...plan.fixtures.flatMap(fixtureMaterialIds)]);
+    ...plan.walls.map((w) => w.materialId), ...plan.openings.map((o) => o.materialId), ...plan.fixtures.flatMap(fixtureMaterialIds)]);
   for (const id of Object.keys(plan.materials)) if (isLibraryLook(id) && !used.has(id)) delete plan.materials[id];
 }
 
@@ -272,6 +275,17 @@ export function setWallLook(plan: Plan, target: string | null, id: string | null
     if (id) wall.materialId = id;
     else delete wall.materialId;
     wall.paint = null;
+  }
+  prune(plan);
+}
+
+/** Put a finish on one door, or on every planned one; null leaves it white. */
+export function setDoorLook(plan: Plan, target: string | null, id: string | null): void {
+  if (id !== null && !hold(plan, id)) return;
+  for (const o of plan.openings) {
+    if (o.type !== 'door' || o.locked || (target === null ? o.kind !== 'new' : o.id !== target)) continue;
+    if (id) o.materialId = id;
+    else delete o.materialId;
   }
   prune(plan);
 }

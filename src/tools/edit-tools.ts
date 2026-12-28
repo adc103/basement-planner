@@ -1131,7 +1131,9 @@ export class EditToolsSystem extends createSystem({
       if (!hit) return say(app, 'Point at a wall to add a window.');
       const { width, height, sill } = windowSize(app.getValue(AppState, 'windowSize'));
       const id = store.edit('Add window', (d) => addOpening(d, { wallId: hit.wall.id, type: 'window', offset: hit.along, width, height, sill }));
-      return say(app, id ? `${width} x ${height} in window added.` : 'No room for it there.', id ? 'done' : 'error', sound);
+      if (!id) return say(app, 'No room for it there.', 'error', sound);
+      this.openNew(app, id);
+      return say(app, `${width} x ${height} in window added.`, 'done', sound);
     }
     if (tool === Tool.Doors) {
       if (!hit) return say(app, 'Point at a wall to add a door.');
@@ -1142,12 +1144,9 @@ export class EditToolsSystem extends createSystem({
       const id = store.edit(isDoor ? 'Add door' : 'Add opening', (d) =>
         addOpening(d, { wallId, type: isDoor ? 'door' : 'opening', offset, width, height: DOOR_HEIGHT }),
       );
-      return say(
-        app,
-        id ? `${formatLength(width)} ${isDoor ? 'door' : 'opening'} added.` : 'No room for it there.',
-        id ? 'done' : 'error',
-        sound,
-      );
+      if (!id) return say(app, 'No room for it there.', 'error', sound);
+      this.openNew(app, id);
+      return say(app, `${formatLength(width)} ${isDoor ? 'door added. Pick its style and finish.' : 'opening added.'}`, 'done', sound);
     }
   }
 
@@ -1237,6 +1236,13 @@ export class EditToolsSystem extends createSystem({
     if (store.plan === before) return;
     this.clearSelection(app, id);
     say(app, `${name} deleted.`, 'deleted', this.soundAtDistance(aim.distance));
+  }
+
+  /** A door or window just placed: open its panel, as placing an object does. */
+  private openNew(app: Entity, id: string): void {
+    app.setValue(AppState, 'tool', Tool.Select);
+    this.selectItem(app, Selection.Door, id);
+    this.hintsResumeAt = performance.now() + 1000;
   }
 
   private selectItem(app: Entity, kind: (typeof Selection)[keyof typeof Selection], id: string): void {

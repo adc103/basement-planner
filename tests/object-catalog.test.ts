@@ -3,9 +3,10 @@ import { BUILTIN_MODELS, PICTURE_MODELS } from '../src/core/builtinModels';
 import { OBJECT_PRESETS, objectPreset, objectPresetDimensions, ownPresets, type ObjectPreset } from '../src/core/fixtures';
 import { WINDOW_SIZES } from '../src/core/openings';
 import { addOpening, placeFixture, swapFixture } from '../src/core/ops';
-import { createEmptyPlan, FixtureSchema, WallSchema } from '../src/core/plan';
+import { setDoorLook } from '../src/core/finishes';
+import { createEmptyPlan, FixtureSchema, OpeningSchema, WallSchema } from '../src/core/plan';
 import { compileFixtureModel, disposeFixtureModel } from '../src/plan/fixture-models';
-import { windowBars } from '../src/plan/window-view';
+import { doorFrameBars, doorLeafBars, LEAF_IN, windowBars } from '../src/plan/openings-view';
 import { modelPicture } from '../src/ui/model-picture';
 
 type Volume = Extract<ObjectPreset, { shape: 'rect' | 'box' }>;
@@ -101,5 +102,38 @@ describe('windows', () => {
     const { width, height, sill } = WINDOW_SIZES.find((w) => w.id === 'egress')!;
     expect(sill).toBeLessThanOrEqual(44);
     expect(((width - 6) * (height - 6)) / 144).toBeGreaterThan(5.7);
+  });
+});
+
+describe('doors', () => {
+  it('hangs a leaf that fits inside its frame in every style, with glass only in a glass one', () => {
+    for (const look of ['panel', 'flat', 'glass'] as const)
+      for (const width of [18, 30, 36]) {
+        const { leaf, inset, glass, lever } = doorLeafBars(width, 80, look);
+        for (const { at, size } of [...leaf, ...inset, ...glass]) {
+          expect(at[0] - size[0] / 2).toBeGreaterThanOrEqual(-1e-9);
+          expect(at[0] + size[0] / 2).toBeLessThanOrEqual(width - 1.5);
+          expect(at[1] + size[1] / 2).toBeLessThanOrEqual(80 - 0.75);
+          expect(size[2]).toBeLessThanOrEqual(LEAF_IN);
+        }
+        expect(glass.length).toBe(look === 'glass' ? 1 : 0);
+        expect(inset.length).toBe(look === 'panel' ? 2 : 0);
+        expect(lever.length).toBe(6);
+      }
+    // The frame leaves the way through clear.
+    for (const { at, size } of doorFrameBars(32, 80, 4.5))
+      expect(Math.abs(at[0]) - size[0] / 2 >= 15 || at[1] - size[1] / 2 >= 79).toBe(true);
+  });
+  it('finishes one door or every planned one, and keeps it through a save', () => {
+    const plan = createEmptyPlan();
+    plan.openings = ['a', 'b', 'c'].map((id, i) => OpeningSchema.parse({ id, wallId: 'w', type: i === 2 ? 'window' : 'door', offset: 20, width: 30, height: 80 }));
+    plan.openings[1]!.kind = 'existing';
+    setDoorLook(plan, 'a', 'look-wood-walnut');
+    expect(Object.keys(plan.materials)).toEqual(['look-wood-walnut']);
+    setDoorLook(plan, null, 'look-navy-paint');
+    expect(plan.openings.map((o) => o.materialId)).toEqual(['look-navy-paint', undefined, undefined]);
+    expect(OpeningSchema.parse(JSON.parse(JSON.stringify(plan.openings[0])))).toMatchObject({ materialId: 'look-navy-paint', look: 'panel' });
+    setDoorLook(plan, 'a', null);
+    expect(plan.materials).toEqual({});
   });
 });

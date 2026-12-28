@@ -105,28 +105,60 @@ export function prismPositions(prisms: WallPrism[], t: PlanTransform, floorY = 0
   return new Float32Array(out);
 }
 
-/** Outline segments (pairs of points) for the visible edges of each prism. */
+/**
+ * Outline segments (pairs of points) for the visible edges of each wall. A
+ * wall is cut into blocks round its doors and windows; where two of its blocks
+ * meet the face runs straight on, so an edge they share is not drawn.
+ */
 export function prismEdges(prisms: WallPrism[], t: PlanTransform, floorY = 0, ranges?: Map<string, [number, number]>): Float32Array {
   const out: number[] = [];
   const push = (p: { x: number; z: number }, h: number) => out.push(p.x, floorY + h * INCH_M, p.z);
-  for (const pr of prisms) {
+  const at = (p: Vec2) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
+  for (const blocks of wallRuns(prisms)) {
     const start = out.length;
-    const w = pr.poly.map((p) => planToWorld(t, p));
-    for (let i = 0; i < w.length; i++) {
-      const p = w[i];
-      const q = w[(i + 1) % w.length];
-      push(p, pr.z1);
-      push(q, pr.z1);
-      push(p, pr.z0);
-      push(q, pr.z0);
-      push(p, pr.z0);
-      push(p, pr.z1);
+    const upright = new Map<string, { p: Vec2; ends: number[] }>();
+    const level = new Map<string, { p: Vec2; q: Vec2; z: number }>();
+    for (const { poly, z0, z1 } of blocks)
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length], a = at(p), b = at(q);
+        const line = upright.get(a);
+        if (line) line.ends.push(z0, z1);
+        else upright.set(a, { p, ends: [z0, z1] });
+        for (const z of [z1, z0]) {
+          const key = `${a < b ? `${a}|${b}` : `${b}|${a}`}|${Math.round(z * 100)}`;
+          if (!level.delete(key)) level.set(key, { p, q, z });
+        }
+      }
+    for (const { p, q, z } of level.values()) {
+      push(planToWorld(t, p), z);
+      push(planToWorld(t, q), z);
+    }
+    // Heights in order pair up into the stretches only one block has.
+    for (const { p, ends } of upright.values()) {
+      ends.sort((a, b) => a - b);
+      const w = planToWorld(t, p);
+      for (let i = 0; i < ends.length; i += 2)
+        if (ends[i + 1] - ends[i] > 0.01) {
+          push(w, ends[i]);
+          push(w, ends[i + 1]);
+        }
     }
     if (ranges) {
-      const prior = ranges.get(pr.wallId);
+      const prior = ranges.get(blocks[0].wallId);
       if (prior) prior[1] = out.length;
-      else ranges.set(pr.wallId, [start, out.length]);
+      else ranges.set(blocks[0].wallId, [start, out.length]);
     }
   }
   return new Float32Array(out);
+}
+
+/** The blocks of each wall together, in order. */
+export function wallRuns(prisms: WallPrism[]): WallPrism[][] {
+  const runs: WallPrism[][] = [];
+  for (const prism of prisms) {
+    const last = runs.at(-1);
+    if (last && last[0].wallId === prism.wallId) last.push(prism);
+    else runs.push([prism]);
+  }
+  return runs;
 }

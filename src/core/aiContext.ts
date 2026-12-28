@@ -241,6 +241,7 @@ export function buildAIContext(
     scanned: o.fromScan,
     hinge: o.hinge,
     swing: o.swing,
+    ...(o.type === 'door' && { look: o.look, materialId: o.materialId }),
     locked: o.locked,
   }));
   const links=new Map(detectedObjects.map(o=>[o,importedFixture(plan,o)?.id]));

@@ -20,6 +20,7 @@ check('second wall lands on a whole foot', /^8' 0" wall added/.test(state(app).m
 await pinch(C[3]);
 await pinch(C[0]);
 check('loop closes into four walls', state(app).walls === 4, `walls=${state(app).walls}`);
+check('and into a room, with its size', /Room 1 closed: \d+ sq ft/.test(state(app).message), state(app).message);
 
 // Type 12 ft for the front wall: the side wall slides, the room stays square.
 setState(app, 'tool', 'select');
@@ -45,8 +46,8 @@ setState(app, 'tool', 'rooms');
 await aim({ x: 0.2, y: 0, z: -2.4 });
 await sleep(400);
 const hover = floorState();
-check('aiming outlines four inside edges and shows area without naming', hover.roomOutline?.visible &&
-  hover.roomOutline.vertices === 8 && state(app).dimensionHudCount > 0 && !hover.roomNames.length, JSON.stringify(hover.roomOutline));
+check('aiming outlines four inside edges and shows area without selecting', hover.roomOutline?.visible &&
+  hover.roomOutline.vertices === 8 && state(app).dimensionHudCount > 0 && state(app).selectedKind !== 'room', JSON.stringify(hover.roomOutline));
 await aim({ x: 0, y: 0, z: -0.55 });
 await sleep(400);
 check('open floor has no room outline', !floorState().roomOutline?.visible);

@@ -81,5 +81,14 @@ describe('prism mesh', () => {
 
   it('outlines each prism with 3 segments per footprint edge', () => {
     expect(prismEdges([box], IDENTITY).length / 6).toBe(12);
+    // A wall in three blocks round a window reads as one box with a hole: no lines up the wall beside it.
+    const at = (x0: number, x1: number, z0: number, z1: number) =>
+      ({ wallId: 'w', poly: [{ x: x0, y: 0 }, { x: x1, y: 0 }, { x: x1, y: 4 }, { x: x0, y: 4 }], z0, z1 });
+    const edges = prismEdges([at(0, 40, 0, 96), at(40, 80, 0, 48), at(40, 80, 72, 96), at(80, 120, 0, 96)], IDENTITY);
+    const beside: number[][] = [];
+    for (let i = 0; i < edges.length; i += 6)
+      if (Math.abs(edges[i]! - 40 * 0.0254) < 1e-4 && Math.abs(edges[i + 3]! - edges[i]!) < 1e-4 && edges[i + 1] !== edges[i + 4])
+        beside.push([edges[i + 1]! / 0.0254, edges[i + 4]! / 0.0254].map(Math.round));
+    expect(beside).toEqual([[48, 72], [48, 72]]);
   });
 });

@@ -43,7 +43,7 @@ describe('proposal plan check', () => {
   it('finds a new or moved door swinging into furniture that stays put', () => {
     const door = (offset: number, swing: 'left' | 'right' = 'left'): Proposal['changes'][number] => ({
       kind: 'addOpening',
-      opening: { type: 'door', wallId: 'partition', offset, width: 32, height: 80, swing, sill: 0, hinge: 'a', kind: 'new' },
+      opening: { type: 'door', wallId: 'partition', offset, width: 32, height: 80, swing, sill: 0, hinge: 'a', kind: 'new', look: 'panel' },
     });
     // The office table is at y 105-135, west of the partition.
     expect(check([door(120)])).toEqual(["The door's swing hits the table."]);

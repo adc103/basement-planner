@@ -39,7 +39,7 @@ import { FINISH_COLORS } from '../core/plan2d.js';
 import { resolveRooms } from '../core/rooms.js';
 import { INCH_M } from '../core/units.js';
 import { demoPlan, fixtureWallsPlan } from '../app/demo-plan.js';
-import { prismEdges, prismPositions } from '../core/prismMesh.js';
+import { prismEdges, prismPositions, wallRuns } from '../core/prismMesh.js';
 import {
   computeFootprints,
   wallFootprints,
@@ -1058,9 +1058,9 @@ function coloredGeometry(
     const rgb = [color.r, color.g, color.b];
     for (let i = 0; i < colors.length; i += 3) colors.set(rgb, i);
   } else {
-    for (const prism of prisms) {
-      const end = offset + vertices([prism], PLAN_SPACE).length;
-      color.setHex(paints.get(prism.wallId) ?? fallback);
+    for (const run of wallRuns(prisms)) {
+      const end = offset + vertices(run, PLAN_SPACE).length;
+      color.setHex(paints.get(run[0].wallId) ?? fallback);
       const rgb = [color.r, color.g, color.b];
       for (; offset < end; offset += 3) colors.set(rgb, offset);
     }

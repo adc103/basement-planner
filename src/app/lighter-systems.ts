@@ -1,5 +1,5 @@
 import { profiler } from './frame-profiler.js';
-import { skipInnerHitTests } from '../ui/panel-hit-tests.js';
+import { skipEmptyTouchTests, skipInnerHitTests } from '../ui/panel-hit-tests.js';
 import { PanelUISystem, SceneUnderstandingSystem, UIKitDocument, type Object3D, type World } from '@iwsdk/core';
 
 /** Frames between full scene walks for UIKit documents (a new scene-asset panel waits at most this long). */
@@ -20,7 +20,7 @@ export const lighterSystems = { documents: 0, documentsUpdated: 0 };
  *   documents are found again every DOCUMENT_REFRESH_FRAMES frames (and when a
  *   panel entity is added or one is disposed), and only shown ones update; a
  *   hidden panel catches up on its first frame back.
- *   Each panel found is also trimmed for hit tests once (skipInnerHitTests).
+ *   Each panel found is also trimmed for hit tests once (skipInnerHitTests, skipEmptyTouchTests).
  * - SceneUnderstanding re-reads every detected plane and mesh each frame. The
  *   app uses them to align and to read the room, never to hold something to an
  *   anchor (no XRAnchor component), so every third frame is plenty.
@@ -58,6 +58,7 @@ export function lightenSystems(world: World): void {
             labels.set(doc, `panel: ${panelName(doc)}`);
             // Once per panel, after the systems have attached their listeners.
             skipInnerHitTests(doc);
+            skipEmptyTouchTests(doc);
           }
         profiler.end(token);
       }
