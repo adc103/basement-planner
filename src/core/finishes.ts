@@ -151,7 +151,7 @@ const GOODS: Record<'wood' | 'stone' | 'fabric' | 'metal', LookGroup> = {
     cloth('navy-cloth', 'Navy', '#33445f', '#25334a'),
     cloth('green-cloth', 'Forest', '#4b5f4c', '#3a4b3b'),
     cloth('rust-cloth', 'Rust', '#a45b3a', '#87482c'),
-    hide('brown-leather', 'Brown leather', '#6f4732'),
+    hide('brown-leather', 'Brown hide', '#6f4732'),
     hide('tan-leather', 'Tan leather', '#a8754c'),
     hide('black-leather', 'Black leather', '#232224'),
   ] },

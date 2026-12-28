@@ -120,12 +120,19 @@ orbs, and boxes and hidden areas side and corner **resize** orbs, a top orb for
 height and a flat **turn** puck. Hold an orb (trigger, pinch or grip) and move.
 A move that has started keeps going even if the pointer crosses a panel.
 
+### Finishing furniture
+
+Select a planned item and open **Finish**. Pick the part (a vanity has **Top**,
+**Cabinet** and **Handles**; a couch has **Body**, **Cushions** and **Legs**), then a
+paint, wood, stone, metal or fabric. **Matte**, **Satin** and **Polished** set how shiny
+it is. **Use on all cabinets** gives every planned cabinet the same finish, and works for
+tops and handles too. **Remove** puts the part back as it came. An item Ask AI built from
+code is finished whole.
+
 ### Trying room finishes
 
 Point at a floor swatch for a moment to preview it in the selected room.
-Move away to restore the current floor, or tap to apply it. **Default** uses
-the finish from **Add → Floor**. With no default, **None** clears
-the room finish. The selected room can preview a hidden floor layer without
+Move away to restore the current floor, or tap to apply it. The selected room can preview a hidden floor layer without
 changing your View settings. For measured open joists, tap a paint swatch
 to see the depth-based ceiling preview.
 

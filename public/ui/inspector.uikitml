@@ -349,7 +349,7 @@
       <Button class="tactile" id="fin-turn" variant="secondary"><ButtonLabel>Turn 90°</ButtonLabel></Button>
       <Button class="tactile" id="fin-all" variant="secondary"><ButtonLabel id="fin-all-label">Use in every room</ButtonLabel></Button>
       <Button class="tactile" id="fin-clear" variant="secondary"><ButtonLabel>Remove</ButtonLabel></Button>
-      <Button class="tactile" id="fin-describe" variant="secondary"><ButtonLabel>Describe your own</ButtonLabel></Button>
+      <Button class="tactile" id="fin-describe" style="flex-shrink: 0" variant="secondary"><ButtonLabel>Describe your own</ButtonLabel></Button>
     </div>
     <div id="fixture-row" style="flex-direction: column; gap: 4px; display: none">
       <div id="fixture-width-row" class="row dimension">
