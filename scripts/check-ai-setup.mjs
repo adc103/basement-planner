@@ -65,7 +65,7 @@ export default async function checkAISetup({ page, frame }) {
     await status.filter({ hasText: 'Connection worked.' }).waitFor({ timeout: 8000 });
     assert.equal(calls, 1);
     await save.click();
-    await status.filter({ hasText: 'Ask AI will use this provider.' }).waitFor();
+    await status.filter({ hasText: 'AI settings saved and the connection works.' }).waitFor();
     const stored = await provider.evaluate((el) => el.ownerDocument.defaultView.localStorage.getItem('bp:ai-config:v1'));
     assert.deepEqual(JSON.parse(stored), { provider: 'custom', model: 'example-vision', baseUrl: 'https://planner-ai-test.invalid/v1', apiKey: 'mock-custom-key', sttModel:'example-transcribe', ttsModel:'example-speech', ttsVoice:'custom-voice' });
     await runtime.getByRole('button', { name: 'Clear key' }).click();
