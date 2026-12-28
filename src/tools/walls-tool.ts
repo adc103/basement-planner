@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { feedback } from '../input/feedback.js';
@@ -98,7 +99,7 @@ export class WallsToolSystem extends createSystem({
 
     this.band = new Mesh(
       new BufferGeometry(),
-      new MeshBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: 0.14, depthWrite: false }),
+      new MeshBasicMaterial({ color: ROOM_COLOR.aligned, transparent: true, opacity: 0.14, depthWrite: false }),
     );
     this.band.name = 'WallsPreview';
     this.band.frustumCulled = false;
@@ -106,7 +107,7 @@ export class WallsToolSystem extends createSystem({
     this.addObject(this.band);
     this.outline = new LineSegments(
       new BufferGeometry(),
-      new LineBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: 0.95 }),
+      new LineBasicMaterial({ color: ROOM_COLOR.aligned, transparent: true, opacity: 0.95 }),
     );
     this.outline.name = 'WallsPreviewOutline';
     this.outline.frustumCulled = false;
@@ -115,7 +116,7 @@ export class WallsToolSystem extends createSystem({
 
     this.guides = new LineSegments(
       new BufferGeometry(),
-      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+      new LineDashedMaterial({ color: ROOM_COLOR.neutral, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
     );
     this.guides.name = 'WallsGuides';
     this.guides.frustumCulled = false;
@@ -162,7 +163,7 @@ export class WallsToolSystem extends createSystem({
 
   private floorMark(name: string, inner: number, outer: number): Mesh<RingGeometry, MeshBasicMaterial> {
     const mark = new Mesh(new RingGeometry(inner, outer, 40), new MeshBasicMaterial({
-      color: 0x75f4cc, transparent: true, depthWrite: false, depthTest: false, toneMapped: false,
+      color: ROOM_COLOR.aligned, transparent: true, depthWrite: false, depthTest: false, toneMapped: false,
     }));
     mark.name = name;
     mark.rotation.x = -Math.PI / 2;

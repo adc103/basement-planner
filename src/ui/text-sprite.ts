@@ -1,3 +1,6 @@
+import { appContext } from '../app/context.js';
+import { worldToPlan } from '../core/alignment.js';
+import { roomSight } from '../plan/wall-sight.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import { CanvasTexture, LinearFilter, Sprite, SpriteMaterial, Vector3 } from '@iwsdk/core';
 
@@ -118,7 +121,12 @@ export function scaleReadable(head: { x: number; y: number; z: number }): void {
     // Labels across the basement (seen through ghost walls) fade out: the rooms around you keep theirs.
     // An owner dims its own label with userData.alpha (0-1).
     const fade = Math.min(1, Math.max(0, (FADE_OUT_M - dist) / (FADE_OUT_M - FADE_FROM_M)));
-    s.material.opacity = fade * ((s.userData.alpha as number | undefined) ?? 1);
+    // Walls hide it too (`userData.through`: how many it still shows behind, none unless its owner says).
+    const from = roomSight.sight && worldToPlan(appContext().transform, p, spot);
+    const goal = !from || roomSight.sight!.clear(roomSight.head, from.x, from.y, (s.userData.through as number | undefined) ?? 0) ? 1 : 0;
+    const now = (s.userData.inSight as number | undefined) ?? goal;
+    const seen = s.userData.inSight = now + Math.max(-.12, Math.min(.12, goal - now));
+    s.material.opacity = fade * seen * ((s.userData.alpha as number | undefined) ?? 1);
   }
   declutter(head);
 }
@@ -126,6 +134,7 @@ export function scaleReadable(head: { x: number; y: number; z: number }): void {
 const FADE_FROM_M = 6;
 const FADE_OUT_M = 8;
 const tmp = new Vector3();
+const spot = { x: 0, y: 0 };
 
 /**
  * Labels that would cover each other as seen from `head` (a measurement in

@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { PANEL_IDS } from '../input/panel-pointer.js';
 import { say } from '../app/say.js';
 import { registerSpatialTool, type ToolContext } from './tool-host.js';
@@ -28,7 +29,7 @@ export const ROOM_NAMES = [
   'Utility',
   'Room',
 ];
-const LABEL_Y_M = 0.08;
+const LABEL_Y_M = 0.17; // clear of the floor at full size (labels grow with distance)
 
 /**
  * Rooms tool: pinch the floor inside an area closed in by walls to name it
@@ -46,7 +47,7 @@ export class RoomsToolSystem extends createSystem({
   private pressed?: RoomTargets;
   private readonly labelPos = new Vector3();
   private readonly outline = new LineSegments(new BufferGeometry(),
-    new LineBasicMaterial({ color: 0x75f4cc, transparent: true, opacity: .95, depthWrite: false, toneMapped: false }));
+    new LineBasicMaterial({ color: ROOM_COLOR.aligned, transparent: true, opacity: .95, depthWrite: false, toneMapped: false }));
   private readonly vertices: number[] = [];
   private highlighted?: RoomFace;
   private labels!: Group;
@@ -139,7 +140,7 @@ export class RoomsToolSystem extends createSystem({
       const face = faceAt(targets.faces, this.point);
       this.highlight(face);
       const hint = face ? targets.byFace.get(face)!.hint : 'Open floor - Close the walls first';
-      this.ring.showRing(spot.x, spot.z, face ? 0x75f4cc : 0xffb568);
+      this.ring.showRing(spot.x, spot.z, face ? ROOM_COLOR.aligned : ROOM_COLOR.warn);
       dimensionHud.show(0, hint, this.labelPos.set(spot.x, .28, spot.z), .055);
     } else {
       this.ring.hide();
@@ -225,6 +226,7 @@ export class RoomsToolSystem extends createSystem({
       const at = planToWorld(transform, face.center);
       const label = makeTextSprite(`${room.name}  ${face.areaSqFt.toFixed(0)} sq ft`, 0.07);
       label.position.set(at.x, LABEL_Y_M, at.z);
+      label.userData.through = 1; // the room next to you is named, the ones past it are not
       this.labels.add(label);
     }
   }

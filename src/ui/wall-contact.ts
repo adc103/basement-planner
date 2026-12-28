@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { reducedMotion } from './motion-preference.js';
 import {
   BufferAttribute, BufferGeometry, DepthOccludable, Mesh, MeshBasicMaterial,
@@ -23,7 +24,7 @@ export class WallContact {
   private readonly positions = new BufferAttribute(this.xyz, 3).setUsage(35048);
   private readonly geometry = new BufferGeometry();
   private readonly material = new MeshBasicMaterial({
-    color: 0xa4edff, opacity: 0.78, transparent: true, depthWrite: false, toneMapped: false,
+    color: ROOM_COLOR.pick, opacity: 0.78, transparent: true, depthWrite: false, toneMapped: false,
   });
   private readonly mesh = new Mesh(this.geometry, this.material);
   private readonly entity: Entity;

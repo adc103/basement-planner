@@ -1,4 +1,6 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { MotionBudget } from '../core/contact-motion.js';
+import { WallSight } from './wall-sight.js';
 import { ArchitectureMotion } from './architecture-motion.js';
 import { ProceduralMaterialCache, applyPhysicalUV, physicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
@@ -17,6 +19,7 @@ import {
   Color,
   ShapeUtils,
   Vector2,
+  Vector3,
   createSystem,
   DoubleSide,
   FrontSide,
@@ -29,7 +32,7 @@ import {
   type Entity,
 } from '@iwsdk/core';
 import { CUTOUT_DEFAULT_COLOR, createEmptyPlan, FINISHES, type Finish, type Plan } from '../core/plan.js';
-import { planToWorld, type PlanTransform } from '../core/alignment.js';
+import { planToWorld, worldToPlan, type PlanTransform } from '../core/alignment.js';
 import { PLAN_SPACE, planSpace, planSpaceEntity, roomState } from '../app/plan-space.js';
 import { wallEnds } from '../core/ops.js';
 import { FINISH_COLORS } from '../core/plan2d.js';
@@ -157,6 +160,10 @@ export class PlanViewSystem extends createSystem({
   private display: string | null = null;
 
   private readonly motion = new ArchitectureMotion();
+  private readonly sight = new WallSight();
+  private readonly headAt = new Vector3();
+  private readonly headInPlan = { x: 0, y: 0 };
+  private outlineLayers: LineSegments[] = [];
 
   init(): void {
     this.cleanupFuncs.push(appContext().session.store.subscribe((_plan, reason) => {
@@ -170,6 +177,7 @@ export class PlanViewSystem extends createSystem({
     this.plannedEntity = this.world.createTransformEntity(this.planned.mesh, { parent });
     this.plannedEntity.addComponent(DepthOccludable, { mode: OcclusionShadersMode.MinMaxSoftOcclusion });
     this.real = this.makeLayer('RealWalls', this.realMat);
+    this.outlineLayers = [this.planned.edges, this.real.edges];
     this.realHoled = new Mesh(new BufferGeometry(), this.realMat.clone());
     (this.realHoled.material as MeshStandardMaterial).side = DoubleSide;
     this.realHoled.name = 'RealWallsWithCutouts';
@@ -191,7 +199,7 @@ export class PlanViewSystem extends createSystem({
     this.cleanupFuncs.push(() => trimEntity.dispose({ disposeResources: false }));
     this.removed = new LineSegments(
       new BufferGeometry(),
-      new LineBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.85 }),
+      new LineBasicMaterial({ color: ROOM_COLOR.remove, transparent: true, opacity: 0.85 }),
     );
     this.removed.name = 'RemovedWallsEdges';
     this.removed.renderOrder = RENDER_ORDER.removedWalls;
@@ -291,7 +299,7 @@ export class PlanViewSystem extends createSystem({
     this.highlights = new LineSegments(
       new BufferGeometry(),
       new LineBasicMaterial({
-        color: 0x45f5bb,
+        color: ROOM_COLOR.aligned,
         depthTest: false,
         depthWrite: false,
         transparent: true,
@@ -301,7 +309,7 @@ export class PlanViewSystem extends createSystem({
     this.removedHighlights = new LineSegments(
       new BufferGeometry(),
       new LineBasicMaterial({
-        color: 0xff8d82,
+        color: ROOM_COLOR.remove,
         depthTest: false,
         depthWrite: false,
         transparent: true,
@@ -553,7 +561,7 @@ export class PlanViewSystem extends createSystem({
       const count = before || blending ? old.geometry.getAttribute('position').count : this.removalVertices;
       old.geometry.setDrawRange(0,count);
       old.visible = count > 0;
-      old.material.color.setHex(before ? 0x85caff : 0xff8d82);
+      old.material.color.setHex(before ? ROOM_COLOR.selected : ROOM_COLOR.remove);
       old.material.opacity = blending ? .95*(1-fade!) : alpha;
       this.highlights.visible = !before && this.highlights.geometry.getAttribute('position').count > 0;
       this.highlights.material.opacity = blending ? .95*fade! : alpha;
@@ -624,6 +632,9 @@ export class PlanViewSystem extends createSystem({
         changedCuts,
       );
     }
+    this.player.head.getWorldPosition(this.headAt);
+    this.sight.update(inXR && roomState.ready && resolveDisplayStyle(display, inXR).ghost, plan,
+      worldToPlan(appContext().transform, this.headAt, this.headInPlan), delta, this.outlineLayers);
     if (motion) this.motion.bind(motion, this.planned, this.customWalls);
     this.motion.tick(delta);
     app.setValue(AppState, 'walls', plan.walls.length);
@@ -991,7 +1002,7 @@ export class PlanViewSystem extends createSystem({
     geo.computeVertexNormals();
     layer.mesh.geometry = geo;
     layer.mesh.userData.has = prisms.length > 0;
-    layer.edges.geometry = coloredGeometry([...prisms, ...outlineOnly], prismEdges, paint, 0x1f2937, layer === this.planned);
+    layer.edges.geometry = coloredGeometry([...prisms, ...outlineOnly], prismEdges, paint, 0x1f2937, true, true);
     layer.edges.visible = prisms.length + outlineOnly.length > 0;
     this.applyRealFill();
   }
@@ -1049,6 +1060,7 @@ function coloredGeometry(
   paints: Map<string, number>,
   fallback: number,
   track = false,
+  fades = false,
 ) {
   const ranges = track ? new Map<string, [number, number]>() : undefined;
   const positions = vertices(prisms, PLAN_SPACE, 0, ranges);
@@ -1067,9 +1079,16 @@ function coloredGeometry(
       for (; offset < end; offset += 3) colors.set(rgb, offset);
     }
   }
+  // An outline carries its own strength, so one behind another wall can fade (WallSight).
+  const size = fades ? 4 : 3;
+  let shades = colors;
+  if (fades) {
+    shades = new Float32Array((colors.length / 3) * 4).fill(1);
+    for (let i = 0, j = 0; i < colors.length; i += 3, j += 4) shades.set(colors.subarray(i, i + 3), j);
+  }
   const geometry = new BufferGeometry()
     .setAttribute('position', new BufferAttribute(positions, 3))
-    .setAttribute('color', new BufferAttribute(colors, 3));
+    .setAttribute('color', new BufferAttribute(shades, size));
   if (ranges) geometry.userData.wallRanges = ranges;
   return geometry;
 }

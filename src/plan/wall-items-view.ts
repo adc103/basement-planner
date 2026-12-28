@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { RENDER_ORDER } from './surface-style.js';
 import { isScriptModel } from '../core/proceduralModel.js';
 import { preparedCommands, preparedModelRevision } from './model-sandbox.js';
@@ -17,7 +18,7 @@ import { layerShown, reportDrawn } from '../app/show-layers.js';
 const OFF_FACE_M = 0.01;
 
 /**
- * Pictures Space Setup recognised on real walls (fixtureWallItems(plan)): a yellow
+ * Pictures Space Setup recognised on real walls (fixtureWallItems(plan)): a pale
  * outline on the wall face, in AR, so you can see what the scan found (and
  * plan around it).
  */
@@ -31,7 +32,7 @@ export class WallItemsViewSystem extends createSystem({
   private models?: Plan['models'];
   private revision = -1;
   private count = 0;
-  private mat = new LineBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.85 });
+  private mat = new LineBasicMaterial({ color: ROOM_COLOR.neutral, transparent: true, opacity: 0.6 });
 
   init(): void {
     this.root.name = 'WallItems';

@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { say } from '../app/say.js';
 import { editTarget } from '../app/edit-target.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
@@ -35,7 +36,7 @@ import { previewStatus } from '../capture/preview-status.js';
 const CLOSE_IN = 3;
 const COLOR = 0xf59e0b;
 /** Ring colour on a planned wall: a cut-out cannot go there. */
-const NOT_HERE = 0xef4444;
+const NOT_HERE = ROOM_COLOR.remove;
 
 /** The wall being drawn on, in room meters: node a, unit direction along it, and the face toward you. */
 interface Face {
@@ -102,7 +103,7 @@ export class CutoutToolSystem extends createSystem({
     );
     this.guides = new LineSegments(
       new BufferGeometry(),
-      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+      new LineDashedMaterial({ color: ROOM_COLOR.neutral, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
     );
     this.cursor = new Mesh(
       new RingGeometry(0.02, 0.032, 24),

@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { FloorPreview } from '../ui/floor-preview.js';
 import { crossedHeading, turnDelta } from '../core/edit-ruler.js';
 import { EditRulerView, FurnitureGuideView } from '../ui/furniture-guides.js';
@@ -137,12 +138,12 @@ import { formatLength, INCH_M } from '../core/units.js';
 import { footprintPoly, wallPrisms, type WallPrism } from '../core/wallGeometry.js';
 import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 
-const COLOR = { select: 0x38bdf8, delete: 0xef4444, door: 0x22c55e, blocked: 0xef4444 };
+const COLOR = { select: ROOM_COLOR.pick, delete: ROOM_COLOR.remove, door: ROOM_COLOR.aligned, blocked: ROOM_COLOR.remove };
 const DOOR_HEIGHT = 80;
 /** Snap reach grows with how far away you hold the thing: about 1.5 in per meter, at least 2 in. */
 const snapTolerance = (reachM: number) => Math.max(2, (reachM / INCH_M) * 0.04);
-const HANDLE_COLOR = 0x38bdf8;
-const HANDLE_HOVER = 0xfacc15;
+const HANDLE_COLOR = ROOM_COLOR.pick;
+const HANDLE_HOVER = ROOM_COLOR.held;
 
 /**
  * Shared by every drag: how far away it was grabbed (sets the snap reach and
@@ -2560,7 +2561,7 @@ export class EditToolsSystem extends createSystem({
     );
   }
 
-  private setHighlight(key: string, prisms: WallPrism[] | null, color = COLOR.select): void {
+  private setHighlight(key: string, prisms: WallPrism[] | null, color: number = COLOR.select): void {
     this.hoverKey = key;
     if (!prisms || !prisms.length) {
       this.highlight.visible = false;

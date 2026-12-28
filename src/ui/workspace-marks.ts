@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -62,7 +63,7 @@ export class WorkspaceMarks {
   private readonly tracker = new RightSelectTracker();
   private readonly path: MarkPoint[] = [];
   private readonly overlay = new Group();
-  private readonly material = new MeshBasicMaterial({ color: 0x46e2bc, side: DoubleSide });
+  private readonly material = new MeshBasicMaterial({ color: ROOM_COLOR.aligned, side: DoubleSide });
   private readonly savedStrokes = new Mesh(new BufferGeometry(), this.material);
   private readonly traceRibbon = new RibbonStroke(192);
   private readonly traceVectors = Array.from({ length: 192 }, () => new Vector3());
@@ -87,7 +88,7 @@ export class WorkspaceMarks {
     const points:number[]=[];
     for(const p of patch)points.push(p.x*INCH_M,p.z*INCH_M,p.y*INCH_M);
     this.cloud=new Points(new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(points),3)),
-      new PointsMaterial({color:0x58ffde,size:.008,depthWrite:false,transparent:true,opacity:.8}));
+      new PointsMaterial({color:ROOM_COLOR.aligned,size:.008,depthWrite:false,transparent:true,opacity:.8}));
     this.cloudEpoch=f.epoch;
     this.until=performance.now()+1200;
     planSpace.add(this.cloud);
