@@ -62,6 +62,8 @@ await aim({ x: .75, y: 1.65, z: -1.02 });
 await sleep(350);
 cli(['xr','set-select-value'], { device: RIGHT, value: 0 });
 await sleep(550);
+// A slow runner can take longer than the fixed pause to place it.
+for (let i = 0; i < 16 && state(app).selectedKind !== 'fixture'; i++) await sleep(250);
 const frameElevation = Number(state(app).selectionInfo.split(',')[1]);
 check('wall preview commits at press height and clears the guide', Math.abs(frameElevation - (1.2 / .0254 - 12)) < 1 &&
   !spatial().alignment.visible, state(app).selectionInfo);
