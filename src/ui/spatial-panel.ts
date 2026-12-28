@@ -6,9 +6,9 @@ import { createSystem, Euler, Quaternion, Vector3, type UIKit, type UIKitMLAsset
 
 const position = new Vector3(), viewer = new Vector3(), forward = new Vector3(), offset = new Vector3();
 const rotation = new Quaternion(), yaw = new Euler(0, 0, 0, 'YXZ');
-// The bottom-anchored left wrist dock is closer to the viewer than chat.
-// Summon chat on the right to keep its composer and review controls reachable.
-export const WORKSPACE_PLACEMENT = { distance: 0.92, elevation: 0.04, lateral: .42 };
+// Nearly in front of you. Just enough to the right that an options card fits beside it, on the left, with
+// both in view. The wrist dock is nearer than the window, so it is drawn and pressed first while raised.
+export const WORKSPACE_PLACEMENT = { distance: 0.92, elevation: 0.04, lateral: .15 };
 
 function heading(head: Object3D): void {
   head.getWorldQuaternion(rotation);

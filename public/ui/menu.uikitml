@@ -331,20 +331,19 @@
       </div>
     </div>
     <div id="dock-review" class="strip" style="display: none">
-      <div id="proposal-move-view" class="status" style="display: none">Proposed move</div>
+      <div id="proposal-move-view" class="tool-title">AI suggestion</div>
       <div class="groups" id="review-primary">
-        <Button class="tactile dock-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-revise" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+        <Button class="tactile half-button" id="proposal-apply" variant="primary"><ButtonLabel id="proposal-apply-label">Apply</ButtonLabel></Button>
+        <Button class="tactile half-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
       </div>
       <div class="groups" id="review-secondary">
-        <Button class="tactile dock-button" id="proposal-room" variant="secondary" style="width: 122px; padding-left: 4px; padding-right: 4px"><ButtonLabel id="proposal-room-label">View room</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-save-variant" variant="secondary"><ButtonLabel>Save layout</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="proposal-discard" variant="secondary"><ButtonLabel>Discard</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-compare" variant="secondary"><ButtonLabel id="proposal-compare-label">Show before</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-room" variant="secondary"><ButtonLabel id="proposal-room-label">Just look</ButtonLabel></Button>
+        <Button class="tactile third-button" id="proposal-revise" variant="secondary"><ButtonLabel>Ask AI</ButtonLabel></Button>
       </div>
-      <div class="groups" id="review-history">
-        <Button class="tactile dock-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo</ButtonLabel></Button>
-        <Button class="tactile dock-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
+      <div class="groups" id="review-history" style="display: none">
+        <Button class="tactile half-button" id="preview-undo" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon><ButtonLabel>Undo my change</ButtonLabel></Button>
+        <Button class="tactile half-button" id="preview-redo" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon><ButtonLabel>Redo</ButtonLabel></Button>
       </div>
     </div>
     <div id="dock-marking" class="groups" style="display: none">

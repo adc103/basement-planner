@@ -190,6 +190,9 @@ try {
     const id=state(app).selectedId;
     const chatPose=()=>state(workspace,'Transform').position;
     const poseBefore=chatPose();
+    // The choices open on the left, behind a raised wrist menu. Lower it, as you would to point at them.
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    await sleep(400);
     await send('Explore paint colors');
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
     check('assistant spawns one native spatial panel with color options',await waitUntil(()=>shown('spatial-swatch-1')&&shown('spatial-surface-dismiss')));
@@ -246,6 +249,8 @@ try {
     check('raised wrist returns when the keyboard closes',await waitUntil(()=>shown('ask-ai')&&!shown('key-send')));
     check('brief saves to the current plan',await waitUntil(()=>browser('surface-state',id).brief===brief));
     await clickUi('ai-more');
+    cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
+    await sleep(400);
     await send('Review a layout with sliders');
     check('advanced review opens with all operations and carries the brief',await waitUntil(()=>shown('spatial-check-1')&&shown('spatial-slider-more-5'))&&browser('status').calls.at(-1).designBrief===brief);
     const panel=cli(['ecs','find'],{namePattern:'^Spatial AI Surface$'}).result.entities[0].entityIndex;
@@ -256,10 +261,11 @@ try {
     check('Drop removes one operation and preserves manual slider adjustment',await waitUntil(()=>browser('surface-state',id).kept===2&&browser('surface-state',id).previewWidth===36));
     // The wrist dock is physically closer than the spatial surface. Lower
     // the left wrist just as a headset user would before reaching past it.
-    check('raised wrist exposes review controls',shown('review-history')&&shown('proposal-apply'));
+    await wrist();
+    check('raised wrist exposes review controls',shown('proposal-apply')&&shown('proposal-discard'));
     cli(['xr','set-transform'],{device:LEFT,position:{x:-0.3,y:0.9,z:-0.15}});
     check('lowering the wrist clears the dock while keeping the spatial review visible',
-      await waitUntil(()=>!shown('review-history')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
+      await waitUntil(()=>!shown('proposal-discard')&&!shown('proposal-apply')&&shown('spatial-slider-less-6')&&shown('spatial-apply-8')));
     // Require the real native pointer hit, not merely a listed UI target.
     const compareHit=await aimPanelControl('spatial-slider-less-6');
     await clickUi('spatial-slider-less-6');

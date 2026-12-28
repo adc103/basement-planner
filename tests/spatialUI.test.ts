@@ -86,7 +86,7 @@ describe('spatial surface contract',()=>{
   });
   it('keeps a visible workspace fixed and separates the surface sightline',()=>{
     const panel=new Group(),head=new Group(),chat=new Group();
-    head.position.set(0,1.6,0);chat.position.set(.42,1.4,-.92);
+    head.position.set(0,1.6,0);chat.position.set(.15,1.4,-.92);
     const before=chat.position.clone();
     placeSpatialSurface(panel,head,undefined,undefined,chat);
     expect(chat.position.equals(before)).toBe(true);

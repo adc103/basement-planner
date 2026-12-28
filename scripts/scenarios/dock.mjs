@@ -144,8 +144,8 @@ const toHead = [head.x - x, head.y - y, head.z - z];
 const [qx, qy, qz, qw] = transform.orientation;
 const face = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx ** 2 + qy ** 2)];
 const alignment = face.reduce((sum, n, i) => sum + n * toHead[i], 0) / Math.hypot(...toHead);
-check('the card opens to the right of the wrist dock and faces the viewer while looking down',
-  Math.abs(lateral - .42) < 0.04 && Math.abs(y - (head.y + 0.04)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
+check('the window opens nearly in front of you and faces you while looking down',
+  Math.abs(lateral - .15) < 0.04 && Math.abs(y - (head.y + 0.04)) < 0.05 && alignment > 0.995, `lateral ${lateral.toFixed(3)} m, facing ${alignment.toFixed(3)}`);
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 await clickUi('ai-transcript');
 check('single 3D keyboard opens with real QWERTY keys',shown().has('key-q')&&shown().has('key-send'));
@@ -228,19 +228,18 @@ await clickUi('ai-close');
   check('the dock top row holds Edit, Ask AI, Undo, Redo and Settings on one line', top.every(Boolean) && ys.every((y) => y === ys[0]), JSON.stringify(ys));
 }
 const reviewRows = [
-  ['review-primary', ['proposal-apply', 'proposal-revise', 'proposal-compare']],
-  ['review-secondary', ['proposal-save-variant', 'proposal-discard']],
-  ['review-history', ['preview-undo','preview-redo']],
+  ['review-primary', ['proposal-apply', 'proposal-discard']],
+  ['review-secondary', ['proposal-compare', 'proposal-room', 'proposal-revise']],
 ];
 for (const [row, ids] of reviewRows) {
   const layout = dockLayout(`#${row}`);
   const buttons = { panel: layout.panel, elements: ids.map((id) => dockLayout(`#${id}`).elements[0]).filter(Boolean) };
   const reviewTargets=shown();
   check(`all ${row} review buttons fit inside the 440px dock`,
-    buttons.panel.computedSize?.width === 440 && fits(buttons, ids) && ids.every((id) => row==='review-history'?buttons.elements.find(e=>e.id===id)?.state.displayed:reviewTargets.has(id)),
+    buttons.panel.computedSize?.width === 440 && fits(buttons, ids) && ids.every((id) => reviewTargets.has(id)),
     buttons.elements.map((el) => `${el.id}: center ${el.layout.relativeCenter}, size ${el.layout.size}, clipped ${el.state.clipped}`).join(' | '));
 }
-check('wrist preview history is disabled before a manual edit', ['preview-undo','preview-redo'].every(id=>dockLayout('#'+id).elements[0]?.state.disabled===true));
+check('Undo and Redo stay away until you change the suggestion', dockLayout('#review-history').elements[0]?.state.displayed === false);
 await clickUi('proposal-discard');
 await clickUi('group-room');
 t = shown();

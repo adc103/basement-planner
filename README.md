@@ -50,7 +50,7 @@ to alternate between your design and the real room. You can also use the
 switch on your wrist. **Done** restores your editing view and layer choices.
 No saved copy or AI proposal is needed.
 
-Choose **View → Saved layouts** to browse saved copies, or **View room** on an AI
+Choose **View → Saved layouts** to browse saved copies, or **See it in the room** on an AI
 proposal. Lower your wrist and point into the room. Pinch with your right
 hand or press the right trigger once to switch between the two views.
 Press again to switch back. A brief label tells you which view is showing.
@@ -58,7 +58,7 @@ Press again to switch back. A brief label tells you which view is showing.
 **Done** returns to your current layout with undo intact. **Open layout**
 switches to the saved design and resets undo. To make a checkpoint, choose
 **Save copy** while viewing your current layout. In an AI walkthrough,
-**Back to edit** returns to the proposal.
+**Adjust it** lets you drag the proposal, and **Just look** goes back.
 
 ### Choosing objects
 

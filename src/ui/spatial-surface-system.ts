@@ -61,7 +61,7 @@ export function placeSpatialSurface(
       const targetAngle = Math.atan2(target.dot(right), targetDepth);
       // Wide chat (920 px) and 400 px surface at the scene's authored scale.
       const gap = Math.atan2(0.4, Math.hypot(chat.x, chat.z)) + Math.atan2(0.18, Math.hypot(target.x, target.z)) + 0.06;
-      if (Math.abs(targetAngle - chatAngle) < gap) {
+      if (Math.abs(targetAngle - chatAngle) < gap || Math.abs(targetAngle) > 0.6) {
         // The side nearer to where you look: the other can be a blind turn away.
         const angle = Math.abs(chatAngle - gap) < Math.abs(chatAngle + gap) ? chatAngle - gap : chatAngle + gap;
         const radius = Math.hypot(target.x, target.z);

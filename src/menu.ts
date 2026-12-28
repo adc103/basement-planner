@@ -884,6 +884,9 @@ export class MenuSystem extends createSystem({
     }
     const undo = editTarget().canUndo,
       redo = editTarget().canRedo;
+    // In a suggestion they are yours only: nothing to show until you change something in it.
+    if (undo !== this.undoAvailable || redo !== this.redoAvailable)
+      this.doc?.getElementById('review-history')?.setProperties({ display: undo || redo ? 'flex' : 'none' });
     if (undo !== this.undoAvailable) {
       this.undoAvailable = undo;
       this.doc?.getElementById('undo')?.setProperties({ disabled: !undo });
@@ -940,7 +943,7 @@ export class MenuSystem extends createSystem({
       this.compareHintPending = canCompare;
       this.compareHintUntil = this.compareResultUntil = 0;
       this.walkthrough = walking;
-      this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Back to edit' : 'View room' });
+      this.doc?.getElementById<UIKit.Text>('proposal-room-label')?.setProperties({ text: walking ? 'Adjust it' : 'Just look' });
     }
     const hasHiddenRegions = effectivePlan.hiddenRegions.length > 0;
     if (hasHiddenRegions !== this.hasHiddenRegions) {
@@ -972,7 +975,7 @@ export class MenuSystem extends createSystem({
     if (reviewChanged) {
       this.reviewKey = reviewDisplay;
       this.doc?.getElementById<UIKit.Text>('proposal-move-view')?.setProperties({
-        display: move ? 'flex' : 'none', text: key === 'before' ? 'Original' : 'Proposed move',
+        text: key === 'before' ? move ? 'Original' : 'Before the change' : move ? 'Proposed move' : 'AI suggestion',
       });
       if (review.activeProposal) statusBus.clearTransient();
       this.doc?.getElementById('dock-tour')?.setProperties({ display: tour ? 'flex' : 'none' });

@@ -46,7 +46,7 @@ it('eases the authored panel scale on open and restores it when hidden',()=>{
 it('summons chat to the right of the raised left wrist while facing the viewer',()=>{
  const head=new Group(),panel=new Group();head.position.set(0,1.6,0);
  placePanelInFront(panel,head,WORKSPACE_PLACEMENT);
- expect(panel.position.x).toBeCloseTo(.42);expect(panel.position.z).toBeCloseTo(-.92);
+ expect(panel.position.x).toBeCloseTo(.15);expect(panel.position.z).toBeCloseTo(-.92);
  expect(panel.getWorldDirection(new Vector3()).x).toBeLessThan(0);
  expect(isPanelOutOfRange(panel,head)).toBe(false);
 });

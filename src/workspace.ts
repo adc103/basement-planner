@@ -737,7 +737,7 @@ export class WorkspaceSystem extends createSystem({
     const reviewDisplay = reviewKey + (move ? ':move' : '');
     if (reviewDisplay !== this.reviewKey) {
       this.reviewKey = reviewDisplay;
-      this.setText('ai-close-label', move ? 'Adjust in room' : reviewKey ? 'View room' : 'Done');
+      this.setText('ai-close-label', move ? 'Adjust in room' : reviewKey ? 'See it in the room' : 'Done');
       this.setText('ai-review-view', reviewKey === 'before' ? 'Original' : 'Proposed move');
       this.doc?.getElementById('ai-review-view')?.setProperties({display: move ? 'flex' : 'none'});
       this.doc?.getElementById('ai-review')?.setProperties({ display: reviewKey ? 'flex' : 'none' });
@@ -767,6 +767,9 @@ export class WorkspaceSystem extends createSystem({
     }
     const undo = !!reviewKey && editTarget().canUndo;
     const redo = !!reviewKey && editTarget().canRedo;
+    if (undo !== this.undoAvailable || redo !== this.redoAvailable)
+      for (const id of ['ai-proposal-undo', 'ai-proposal-redo'])
+        this.doc?.getElementById(id)?.setProperties({ display: undo || redo ? 'flex' : 'none' });
     if (undo !== this.undoAvailable) {
       this.undoAvailable = undo;
       this.doc?.getElementById('ai-proposal-undo')?.setProperties({ disabled: !undo });

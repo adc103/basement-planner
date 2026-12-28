@@ -93,8 +93,8 @@
       <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel class="review-label" id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel class="review-label" id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel class="review-label">Save layout</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-proposal-undo" size="sm" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon></Button>
-      <Button class="action tactile" id="ai-proposal-redo" size="sm" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon></Button>
+      <Button class="action tactile" id="ai-proposal-undo" size="sm" variant="secondary" style="display: none"><ButtonIcon><Undo2/></ButtonIcon></Button>
+      <Button class="action tactile" id="ai-proposal-redo" size="sm" variant="secondary" style="display: none"><ButtonIcon><Redo2/></ButtonIcon></Button>
       <Button class="action tactile" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel class="review-label">Discard</ButtonLabel></Button>
     </div>
     <Button id="ai-refine" class="tactile" size="sm" variant="secondary" style="display: none"><ButtonLabel>Refine around my edits</ButtonLabel></Button>
