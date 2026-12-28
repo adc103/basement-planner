@@ -96,7 +96,7 @@ it('rolls back a suggestion that would push a clear box into an obstacle', () =>
   const plan = createEmptyPlan();
   plan.fixtures.push(box(0, 60), box(-23.5, 0));
   const p = { x: 1, y: 0, yaw: 0 };
-  const fit = new FloorFit(plan, size);
+  const fit = new FloorFit(plan, size, '', false, 'chair'); // seats do not close up, which would settle it first
   expect(fit.align(p)).toBe('');
   expect(p.x).toBe(1);
   expect(fit.guides.label).toBe('');

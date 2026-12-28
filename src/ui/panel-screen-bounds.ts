@@ -19,6 +19,7 @@ export class PanelScreenBounds {
     this.view.copy(head.matrixWorld).invert();
   }
 
+  /** The corners of a flat thing `width` by `height` in its own space. A UIKit element's matrix already carries its size: 1 by 1. */
   panel(root: Object3D, width: number, height: number, bounds: ScreenBounds): boolean {
     root.updateWorldMatrix(true, false);
     this.panelView.multiplyMatrices(this.view, root.matrixWorld);
@@ -38,9 +39,9 @@ export class PanelScreenBounds {
     return true;
   }
 
-  hides(label: Object3D, bounds: ScreenBounds): boolean {
+  hides(label: Object3D, bounds: ScreenBounds, width = label.scale.x, height = label.scale.y): boolean {
     const p = label.getWorldPosition(this.corner).applyMatrix4(this.view);
     const depth = -p.z;
-    return depth > 0 && overlapsPanel(bounds, p.x / depth, p.y / depth, depth, label.scale.x / depth, label.scale.y / depth);
+    return depth > 0 && overlapsPanel(bounds, p.x / depth, p.y / depth, depth, width / depth, height / depth);
   }
 }

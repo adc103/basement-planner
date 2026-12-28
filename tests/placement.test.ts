@@ -48,7 +48,9 @@ it('checks oriented footprints and vertical separation, allowing edge contact', 
   const p = new FloorPlacement(plan, preset());
   p.aim({ x: 17, y: 0 });
   expect(p.warning).toBe('');
-  p.aim({ x: 16, y: 0 });
+  p.aim({ x: 16, y: 0 }); // a little over the edge closes up to it
+  expect([p.pose.x, p.warning]).toEqual([17, '']);
+  p.aim({ x: 12, y: 0 });
   expect(p.warning).toBe('Overlaps object');
   plan.fixtures[0].z = 24;
   const below = new FloorPlacement(plan, preset());

@@ -25,8 +25,8 @@ export function toastSlope(panels: readonly ScreenBounds[]): number {
   return under >= LOWEST ? under : over <= HIGHEST ? over : TOAST_SLOPE;
 }
 
-/** Reads where the open panels are from the head, for toastSlope. */
-export class ToastPlace {
+/** Where the open panels are, seen from the head. */
+export class OpenPanels {
   private readonly projection = new PanelScreenBounds();
   private readonly panels: { object: Object3D; root: UIKit.Component<any>; bounds: ScreenBounds }[] = [];
   private readonly open: ScreenBounds[] = [];
@@ -39,13 +39,19 @@ export class ToastPlace {
     }
   }
 
-  slope(head: Object3D): number {
+  read(head: Object3D): readonly ScreenBounds[] {
     this.open.length = 0;
     this.projection.start(head);
     for (const { object, root, bounds } of this.panels) {
       const size = object.visible ? root.size.peek() : undefined;
-      if (size && this.projection.panel(root, size[0] * 0.01, size[1] * 0.01, bounds)) this.open.push(bounds);
+      if (size && this.projection.panel(root, 1, 1, bounds)) this.open.push(bounds);
     }
-    return toastSlope(this.open);
+    return this.open;
+  }
+
+  /** Whether a mark in the room (this wide, in meters) is behind one of them, as of the last read. */
+  hides(mark: Object3D, size: number): boolean {
+    for (const bounds of this.open) if (this.projection.hides(mark, bounds, size, size)) return true;
+    return false;
   }
 }

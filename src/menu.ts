@@ -1,5 +1,5 @@
 import { PALETTE } from './ui/palette.js';
-import { ToastPlace } from './ui/toast-place.js';
+import { OpenPanels, toastSlope } from './ui/toast-place.js';
 import { panelPointers } from './input/panel-pointer.js';
 import { interaction } from './input/interaction-router.js';
 import { PanelReveal } from './core/edit-motion.js';
@@ -714,7 +714,7 @@ export class MenuSystem extends createSystem({
       this.doc?.getElementById(id)?.setProperties({ display: tour.count > 1 ? 'flex' : 'none' });
   }
 
-  private toastPlace?: ToastPlace;
+  private openPanels?: OpenPanels;
 
   private setTool(app: Entity, tool: ToolId): void {
     // While the plan's place is being restored (or is lost) only Align can work: it places the plan.
@@ -1165,8 +1165,8 @@ export class MenuSystem extends createSystem({
     if (toast) {
       this.player.head.getWorldPosition(this.head);
       this.player.head.getWorldQuaternion(this.headQuat);
-      this.toastPlace ??= new ToastPlace(this.world);
-      this.hintPos.set(0, this.toastPlace.slope(this.player.head) * 0.9, -0.9).applyQuaternion(this.headQuat).add(this.head);
+      this.openPanels ??= new OpenPanels(this.world);
+      this.hintPos.set(0, toastSlope(this.openPanels.read(this.player.head)) * 0.9, -0.9).applyQuaternion(this.headQuat).add(this.head);
       this.hints.show(1, toast, this.hintPos, 0.046, 0.64);
     } else this.hints.hide(1);
     this.hints.updateScale(this.player.head, delta);
