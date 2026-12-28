@@ -11,6 +11,7 @@ import {
   OpeningSchema,
   PAINTS,
   type Plan,
+  fixtureMaterialIds,
 } from './plan.js';
 import { ceilingFor } from './ceiling.js';
 import { resolveFixtureModel } from './builtinModels.js';
@@ -323,7 +324,7 @@ export function applyProposal(
             category: source.category, label: source.label || source.category,
             x: change.x, y: change.y, z: source.z, yaw: source.yaw,
             width: source.width, depth: source.depth, height: source.height,
-            materialId: source.materialId, assetId, relocatedFrom: source.id,
+            materialId: source.materialId, partMaterials: source.partMaterials, assetId, relocatedFrom: source.id,
           }, change.resultId);
           break;
         }
@@ -335,7 +336,7 @@ export function applyProposal(
           if (
             draft.walls.some((w) => w.locked && w.materialId === id) ||
             draft.rooms.some((r) => r.locked && (r.floorMaterialId === id || r.ceilingMaterialId === id)) ||
-            draft.fixtures.some((f) => f.locked && f.materialId === id)
+            draft.fixtures.some((f) => f.locked && fixtureMaterialIds(f).includes(id))
           )
             throw new Error('That material is used by a locked surface. Define a new material ID instead.');
           draft.materials[id] = change.material;
@@ -368,6 +369,7 @@ export function applyProposal(
               if (!fixture || fixture.locked) throw new Error('Choose a fixture that exists and is unlocked.');
               if (materialId) fixture.materialId = materialId;
               else delete fixture.materialId;
+              delete fixture.partMaterials;
             }
           }
           break;
@@ -442,6 +444,8 @@ export function applyProposal(
             ...rest,
             ...(assetId === undefined ? {} : { assetId: assetId ?? undefined }),
             ...(materialId === undefined ? {} : { materialId: materialId ?? undefined }),
+            // Finishes on single parts belong to the model and look being replaced.
+            ...(assetId === undefined && materialId === undefined ? {} : { partMaterials: undefined }),
             ...(attachment === undefined
               ? {}
               : {
@@ -638,7 +642,7 @@ function validatePreviewGeometry(plan: Plan, result: Plan): void {
   if (
     plan.walls.some((w) => w.locked && changedMaterial(w.materialId)) ||
     plan.rooms.some((r) => r.locked && (changedMaterial(r.floorMaterialId) || changedMaterial(r.ceilingMaterialId))) ||
-    plan.fixtures.some((f) => f.locked && changedMaterial(f.materialId))
+    plan.fixtures.some((f) => f.locked && fixtureMaterialIds(f).some(changedMaterial))
   )
     throw new Error('That would change a locked material.');
 
@@ -991,7 +995,7 @@ export class ProposalReview {
         d.settings.defaultFloorMaterialId,
         ...d.walls.map((w) => w.materialId),
         ...d.rooms.flatMap((r) => [r.floorMaterialId, r.ceilingMaterialId]),
-        ...d.fixtures.map((f) => f.materialId),
+        ...d.fixtures.flatMap(fixtureMaterialIds),
       ]);
       for (const id of ids) if (!used.has(id) && !this.base?.materials[id]) delete d.materials[id];
     });
@@ -1064,7 +1068,7 @@ export class ProposalReview {
         this.changedCeilings.add(room.id);
       }
     }
-    for (const fixture of after.fixtures) if (materialChanged(fixture.materialId)) this.changedFixtures.add(fixture.id);
+    for (const fixture of after.fixtures) if (fixtureMaterialIds(fixture).some(materialChanged)) this.changedFixtures.add(fixture.id);
     const changedModels = new Set(
       [...Object.keys(plan.models), ...Object.keys(after.models)].filter((id) => plan.models[id] !== after.models[id]),
     );

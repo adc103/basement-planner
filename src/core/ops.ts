@@ -826,6 +826,7 @@ export type FixturePatch = Partial<
     | 'kind'
     | 'assetId'
     | 'materialId'
+    | 'partMaterials'
   >
 > & { yaw?: number };
 
@@ -877,7 +878,7 @@ export function swapFixture(d: Draft<Plan>, id: string, preset: Extract<ObjectPr
   if (!f || f.shape !== preset.shape || f.category === 'soffit')
     throw new EditBlocked(preset.shape === 'box' ? 'That one stands on the floor. Pick something for the wall.' : 'That one goes on a wall. Pick something for the floor.');
   adjustFixture(d, id, objectPresetDimensions(d.settings, preset));
-  updateFixture(d, id, { category: preset.category, label: preset.label, assetId: preset.assetId, materialId: undefined });
+  updateFixture(d, id, { category: preset.category, label: preset.label, assetId: preset.assetId, materialId: undefined, partMaterials: undefined });
 }
 
 /** Move a volume fixture along its attachment, preserving shape and dimensions. */

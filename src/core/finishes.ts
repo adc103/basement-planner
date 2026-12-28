@@ -1,5 +1,7 @@
 import type { CustomMaterial } from './materials.js';
-import type { CeilingType, Finish, Plan, Room } from './plan.js';
+import { resolveFixtureModel } from './builtinModels.js';
+import { isScriptModel, type ProceduralModel } from './proceduralModel.js';
+import { fixtureMaterialIds, type CeilingType, type Finish, type Fixture, type Plan, type Room } from './plan.js';
 
 /**
  * The finishes you can pick from, for floors and walls. They are the same kind of thing Ask AI makes
@@ -118,17 +120,83 @@ export const CEILING_LOOKS: Record<CeilingType, LookGroup[]> = {
   drop: [PANELS],
 };
 
-const ALL = new Map([...FLOOR_LOOKS, ...WALL_LOOKS, PANELS].flatMap((g) => g.looks).map((l) => [l.id, l.material]));
+// Wide boards, so a tabletop is a few of them and a cabinet door is one.
+const board = make({ pattern: 'plank', tileWidthIn: 30, tileHeightIn: 96, rotationDeg: 90, roughness: 0.5, bumpStrength: 0.2 });
+const slab = make({ pattern: 'concrete', tileWidthIn: 40, tileHeightIn: 40, roughness: 0.25, bumpStrength: 0.02 });
+const cloth = make({ pattern: 'fabric', roughness: 0.95, bumpStrength: 0.6 });
+const hide = make({ pattern: 'solid', roughness: 0.45, bumpStrength: 0.2 });
+const metal = make({ pattern: 'solid', roughness: 0.3, metalness: 0.7, bumpStrength: 0 });
+const GOODS: Record<'wood' | 'stone' | 'fabric' | 'metal', LookGroup> = {
+  wood: { id: 'boards', label: 'Wood', looks: [
+    board('wood-oak', 'Oak', '#c9a477', '#a67c50'),
+    board('wood-light', 'Light oak', '#dcc7a5', '#bfa27a'),
+    board('wood-walnut', 'Walnut', '#7d583d', '#533824'),
+    board('wood-cherry', 'Cherry', '#9b5a3c', '#7a4028'),
+    board('wood-espresso', 'Espresso', '#4c3a2f', '#2f231c'),
+    board('wood-black', 'Black wood', '#35322f', '#23211f'),
+    board('butcher', 'Butcher block', '#c69a66', '#9b6d3d', { tileWidthIn: 1.75, tileHeightIn: 30 }),
+  ] },
+  stone: { id: 'stone', label: 'Stone', looks: [
+    slab('white-quartz', 'White quartz', '#efede9', '#e0ddd7'),
+    slab('marble', 'Marble', '#f1efeb', '#b3b1ad'),
+    slab('gray-quartz', 'Gray quartz', '#b9b8b4', '#9f9e9b'),
+    slab('sand-quartz', 'Sand quartz', '#d8cbb6', '#c2b196'),
+    slab('soapstone', 'Soapstone', '#4d5557', '#394042'),
+    slab('black-granite', 'Black granite', '#242528', '#45484d'),
+  ] },
+  fabric: { id: 'cloth', label: 'Fabric', looks: [
+    cloth('linen', 'Linen', '#d9d0bf', '#c4b9a4'),
+    cloth('gray-cloth', 'Gray', '#9a9b9a', '#838584'),
+    cloth('charcoal-cloth', 'Charcoal', '#4a4d51', '#393c40'),
+    cloth('navy-cloth', 'Navy', '#33445f', '#25334a'),
+    cloth('green-cloth', 'Forest', '#4b5f4c', '#3a4b3b'),
+    cloth('rust-cloth', 'Rust', '#a45b3a', '#87482c'),
+    hide('brown-leather', 'Brown leather', '#6f4732'),
+    hide('tan-leather', 'Tan leather', '#a8754c'),
+    hide('black-leather', 'Black leather', '#232224'),
+  ] },
+  metal: { id: 'metal', label: 'Metal', looks: [
+    metal('steel', 'Brushed steel', '#c2c7ca'),
+    metal('chrome', 'Chrome', '#dfe3e5', undefined, { roughness: 0.08 }),
+    metal('brass', 'Brass', '#c69c55'),
+    metal('bronze', 'Bronze', '#6b4d38'),
+    metal('black-metal', 'Black metal', '#2a2c2e', undefined, { metalness: 0.3, roughness: 0.5 }),
+  ] },
+};
+/** What a part of a piece of furniture can be covered in. */
+export const goodsLooks = (cloth: boolean): LookGroup[] =>
+  cloth ? [GOODS.fabric, wallGroup('paint')] : [wallGroup('paint'), GOODS.wood, GOODS.stone, GOODS.metal];
+
+const ALL = new Map([...FLOOR_LOOKS, ...WALL_LOOKS, PANELS, ...Object.values(GOODS)].flatMap((g) => g.looks).map((l) => [l.id, l.material]));
 
 export const isLibraryLook = (id: string): boolean => id.startsWith(LIBRARY);
-/** A library finish by ID, including the same one turned a quarter. */
-export function libraryLook(id: string): CustomMaterial | undefined {
-  if (!id.endsWith(TURNED)) return ALL.get(id);
-  const m = ALL.get(id.slice(0, -TURNED.length));
-  return m && { ...m, rotationDeg: (m.rotationDeg + 90) % 180 };
+
+/** How shiny a furniture finish is, as three plain choices. */
+export const SHINES = { matte: 0.85, satin: 0.35, polished: 0.07 } as const;
+export type Shine = keyof typeof SHINES;
+export const shineOf = (m: Pick<CustomMaterial, 'roughness'>): Shine => (m.roughness >= 0.6 ? 'matte' : m.roughness >= 0.18 ? 'satin' : 'polished');
+
+/** A library ID is its finish, then whether it is turned, then how shiny when that was chosen. */
+function split(id: string): { base: string; turned: string; shine?: Shine } {
+  const [, base, turned = '', shine] = /^(.+?)(-turned)?(?:-(matte|satin|polished))?$/.exec(id)!;
+  return { base: base!, turned, shine: shine as Shine | undefined };
 }
-export const turnedLook = (id: string): string => (id.endsWith(TURNED) ? id.slice(0, -TURNED.length) : id + TURNED);
-export const baseLook = (id: string): string => (isLibraryLook(id) && id.endsWith(TURNED) ? id.slice(0, -TURNED.length) : id);
+const join = (base: string, turned: string, shine?: Shine): string => base + turned + (shine ? '-' + shine : '');
+/** A library finish by ID, including the same one turned a quarter or made shinier. */
+export function libraryLook(id: string): CustomMaterial | undefined {
+  const { base, turned, shine } = split(id), m = ALL.get(base);
+  if (!m || (!turned && !shine)) return m;
+  return { ...m, ...(turned ? { rotationDeg: (m.rotationDeg + 90) % 180 } : {}), ...(shine ? { roughness: SHINES[shine] } : {}) };
+}
+export function turnedLook(id: string): string {
+  const { base, turned, shine } = split(id);
+  return join(base, turned ? '' : TURNED, shine);
+}
+export function shinedLook(id: string, shine: Shine): string {
+  const { base, turned } = split(id);
+  return join(base, turned, shine);
+}
+export const baseLook = (id: string): string => (isLibraryLook(id) ? split(id).base : id);
 /** Whether turning it changes anything you can see. */
 export const canTurn = (m: CustomMaterial): boolean => ['plank', 'tile', 'brick', 'stone'].includes(m.pattern);
 
@@ -172,7 +240,7 @@ function hold(plan: Plan, id: string): boolean {
 function prune(plan: Plan): void {
   const used = new Set<string | undefined>([plan.settings.defaultFloorMaterialId,
     ...plan.rooms.flatMap((r) => [r.floorMaterialId, r.ceilingMaterialId]),
-    ...plan.walls.map((w) => w.materialId), ...plan.fixtures.map((f) => f.materialId)]);
+    ...plan.walls.map((w) => w.materialId), ...plan.fixtures.flatMap(fixtureMaterialIds)]);
   for (const id of Object.keys(plan.materials)) if (isLibraryLook(id) && !used.has(id)) delete plan.materials[id];
 }
 
@@ -243,4 +311,83 @@ export function copyCeiling(plan: Plan, from: string, type: CeilingType): void {
 /** Whether a ceiling of this kind can have this finish: another kind's panels or boards come off when it changes. */
 export function ceilingTakes(type: CeilingType, id: string): boolean {
   return !isLibraryLook(id) || CEILING_LOOKS[type].some((g) => g.looks.some((l) => l.id === baseLook(id)));
+}
+
+/** Fittings and glass: never recolored, and left alone when a whole built-in item gets one finish. */
+const FITTINGS = new Set(['dark', 'basin', 'bowl', 'chrome', 'screen', 'glass', 'mirror', 'window', 'door', 'belt', 'burners', 'ring', 'pockets', 'vise', 'books', 'books2', 'back', 'backing', 'bins', 'boxes', 'risers']);
+export interface ModelPart {
+  id: string;
+  label: string;
+  /** The model's material names it covers. */
+  keys: string[];
+  cloth: boolean;
+}
+/** The parts of a model that can have their own finish, at most five; none when it can only be finished whole. */
+export function modelParts(model: ProceduralModel | undefined): ModelPart[] {
+  if (!model || isScriptModel(model)) return [];
+  const used = new Set(model.parts.map((p) => p.material)), out: ModelPart[] = [];
+  for (const [key, style] of Object.entries(model.materials)) {
+    if (!used.has(key) || FITTINGS.has(key) || style.finish === 'glass') continue;
+    // A cabinet and its doors are one color unless you design otherwise.
+    const body = key === 'fronts' ? out.find((p) => p.id === 'body') : undefined;
+    if (body) {
+      body.keys.push(key);
+      body.label = 'Cabinet';
+      continue;
+    }
+    const words = key.replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').trim().toLowerCase();
+    out.push({ id: key, label: key === 'fronts' ? 'Cabinet' : (words[0]!.toUpperCase() + words.slice(1)).slice(0, 12), keys: [key], cloth: style.finish === 'fabric' });
+  }
+  return out.slice(0, 5);
+}
+export const fixtureParts = (plan: Pick<Plan, 'models'>, f: Pick<Fixture, 'assetId'>): ModelPart[] =>
+  modelParts(f.assetId ? resolveFixtureModel(plan.models, f.assetId) : undefined);
+
+/** The finish on one of a model's materials, or undefined to leave it as designed. */
+export function partMaterialId(plan: Pick<Plan, 'models' | 'materials'>, f: Pick<Fixture, 'assetId' | 'materialId' | 'partMaterials'>, key: string): string | undefined {
+  const own = f.partMaterials?.[key];
+  if (own && plan.materials[own]) return own;
+  if (!f.materialId || !plan.materials[f.materialId]) return undefined;
+  const builtin = !!f.assetId && !Object.hasOwn(plan.models, f.assetId);
+  return builtin && FITTINGS.has(key) ? undefined : f.materialId;
+}
+/** The finish on an item, or on one part of it. */
+export function fixtureLook(plan: Pick<Plan, 'models' | 'materials'>, f: Fixture | undefined, part?: ModelPart): Look | undefined {
+  const id = f && (part ? partMaterialId(plan, f, part.keys[0]!) : f.materialId), material = id ? plan.materials[id] : undefined;
+  return id && material ? { id, material } : undefined;
+}
+/** Put a finish on an item, or on the part of it with this ID; null goes back to how it came. */
+export function setFixtureLook(plan: Plan, target: string, partId: string | null, id: string | null): void {
+  if (id !== null && !hold(plan, id)) return;
+  const f = plan.fixtures.find((x) => x.id === target);
+  if (!f || f.locked) return;
+  const parts = fixtureParts(plan, f), part = parts.find((p) => p.id === partId);
+  if (!part) {
+    if (id) f.materialId = id;
+    else delete f.materialId;
+    delete f.partMaterials;
+  } else {
+    const next: Record<string, string> = {};
+    // A finish over the whole item becomes one on each part, so this part can change by itself.
+    for (const p of parts) for (const key of p.keys) {
+      const was = p === part ? id : partMaterialId(plan, f, key);
+      if (was) next[key] = was;
+    }
+    delete f.materialId;
+    if (Object.keys(next).length) f.partMaterials = next;
+    else delete f.partMaterials;
+  }
+  prune(plan);
+}
+/** Cabinets: every planned item with doors or drawers. Finishing them alike is the usual wish. */
+const isCabinet = (plan: Pick<Plan, 'models'>, f: Fixture): boolean =>
+  f.kind === 'new' && fixtureParts(plan, f).some((p) => p.keys.includes('fronts'));
+/** What "use on all" says for this part, or empty when it stands alone. */
+export function matchingPart(plan: Pick<Plan, 'models' | 'fixtures'>, f: Fixture, part: ModelPart | undefined): string {
+  if (!part || !isCabinet(plan, f) || !plan.fixtures.some((x) => x.id !== f.id && isCabinet(plan, x))) return '';
+  return part.id === 'top' ? 'Use on all tops' : part.id === 'handles' ? 'Use on all handles' : part.keys.includes('fronts') ? 'Use on all cabinets' : '';
+}
+export function setMatchingLook(plan: Plan, partId: string, id: string): void {
+  for (const f of plan.fixtures)
+    if (isCabinet(plan, f) && fixtureParts(plan, f).some((p) => p.id === partId)) setFixtureLook(plan, f.id, partId, id);
 }

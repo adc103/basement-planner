@@ -271,6 +271,7 @@ export function buildAIContext(
       ].map((p) => p.map(inches)),
       assetId: f.assetId,
       materialId: f.materialId,
+      partMaterials: f.partMaterials,
       hiddenBy: plan.hiddenRegions.find((r) => r.fixtureId === f.id)?.id,
     };
   });
