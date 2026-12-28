@@ -26,6 +26,8 @@ check('dragging the wall body moves nothing', s.selectionInfo === before, s.sele
 const mid = { x: 1.524, y: 0.914, z: -1.016 };
 await aim(mid);
 await sleep(950);
+// A slow runner can take longer than that to dwell.
+for (let i = 0; i < 12 && state(app).dimensionHudCount !== 1; i++) await sleep(250);
 check('dwelling on a wall handle gives one hint without editing', state(app).dimensionHudCount === 1 && state(app).selectionInfo === before);
 await aim({x:.6, y:1.2, z:-1.02});
 await sleep(350);

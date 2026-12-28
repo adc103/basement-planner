@@ -65,7 +65,7 @@ await sleep(550);
 for (let i = 0; i < 16 && state(app).selectedKind !== 'fixture'; i++) await sleep(250);
 const frameElevation = Number(state(app).selectionInfo.split(',')[1]);
 check('wall preview commits at press height and clears the guide', Math.abs(frameElevation - (1.2 / .0254 - 12)) < 1 &&
-  !spatial().alignment.visible, state(app).selectionInfo);
+  !spatial().alignment.visible, `${state(app).selectionInfo}; ${state(app).message}`);
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
 await clickUi('fixture-height-less');
 const rect = state(app).selectionInfo.split(',').map(Number);
