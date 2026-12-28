@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
 import {
   BufferGeometry,
@@ -20,18 +21,18 @@ import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { setPositions, reservePositions, updateDashDistances } from './dynamic-geometry.js';
 
-/** Snap colours: orange for points (corners, ends), blue for lines (angles, extensions). */
+/** Snapped to anything is one color: it lined up. Until then the dot is the pointing color, which shows on light and dark floors. */
 export const SNAP_COLOR: Record<SnapKind, number> = {
-  endpoint: 0xf97316,
-  midpoint: 0xf97316,
-  intersection: 0xf97316,
-  edge: 0xf59e0b,
-  follow: 0x38bdf8,
-  angle: 0x38bdf8,
-  perpendicular: 0x38bdf8,
-  extension: 0x38bdf8,
-  grid: 0x94a3b8,
-  free: 0xe5e7eb,
+  endpoint: ROOM_COLOR.aligned,
+  midpoint: ROOM_COLOR.aligned,
+  intersection: ROOM_COLOR.aligned,
+  edge: ROOM_COLOR.aligned,
+  follow: ROOM_COLOR.aligned,
+  angle: ROOM_COLOR.aligned,
+  perpendicular: ROOM_COLOR.aligned,
+  extension: ROOM_COLOR.aligned,
+  grid: ROOM_COLOR.pick,
+  free: ROOM_COLOR.pick,
 } as Record<SnapKind, number>;
 
 /** How far a guide line runs past the snapped point, meters. */
@@ -80,19 +81,19 @@ export class SnapVisuals {
     this.root.name = name;
     this.guides = new LineSegments(
       new BufferGeometry(),
-      new LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
+      new LineDashedMaterial({ color: ROOM_COLOR.neutral, dashSize: 0.05, gapSize: 0.03, depthTest: false, transparent: true }),
     );
     reservePositions(this.guides,128,true);
     this.guides.renderOrder = RENDER_ORDER.snapGuides;
     this.guides.frustumCulled = false;
-    this.cursorMat = new MeshBasicMaterial({ color: 0xe5e7eb, depthTest: false, transparent: true });
+    this.cursorMat = new MeshBasicMaterial({ color: ROOM_COLOR.neutral, depthTest: false, transparent: true });
     this.cursor = new Mesh(new RingGeometry(0.03, 0.045, 32), this.cursorMat);
     this.cursor.rotation.x = -Math.PI / 2;
     this.cursor.renderOrder = RENDER_ORDER.snapCursor;
-    this.held = new Mesh(this.ribbon.geometry, new MeshBasicMaterial({ color: 0xf8fafc, side: DoubleSide, depthTest: false, depthWrite: false }));
+    this.held = new Mesh(this.ribbon.geometry, new MeshBasicMaterial({ color: ROOM_COLOR.neutral, side: DoubleSide, depthTest: false, depthWrite: false }));
     this.held.renderOrder = RENDER_ORDER.heldRibbon;
     this.held.frustumCulled = false;
-    this.heldDot = new Mesh(new SphereGeometry(0.012, 12, 8), new MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, transparent: true }));
+    this.heldDot = new Mesh(new SphereGeometry(0.012, 12, 8), new MeshBasicMaterial({ color: ROOM_COLOR.neutral, depthTest: false, transparent: true }));
     this.heldDot.name = name + 'SurfaceDot';
     this.heldDot.renderOrder = RENDER_ORDER.heldDot;
     this.root.add(this.guides, this.cursor, this.held, this.heldDot);
@@ -106,12 +107,12 @@ export class SnapVisuals {
     const w = planToWorld(transform, r.point);
     this.cursor.position.set(w.x, 0.002, w.z);
     this.cursor.visible = true;
-    this.cursorMat.color.setHex(SNAP_COLOR[r.kind] ?? 0xe5e7eb);
+    this.cursorMat.color.setHex(SNAP_COLOR[r.kind] ?? ROOM_COLOR.neutral);
     this.showGuides(r.point, r.guides.map((g) => ({ origin: g.origin, d: g.line.d })));
   }
 
   /** Just the ring, at a world spot on the floor (tools without snapping). */
-  showRing(x: number, z: number, color = 0xe5e7eb): void {
+  showRing(x: number, z: number, color: number = ROOM_COLOR.neutral): void {
     this.cursor.position.set(x, 0.002, z);
     this.cursorMat.color.setHex(color);
     this.cursor.visible = true;

@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { settle } from '../core/edit-motion.js';
 import type { Guide } from '../core/ai-guides.js';
 import { faceAt, findRoomFaces } from '../core/rooms.js';
@@ -12,11 +13,11 @@ import type { PlanTransform } from '../core/alignment.js';
 import { INCH_M } from '../core/units.js';
 
 export const SELECTION_COLOR = {
-  hover: 0x38bdf8,
-  selected: 0xa2e9ff,
-  grabbed: 0xfacc15,
-  snapped: 0x46e2bc,
-  delete: 0xef4444,
+  hover: ROOM_COLOR.pick,
+  selected: ROOM_COLOR.selected,
+  grabbed: ROOM_COLOR.held,
+  snapped: ROOM_COLOR.aligned,
+  delete: ROOM_COLOR.remove,
 } as const;
 
 /** Reuses a single ribbon buffer and two scratch vertices for all selection shapes. */

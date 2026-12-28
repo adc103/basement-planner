@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { say } from '../app/say.js';
 import { RENDER_ORDER } from './surface-style.js';
 import { interaction } from '../input/interaction-router.js';
@@ -132,9 +133,9 @@ function writeHandle(key: string, uuid: string | null): void {
  */
 /** Reference corners closer than this (metres, about 3 ft) are refused. */
 const MIN_SPAN_M = 0.9;
-const CURSOR_COLOR = 0xa855f7;
+const CURSOR_COLOR = ROOM_COLOR.pick;
 /** Reference corners and a cursor on a real corner. */
-const CORNER_COLOR = 0x46e2bc;
+const CORNER_COLOR = ROOM_COLOR.aligned;
 
 export class AlignmentSystem extends createSystem({
   app: { required: [AppState] },
@@ -242,6 +243,7 @@ export class AlignmentSystem extends createSystem({
       ring.renderOrder = RENDER_ORDER.alignCursor;
       ring.name = `AlignReference${n}`;
       const label = makeTextSprite(n, 0.12);
+      label.userData.through = Infinity;
       label.name = `AlignReferenceLabel${n}`;
       this.refRings.push(ring);
       this.refLabels.push(label);

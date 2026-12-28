@@ -57,7 +57,7 @@
 </style>
 <Panel class="panel-root">
   <div class="panel-content">
-    <div class="eyebrow">BASEMENT PLANNER</div>
+    <div id="welcome-eyebrow" class="eyebrow">BASEMENT PLANNER</div>
     <div id="welcome-heading" class="heading">Plan walls in your real room</div>
     <div id="welcome-body" class="body">Use a room saved on your Quest or draw your own walls.</div>
     <div id="welcome-room" class="eyebrow" style="display: none; font-size: 17px; letter-spacing: 0px">Room details</div>
@@ -85,9 +85,6 @@
     <ButtonLabel class="button-label">Draw walls manually</ButtonLabel>
   </Button>
   <Button id="start-ok" class="button tactile" variant="secondary" style="display: none">
-    <ButtonIcon>
-      <Check></Check>
-    </ButtonIcon>
     <ButtonLabel id="start-ok-label" class="button-label">Got it</ButtonLabel>
   </Button>
   <Button id="xr-button" class="button tactile">

@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { reducedMotion } from './motion-preference.js';
 import {ObjectMemory} from '../core/object-memory.js';
 import {OutlineCheck,perimeter} from '../core/outline-tracking.js';
@@ -31,9 +32,9 @@ export class MeasurementPreview{
   private readonly hud=new DimensionHUD(5);
   private readonly dot=new SphereGeometry(.021,12,8);
   private readonly rod=new CylinderGeometry(.0035,.0035,1,8);
-  private readonly colors={depth:material(0x55cfff),adjusted:material(0x50ebb0),fitted:material(0xffbe57)};
-  private readonly outline=material(0x84eddf);
-  private readonly guide=material(0x84eddf);
+  private readonly colors={depth:material(ROOM_COLOR.selected),adjusted:material(ROOM_COLOR.aligned),fitted:material(ROOM_COLOR.warn)};
+  private readonly outline=material(ROOM_COLOR.aligned);
+  private readonly guide=material(ROOM_COLOR.aligned);
   private readonly recent:MeasurementEdit[]=[];
   private started=-1;
   private readonly lengths=new Float32Array(limit);

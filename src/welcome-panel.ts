@@ -1,10 +1,15 @@
+import { FIRST_STEP, firstStepCard, firstStepsSeen, nextFirstStep, rememberFirstSteps } from './core/first-steps.js';
+import { interaction } from './input/interaction-router.js';
+import { keyboardVisible } from './ui/workspace-keyboard.js';
+import { isPanelOutOfRange, placePanelInFront } from './ui/spatial-panel.js';
 import { setupCard } from './core/setup-card.js';
 import { roomState } from './app/plan-space.js';
 import { say } from './app/say.js';
 import { feedback } from './input/feedback.js';
 import { createSystem, Quaternion, UIKit, UIKitMLAsset, Vector3, VisibilityState, type Entity } from '@iwsdk/core';
 import { appContext } from './app/context.js';
-import { AppState, Tool } from './app-state-component.js';
+import type { Plan } from './core/plan.js';
+import { AppState, Selection, Tool } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 
 /** How far in front of you the start card opens, and how far below eye level, metres. */
@@ -12,6 +17,9 @@ const CARD_AHEAD_M = 1.2;
 const CARD_BELOW_M = 0.12;
 /** About 60 cm wide at that distance: easy to read, not a wall. */
 const CARD_SCALE = 0.15;
+/** The first steps sit up and to your left: above the wrist menu, clear of the floor you draw on and of item panels on the right. */
+const GUIDE_PLACEMENT = { distance: 1.1, elevation: 0.2, lateral: -0.4 };
+const GUIDE_SCALE = 0.135;
 const FLAT_BODY =
   'Use a room saved on your Quest or draw your own walls.';
 
@@ -21,12 +29,15 @@ const FLAT_BODY =
  * Setup flow (SpaceSetupSystem): looking for the room Quest saved, then Import
  * Space Setup (its walls drawn in the room meanwhile) or, with no room saved,
  * Scan room (Quest's own room scan) or the way there in Settings. It goes
- * away on Import Space Setup, Not now, or once you pick a tool.
+ * away on Import Space Setup, Not now, or once you pick a tool. After it, the
+ * first time only, the same card walks you through three steps done for real
+ * (core/first-steps.ts).
  */
 export class WelcomePanelSystem extends createSystem({
   app: { required: [AppState] },
 }) {
   private entity: Entity | undefined;
+  private eyebrow: UIKit.Text | null | undefined;
   private heading: UIKit.Text | null | undefined;
   private body: UIKit.Text | null | undefined;
   private cornersBtn: UIKit.Component | null | undefined;
@@ -55,6 +66,7 @@ export class WelcomePanelSystem extends createSystem({
     this.entity = this.world.getSceneEntity('welcome-panel');
     this.xrButton = panel?.getElementById('xr-button');
     this.exitButton = panel?.getElementById('exit-button');
+    this.eyebrow = panel?.getElementById<UIKit.Text>('welcome-eyebrow');
     this.heading = panel?.getElementById<UIKit.Text>('welcome-heading');
     this.body = panel?.getElementById<UIKit.Text>('welcome-body');
     this.room = panel?.getElementById<UIKit.Text>('welcome-room');
@@ -105,6 +117,11 @@ export class WelcomePanelSystem extends createSystem({
       });
     const onOk = () =>
       this.withApp((app) => {
+        if (this.guiding) {
+          app.setValue(AppState, 'firstSteps', FIRST_STEP.off);
+          rememberFirstSteps();
+          return this.hideGuide();
+        }
         say(app, 'Raise your left wrist for the menu.');
         app.setValue(AppState, 'roomSetup', 'done');
         this.hideCard();
@@ -142,6 +159,9 @@ export class WelcomePanelSystem extends createSystem({
 
   private flatPage(): void {
     this.arFrames = -1;
+    this.guiding = false;
+    this.eyebrow?.setProperties({ text: 'BASEMENT PLANNER' });
+    this.withApp((app) => app.setValue(AppState, 'firstSteps', FIRST_STEP.off));
     this.cardUp = false;
     this.heading?.setProperties({ text: 'Plan walls in your real room' });
     this.body?.setProperties({ text: FLAT_BODY });
@@ -160,6 +180,7 @@ export class WelcomePanelSystem extends createSystem({
 
   private startCard(): void {
     this.arFrames = 0;
+    this.offered = false;
     this.placed = false;
     this.lockCard = false;
     const plan = appContext().session.store.plan;
@@ -197,7 +218,7 @@ export class WelcomePanelSystem extends createSystem({
     if (this.entity) setPanelActive(this.entity, false);
   }
 
-  update(): void {
+  update(delta: number): void {
     if (this.arFrames < 0) return;
     const app = this.queries.app.entities.values().next().value;
     if (!app || !this.entity?.object3D) return;
@@ -207,6 +228,7 @@ export class WelcomePanelSystem extends createSystem({
     const holding = lock === 'waiting-floor' || lock === 'restoring' || lock === 'lost';
     if (holding && app.getValue(AppState, 'tool') !== Tool.Align) {
       if (!this.cardUp || !this.lockCard) {
+        this.hideGuide();
         this.cardUp = true;
         this.lockCard = true;
         this.placed = false;
@@ -223,7 +245,7 @@ export class WelcomePanelSystem extends createSystem({
       this.cornersBtn?.setProperties({ display: 'none' });
       if (holding || appContext().session.store.plan.walls.some((w) => w.kind === 'existing')) return this.hideCard();
     }
-    if (!this.cardUp) return;
+    if (!this.cardUp) return this.guide(app, delta);
     this.arFrames++;
     // Picking any tool means you found the menu: the card has done its job.
     if ((app.getValue(AppState, 'tool') ?? Tool.None) !== Tool.None) {
@@ -236,6 +258,121 @@ export class WelcomePanelSystem extends createSystem({
     if (app.getValue(AppState, 'roomSetup') === 'done') return this.hideCard();
     this.drawState(app);
     this.place();
+  }
+
+  /** Offered this session already. */
+  private offered = false;
+  /** The card shows the first steps now. */
+  private guiding = false;
+  private guideStep = 0;
+  private guideUp = false;
+  private menuFor = 0;
+  private away = 0;
+  private wallsAtStart = 0;
+  private walls = 0;
+  private guidePlan: Plan | undefined;
+  private held = '';
+  private heldAt = '';
+  private moved = false;
+
+  /** The three first steps: shown once to someone with no planned walls yet, or from Settings. */
+  private guide(app: Entity, delta: number): void {
+    const plan = appContext().session.store.plan;
+    if (!this.offered && roomState.ready) {
+      this.offered = true;
+      if (!firstStepsSeen()) {
+        if (plan.walls.some((w) => w.kind === 'new')) rememberFirstSteps();
+        else app.setValue(AppState, 'firstSteps', FIRST_STEP.menu);
+      }
+    }
+    let step = app.getValue(AppState, 'firstSteps') ?? 0;
+    if (!step) {
+      if (this.guiding) this.hideGuide();
+      return;
+    }
+    const tool = app.getValue(AppState, 'tool') ?? Tool.None;
+    if (!this.guiding) {
+      this.guiding = true;
+      this.guideUp = false;
+      this.drawn = '';
+      this.guideStep = step;
+      this.menuFor = 0;
+      this.away = 0;
+      this.held = '';
+      this.moved = false;
+      this.guidePlan = undefined;
+    }
+    if (plan !== this.guidePlan) {
+      const first = !this.guidePlan;
+      this.guidePlan = plan;
+      this.walls = 0;
+      for (const w of plan.walls) if (w.kind === 'new' && !w.demolish) this.walls++;
+      if (first) this.wallsAtStart = this.walls;
+    }
+    const wall = app.getValue(AppState, 'selectedKind') === Selection.Wall ? String(app.getValue(AppState, 'selectedId') ?? '') : '';
+    const at = wall ? String(app.getValue(AppState, 'selectionInfo') ?? '') : '';
+    if (wall !== this.held) {
+      this.held = wall;
+      this.heldAt = '';
+    }
+    if (wall && at && !interaction.movingObject) {
+      if (this.heldAt && at !== this.heldAt && step === FIRST_STEP.move) this.moved = true;
+      this.heldAt = at;
+    }
+    if (app.getValue(AppState, 'menuShown')) this.menuFor += delta;
+    const next = nextFirstStep(step, {
+      menuSeen: this.menuFor > 0.8, walls: this.walls, wallsAtStart: this.wallsAtStart, moved: this.moved,
+    });
+    if (next !== step) {
+      step = next;
+      app.setValue(AppState, 'firstSteps', step);
+      feedback.emit('commit');
+      if (step === FIRST_STEP.done) rememberFirstSteps();
+    }
+    // Out of the way of anything else you opened.
+    const show = !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen') &&
+      tool !== Tool.Align && tool !== Tool.Walkthrough && !keyboardVisible() && !interaction.movingObject;
+    if (show) this.drawGuide(step, tool === Tool.Walls, !!wall);
+    if (show !== this.guideUp && this.entity) {
+      this.guideUp = show;
+      if (show) this.placeGuide();
+      setPanelActive(this.entity, show);
+    }
+    if (!show || !this.entity?.object3D) return;
+    // Turned or walked away from it for a moment: it comes back beside you.
+    this.away = isPanelOutOfRange(this.entity.object3D, this.player.head, 1.9, 65) ? this.away + delta : 0;
+    if (this.away > 0.7) this.placeGuide();
+  }
+
+  private placeGuide(): void {
+    this.away = 0;
+    const o = this.entity?.object3D;
+    if (!o) return;
+    o.scale.setScalar(GUIDE_SCALE);
+    placePanelInFront(o, this.player.head, GUIDE_PLACEMENT);
+  }
+
+  private drawGuide(step: number, drawing: boolean, selected: boolean): void {
+    const hands = interaction.rightIsHand;
+    const key = `guide:${step}:${drawing}:${selected}:${hands}`;
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const card = firstStepCard(step, drawing, selected, hands);
+    this.eyebrow?.setProperties({ text: card.count });
+    this.heading?.setProperties({ text: card.heading });
+    this.body?.setProperties({ text: card.body });
+    for (const el of [this.room, this.importBtn, this.drawBtn, this.scanBtn, this.alignBtn, this.cornersBtn])
+      el?.setProperties({ display: 'none' });
+    this.okBtn?.setProperties({ display: 'flex' });
+    this.okLabel?.setProperties({ text: card.button });
+  }
+
+  private hideGuide(): void {
+    if (!this.guiding) return;
+    this.guiding = this.guideUp = false;
+    this.drawn = '';
+    this.eyebrow?.setProperties({ text: 'BASEMENT PLANNER' });
+    if (this.entity) setPanelActive(this.entity, false);
   }
 
   private lockCard = false;

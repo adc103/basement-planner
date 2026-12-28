@@ -1,3 +1,4 @@
+import { FIRST_STEP } from '../core/first-steps.js';
 import { PALETTE } from './palette.js';
 import { sharpTextLayersEnabled, setSharpTextLayers } from '../app/panel-layer-preference.js';
 import { createSystem, DepthSensingSystem, type UIKit, type UIKitMLAsset, type Entity } from '@iwsdk/core';
@@ -143,6 +144,10 @@ export class SettingsSystem extends createSystem({ app: { required: [AppState] }
       if (perfTest.running) return this.say('The speed test is already running.');
       perfTest.start(app);
       this.say('Close Settings, look at the cut with your hands down, and hold still for about 35 s.');
+    });
+    on('settings-first-steps', (app) => {
+      app.setValue(AppState, 'firstSteps', FIRST_STEP.menu);
+      app.setValue(AppState, 'settingsOpen', false);
     });
     on('settings-restart-ar', () => {
       this.say('Restarting AR...');

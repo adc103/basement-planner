@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { Placing } from '../app/active-tool.js';
 import { say } from '../app/say.js';
 import { RENDER_ORDER } from '../plan/surface-style.js';
@@ -119,7 +120,7 @@ export class RealToolsSystem extends createSystem({
   private pendingMeasure: string | null = null;
 
   init(): void {
-    this.reticleMat = new MeshBasicMaterial({ color: 0x22d3ee, depthTest: false, transparent: true });
+    this.reticleMat = new MeshBasicMaterial({ color: ROOM_COLOR.pick, depthTest: false, transparent: true });
     const mesh = new Mesh(new SphereGeometry(0.012, 16, 12), this.reticleMat);
     mesh.renderOrder = RENDER_ORDER.surfaceReticle;
     mesh.name = 'SurfaceReticle';
@@ -128,7 +129,7 @@ export class RealToolsSystem extends createSystem({
 
     this.wallDot = new Mesh(
       new SphereGeometry(0.014, 16, 12),
-      new MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true }),
+      new MeshBasicMaterial({ color: ROOM_COLOR.held, depthTest: false, transparent: true }),
     );
     this.wallDot.renderOrder = RENDER_ORDER.planWallReticle;
     this.wallDot.name = 'PlanWallReticle';
@@ -136,12 +137,12 @@ export class RealToolsSystem extends createSystem({
     this.world.createTransformEntity(this.wallDot);
 
     this.dotGeo = new SphereGeometry(0.01, 12, 8);
-    this.dotMat = new MeshBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true });
+    this.dotMat = new MeshBasicMaterial({ color: ROOM_COLOR.held, depthTest: false, transparent: true });
     this.dots = new Group();
     this.dots.name = 'RealToolPicks';
     this.world.createTransformEntity(this.dots);
 
-    const lineMat = new LineBasicMaterial({ color: 0xfacc15, depthTest: false, transparent: true });
+    const lineMat = new LineBasicMaterial({ color: ROOM_COLOR.held, depthTest: false, transparent: true });
     this.live = new LineSegments(new BufferGeometry(), lineMat);
     reservePositions(this.live, 8);
     this.live.frustumCulled = false;
@@ -154,7 +155,7 @@ export class RealToolsSystem extends createSystem({
     planSpace.add(this.pins); // built in plan space
     this.pinGeo = new SphereGeometry(0.03, 16, 12);
 
-    this.measureLines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xfacc15 }));
+    this.measureLines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: ROOM_COLOR.held }));
     this.measureLines.name = 'Measures';
     this.measureLines.frustumCulled = false;
     this.world.createTransformEntity(this.measureLines);
@@ -813,6 +814,7 @@ export class RealToolsSystem extends createSystem({
       const len = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y, m.b.z - m.a.z);
       const label = makeTextSprite(formatLength(len));
       label.position.set((a.x + b.x) / 2, (ay + by) / 2 + 0.04, (a.z + b.z) / 2);
+      label.userData.through = 1;
       this.measureLines.add(label);
       this.measureLabels.push(label);
     }

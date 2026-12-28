@@ -154,6 +154,7 @@
     </div>
     <div id="ai-toolbar" class="row">
       <Button class="action tactile" id="ai-mark" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel class="label">Mark a spot</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-point" variant="secondary" style="display: none"><ButtonIcon><Mic /></ButtonIcon><ButtonLabel class="label">Point and talk</ButtonLabel></Button>
       <Button class="action tactile" id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel class="label" id="ai-look-label">Camera</ButtonLabel></Button>
       <Button class="action tactile" id="ai-attach" variant="secondary"><ButtonIcon><Paperclip /></ButtonIcon><ButtonLabel class="label">Add file</ButtonLabel></Button>
       <Button class="action tactile" id="ai-clear" variant="tertiary" style="display: none"><ButtonIcon><Eraser /></ButtonIcon><ButtonLabel class="label">Clear mark</ButtonLabel></Button>

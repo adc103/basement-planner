@@ -133,6 +133,11 @@ export class InspectorSystem extends createSystem({
   private appliedMove?: { plan: Plan; id: string };
   private inspectorPaused = false;
   private detailsOpen = false;
+  /** Seconds left to keep the panel's top edge where it is while its choices open or close. */
+  private keepTop = 0;
+  private height = 0;
+  /** Which of a room's settings shows its choices. */
+  private roomOpen: 'name' | 'floor' | 'ceiling' | '' = '';
   private planVersion = '';
   private lastInfoPlan?: Plan;
   private gapEnds?: ReturnType<typeof wallEnds>;
@@ -568,6 +573,12 @@ export class InspectorSystem extends createSystem({
         );
       }),
     );
+    for (const part of ['name', 'floor', 'ceiling'] as const)
+      on(this.doc, `room-${part}-open`, () => {
+        this.roomOpen = this.roomOpen === part ? '' : part;
+        this.keepTop = 0.5;
+        this.planVersion = '';
+      });
     ROOM_CHIPS.forEach((name, i) => {
       on(
         this.doc,
@@ -578,6 +589,8 @@ export class InspectorSystem extends createSystem({
             const room = d.rooms.find((x) => x.id === id);
             if (room) room.name = label;
           });
+          this.roomOpen = '';
+          this.keepTop = 0.5;
         }),
       );
     });
@@ -713,6 +726,7 @@ export class InspectorSystem extends createSystem({
     });
     const toggleDetails = () => {
       this.detailsOpen = !this.detailsOpen;
+      this.keepTop = 0.5;
       this.planVersion = '';
     };
     on(this.doc, 'fixture-details', toggleDetails);
@@ -857,7 +871,7 @@ export class InspectorSystem extends createSystem({
     if (!app.getValue(AppState, 'floorPreviewRoom')) return;
     app.setValue(AppState, 'floorPreviewRoom', '');
     app.setValue(AppState, 'floorPreviewFinish', '');
-    this.floorHeading('Floor - Point to preview, tap to apply');
+    this.floorHeading('Point to preview, tap to apply');
   }
 
   /** Use the router's accepted hit, including children of the button. A
@@ -952,6 +966,8 @@ export class InspectorSystem extends createSystem({
       this.closeRoomKeyboard?.();
       this.shownKey = key;
       this.detailsOpen = false;
+      // A room just made has no real name yet: start there.
+      this.roomOpen = kind === Selection.Room && /^Room \d+$/.test(plan.rooms.find((r) => r.id === id)?.name ?? '') ? 'name' : '';
       this.materialCeiling = false;
       this.typing = false;
       setPanelActive(this.keypad, false);
@@ -985,6 +1001,7 @@ export class InspectorSystem extends createSystem({
       if (!this.leader.visible) this.leaderReveal.start();
       this.leader.visible = this.selectionAnchor(plan, kind, id, this.anchor);
     }
+    this.holdTop(delta);
     this.refreshLeader();
     if (this.leader.visible && !this.leaderReveal.finished) {
       const progress = this.leaderReveal.step(delta, reducedMotion() || interaction.gripPanel === this.panel?.object3D);
@@ -1000,6 +1017,16 @@ export class InspectorSystem extends createSystem({
       this.statusShown = status;
       this.refresh(kind, id);
     }
+  }
+
+  /** A panel grows from its middle, which slid other buttons under your pointer: grow and shrink it downward instead. */
+  private holdTop(delta: number): void {
+    const panel = this.panel?.object3D;
+    const height = this.doc?.getElementById('inspector-root')?.size.peek()?.[1] ?? 0;
+    if (panel && this.keepTop > 0 && height && this.height && interaction.gripPanel !== panel)
+      panel.translateY(((this.height - height) / 2) * 0.01 * panel.scale.y);
+    this.keepTop -= delta;
+    this.height = height;
   }
 
   private pauseInspector(): void {
@@ -1128,11 +1155,12 @@ export class InspectorSystem extends createSystem({
       'door-size-row',
       'cutout-size-row',
       'cutout-color-row',
-      'room-name-head',
+      'room-name-open',
       'room-row',
+      'room-floor-open',
       'room-floor-head',
       'room-floor-row',
-      'room-ceiling-head',
+      'room-ceiling-open',
       'room-ceiling-row',
       'room-paint-row',
       'room-height-row',
@@ -1303,7 +1331,7 @@ export class InspectorSystem extends createSystem({
       const custom = floor.materialId && plan.materials[floor.materialId];
       const inherited = plan.settings.defaultFloorFinish !== 'none' || !!plan.settings.defaultFloorMaterialId;
       text('rf-none-label', inherited ? 'Default' : 'None');
-      text('room-floor-head', r.locked ? 'Floor - Locked' : 'Floor - Point to preview, tap to apply');
+      text('room-floor-head', r.locked ? 'Locked' : 'Point to preview, tap to apply');
       this.doc?.getElementById('rf-none-sample')?.setProperties({
         backgroundColor: FINISH_COLORS[plan.settings.defaultFloorFinish],
         backgroundOpacity: inherited && !plan.settings.defaultFloorMaterialId ? 1 : 0,
@@ -1311,7 +1339,7 @@ export class InspectorSystem extends createSystem({
       text(
         'insp-info',
         face
-          ? `${face.areaSqFt.toFixed(0)} sq ft - ${custom ? custom.name : floor.finish === 'none' ? 'No finish' : FINISH_NAMES[floor.finish] + ' floor'}`
+          ? `${face.areaSqFt.toFixed(0)} sq ft`
           : 'Walls around it are no longer closed.',
       );
       ROOM_CHIPS.forEach((n, i) => {
@@ -1323,17 +1351,22 @@ export class InspectorSystem extends createSystem({
       const c = ceilingFor(plan, r, face?.outline ?? null);
       for (const t of CEILING_TYPES) pick(`rc-${t}`, c.type === t);
       text('ceiling-height-value', c.height === null ? 'Height' : 'Height ' + formatLength(c.height));
+      const open = this.roomOpen;
+      for (const part of ['name', 'floor', 'ceiling']) pick(`room-${part}-open`, open === part);
+      text('room-name-value', r.name);
+      text('room-floor-value', custom ? custom.name : floor.finish === 'none' ? 'None' : FINISH_NAMES[floor.finish]);
+      text('room-ceiling-value', { open: 'Open joists', drywall: 'Drywall', drop: 'Drop ceiling' }[c.type] +
+        (c.height === null ? '' : ', ' + formatLength(c.height)));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only(
-        'room-name-head',
-        'room-row',
-        'room-floor-head',
-        'room-floor-row',
-        'room-ceiling-head',
-        'room-ceiling-row',
-        ...(c.type !== 'open' && c.height !== null ? ['room-height-row'] : []),
-        ...(c.type === 'open' && c.height !== null ? ['room-paint-row'] : []),
-        'ceil-info',
+        'room-name-open',
+        ...(open === 'name' ? ['room-row'] : []),
+        'room-floor-open',
+        ...(open === 'floor' ? ['room-floor-head', 'room-floor-row'] : []),
+        'room-ceiling-open',
+        ...(open === 'ceiling'
+          ? ['room-ceiling-row', 'ceil-info', ...(c.height === null ? [] : [c.type === 'open' ? 'room-paint-row' : 'room-height-row'])]
+          : []),
       );
       for (const p of ['none', ...PAINTS]) pick(`rp-${p}`, !r.ceilingMaterialId && (r.ceilingPaint ?? 'none') === p);
     } else if (kind === Selection.Cutout) {

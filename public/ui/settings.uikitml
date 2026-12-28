@@ -48,10 +48,11 @@
     <Button class="tactile toggle" id="settings-camera" variant="secondary"><ButtonLabel class="label" id="settings-camera-label">Camera photos</ButtonLabel><div id="settings-camera-track" style="width: 38px; height: 20px; border-radius: 10px; background-color: #7b7e83; padding: 2px; align-items: center; justify-content: flex-start; flex-shrink: 0; pointer-events: none"><div id="settings-camera-thumb" style="width: 16px; height: 16px; border-radius: 8px; background-color: #f4f4f5; pointer-events: none"></div></div></Button>
     <Button class="tactile half" id="settings-test-voice" variant="secondary"><ButtonLabel class="label">Test the voice</ButtonLabel></Button>
   </div>
-  <div class="heading">Fix a problem</div>
+  <div class="heading">Help</div>
   <div class="row">
     <Button class="tactile half" id="settings-restart-ar" variant="secondary"><ButtonLabel class="label">Restart AR</ButtonLabel></Button>
     <Button class="tactile half" id="settings-perf-test" variant="secondary"><ButtonLabel class="label" id="settings-perf-test-label">Speed test (35 s)</ButtonLabel></Button>
+    <Button class="tactile half" id="settings-first-steps" variant="secondary"><ButtonLabel class="label">Show first steps</ButtonLabel></Button>
   </div>
   <div class="note" id="settings-status">Restart AR if the boundary keeps showing. Changes save by themselves.</div>
     <div id="settings-grab-pill" style="width: 84px; height: 5px; border-radius: 3px; background-color: #62656a; opacity: 0.65; margin-top: 6px; align-self: center; pointer-events: none"></div>

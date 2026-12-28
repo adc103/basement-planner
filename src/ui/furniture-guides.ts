@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { EditRuler } from '../core/edit-ruler.js';
 import { BufferGeometry, LineBasicMaterial, LineSegments } from '@iwsdk/core';
 import type { WallMount } from '../core/wall-mount.js';
@@ -10,7 +11,7 @@ import { reservePositions, setPositions } from './dynamic-geometry.js';
 /** Shared floor guides for a preview or an active grab, in plan space. */
 export class FurnitureGuideView {
   private readonly lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
-    color: 0x75f4cc, transparent: true, opacity: .94, depthTest: false, depthWrite: false, toneMapped: false,
+    color: ROOM_COLOR.aligned, transparent: true, opacity: .94, depthTest: false, depthWrite: false, toneMapped: false,
   }));
   private readonly positions: number[] = [];
 
@@ -27,7 +28,7 @@ export class FurnitureGuideView {
     const points = wall?.guides.segments ?? guides?.segments;
     this.lines.visible = !!wall || !!points?.length;
     if (!this.lines.visible) return;
-    this.lines.material.color.setHex(wall?.warning ? 0xff994e : 0x75f4cc);
+    this.lines.material.color.setHex(wall?.warning ? ROOM_COLOR.warn : ROOM_COLOR.aligned);
     this.positions.length = 0;
     if (wall) this.append(wall.outline, wall);
     if (points) this.append(points, wall);
@@ -52,7 +53,7 @@ export class FurnitureGuideView {
 /** Keep live measurements distinct from mint alignment suggestions. */
 export class EditRulerView extends EditRuler {
   private readonly lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({
-    color: 0xffdb91, transparent: true, opacity: .92, depthTest: false, depthWrite: false, toneMapped: false,
+    color: ROOM_COLOR.held, transparent: true, opacity: .92, depthTest: false, depthWrite: false, toneMapped: false,
   }));
 
   init(): void {
@@ -67,7 +68,7 @@ export class EditRulerView extends EditRuler {
   show(active: boolean): void {
     this.lines.visible = active && this.points.length > 0;
     if (!this.lines.visible) return;
-    this.lines.material.color.setHex(this.onHeading ? 0x75f4cc : 0xffdb91);
+    this.lines.material.color.setHex(this.onHeading ? ROOM_COLOR.aligned : ROOM_COLOR.held);
     setPositions(this.lines, this.points);
   }
 

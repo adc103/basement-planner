@@ -1016,6 +1016,7 @@ export class MenuSystem extends createSystem({
     const visible = inXR && !moving && !typing && !app.getValue(AppState, 'settingsOpen') && this.wristInView();
     if (visible !== this.shown) {
       this.shown = visible;
+      app.setValue(AppState, 'menuShown', visible);
       if (visible) this.dockReveal.start();
       else this.panel.object3D.scale.copy(this.dockScale);
       // Only the right hand presses the wrist menu; the left fingertip sits right beside it.

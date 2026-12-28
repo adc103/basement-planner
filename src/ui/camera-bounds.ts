@@ -1,3 +1,4 @@
+import { ROOM_COLOR } from './room-colors.js';
 import { Box3,BufferAttribute,BufferGeometry,Group,LineBasicMaterial,LineSegments,Matrix4,Mesh,
   MeshBasicMaterial,Ray,DoubleSide,SphereGeometry,Vector3,XRMesh,type Entity,type Object3D } from '@iwsdk/core';
 import { boxAxes } from '../core/scene-fusion.js';
@@ -37,11 +38,11 @@ function corners(){
 export class CameraBounds{
   readonly root=new Group();
   private readonly brackets=new LineSegments(corners(),new LineBasicMaterial({
-    color:0x72ffe0,transparent:true,depthWrite:false,toneMapped:false}));
+    color:ROOM_COLOR.aligned,transparent:true,depthWrite:false,toneMapped:false}));
   private readonly axis=new Vector3(0,0,1);
   private readonly pulse=new Mesh(surfaceDots(),new MeshBasicMaterial({
-    color:0x63ffda,side:DoubleSide,depthWrite:false,transparent:true,toneMapped:false}));
-  private readonly dot=new Mesh(new SphereGeometry(.009,10,6),new MeshBasicMaterial({color:0x72ffe0,toneMapped:false}));
+    color:ROOM_COLOR.aligned,side:DoubleSide,depthWrite:false,transparent:true,toneMapped:false}));
+  private readonly dot=new Mesh(new SphereGeometry(.009,10,6),new MeshBasicMaterial({color:ROOM_COLOR.aligned,toneMapped:false}));
   private readonly box=new Box3();
   private readonly ray=new Ray();
   private readonly origin=new Vector3();
