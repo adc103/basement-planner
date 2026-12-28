@@ -20,7 +20,8 @@ const porcelain = { color: '#f0efeb', finish: 'matte', roughness: 0.22 } as cons
 const chrome = { color: '#c3c8cb', finish: 'metal', roughness: 0.25 } as const;
 const paint = { color: '#e6e3db', finish: 'matte' } as const;
 const black = { color: '#1e2123', finish: 'matte', roughness: 0.4 } as const;
-const mirrorGlass = { color: '#a9bcc6', finish: 'metal', roughness: 0.12 } as const;
+// 'matte' only for its plain texture: metal is drawn brushed.
+const mirrorGlass = { color: '#b4c4cc', finish: 'matte', metalness: 0.6, roughness: 0.08 } as const;
 
 function model(bounds: Vec, materials: DeclarativeModel['materials'], parts: Part[]): DeclarativeModel {
   return DeclarativeModelSchema.parse({ bounds, materials, parts });
@@ -131,7 +132,7 @@ export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object
     box([2, 2, 5], [26, -5, 2.5], 'body', true),
     box([2, 2, 5], [26, 5, 2.5], 'body', true),
   ]),
-  tv: model([57, 2.5, 33], { frame: black, screen: { color: '#26343d', finish: 'metal', roughness: 0.18 } }, [
+  tv: model([57, 2.5, 33], { frame: black, screen: { color: '#1d272e', finish: 'matte', roughness: 0.18 } }, [
     box([57, 1.2, 33], [0, -0.4, 16.5], 'frame'),
     box([56.2, 0.25, 32], [0, -1.1, 16.6], 'screen'),
     box([24, 1.7, 14], [0, 0.4, 14], 'frame'),
@@ -145,7 +146,7 @@ export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object
     box([15, 7, 9], [-7, 1, 49], 'books2'),
     box([8, 7, 9.5], [9, 1, 6], 'books'),
   ]),
-  treadmill: model([34, 74, 56], { frame: darkMetal, belt: black, rails: steel, screen: { color: '#33505f', finish: 'metal', roughness: 0.2 } }, [
+  treadmill: model([34, 74, 56], { frame: darkMetal, belt: black, rails: steel, screen: { color: '#33505f', finish: 'matte', roughness: 0.2 } }, [
     box([34, 74, 6], [0, 0, 4], 'frame'),
     box([22, 62, 0.8], [0, 5, 7.3], 'belt'),
     box([4.4, 64, 0.8], [13.6, 4, 7.6], 'rails', true),
@@ -232,7 +233,7 @@ export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object
     box([4, 1.4, 1.4], [25, 0, 22], 'chrome'),
     cylinder(0.8, 4, [27.4, 0, 22], 'chrome'),
   ]),
-  shower: model([48, 36, 80], { walls: { color: '#e4e3de', finish: 'matte', roughness: 0.35 }, base: porcelain, glass: { color: '#b9d3da', finish: 'glass', opacity: 0.25 }, chrome }, [
+  shower: model([48, 36, 80], { walls: { color: '#e4e3de', finish: 'matte', roughness: 0.35 }, base: porcelain, glass: { color: '#b9d3da', finish: 'glass', opacity: 0.12 }, chrome }, [
     box([48, 36, 4], [0, 0, 2], 'base'),
     box([48, 1, 76], [0, 17.5, 42], 'walls'),
     box([1, 35, 76], [-23.5, -0.5, 42], 'walls'),
@@ -316,7 +317,7 @@ export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object
     box([0.65, 0.6, 4], [1.5, -8.7, 20], 'handles', true),
     box([34, 1, 34], [0, 8.4, 18], 'body'),
   ]),
-  washer: model([27, 30, 39], { body: white, ring: chrome, window: { color: '#3c4a52', finish: 'metal', roughness: 0.2 }, dark: darkMetal }, laundry('window')),
+  washer: model([27, 30, 39], { body: white, ring: chrome, window: { color: '#3c4a52', finish: 'matte', roughness: 0.2 }, dark: darkMetal }, laundry('window')),
   dryer: model([27, 30, 39], { body: white, ring: chrome, door: { color: '#eceae4', finish: 'matte' }, dark: darkMetal }, laundry('door')),
   'utility-sink': model([24, 24, 42], { body: white, bowl: { color: '#b9bcb8', finish: 'matte' }, legs: steel, chrome }, [
     box([24, 24, 12], [0, 0, 28], 'body'),
