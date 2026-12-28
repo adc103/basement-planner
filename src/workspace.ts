@@ -1206,7 +1206,7 @@ export class WorkspaceSystem extends createSystem({
     this.inspectorSelection = undefined;
     const marks = structuredClone(this.markings.marks);
     const visible = review.effectivePlan(base);
-    const selection = kind && kind !== 'none' && id ? {kind,id} : null;
+    const selection = kind && kind !== 'none' && kind !== 'floor' && id ? {kind,id} : null;
     const automatic = !!here?.pointId && marks.length===1 && marks[0].id===here.pointId;
     const passive = !here && !fromInspector && !!selection && selection.id===this.passiveSelection?.id &&
       selection.kind===this.passiveSelection.kind;
@@ -1743,8 +1743,10 @@ export class WorkspaceSystem extends createSystem({
   }
 
   /** Ask AI on an item's panel. The selection stays, so the suggestions and the question are about it. */
-  openFromInspector(app: Entity): void {
+  openFromInspector(app: Entity, start = ''): void {
     if (this.busy) return say(app, 'Finish the current request first.');
+    // The start of a sentence for you to finish, unless you were already writing one.
+    if (start && !workspacePreferences().draft.trim()) saveWorkspacePreferences({ draft: start });
     app.setValue(AppState, 'workspaceOpen', true);
     app.setValue(AppState, 'tool', Tool.Workspace);
   }

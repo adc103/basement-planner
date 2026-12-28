@@ -3,7 +3,7 @@
 // picker and starts placing it, with Done in the footer to go back to
 // selecting. Measure toggles on its own; View
 // only changes how things show. Saves a screenshot.
-import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { pressKeyWithDrift, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -324,14 +324,25 @@ await clickUi('settings-done');
 check('Done restores wrist controls',!state(app).settingsOpen && shown().has('group-add'));
 await clickUi('group-add');
 await clickUi('tool-floors');
-const floorKeys=['none','lvp','tile','carpet','concrete','epoxy'].map(id=>dockLayout('#floor-'+id).elements[0]);
-check('Add > Floor offers all six finishes unclipped',floorKeys.every(key=>key?.state.displayed&&!key.state.clipped));
-await clickUi('floor-lvp');
+cli(['xr','set-transform'],{device:LEFT,position:{x:-.3,y:.9,z:-.15}});
+await sleep(500);
+check('Add > Floor opens the finish choices for the whole floor',state(app).selectedKind==='floor'&&['fin-0','fin-5','fin-tab-4','fin-describe'].every(id=>targets().some(t=>t.name===id)));
+await clickUi('fin-tab-0');
+await clickUi('fin-1');
 const floor=cli(['browser','run','scripts/check-spatial-polish.mjs']).result;
 check('one tap floors every room without naming any',floor.floorFinish==='lvp'&&state(app).showFloorFinishes);
-await clickUi('floor-none');
+await clickUi('fin-clear');
+check('Remove takes it off again',cli(['browser','run','scripts/check-spatial-polish.mjs']).result.floorFinish==='none');
+await clickUi('fin-describe');
+await sleep(600);
+const describeText=workspaceText('#ai-transcript-label');
+check('Describe your own opens Ask AI with the sentence started',state(app).workspaceOpen&&/Make the whole floor/.test(describeText??''),describeText);
+if(targets().some(t=>t.name==='ai-draft-clear'))await clickUi('ai-draft-clear');
+await clickUi('ai-close');
+await clickUi('insp-close');
+cli(['xr','set-transform'],{device:LEFT,position:{x:-0.1,y:1.3,z:-0.45}});
+await sleep(500);
 await clickUi('group-add');
-check('closing Add puts the floor choices away',!shown().has('floor-lvp'));
 await clickUi('group-add');
 await clickUi('tool-walls');
 check('Wall starts with Done and no empty new run', state(app).tool === 'walls' && !shown().has('finish') && shown().has('tool-done') && shown().has('wall-planned') && shown().has('tool-realwall'), [...shown()].join(' '));

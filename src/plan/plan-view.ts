@@ -2,9 +2,9 @@ import { ROOM_COLOR } from '../ui/room-colors.js';
 import { MotionBudget } from '../core/contact-motion.js';
 import { WallSight } from './wall-sight.js';
 import { ArchitectureMotion } from './architecture-motion.js';
-import { ProceduralMaterialCache, applyPhysicalUV, physicalUV } from './procedural-materials.js';
+import { ProceduralMaterialCache, TRY, applyPhysicalUV, physicalUV } from './procedural-materials.js';
 import { RENDER_ORDER, resolveDisplayStyle, displayedWallHeight } from './surface-style.js';
-import { floorTexture, FLOOR_TEXTURE_FINISHES } from './floor-texture.js';
+import { floorKind, floorLook, WHOLE_FLOOR } from '../core/finishes.js';
 import { editTarget } from '../app/edit-target.js';
 import { floorRegions } from '../core/flooring.js';
 
@@ -138,7 +138,6 @@ export class PlanViewSystem extends createSystem({
   private readonly wallMaterials = new ProceduralMaterialCache();
   private readonly customWalls: Entity[] = [];
   private readonly paintMaterials = new Map<string, MeshStandardMaterial>();
-  private readonly builtinFloorMaterials: MeshStandardMaterial[] = [];
   private floorInputs: readonly unknown[] = [];
   private fixturePlan?: Plan;
   private hiddenFixturesOn = false;
@@ -250,17 +249,8 @@ export class PlanViewSystem extends createSystem({
     planSpace.add(this.cutoutDepth, this.ghostOutlineDepth, this.cutouts);
     this.floor = new Mesh(
       new BufferGeometry(),
-      FLOOR_TEXTURE_FINISHES.map(
-        (finish) =>
-          new MeshStandardMaterial({
-            vertexColors: true,
-            side: DoubleSide,
-            roughness: 0.95,
-            map: typeof document === 'undefined' ? null : floorTexture(finish),
-          }),
-      ),
+      [] as MeshStandardMaterial[],
     );
-    this.builtinFloorMaterials.push(...this.floor.material);
     this.floor.renderOrder = RENDER_ORDER.floor;
     this.floor.name = 'RoomFloorFinishes';
     this.floor.visible = false;
@@ -269,10 +259,6 @@ export class PlanViewSystem extends createSystem({
       this.motion.reset();
       this.floor.removeFromParent();
       this.floor.geometry.dispose();
-      for (const material of this.builtinFloorMaterials) {
-        material.map?.dispose();
-        material.dispose();
-      }
       this.floorMaterials.dispose();
     });
     this.fixtureFill = new Mesh(
@@ -463,12 +449,12 @@ export class PlanViewSystem extends createSystem({
     const hz = (this.world.renderer.xr.getSession() as {frameRate?: number} | null)?.frameRate ?? 90;
     const room = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen')
       ? selectedOf(app, Selection.Room) : '';
-    const candidate = app.getValue(AppState, 'floorPreviewFinish') as Finish;
-    const sample = room && room === app.getValue(AppState, 'floorPreviewRoom') && FINISHES.includes(candidate)
-      ? candidate : undefined;
+    // Trying a floor finish from the item panel, on one room or the whole floor.
+    const tried = String(app.getValue(AppState, 'floorPreviewRoom') ?? '');
+    const sample = inXR && tried && (tried === room || tried === WHOLE_FLOOR) ? String(app.getValue(AppState, 'floorPreviewFinish') ?? '') : '';
     const floorShown = floorLayerVisible(layerShown(app, 'floors'), review, base);
     const isolated = !floorShown && !!room;
-    const sampleRoom = sample || isolated ? room : '';
+    const sampleRoom = sample ? tried : isolated ? room : '';
     const motion = this.motion.begin(plan, delta, hz, !sampleRoom && !this.floorInputs[7] && !session.store.editing && !review.isCurrent(base),
       display, inXR, showReal, showPlanned, layerShown(app, 'floors'));
     if (motion) this.motion.outgoing(motion, this.planned, this.customWalls, mesh => {
@@ -943,24 +929,25 @@ export class PlanViewSystem extends createSystem({
     object.visible = positions.length > 0;
   }
 
-  private drawFloor(plan: Plan, sampleRoom: string, isolated: boolean, sample?: Finish): void {
+  private drawFloor(plan: Plan, sampleRoom: string, isolated: boolean, sample: string): void {
     const positions: number[] = [],
       colors: number[] = [],
       uv: number[] = [];
-    const color = new Color(),
-      regions = floorRegions(plan, undefined, undefined, { roomId: sampleRoom, finish: sample, isolated }),
+    const trying = sample ? floorLook(plan, { finish: 'none', materialId: sample }) : undefined,
+      regions = floorRegions(plan, undefined, undefined, { roomId: sampleRoom, isolated,
+        ...(trying ? { finish: floorKind(trying.material), materialId: sample } : {}) }),
       geometry = new BufferGeometry();
     this.floorMaterials.sync(plan.materials);
-    const materials = this.builtinFloorMaterials.slice();
+    const materials: MeshStandardMaterial[] = [];
     for (const region of regions) {
-      const id = region.materialId,
-        definition = id ? plan.materials[id] : undefined;
-      let index = FLOOR_TEXTURE_FINISHES.indexOf(region.finish as (typeof FLOOR_TEXTURE_FINISHES)[number]);
-      if (definition && id) {
-        index = materials.length;
-        materials.push(this.floorMaterials.get(id, definition, 'floor'));
-      } else if (index < 0) continue;
-      color.set(definition ? 0xffffff : FINISH_COLORS[region.finish]);
+      const look = floorLook(plan, region);
+      if (!look) continue;
+      const definition = look.material;
+      // Full detail once a surface holds it; a finish only being tried is drawn quicker.
+      const key = look.id === trying?.id && !Object.hasOwn(plan.materials, look.id) ? TRY + look.id : look.id;
+      const material = this.floorMaterials.get(key, definition, 'floor');
+      let index = materials.indexOf(material);
+      if (index < 0) index = materials.push(material) - 1;
       const start = positions.length / 3;
       const outline = region.outline.map((p) => new Vector2(p.x, p.y)),
         holes = region.holes.map((ring) => ring.map((p) => new Vector2(p.x, p.y)));
@@ -972,9 +959,8 @@ export class PlanViewSystem extends createSystem({
             x = p.x * INCH_M,
             z = p.y * INCH_M;
           positions.push(x, 0.006, z);
-          colors.push(color.r, color.g, color.b);
-          if (definition) uv.push(...physicalUV(x, z, definition));
-          else uv.push(p.x / 24, p.y / 24);
+          colors.push(1, 1, 1);
+          uv.push(...physicalUV(x, z, definition));
         }
       const count = positions.length / 3 - start;
       if (count) geometry.addGroup(start, count, index);

@@ -2,7 +2,7 @@ import { floorRegions } from '../core/flooring.js';
 import { findRoomFaces, resolveRooms } from '../core/rooms.js';
 import type { PlanSession } from '../app/planSession.js';
 import { materialTakeoff } from '../core/takeoff.js';
-import { FINISH_NAMES, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
+import { FINISH_NAMES, floorName, renderPlanSvg, roomSummaries } from '../core/plan2d.js';
 
 /**
  * The flat page's 2D plan: a dimensioned floor plan, a room list with
@@ -45,10 +45,10 @@ export function setupPlanPage(session: PlanSession, doc: Document = document): (
     const faces = findRoomFaces(plan);
     const resolved = resolveRooms(plan, faces);
     svgBox.innerHTML = renderPlanSvg(plan, { title: plan.name }, { faces, rooms: resolved }) + LEGEND;
-    const list = plan.settings.defaultFloorFinish !== 'none' ? floorRegions(plan, faces, resolved) : roomSummaries(plan, resolved);
+    const list = plan.settings.defaultFloorFinish !== 'none' || plan.settings.defaultFloorMaterialId ? floorRegions(plan, faces, resolved) : roomSummaries(plan, resolved);
     const takeoff = materialTakeoff(plan, resolved, faces);
     const totals = takeoff.flooring;
-    const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${FINISH_NAMES[r.finish]}</td></tr>`).join('');
+    const rows = list.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.areaSqFt.toFixed(0)} sq ft</td><td>${esc(floorName(plan, r))}</td></tr>`).join('');
     const totalRows = totals
       .map((t) => `<tr><td>${FINISH_NAMES[t.finish]}</td><td>${t.areaSqFt.toFixed(0)} sq ft</td><td>buy ${t.buySqFt} sq ft (+10%)</td></tr>`)
       .join('');

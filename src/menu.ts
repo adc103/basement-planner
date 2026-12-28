@@ -31,8 +31,8 @@ import { roomState } from './app/plan-space.js';
 import { AppState, Display, Selection, Tool, type ToolId } from './app-state-component.js';
 import { setPanelActive } from './ui/panel-active.js';
 import { drawnSummary, LAYERS, loadShowPrefs, saveShowPrefs } from './app/show-layers.js';
-import { FINISHES, type Plan } from './core/plan.js';
-import { setWholeFloorFinish } from './core/flooring.js';
+import type { Plan } from './core/plan.js';
+import { WHOLE_FLOOR } from './core/finishes.js';
 import { formatLength } from './core/units.js';
 import { fixtureTop, OBJECT_GROUPS, OBJECT_PRESETS, objectPreset, type ObjectGroup, type ObjectPreset } from './core/fixtures.js';
 import { OneEuroFilter } from './ui/one-euro.js';
@@ -659,22 +659,15 @@ export class MenuSystem extends createSystem({
           say(app, `Planned walls: ${name}.`);
         }),
       );
-    on('tool-floors', () => {
-      const open = !this.floorPicker;
+    // One finish for the whole floor, picked in the same panel as a room's.
+    on('tool-floors', () => this.withApp((app) => {
       this.setObjectPicker(false);
-      this.setFloorPicker(open);
-    });
-    for (const finish of FINISHES)
-      on('floor-' + finish, () =>
-        this.withApp((app) => {
-          editTarget().edit('Whole-floor finish', (d) => setWholeFloorFinish(d, finish));
-          app.setValue(AppState, 'showFloorFinishes', finish !== 'none');
-          saveShowPrefs(app);
-          feedback.emit('commit');
-          this.paintFloorChoice();
-          say(app, finish === 'none' ? 'Floor finish removed from every room.' : 'Floor changed in every room. Pinch a room to change just that one.', 'done');
-        }),
-      );
+      app.setValue(AppState, 'workspaceOpen', false);
+      app.setValue(AppState, 'tool', Tool.Select);
+      app.setValue(AppState, 'selectedKind', Selection.Floor);
+      app.setValue(AppState, 'selectedId', WHOLE_FLOOR);
+      say(app, 'Pick a finish for the whole floor.');
+    }));
   }
 
   private switchTour(app: Entity): void {
@@ -747,7 +740,7 @@ export class MenuSystem extends createSystem({
   }
 
   private showRecentObjects(): void {
-    const visible = this.group === 'add' && !this.objectPicker && !this.floorPicker && this.recentObjects.length > 0;
+    const visible = this.group === 'add' && !this.objectPicker && this.recentObjects.length > 0;
     this.doc?.getElementById('object-recent')?.setProperties({ display: visible ? 'flex' : 'none' });
     if (!visible) return;
     for (let i = 0; i < 2; i++) {
@@ -769,24 +762,7 @@ export class MenuSystem extends createSystem({
     this.doc?.getElementById<UIKit.Text>('object-description')?.setProperties({ text: caption });
   }
 
-  private floorPicker = false;
-  private paintFloorChoice(): void {
-    const { defaultFloorFinish, defaultFloorMaterialId } = editTarget().plan.settings;
-    for (const finish of FINISHES)
-      this.doc?.getElementById('floor-' + finish)?.setProperties({
-        variant: finish === defaultFloorFinish && !defaultFloorMaterialId ? 'primary' : 'secondary',
-      } as never);
-  }
-  private setFloorPicker(open: boolean): void {
-    this.floorPicker = open;
-    this.showRecentObjects();
-    this.doc?.getElementById('floor-presets')?.setProperties({ display: open ? 'flex' : 'none' });
-    this.doc?.getElementById('tool-floors')?.setProperties({ variant: open ? 'primary' : 'secondary' } as never);
-    if (open) this.paintFloorChoice();
-  }
-
   private setObjectPicker(open: boolean): void {
-    if (this.floorPicker) this.setFloorPicker(false);
     this.objectPicker = open;
     this.showRecentObjects();
     this.doc?.getElementById('object-presets')?.setProperties({ display: open ? 'flex' : 'none' });

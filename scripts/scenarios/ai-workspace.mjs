@@ -645,7 +645,7 @@ try {
     browser('seed-floor');
     await send('Finish whole floor');
     const floor=browser('unnamed-floor');
-    check('unnamed gapped floor previews across the hull', floor.rooms===0 && floor.preview==='lvp' && floor.vertices>0 && floor.visible && floor.uvs===floor.vertices && floor.texture32, JSON.stringify(floor));
+    check('unnamed gapped floor previews across the hull', floor.rooms===0 && floor.preview==='lvp' && floor.vertices>0 && floor.visible && floor.uvs===floor.vertices && floor.textured, JSON.stringify(floor));
     await clickUi('ai-proposal-apply');
     const appliedFloor=browser('unnamed-floor');
     check('Apply commits whole-floor finish and enables the layer', appliedFloor.finish==='lvp' && appliedFloor.visible);

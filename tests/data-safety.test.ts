@@ -8,7 +8,7 @@ import { createPlanSession } from '../src/app/planSession';
 import { readLayoutVariants } from '../src/app/plan-variants';
 import { createEmptyPlan, FixtureSchema, RoomSchema } from '../src/core/plan';
 import { loadSavedPlan, readUnreadablePlans, savePlan } from '../src/core/persistence';
-import { setWholeFloorFinish } from '../src/core/flooring';
+import { setFloorLook, WHOLE_FLOOR } from '../src/core/finishes';
 import { reconcileScanFixtures } from '../src/core/roomScan';
 import { PlanStore } from '../src/core/store';
 import { clearCapture, loadCaptureMesh, loadCaptureMeta, loadCaptureSplat, saveCapture, saveCaptureMeta, type CaptureMeta } from '../src/capture/capture-store';
@@ -171,10 +171,11 @@ describe('plan edits and background scanning', () => {
       RoomSchema.parse({ ...room, id: 'locked', name: 'Locked', locked: true }),
       RoomSchema.parse({ ...room, id: 'unlocked', name: 'Unlocked' }),
     ];
-    setWholeFloorFinish(plan, 'lvp');
-    expect(plan.settings.defaultFloorFinish).toBe('lvp');
+    setFloorLook(plan, WHOLE_FLOOR, 'look-oak');
+    expect(plan.settings).toMatchObject({ defaultFloorFinish: 'lvp', defaultFloorMaterialId: 'look-oak' });
     expect(plan.rooms[0]).toMatchObject({ finish: 'tile', floorMaterialId: 'existing-material' });
-    expect(plan.rooms[1]?.finish).toBe('lvp');
+    // An unlocked room follows the whole floor, now and later.
+    expect(plan.rooms[1]?.finish).toBe('none');
     expect(plan.rooms[1]?.floorMaterialId).toBeUndefined();
   });
 });

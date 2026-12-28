@@ -27,7 +27,6 @@
   .add-choice { width: 78px; min-width: 0px; padding-left: 0px; padding-right: 0px; flex-shrink: 0; }
   .half-button { width: 205px; flex-shrink: 0; }
   .third-button { width: 134px; padding-left: 0px; padding-right: 0px; flex-shrink: 0; }
-  .floor-choice { width: 134px; padding-left: 0px; padding-right: 0px; flex-shrink: 0; }
   .layer { width: 205px; justify-content: space-between; padding-left: 14px; padding-right: 12px; flex-shrink: 0; }
   .layer-label { font-size: 15px; }
   .icon-button { width: 52px; min-width: 52px; padding-left: 0px; padding-right: 0px; }
@@ -152,15 +151,6 @@
       <Button class="tactile add-choice" id="tool-floors" variant="secondary"><ButtonLabel>Floor</ButtonLabel></Button>
       <Button class="tactile add-choice" id="tool-objects" variant="secondary"><ButtonLabel id="objects-label">Object</ButtonLabel></Button>
       <Button class="tactile" id="hide-area" style="width: 416px" variant="secondary"><ButtonLabel>Hide something real</ButtonLabel></Button>
-    </div>
-    <div id="floor-presets" class="strip" style="display: none">
-      <div class="show-title">Floor in every room</div>
-      <Button class="tactile floor-choice" id="floor-none" variant="secondary"><ButtonLabel>None</ButtonLabel></Button>
-      <Button class="tactile floor-choice" id="floor-lvp" variant="secondary"><ButtonLabel>LVP</ButtonLabel></Button>
-      <Button class="tactile floor-choice" id="floor-tile" variant="secondary"><ButtonLabel>Tile</ButtonLabel></Button>
-      <Button class="tactile floor-choice" id="floor-carpet" variant="secondary"><ButtonLabel>Carpet</ButtonLabel></Button>
-      <Button class="tactile floor-choice" id="floor-concrete" variant="secondary"><ButtonLabel>Concrete</ButtonLabel></Button>
-      <Button class="tactile floor-choice" id="floor-epoxy" variant="secondary"><ButtonLabel>Epoxy</ButtonLabel></Button>
     </div>
     <div id="object-recent" class="object-row" style="display: none; align-items: center">
       <div class="status" style="width: 74px; font-weight: 600">Recent</div>

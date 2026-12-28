@@ -1,3 +1,4 @@
+import { floorLook } from '../src/core/finishes';
 import { Vector3 } from '@iwsdk/core';
 import { FixtureModels } from '../src/plan/fixture-models';
 import { describe, expect, it } from 'vitest';
@@ -196,7 +197,7 @@ describe('Architecture B contextual flooring and orientation', () => {
       expect(floorRegions(review.previewPlan!)).toMatchObject([{finish:'lvp',areaSqFt:expect.any(Number)}]);
       expect(floorRegions(review.previewPlan!)[0].areaSqFt).toBeGreaterThan(90);
       expect(materialTakeoff(review.previewPlan!).flooring[0].finish).toBe('lvp');
-      expect(renderPlanSvg(review.previewPlan!)).toContain(FINISH_COLORS.lvp);
+      expect(renderPlanSvg(review.previewPlan!)).toContain(floorLook(review.previewPlan!, { finish: 'lvp' })!.material.baseColor);
       expect(plan.settings.defaultFloorFinish).toBe('none');
     }
   });

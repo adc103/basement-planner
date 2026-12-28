@@ -1,6 +1,6 @@
 import { visibleFurniture } from './scene-furniture.js';
 import { generateFraming } from './framing.js';
-import { WASTE, finishTotals, floorRegions } from './flooring.js';
+import { WASTE, boughtFloor, finishTotals, floorRegions } from './flooring.js';
 import { findRoomFaces, resolveRooms, uniqueRoomFaces, type RoomFace } from './rooms.js';
 import { nearestParallelWall, wallEnds, polygonArea, wallLength } from './ops.js';
 import { fixtureFootprint, fixtureTop } from './fixtures.js';
@@ -36,7 +36,9 @@ export function materialTakeoff(plan: Plan, rooms?: ReturnType<typeof resolveRoo
     plateFeet: framing.filter((member) => member.kind === 'plate').reduce((sum, member) => sum + member.len / 12, 0),
     drywallSqFt: drywallIn2 / 144,
     drywallSheets: Math.ceil(drywallIn2 * (1 + WASTE) / (144 * 32)),
-    flooring: finishTotals(plan.settings.defaultFloorFinish === 'none' ? uniqueRoomFaces(rooms).map(({ room, face }) => ({ name: room.name, finish: room.finish, areaSqFt: face.areaSqFt })) : floorRegions(plan, faces, rooms)),
+    flooring: finishTotals((plan.settings.defaultFloorFinish === 'none' && !plan.settings.defaultFloorMaterialId
+      ? uniqueRoomFaces(rooms).map(({ room, face }) => ({ name: room.name, finish: room.finish, materialId: room.floorMaterialId, areaSqFt: face.areaSqFt }))
+      : floorRegions(plan, faces, rooms)).map((floor) => ({ ...floor, finish: boughtFloor(plan, floor) }))),
     narrowHallways: faces.flatMap((face, index) => {
       const clearIn = passageWidth(face.inner);
       if (clearIn >= 36) return [];
