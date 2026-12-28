@@ -16,7 +16,7 @@ const [name, area, tris] = s.captureInfo.split('|');
 check('fixture imported', s.captureLoaded === true, s.message);
 check('named from capture_info.json', name === 'Test basement', name);
 check('floor area measured (42 m2 room)', Number(area) > 40 && Number(area) < 46, area);
-check('summary says what was scanned', /45[0-9] sq ft of floor scanned, ceiling 7' 10"/.test(s.message), s.message);
+check('summary says what was scanned', /45[0-9] sq ft of floor, ceiling 7' 10"/.test(s.message), s.message);
 
 cli(['browser', 'reload'], {});
 await sleep(3000);
@@ -26,8 +26,8 @@ check('capture restored after a reload', state(app).captureLoaded === true && st
 
 // Remove it from Photo capture in the companion.
 const els = openPlanFiles();
-const remove = els.find((e) => e.name === 'Remove capture' && e.visible);
-check('Remove capture button shown', !!remove);
+const remove = els.find((e) => e.name === 'Remove photo scan' && e.visible);
+check('Remove photo scan button shown', !!remove);
 if (remove) cli(['browser', 'interact'], { steps: [{ action: 'click', ref: remove.ref }] });
 await sleep(600);
 check('capture removed', state(app).captureLoaded === false, state(app).message);

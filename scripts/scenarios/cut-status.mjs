@@ -27,7 +27,7 @@ async function removeWallSays() {
 }
 
 let said = await removeWallSays();
-check('no capture: says to import it', /Marked to remove\. To see what is behind it, import your capture/.test(said), said);
+check('no capture: says to import it', /Marked to remove\. To see what is behind it, import a photo scan on the web page/.test(said), said);
 
 setState(app, 'captureFixtureRequested', true);
 for (let i = 0; i < 20 && !state(app).captureLoaded; i++) await sleep(250);

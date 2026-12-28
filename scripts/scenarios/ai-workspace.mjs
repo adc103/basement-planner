@@ -571,10 +571,10 @@ try {
     await clickUi('ai-proposal-compare');
     await clickUi('ai-proposal-save-variant');
     const savedVariant = browser('phase-two');
-    check('Save variant stores After even while showing Before, and refreshes the Companion picker',
+    check('Save layout stores After even while showing Before, and refreshes the Companion picker',
       savedVariant.active === 'original' && !savedVariant.activeHasFixture && !savedVariant.activeHasModel &&
         savedVariant.savedFixture?.assetId === 'phase-two-oak-chair' && savedVariant.savedRoom?.ceilingType === 'drop' &&
-        savedVariant.pickerRefreshed && /^Saved as variant/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
+        savedVariant.pickerRefreshed && /^Saved as "/.test(state(app).message) && !shown('proposal-apply'), JSON.stringify(savedVariant));
 
     const artifact=layout(workspace,'.chat-artifact').elements.at(-1);
     check('saved proposal has a chat artifact card',!!artifact);

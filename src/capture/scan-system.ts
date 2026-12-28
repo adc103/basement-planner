@@ -157,7 +157,7 @@ export class ScanSystem extends createSystem({
           !pending
             ? placed
               ? 'Scan placed. It stays lined up with the plan from now on.'
-              : 'The scan is not placed yet: Align scan to room when you want to line it up.'
+              : 'The scan is not placed yet. In the headset: Setup > Line up plan, then Line up photo scan.'
             : placed
               ? 'Preview closed without keeping it: the scan is back where it was.'
               : 'Preview closed without keeping it: the scan is still not placed.',
@@ -563,7 +563,7 @@ export class ScanSystem extends createSystem({
     this.doc
       ?.getElementById<UIKit.Text>('scan-next-label')
       ?.setProperties({ text: `Other fit (${this.fitIndex + 1} of ${this.fits.length})` });
-    const check = 'Check it sits on the real walls, then Use this fit (Align scan).';
+    const check = 'Check it sits on the real walls, then tap Use this fit.';
     const why = r.features?.doors ? ' Its doorway matches.' : '';
     this.say(
       many
