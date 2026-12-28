@@ -922,7 +922,10 @@ export class InspectorSystem extends createSystem({
       this.select(app, Selection.None, '');
       return;
     }
-    const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen');
+    // Lining up has its own panel and moves everything: an item's panel would only be in its way.
+    const tool = app.getValue(AppState, 'tool');
+    const available = inXR && !app.getValue(AppState, 'workspaceOpen') && !app.getValue(AppState, 'settingsOpen') &&
+      tool !== Tool.Align && tool !== Tool.Scan;
     if (
       this.deleted &&
       (!available || exists || plan !== this.deleted.plan || performance.now() >= this.deleted.expires)

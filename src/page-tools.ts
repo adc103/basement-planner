@@ -31,7 +31,7 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     a.download = `basement-${all ? "layouts" : "plan"}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    say(all ? 'Layouts exported. Keep the photo capture ZIP separately.' : 'Current layout exported.');
+    say(all ? 'Layouts exported. Keep the photo scan ZIP separately.' : 'Current layout exported.');
   };
 
   // A plan the app could not read is kept as raw text for repair.
@@ -57,11 +57,11 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
     try {
       const text = await file.text();
       const all = JSON.parse(text)?.format === 'basement-layouts';
-      if (all && !confirm('Replace the current layout and saved variants? Restore previous plan can bring them back.')) return;
+      if (all && !confirm('Replace the current layout and your saved layouts? Restore previous plan can bring them back.')) return;
       const { saved, backedUp } = session.importJson(text);
       if (all) {
         refreshRestore();
-        say('Layouts restored. Import your photo capture separately if needed.');
+        say('Layouts restored. Import your photo scan separately if needed.');
         return;
       }
       say(
@@ -87,11 +87,11 @@ export function setupPageTools(session: PlanSession, doc: Document = document): 
   // Start over: empty plan and no scan. Confirmed first; the plan comes back with Undo.
   const startBtn = doc.getElementById('start-over');
   const onStartOver = () => {
-    const ok = typeof confirm === 'function' ? confirm('Start over? This clears the plan, its variants and the photo scan. Undo in AR restores the active plan only.') : true;
+    const ok = typeof confirm === 'function' ? confirm('Start over? This erases the plan, your saved layouts and the photo scan. Undo in AR restores the active plan only.') : true;
     if (!ok) return;
     const { saved, backedUp, variantsReset } = session.startOver();
     void captureService.remove();
-    say(saved && !variantsReset ? 'Plan cleared. This browser could not reset saved variants.' : !saved ? 'Started over, but this browser is not saving.' : backedUp ? 'Started over with an empty plan. Restore previous plan brings the old one back (not the scan).' : 'Started over with an empty plan. Undo in AR brings the old one back this session.');
+    say(saved && !variantsReset ? 'Plan cleared. This browser could not reset your saved layouts.' : !saved ? 'Started over, but this browser is not saving.' : backedUp ? 'Started over with an empty plan. Restore previous plan brings the old one back (not the scan).' : 'Started over with an empty plan. Undo in AR brings the old one back this session.');
     refreshRestore();
   };
   startBtn?.addEventListener('click', onStartOver);

@@ -70,7 +70,7 @@
     </div>
     <div id="ai-options" class="row options" style="display: none">
       <Button id="ai-voice" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><VolumeX id="ai-voice-mute" /><Volume2 id="ai-voice-unmute" style="display: none" /></ButtonIcon><ButtonLabel class="review-label" id="ai-voice-label">Read aloud off</ButtonLabel></Button>
-      <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Pin /></ButtonIcon><ButtonLabel class="review-label" id="ai-follow-label">Follow off</ButtonLabel></Button>
+      <Button id="ai-follow" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Pin /></ButtonIcon><ButtonLabel class="review-label" id="ai-follow-label">Stay in view: off</ButtonLabel></Button>
       <Button id="ai-size-toggle" class="header-button tactile" size="sm" variant="tertiary"><ButtonIcon><Minimize2 id="ai-size-compact" /><Maximize2 id="ai-size-wide" style="display: none" /></ButtonIcon><ButtonLabel class="review-label" id="ai-size-label">Compact</ButtonLabel></Button>
       <Button id="ai-brief" class="brief tactile" variant="tertiary" size="sm"><ButtonIcon><NotebookPen /></ButtonIcon><ButtonLabel class="review-label" id="ai-brief-label">Add a design brief</ButtonLabel></Button>
       <Button id="ai-new-chat" class="header-button tactile" size="sm" variant="tertiary" style="display: none"><ButtonIcon><MessageSquarePlus /></ButtonIcon><ButtonLabel class="review-label" id="ai-new-chat-label">New chat</ButtonLabel></Button>
@@ -92,7 +92,7 @@
     <div id="ai-review" class="review" style="display: none">
       <Button class="action tactile" id="ai-proposal-apply" size="sm" variant="primary"><ButtonLabel class="review-label" id="ai-proposal-apply-label">Apply</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-compare" size="sm" variant="secondary"><ButtonLabel class="review-label" id="ai-proposal-compare-label">Show before</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel class="review-label">Save variant</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-proposal-save-variant" size="sm" variant="secondary"><ButtonLabel class="review-label">Save layout</ButtonLabel></Button>
       <Button class="action tactile" id="ai-proposal-undo" size="sm" variant="secondary"><ButtonIcon><Undo2/></ButtonIcon></Button>
       <Button class="action tactile" id="ai-proposal-redo" size="sm" variant="secondary"><ButtonIcon><Redo2/></ButtonIcon></Button>
       <Button class="action tactile" id="ai-proposal-discard" size="sm" variant="secondary"><ButtonLabel class="review-label">Discard</ButtonLabel></Button>
@@ -150,9 +150,9 @@
       <Button class="action tactile" id="ai-measure-hide" size="sm" variant="tertiary"><ButtonLabel>Hide</ButtonLabel></Button>
     </div>
     <div id="ai-toolbar" class="row">
-      <Button class="action tactile" id="ai-mark" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel class="label">Mark surface</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-mark" variant="secondary"><ButtonIcon><Pencil /></ButtonIcon><ButtonLabel class="label">Mark a spot</ButtonLabel></Button>
       <Button class="action tactile" id="ai-look" variant="secondary"><ButtonIcon><Camera /></ButtonIcon><ButtonLabel class="label" id="ai-look-label">Camera</ButtonLabel></Button>
-      <Button class="action tactile" id="ai-attach" variant="secondary"><ButtonIcon><Paperclip /></ButtonIcon><ButtonLabel class="label">Attach</ButtonLabel></Button>
+      <Button class="action tactile" id="ai-attach" variant="secondary"><ButtonIcon><Paperclip /></ButtonIcon><ButtonLabel class="label">Add file</ButtonLabel></Button>
       <Button class="action tactile" id="ai-clear" variant="tertiary" style="display: none"><ButtonIcon><Eraser /></ButtonIcon><ButtonLabel class="label">Clear mark</ButtonLabel></Button>
       <Button class="action tactile" id="ai-demo" variant="tertiary"><ButtonLabel class="label" id="ai-demo-label">Preview demo</ButtonLabel></Button>
     </div>

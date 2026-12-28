@@ -430,7 +430,7 @@ export class WorkspaceChat {
     const current = proposal === this.activeArtifact;
     const applied = proposal === this.appliedArtifact;
     const status = new UIKit.Text(
-      { text: current ? 'Active preview' : applied ? 'Applied' : 'Saved in chat', color: '#46e2bc', fontSize: 14 },
+      { text: current ? 'Showing in your room' : applied ? 'Applied' : 'Saved in chat', color: '#46e2bc', fontSize: 14 },
       ['chat-artifact-status'],
     );
     card.add(new UIKit.Text({ text: snapshot.summary, fontSize: 19, fontWeight: 700, color: '#f4f4f5' }), status);
@@ -509,7 +509,7 @@ export class WorkspaceChat {
         kept = artifact.snapshot.changes.length;
       artifact.status.setProperties({
         text: current
-          ? 'Active preview'
+          ? 'Showing in your room'
           : artifact.applied
             ? kept < total
               ? 'Applied ' + kept + ' of ' + total
@@ -550,7 +550,7 @@ export class WorkspaceChat {
     const header = new UIKit.Container({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' });
     header.add(
       new UIKit.Text({
-        text: user ? 'You' : 'Design assistant',
+        text: user ? 'You' : 'AI',
         fontSize: 14,
         fontWeight: 700,
         color: '#d0d2d5',

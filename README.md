@@ -125,7 +125,7 @@ to see the depth-based ceiling preview.
 ### Seeing through real walls
 
 Import a Hyperscape capture (the ZIP from `hyperscape-spz-tools`) on the flat
-page with **Import capture**, then line it up with **Align photo capture**
+page with **Import photo scan**, then line it up with **Setup → Line up photo scan**
 (Auto-align, Use this fit, or Other fit when rooms look alike). From then on:
 
 - **Cut-outs, new doors and walls marked for removal** in real walls show the
@@ -144,8 +144,8 @@ page with **Import capture**, then line it up with **Align photo capture**
   up to it the real object comes back,
   from the top down, starting 3 ft away and all of it by 2 ft.
 
-**Scan resolution** (under Photo capture on the page, and in the headset's
-Settings, once a capture is imported) draws the scan in cut-outs at a lower
+**Photo scan detail** (under Photo scan on the page, and in the headset's
+Settings, once a photo scan is imported) draws the scan in cut-outs at a lower
 resolution. 70%, the default, is about half the work for the headset's GPU and
 looks the same on a real scan; 50% is faster and a little softer. It matters
 most standing close to a cut, where the scan fills the view. Below Full the
@@ -182,7 +182,7 @@ four camera photos, files, or marks you draw on surfaces. The assistant sees the
 plan, your selection and where you are looking. Changes come back as a
 **proposal**: preview it, switch individual changes on or off, compare with
 **Show before**, adjust sliders and swatches, then **Apply** (one undo step),
-**Save variant** or **Discard**. It can also define finishes and simple 3D
+**Save layout** or **Discard**. It can also define finishes and simple 3D
 furniture models.
 
 Connect a model in **AI Setup** on the flat page: OpenRouter (sign in or paste a
@@ -248,8 +248,8 @@ in this memory. It does not modify the saved plan.
 
 ### Replaying a camera capture
 
-After the reply, leave mixed reality in the same tab and open **Plans &
-Variants → Diagnostics → Export capture ZIP**. Keep the ZIP private. It
+After the reply, leave mixed reality in the same tab and open **Layouts &
+files → Troubleshooting → Export capture ZIP**. Keep the ZIP private. It
 can include the camera image, room geometry, the debug report with the
 latest reply, and local measurement data. `questions.json` lists each
 photo question with its answer or error, the model set and the one that answered, the seconds it took and
@@ -272,10 +272,10 @@ Unverified depth is available for diagnosis only.
 - **2D Plan & Takeoff**: a dimensioned floor plan with a room list, flooring
   totals, stud, plate and drywall estimates, and narrow-hallway warnings. Print,
   save as PDF or download as SVG.
-- **Plans & Variants**: export and import plan files, save and switch between
-  layout variants, restore a previous plan, start over. **Export current layout**
-  saves only the open layout. **Back up all layouts** includes all variants.
-  Use **Import plan** to restore them. Keep the photo capture ZIP
+- **Layouts & files**: export and import plan files, save and switch between
+  your layouts, restore a previous plan, start over. **Export current layout**
+  saves only the open layout. **Back up all layouts** includes every saved layout.
+  Use **Import plan** to restore them. Keep the photo scan ZIP
   separately and reimport it when moving to another device.
 - **Diagnostics**: **Copy debug report** and **Show frame rate**. The
   report ends with a frame profile: where each frame's main-thread time goes

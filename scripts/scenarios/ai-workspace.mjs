@@ -312,15 +312,15 @@ try {
     const initialComposer=inspect(workspace,'#ai-transcript').layout.relativeCenter[1];
     await clickUi('ai-more');
     check('More keeps the composer steady',Math.abs(inspect(workspace,'#ai-transcript').layout.relativeCenter[1]-initialComposer)<2);
-    check('Follow is off by default', !hasFollower() && followLabel() === 'Follow off');
+    check('Follow is off by default', !hasFollower() && followLabel() === 'Stay in view: off');
     await clickUi('ai-follow');
-    check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Follow on' &&
+    check('Follow attaches PivotY and updates the label', hasFollower() && followLabel() === 'Stay in view: on' &&
       cli(['ecs','query'],{entityIndex:workspace}).result.components.find(c=>c.componentId==='Follower')?.values.behavior === 'pivot-y');
     await clickUi('ai-follow');
-    check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Follow off');
+    check('Follow off removes the native follower', !hasFollower() && followLabel() === 'Stay in view: off');
     await clickUi('ai-follow');await clickUi('ai-close');await wrist();await clickUi('ask-ai');
     await clickUi('ai-more');
-    check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Follow on'));await clickUi('ai-follow');
+    check('Follow preference survives closing and reopening',await waitUntil(()=>hasFollower()&&followLabel()==='Stay in view: on'));await clickUi('ai-follow');
     const gap = () => {
       const at = (id) => cli(['ecs','query'],{entityIndex:id}).result.components.find(c=>c.componentId==='Transform').values.position;
       const head = cli(['xr','get-transform'],{device:'headset'}).result.position, w = at(workspace);
@@ -812,7 +812,7 @@ try {
       const pose = await gripPanel(workspace, 'ai-close', true);
       check('grip moves the workspace and release preserves its position and orientation', pose.nativeGrabbed && pose.movement > 0.12 && pose.releasedMovement < 0.025 && pose.releasedRotation < 0.02 && pose.depthMovement > 0.1 && pose.pullMovement > 0.06 && pose.upright && pose.facing > .995 && pose.reach >= .45 && pose.reach <= 2.5,
         JSON.stringify(pose));
-      check('manual grip disables Follow', !hasFollower() && followLabel() === 'Follow off');
+      check('manual grip disables Follow', !hasFollower() && followLabel() === 'Stay in view: off');
       check('moving the AI panel hides the keyboard rather than orphaning it',!shown('key-q')&&shown('ai-transcript'));
     }
     await clickUi('ai-follow');

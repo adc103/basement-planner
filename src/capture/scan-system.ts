@@ -181,7 +181,7 @@ export class ScanSystem extends createSystem({
 
     if (tool === Tool.Scan && !capture) {
       app.setValue(AppState, 'tool', Tool.Select);
-      this.say('Import a capture on the page first (Import capture).');
+      this.say('Import a photo scan on the web page first, under Layouts & files.');
     }
     if (capture !== this.shown) this.attach(capture);
     if (app.getValue(AppState, 'roomWallsRequested')) {

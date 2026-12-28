@@ -24,9 +24,9 @@
         </header>
         <button id="enter-mr" type="button" hidden>Enter mixed reality</button>
         <nav class="companion-tabs" role="tablist" aria-label="Companion workspace">
-          <button id="tab-plan" type="button" role="tab" aria-controls="companion-plan" aria-selected="true" data-companion-tab="companion-plan">2D Plan &amp; Takeoff</button>
+          <button id="tab-plan" type="button" role="tab" aria-controls="companion-plan" aria-selected="true" data-companion-tab="companion-plan">Plan</button>
           <button id="tab-ai" type="button" role="tab" aria-controls="companion-ai" aria-selected="false" data-companion-tab="companion-ai">AI Setup</button>
-          <button id="tab-files" type="button" role="tab" aria-controls="companion-files" aria-selected="false" data-companion-tab="companion-files">Plans &amp; Variants</button>
+          <button id="tab-files" type="button" role="tab" aria-controls="companion-files" aria-selected="false" data-companion-tab="companion-files">Layouts &amp; files</button>
         </nav>
         <section id="companion-plan" role="tabpanel" aria-labelledby="tab-plan">
           <section id="plan-drawer">
@@ -41,16 +41,16 @@
         </section>
         <section id="companion-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
           <form id="ai-setup-form" class="companion-card" autocomplete="off">
-            <h2>AI connection</h2>
+            <h2>Connect Ask AI</h2>
             <label for="ai-provider">Provider</label>
             <select id="ai-provider">
-              <option value="demo">Local demo</option>
-              <option value="openrouter">OpenRouter (recommended — Claude, GPT, Gemini &amp; BYOK)</option>
+              <option value="demo">None (demo only)</option>
+              <option value="openrouter">OpenRouter (recommended: Claude, GPT, Gemini)</option>
               <option value="openai">OpenAI</option>
               <option value="custom">Custom (OpenAI-compatible)</option>
             </select>
             <div id="ai-openrouter" hidden>
-              <p>OpenRouter gives you access to Claude, GPT, and Gemini. You can also bring your own provider keys through OpenRouter BYOK.</p>
+              <p>OpenRouter gives you access to Claude, GPT, and Gemini. You can also use your own provider keys through it.</p>
               <button id="ai-openrouter-sign-in" type="button">Sign in with OpenRouter</button>
             </div>
             <div id="ai-live-settings" hidden>
@@ -93,26 +93,26 @@
             <p id="ai-connection-status" role="status"></p>
           </form>
           <div class="companion-card">
-            <h2>Headset input</h2>
-            <label class="check"><input type="checkbox" id="ai-camera" /> Allow on-demand camera capture</label>
-            <p>Tap Camera in the headset to request a frame. An attached frame is included when you send a live request.</p>
-            <label for="ai-draft">Draft a request for this device</label>
+            <h2>In the headset</h2>
+            <label class="check"><input type="checkbox" id="ai-camera" /> Let Ask AI take photos when you tap Camera</label>
+            <p>A photo is only sent when you send the question it is attached to.</p>
+            <label for="ai-draft">Write a question here, send it in the headset</label>
             <textarea id="ai-draft" rows="3" maxlength="500" placeholder="What would you change about this room?"></textarea>
             <button id="ai-save-draft" type="button">Save draft</button>
           </div>
         </section>
         <section id="companion-files" role="tabpanel" aria-labelledby="tab-files" hidden>
           <div class="companion-card">
-            <h2>Layout variants</h2>
-            <p>Variants are saved in this browser. They share the room’s photo capture.</p>
-            <label for="variant-picker">Current variant</label>
+            <h2>Your layouts</h2>
+            <p>Try different ideas for the same room. Layouts are saved in this browser and share the photo scan.</p>
+            <label for="variant-picker">Layout you are editing</label>
             <select id="variant-picker"></select>
             <label for="variant-name">Name for the copy</label>
-            <div class="actions"><input id="variant-name" maxlength="40" placeholder="Office layout" /><button id="variant-copy" type="button">Duplicate current plan</button></div>
+            <div class="actions"><input id="variant-name" maxlength="40" placeholder="Office layout" /><button id="variant-copy" type="button">Save a copy</button></div>
           </div>
           <div class="companion-card">
             <h2>Plan files</h2>
-            <p>Back up all layouts to keep the current plan and saved variants. Use Import plan for either file. Keep the photo capture ZIP separately.</p>
+            <p>Back up all layouts to keep everything. Import plan reads either file. The photo scan is not included, so keep its ZIP too.</p>
             <div class="actions">
               <button id="export-plan" type="button">Export current layout</button>
               <button id="export-layouts" type="button">Back up all layouts</button>
@@ -124,11 +124,11 @@
             </div>
           </div>
           <div class="companion-card">
-            <h2>Photo capture</h2>
+            <h2>Photo scan</h2>
             <div class="actions">
-              <button id="import-capture-btn" type="button">Import capture</button>
+              <button id="import-capture-btn" type="button">Import photo scan</button>
               <input id="import-capture" type="file" accept=".zip,application/zip" hidden />
-              <button id="remove-capture" type="button" hidden>Remove capture</button>
+              <button id="remove-capture" type="button" hidden>Remove photo scan</button>
             </div>
             <div id="scan-resolution-row" hidden>
               <label for="scan-resolution">Photo scan detail (lower runs smoother)</label>
@@ -141,7 +141,7 @@
             </div>
           </div>
           <details class="companion-card">
-            <summary>Diagnostics</summary>
+            <summary>Troubleshooting</summary>
             <div class="actions"><button id="toggle-fps" type="button">Show frame rate</button><button id="copy-report" type="button">Copy debug report</button></div>
             <p>Your last 30 camera shots stay in this tab until cleared or reloaded, even after you remove a photo or start a new chat. The ZIP holds them all and can include room images, geometry, measurements and your latest AI reply. Share it only with people you trust.</p>
             <div class="actions">

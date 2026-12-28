@@ -98,9 +98,9 @@ check('pointing at a couch shows its floor footprint and height without switchin
   caption?.text === 'Couch - floor - 84 x 36 x 34 in' && !caption.state.clipped &&
   state(app).tool === toolBeforeHover, caption?.text);
 await clickUi('pick-couch');
-const footerLabel = () => dockLayout('#tool-done-label').elements[0]?.text;
-check('a box preset closes the picker and names itself in Done', state(app).tool === 'place'
-  && state(app).objectPreset === 'couch' && footerLabel() === 'Done (Couch)' && !shown().has('tool-objects'));
+const footerLabel = () => dockLayout('#tool-title').elements[0]?.text;
+check('a box preset closes the picker and names itself above Done', state(app).tool === 'place'
+  && state(app).objectPreset === 'couch' && footerLabel() === 'Couch' && !shown().has('tool-objects'));
 await clickUi('group-add');
 check('Add offers one recent preset after the first pick',
   shown().has('recent-0') && !shown().has('recent-1') && dockLayout('#recent-label-0').elements[0]?.text === 'Couch');
@@ -119,7 +119,7 @@ check('the two most recent choices fit in Add', recent().join('|') === 'Table / 
   fits(dockLayout('#object-recent .recent-choice'), ['recent-0','recent-1']));
 await clickUi('recent-1');
 check('a recent pick goes directly to placement', state(app).tool === 'place' &&
-  state(app).objectPreset === 'couch' && !shown().has('recent-0') && footerLabel() === 'Done (Couch)');
+  state(app).objectPreset === 'couch' && !shown().has('recent-0') && footerLabel() === 'Couch');
 await clickUi('group-add');
 check('repeating a preset moves it to the front without duplicates', recent().join('|') === 'Couch|Table / Desk');
 await clickUi('group-add');

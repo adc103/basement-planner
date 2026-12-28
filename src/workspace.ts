@@ -66,7 +66,7 @@ import { canSpeak } from './ai/browser-speech.js';
 import { WorkspaceRequest } from './ui/workspace-request.js';
 import { HeadGazeSurfaces } from './capture/head-gaze.js';
 import { disposeWorkspacePhoto, MAX_PHOTOS } from './ui/workspace-photos.js';
-import { PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
+import { applyLabel, PROPOSAL_ACTIONS, runProposalAction, singleFurnitureMove, syncFurnitureSelection, viewProposalInRoom } from './ui/proposal-actions.js';
 import { SpatialSurfaceSystem } from './ui/spatial-surface-system.js';
 import { resolveSpatialSurface, readSurfaceParam, type SpatialSurface } from './core/spatialUI.js';
 import { setSpatialParam } from './app/spatial-surface-actions.js';
@@ -748,7 +748,7 @@ export class WorkspaceSystem extends createSystem({
     const countKey = count ? kept + ':' + count + (move ? ':move' : '') : '';
     if (countKey !== this.reviewCountKey) {
       this.reviewCountKey = countKey;
-      this.setText('ai-proposal-apply-label', move ? 'Apply move' : count ? 'Apply ' + kept + ' of ' + count : 'Apply');
+      this.setText('ai-proposal-apply-label', move ? 'Apply move' : applyLabel(kept, count));
       this.doc?.getElementById('ai-proposal-apply')?.setProperties({ disabled: !kept });
     }
     if (this.shownBrief !== current.designBrief) {
@@ -899,7 +899,7 @@ export class WorkspaceSystem extends createSystem({
     this.following = enabled;
     this.syncFollower(enabled);
     this.doc?.getElementById('ai-follow')?.setProperties({ variant: enabled ? 'primary' : 'tertiary' });
-    this.setText('ai-follow-label', enabled ? 'Follow on' : 'Follow off');
+    this.setText('ai-follow-label', enabled ? 'Stay in view: on' : 'Stay in view: off');
   }
 
   private syncFollower(enabled: boolean): void {
@@ -983,7 +983,9 @@ export class WorkspaceSystem extends createSystem({
     this.doc?.getElementById('ai-voice-cancel')?.setProperties({ display: recording ? 'flex' : 'none' });
     this.doc?.getElementById('ai-starters')?.setProperties({ display: live ? 'flex' : 'none' });
     this.setText('ai-empty-hint', live
-      ? 'Choose a question to send, or point and hold Y to ask in the room.'
+      ? interaction.rightIsHand
+        ? 'Tap a question, or type or dictate your own.'
+        : 'Tap a question, or type or dictate your own. Shortcut: point at something, hold left Y and talk.'
       : 'Local demo. Choose Preview demo below, or connect a provider in AI Setup.');
     this.doc?.getElementById('ai-demo')?.setProperties({ display: live ? 'none' : 'flex' });
     this.doc?.getElementById('ai-new-chat')?.setProperties({ display: this.chat?.hasMessages ? 'flex' : 'none' });

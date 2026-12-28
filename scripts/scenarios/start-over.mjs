@@ -16,7 +16,7 @@ for (let i = 0; i < 40 && !state(app).captureLoaded; i++) await sleep(250);
 
 const page = openPlanFiles();
 const buttons = page.filter((e) => e.role === 'button' && e.visible).map((e) => e.name);
-check('Import plan and Import capture are buttons', buttons.includes('Import plan') && buttons.includes('Import capture'), buttons.join(', '));
+check('Import plan and Import photo scan are buttons', buttons.includes('Import plan') && buttons.includes('Import photo scan'), buttons.join(', '));
 check('the page has Start over', buttons.includes('Start over'));
 
 await enterXR();

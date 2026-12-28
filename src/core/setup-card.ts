@@ -1,7 +1,7 @@
 /** Pure presentation choices for the in-room start card. */
 export function setupCard(state: string, info: string, canScan: boolean, ready: boolean) {
   const settings = 'On Quest, open Settings > Physical space > Space Setup, then return here.';
-  const actions = { use: false, scan: false, draw: ready, dismiss: 'Use wrist menu' };
+  const actions = { use: false, scan: false, draw: ready, dismiss: 'Not now' };
   switch (state) {
     case 'found':
       return { ...actions, use: ready, heading: 'Does this match your room?',

@@ -40,5 +40,5 @@ export function artifactChips(proposal:Proposal, materials:Plan['materials']={})
     const finish=c.kind==='patchRoom'?c.patch.finish:c.kind==='patchSettings'?c.patch.defaultFloorFinish:undefined;
     if(finish)chips.push(finish==='none'?'Unfinished floor':finish==='lvp'?'LVP floor':finish[0].toUpperCase()+finish.slice(1)+' floor');
   }
-  return chips.length?chips.slice(0,4):[proposal.changes.length+' changes'];
+  return chips.length?chips.slice(0,4):[proposal.changes.length+(proposal.changes.length===1?' change':' changes')];
 }

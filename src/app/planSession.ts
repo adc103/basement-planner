@@ -258,9 +258,9 @@ export function createPlanSession(options: PlanSessionOptions = {}): PlanSession
     },
     savePlanAsVariant(plan, name) {
       const state = readFamily();
-      if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved variants.');
+      if (state.list.length >= VARIANT_LIMIT) throw new Error('This browser already has 20 saved layouts.');
       const entry = { id: globalThis.crypto.randomUUID(), name: nextVariantName(state, name), plan:{...plan,designBrief:store.plan.designBrief} };
-      if (!saveVariants({ ...state, list: [...state.list, entry] })) throw new Error('This browser could not save the layout variant.');
+      if (!saveVariants({ ...state, list: [...state.list, entry] })) throw new Error('This browser could not save the layout.');
       return entry;
     },
     onVariantsChange(fn) {

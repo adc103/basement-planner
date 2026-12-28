@@ -216,7 +216,9 @@ export class RoomImportSystem extends createSystem({
     if (!manual && !settings.autoImportScan) {
       // Never change the plan unasked (a stale Space Setup would look like an
       // old room appearing); just say a scan is available, once.
-      if (signature !== this.hinted) {
+      // While the start card is up it offers this itself.
+      const asking = !['off', 'done'].includes(String(app.getValue(AppState, 'roomSetup') ?? 'off'));
+      if (signature !== this.hinted && !asking) {
         this.hinted = signature;
         // A passing notice (the start card offers the import too), never in place of what you just did.
         statusBus.confirm(
