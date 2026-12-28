@@ -146,6 +146,10 @@ export const AppState = createComponent('AppState', {
    * is open), failed (the scan didn't run), done (used or skipped).
    */
   roomSetup: { type: Types.String, default: 'off' },
+  /** First-time guide (core/first-steps.ts): 0 off, 1 menu, 2 wall, 3 move, 4 all set. Set 1 to show it. */
+  firstSteps: { type: Types.Int8, default: 0 },
+  /** Read-only: the wrist menu is up. */
+  menuShown: { type: Types.Boolean, default: false },
   /** What Space Setup has, for the start card ("4 walls, 1 door, 2 pictures"). */
   roomSetupInfo: { type: Types.String, default: '' },
   /** Quest can open its room scan from here this session (initiateRoomCapture, unused). */

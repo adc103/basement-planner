@@ -21,7 +21,7 @@ import { INCH_M } from '../core/units.js';
 import { appContext } from '../app/context.js';
 import { setPositions, reservePositions, updateDashDistances } from './dynamic-geometry.js';
 
-/** Snapped to anything is one color: it lined up. Following your hand on the grid is not snapping. */
+/** Snapped to anything is one color: it lined up. Until then the dot is the pointing color, which shows on light and dark floors. */
 export const SNAP_COLOR: Record<SnapKind, number> = {
   endpoint: ROOM_COLOR.aligned,
   midpoint: ROOM_COLOR.aligned,
@@ -31,8 +31,8 @@ export const SNAP_COLOR: Record<SnapKind, number> = {
   angle: ROOM_COLOR.aligned,
   perpendicular: ROOM_COLOR.aligned,
   extension: ROOM_COLOR.aligned,
-  grid: ROOM_COLOR.neutral,
-  free: ROOM_COLOR.neutral,
+  grid: ROOM_COLOR.pick,
+  free: ROOM_COLOR.pick,
 } as Record<SnapKind, number>;
 
 /** How far a guide line runs past the snapped point, meters. */

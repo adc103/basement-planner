@@ -62,6 +62,7 @@ await clickUi('insp-close');
 setState(app, 'tool', 'rooms');
 await pinch({ x: 0.2, y: 0, z: -3.0 });
 check('room selected', state(app).selectedKind === 'room');
+await clickUi('room-ceiling-open');
 await clickUi('rc-drywall');
 const dry = textOf('#ceil-info');
 check('drywall: finished height and the soffit under it', /^Drywall at .* under the soffit/.test(dry), dry);
@@ -102,6 +103,7 @@ check('paint preview sheet is in place and depth-occluded', painted === 1, `${pa
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
 check('open: the real joists, lowest point the duct', /^Open joists at .* under the duct/.test(textOf('#ceil-info')), textOf('#ceil-info'));
+await clickUi('room-name-open');
 await clickUi('rn-custom');
 await clickUi('key-clear');
 for (const letter of ['d','e','n']) await clickUi('key-'+letter);

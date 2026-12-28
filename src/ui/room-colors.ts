@@ -3,7 +3,7 @@
  * always says the same thing. Finishes, paint and models are the plan itself and keep their own.
  */
 export const ROOM_COLOR = {
-  /** Something you can take: what you point at, and handles. */
+  /** Something you can take: what you point at, handles, and the pointing dot. */
   pick: 0x38bdf8,
   /** What is selected. */
   selected: 0xa2e9ff,
@@ -15,6 +15,6 @@ export const ROOM_COLOR = {
   warn: 0xff994e,
   /** Will be removed, or cannot go here. */
   remove: 0xef4444,
-  /** Nothing yet: a free cursor and helper lines. */
+  /** Helper lines. */
   neutral: 0xe5e7eb,
 } as const;

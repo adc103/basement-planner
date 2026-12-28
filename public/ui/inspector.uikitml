@@ -70,6 +70,10 @@
   .finish-label { font-size: 17px; }
   .finish-sample { width: 24px; height: 24px; border-radius: 6px; border-width: 2px; border-color: #62656a; flex-shrink: 0; }
 
+  .setting { width: 100%; justify-content: flex-start; gap: 10px; }
+  .setting-name { width: 86px; flex-shrink: 0; font-size: 17px; opacity: 0.75; }
+  .setting-value { flex-grow: 1; font-size: 17px; }
+
   .chips {
     flex-direction: row;
     flex-wrap: wrap;
@@ -265,7 +269,9 @@
         <ButtonLabel id="door-kind-label">New cut</ButtonLabel>
       </Button>
     </div>
-    <div id="room-name-head" class="section">Name</div>
+    <Button id="room-name-open" class="tactile setting" variant="secondary"><ButtonLabel class="setting-name">Name</ButtonLabel><ButtonLabel id="room-name-value" class="setting-value">-</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
+    <Button id="room-floor-open" class="tactile setting" variant="secondary"><ButtonLabel class="setting-name">Floor</ButtonLabel><ButtonLabel id="room-floor-value" class="setting-value">-</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
+    <Button id="room-ceiling-open" class="tactile setting" variant="secondary"><ButtonLabel class="setting-name">Ceiling</ButtonLabel><ButtonLabel id="room-ceiling-value" class="setting-value">-</ButtonLabel><ButtonIcon><ChevronDown /></ButtonIcon></Button>
     <div id="room-row" class="chips">
       <Button class="tactile" id="rn-custom" variant="secondary"><ButtonLabel>Custom name</ButtonLabel></Button>
       <Button class="tactile" id="rn-0" variant="secondary">
@@ -293,7 +299,7 @@
         <ButtonLabel id="rn-7-label">Utility</ButtonLabel>
       </Button>
     </div>
-    <div id="room-floor-head" class="section">Floor - Point to preview, tap to apply</div>
+    <div id="room-floor-head" class="section">Point to preview, tap to apply</div>
     <div id="room-floor-row" class="chips">
       <Button class="tactile floor-choice" id="rf-none" variant="secondary">
         <div id="rf-none-sample" class="finish-sample" style="pointer-events: none"></div>
@@ -320,7 +326,6 @@
         <ButtonLabel id="rf-epoxy-label" class="finish-label">Epoxy</ButtonLabel>
       </Button>
     </div>
-    <div id="room-ceiling-head" class="section">Ceiling</div>
     <div id="room-ceiling-row" class="chips">
       <Button class="tactile" id="rc-open" variant="secondary">
         <ButtonLabel>Open joists</ButtonLabel>

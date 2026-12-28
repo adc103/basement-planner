@@ -278,6 +278,14 @@ export class WorkspaceSystem extends createSystem({
       registerSpatialTool(this.world, ['workspace-mark'], {
         id: 'workspace-mark',
         onUpdate: ({ app }) =>{
+          if (this.pointing) {
+            if (!this.input.xr.getSelectState('right').start || !interaction.roomPointerActive) return;
+            this.pointing = false;
+            // The panel comes back with Finish and Cancel while it listens.
+            app.setValue(AppState, 'workspaceMarking', false);
+            void this.askHere(app, false);
+            return;
+          }
           this.markings.update(
             app,
             this.input.xr,
@@ -287,6 +295,7 @@ export class WorkspaceSystem extends createSystem({
 
         },
         onExit: (ctx) => {
+          this.pointing = false;
           this.markings.exit();
           if (!roomState.ready) ctx.app.setValue(AppState, 'workspaceMarking', false);
         },
@@ -436,6 +445,13 @@ export class WorkspaceSystem extends createSystem({
       if(!this.request.busy&&!this.voice.busy)this.markings.preview.set();
     });
     on('ai-mark', (app) => this.beginMark(app));
+    on('ai-point', (app) => {
+      this.beginMark(app);
+      if (!app.getValue(AppState, 'workspaceMarking')) return;
+      this.pointing = true;
+      this.voice.playback.unlock();
+      say(app, interaction.rightIsHand ? 'Point at something, pinch, and say what you want.' : 'Point at something, pull the trigger, and say what you want.');
+    });
     on('ai-clear', () => this.markings.pop());
     on('ai-demo', (app) => {
       if (!isLiveAI(loadAIConfig())) this.propose(app);
@@ -837,6 +853,8 @@ export class WorkspaceSystem extends createSystem({
       void this.capturePhoto(app);
   }
 
+  /** Point and talk: the next press picks what you ask about, then it listens. */
+  private pointing = false;
   private beginMark(app: Entity,adjust=false): void {
     if (this.request.busy || this.voice.busy || app.getValue(AppState, 'workspaceCamera')) return;
     this.keyboard?.blur();
@@ -981,6 +999,7 @@ export class WorkspaceSystem extends createSystem({
         this.doc
       ?.getElementById('ai-speak')
       ?.setProperties({ display: live && canSpeak(config) && !recording && !busy ? 'flex' : 'none' });
+    this.doc?.getElementById('ai-point')?.setProperties({ display: live && canSpeak(config) && !recording && !busy ? 'flex' : 'none' });
     this.doc
       ?.getElementById('ai-voice-send')
       ?.setProperties({ display: recording && !this.voice.transcribing ? 'flex' : 'none' });

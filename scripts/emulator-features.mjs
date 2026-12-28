@@ -9,6 +9,8 @@ export default async function emulatorFeatures({ page, frame }) {
     // runs (CI does not), and an old 'Headset test layout', the 20-layout limit or a test AI provider left by
     // an interrupted run changed what the dock scenario tested.
     for (const key of ['bp:plan-variants:v1', 'bp:ai-config:v1', 'bp:ai-workspace']) localStorage.removeItem(key);
+    // The first-steps card sits in the room and would be in the way of the other scenarios.
+    localStorage.setItem('bp:first-steps', 'done');
     if (value) localStorage.setItem('bp:xroff', value);
     else localStorage.removeItem('bp:xroff');
     return localStorage.getItem('bp:xroff') ?? '';

@@ -13,6 +13,7 @@ import {
   errorsSinceReload,
   freshApp,
   makeChecker,
+  pinch,
   setState,
   sleep,
   state,
@@ -146,6 +147,18 @@ try {
   check('a plain answer gets OK and Chat', actions.length === 2, actions.map((t) => t.name).join(' '));
   if (actions.length) await clickUi(actions.at(-1).name);
   check('Chat opens the panel with the whole reply', await waitUntil(() => state(app).workspaceOpen, 5000));
+
+  // Hands have no Y button: Point and talk in the window does the same. There is no microphone here, so
+  // this stops at the attempt to listen.
+  const has = (name) => targets().some((t) => t.name === name);
+  check('the open window offers Point and talk', await waitUntil(() => has('ai-point'), 5000));
+  if (process.env.SHOTS) cli(['browser', 'screenshot', '--output-file', process.env.SHOTS + '-chat.png'], {});
+  await clickUi('ai-point');
+  check('it clears the window out of the way', await waitUntil(() => state(app).workspaceMarking && !has('ai-transcript'), 5000), state(app).message);
+  await pinch({ x: 0.6, y: 1.2, z: -1.02 }, { after: 0 });
+  check('one press picks the spot and starts listening', await waitUntil(() => !state(app).workspaceMarking &&
+    /Listening|icrophone|catch that|record/.test(state(app).message), 8000), state(app).message);
+  check('the window comes back', await waitUntil(() => has('ai-transcript'), 5000));
 
   const errors = errorsSinceReload();
   check('no console errors', errors.length === 0, errors.join(' | '));

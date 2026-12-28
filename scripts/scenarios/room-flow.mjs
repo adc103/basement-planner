@@ -1,7 +1,7 @@
 // A new user's first room: draw a rectangle (lengths land on whole feet),
 // type a new length (the room stays square), name it and pick a floor with
 // one tap each, then cycle the wall display. Saves screenshots.
-import { aim, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state } from '../lib.mjs';
+import { aim, aimPanelControl, cli, clickUi, enterXR, ensureSession, errorsSinceReload, freshApp, makeChecker, pinch, setState, sleep, state, targets } from '../lib.mjs';
 import { LEFT, RIGHT } from '../lib.mjs';
 
 const { check, failed } = makeChecker();
@@ -54,6 +54,8 @@ await pinch({ x: 0.2, y: 0, z: -2.4 });
 check('room selected', state(app).selectedKind === 'room');
 check('neutral initial name', floorState().roomNames.join() === 'Room 1');
 await clickUi('rn-1');
+check('picking a name closes the name choices', !targets().some((t) => t.name === 'rn-1'));
+await clickUi('room-floor-open');
 
 const panel = cli(['ecs', 'find'], { namePattern: '^inspector$' }).result.entities[0].entityIndex;
 const textOf = (sel) => cli(['ui', 'inspect'], { entityIndex: panel, selector: sel }).result.elements?.[0]?.text ?? '';
@@ -75,7 +77,7 @@ check('leaving the swatch restores the original floor', !state(app).floorPreview
 await clickUi('rf-lvp');
 check('tap commits LVP and ends the temporary sample', floorState().savedRoomFloor === 'lvp' && !state(app).floorPreviewRoom);
 check('one tap names it Bedroom', textOf('#insp-title') === 'Bedroom', textOf('#insp-title'));
-check('one tap sets the LVP floor', /lvp floor/i.test(textOf('#insp-info')), textOf('#insp-info'));
+check('one tap sets the LVP floor', /lvp/i.test(textOf('#room-floor-value')), textOf('#room-floor-value'));
 await clickUi('insp-close');
 
 await pinch({ x: 0.2, y: 0, z: -2.4 });
