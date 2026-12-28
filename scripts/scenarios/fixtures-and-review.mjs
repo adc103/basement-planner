@@ -67,13 +67,6 @@ const frameElevation = Number(state(app).selectionInfo.split(',')[1]);
 check('wall preview commits at press height and clears the guide', Math.abs(frameElevation - (1.2 / .0254 - 12)) < 1 &&
   !spatial().alignment.visible, state(app).selectionInfo);
 check('placing a wall rectangle opens the fixture inspector', state(app).selectedKind === 'fixture');
-await showDock(true);
-await clickUi('fixture-swap');
-await pickObject('living', 'Couch');
-check('a floor item cannot take the place of one on the wall', inspect('#insp-title')?.text === 'Wall art' && /stands on the floor/.test(state(app).message), state(app).message);
-await pickObject('bath', 'Mirror');
-check('Swap puts another wall item in its place', inspect('#insp-title')?.text === 'Mirror' && inspect('#fixture-width-value')?.text === '2\' 6"' && !state(app).swapFixture, state(app).message);
-await showDock(false);
 await clickUi('fixture-height-less');
 const rect = state(app).selectionInfo.split(',').map(Number);
 // Selected (just placed): its move orb slides it along the wall and up.
@@ -81,6 +74,13 @@ const rectOrb = moveOrb();
 await drag(rectOrb, { x: rectOrb.x + 0.35, y: rectOrb.y + 0.2, z: rectOrb.z });
 const movedRect = state(app).selectionInfo.split(',').map(Number);
 check('the move orb slides a wall fixture along the wall and up', movedRect.length === 2 && Math.abs(movedRect[0] - rect[0]) > 5 && movedRect[1] - rect[1] > 3, `${rect} -> ${movedRect}`);
+await showDock(true);
+await clickUi('fixture-swap');
+await pickObject('living', 'Couch');
+check('a floor item cannot take the place of one on the wall', inspect('#insp-title')?.text === 'Wall art' && /stands on the floor/.test(state(app).message), state(app).message);
+await pickObject('bath', 'Mirror');
+check('Swap puts another wall item in its place', inspect('#insp-title')?.text === 'Mirror' && inspect('#fixture-width-value')?.text === '2\' 6"' && !state(app).swapFixture, state(app).message);
+await showDock(false);
 await clickUi('insp-delete');
 check('a resized wall rectangle can be deleted in its inspector', state(app).selectedKind === 'none' && /Deleted/.test(state(app).message));
 

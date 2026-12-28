@@ -92,7 +92,7 @@ for (const [group, count] of Object.entries(counts)) {
   const visible = layout.elements.filter((el) => el.state.displayed).map((el) => el.id);
   check(`${group} shows its ${count} items without overflowing`, visible.join() === ids.join() && fits(layout, ids), visible.join());
 }
-check('an empty Yours tab says what goes there', /made? with Ask AI/.test(dockLayout('#object-description').elements[0]?.text ?? ''), dockLayout('#object-description').elements[0]?.text);
+check('an empty Yours tab says what goes there', /make with Ask AI/.test(dockLayout('#object-description').elements[0]?.text ?? ''), dockLayout('#object-description').elements[0]?.text);
 await clickUi('objects-living');
 const toolBeforeHover = state(app).tool;
 await aimPanelControl(objectButton('Couch'));
