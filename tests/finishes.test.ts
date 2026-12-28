@@ -160,3 +160,17 @@ describe('furniture finishes', () => {
     models.dispose();
   });
 });
+
+it('keeps the program for furniture parts apart from other materials, wrapped for depth or not', () => {
+  const p = plan(), models = new FixtureModels();
+  p.fixtures = [FixtureSchema.parse({ id: 'v', kind: 'new', shape: 'box', category: 'shower', x: 0, y: 0, z: 0, width: 48, depth: 36, height: 80, attachment: { kind: 'floor' }, assetId: 'shower' })];
+  models.rebuild(p, null);
+  const [mesh] = models.boxes.getObjectByName('FixtureModel:v')!.children as Mesh[], material = mesh!.material as MeshStandardMaterial;
+  const key = material.customProgramCacheKey(), wrapped = material.clone();
+  wrapped.customProgramCacheKey = material.customProgramCacheKey;
+  wrapped.onBeforeCompile = () => undefined;
+  expect(key).toMatch(/^fixture-parts/);
+  expect(wrapped.customProgramCacheKey()).toMatch(/^fixture-parts/);
+  expect(wrapped.customProgramCacheKey()).not.toBe(key);
+  models.dispose();
+});

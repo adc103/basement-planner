@@ -233,7 +233,7 @@ export const BUILTIN_MODELS: Readonly<Record<string, DeclarativeModel>> = Object
     box([4, 1.4, 1.4], [25, 0, 22], 'chrome'),
     cylinder(0.8, 4, [27.4, 0, 22], 'chrome'),
   ]),
-  shower: model([48, 36, 80], { walls: { color: '#e4e3de', finish: 'matte', roughness: 0.35 }, base: porcelain, glass: { color: '#b9d3da', finish: 'glass', opacity: 0.12 }, chrome }, [
+  shower: model([48, 36, 80], { walls: { color: '#e4e3de', finish: 'matte', roughness: 0.35 }, base: porcelain, glass: { color: '#b9d3da', finish: 'glass', opacity: 0.22 }, chrome }, [
     box([48, 36, 4], [0, 0, 2], 'base'),
     box([48, 1, 76], [0, 17.5, 42], 'walls'),
     box([1, 35, 76], [-23.5, -0.5, 42], 'walls'),

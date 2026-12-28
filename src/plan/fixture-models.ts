@@ -316,6 +316,12 @@ function sharedMaterial(texture: CanvasTexture | null, transparent: boolean, opa
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPartStyle.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPartStyle.y;');
   };
+  // Depth occlusion wraps every material's hook in the same function, and three.js tells programs apart by that
+  // function's text: without a key of its own this could be drawn by another material's program, with no
+  // see-through glass and no shine.
+  material.customProgramCacheKey = function (this: MeshStandardMaterial) {
+    return 'fixture-parts|' + this.onBeforeCompile.toString();
+  };
   return material;
 }
 
