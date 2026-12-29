@@ -12,6 +12,7 @@ import { decode, rayHitDepth, wallAt as realWallAt, type RawDepth } from './dept
 import type { Found, FoundWall } from './wall-finder.js';
 import { apart, HandWalls, type HowTaken } from './manual-walls.js';
 import { LineFit } from './line-fit.js';
+import { FloorLeveller, type FloorSpaceState, type LevelFrame, type LevelSession, type LevelSpace } from '../app/floor-level.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (t: string) => { el('status').textContent = t; };
@@ -77,6 +78,16 @@ async function start(): Promise<void> {
   const unbounded = !!(session as unknown as { enabledFeatures?: string[] }).enabledFeatures?.includes('unbounded');
   renderer.xr.setReferenceSpaceType(unbounded ? 'unbounded' : 'local-floor');
   depthReport.space = unbounded ? 'unbounded' : 'local-floor';
+  // An unbounded space's origin is where the head started, not on the floor: like the app, shift it onto the
+  // session's local-floor so y = 0 is the floor, still with no boundary. Nothing is taken until that is done.
+  const levelState: FloorSpaceState = { session: null, ready: false, resets: 0, localFloor: null };
+  const leveller = new FloorLeveller({
+    getReferenceSpace: () => renderer.xr.getReferenceSpace() as unknown as LevelSpace | null,
+    setReferenceSpace: (space) => renderer.xr.setReferenceSpace(space as unknown as XRReferenceSpace),
+    offset: (base, t) => { const q = t as unknown as XRRigidTransform; return (base as unknown as XRReferenceSpace).getOffsetReferenceSpace(new XRRigidTransform(q.position, q.orientation)) as unknown as LevelSpace; },
+    status: (text) => { depthReport.space = text; },
+    log: (message) => console.info(message),
+  }, levelState);
   began = performance.now();
   const worker = new Worker(new URL('./wall-finder.worker.ts', import.meta.url), { type: 'module' });
   let busy = false, trouble = '', took = 0;
@@ -268,7 +279,7 @@ async function start(): Promise<void> {
     }
     const k = hand.add({ x: at3.x, z: at3.z, nx: n[0], nz: n[1], how });
     events.push({ at, hand: { how, by, p: at3.toArray(), n, fit, lined, raw, wall: k, pictureAt: taken[taken.length - 1]?.at, found: structuredClone(found.walls) } });
-    said = { text: `Wall ${k + 1}: ${cmApart(apart(hand.walls[k]!, found.walls))}`, at: performance.now() };
+    said = { text: k < 0 ? 'Now touch the other end of this wall' : `Wall ${k + 1}: ${cmApart(apart(hand.walls[k]!, found.walls))}`, at: performance.now() };
     redraw = true;
   });
 
@@ -329,7 +340,7 @@ async function start(): Promise<void> {
       m.geometry.setAttribute('color', new Float32BufferAttribute(col, 3));
     }
     handDots.clear();
-    for (const w of hand.walls) for (const c of w.captures) {
+    for (const c of [...hand.walls.flatMap((w) => w.captures), ...(hand.pending ? [hand.pending] : [])]) {
       const m = new Mesh(new SphereGeometry(0.025), new MeshBasicMaterial({ color: c.how === 'touch' ? 0xffa53a : 0xffd27a, depthTest: false }));
       m.renderOrder = 6; m.position.set(c.x, 1.2, c.z); handDots.add(m);
     }
@@ -360,6 +371,7 @@ async function start(): Promise<void> {
   const head = new Vector3(), want = new Vector3(), look = new Vector3();
   renderer.setAnimationLoop((now, frame) => {
     if (!frame || ended) return;
+    leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
     const ref = renderer.xr.getReferenceSpace()!, viewer = frame.getViewerPose(ref);
     const view = viewer?.views[0];
     if (viewer) {
@@ -371,7 +383,7 @@ async function start(): Promise<void> {
       if (!steady) hurried = now;
       was.copy(is); wasAt.copy(isAt);
     }
-    if (view && steady && now - last > EVERY_MS) {
+    if (view && steady && levelState.ready && now - last > EVERY_MS) {
       last = now;
       const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding());
       if (!job) none++;
