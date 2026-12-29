@@ -52,12 +52,19 @@ describe('finding walls by looking around', () => {
     expect(back[0]!.ends).toEqual(['corner', 'corner']);
   });
   it('finds the doorway it can see through', () => {
-    const r = look(room, [], [0.4, 1.4], round);
+    // Off the 10 cm grid, and tall cupboards in both corners, so the wall's ends move to the corners after it is read.
+    const r = look(room, [[-2.5, -2.1, 0, 2.2, -2, -1.6], [2.1, 2.5, 0, 2.2, -2, -1.6]], [0.43, 1.37], round);
     const back = r.walls.find((w) => w.n[1] > 0.9 && Math.abs(w.a[1] + 2) < 0.15)!;
     expect(back.openings).toHaveLength(1);
     expect(back.openings[0]!.to - back.openings[0]!.from).toBeCloseTo(1, 0);
     // A doorway reaches the floor: the lowest rows are rarely looked through, so they are not taken for a sill.
     expect(back.openings[0]!.bottom).toBeLessThan(0.1);
+    // In its place, to a few centimetres, after the wall's ends have moved to the corners.
+    const L = long(back), o = back.openings[0]!;
+    const xAt = (t: number) => back.a[0]! + ((back.b[0]! - back.a[0]!) * t) / L;
+    expect(Math.abs(Math.min(xAt(o.from), xAt(o.to)) - 0.43)).toBeLessThan(0.05);
+    expect(Math.abs(Math.max(xAt(o.from), xAt(o.to)) - 1.37)).toBeLessThan(0.05);
+    expect(Math.abs(o.top - 2.05)).toBeLessThan(0.08);
   });
   it('does not take a door standing open in the room for a wall', () => {
     const leaf: Box = [0.6, 1.4, 0, 2.0, -0.82, -0.78];
