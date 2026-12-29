@@ -42,4 +42,24 @@ describe('a wall followed along one height', () => {
     f.add(look(0));
     expect(Math.abs(f.line().at[1] + 1.3)).toBeLessThan(0.01);
   });
+
+  it('sees an end reach its corner only once the side wall there is in view', () => {
+    // The same camera in a square corner: wall ahead at z = -2, side wall at x = 1.5.
+    const inCorner = (yaw: number) => {
+      const v = look(yaw), depth = new Float32Array(w * h), p = v.pose;
+      for (let r = 0; r < h; r++) for (let k = 0; k < w; k++) {
+        const dx = (((k + 0.5) / w) * 2 - 1 + projection[8]!) / projection[0]!, dy = (1 - ((r + 0.5) / h) * 2 + projection[9]!) / projection[5]!;
+        const X = p[0]! * dx + p[4]! * dy - p[8]!, Z = p[2]! * dx + p[6]! * dy - p[10]!;
+        depth[r * w + k] = Math.min(Z < 0 ? -2 / Z : 8, X > 0 ? 1.5 / X : 8);
+      }
+      return { ...v, depth };
+    };
+    const f = new LineFit([-0.5, 1.9, -2], [0, 1]);
+    f.add(inCorner(0.5));
+    expect(f.corners()).toEqual([false, false]);
+    f.add(inCorner(-0.7));
+    // Seen from the room, facing the wall, end a is the one on the right.
+    expect(f.corners()).toEqual([true, false]);
+    expect(Math.max(f.line().a[0], f.line().b[0])).toBeCloseTo(1.5, 0);
+  });
 });

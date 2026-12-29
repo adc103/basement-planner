@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="data:," />
-    <title>Wall finder test</title>
+    <title>Wall line test</title>
     <style>
       body { margin: 0; background: #17191c; color: #e9ebee; font: 18px/1.5 system-ui, sans-serif; }
       main { max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; }
@@ -21,25 +21,21 @@
   </head>
   <body>
     <main>
-      <h1>Wall finder test</h1>
-      <p>Look around a room and see whether the walls draw themselves. This page is on its own: it cannot change your plans.</p>
+      <h1>Wall line test</h1>
       <ol>
-        <li>Stand near the middle of the room and turn slowly all the way around. Look up at the tops of the walls as well.</li>
-        <li>The walls it finds by itself are grey. Put the walls in yourself too, in orange, going round the room in order:
-          with <b>Touch</b>, touch each wall twice, near each end (put a controller tip on the wall and pull the trigger, or touch it with a fingertip and pinch your other hand)
-          (reach behind curtains to the wall itself); with <b>Point</b>, aim at a bare part of a wall and pinch; with <b>Line</b>, aim at the wall above anything in front of it,
-          pinch, look left and right along it while the line grows, then pinch again to lock it. The button cycles Touch, Point and Line. Touch a wall again to make it surer. <b>Undo</b> takes back the last one.</li>
-        <li>Each orange wall says how far the grey one is from it. If a grey wall is wrong, press <b>Fix a wall</b>, then pinch the real wall.</li>
-        <li>Press <b>Finish</b>. If you can, measure the room wall to wall with a tape both ways and type it in the notes, then download the recording here.</li>
+        <li><b>Aim</b> high on a wall, above curtains and furniture. A white line shows where the wall is.</li>
+        <li><b>Pull the trigger</b> (or pinch), then look to both ends of the wall. It locks by itself at the corners. If it doesn't, pull again.</li>
+        <li>Do the same for each wall, in any order. The corners join up. To redo a wall, lock it again.</li>
       </ol>
+      <p class="quiet">This page is on its own: it cannot change your plans.</p>
       <p><button id="start" type="button">Start</button></p>
       <p id="status" role="status" class="quiet"></p>
       <section id="result" hidden>
-        <h2>What it found</h2>
+        <h2>Your walls</h2>
         <div id="map"></div>
         <p id="summary"></p>
         <h2>How was it?</h2>
-        <textarea id="notes" placeholder="What was right, what was wrong, how it felt"></textarea>
+        <textarea id="notes" placeholder="Tape measurements, what was right, what was wrong"></textarea>
         <p><button id="download" type="button">Download recording</button></p>
         <p class="quiet">The recording holds distances, your head position and your hand rays. It has no photos or sound, and it is only saved to this device.</p>
       </section>

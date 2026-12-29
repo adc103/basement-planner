@@ -4,7 +4,7 @@
  * fitted through them. Pointing above whatever stands in front of a wall (a couch, curtains, cabinets) fits the clear
  * part of it. Meters, x and z, y up.
  */
-import type { DepthView } from './wall-finder.js';
+import type { DepthView } from './depth-decode.js';
 
 /** Half the band's height. */
 const BAND = 0.08;
@@ -13,6 +13,8 @@ const NEAR = 0.1;
 const BIN = 0.05, REACH = 8, KEEP = 64;
 /** A bin counts as seen with this many points; a run of unseen ones this long ends the wall. */
 const SEEN = 4, GAP = 0.3;
+/** A side wall at an end shows as points out from the line there, both close to it and further out. */
+const SIDE = 12;
 
 export class LineFit {
   /** Height of the band. */
@@ -23,6 +25,9 @@ export class LineFit {
   private readonly n0: [number, number];
   private readonly bins: Float32Array[] = [];
   private readonly counts: Uint16Array;
+  /** Points standing out into the room from the line, by bin: 0.15 to 0.5 m out, and 0.5 to 1.2 m. */
+  private readonly close: Uint16Array;
+  private readonly far: Uint16Array;
   /** s = a + b t, s out from the start spot along n0, t along the wall. */
   a = 0;
   b = 0;
@@ -34,6 +39,8 @@ export class LineFit {
     this.n0 = [n[0] / l, n[1] / l];
     const count = Math.round((2 * REACH) / BIN);
     this.counts = new Uint16Array(count);
+    this.close = new Uint16Array(count);
+    this.far = new Uint16Array(count);
     for (let i = 0; i < count; i++) this.bins.push(new Float32Array(KEEP));
   }
 
@@ -51,9 +58,10 @@ export class LineFit {
         if (Math.abs(Y - this.h) > BAND) continue;
         const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]! - this.ax, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]! - this.az;
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
-        if (Math.abs(s - this.a - this.b * t) > NEAR) continue;
-        const k = Math.floor((t + REACH) / BIN);
+        const k = Math.floor((t + REACH) / BIN), out = s - this.a - this.b * t;
         if (k < 0 || k >= this.counts.length) continue;
+        if (out > 0.15 && out < 1.2) { const side = out < 0.5 ? this.close : this.far; if (side[k]! < 65535) side[k]!++; }
+        if (Math.abs(out) > NEAR) continue;
         const n = this.counts[k]!;
         // Keep the newest points once a bin is full, a few at a time.
         this.bins[k]![n < KEEP ? n : n % KEEP] = s;
@@ -98,6 +106,17 @@ export class LineFit {
     // A short stretch can't say much about the angle.
     if (this.span() < 0.8) b = 0;
     this.a = a; this.b = b;
+  }
+
+  /** Whether each end (a, b) has been seen to stop at a side wall: an inside corner. */
+  corners(): [boolean, boolean] {
+    const [lo, hi] = this.run();
+    const side = (k0: number, k1: number) => {
+      let c = 0, f = 0;
+      for (let k = Math.max(0, k0); k <= Math.min(this.counts.length - 1, k1); k++) { c += this.close[k]!; f += this.far[k]!; }
+      return c >= SIDE && f >= SIDE;
+    };
+    return [side(lo - 3, lo + 2), side(hi - 2, hi + 3)];
   }
 
   /** How long the stretch seen is. */

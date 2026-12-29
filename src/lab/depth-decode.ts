@@ -1,4 +1,13 @@
-import type { DepthView } from './wall-finder.js';
+/** One depth picture. Meters, y up, floor at 0. */
+export interface DepthView {
+  width: number;
+  height: number;
+  /** Distance along the view axis for each pixel, meters, 0 where there is none; first row at the top. */
+  depth: Float32Array;
+  /** Column-major, as WebXR gives them. */
+  projection: ArrayLike<number>;
+  pose: ArrayLike<number>;
+}
 
 /** One depth picture as the headset gave it: packed millimeters and the raw 16 bits, row by row. */
 export interface RawDepth {
@@ -118,4 +127,30 @@ export function wallAt(v: DepthView, p: ArrayLike<number>, eye: ArrayLike<number
   if (on.length < 3 || !(Math.hypot(sxx, szz) > 1e-6)) { nx = bx; nz = bz; }
   if (nx * (eye[0]! - cx) + nz * (eye[2]! - cz) < 0) { nx = -nx; nz = -nz; }
   return { n: [nx, nz], at: [cx, cy, cz], on: k, of: n };
+}
+
+/** Counts how many points lie at each height, so the ceiling shows as the height with by far the most. */
+export class CeilingFinder {
+  private readonly bins = new Float64Array(120); // 1.9 to 4.3 m, 2 cm each
+
+  add(v: DepthView): void {
+    const { width: w, height: h, projection: p, pose: m } = v;
+    for (let r = 0; r < h; r += 2)
+      for (let c = 0; c < w; c += 2) {
+        const d = v.depth[r * w + c]!;
+        if (!(d > 0.3 && d < 5)) continue;
+        const x = (d * (((c + 0.5) / w) * 2 - 1 + p[8]!)) / p[0]!, y = (d * (1 - ((r + 0.5) / h) * 2 + p[9]!)) / p[5]!;
+        const k = Math.floor((m[1]! * x + m[5]! * y - m[9]! * d + m[13]! - 1.9) / 0.02);
+        if (k >= 0 && k < this.bins.length) this.bins[k]!++;
+      }
+  }
+
+  /** Null until enough of it has been seen. */
+  height(): number | null {
+    let best = 0, all = 0;
+    this.bins.forEach((n, k) => { all += n; if (n > this.bins[best]!) best = k; });
+    let near = 0, sum = 0;
+    for (let k = Math.max(0, best - 2); k <= Math.min(this.bins.length - 1, best + 2); k++) { near += this.bins[k]!; sum += this.bins[k]! * k; }
+    return near > 500 && near > all * 0.25 ? 1.9 + (sum / near + 0.5) * 0.02 : null;
+  }
 }
