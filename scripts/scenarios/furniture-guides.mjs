@@ -24,6 +24,18 @@ for (const x of [-1.2, 1.2]) {
   check('placed outer piece', state(app).selectedKind === 'fixture', state(app).message);
   await clickUi('insp-close');
 }
+// Losing the hand for a moment in the middle of a pinch must not lose what it was placing.
+setState(app, 'tool', 'place');
+await point(0, -3);
+for (let i = 0; i < 20 && !read().floorPreview?.visible; i++) await sleep(250);
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 1 });
+await sleep(250);
+const lostHand = cli(['browser', 'run', 'scripts/drop-tracking.mjs']).result;
+await sleep(250);
+cli(['xr', 'set-select-value'], { device: RIGHT, value: 0 });
+await sleep(550);
+check('a pinch still places after the hand is lost for a moment', lostHand.lost && state(app).selectedKind === 'fixture', `${JSON.stringify(lostHand)}; ${state(app).message}`);
+if (state(app).selectedKind === 'fixture') await clickUi('insp-delete');
 setState(app, 'tool', 'place');
 await point(.018, -2.18);
 const preview = read();

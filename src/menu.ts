@@ -78,13 +78,13 @@ const TOOL_BUTTONS: [string, ToolId, string][] = [
   ['tool-doors', Tool.Doors, 'Point at a wall and pinch to add a door.'],
   ['tool-windows', Tool.Windows, 'Point at a wall and pinch to add a window.'],
   ['tool-align', Tool.Align, 'Fitting the plan to your Quest room. If it cannot, pinch two real corners, far apart.'],
-  ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it.'],
+  ['tool-realwall', Tool.RealWall, 'Pinch a real wall to trace it. At an opening, pinch the part above it.'],
   ['tool-realdoor', Tool.RealDoor, 'Point through a real doorway and pinch.'],
   ['tool-cutout', Tool.Cutout, 'Pinch two corners of the hole on a real wall.'],
   ['tool-size', Tool.Size, 'Point at the middle of an object and pinch to get its size.'],
   ['tool-measure', Tool.Measure, 'Pinch two points to measure between them.'],
   ['tool-rooms', Tool.Rooms, 'Aim inside the walls. Pinch an outlined room to name it or change its floor.'],
-  ['tool-ceiling', Tool.Ceiling, 'Point up at a joist and pinch to set the ceiling height.'],
+  ['tool-ceiling', Tool.Ceiling, 'Point up at the ceiling or a joist and pinch to set the ceiling height.'],
   ['tool-scan', Tool.Scan, 'Line the photo scan up with the real walls.'],
 ];
 

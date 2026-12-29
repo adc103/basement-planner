@@ -109,7 +109,7 @@ const painted = cli(['ecs', 'find'], { namePattern: '^Paint:' }).result.total;
 check('paint preview sheet is in place and depth-occluded', painted === 1, `${painted}`);
 cli(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
 cli(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.6, z: -2 } });
-check('open: the real joists, lowest point the duct', /^Open joists at .* under the duct/.test(textOf('#ceil-info')), textOf('#ceil-info'));
+check('as it is: the real ceiling, lowest point the duct', /^As it is, at .* under the duct/.test(textOf('#ceil-info')), textOf('#ceil-info'));
 await clickUi('room-name-open');
 await clickUi('rn-custom');
 await clickUi('key-clear');

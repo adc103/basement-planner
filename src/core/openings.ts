@@ -18,7 +18,7 @@ export interface WindowSize {
 }
 /** Sizes offered for new windows, inches. */
 export const WINDOW_SIZES: WindowSize[] = [
-  { id: 'hopper', label: '32 x 16 in', width: 32, height: 16, sill: 62, hint: 'High basement window, 32 x 16 in.' },
+  { id: 'hopper', label: '32 x 16 in', width: 32, height: 16, sill: 62, hint: 'High, short window, 32 x 16 in.' },
   { id: 'medium', label: '36 x 36 in', width: 36, height: 36, sill: 42 },
   { id: 'wide', label: '60 x 36 in', width: 60, height: 36, sill: 42 },
   // US model code (IRC R310): opens to at least 5.7 sq ft, 24 in high, 20 in wide, sill 44 in or lower.

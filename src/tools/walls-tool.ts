@@ -22,11 +22,11 @@ import {
 } from '@iwsdk/core';
 import { planSpace } from '../app/plan-space.js';
 import { appContext } from '../app/context.js';
-import { AppState, Selection, Tool } from '../app-state-component.js';
+import { AppState } from '../app-state-component.js';
 import { planToWorld, worldToPlan } from '../core/alignment.js';
 import { dist, norm, perp, scale, add, sub, type Vec2 } from '../core/geom2d.js';
 import { addWallBetween, clearSpan, nameNewRooms } from '../core/ops.js';
-import { faceAt, findRoomFaces } from '../core/rooms.js';
+import { noteClosedRooms, openClosedRoom } from './closed-room.js';
 import { prismPositions } from '../core/prismMesh.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { SNAP_COLOR } from '../ui/snap-visuals.js';
@@ -69,8 +69,6 @@ export class WallsToolSystem extends createSystem({
   private first: Vec2 | null = null;
   private last: Vec2 | null = null;
   private chain = 0;
-  /** The last room these walls closed: Done opens it, to name it and pick its finishes. */
-  private closedRoom = '';
   private run?: symbol;
   private readonly points: Vec2[] = [];
   private painted: SnapResult | null = null;
@@ -195,17 +193,7 @@ export class WallsToolSystem extends createSystem({
     this.clearHint(ctx.app);
     ctx.app.setValue(AppState, 'finishRequested', false);
     this.hideAll();
-    this.openClosedRoom(ctx.app);
-  }
-
-  /** Done after closing a room opens it, so its name, floor and ceiling are the next thing you see. */
-  private openClosedRoom(app: Entity): void {
-    const room = appContext().session.store.plan.rooms.find((r) => r.id === this.closedRoom);
-    this.closedRoom = '';
-    if (!room || app.getValue(AppState, 'tool') !== Tool.Select || app.getValue(AppState, 'selectedId')) return;
-    app.setValue(AppState, 'selectedKind', Selection.Room);
-    app.setValue(AppState, 'selectedId', room.id);
-    say(app, `${room.name}: name it, then pick its floor and ceiling.`);
+    openClosedRoom(ctx.app);
   }
 
   private onUpdate(ctx: ToolContext, dt: number): void {
@@ -315,12 +303,10 @@ export class WallsToolSystem extends createSystem({
       return;
     }
     feedback.emit('commit');
-    const room = store.plan.rooms.find((r) => r.id === rooms.at(-1));
-    const area = room && faceAt(findRoomFaces(store.plan), room.seed)?.areaSqFt;
-    if (room) this.closedRoom = room.id;
+    const room = noteClosedRooms(rooms);
     const closed = this.chain >= 2 && dist(p, this.first) < 0.5;
     if (closed) {
-      this.endChain(app, room ? `${room.name} closed: ${area!.toFixed(0)} sq ft. Tap Done to name and finish it, or start another wall.` : 'Loop closed. Pick a new start corner.');
+      this.endChain(app, room ? `${room} Tap Done to name and finish it, or start another wall.` : 'Loop closed. Pick a new start corner.');
       this.confirmCorner(p, true);
       return;
     }
@@ -331,7 +317,7 @@ export class WallsToolSystem extends createSystem({
     this.chain += 1;
     app.setValue(AppState, 'chain', this.chain);
     const added = `${formatLength(clearSpan(appContext().session.store.plan, from, p))} wall added.`;
-    if (room) return say(app, `${added} ${room.name} closed: ${area!.toFixed(0)} sq ft. Tap Done to name and finish it.`, 'done');
+    if (room) return say(app, `${added} ${room} Tap Done to name and finish it.`, 'done');
     say(app, `${added} Next corner, or pinch the same spot to finish.`);
   }
 

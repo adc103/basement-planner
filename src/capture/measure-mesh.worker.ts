@@ -18,7 +18,7 @@ self.onmessage = (e: MessageEvent<ComputeRequest>) => {
       const analysis = analyzeMesh(p);
       const walls = wallFaces(p, analysis.floorY, analysis.ceilingY);
       const reply: ComputeReply = { id: msg.id, ok: true, result: { triangles: positions.length / 9, up, analysis, walls, ms: performance.now() - t0 } };
-      postMessage(reply, [analysis.wallSlice.buffer, walls.buffer]);
+      postMessage(reply, [analysis.wallSlice.buffer, walls.buffer, ...(analysis.upperSlice ? [analysis.upperSlice.buffer] : []), ...analysis.rows.map((r) => r.points.buffer)]);
     }
   } catch (err) {
     postMessage({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ComputeReply);

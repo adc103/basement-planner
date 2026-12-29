@@ -33,7 +33,7 @@ export class RightSelectTracker {
       this.hitUi = false;
       onStart?.();
     }
-    if (this.active && interaction.selectBlocked) this.hitUi = true;
+    if (this.active && interaction.pressOnPanel) this.hitUi = true;
     if (!sel.end || !this.active) return null;
     this.active = false;
     let isHand = false;

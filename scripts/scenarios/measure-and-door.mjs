@@ -72,12 +72,16 @@ setState(app, 'spaceSetupIgnored', true);
 setState(app, 'captureClearRequested', true); // no scan either
 await sleep(400);
 setState(app, 'tool', 'realwall');
+await sleep(300);
+check('with no scan and no Quest room, Real wall says to pinch both ends', /near one end, then near its other end/.test(state(app).message), state(app).message);
 // The emulated room's front wall is 3.4 m ahead.
 await pinch({ x: -1.6, y: 1.3, z: -3.4 });
 await pinch({ x: -0.2, y: 1.3, z: -3.4 });
 msg = state(app).message;
 check('traced a real wall', /Real wall added: 4' 7/.test(msg), msg);
 setState(app, 'tool', 'realdoor');
+await sleep(300);
+check('and Real door to pinch both sides', /just beside the doorway, then just past its other side/.test(state(app).message), state(app).message);
 await pinch({ x: -0.15, y: 1.3, z: -3.4 });
 await pinch({ x: 0.66, y: 1.3, z: -3.4 });
 msg = state(app).message;

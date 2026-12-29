@@ -608,7 +608,7 @@ export class InspectorSystem extends createSystem({
       if (!app) return;
       this.measuringRoom = app.getValue(AppState, 'selectedId') ?? '';
       app.setValue(AppState, 'tool', Tool.Ceiling);
-      say(app, 'Point up at a joist or the ceiling and pinch.');
+      say(app, 'Point up at the ceiling or a joist and pinch.');
     });
     ROOM_CHIPS.forEach((name, i) => {
       on(
@@ -715,7 +715,7 @@ export class InspectorSystem extends createSystem({
         if (by < 0 && c.height <= 60) return say(this.app(), 'A ceiling cannot be lowered below 60 inches.');
         const next = by < 0 ? Math.max(60, c.height + by) : c.height + by;
         const joists = plan.settings.joistHeight;
-        if (joists !== null && next > joists) return say(this.app(), 'A ceiling cannot go above the joists.');
+        if (joists !== null && next > joists) return say(this.app(), 'That is above the ceiling you measured.');
         store().edit('Ceiling height', (d) => {
           const room = d.rooms.find((x) => x.id === id);
           if (room) room.ceilingHeight = next;
@@ -841,7 +841,7 @@ export class InspectorSystem extends createSystem({
           if (!f) return;
           const top = plan.settings.joistHeight ?? plan.settings.wallHeight;
           const z = f.z + step;
-          if (z <= 0 || z > top - 1) return say(this.app(), 'Clearance must be below the joists.');
+          if (z <= 0 || z > top - 1) return say(this.app(), 'Clearance must be below the ceiling.');
           store().edit('Soffit clearance', (d) => updateFixture(d, id, { z }));
         }),
       );
@@ -940,7 +940,7 @@ export class InspectorSystem extends createSystem({
       saveShowPrefs(app);
     }
     if (surface === 'ceiling' && look && this.ceilingType(editTarget().plan, id) === 'open' && !this.world.session?.enabledFeatures?.includes('depth-sensing'))
-      say(app, 'This headset session has no depth data, so paint on the joists cannot show.');
+      say(app, 'This headset session has no depth data, so paint on the real ceiling cannot show.');
     feedback.emit('commit');
   }
 
@@ -1400,7 +1400,7 @@ export class InspectorSystem extends createSystem({
       const ownFloor = r.finish !== 'none' || !!r.floorMaterialId;
       text('room-floor-value', floor.finish === 'none' && !floor.materialId ? 'None' : floorName(plan, floor) + (ownFloor ? '' : ' (whole floor)'));
       if (open === 'floor' || open === 'ceiling') this.showFinishes(plan, kind, id, r.locked);
-      text('room-ceiling-value', { open: 'Open joists', drywall: 'Drywall', drop: 'Drop ceiling' }[c.type] +
+      text('room-ceiling-value', { open: 'As it is', drywall: 'Drywall', drop: 'Drop ceiling' }[c.type] +
         (ceilingLook(plan, r) ? ', ' + ceilingLook(plan, r)!.material.name.toLowerCase() : c.height === null ? '' : ', ' + formatLength(c.height)));
       text('ceil-info', ceilingSummary(c, plan.settings.joistHeight !== null));
       only(
