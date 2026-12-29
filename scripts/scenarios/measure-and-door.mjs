@@ -73,7 +73,7 @@ setState(app, 'captureClearRequested', true); // no scan either
 await sleep(400);
 setState(app, 'tool', 'realwall');
 await sleep(300);
-check('with no scan and no Quest room, Real wall says to pinch both ends', /near one end, then near its other end/.test(state(app).message), state(app).message);
+check('with no scan and no Quest room, Real wall says to go around', /pinch each wall once/.test(state(app).message), state(app).message);
 // The emulated room's front wall is 3.4 m ahead.
 await pinch({ x: -1.6, y: 1.3, z: -3.4 });
 await pinch({ x: -0.2, y: 1.3, z: -3.4 });

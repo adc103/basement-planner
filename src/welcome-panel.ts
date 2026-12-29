@@ -47,6 +47,9 @@ export class WelcomePanelSystem extends createSystem({
   private scanBtn: UIKit.Component | null | undefined;
   private alignBtn: UIKit.Component | null | undefined;
   private okLabel: UIKit.Text | null | undefined;
+  private drawLabel: UIKit.Text | null | undefined;
+  /** The draw button traces the real walls: no room was found. */
+  private tracing = false;
   /** Last start-card state drawn ("found:4 walls" ...). */
   private drawn = '';
   private okBtn: UIKit.Component | null | undefined;
@@ -81,6 +84,7 @@ export class WelcomePanelSystem extends createSystem({
     this.importBtn = panel?.getElementById('start-import');
     this.okBtn = panel?.getElementById('start-ok');
     this.drawBtn = panel?.getElementById('start-draw');
+    this.drawLabel = panel?.getElementById<UIKit.Text>('start-draw-label');
     this.scanBtn = panel?.getElementById('start-scan');
     this.alignBtn = panel?.getElementById('start-align');
     if (this.alignBtn) this.alignBtn.name = 'start-align';
@@ -129,7 +133,7 @@ export class WelcomePanelSystem extends createSystem({
     const onDraw = () => this.withApp((app) => {
       if (!roomState.ready || !this.cardUp || this.lockCard || app.getValue(AppState, 'tool') !== Tool.None) return;
       app.setValue(AppState, 'roomSetup', 'done');
-      app.setValue(AppState, 'tool', Tool.Walls);
+      app.setValue(AppState, 'tool', this.tracing ? Tool.RealWall : Tool.Walls);
       this.hideCard();
     });
     this.drawBtn?.addEventListener('click', onDraw);
@@ -208,6 +212,8 @@ export class WelcomePanelSystem extends createSystem({
     this.room?.setProperties({ text: card.detail, display: card.detail ? 'flex' : 'none' });
     this.importBtn?.setProperties({ display: card.use ? 'flex' : 'none' });
     this.drawBtn?.setProperties({ display: card.draw ? 'flex' : 'none' });
+    this.tracing = card.trace;
+    this.drawLabel?.setProperties({ text: card.trace ? 'Trace my walls' : 'Draw walls manually' });
     this.scanBtn?.setProperties({ display: card.scan ? 'flex' : 'none' });
     this.okBtn?.setProperties({ display: card.dismiss ? 'flex' : 'none' });
     this.okLabel?.setProperties({ text: card.dismiss });

@@ -47,8 +47,11 @@ check('its length is the room wall (within 2 in of 5 m)', Math.abs(feet(s.messag
 await pinch({ x: 2.5, y: 1.4, z: -1 });
 s = state(app);
 check('the side wall too, meeting it at the corner', s.walls === 2 && /found from Space Setup/.test(s.message), `${s.walls}; ${s.message}`);
+await pinch({ x: -2.5, y: 1.7, z: 1.2 });
+s = state(app);
+check('a wall with a window brings it in', s.walls === 3 && /with 1 window/.test(s.message), `${s.walls}; ${s.message}`);
 await pinch({ x: 1, y: 1.4, z: -3.4 });
-check('the same wall twice is refused', state(app).walls === 2 && /already in the plan/.test(state(app).message), state(app).message);
+check('the same wall twice is refused', state(app).walls === 3 && /already in the plan/.test(state(app).message), state(app).message);
 
 // From the scan (Space Setup ignored): import, auto-align, then pinch the far wall.
 setState(app, 'resetRequested', true);

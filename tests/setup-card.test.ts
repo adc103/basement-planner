@@ -10,7 +10,8 @@ describe('room setup choices', () => {
   });
 
   it('offers a scan only while available, with settings guidance after a failed attempt', () => {
-    expect(setupCard('none', '', true, true)).toMatchObject({ scan: true, draw: true });
+    expect(setupCard('none', '', true, true)).toMatchObject({ scan: true, draw: true, trace: true });
+    expect(setupCard('found', '4 walls', true, true).trace).toBe(false);
     const failed = setupCard('failed', '', false, true);
     expect(failed).toMatchObject({ scan: false, draw: true, use: false });
     expect(failed.body).toContain('Space Setup');
