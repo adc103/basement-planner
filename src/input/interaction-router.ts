@@ -13,6 +13,8 @@ export const interaction = {
   priority: 'room-tool' as Priority,
   roomPointerActive: false,
   selectBlocked: false,
+  /** The press is a panel's. Unlike selectBlocked, not also set while the hand is lost: tracking drops out for a frame mid-pinch. */
+  pressOnPanel: false,
   objectDrag: false,
   // Pointer ownership starts on grab. Only actual movement should clear the view.
   movingObject: false,
@@ -91,6 +93,7 @@ export class InteractionRouterSystem extends createSystem({
     // A UI-originated press stays owned by UI until release, even if the
     // ray leaves the panel. It is not a second hover hit or a cursor fallback.
     const blocked=panelGrip||uiHit||this.pressBlocked;
+    interaction.pressOnPanel=blocked;
     interaction.selectBlocked=blocked||!this.tracked;
     interaction.priority=panelGrip?'panel-grip':uiHit||this.pressBlocked?'ui':interaction.objectDrag?'object-drag':'room-tool';
     interaction.roomPointerActive=this.tracked&&!blocked;

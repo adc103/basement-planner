@@ -594,8 +594,9 @@ export class EditToolsSystem extends createSystem({
       } else if (!this.armed?.placement || this.armed.placement.plan !== plan ||
                  this.armed.placement.preset !== preset) this.clearPlacement();
     } else if (this.placement) {
-      if (tool === Placing.box && !this.armed) this.preview.hide(this.hud);
-      else this.clearPlacement();
+      // Mid-press the pose is held even if the hand is lost for a moment: letting go places it.
+      if (tool !== Placing.box) this.clearPlacement();
+      else if (!this.armed) this.preview.hide(this.hud);
     }
 
     if (tool === Placing.rect && !this.armed) {
@@ -630,7 +631,7 @@ export class EditToolsSystem extends createSystem({
     } else if (tool !== Placing.rect) this.mount = undefined;
 
     const sel = this.input.xr.getSelectState('right');
-    const pressed = interaction.selectBlocked;
+    const pressed = interaction.pressOnPanel;
     // Use the existing dimension slot until the press. Live sizing owns it from then on.
     const handle = this.hoverHandle;
     if (tool === Tool.Select && handle && performance.now() >= this.hintsResumeAt && !this.drag && !sel.active && !sel.end && !pressed &&
