@@ -46,3 +46,28 @@ export function floorFit(v: DepthView): number {
     }
   return all ? (floor - under) / all : 0;
 }
+
+/**
+ * How far along a ray (meters) it meets the real surface in a depth picture, stepping 1 cm at a time; null when the
+ * picture has nothing there. The picture should be from the same moment, the head held still.
+ */
+export function rayHitDepth(v: DepthView, o: ArrayLike<number>, d: ArrayLike<number>, maxT = 6): number | null {
+  const { width: w, height: h, projection: p, pose: m } = v;
+  // The picture's camera from the room: the inverse of a rigid pose.
+  const cam = (x: number, y: number, z: number) => {
+    const X = x - m[12]!, Y = y - m[13]!, Z = z - m[14]!;
+    return [m[0]! * X + m[1]! * Y + m[2]! * Z, m[4]! * X + m[5]! * Y + m[6]! * Z, m[8]! * X + m[9]! * Y + m[10]! * Z] as const;
+  };
+  let inView = false;
+  for (let t = 0.15; t <= maxT; t += 0.01) {
+    const [x, y, z] = cam(o[0]! + d[0]! * t, o[1]! + d[1]! * t, o[2]! + d[2]! * t);
+    const ahead = -z;
+    if (ahead < 0.1) continue;
+    const c = Math.floor((((p[0]! * x) / ahead - p[8]!) + 1) / 2 * w), r = Math.floor((1 - ((p[5]! * y) / ahead - p[9]!)) / 2 * h);
+    if (c < 0 || r < 0 || c >= w || r >= h) { if (inView) return null; continue; }
+    inView = true;
+    const s = v.depth[r * w + c]!;
+    if (s > 0 && ahead >= s) return t;
+  }
+  return null;
+}
