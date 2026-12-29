@@ -87,6 +87,8 @@ carries it to the corner. Pinch near both ends of a wall neither of them saw. At
 opening is found under its header. It counts only when it is clear from the floor to head height. **Done** opens
 it, to name it and pick its floor and ceiling. If the ceiling has not been
 measured, **Measure the ceiling** is right there.
+With neither, trace by hand: pinch a wall near each end, and the wall on each side of a
+doorway. Walls a few inches off square are straightened to the ones already traced.
 
 **Add → Door** puts a door in a wall and opens its panel: **Panel**, **Flat** or
 **Glass**, and a **Finish** (paint or wood), for this door or every door. A door in
