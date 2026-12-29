@@ -18,6 +18,7 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const status = (t: string) => { el('status').textContent = t; };
 const feet = (m: number) => { const i = Math.round(m / 0.0254); return `${Math.floor(i / 12)}' ${i % 12}"`; };
 const length = (w: FoundWall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+const CONTROLLER_TIP = 0.065;
 const TEAL = new Color(0x46e2bc), GREY = new Color(0xc9d2dc), WHITE = new Color(0xffffff), GREEN = new Color(0x5ae07a), ORANGE = new Color(0xffa53a);
 const cmApart = (m: number | null) => (m === null ? 'no auto wall there' : Math.abs(m) < 0.01 ? 'auto agrees' : `auto ${Math.round(Math.abs(m) * 100)} cm ${m > 0 ? 'in front' : 'behind'}`);
 const EVERY_MS = 250, MOST = 900;
@@ -114,12 +115,13 @@ async function start(): Promise<void> {
   let how: HowTaken = 'touch';
   /** Line mode: the line being gathered as you look along a wall, and the one shown where you aim before that. */
   let gather: LineFit | null = null, preview: LineFit | null = null, previewAt = 0;
-  const lineMesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95 }));
+  // Seen from either side: from the room you look at its back.
+  const lineMesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95, side: DoubleSide }));
   lineMesh.renderOrder = 7; lineMesh.visible = false; scene.add(lineMesh);
   const showLine = (f: LineFit | null, color: number) => {
     lineMesh.visible = !!f && f.span() > 0;
     if (!f || !lineMesh.visible) return;
-    const l = f.line(), lift = 0.015, e = 0.012, y = f.h;
+    const l = f.line(), lift = 0.015, e = 0.02, y = f.h;
     const ax = l.a[0] + l.n[0] * lift, az = l.a[1] + l.n[1] * lift, bx = l.b[0] + l.n[0] * lift, bz = l.b[1] + l.n[1] * lift;
     lineMesh.geometry.dispose();
     lineMesh.geometry = new BufferGeometry();
@@ -158,7 +160,9 @@ async function start(): Promise<void> {
   };
   /** What a touch takes: the controller's tip, or a fingertip, of the other hand when the pinching hand is a hand. */
   const touchPoint = (i: number): { p: Vector3; by: string } | null => {
-    if (!hands[i]!.userData.src?.hand) { cast(hands[i]!); return { p: o.clone(), by: 'controller' }; }
+    // The controller's tracking point is inside it; its front tip is about 6.5 cm further along where it points
+    // (measured from touches against walls found by Line, Dec 29).
+    if (!hands[i]!.userData.src?.hand) { cast(hands[i]!); return { p: o.clone().addScaledVector(d, CONTROLLER_TIP), by: 'controller tip' }; }
     const other = tipOf(1 - i);
     if (other) return { p: other, by: 'other fingertip' };
     return null;
