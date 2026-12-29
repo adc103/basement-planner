@@ -8,7 +8,7 @@ import {
 } from '@iwsdk/core';
 import { strToU8, zipSync } from 'fflate';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
-import type { RawDepth } from './depth-decode.js';
+import { decode, rayHitDepth, type RawDepth } from './depth-decode.js';
 import type { Found, FoundWall } from './wall-finder.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,7 +22,8 @@ interface Taken extends RawDepth { at: number; head: number[] }
 const taken: Taken[] = [];
 const events: Record<string, unknown>[] = [];
 let kept: { x: number; z: number; n: [number, number] }[] = [];
-const mistakes: { x: number; y: number; z: number }[] = [];
+/** Where a pinch hit the drawn wall, where the same ray meets the real surface in the newest depth picture, and the ray. */
+const mistakes: { x: number; y: number; z: number; real: { x: number; y: number; z: number } | null; ray: { o: number[]; d: number[] } }[] = [];
 let found: Found = { walls: [], ceiling: null, spots: 0 };
 let planes: unknown[] = [];
 let began = 0;
@@ -139,11 +140,21 @@ async function start(): Promise<void> {
     const hit = wallAt();
     if (marking) {
       const t = hit?.t ?? 2;
-      const spot = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+      const at3 = (k: number) => ({ x: o.x + d.x * k, y: o.y + d.y * k, z: o.z + d.z * k });
+      // The real surface along the same ray, from the newest depth picture, apart from the walls the finder drew.
+      const last = taken[taken.length - 1];
+      const tr = last ? rayHitDepth(decode(last, depthReport.flip !== false), o.toArray(), d.toArray()) : null;
+      const real = tr === null ? null : at3(tr);
+      const spot = { ...at3(t), real, ray: { o: o.toArray(), d: d.toArray() } };
       mistakes.push(spot);
       const dot = new Mesh(new SphereGeometry(0.04), new MeshBasicMaterial({ color: 0xff5a5a, depthTest: false }));
       dot.renderOrder = 6; dot.position.set(spot.x, spot.y, spot.z); dots.add(dot);
-      events.push({ at, mistake: spot, found: structuredClone(found.walls) });
+      if (real) {
+        // Green: where the headset's depth says the real surface is along that ray.
+        const g2 = new Mesh(new SphereGeometry(0.03), new MeshBasicMaterial({ color: 0x5ae07a, depthTest: false }));
+        g2.renderOrder = 6; g2.position.set(real.x, real.y, real.z); dots.add(g2);
+      }
+      events.push({ at, mistake: spot, pictureAt: last?.at, found: structuredClone(found.walls) });
       marking = false;
       return;
     }
@@ -261,7 +272,7 @@ async function start(): Promise<void> {
     for (const c of labels) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
     const done = found.walls.filter((w) => !w.ends.includes('unseen')).length, secs = Math.floor((performance.now() - began) / 1000);
     const line1 = !seenDepth ? (none > 12 ? 'This headset gives no depth here' : 'Starting...') : now - hurried < 700 && now - last > 900 ? 'Turn a little slower' : found.walls.length ? `${found.walls.length} walls found, ${done} with both ends` : 'Look around slowly';
-    const line2 = trouble ? `Trouble: ${trouble}` : marking ? 'Pinch the spot that is wrong' : kept.length ? `${kept.length} kept. Pinch a wall to keep it or let it go.` : 'Pinch a wall to keep it. Look up at the tops too.';
+    const line2 = trouble ? `Trouble: ${trouble}` : marking ? 'Hold still and pinch the real corner or edge' : kept.length ? `${kept.length} kept. Pinch a wall to keep it or let it go.` : 'Pinch a wall to keep it. Look up at the tops too.';
     panel.draw([line1, line2, over, marking, secs >> 1].join('|'), (c) => {
       box(c, 0, 0, 1024, 420, 44, 'rgba(24,27,31,.94)');
       c.textBaseline = 'middle'; c.textAlign = 'left';
