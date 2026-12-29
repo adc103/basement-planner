@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { LineFit } from '../src/lab/line-fit';
+
+// A wall turned 1.5 degrees, about 2 m ahead (z = -2 at x = 0), with a couch whose front is at z = -1.3 up to 0.9 m.
+const tilt = (1.5 * Math.PI) / 180, nx = Math.sin(tilt), nz = Math.cos(tilt), off = -2 * nz;
+const w = 160, h = 160;
+const projection = [0.9, 0, 0, 0, 0, 0.84, 0, 0, -0.24, -0.19, -1, -1, 0, 0, -0.2, 0];
+const look = (yaw: number) => {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const pose = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 1.6, 0, 1];
+  const depth = new Float32Array(w * h);
+  for (let r = 0; r < h; r++) for (let k = 0; k < w; k++) {
+    const dx = (((k + 0.5) / w) * 2 - 1 + projection[8]) / projection[0], dy = (1 - ((r + 0.5) / h) * 2 + projection[9]) / projection[5];
+    // World direction for one unit along the view axis.
+    const X = pose[0] * dx + pose[4] * dy - pose[8], Y = dy, Z = pose[2] * dx + pose[6] * dy - pose[10];
+    const toward = X * nx + Z * nz;
+    let t = toward < -0.05 ? off / toward : Infinity;
+    const tc = Z < -0.05 ? -1.3 / Z : Infinity, yc = 1.6 + Y * tc, xc = X * tc;
+    if (yc < 0.9 && Math.abs(xc) < 1 && tc < t) t = tc;
+    depth[r * w + k] = t < 8 ? t : 0;
+  }
+  return { width: w, height: h, depth, projection, pose };
+};
+
+describe('a wall followed along one height', () => {
+  it('grows as you look left and right, and fits the wall above the couch', () => {
+    const start = (2 - 0.3 * nx) / nz; // where the wall is at x = 0.3
+    const f = new LineFit([0.3, 1.9, -start], [0, 1]);
+    f.add(look(0));
+    const first = f.span();
+    f.add(look(0.6));
+    f.add(look(-0.6));
+    expect(f.span()).toBeGreaterThan(first + 0.5);
+    const l = f.line();
+    // Facing the turned wall, and on it all along.
+    expect(Math.abs(Math.atan2(l.n[0], l.n[1]) - tilt)).toBeLessThan((0.3 * Math.PI) / 180);
+    for (const p of [l.a, l.b, l.at]) expect(Math.abs(p[0] * nx + p[1] * nz - off)).toBeLessThan(0.01);
+  });
+
+  it('fits the couch when pointed at the couch', () => {
+    const f = new LineFit([0, 0.6, -1.3], [0, 1]);
+    f.add(look(0));
+    expect(Math.abs(f.line().at[1] + 1.3)).toBeLessThan(0.01);
+  });
+});

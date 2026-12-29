@@ -11,6 +11,7 @@ import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { decode, rayHitDepth, wallAt as realWallAt, type RawDepth } from './depth-decode.js';
 import type { Found, FoundWall } from './wall-finder.js';
 import { apart, HandWalls, type HowTaken } from './manual-walls.js';
+import { LineFit } from './line-fit.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (t: string) => { el('status').textContent = t; };
@@ -100,6 +101,30 @@ async function start(): Promise<void> {
   };
   const fill = shape(0.24, 1), edges = shape(0.95, 2), handFill = shape(0.16, 1), handEdges = shape(0.95, 3);
   let how: HowTaken = 'touch';
+  /** Line mode: the line being gathered as you look along a wall, and the one shown where you aim before that. */
+  let gather: LineFit | null = null, preview: LineFit | null = null, previewAt = 0;
+  const lineMesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95 }));
+  lineMesh.renderOrder = 7; lineMesh.visible = false; scene.add(lineMesh);
+  const showLine = (f: LineFit | null, color: number) => {
+    lineMesh.visible = !!f && f.span() > 0;
+    if (!f || !lineMesh.visible) return;
+    const l = f.line(), lift = 0.015, e = 0.012, y = f.h;
+    const ax = l.a[0] + l.n[0] * lift, az = l.a[1] + l.n[1] * lift, bx = l.b[0] + l.n[0] * lift, bz = l.b[1] + l.n[1] * lift;
+    lineMesh.geometry.dispose();
+    lineMesh.geometry = new BufferGeometry();
+    lineMesh.geometry.setAttribute('position', new Float32BufferAttribute([ax, y - e, az, bx, y - e, bz, bx, y + e, bz, ax, y - e, az, bx, y + e, bz, ax, y + e, az], 3));
+    (lineMesh.material as MeshBasicMaterial).color.setHex(color);
+  };
+  /** Where the hand aims, as the start of a line: the real surface and the wall's facing there. */
+  const lineStart = (): LineFit | null => {
+    const t = realAt();
+    if (t === null || !newest) return null;
+    const real = o.clone().addScaledVector(d, t), fit = realWallAt(newest, real.toArray(), o.toArray());
+    if (!fit) return null;
+    const f = new LineFit([real.x, real.y, real.z], fit.n);
+    f.add(newest);
+    return f;
+  };
   const handLabels = Array.from({ length: 8 }, () => { const c = new Card(640, 112, 0.52, 5); c.mesh.visible = false; scene.add(c.mesh); return c; });
   const handDots = new Group(); scene.add(handDots);
   const panel = new Card(1024, 420, 0.56, 10);
@@ -171,7 +196,13 @@ async function start(): Promise<void> {
     const b = button(), at = Math.round(performance.now() - began);
     if (b === 'finish') return void session.end();
     if (b === 'mark') { marking = !marking; return; }
-    if (b === 'how') { how = how === 'touch' ? 'point' : 'touch'; said = { text: how === 'touch' ? 'Touch: put a controller tip, or a fingertip, on the wall' : 'Point: aim at a bare part of the wall and pinch', at: performance.now() }; return; }
+    if (b === 'how') {
+      how = how === 'touch' ? 'point' : how === 'point' ? 'line' : 'touch';
+      gather = null; preview = null; lineMesh.visible = false;
+      said = { text: how === 'touch' ? 'Touch: put a controller tip, or a fingertip, on the wall' : how === 'point' ? 'Point: aim at a bare part of the wall and pinch' : 'Line: aim at the wall above anything in front of it, then pinch', at: performance.now() };
+      return;
+    }
+    if (b === 'undo' && gather) { gather = null; lineMesh.visible = false; said = { text: 'Line dropped', at: performance.now() }; return; }
     if (b === 'undo') { if (hand.count) { hand.undo(); events.push({ at, undo: true }); redraw = true; said = { text: 'Took back the last one', at: performance.now() }; } return; }
     // While marking, pointing down past the panel at a table must not count as pressing the panel.
     if (b && !(marking && b === 'panel')) return;
@@ -206,8 +237,21 @@ async function start(): Promise<void> {
     const i = hands.indexOf(hand_);
     const eye = new Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
     const tr = realAt(), raw = { o: o.toArray(), d: d.toArray(), along: tr, byHand: !!hand_.userData.src?.hand };
-    let at3: Vector3, n: [number, number] | null = null, fit: ReturnType<typeof realWallAt> = null, by = 'ray';
-    if (how === 'touch') {
+    let at3: Vector3, n: [number, number] | null = null, fit: ReturnType<typeof realWallAt> = null, by = 'ray', lined: unknown = null;
+    if (how === 'line' && !gather) {
+      gather = lineStart();
+      if (!gather) { said = { text: 'No flat wall there: aim at a bare part of it', at: performance.now() }; return; }
+      events.push({ at, lineStart: { at: [o.x, gather.h, o.z], raw } });
+      showLine(gather, 0xffe14a);
+      return;
+    }
+    if (how === 'line' && gather) {
+      if (gather.span() < 0.6) { said = { text: 'Look left and right along the wall a bit more', at: performance.now() }; return; }
+      const l = gather.line();
+      at3 = new Vector3(l.at[0], gather.h, l.at[1]); n = l.n; by = 'line';
+      lined = { ...l, h: gather.h, span: gather.span(), pictures: gather.pictures, a: gather.a, b: gather.b };
+      gather = null; lineMesh.visible = false;
+    } else if (how === 'touch') {
       const tp = touchPoint(i);
       if (!tp) { said = { text: 'Touch the wall with a fingertip, then pinch with your other hand', at: performance.now() }; return; }
       at3 = tp.p; by = tp.by;
@@ -223,7 +267,7 @@ async function start(): Promise<void> {
       at3 = new Vector3(...fit.at); n = fit.n;
     }
     const k = hand.add({ x: at3.x, z: at3.z, nx: n[0], nz: n[1], how });
-    events.push({ at, hand: { how, by, p: at3.toArray(), n, fit, raw, wall: k, pictureAt: taken[taken.length - 1]?.at, found: structuredClone(found.walls) } });
+    events.push({ at, hand: { how, by, p: at3.toArray(), n, fit, lined, raw, wall: k, pictureAt: taken[taken.length - 1]?.at, found: structuredClone(found.walls) } });
     said = { text: `Wall ${k + 1}: ${cmApart(apart(hand.walls[k]!, found.walls))}`, at: performance.now() };
     redraw = true;
   });
@@ -338,6 +382,7 @@ async function start(): Promise<void> {
           // Four minutes is plenty to work from; the finding goes on.
           if (taken.length < MOST) taken.push({ ...f, at, head: pose });
           newest = decode(f, depthReport.flip !== false);
+          if (gather) { gather.add(newest); showLine(gather, gather.span() >= 1 ? 0xffa53a : 0xffe14a); }
           if (!busy) { busy = true; worker.postMessage(f); }
         }).catch((e: Error) => { none++; trouble = e.message; });
       }
@@ -367,6 +412,11 @@ async function start(): Promise<void> {
         // Marking: the pointer sits on the real surface (green), whatever it is, not on the drawn walls.
         const t = realAt();
         if (t !== null) { tip.position.copy(o).addScaledVector(d, t); tip.visible = true; tip.material.color.copy(GREEN); }
+      } else if (how === 'line') {
+        // Line: before a pinch, a white line shows the wall at the height you aim at.
+        const t = realAt();
+        if (t !== null) { tip.position.copy(o).addScaledVector(d, t); tip.visible = true; tip.material.color.copy(ORANGE); }
+        if (!gather && now - previewAt > 150) { previewAt = now; preview = lineStart(); showLine(preview, 0xffffff); }
       } else if (how === 'touch') {
         // Touching: the dot sits where a touch would be taken.
         const tp = touchPoint(hands.indexOf(hand));
@@ -383,8 +433,8 @@ async function start(): Promise<void> {
     for (const c of [...labels, ...handLabels]) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
     const done = found.walls.filter((w) => !w.ends.includes('unseen')).length, secs = Math.floor((performance.now() - began) / 1000);
     const line1 = !seenDepth ? (none > 12 ? 'This headset gives no depth here' : 'Starting...') : now - hurried < 700 && now - last > 900 ? 'Turn a little slower' : found.walls.length ? `${found.walls.length} walls found, ${done} with both ends` : 'Look around slowly';
-    const line2 = trouble ? `Trouble: ${trouble}` : said && performance.now() - said.at < 3500 ? said.text : marking ? 'Point at the real wall, above anything in front of it, and pinch' : how === 'touch' ? `By hand, ${hand.walls.length} walls: touch each wall in turn, going round` : `By hand, ${hand.walls.length} walls: point at each wall in turn, going round`;
-    panel.draw([line1, line2, over, marking, how, secs >> 1].join('|'), (c) => {
+    const line2 = trouble ? `Trouble: ${trouble}` : said && performance.now() - said.at < 3500 ? said.text : marking ? 'Point at the real wall, above anything in front of it, and pinch' : how === 'line' ? (gather ? `Look left and right along it: ${feet(gather.span())} so far. Pinch to lock it.` : `By hand, ${hand.walls.length} walls: aim above anything in front of a wall, pinch, look along it`) : how === 'touch' ? `By hand, ${hand.walls.length} walls: touch each wall in turn, going round` : `By hand, ${hand.walls.length} walls: point at each wall in turn, going round`;
+    panel.draw([line1, line2, over, marking, how, !!gather, secs >> 1].join('|'), (c) => {
       box(c, 0, 0, 1024, 420, 44, 'rgba(24,27,31,.94)');
       c.textBaseline = 'middle'; c.textAlign = 'left';
       c.fillStyle = '#fff'; c.font = '600 58px system-ui, sans-serif'; c.fillText(line1, 44, 80, 930);
@@ -394,7 +444,7 @@ async function start(): Promise<void> {
       for (const b of BUTTONS) {
         const on = b.id === 'mark' && marking;
         box(c, b.x, 262, b.w, 126, 60, on ? '#c94b4b' : over === b.id ? '#5b6570' : b.id === 'finish' ? '#2f9f83' : b.id === 'how' ? '#a8641e' : '#3b4148');
-        c.fillStyle = '#fff'; c.fillText(on ? 'Cancel' : b.id === 'how' ? (how === 'touch' ? 'Touch' : 'Point') : b.text, b.x + b.w / 2, 326, b.w - 24);
+        c.fillStyle = '#fff'; c.fillText(on ? 'Cancel' : b.id === 'how' ? (how === 'touch' ? 'Touch' : how === 'point' ? 'Point' : 'Line') : b.id === 'undo' && gather ? 'Drop line' : b.text, b.x + b.w / 2, 326, b.w - 24);
       }
     });
     renderer.render(scene, camera);

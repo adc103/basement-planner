@@ -1,0 +1,120 @@
+/**
+ * A wall found along one height: from a spot someone pointed at, the depth pictures' points in a thin band at that
+ * height, close to the wall's line, are gathered along the wall as they look left and right, and a straight line is
+ * fitted through them. Pointing above whatever stands in front of a wall (a couch, curtains, cabinets) fits the clear
+ * part of it. Meters, x and z, y up.
+ */
+import type { DepthView } from './wall-finder.js';
+
+/** Half the band's height. */
+const BAND = 0.08;
+/** Points further than this from the line so far are something else. */
+const NEAR = 0.1;
+const BIN = 0.05, REACH = 8, KEEP = 64;
+/** A bin counts as seen with this many points; a run of unseen ones this long ends the wall. */
+const SEEN = 4, GAP = 0.3;
+
+export class LineFit {
+  /** Height of the band. */
+  readonly h: number;
+  private readonly ax: number;
+  private readonly az: number;
+  /** The facing it started with, into the room; the line is measured from it. */
+  private readonly n0: [number, number];
+  private readonly bins: Float32Array[] = [];
+  private readonly counts: Uint16Array;
+  /** s = a + b t, s out from the start spot along n0, t along the wall. */
+  a = 0;
+  b = 0;
+  pictures = 0;
+
+  constructor(at: [number, number, number], n: [number, number]) {
+    this.ax = at[0]; this.h = at[1]; this.az = at[2];
+    const l = Math.hypot(n[0], n[1]) || 1;
+    this.n0 = [n[0] / l, n[1] / l];
+    const count = Math.round((2 * REACH) / BIN);
+    this.counts = new Uint16Array(count);
+    for (let i = 0; i < count; i++) this.bins.push(new Float32Array(KEEP));
+  }
+
+  /** Adds a depth picture's points in the band. */
+  add(v: DepthView, step = 1): void {
+    const { width: w, height: hh, projection: p, pose: m, depth } = v;
+    const [nx, nz] = this.n0, ux = -nz, uz = nx;
+    let any = false;
+    for (let r = 0; r < hh; r += step)
+      for (let c = 0; c < w; c += step) {
+        const dd = depth[r * w + c]!;
+        if (!(dd > 0.3 && dd < 6)) continue;
+        const x = (dd * (((c + 0.5) / w) * 2 - 1 + p[8]!)) / p[0]!, y = (dd * (1 - ((r + 0.5) / hh) * 2 + p[9]!)) / p[5]!, z = -dd;
+        const Y = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+        if (Math.abs(Y - this.h) > BAND) continue;
+        const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]! - this.ax, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]! - this.az;
+        const t = X * ux + Z * uz, s = X * nx + Z * nz;
+        if (Math.abs(s - this.a - this.b * t) > NEAR) continue;
+        const k = Math.floor((t + REACH) / BIN);
+        if (k < 0 || k >= this.counts.length) continue;
+        const n = this.counts[k]!;
+        // Keep the newest points once a bin is full, a few at a time.
+        this.bins[k]![n < KEEP ? n : n % KEEP] = s;
+        if (n < 65535) this.counts[k] = n + 1;
+        any = true;
+      }
+    if (!any) return;
+    this.pictures++;
+    this.refit();
+  }
+
+  /** Bins seen, from the start spot outward until a gap. */
+  private run(): [number, number] {
+    const mid = Math.floor(REACH / BIN), gap = Math.round(GAP / BIN), ok = (k: number) => this.counts[k]! >= SEEN;
+    let lo = mid, hi = mid, miss = 0;
+    for (let k = mid; k >= 0; k--) { if (ok(k)) { lo = k; miss = 0; } else if (++miss > gap) break; }
+    miss = 0;
+    for (let k = mid; k < this.counts.length; k++) { if (ok(k)) { hi = k; miss = 0; } else if (++miss > gap) break; }
+    return [lo, hi];
+  }
+
+  private refit(): void {
+    const [lo, hi] = this.run(), T: number[] = [], S: number[] = [];
+    for (let k = lo; k <= hi; k++) {
+      const n = Math.min(this.counts[k]!, KEEP);
+      if (n < SEEN) continue;
+      const s = Array.from(this.bins[k]!.subarray(0, n)).sort((x, y) => x - y);
+      T.push((k + 0.5) * BIN - REACH); S.push(s[n >> 1]!);
+    }
+    if (T.length < 3) { if (T.length) this.a = S.reduce((x, y) => x + y, 0) / S.length; return; }
+    let a = this.a, b = this.b, tol = 0.06;
+    for (let it = 0; it < 5; it++) {
+      let n = 0, st = 0, ss = 0, stt = 0, sts = 0;
+      for (let i = 0; i < T.length; i++) {
+        if (Math.abs(S[i]! - a - b * T[i]!) > tol) continue;
+        n++; st += T[i]!; ss += S[i]!; stt += T[i]! * T[i]!; sts += T[i]! * S[i]!;
+      }
+      const den = n * stt - st * st;
+      if (n < 3 || den < 1e-6) break;
+      b = (n * sts - st * ss) / den; a = (ss - b * st) / n; tol = Math.max(0.02, tol * 0.6);
+    }
+    // A short stretch can't say much about the angle.
+    if (this.span() < 0.8) b = 0;
+    this.a = a; this.b = b;
+  }
+
+  /** How long the stretch seen is. */
+  span(): number {
+    const [lo, hi] = this.run();
+    return this.counts[lo]! >= SEEN ? (hi - lo + 1) * BIN : 0;
+  }
+
+  /** The line's ends in x, z, the way it faces now, and a spot on it. */
+  line(): { a: [number, number]; b: [number, number]; n: [number, number]; at: [number, number] } {
+    const [lo, hi] = this.run(), [nx, nz] = this.n0, ux = -nz, uz = nx;
+    const p = (t: number): [number, number] => {
+      const s = this.a + this.b * t;
+      return [this.ax + ux * t + nx * s, this.az + uz * t + nz * s];
+    };
+    const t0 = lo * BIN - REACH, t1 = (hi + 1) * BIN - REACH;
+    const l = Math.hypot(1, this.b), n: [number, number] = [(nx - this.b * ux) / l, (nz - this.b * uz) / l];
+    return { a: p(t0), b: p(t1), n, at: p((t0 + t1) / 2) };
+  }
+}
