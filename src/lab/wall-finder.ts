@@ -216,7 +216,9 @@ export class WallFinder {
     }
     const kept = this.settle(found);
     this.meet(kept);
-    return { walls: kept.filter((w) => w.t1 - w.t0 > (w.ends[0] === 'corner' && w.ends[1] === 'corner' ? 0.25 : 0.6)).map(({ off: _o, ux: _x, uz: _z, t0: _a, t1: _b, ...w }) => w), ceiling, spots: spots.length };
+    // Again once carried to its corners: what is left of a wall between its openings has to be some wall.
+    const solid = (w: (typeof kept)[number]) => w.t1 - w.t0 - w.openings.reduce((n, k) => n + k.to - k.from, 0);
+    return { walls: kept.filter((w) => w.t1 - w.t0 > (w.ends[0] === 'corner' && w.ends[1] === 'corner' ? 0.25 : 0.6) && (!w.openings.length || solid(w) >= 0.9)).map(({ off: _o, ux: _x, uz: _z, t0: _a, t1: _b, ...w }) => w), ceiling, spots: spots.length };
   }
 
   /** One line's spots, split where there is room between them. A gap that was looked through is an opening. */
@@ -303,6 +305,34 @@ export class WallFinder {
       // Mostly gap is not a wall: an open door standing in the room, or a shelf, strung out along a line.
       const wide = openings.reduce((n, k) => n + k.to - k.from, 0);
       if ((t1 - t0) - wide < 0.9) return;
+      // The grid above finds an opening to the nearest 10 cm across and 20 cm up. Its edges come from the sight lines'
+      // own end points, which are the depth as measured (the spots leave out the blur at every edge): the last ones
+      // on the wall beside it are the jambs, the lowest on the wall over it the head.
+      for (const k of openings) {
+        const lo = t0 + k.from, hi = t0 + k.to, mid = (lo + hi) / 2;
+        const cnt = new Map<number, number>(), over: number[] = [];
+        for (let i = 0; i < R; i++) {
+          const j = i * 6, r = this.rays, x = r[j + 3]!, y = r[j + 4]!, z = r[j + 5]!;
+          if (Math.abs(x * nx + z * nz - off) > 0.05) continue;
+          const t = x * ux + z * uz;
+          if (t < lo - 0.3 || t > hi + 0.3) continue;
+          if (y > 0.4 && y < Math.min(k.top, 1.9)) { const q = Math.round(t / 0.02); cnt.set(q, (cnt.get(q) ?? 0) + 1); }
+          else if (y > 1.6 && y < k.top + 0.4) over.push(t, y);
+        }
+        // Wall there: a 2 cm column hit at least twice.
+        let l: number | null = null, rr: number | null = null;
+        for (const [q, n] of cnt) {
+          if (n < 2) continue;
+          const t = q * 0.02;
+          if (t < mid && (l === null || t > l)) l = t;
+          if (t > mid && (rr === null || t < rr)) rr = t;
+        }
+        if (l !== null && Math.abs(l + 0.01 - lo) < 0.3) k.from = l + 0.01 - t0;
+        if (rr !== null && Math.abs(rr - 0.01 - hi) < 0.3) k.to = rr - 0.01 - t0;
+        const tops: number[] = [];
+        for (let i = 0; i < over.length; i += 2) if (over[i]! > t0 + k.from + 0.05 && over[i]! < t0 + k.to - 0.05) tops.push(over[i + 1]!);
+        if (tops.length >= 3) { tops.sort((p, q) => p - q); const e = tops[Math.floor(tops.length * 0.1)]!; if (Math.abs(e - k.top) < 0.3) k.top = e; }
+      }
       const at = (t: number): [number, number] => [nx * off + ux * t, nz * off + uz * t];
       const past = (c: number) => (through(c, 0.8, 1.8) >= 0.5 ? 'edge' : 'unseen') as EndKind;
       out.push({ a: at(t0), b: at(t1), n: [nx, nz], ends: [past(c0 - 2), past(c1 + 2)], top: ceiling ?? Math.max(...tops), openings,
@@ -354,7 +384,7 @@ export class WallFinder {
   }
 
   /** Carry each wall to the ones it meets: that is where its corners are, whatever stands in front of them. */
-  private meet(walls: { a: [number, number]; b: [number, number]; n: [number, number]; ends: [EndKind, EndKind]; off: number; ux: number; uz: number; t0: number; t1: number }[]): void {
+  private meet(walls: { a: [number, number]; b: [number, number]; n: [number, number]; ends: [EndKind, EndKind]; openings: FoundOpening[]; off: number; ux: number; uz: number; t0: number; t1: number }[]): void {
     const reach = 0.7, was = walls.map((w) => [w.t0, w.t1] as const);
     walls.forEach((w, i) => {
       for (const end of [0, 1] as const) {
@@ -371,7 +401,11 @@ export class WallFinder {
           if (best === null || d < Math.abs(best - t)) best = tw;
         });
         if (best === null) continue;
-        if (end === 0) w.t0 = best; else w.t1 = best;
+        if (end === 0) {
+          // Openings are measured from the start: when the start moves to the corner, they keep their place.
+          for (const k of w.openings) { k.from += w.t0 - best; k.to += w.t0 - best; }
+          w.t0 = best;
+        } else w.t1 = best;
         w.ends[end] = 'corner';
       }
       w.a = [w.n[0] * w.off + w.ux * w.t0, w.n[1] * w.off + w.uz * w.t0];
