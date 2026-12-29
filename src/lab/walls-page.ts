@@ -15,7 +15,7 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const status = (t: string) => { el('status').textContent = t; };
 const feet = (m: number) => { const i = Math.round(m / 0.0254); return `${Math.floor(i / 12)}' ${i % 12}"`; };
 const length = (w: FoundWall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
-const TEAL = new Color(0x46e2bc), GREY = new Color(0xc9d2dc);
+const TEAL = new Color(0x46e2bc), GREY = new Color(0xc9d2dc), WHITE = new Color(0xffffff), GREEN = new Color(0x5ae07a);
 const EVERY_MS = 250, MOST = 900;
 
 interface Taken extends RawDepth { at: number; head: number[] }
@@ -102,6 +102,15 @@ async function start(): Promise<void> {
     return c;
   });
   const tip = new Mesh(new SphereGeometry(0.009), new MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+  /** The newest depth picture, read once when it arrives: what the pointer meets while marking. */
+  let newest: ReturnType<typeof decode> | null = null;
+  const ro = [0, 0, 0], rd = [0, 0, 0];
+  /** How far along the hand's ray the real surface is in the newest depth picture: tables, chairs, walls alike. */
+  const realAt = () => {
+    if (!newest) return null;
+    ro[0] = o.x; ro[1] = o.y; ro[2] = o.z; rd[0] = d.x; rd[1] = d.y; rd[2] = d.z;
+    return rayHitDepth(newest, ro, rd);
+  };
   tip.renderOrder = 12; tip.visible = false; scene.add(tip);
 
   const isKept = (w: FoundWall) => kept.some((k) => k.n[0] * w.n[0] + k.n[1] * w.n[1] > 0.9 && near(w, k.x, k.z));
@@ -136,14 +145,15 @@ async function start(): Promise<void> {
     const b = button(), at = Math.round(performance.now() - began);
     if (b === 'finish') return void session.end();
     if (b === 'mark') { marking = !marking; return; }
-    if (b) return;
+    // While marking, pointing down past the panel at a table must not count as pressing the panel.
+    if (b && !(marking && b === 'panel')) return;
     const hit = wallAt();
     if (marking) {
       const t = hit?.t ?? 2;
       const at3 = (k: number) => ({ x: o.x + d.x * k, y: o.y + d.y * k, z: o.z + d.z * k });
       // The real surface along the same ray, from the newest depth picture, apart from the walls the finder drew.
       const last = taken[taken.length - 1];
-      const tr = last ? rayHitDepth(decode(last, depthReport.flip !== false), o.toArray(), d.toArray()) : null;
+      const tr = realAt();
       const real = tr === null ? null : at3(tr);
       const spot = { ...at3(t), real, ray: { o: o.toArray(), d: d.toArray() } };
       mistakes.push(spot);
@@ -241,6 +251,7 @@ async function start(): Promise<void> {
         job.then((f) => {
           // Four minutes is plenty to work from; the finding goes on.
           if (taken.length < MOST) taken.push({ ...f, at, head: pose });
+          newest = decode(f, depthReport.flip !== false);
           if (!busy) { busy = true; worker.postMessage(f); }
         }).catch((e: Error) => { none++; trouble = e.message; });
       }
@@ -262,9 +273,15 @@ async function start(): Promise<void> {
     for (const hand of hands) {
       if (!hand.visible) continue;
       cast(hand);
-      const b = button(), hit = b ? null : wallAt();
-      if (b) { over = b; ray.set(o, d); tip.position.copy(ray.intersectObject(panel.mesh)[0]!.point); tip.visible = true; }
-      if (hit) { now_ = hit.i; tip.position.copy(o).addScaledVector(d, hit.t); tip.visible = true; }
+      let b = button();
+      if (marking && b === 'panel') b = null;
+      const hit = b ? null : wallAt();
+      if (b) { over = b; ray.set(o, d); tip.position.copy(ray.intersectObject(panel.mesh)[0]!.point); tip.visible = true; tip.material.color.copy(WHITE); }
+      else if (marking) {
+        // Marking: the pointer sits on the real surface (green), whatever it is, not on the drawn walls.
+        const t = realAt();
+        if (t !== null) { tip.position.copy(o).addScaledVector(d, t); tip.visible = true; tip.material.color.copy(GREEN); }
+      } else if (hit) { now_ = hit.i; tip.position.copy(o).addScaledVector(d, hit.t); tip.visible = true; tip.material.color.copy(WHITE); }
     }
     if (now_ !== aimed) { aimed = now_; redraw = true; }
     if (redraw) { redraw = false; paint(); }
