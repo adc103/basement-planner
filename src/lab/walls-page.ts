@@ -10,12 +10,14 @@ import { strToU8, zipSync } from 'fflate';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { decode, rayHitDepth, wallAt as realWallAt, type RawDepth } from './depth-decode.js';
 import type { Found, FoundWall } from './wall-finder.js';
+import { apart, HandWalls, type HowTaken } from './manual-walls.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (t: string) => { el('status').textContent = t; };
 const feet = (m: number) => { const i = Math.round(m / 0.0254); return `${Math.floor(i / 12)}' ${i % 12}"`; };
 const length = (w: FoundWall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
-const TEAL = new Color(0x46e2bc), GREY = new Color(0xc9d2dc), WHITE = new Color(0xffffff), GREEN = new Color(0x5ae07a);
+const TEAL = new Color(0x46e2bc), GREY = new Color(0xc9d2dc), WHITE = new Color(0xffffff), GREEN = new Color(0x5ae07a), ORANGE = new Color(0xffa53a);
+const cmApart = (m: number | null) => (m === null ? 'no auto wall there' : Math.abs(m) < 0.01 ? 'auto agrees' : `auto ${Math.round(Math.abs(m) * 100)} cm ${m > 0 ? 'in front' : 'behind'}`);
 const EVERY_MS = 250, MOST = 900;
 
 interface Taken extends RawDepth { at: number; head: number[] }
@@ -27,6 +29,8 @@ const mistakes: { x: number; y: number; z: number; real: { x: number; y: number;
 let found: Found = { walls: [], ceiling: null, spots: 0 };
 let planes: unknown[] = [];
 let began = 0;
+/** Walls put in by hand, to compare with the ones found by themselves. */
+const hand = new HandWalls();
 
 /** Text on a dark card. */
 class Card {
@@ -52,7 +56,7 @@ class Card {
 }
 const box = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = fill; c.fill(); };
 
-const BUTTONS = [{ id: 'mark', x: 40, w: 440, text: 'Fix a wall' }, { id: 'finish', x: 520, w: 460, text: 'Finish' }] as const;
+const BUTTONS = [{ id: 'mark', x: 30, w: 230, text: 'Fix a wall' }, { id: 'how', x: 275, w: 230, text: 'Touch' }, { id: 'undo', x: 520, w: 230, text: 'Undo' }, { id: 'finish', x: 765, w: 229, text: 'Finish' }] as const;
 
 async function start(): Promise<void> {
   el<HTMLButtonElement>('start').disabled = true;
@@ -91,7 +95,10 @@ async function start(): Promise<void> {
     m.renderOrder = order; m.frustumCulled = false; scene.add(m);
     return m;
   };
-  const fill = shape(0.24, 1), edges = shape(0.95, 2);
+  const fill = shape(0.24, 1), edges = shape(0.95, 2), handFill = shape(0.16, 1), handEdges = shape(0.95, 3);
+  let how: HowTaken = 'touch';
+  const handLabels = Array.from({ length: 8 }, () => { const c = new Card(640, 112, 0.52, 5); c.mesh.visible = false; scene.add(c.mesh); return c; });
+  const handDots = new Group(); scene.add(handDots);
   const panel = new Card(1024, 420, 0.56, 10);
   scene.add(panel.mesh);
   const labels = Array.from({ length: 12 }, () => { const c = new Card(512, 112, 0.42, 5); c.mesh.visible = false; scene.add(c.mesh); return c; });
@@ -101,8 +108,22 @@ async function start(): Promise<void> {
     const ray = new Line(new BufferGeometry().setFromPoints([new Vector3(), new Vector3(0, 0, -1)]), new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthTest: false }));
     ray.renderOrder = 11; ray.scale.z = 0.6;
     c.add(ray); scene.add(c); c.visible = false;
+    c.addEventListener('connected' as never, (e: { data: XRInputSource }) => { c.userData.src = e.data; });
+    c.addEventListener('disconnected' as never, () => { c.userData.src = null; });
     return c;
   });
+  const handJoints = [0, 1].map((i) => { const h = renderer.xr.getHand(i); scene.add(h); return h; });
+  const tipOf = (i: number) => {
+    const j = (handJoints[i] as unknown as { joints: Record<string, Object3D | undefined> }).joints['index-finger-tip'];
+    return j && j.visible && hands[i]!.userData.src?.hand ? new Vector3().setFromMatrixPosition(j.matrixWorld) : null;
+  };
+  /** What a touch takes: the controller's tip, or a fingertip, of the other hand when the pinching hand is a hand. */
+  const touchPoint = (i: number): { p: Vector3; by: string } | null => {
+    if (!hands[i]!.userData.src?.hand) { cast(hands[i]!); return { p: o.clone(), by: 'controller' }; }
+    const other = tipOf(1 - i);
+    if (other) return { p: other, by: 'other fingertip' };
+    return null;
+  };
   const tip = new Mesh(new SphereGeometry(0.009), new MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
   /** The newest depth picture, read once when it arrives: what the pointer meets while marking. */
   let newest: ReturnType<typeof decode> | null = null;
@@ -142,11 +163,13 @@ async function start(): Promise<void> {
     });
     return best;
   };
-  for (const hand of hands) hand.addEventListener('select' as never, () => {
-    cast(hand);
+  for (const hand_ of hands) hand_.addEventListener('select' as never, () => {
+    cast(hand_);
     const b = button(), at = Math.round(performance.now() - began);
     if (b === 'finish') return void session.end();
     if (b === 'mark') { marking = !marking; return; }
+    if (b === 'how') { how = how === 'touch' ? 'point' : 'touch'; said = { text: how === 'touch' ? 'Touch: put a controller tip, or a fingertip, on the wall' : 'Point: aim at a bare part of the wall and pinch', at: performance.now() }; return; }
+    if (b === 'undo') { if (hand.count) { hand.undo(); events.push({ at, undo: true }); redraw = true; said = { text: 'Took back the last one', at: performance.now() }; } return; }
     // While marking, pointing down past the panel at a table must not count as pressing the panel.
     if (b && !(marking && b === 'panel')) return;
     const hit = wallAt();
@@ -176,11 +199,29 @@ async function start(): Promise<void> {
       if (fit) marking = false;
       return;
     }
-    if (!hit) { events.push({ at, missed: { o: o.toArray(), d: d.toArray() } }); return; }
-    const w = found.walls[hit.i]!;
-    events.push({ at, pinched: w, ray: { o: o.toArray(), d: d.toArray() } });
-    if (isKept(w)) kept = kept.filter((k) => !(k.n[0] * w.n[0] + k.n[1] * w.n[1] > 0.9 && near(w, k.x, k.z)));
-    else kept.push({ x: o.x + d.x * hit.t, z: o.z + d.z * hit.t, n: w.n });
+    // By hand: a touch or a pinch says where a wall is.
+    const i = hands.indexOf(hand_);
+    const eye = new Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+    const tr = realAt(), raw = { o: o.toArray(), d: d.toArray(), along: tr, byHand: !!hand_.userData.src?.hand };
+    let at3: Vector3, n: [number, number] | null = null, fit: ReturnType<typeof realWallAt> = null, by = 'ray';
+    if (how === 'touch') {
+      const tp = touchPoint(i);
+      if (!tp) { said = { text: 'Touch the wall with a fingertip, then pinch with your other hand', at: performance.now() }; return; }
+      at3 = tp.p; by = tp.by;
+      // Which way the wall faces: from the depth around the touch, else from where you stand.
+      fit = newest ? realWallAt(newest, at3.toArray(), eye.toArray(), 0.35) : null;
+      n = fit ? fit.n : null;
+      if (!n) { const h = Math.hypot(eye.x - at3.x, eye.z - at3.z) || 1; n = [(eye.x - at3.x) / h, (eye.z - at3.z) / h]; }
+    } else {
+      if (tr === null) { said = { text: 'Hold still a moment, then point again', at: performance.now() }; return; }
+      const real = o.clone().addScaledVector(d, tr);
+      fit = newest ? realWallAt(newest, real.toArray(), o.toArray()) : null;
+      if (!fit) { said = { text: 'No flat wall there: point at a bare part of it', at: performance.now() }; return; }
+      at3 = new Vector3(...fit.at); n = fit.n;
+    }
+    const k = hand.add({ x: at3.x, z: at3.z, nx: n[0], nz: n[1], how });
+    events.push({ at, hand: { how, by, p: at3.toArray(), n, fit, raw, wall: k, pictureAt: taken[taken.length - 1]?.at, found: structuredClone(found.walls) } });
+    said = { text: `Wall ${k + 1}: ${cmApart(apart(hand.walls[k]!, found.walls))}`, at: performance.now() };
     redraw = true;
   });
 
@@ -220,6 +261,40 @@ async function start(): Promise<void> {
       m.geometry.setAttribute('position', new Float32BufferAttribute(pos, 3));
       m.geometry.setAttribute('color', new Float32BufferAttribute(col, 3));
     }
+    // Walls put in by hand: orange, floor to ceiling, with their corners.
+    const hp: number[] = [], hc: number[] = [], hep: number[] = [], hec: number[] = [];
+    const top = found.ceiling ?? 2.4, segs = hand.segments();
+    for (const g of segs) {
+      const w = hand.walls[g.wall]!, lift = 0.02, ax = g.a[0] + w.n[0] * lift, az = g.a[1] + w.n[1] * lift, bx = g.b[0] + w.n[0] * lift, bz = g.b[1] + w.n[1] * lift;
+      const l = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / l, uz = (bz - az) / l, e = 0.03;
+      quad(hp, hc, ORANGE, [ax, 0, az, bx, 0, bz, bx, top, bz, ax, top, az]);
+      for (const y of [0, top - e]) quad(hep, hec, ORANGE, [ax, y, az, bx, y, bz, bx, y + e, bz, ax, y + e, az]);
+      g.ends.forEach((met, k) => {
+        if (!met) return;
+        const [px, pz] = k ? [bx - ux * e, bz - uz * e] : [ax, az];
+        quad(hep, hec, ORANGE, [px, 0, pz, px + ux * e, 0, pz + uz * e, px + ux * e, top, pz + uz * e, px, top, pz]);
+      });
+    }
+    for (const [m, pos, col] of [[handFill, hp, hc], [handEdges, hep, hec]] as const) {
+      m.geometry.dispose();
+      m.geometry = new BufferGeometry();
+      m.geometry.setAttribute('position', new Float32BufferAttribute(pos, 3));
+      m.geometry.setAttribute('color', new Float32BufferAttribute(col, 3));
+    }
+    handDots.clear();
+    for (const w of hand.walls) for (const c of w.captures) {
+      const m = new Mesh(new SphereGeometry(0.025), new MeshBasicMaterial({ color: c.how === 'touch' ? 0xffa53a : 0xffd27a, depthTest: false }));
+      m.renderOrder = 6; m.position.set(c.x, 1.2, c.z); handDots.add(m);
+    }
+    handLabels.forEach((c, i) => {
+      const g = segs[i];
+      c.mesh.visible = !!g;
+      if (!g) return;
+      const w = hand.walls[g.wall]!, text = `${feet(Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]))}${g.ends[0] && g.ends[1] ? '' : '?'} · ${cmApart(apart(w, found.walls))}`;
+      c.draw(text, (g2) => { g2.font = '600 44px system-ui, sans-serif'; const tw = Math.min(630, g2.measureText(text).width + 60); box(g2, (640 - tw) / 2, 6, tw, 100, 34, 'rgba(70,40,10,.93)'); g2.fillStyle = '#fff4e6'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(text, 320, 58, 600); });
+      c.mesh.position.set((g.a[0] + g.b[0]) / 2 + w.n[0] * 0.06, 1.9, (g.a[1] + g.b[1]) / 2 + w.n[1] * 0.06);
+      c.mesh.rotation.set(0, Math.atan2(w.n[0], w.n[1]), 0);
+    });
     const named = found.walls.filter((w, i) => i === aimed || isKept(w)).slice(0, labels.length);
     labels.forEach((c, i) => {
       const w = named[i];
@@ -289,26 +364,34 @@ async function start(): Promise<void> {
         // Marking: the pointer sits on the real surface (green), whatever it is, not on the drawn walls.
         const t = realAt();
         if (t !== null) { tip.position.copy(o).addScaledVector(d, t); tip.visible = true; tip.material.color.copy(GREEN); }
-      } else if (hit) { now_ = hit.i; tip.position.copy(o).addScaledVector(d, hit.t); tip.visible = true; tip.material.color.copy(WHITE); }
+      } else if (how === 'touch') {
+        // Touching: the dot sits where a touch would be taken.
+        const tp = touchPoint(hands.indexOf(hand));
+        if (tp) { tip.position.copy(tp.p); tip.visible = true; tip.material.color.copy(ORANGE); }
+      } else {
+        const t = realAt();
+        if (t !== null) { tip.position.copy(o).addScaledVector(d, t); tip.visible = true; tip.material.color.copy(ORANGE); }
+        if (hit) now_ = hit.i;
+      }
     }
     if (now_ !== aimed) { aimed = now_; redraw = true; }
     if (redraw) { redraw = false; paint(); }
     // Lengths stay readable from across the room.
-    for (const c of labels) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
+    for (const c of [...labels, ...handLabels]) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
     const done = found.walls.filter((w) => !w.ends.includes('unseen')).length, secs = Math.floor((performance.now() - began) / 1000);
     const line1 = !seenDepth ? (none > 12 ? 'This headset gives no depth here' : 'Starting...') : now - hurried < 700 && now - last > 900 ? 'Turn a little slower' : found.walls.length ? `${found.walls.length} walls found, ${done} with both ends` : 'Look around slowly';
-    const line2 = trouble ? `Trouble: ${trouble}` : said && performance.now() - said.at < 3500 ? said.text : marking ? 'Point at the real wall, above anything in front of it, and pinch' : kept.length ? `${kept.length} kept. Pinch a wall to keep it or let it go.` : 'Pinch a wall to keep it. Look up at the tops too.';
-    panel.draw([line1, line2, over, marking, secs >> 1].join('|'), (c) => {
+    const line2 = trouble ? `Trouble: ${trouble}` : said && performance.now() - said.at < 3500 ? said.text : marking ? 'Point at the real wall, above anything in front of it, and pinch' : how === 'touch' ? `By hand, ${hand.walls.length} walls: touch each wall in turn, going round` : `By hand, ${hand.walls.length} walls: point at each wall in turn, going round`;
+    panel.draw([line1, line2, over, marking, how, secs >> 1].join('|'), (c) => {
       box(c, 0, 0, 1024, 420, 44, 'rgba(24,27,31,.94)');
       c.textBaseline = 'middle'; c.textAlign = 'left';
       c.fillStyle = '#fff'; c.font = '600 58px system-ui, sans-serif'; c.fillText(line1, 44, 80, 930);
       c.fillStyle = '#b9c0c8'; c.font = '40px system-ui, sans-serif'; c.fillText(line2, 44, 165, 930);
       c.font = '28px system-ui, sans-serif'; c.fillText(`${secs} s, ${taken.length} pictures`, 44, 222);
-      c.textAlign = 'center'; c.font = '600 44px system-ui, sans-serif';
+      c.textAlign = 'center'; c.font = '600 40px system-ui, sans-serif';
       for (const b of BUTTONS) {
         const on = b.id === 'mark' && marking;
-        box(c, b.x, 262, b.w, 126, 60, on ? '#c94b4b' : over === b.id ? '#5b6570' : b.id === 'finish' ? '#2f9f83' : '#3b4148');
-        c.fillStyle = '#fff'; c.fillText(on ? 'Cancel' : b.text, b.x + b.w / 2, 326);
+        box(c, b.x, 262, b.w, 126, 60, on ? '#c94b4b' : over === b.id ? '#5b6570' : b.id === 'finish' ? '#2f9f83' : b.id === 'how' ? '#a8641e' : '#3b4148');
+        c.fillStyle = '#fff'; c.fillText(on ? 'Cancel' : b.id === 'how' ? (how === 'touch' ? 'Touch' : 'Point') : b.text, b.x + b.w / 2, 326, b.w - 24);
       }
     });
     renderer.render(scene, camera);
@@ -338,9 +421,10 @@ function finish(isKept: (w: FoundWall) => boolean): void {
     el('map').innerHTML = `<svg viewBox="${x0} ${z0} ${x1 - x0} ${z1 - z0}" role="img" aria-label="Walls found, from above">${ws.map((w) => {
       const c = isKept(w) ? '#46e2bc' : '#8a939d';
       return `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke="${c}" stroke-width=".07"${w.ends.includes('unseen') ? ' stroke-dasharray=".2 .1"' : ''}/><text x="${(w.a[0] + w.b[0]) / 2 + w.n[0] * 0.25}" y="${(w.a[1] + w.b[1]) / 2 + w.n[1] * 0.25}" font-size=".2" text-anchor="middle" fill="#e9ebee">${feet(length(w))}</text>`;
-    }).join('')}${mistakes.map((m) => `<circle cx="${m.x}" cy="${m.z}" r=".1" fill="#ff5a5a"/>`).join('')}</svg>`;
+    }).join('')}${hand.segments().map((g) => `<line x1="${g.a[0]}" y1="${g.a[1]}" x2="${g.b[0]}" y2="${g.b[1]}" stroke="#ffa53a" stroke-width=".04"/>`).join('')}${mistakes.map((m) => `<circle cx="${m.x}" cy="${m.z}" r=".1" fill="#ff5a5a"/>`).join('')}</svg>`;
   }
-  el('summary').textContent = `${ws.length} walls, ${ws.filter(isKept).length} kept, ${mistakes.length} marked wrong${found.ceiling ? `, ceiling ${feet(found.ceiling)}` : ''}. ${taken.length} depth pictures.`;
+  const byHand = hand.walls.map((w, i) => `wall ${i + 1}: ${cmApart(apart(w, ws))}`).join(', ');
+  el('summary').textContent = `${ws.length} walls found, ${hand.walls.length} put in by hand (orange)${byHand ? ` — ${byHand}` : ''}. ${mistakes.length} fixed${found.ceiling ? `, ceiling ${feet(found.ceiling)}` : ''}. ${taken.length} depth pictures. Type any tape measurements in the notes.`;
   el('download').onclick = () => save();
 }
 
@@ -348,7 +432,7 @@ function save(): void {
   const one = taken[0], bytes = new Uint8Array(taken.reduce((n, f) => n + f.rgba.length, 0));
   let at = 0;
   const pictures = taken.map(({ rgba, ...rest }) => { bytes.set(rgba, at); const start = at; at += rgba.length; return { ...rest, far: String(rest.far), start }; });
-  const meta = { made: new Date().toISOString(), report: depthReport, size: one && [one.width, one.height], notes: el<HTMLTextAreaElement>('notes').value, found, kept, mistakes, events, planes, pictures };
+  const meta = { made: new Date().toISOString(), report: depthReport, size: one && [one.width, one.height], notes: el<HTMLTextAreaElement>('notes').value, found, kept, mistakes, hand: { walls: hand.walls, segments: hand.segments(), apart: hand.walls.map((w) => apart(w, found.walls)) }, events, planes, pictures };
   const url = URL.createObjectURL(new Blob([zipSync({ 'walls.json': strToU8(JSON.stringify(meta)), 'depth.bin': bytes }, { level: 6 }) as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
   const a = document.createElement('a');
   a.href = url; a.download = `wall-test-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.zip`;
