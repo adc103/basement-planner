@@ -67,12 +67,15 @@ async function start(): Promise<void> {
   const renderer = new WebGLRenderer({ canvas, context: g, alpha: true, antialias: true });
   renderer.setClearAlpha(0);
   renderer.xr.enabled = true;
-  renderer.xr.setReferenceSpaceType('local-floor');
+  // Like the app: an unbounded space, so Quest asks for no boundary and draws none. Its floor is at 0 as well.
   const session = await xr.requestSession('immersive-ar', {
     requiredFeatures: ['local-floor'],
-    optionalFeatures: ['depth-sensing', 'plane-detection', 'mesh-detection', 'hand-tracking', 'layers'],
+    optionalFeatures: ['unbounded', 'depth-sensing', 'plane-detection', 'mesh-detection', 'hand-tracking', 'layers'],
     depthSensing: { usagePreference: ['gpu-optimized', 'cpu-optimized'], dataFormatPreference: ['float32', 'unsigned-short', 'luminance-alpha'] },
   } as unknown as XRSessionInit);
+  const unbounded = !!(session as unknown as { enabledFeatures?: string[] }).enabledFeatures?.includes('unbounded');
+  renderer.xr.setReferenceSpaceType(unbounded ? 'unbounded' : 'local-floor');
+  depthReport.space = unbounded ? 'unbounded' : 'local-floor';
   began = performance.now();
   const worker = new Worker(new URL('./wall-finder.worker.ts', import.meta.url), { type: 'module' });
   let busy = false, trouble = '', took = 0;
