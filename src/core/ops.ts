@@ -969,6 +969,31 @@ export function meetRealWalls(d: Draft<Plan>, a: Vec2, b: Vec2, tol: number): { 
   return ends;
 }
 
+/** How far two hand-made picks can be off a square line together, inches, and the most a wall is turned for it. */
+const PICKS_OFF_IN = 4;
+const MOST_TURN = Math.sin((12 * Math.PI) / 180);
+/**
+ * A wall traced by hand from two picks, turned square with the longest real wall when the picks are only
+ * inches off it. A wall that is truly at an angle stays there. `held` is the end that is on a corner already.
+ */
+export function squareToRealWalls(plan: Plan, a: Vec2, b: Vec2, held: 'a' | 'b' | null = null): { a: Vec2; b: Vec2 } {
+  const lines = plan.walls.filter((w) => w.kind === 'existing' && !w.demolish).map((w) => wallEnds(plan, w));
+  const len = dist(a, b);
+  if (!lines.length || len < 1) return { a, b };
+  const longest = lines.reduce((m, l) => (dist(l.a, l.b) > dist(m.a, m.b) ? l : m));
+  const u = norm(sub(longest.b, longest.a)), dir = norm(sub(b, a));
+  for (const axis of [u, { x: -u.y, y: u.x }]) {
+    const off = Math.abs(dir.x * axis.y - dir.y * axis.x);
+    if (off > MOST_TURN || off * len > PICKS_OFF_IN) continue;
+    const to = scale(axis, dir.x * axis.x + dir.y * axis.y > 0 ? len : -len);
+    if (held === 'a') return { a, b: add(a, to) };
+    if (held === 'b') return { a: sub(b, to), b };
+    const mid = scale(add(a, b), 0.5);
+    return { a: sub(mid, scale(to, 0.5)), b: add(mid, scale(to, 0.5)) };
+  }
+  return { a, b };
+}
+
 /**
  * The short wall between two loose ends of real walls, where a wall steps in or out: a chimney breast, the
  * side of an opening. Added only where `seen` says the scan has wall all the way between them. Returns its id.

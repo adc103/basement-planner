@@ -41,7 +41,7 @@ import {
   deleteMeasure,
   findNodeNear,
   placeDoorBetween,
-  meetRealWalls,
+  meetRealWalls, squareToRealWalls,
   addReturnWall,
   OPENING_END_CLEARANCE,
   nameNewRooms,
@@ -65,6 +65,8 @@ import { layerShown, reportDrawn } from '../app/show-layers.js';
 import { DOOR_HEIGHT } from '../core/openings.js';
 
 class DoorError extends Error {}
+
+const DOOR_BY_HAND = 'Pinch the wall just beside the doorway, then just past its other side.';
 
 interface SurfaceHit {
   /** Room meters. */
@@ -114,6 +116,8 @@ export class RealToolsSystem extends createSystem({
   private select = new RightSelectTracker();
   private picks: SurfaceHit[] = [];
   private pending: SurfaceHit | null = null;
+  /** One pinch through this doorway found nothing: its two sides are being pinched instead. */
+  private doorByHand = false;
   private targeting = false;
   private dots!: Group;
   private dotGeo!: SphereGeometry;
@@ -183,6 +187,7 @@ export class RealToolsSystem extends createSystem({
     this.cleanupFuncs.push(
       registerSpatialTool(this.world, ['measure', 'real-surface'], {
         id: 'real-surface',
+        onEnter: (ctx) => this.onEnter(ctx),
         onUpdate: (ctx) => this.onUpdate(ctx),
         onExit: (ctx) => {
           this.onExit();
@@ -218,6 +223,14 @@ export class RealToolsSystem extends createSystem({
     this.measureLines.visible = this.measureLabels.length > 0 && layerShown(app, 'measures');
     reportDrawn('measures', this.measureLines.visible ? 1 : 0);
     this.drawPins();
+  }
+
+  /** With no Quest room and no scan there is nothing to look a wall or doorway up in: say how it goes by hand. */
+  private onEnter({ app, tool }: ToolContext): void {
+    this.doorByHand = false;
+    if ((tool !== Tool.RealWall && tool !== Tool.RealDoor) || this.hasRoomModel(app)) return;
+    this.doorByHand = tool === Tool.RealDoor;
+    say(app, tool === Tool.RealWall ? 'Pinch a real wall near one end, then near its other end.' : DOOR_BY_HAND);
   }
 
   private onExit(): void {
@@ -350,6 +363,11 @@ export class RealToolsSystem extends createSystem({
       this.clearPicks();
       return;
     }
+    // That pinch went through the doorway, so it is neither of its sides.
+    if (tool === Tool.RealDoor && !this.doorByHand) {
+      this.doorByHand = true;
+      return say(app, `No doorway found there. ${DOOR_BY_HAND}`);
+    }
     if (!hit) return say(app, 'Aim at a real surface: the dot shows where the ray lands.');
     if (tool === Placing.point) return this.placePin(app, hit);
     if (tool === Tool.Ceiling) return this.setCeiling(app, hit);
@@ -370,14 +388,12 @@ export class RealToolsSystem extends createSystem({
     this.dots.add(dot);
     if (this.picks.length < 2) {
       // Space Setup or a scan is there but knew nothing at this spot (furniture?): say so.
-      const known = (tool === Tool.RealWall || tool === Tool.RealDoor) && this.hasRoomModel(app);
+      const known = tool === Tool.RealWall && this.hasRoomModel(app);
       const next = {
         [Tool.RealWall]: known
           ? 'No wall known there (Space Setup or the scan): furniture? Pinch the wall itself, or if it is a wall they missed, pinch near its other end.'
           : 'Now pinch the same wall near its other end.',
-        [Tool.RealDoor]: known
-          ? 'No doorway found there. To add it by hand, pinch the wall just past the other side of it.'
-          : 'Now pinch the wall just past the other side of the doorway.',
+        [Tool.RealDoor]: 'Now pinch the wall just past the other side of the doorway.',
         [Tool.Measure]: 'Now pinch the second point.',
         [Placing.soffit]: 'Now pinch its underside near the other end.',
       }[tool as 'realwall' | 'realdoor' | 'measure' | 'place:soffit'];
@@ -439,7 +455,7 @@ export class RealToolsSystem extends createSystem({
       b: Vec2M;
       source: string;
       height?: number;
-      doors: { from: number; to: number; height: number; open?: boolean }[];
+      doors: { from: number; to: number; height: number; sill?: number; open?: boolean }[];
     } | null = null;
     const room = app.getValue(AppState, 'spaceSetupIgnored') ? [] : spaceSetupSegments(this.queries.planes.entities);
     for (const s of room) {
@@ -450,16 +466,16 @@ export class RealToolsSystem extends createSystem({
       const t = (pm.x - s.a.x) * ux + (pm.y - s.a.y) * uy;
       const off = Math.abs((pm.x - s.a.x) * -uy + (pm.y - s.a.y) * ux);
       if (off > 0.15 || t < -0.2 || t > len + 0.2) continue;
-      // Space Setup doors on this wall.
+      // Space Setup doors and windows on this wall.
       const doors = room
-        .filter((d) => d.label === 'door')
+        .filter((d) => d.label !== 'wall')
         .map((d) => {
           const ta = (d.a.x - s.a.x) * ux + (d.a.y - s.a.y) * uy;
           const tb = (d.b.x - s.a.x) * ux + (d.b.y - s.a.y) * uy;
           const o = Math.abs((d.a.x - s.a.x) * -uy + (d.a.y - s.a.y) * ux);
-          return o < 0.2 ? { from: Math.min(ta, tb), to: Math.max(ta, tb), height: d.y1 } : null;
+          return o < 0.2 ? { from: Math.min(ta, tb), to: Math.max(ta, tb), height: d.y1 - (d.label === 'window' ? d.y0 : 0), sill: d.label === 'window' ? d.y0 : undefined } : null;
         })
-        .filter((d): d is { from: number; to: number; height: number } => !!d && d.to > 0 && d.from < len);
+        .filter((d): d is NonNullable<typeof d> => !!d && d.to > 0 && d.from < len);
       face = { a: s.a, b: s.b, source: 'Space Setup', height: Math.round(s.y1 / INCH_M), doors };
       break;
     }
@@ -517,6 +533,7 @@ export class RealToolsSystem extends createSystem({
       return true;
     }
     let doorCount = 0;
+    let windowCount = 0;
     let stepped = false;
     let rooms: string[] = [];
     store.edit('Add real wall', (d) => {
@@ -542,16 +559,18 @@ export class RealToolsSystem extends createSystem({
         const width = Math.round(to - from);
         const offset = (from + to) / 2;
         if (width < 20) continue;
-        addOpening(d, {
+        const window = g.sill !== undefined;
+        const added = addOpening(d, {
           wallId: id,
-          type: g.open ? 'opening' : 'door',
+          type: window ? 'window' : g.open ? 'opening' : 'door',
+          sill: window ? Math.round(g.sill! / INCH_M) : 0,
           offset,
           width,
           height: Math.min(Math.round(g.height / INCH_M), plan.settings.wallHeight),
           kind: 'existing',
           evidence: face!.source === 'Space Setup' ? 'measured' : 'inferred',
         });
-        doorCount++;
+        if (added) window ? windowCount++ : doorCount++;
       }
       // Where the wall steps in or out to the next one, the scan shows the piece between.
       const scanned = scanWalls();
@@ -562,9 +581,9 @@ export class RealToolsSystem extends createSystem({
       rooms = nameNewRooms(d, plan);
     });
     const made = noteClosedRooms(rooms);
-    const doorsText = doorCount
-      ? `, with ${doorCount} ${face.source === 'the scan' ? 'opening' : 'doorway'}${doorCount > 1 ? 's' : ''} (delete any that are not)`
-      : '';
+    const count = (n: number, what: string) => (n ? [`${n} ${what}${n > 1 ? 's' : ''}`] : []);
+    const found = [...count(doorCount, face.source === 'the scan' ? 'opening' : 'doorway'), ...count(windowCount, 'window')];
+    const doorsText = found.length ? `, with ${found.join(' and ')} (delete any that are not)` : '';
     say(
       app,
       `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}${stepped ? ', and the step to the next wall' : ''}. ${made ? `${made} Tap Done to name and finish it.` : 'Undo if it is wrong.'}`,
@@ -686,13 +705,17 @@ export class RealToolsSystem extends createSystem({
       const near = findNodeNear(plan, p, CORNER_JOIN_IN);
       return near ? { x: near.x, y: near.y } : p;
     };
-    const pa = toPlan(a);
-    const pb = toPlan(b);
-    const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-    if (length < 6) return say(app, 'Those points are too close. Pinch near both ends of the wall.');
+    const picked = { a: toPlan(a), b: toPlan(b) };
+    const corner = (p: Vec2) => plan.nodes.some((n) => n.x === p.x && n.y === p.y);
+    const onCorner = { a: corner(picked.a), b: corner(picked.b) };
+    // Each pick can be an inch or two off, which would leave the wall a few degrees crooked.
+    const { a: pa, b: pb } = onCorner.a && onCorner.b ? picked : squareToRealWalls(plan, picked.a, picked.b, onCorner.a ? 'a' : onCorner.b ? 'b' : null);
+    if (Math.hypot(pb.x - pa.x, pb.y - pa.y) < 6) return say(app, 'Those points are too close. Pinch near both ends of the wall.');
     let rooms: string[] = [];
+    let length = 0;
     const id = store.edit('Add real wall', (d) => {
       const ends = meetRealWalls(d, pa, pb, MEET_IN);
+      length = Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y);
       const wall = addWallBetween(d, ends.a, ends.b, { height: plan.settings.wallHeight, thickness, kind: 'existing', source: 'capture' });
       rooms = wall ? nameNewRooms(d, plan) : [];
       return wall;
@@ -709,6 +732,7 @@ export class RealToolsSystem extends createSystem({
     const { session, transform } = appContext();
     const pa = worldToPlan(transform, { x: a.p.x, z: a.p.z });
     const pb = worldToPlan(transform, { x: b.p.x, z: b.p.z });
+    this.doorByHand = !this.hasRoomModel(app);
     // Throwing out of the edit discards any wall stretching when the door fails.
     try {
       session.store.edit('Add real door', (d) => {

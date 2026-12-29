@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { closingSheets } from '../src/core/capture';
-import { addReturnWall, addWallBetween, meetRealWalls, nameNewRooms, wallEnds } from '../src/core/ops';
+import { addReturnWall, addWallBetween, meetRealWalls, nameNewRooms, squareToRealWalls, wallEnds } from '../src/core/ops';
 import { createEmptyPlan, type Plan } from '../src/core/plan';
 import { findRoomFaces } from '../src/core/rooms';
 import { detectWall } from '../src/core/wallDetect';
@@ -21,6 +21,22 @@ function pts(segs: [number, number, number, number][], bump = 0.03): Float32Arra
   return new Float32Array(out);
 }
 const span = (w: { a: { x: number; y: number }; b: { x: number; y: number } }) => Math.hypot(w.a.x - w.b.x, w.a.y - w.b.y);
+
+describe('tracing a wall by hand', () => {
+  const plan = produce(createEmptyPlan(), (d) => {
+    addWallBetween(d, { x: 0, y: 0 }, { x: 120, y: 0 }, { height: 96, thickness: 4, kind: 'existing' });
+  });
+  it('is square with the walls already traced when the picks are inches off', () => {
+    const w = squareToRealWalls(plan, { x: 120, y: 0 }, { x: 123, y: 90 }, 'a');
+    expect(w.a).toEqual({ x: 120, y: 0 });
+    expect(w.b.x).toBeCloseTo(120, 6);
+    const short = squareToRealWalls(plan, { x: 0, y: 40 }, { x: 14, y: 42 });
+    expect(short.a.y).toBeCloseTo(short.b.y, 6);
+  });
+  it('keeps the angle of a wall that has one', () => {
+    for (const b of [{ x: 100, y: 30 }, { x: 30, y: 30 }]) expect(squareToRealWalls(plan, { x: 0, y: 0 }, b)).toEqual({ a: { x: 0, y: 0 }, b });
+  });
+});
 
 describe('tracing a wall from a real scan', () => {
   it('follows a bumpy wall end to end, square with the house, from anywhere on it', () => {

@@ -44,7 +44,8 @@ export function spaceSetupSegments(planes: Iterable<Entity>): RoomSegment[] {
     const raw = (entity.getValue(XRPlane, '_plane' as never) ?? entity.getValue(XRPlane, 'plane' as never)) as unknown as
       | { polygon?: DOMPointReadOnly[]; semanticLabel?: string }
       | undefined;
-    const label = (raw?.semanticLabel ?? '').toLowerCase();
+    // Quest says "door" or "door frame", like the room import expects.
+    const label = (raw?.semanticLabel ?? '').toLowerCase().replace(/^(door|window).*/, '$1');
     const obj = entity.object3D;
     if (!raw?.polygon?.length || !obj || (label !== 'wall' && label !== 'door' && label !== 'window')) continue;
     obj.updateMatrixWorld(true);
