@@ -66,6 +66,12 @@ describe('finding walls by looking around', () => {
     expect(Math.abs(Math.max(xAt(o.from), xAt(o.to)) - 1.37)).toBeLessThan(0.05);
     expect(Math.abs(o.top - 2.05)).toBeLessThan(0.08);
   });
+  it('puts a curtained wall at the wall, not the curtains', () => {
+    // Curtains 10 cm out from the right wall, up to a rod 20 cm under the ceiling; the wall shows above them.
+    const r = look(room, [[2.3, 2.4, 0, 2.4, -1.7, 1.7]], null, round);
+    const right = r.walls.find((w) => w.n[0] < -0.9)!;
+    expect(Math.abs((right.a[0]! + right.b[0]!) / 2 - 2.5)).toBeLessThan(0.03);
+  });
   it('does not take a door standing open in the room for a wall', () => {
     const leaf: Box = [0.6, 1.4, 0, 2.0, -0.82, -0.78];
     const r = look(room, [leaf], null, round);

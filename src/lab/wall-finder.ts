@@ -196,8 +196,23 @@ export class WallFinder {
           for (const s of mine) { const e = s.x * nx + s.z * nz - off; if (Math.abs(e) < 0.08 && s.y > 0.9) { sum += e * s.w; w += s.w; } }
           if (w) off += sum / w;
         }
-        const on = mine.filter((s) => Math.abs(s.x * nx + s.z * nz - off) < 0.1);
-        mine = mine.filter((s) => Math.abs(s.x * nx + s.z * nz - off) >= 0.1);
+        // Curtains, shelves and furniture stand in front of a wall up to a point; above them, near the ceiling, the
+        // wall itself shows. When that top band sits behind the line, the wall is there.
+        const tops: number[] = [];
+        for (const s of mine) {
+          const e = s.x * nx + s.z * nz - off;
+          if (s.y > (ceiling ?? 2.4) - 0.55 && e > -0.25 && e < 0.03) tops.push(e);
+        }
+        let front = 0.1;
+        // Only a clear step back (curtains, shelving): the top of a bare wall reads a centimetre or two behind its middle
+        // anyway (measured on every wall in five recordings), which is the sensor, not the wall.
+        if (tops.length >= 30) {
+          tops.sort((p, q) => p - q);
+          const back = tops[tops.length >> 1]!;
+          if (back < -0.04) { off += back; front = 0.1 - back; }
+        }
+        const on = mine.filter((s) => { const e = s.x * nx + s.z * nz - off; return e > -0.1 && e < front; });
+        mine = mine.filter((s) => { const e = s.x * nx + s.z * nz - off; return !(e > -0.1 && e < front); });
         for (const w of this.runs(on, nx, nz, ux, uz, off, high, ceiling)) found.push(w);
         const gone = new Set(on);
         left = left.filter((s) => !gone.has(s));
