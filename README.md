@@ -10,6 +10,12 @@ choose to connect.
 The site is `main`, deployed to GitHub Pages at the root URL. The original app
 lives on the `archive/v0` branch.
 
+## Wall finder test
+
+`walls.html` is a test on its own page: look around and the room's walls draw themselves from the
+headset's live depth, with nothing traced. It cannot change a plan. It saves a recording (distances
+only, no photos) so the finder in `src/lab/` can be worked on without the headset.
+
 ## Using it
 
 Open the site in the Quest Browser and select **Enter mixed reality**.

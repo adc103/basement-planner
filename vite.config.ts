@@ -27,7 +27,7 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: process.env.NODE_ENV !== 'production',
     target: 'esnext',
-    rollupOptions: { input: './index.html' },
+    rollupOptions: { input: { main: './index.html', walls: './walls.html' } },
   },
   // No keepNames: it puts a naming helper into every function, and fflate builds
   // its unzip workers from function source, where that helper doesn't exist
