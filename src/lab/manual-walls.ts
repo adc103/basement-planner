@@ -4,7 +4,7 @@
  * order they were put in meet at corners. Meters, x and z, y up.
  */
 
-export type HowTaken = 'touch' | 'point';
+export type HowTaken = 'touch' | 'point' | 'line';
 export interface Capture {
   /** A spot on the wall. */
   x: number;
