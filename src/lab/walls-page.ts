@@ -8,7 +8,7 @@ import {
 } from '@iwsdk/core';
 import { strToU8, zipSync } from 'fflate';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
-import { decode, rayHitDepth, type RawDepth } from './depth-decode.js';
+import { decode, rayHitDepth, wallAt as realWallAt, type RawDepth } from './depth-decode.js';
 import type { Found, FoundWall } from './wall-finder.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,7 +52,7 @@ class Card {
 }
 const box = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = fill; c.fill(); };
 
-const BUTTONS = [{ id: 'mark', x: 40, w: 440, text: 'Mark a mistake' }, { id: 'finish', x: 520, w: 460, text: 'Finish' }] as const;
+const BUTTONS = [{ id: 'mark', x: 40, w: 440, text: 'Fix a wall' }, { id: 'finish', x: 520, w: 460, text: 'Finish' }] as const;
 
 async function start(): Promise<void> {
   el<HTMLButtonElement>('start').disabled = true;
@@ -84,6 +84,8 @@ async function start(): Promise<void> {
 
   const scene = new Scene(), camera = new PerspectiveCamera();
   let redraw = false, marking = false, aimed = -1, ended = false;
+  /** A short answer to the last pinch, shown for a few seconds. */
+  let said: { text: string; at: number } | null = null;
   const shape = (opacity: number, order: number) => {
     const m = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, depthTest: false, depthWrite: false, side: DoubleSide, toneMapped: false }));
     m.renderOrder = order; m.frustumCulled = false; scene.add(m);
@@ -164,8 +166,14 @@ async function start(): Promise<void> {
         const g2 = new Mesh(new SphereGeometry(0.03), new MeshBasicMaterial({ color: 0x5ae07a, depthTest: false }));
         g2.renderOrder = 6; g2.position.set(real.x, real.y, real.z); dots.add(g2);
       }
-      events.push({ at, mistake: spot, pictureAt: last?.at, found: structuredClone(found.walls) });
-      marking = false;
+      // Fixing: the wall through that spot is where it really is, whatever stands in front of it.
+      const fit = real && newest ? realWallAt(newest, [real.x, real.y, real.z], o.toArray()) : null;
+      if (fit) {
+        worker.postMessage({ pin: { x: fit.at[0], z: fit.at[2], nx: fit.n[0], nz: fit.n[1] } });
+        said = { text: 'Moved it to where you pointed', at: performance.now() };
+      } else said = { text: real ? 'No flat wall there: point at a bare part of it' : 'Hold still a moment, then point again', at: performance.now() };
+      events.push({ at, mistake: spot, pin: fit, pictureAt: last?.at, found: structuredClone(found.walls) });
+      if (fit) marking = false;
       return;
     }
     if (!hit) { events.push({ at, missed: { o: o.toArray(), d: d.toArray() } }); return; }
@@ -183,7 +191,7 @@ async function start(): Promise<void> {
       for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b);
     };
     found.walls.forEach((w, i) => {
-      const keep = isKept(w), c = keep ? TEAL : GREY, l = length(w) || 1, ux = (w.b[0] - w.a[0]) / l, uz = (w.b[1] - w.a[1]) / l;
+      const keep = isKept(w) || !!w.pinned, c = keep ? TEAL : GREY, l = length(w) || 1, ux = (w.b[0] - w.a[0]) / l, uz = (w.b[1] - w.a[1]) / l;
       const lift = 0.01, at = (t: number) => [w.a[0] + ux * t + w.n[0] * lift, w.a[1] + uz * t + w.n[1] * lift] as const;
       const flat = (pos: number[], col: number[], t0: number, t1: number, y0: number, y1: number) => { const [ax, az] = at(t0), [bx, bz] = at(t1); quad(pos, col, c, [ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az]); };
       if (keep || i === aimed) {
@@ -289,7 +297,7 @@ async function start(): Promise<void> {
     for (const c of labels) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
     const done = found.walls.filter((w) => !w.ends.includes('unseen')).length, secs = Math.floor((performance.now() - began) / 1000);
     const line1 = !seenDepth ? (none > 12 ? 'This headset gives no depth here' : 'Starting...') : now - hurried < 700 && now - last > 900 ? 'Turn a little slower' : found.walls.length ? `${found.walls.length} walls found, ${done} with both ends` : 'Look around slowly';
-    const line2 = trouble ? `Trouble: ${trouble}` : marking ? 'Hold still and pinch the real corner or edge' : kept.length ? `${kept.length} kept. Pinch a wall to keep it or let it go.` : 'Pinch a wall to keep it. Look up at the tops too.';
+    const line2 = trouble ? `Trouble: ${trouble}` : said && performance.now() - said.at < 3500 ? said.text : marking ? 'Point at the real wall, above anything in front of it, and pinch' : kept.length ? `${kept.length} kept. Pinch a wall to keep it or let it go.` : 'Pinch a wall to keep it. Look up at the tops too.';
     panel.draw([line1, line2, over, marking, secs >> 1].join('|'), (c) => {
       box(c, 0, 0, 1024, 420, 44, 'rgba(24,27,31,.94)');
       c.textBaseline = 'middle'; c.textAlign = 'left';
@@ -311,7 +319,7 @@ async function start(): Promise<void> {
     Object.assign(depthReport, { trouble, none, findMs: Math.round(took), ua: navigator.userAgent, features: (session as unknown as { enabledFeatures?: string[] }).enabledFeatures });
     worker.terminate();
     renderer.dispose();
-    finish(isKept);
+    finish((w) => isKept(w) || !!w.pinned);
   });
   await renderer.xr.setSession(session);
   (window as unknown as { __walls: unknown }).__walls = { get found() { return found; }, get kept() { return kept; }, taken, depthReport, session };

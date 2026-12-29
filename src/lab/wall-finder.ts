@@ -1,6 +1,7 @@
 /**
  * Finds a room's walls from depth pictures taken while someone looks around. Meters, y up, floor at 0.
  * Nothing is asked of them: flat upright surfaces are gathered into walls, each with what is known of its ends.
+ * Where that guess is wrong (curtains or shelves in front of a wall), they can point at the real wall once: a pin.
  */
 
 export interface DepthView {
@@ -32,6 +33,15 @@ export interface FoundWall {
   seen: number;
   /** How far the spots on it stray from flat, rms. */
   rough: number;
+  /** Put where someone pointed, not where the finder guessed. */
+  pinned?: boolean;
+}
+/** A spot on a real wall someone pointed at, and which way that wall faces (into the room, x and z). */
+export interface WallPin {
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
 }
 export interface Found {
   walls: FoundWall[];
@@ -67,6 +77,14 @@ export class WallFinder {
   private readonly rays = new Float32Array(MAX_RAYS * 6);
   private rayCount = 0;
   private views = 0;
+  private readonly pins: WallPin[] = [];
+
+  /** The wall facing this way through this spot is here, whatever stands in front of it. A newer pin on the same wall replaces an older one. */
+  pin(p: WallPin): void {
+    const same = this.pins.findIndex((q) => q.nx * p.nx + q.nz * p.nz > 0.9 && Math.abs((p.x - q.x) * p.nx + (p.z - q.z) * p.nz) < 0.5);
+    if (same >= 0) this.pins.splice(same, 1);
+    this.pins.push(p);
+  }
 
   add(v: DepthView): void {
     this.views++;
@@ -172,9 +190,30 @@ export class WallFinder {
     const found: (FoundWall & { off: number; ux: number; uz: number; t0: number; t1: number })[] = [];
     let left = spots;
     const high = Math.min(HIGH, (ceiling ?? 2.4) - 0.45);
+    const used = new Set<WallPin>();
     const take = (dir: number, tol: number) => {
       const nx = Math.cos(dir), nz = Math.sin(dir), ux = -nz, uz = nx;
       let mine = left.filter((s) => Math.abs(Math.atan2(Math.sin(s.a - dir), Math.cos(s.a - dir))) < tol);
+      // Pinned walls first, along the house's lines: everything standing up to 30 cm in front belongs to them.
+      for (const p of this.pins) {
+        if (used.has(p)) continue;
+        if (Math.abs(Math.atan2(Math.sin(Math.atan2(p.nz, p.nx) - dir), Math.cos(Math.atan2(p.nz, p.nx) - dir))) > 0.35) continue;
+        used.add(p);
+        const off = p.x * nx + p.z * nz;
+        const on = mine.filter((s) => { const e = s.x * nx + s.z * nz - off; return e > -0.1 && e < 0.3; });
+        const gone = new Set(on);
+        mine = mine.filter((s) => !gone.has(s));
+        left = left.filter((s) => !gone.has(s));
+        let walls = this.runs(on, nx, nz, ux, uz, off, high, ceiling);
+        // The run through the pin, or failing that a short piece of wall at it.
+        const at = p.x * ux + p.z * uz;
+        walls = walls.filter((w) => at > w.t0 - 0.6 && at < w.t1 + 0.6);
+        if (!walls.length) {
+          const t0 = at - 0.5, t1 = at + 0.5;
+          walls = [{ a: [nx * off + ux * t0, nz * off + uz * t0], b: [nx * off + ux * t1, nz * off + uz * t1], n: [nx, nz], ends: ['unseen', 'unseen'], top: ceiling ?? 2.4, openings: [], seen: 1, rough: 0, off, ux, uz, t0, t1 }];
+        }
+        for (const w of walls) found.push({ ...w, pinned: true });
+      }
       for (let guard = 0; guard < 14 && mine.length > 40; guard++) {
         // The most crowded line facing this way, counting only what stands high enough to be wall.
         const lines = new Map<number, number>();
@@ -214,6 +253,8 @@ export class WallFinder {
       take((at / BINS) * TAU, 0.15);
       if (left.length === n0) break;
     }
+    // A pin on a wall at its own angle, not along the house's lines.
+    for (const p of this.pins) if (!used.has(p)) take(Math.atan2(p.nz, p.nx), 0.15);
     const kept = this.settle(found);
     this.meet(kept);
     // Again once carried to its corners: what is left of a wall between its openings has to be some wall.
@@ -358,8 +399,8 @@ export class WallFinder {
    * The same wall is often read twice, a little in front of itself or a few degrees round: the better seen one
    * stays. Two facing the same way along the same stretch cannot both be there: one would hide the other.
    */
-  private settle<W extends { n: [number, number]; off: number; ux: number; uz: number; t0: number; t1: number; seen: number; rough: number }>(walls: W[]): W[] {
-    const weight = (w: W) => (w.t1 - w.t0) * w.seen;
+  private settle<W extends { n: [number, number]; off: number; ux: number; uz: number; t0: number; t1: number; seen: number; rough: number; pinned?: boolean }>(walls: W[]): W[] {
+    const weight = (w: W) => (w.t1 - w.t0) * w.seen + (w.pinned ? 1000 : 0);
     const kept: W[] = [];
     for (const w of [...walls].sort((a, b) => weight(b) - weight(a))) {
       const at = (t: number) => [w.n[0] * w.off + w.ux * t, w.n[1] * w.off + w.uz * t] as const;

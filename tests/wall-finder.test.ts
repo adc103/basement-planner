@@ -66,6 +66,19 @@ describe('finding walls by looking around', () => {
     expect(Math.abs(Math.max(xAt(o.from), xAt(o.to)) - 1.37)).toBeLessThan(0.05);
     expect(Math.abs(o.top - 2.05)).toBeLessThan(0.08);
   });
+  it('puts a wall where someone pointed, behind the curtains in front of it', () => {
+    // Curtains 10 cm out from the right wall, up to just under the ceiling: read alone, the wall lands on them.
+    const f = new WallFinder();
+    round.forEach((y, i) => { for (const e of [0, 0.04]) f.add(view(room, [[2.3, 2.4, 0, 2.4, -1.7, 1.7]], null, 0.1 + e, 0.2, y + e, [0.2, -0.1][i % 2]!, 0.008)); });
+    const rightOf = () => f.find().walls.find((w) => w.n[0] < -0.9)!;
+    expect(Math.abs((rightOf().a[0]! + rightOf().b[0]!) / 2 - 2.5)).toBeGreaterThan(0.05);
+    f.pin({ x: 2.5, z: 0.3, nx: -1, nz: 0 });
+    const right = rightOf();
+    expect(right.pinned).toBe(true);
+    expect(Math.abs((right.a[0]! + right.b[0]!) / 2 - 2.5)).toBeLessThan(0.01);
+    expect(long(right)).toBeCloseTo(4, 0);
+    expect(f.find().walls).toHaveLength(4);
+  });
   it('does not take a door standing open in the room for a wall', () => {
     const leaf: Box = [0.6, 1.4, 0, 2.0, -0.82, -0.78];
     const r = look(room, [leaf], null, round);
