@@ -37,8 +37,10 @@ const SAME_OFF = 0.25;
 
 export class HandWalls {
   readonly walls: HandWall[] = [];
-  /** Every capture in order, so the last one can be taken back. */
-  private readonly order: { wall: number; capture: Capture }[] = [];
+  /** Every capture in order, so the last one can be taken back; `made` when it made its wall. */
+  private readonly order: { wall: number; capture: Capture; made: boolean }[] = [];
+  /** A touch waiting for the other end of its wall. */
+  pending: Capture | null = null;
   square = true;
 
   /** The facing a capture gets: squared to the first wall's when it is nearly square to it. */
@@ -53,30 +55,82 @@ export class HandWalls {
     return [Math.cos(snapped), Math.sin(snapped)];
   }
 
-  /** Adds a capture; returns which wall it went to. */
+  /**
+   * Adds a capture; returns which wall it went to, or -1 for a touch waiting for the other end of its wall. Two touches
+   * make a wall: its direction comes from the line between them, which is steadier than the depth around one touch.
+   */
   add(c: Capture): number {
+    if (c.how === 'touch') return this.touch(c);
     const n = this.facing(c.nx, c.nz);
-    let wall = this.walls.findIndex((w) => w.n[0] * n[0] + w.n[1] * n[1] > SAME_FACING && Math.abs(c.x * w.n[0] + c.z * w.n[1] - w.off) < SAME_OFF);
+    return this.put(c, n, [c]);
+  }
+
+  private put(c: Capture, n: [number, number], captures: Capture[]): number {
+    let wall = this.near(c, n, SAME_FACING);
+    let made = false;
     if (wall < 0) {
       wall = this.walls.length;
+      made = true;
       this.walls.push({ n, off: c.x * n[0] + c.z * n[1], captures: [] });
     }
-    this.walls[wall]!.captures.push(c);
-    this.order.push({ wall, capture: c });
+    const w = this.walls[wall]!;
+    for (const k of captures) { w.captures.push(k); this.order.push({ wall, capture: k, made: made && k === captures[captures.length - 1] }); }
+    // Only the last capture of a new wall takes it away again; the one before goes back to waiting.
     this.settle(wall);
     return wall;
+  }
+
+  private near(c: { x: number; z: number }, n: [number, number], facing: number): number {
+    return this.walls.findIndex((w) => w.n[0] * n[0] + w.n[1] * n[1] > facing && Math.abs(c.x * w.n[0] + c.z * w.n[1] - w.off) < SAME_OFF);
+  }
+
+  private touch(c: Capture): number {
+    const rough = this.facing(c.nx, c.nz);
+    const p = this.pending;
+    if (!p) {
+      // A touch on a wall already put in counts toward it.
+      const at = this.near(c, rough, Math.cos((35 * Math.PI) / 180));
+      if (at >= 0) { this.walls[at]!.captures.push(c); this.order.push({ wall: at, capture: c, made: false }); this.settle(at); return at; }
+      this.pending = c;
+      this.order.push({ wall: -1, capture: c, made: false });
+      return -1;
+    }
+    const dx = c.x - p.x, dz = c.z - p.z, l = Math.hypot(dx, dz);
+    if (l < 0.4) {
+      // Too close to say which way the wall runs: this touch waits instead.
+      this.order.pop();
+      this.pending = c;
+      this.order.push({ wall: -1, capture: c, made: false });
+      return -1;
+    }
+    let nx = -dz / l, nz = dx / l;
+    // Into the room: the way the touches' own facings point.
+    if (nx * (p.nx + c.nx) + nz * (p.nz + c.nz) < 0) { nx = -nx; nz = -nz; }
+    const n = this.facing(nx, nz);
+    this.pending = null;
+    this.order.pop();
+    return this.put(c, n, [p, c]);
   }
 
   /** Takes back the last capture. */
   undo(): void {
     const last = this.order.pop();
     if (!last) return;
+    if (last.wall < 0) { this.pending = null; return; }
     const w = this.walls[last.wall]!;
     w.captures.splice(w.captures.lastIndexOf(last.capture), 1);
+    if (last.made && last.capture.how === 'touch') {
+      // The wall goes, and its first touch waits again.
+      const first = w.captures.pop()!;
+      this.order.pop();
+      this.pending = first;
+      this.order.push({ wall: -1, capture: first, made: false });
+    }
     if (w.captures.length) return this.settle(last.wall);
     this.walls.splice(last.wall, 1);
     for (const o of this.order) if (o.wall > last.wall) o.wall--;
   }
+
 
   get count(): number {
     return this.order.length;
