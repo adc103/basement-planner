@@ -69,7 +69,7 @@ setState(app, 'tool', 'realwall');
 await sleep(200);
 await pinch({ x: -1.5, y: 1.4, z: -3.4 });
 s = state(app);
-check('one pinch finds the wall from the scan, with its doorway', s.walls === 1 && /found from the scan: .* with 1 doorway/.test(s.message), `${s.walls}; ${s.message}`);
+check('one pinch finds the wall from the scan, with its opening', s.walls === 1 && /found from the scan: .* with 1 opening/.test(s.message), `${s.walls}; ${s.message}`);
 check('its length is the room wall (within 2 in of 5 m)', Math.abs(feet(s.message) - 197) <= 2, s.message);
 
 // Real door: undo, add the wall again without its door... simpler: delete the door, then find it by pointing through.

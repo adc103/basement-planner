@@ -231,6 +231,7 @@ function openings(rows: ScanRow[], start: { x: number; y: number }, along: { x: 
   const n = Math.max(1, Math.ceil(length / COLUMN));
   // How far each row's points leave each column clear: a scan has a point every few centimeters, so a column
   // counts as filled when one is within half the smallest opening worth having.
+  const seen: number[][] = [];
   const filled = rows.map(({ points }) => {
     const ts: number[] = [];
     for (let i = 0; i < points.length; i += 2) {
@@ -240,6 +241,7 @@ function openings(rows: ScanRow[], start: { x: number; y: number }, along: { x: 
       if (t > -NARROWEST && t < length + NARROWEST) ts.push(t);
     }
     ts.sort((p, q) => p - q);
+    seen.push(ts);
     const row = new Uint8Array(n);
     const fill = (a: number, b: number) => {
       for (let c = Math.max(0, Math.floor(a / COLUMN)); c < Math.min(n, Math.ceil(b / COLUMN)); c++) row[c] = 1;
@@ -266,7 +268,14 @@ function openings(rows: ScanRow[], start: { x: number; y: number }, along: { x: 
         return row.y > CLEAR_TO && hit > (end + 1 - c) / 2;
       });
       const top = over < 0 ? null : over ? (rows[over]!.y + rows[over - 1]!.y) / 2 : rows[over]!.y;
-      out.push({ from: c * COLUMN, to: Math.min(length, (end + 1) * COLUMN), top });
+      // Its sides are where each height's points stop, half a point spacing on; the middle one of them all.
+      const at = ((c + end + 1) / 2) * COLUMN;
+      const side = (pick: (ts: number[]) => number | undefined, edge: number) => {
+        const all = low.map((i) => pick(seen[i]!)).filter((t): t is number => t !== undefined && Math.abs(t - edge) < 0.15).sort((p, q) => p - q);
+        return all.length ? all[Math.floor(all.length / 2)]! : edge;
+      };
+      const from = side((ts) => ts.filter((t) => t < at).at(-1), c * COLUMN) + 0.02, to = side((ts) => ts.find((t) => t > at), (end + 1) * COLUMN) - 0.02;
+      out.push({ from: Math.max(0, from), to: Math.min(length, to), top });
     }
     c = end;
   }

@@ -535,7 +535,7 @@ export class RealToolsSystem extends createSystem({
       for (const g of face!.doors) {
         // One that runs to the corner stops just short of it, where the next wall is.
         const from = Math.max(OPENING_END_CLEARANCE, shift + g.from / INCH_M), to = Math.min(length - OPENING_END_CLEARANCE, shift + g.to / INCH_M);
-        const width = Math.floor(to - from);
+        const width = Math.round(to - from);
         const offset = (from + to) / 2;
         if (width < 20) continue;
         addOpening(d, {
