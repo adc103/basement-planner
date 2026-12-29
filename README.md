@@ -10,11 +10,11 @@ choose to connect.
 The site is `main`, deployed to GitHub Pages at the root URL. The original app
 lives on the `archive/v0` branch.
 
-## Wall finder test
+## Wall line test
 
-`walls.html` (https://adc103.github.io/basement-planner/walls.html) is a test on its own page: look around and the room's walls draw themselves from the
-headset's live depth, with nothing traced. It cannot change a plan. It saves a recording (distances
-only, no photos) so the finder in `src/lab/` can be worked on without the headset.
+`walls.html` (https://adc103.github.io/basement-planner/walls.html) is a test on its own page: aim at a wall and a level line shows where
+the headset's depth says it is, pull the trigger, look to both ends, and the wall locks. It cannot change a plan. It saves a
+recording (distances only, no photos) so the code in `src/lab/` can be worked on without the headset.
 
 ## Using it
 

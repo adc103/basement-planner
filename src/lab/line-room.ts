@@ -1,0 +1,97 @@
+/**
+ * The walls of a room from lines locked on them, in any order: walls nearly square to each other are made square, and
+ * ends that come close to another wall meet it in a corner. Meters, x and z.
+ */
+export type P2 = [number, number];
+export interface LockedLine {
+  a: P2;
+  b: P2;
+  /** Level, into the room. */
+  n: P2;
+}
+export interface RoomWall extends LockedLine {
+  /** Which ends meet another wall. */
+  corners: [boolean, boolean];
+}
+
+/** Nearer square than this is taken to be square. */
+const SQUARE = (7 * Math.PI) / 180;
+/** An end is carried this far, at most, to meet another wall. */
+const MEET = 1;
+
+const len = (l: LockedLine) => Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
+const dot = (p: P2, q: P2) => p[0] * q[0] + p[1] * q[1];
+/** An angle taken to the nearest quarter turn from `base`: how far off it is. */
+const offSquare = (angle: number, base: number) => { const q = Math.PI / 2, d = angle - base; return d - Math.round(d / q) * q; };
+
+export class LineRoom {
+  private lines: LockedLine[] = [];
+  private readonly before: LockedLine[][] = [];
+
+  get count(): number { return this.lines.length; }
+
+  /** Adds a wall. Locked again on a wall already there, it takes that one's place. */
+  add(l: LockedLine): void {
+    this.before.push(this.lines);
+    this.lines = [...this.lines.filter((k) => !same(k, l)), l];
+  }
+
+  undo(): void {
+    this.lines = this.before.pop() ?? this.lines;
+  }
+
+  walls(): RoomWall[] {
+    const ls = this.squared();
+    return ls.map((l, i) => {
+      const ends = [l.a, l.b].map((end) => {
+        let best: P2 | null = null, cost = Infinity;
+        ls.forEach((k, j) => {
+          const x = i === j ? null : cross(l, k);
+          if (!x) return;
+          const mine = dist(x, end), theirs = Math.min(dist(x, k.a), dist(x, k.b));
+          if (mine > MEET || theirs > MEET || mine + theirs >= cost) return;
+          best = x; cost = mine + theirs;
+        });
+        return best as P2 | null;
+      });
+      return { a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]] };
+    });
+  }
+
+  /** Each line turned about its middle to the room's own direction, when it is nearly along or across it. */
+  private squared(): LockedLine[] {
+    if (!this.lines.length) return [];
+    const angle = (l: LockedLine) => Math.atan2(l.n[1], l.n[0]);
+    const longest = this.lines.reduce((p, q) => (len(q) > len(p) ? q : p));
+    let base = angle(longest), turn = 0, weight = 0;
+    for (const l of this.lines) { const d = offSquare(angle(l), base); if (Math.abs(d) < SQUARE) { turn += d * len(l); weight += len(l); } }
+    base += turn / weight;
+    return this.lines.map((l) => {
+      const d = offSquare(angle(l), base);
+      if (Math.abs(d) >= SQUARE) return l;
+      const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
+      let u: P2 = [-n[1], n[0]];
+      if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];
+      return { a: [mx - u[0] * h, mz - u[1] * h], b: [mx + u[0] * h, mz + u[1] * h], n };
+    });
+  }
+}
+
+const dist = (p: P2, q: P2) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+function cross(p: LockedLine, q: LockedLine): P2 | null {
+  const det = p.n[0] * q.n[1] - p.n[1] * q.n[0];
+  if (Math.abs(det) < 0.25) return null;
+  const po = dot(p.a, p.n), qo = dot(q.a, q.n);
+  return [(po * q.n[1] - qo * p.n[1]) / det, (p.n[0] * qo - q.n[0] * po) / det];
+}
+
+/** Two lines on one wall: facing the same way, close, and side by side for some of their length. */
+function same(p: LockedLine, q: LockedLine): boolean {
+  if (dot(p.n, q.n) < 0.95) return false;
+  const mid: P2 = [(q.a[0] + q.b[0]) / 2 - p.a[0], (q.a[1] + q.b[1]) / 2 - p.a[1]];
+  if (Math.abs(dot(mid, p.n)) > 0.3) return false;
+  const u: P2 = [(p.b[0] - p.a[0]) / (len(p) || 1), (p.b[1] - p.a[1]) / (len(p) || 1)];
+  const t = [q.a, q.b].map((e) => dot([e[0] - p.a[0], e[1] - p.a[1]], u)).sort((x, y) => x - y);
+  return Math.min(t[1]!, len(p)) - Math.max(t[0]!, 0) > 0.3;
+}
