@@ -71,3 +71,51 @@ export function rayHitDepth(v: DepthView, o: ArrayLike<number>, d: ArrayLike<num
   }
   return null;
 }
+
+/**
+ * The wall at a spot someone pointed at in a depth picture: an upright plane through the points within `radius` of
+ * it, found by trying planes through pairs of them and keeping the one most lie on (so a ceiling or a shelf edge
+ * next to the spot does not tip it). Its middle, the way it faces (level, towards `eye`), and how many points lie on
+ * it. Null when no upright plane holds enough of them.
+ */
+export function wallAt(v: DepthView, p: ArrayLike<number>, eye: ArrayLike<number>, radius = 0.25): { n: [number, number]; at: [number, number, number]; on: number; of: number } | null {
+  const { width: w, height: h, projection: q, pose: m } = v;
+  const xs: number[] = [];
+  const r2 = radius * radius;
+  for (let r = 0; r < h; r++)
+    for (let c = 0; c < w; c++) {
+      const d = v.depth[r * w + c]!;
+      if (!(d > 0.1)) continue;
+      const x = (d * (((c + 0.5) / w) * 2 - 1 + q[8]!)) / q[0]!, y = (d * (1 - ((r + 0.5) / h) * 2 + q[9]!)) / q[5]!, z = -d;
+      const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, Y = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+      if ((X - p[0]!) ** 2 + (Y - p[1]!) ** 2 + (Z - p[2]!) ** 2 < r2) xs.push(X, Y, Z);
+    }
+  const n = xs.length / 3;
+  if (n < 20) return null;
+  const TOL = 0.015;
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let best = 0, bx = 0, bz = 0, bo = 0;
+  for (let k = 0; k < 300; k++) {
+    const i = Math.floor(rnd() * n), j = Math.floor(rnd() * n);
+    const dx = xs[j * 3]! - xs[i * 3]!, dz = xs[j * 3 + 2]! - xs[i * 3 + 2]!, l = Math.hypot(dx, dz);
+    if (l < 0.05) continue;
+    const nx = -dz / l, nz = dx / l, o = nx * xs[i * 3]! + nz * xs[i * 3 + 2]!;
+    let on = 0;
+    for (let t = 0; t < n; t++) if (Math.abs(nx * xs[t * 3]! + nz * xs[t * 3 + 2]! - o) < TOL) on++;
+    if (on > best) { best = on; bx = nx; bz = nz; bo = o; }
+  }
+  if (best < 15 || best < n * 0.3) return null;
+  // Settle it on everything that lies on it: the level line through them that fits best.
+  let cx = 0, cy = 0, cz = 0, k = 0;
+  const on: number[] = [];
+  for (let t = 0; t < n; t++) if (Math.abs(bx * xs[t * 3]! + bz * xs[t * 3 + 2]! - bo) < TOL) { on.push(t); cx += xs[t * 3]!; cy += xs[t * 3 + 1]!; cz += xs[t * 3 + 2]!; k++; }
+  cx /= k; cy /= k; cz /= k;
+  let sxx = 0, sxz = 0, szz = 0;
+  for (const t of on) { const a = xs[t * 3]! - cx, b = xs[t * 3 + 2]! - cz; sxx += a * a; sxz += a * b; szz += b * b; }
+  const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+  let nx = -Math.sin(ang), nz = Math.cos(ang);
+  if (on.length < 3 || !(Math.hypot(sxx, szz) > 1e-6)) { nx = bx; nz = bz; }
+  if (nx * (eye[0]! - cx) + nz * (eye[2]! - cz) < 0) { nx = -nx; nz = -nz; }
+  return { n: [nx, nz], at: [cx, cy, cz], on: k, of: n };
+}
