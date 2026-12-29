@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { closingSheets } from '../src/core/capture';
-import { addWallBetween, meetRealWalls, nameNewRooms, wallEnds } from '../src/core/ops';
+import { addReturnWall, addWallBetween, meetRealWalls, nameNewRooms, wallEnds } from '../src/core/ops';
 import { createEmptyPlan, type Plan } from '../src/core/plan';
 import { findRoomFaces } from '../src/core/rooms';
 import { detectWall } from '../src/core/wallDetect';
@@ -66,6 +66,24 @@ describe('walls that stop short of the corner', () => {
     plan = trace(plan, [0, 88], [0, 14]);
     expect(plan.rooms.map((r) => r.name)).toEqual(['Room 1']);
     expect(findRoomFaces(plan)[0]!.areaSqFt).toBeCloseTo((116 * 96) / 144, 1);
+  });
+  it('never turn to reach a corner beside them, and the step between is added only if the scan has it', () => {
+    // A fireplace wall, and an opening's wall set back 15 in from it that ends level with its corner.
+    const breast = trace(createEmptyPlan(), [60, 0], [60, -120]);
+    const both = (seen: boolean) => produce(breast, (d) => {
+      const ends = meetRealWalls(d, { x: 45, y: 70 }, { x: 45, y: 0 }, 20);
+      const id = addWallBetween(d, ends.a, ends.b, { height: 94, thickness: 4, kind: 'existing' })!;
+      addReturnWall(d, id, 40, () => seen);
+    });
+    const lines = (p: Plan) => p.walls.map((w) => wallEnds(p, w)).map(({ a, b }) => [a.x, a.y, b.x, b.y]);
+    expect(lines(both(false))).toEqual([[60, 0, 60, -120], [45, 70, 45, 0]]);
+    expect(lines(both(true))[2]).toEqual([45, 0, 60, 0]);
+    // One that ran on behind the step is cut back to it.
+    const past = produce(breast, (d) => {
+      const id = addWallBetween(d, { x: 45, y: 70 }, { x: 45, y: -12 }, { height: 94, thickness: 4, kind: 'existing' })!;
+      addReturnWall(d, id, 40, (_, b) => b.y === 0);
+    });
+    expect(lines(past).slice(1)).toEqual([[45, 70, 45, 0], [45, 0, 60, 0]]);
   });
   it('are left alone with nothing near to meet, and a wall meeting one midway does not move its ends', () => {
     let plan = trace(createEmptyPlan(), [0, 0], [200, 0]);

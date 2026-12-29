@@ -933,6 +933,8 @@ export function upsertRoom(
   return id;
 }
 
+/** How far to the side of a wall's own line a corner can be and still be its corner, inches. */
+const OUT_OF_LINE_IN = 3;
 /** How far past a corner a real wall can run and be cut back to it, inches: the scan of the next wall's edge. */
 const CORNER_PAST_IN = 18;
 /**
@@ -944,9 +946,12 @@ export function meetRealWalls(d: Draft<Plan>, a: Vec2, b: Vec2, tol: number): { 
   const real = d.walls.filter((w) => w.kind === 'existing' && !w.demolish);
   const uses = (id: string) => d.walls.filter((w) => w.a === id || w.b === id).length;
   const lines = real.map((w) => wallEnds(d as Plan, w as Wall));
-  const met = snapWallEnds(lines, d.nodes.filter((n) => uses(n.id) > 1), a, b, tol);
+  // Only corners on its own line: a wall is made longer or shorter to meet another, never turned to reach it.
+  const len = dist(a, b) || 1;
+  const inLine = (p: Vec2) => Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / len <= OUT_OF_LINE_IN;
+  const met = snapWallEnds(lines, d.nodes.filter((n) => uses(n.id) > 1 && inLine(n)), a, b, tol);
   // Nothing crosses there: carry on from a loose end in line with it.
-  const loose = snapWallEnds([], d.nodes.filter((n) => uses(n.id) === 1), a, b, tol);
+  const loose = snapWallEnds([], d.nodes.filter((n) => uses(n.id) === 1 && inLine(n)), a, b, tol);
   const ends = { a: dist(met.a, a) < 1e-6 ? loose.a : met.a, b: dist(met.b, b) < 1e-6 ? loose.b : met.b };
   for (const p of [ends.a, ends.b])
     for (const w of real) {
@@ -962,6 +967,43 @@ export function meetRealWalls(d: Draft<Plan>, a: Vec2, b: Vec2, tol: number): { 
       }
     }
   return ends;
+}
+
+/**
+ * The short wall between two loose ends of real walls, where a wall steps in or out: a chimney breast, the
+ * side of an opening. Added only where `seen` says the scan has wall all the way between them. Returns its id.
+ */
+export function addReturnWall(d: Draft<Plan>, wallId: string, reach: number, seen: (a: Vec2, b: Vec2) => boolean): string | null {
+  const wall = d.walls.find((w) => w.id === wallId);
+  if (!wall) return null;
+  const loose = (id: string) => d.walls.filter((w) => w.a === id || w.b === id).length === 1;
+  const at = (id: string) => d.nodes.find((n) => n.id === id)!;
+  // It comes straight off one wall's corner to the other wall's line; that wall then ends there.
+  let best: { corner: Vec2; foot: Vec2; node: string; cost: number } | null = null;
+  const consider = (cornerId: string, w: { a: string; b: string }, node: string) => {
+    const corner = { ...at(cornerId) }, end = at(node), other = at(w.a === node ? w.b : w.a);
+    const len = dist(end, other);
+    if (len < 1) return;
+    const u = norm(sub(end, other));
+    const t = (corner.x - other.x) * u.x + (corner.y - other.y) * u.y;
+    const foot = add(other, scale(u, t));
+    const step = dist(corner, foot), moved = Math.abs(t - len);
+    if (t < 1 || step < 2 || step > reach || moved > (t < len ? CORNER_PAST_IN : reach / 2)) return;
+    if ((best && step + moved >= best.cost) || !seen(foot, corner)) return;
+    best = { corner, foot, node, cost: step + moved };
+  };
+  for (const end of [wall.a, wall.b].filter(loose))
+    for (const other of d.walls) {
+      if (other.id === wallId || other.kind !== 'existing' || other.demolish) continue;
+      for (const id of [other.a, other.b].filter(loose)) {
+        consider(id, wall, end);
+        consider(end, other, id);
+      }
+    }
+  if (!best) return null;
+  const { corner, foot, node } = best as { corner: Vec2; foot: Vec2; node: string };
+  moveNode(d, node, foot);
+  return addWallBetween(d, foot, corner, { height: wall.height, thickness: wall.thickness, kind: 'existing', source: 'capture', evidence: 'measured' });
 }
 
 /**

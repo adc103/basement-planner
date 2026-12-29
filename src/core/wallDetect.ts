@@ -125,13 +125,19 @@ export function detectWall(points: Float32Array, at: { x: number; y: number }, o
   return free.rms < CLEAN_RMS && solid(points, free) >= CLEAN_COVER ? free : covers ? square : null;
 }
 
+/** Whether the scan has wall most of the way from one spot to another, meters. */
+export function wallBetween(points: Float32Array, a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return solid(points, { a, b, n: { x: -(b.y - a.y) / len, y: (b.x - a.x) / len }, gaps: [], support: 0, rms: 0 }, 0.12) >= 0.75;
+}
+
 /** How much of a wall's length has scan points on it, 0 to 1, in 10 cm steps. */
-function solid(points: Float32Array, w: DetectedWall): number {
+function solid(points: Float32Array, w: DetectedWall, band = 0.08): number {
   const len = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), ux = (w.b.x - w.a.x) / len, uy = (w.b.y - w.a.y) / len;
   const seen = new Set<number>();
   for (let i = 0; i < points.length; i += 4) {
     const x = points[i]! - w.a.x, y = points[i + 1]! - w.a.y, t = x * ux + y * uy;
-    if (t >= 0 && t <= len && Math.abs(x * w.n.x + y * w.n.y) < 0.08) seen.add(Math.floor(t / 0.1));
+    if (t >= 0 && t <= len && Math.abs(x * w.n.x + y * w.n.y) < band) seen.add(Math.floor(t / 0.1));
   }
   return seen.size / Math.max(1, Math.ceil(len / 0.1));
 }

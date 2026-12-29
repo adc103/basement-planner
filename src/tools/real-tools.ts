@@ -42,13 +42,14 @@ import {
   findNodeNear,
   placeDoorBetween,
   meetRealWalls,
+  addReturnWall,
   OPENING_END_CLEARANCE,
   nameNewRooms,
   wallEnds,
 } from '../core/ops.js';
 import { produce } from 'immer';
 import { noteClosedRooms, openClosedRoom } from './closed-room.js';
-import { detectWall, doorwayAt } from '../core/wallDetect.js';
+import { detectWall, doorwayAt, wallBetween } from '../core/wallDetect.js';
 import { scanWalls, spaceSetupSegments } from '../capture/room-walls.js';
 import type { Plan } from '../core/plan.js';
 
@@ -80,6 +81,8 @@ const WIDEST_OPENING_M = 3.7;
 const CORNER_JOIN_IN = 6;
 /** How far short of a corner a real wall can stop and still be meant to meet the next one: the scan rounds corners off. */
 const MEET_IN = 20;
+/** The longest step between two walls filled in from the scan. */
+const STEP_IN = 40;
 /** A real door's jamb points must be within this distance of a wall's centerline, inches. */
 const DOOR_WALL_TOL_IN = 12;
 /** Pinching within this distance of a saved measurement line removes it, meters. */
@@ -514,6 +517,7 @@ export class RealToolsSystem extends createSystem({
       return true;
     }
     let doorCount = 0;
+    let stepped = false;
     let rooms: string[] = [];
     store.edit('Add real wall', (d) => {
       // Space Setup knows how tall the wall is; otherwise the plan's wall height.
@@ -549,6 +553,10 @@ export class RealToolsSystem extends createSystem({
         });
         doorCount++;
       }
+      // Where the wall steps in or out to the next one, the scan shows the piece between.
+      const scanned = scanWalls();
+      if (face!.source === 'the scan' && scanned)
+        stepped = !!addReturnWall(d, id, STEP_IN, (p, q) => wallBetween(scanned.walls, { x: p.x * INCH_M, y: p.y * INCH_M }, { x: q.x * INCH_M, y: q.y * INCH_M }));
       // The scan saw the ceiling too: no need to point up at it.
       if (face!.source === 'the scan' && face!.height && plan.settings.joistHeight === null) setJoistHeight(d, face!.height);
       rooms = nameNewRooms(d, plan);
@@ -559,7 +567,7 @@ export class RealToolsSystem extends createSystem({
       : '';
     say(
       app,
-      `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}. ${made ? `${made} Tap Done to name and finish it.` : 'Undo if it is wrong.'}`,
+      `Real wall found from ${face.source}: ${formatLength(Math.round(length))}${doorsText}${stepped ? ', and the step to the next wall' : ''}. ${made ? `${made} Tap Done to name and finish it.` : 'Undo if it is wrong.'}`,
       'done',
     );
     return true;
