@@ -262,6 +262,13 @@ export class WallFinder {
       }
       return rows ? n / rows : 0;
     };
+    /** Seen as surface there (around this column, this 20 cm row) more than seen through. */
+    const solidRow = (c: number, y: number) => {
+      const k = (c - first + 10) * ROWS + y;
+      let o = 0, h = 0;
+      for (const q of [-ROWS, 0, ROWS]) { o += open[k + q] ?? 0; h += hit[k + q] ?? 0; }
+      return h >= 2 && h > o;
+    };
     const out: (FoundWall & { off: number; ux: number; uz: number; t0: number; t1: number })[] = [];
     const rough = Math.sqrt(err / (ew || 1));
     const push = (cells: number[]) => {
@@ -281,7 +288,9 @@ export class WallFinder {
           const mid = Math.floor((from + to) / 2);
           let bottom = 0, top = ROWS * 0.2;
           for (let y = 5; y < ROWS; y++) if (through(mid, y * 0.2, y * 0.2 + 0.21) === 0) { top = y * 0.2; break; }
-          for (let y = 4; y >= 0; y--) if (through(mid, y * 0.2, y * 0.2 + 0.21) === 0) { bottom = (y + 1) * 0.2; break; }
+          // Down to the floor unless something solid was seen under it: the lowest rows are seldom looked through
+          // (furniture, the angle), and a doorway read as a window 20 cm up is wrong far more often than a low sill.
+          for (let y = 4; y >= 0; y--) if (solidRow(mid, y)) { bottom = (y + 1) * 0.2; break; }
           openings.push({ from: from * ALONG - t0, to: to * ALONG - t0, bottom, top });
         }
         from = null;
@@ -291,6 +300,9 @@ export class WallFinder {
         else shut(c);
       }
       shut(c1 + 1);
+      // Mostly gap is not a wall: an open door standing in the room, or a shelf, strung out along a line.
+      const wide = openings.reduce((n, k) => n + k.to - k.from, 0);
+      if ((t1 - t0) - wide < 0.9) return;
       const at = (t: number): [number, number] => [nx * off + ux * t, nz * off + uz * t];
       const past = (c: number) => (through(c, 0.8, 1.8) >= 0.5 ? 'edge' : 'unseen') as EndKind;
       out.push({ a: at(t0), b: at(t1), n: [nx, nz], ends: [past(c0 - 2), past(c1 + 2)], top: ceiling ?? Math.max(...tops), openings,

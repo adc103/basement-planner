@@ -56,6 +56,16 @@ describe('finding walls by looking around', () => {
     const back = r.walls.find((w) => w.n[1] > 0.9 && Math.abs(w.a[1] + 2) < 0.15)!;
     expect(back.openings).toHaveLength(1);
     expect(back.openings[0]!.to - back.openings[0]!.from).toBeCloseTo(1, 0);
+    // A doorway reaches the floor: the lowest rows are rarely looked through, so they are not taken for a sill.
+    expect(back.openings[0]!.bottom).toBeLessThan(0.1);
+  });
+  it('does not take a door standing open in the room for a wall', () => {
+    const leaf: Box = [0.6, 1.4, 0, 2.0, -0.82, -0.78];
+    const r = look(room, [leaf], null, round);
+    expect(r.walls).toHaveLength(4);
+    // Every wall found runs along the room's edge, none across the middle.
+    const onEdge = (p: number[]) => Math.max(Math.abs(p[0]! / 2.5), Math.abs(p[1]! / 2)) > 0.9;
+    expect(r.walls.every((w) => onEdge(w.a) && onEdge(w.b))).toBe(true);
   });
   it('shows only what was seen of a long wall, and grows as you look along it', () => {
     const hall: Box = [-6, 6, 0, 2.6, -2, 2];
