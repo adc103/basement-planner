@@ -52,6 +52,7 @@ export class LineFit {
   private readonly counts: Uint16Array;
   private readonly extra = new Float64Array(2 * REACH / BIN);
   private readonly weight = new Float64Array(2 * REACH / BIN);
+  private readonly sample?: { sums: Float64Array; hits: Uint16Array };
   private readonly pending: DepthView[];
   private readonly seen: Uint16Array | null;
   private frame = 0;
@@ -64,7 +65,7 @@ export class LineFit {
   pictures = 0;
 
   /** `roof` is how high the ceiling is: the band stays clear of it, as ceiling points look like a wall across this one. Without `sides`, corners are not looked for. */
-  constructor(at: [number, number, number], n: [number, number], roof = Infinity, sides = true, history: DepthView[] = []) {
+  constructor(at: [number, number, number], n: [number, number], roof = Infinity, sides = true, history: DepthView[] = [], balanced = false) {
     this.pending = history.slice();
     this.roof = roof;
     this.read = Math.max(0.2, Math.min(at[1], roof - ROOF - BAND));
@@ -73,6 +74,7 @@ export class LineFit {
     this.n0 = [n[0] / l, n[1] / l];
     const count = Math.round((2 * REACH) / BIN);
     this.counts = new Uint16Array(count);
+    if (balanced) this.sample = { sums: new Float64Array(count), hits: new Uint16Array(count) };
     this.seen = sides ? new Uint16Array(GRID_T * GRID_S) : null;
     this.heights = sides ? new Uint8Array(GRID_T * GRID_S) : null;
     this.grid = sides ? new Uint16Array(GRID_T * GRID_S) : null;
@@ -95,6 +97,8 @@ export class LineFit {
     const { width: w, height: hh, projection: p, pose: m, depth } = v;
     const [nx, nz] = this.n0, ux = -nz, uz = nx;
     this.frame++;
+    const sample = this.sample;
+    if (sample) { sample.sums.fill(0); sample.hits.fill(0); }
     let any = false;
     // Height first, from numbers worked out once per row and column: nearly every point is out of the band.
     const across = new Float32Array(w);
@@ -137,12 +141,24 @@ export class LineFit {
           continue;
         }
         if (Math.abs(out) > tolerance) continue;
+        if (sample) { sample.sums[k] += s; sample.hits[k]++; continue; }
         const n = this.counts[k]!;
         // Keep the newest points once a bin is full, a few at a time.
         this.bins[k]![n < KEEP ? n : n % KEEP] = s;
         if (n < 65535) this.counts[k] = n + 1;
         any = true;
       }
+    }
+    // Cap each frame at one visibility threshold per 5 cm section. A dense
+    // 320 px patch now has the same weight as four hits at 160 px. Sparse
+    // patches keep their actual hit count and cannot bridge a gap alone.
+    if (sample) for (let k = 0; k < sample.hits.length; k++) {
+      const hits = sample.hits[k];
+      if (!hits) continue;
+      const n = this.counts[k], mean = sample.sums[k] / hits, weight = Math.min(SEEN, hits);
+      for (let i = 0; i < weight; i++) this.bins[k][(n + i) % KEEP] = mean;
+      this.counts[k] = Math.min(65535, n + weight);
+      any = true;
     }
     return any;
   }

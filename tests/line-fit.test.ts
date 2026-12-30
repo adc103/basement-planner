@@ -189,3 +189,17 @@ it('leaves a fully hidden end unconfirmed even with repeated views of the obstru
   expect(f.line().a[0]).toBeLessThan(0.9);
   expect(f.line().at[1]).toBeCloseTo(-2, 2);
 });
+
+it('does not let one dense depth frame replace the selected face in a single-wall scan', () => {
+  const plane = new LineFit([0,1.6,-2], [0,1], 2.4, true, [], true);
+  const v = look(0);
+  const face = (size: number, meters: number) => ({
+    ...v, width:size, height:size, depth:new Float32Array(size*size).fill(meters),
+    projection:[1,0,0,0, 0,1,0,0, 0,0,-1,-1, 0,0,-.2,0],
+    pose:[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,1.6,0,1],
+  });
+  const normal = face(160,2);
+  for (let i=0;i<6;i++) plane.add(normal);
+  plane.add(face(320,1.93));
+  expect(plane.line().at[1]).toBeCloseTo(-2,2);
+});

@@ -7,6 +7,8 @@ export default async function checkWallReplay({ page, frame }) {
   const lab = await page.context().newPage();
   try {
     await lab.goto(new URL('./walls.html', runtime.url()).href, { waitUntil: 'domcontentloaded' });
+    await lab.locator('#display').selectOption('raw');
+    assert.equal(await lab.locator('#display').inputValue(),'raw');
     await lab.locator('#replay').click();
     const pose = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,1.65,0,1];
     const projection = [1,0,0,0, 0,1,0,0, 0,0,-1,-1, 0,0,-.2,0];
@@ -20,6 +22,8 @@ export default async function checkWallReplay({ page, frame }) {
     const buffer = Buffer.from(zipSync({ 'walls.json': strToU8(json), 'depth.bin':depth }));
     await lab.locator('#archive').setInputFiles({ name:'room.zip', mimeType:'application/zip', buffer });
     await lab.locator('#inspect').waitFor({ state:'visible' });
+    await lab.locator('#freeze').click();
+    assert.equal(await lab.locator('#slice').isChecked(),true);
     await lab.locator('#forward').click();
     assert.match(await lab.locator('#clock').innerText(),/2 of 3/);
     assert.match(await lab.locator('#phase').innerText(),/Measuring/);

@@ -48,3 +48,14 @@ it('withholds automatic lock for a static view at each corner', () => {
   expect(frames.at(-1)?.held).toEqual([1,1]);
   expect(frames.some(f=>f.lockAt!==undefined)).toBe(false);
 });
+
+it('keeps both ends and length unchanged after an automatic lock without any other wall', () => {
+  const frames = sweep(320,true);
+  const lock = frames.findIndex(f => f.lockAt !== undefined);
+  expect(lock).toBeGreaterThan(0);
+  expect(frames.length - lock).toBeGreaterThan(2);
+  for (const f of frames.slice(lock)) {
+    expect(f.candidate).toEqual(frames[lock].candidate);
+    expect(f.trial).toBe(frames[lock].trial);
+  }
+});
