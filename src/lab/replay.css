@@ -1,0 +1,34 @@
+#viewer {
+  color-scheme:dark; background:#102930;color:#e6f6f5; width:min(1050px,91vw); padding:clamp(12px,2vw,28px);
+  border:1px solid #466069;border-radius:18px;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+}
+#viewer::backdrop {background:#07181ce0}
+#viewer header,#viewer .legend,#viewer .transport {display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:space-between}
+#viewer h2 {font-size:24px;margin:3px 0 10px}
+#viewer small {letter-spacing:.13em;color:#9ec2c6;font-weight:650}
+#viewer button {padding:7px 13px;font-size:14px;background:#24444d;border-color:#42616a}
+#viewer button:hover,#viewer #play {background:#61f5c5;color:#102930}
+#viewer #drop {display:block;padding:10px 14px;border:1px dashed #5a858b;border-radius:10px;cursor:pointer}
+#viewer input {accent-color:#61f5c5;max-width:100%}
+#viewer p {font-size:14px;color:#abc5cc;overflow-wrap:anywhere;margin:10px 0}
+#viewer .workbench {display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:22px}
+#viewer canvas {width:100%;border-radius:12px}
+#viewer .legend {padding:0 6px;color:#abc5cc}
+#viewer .legend label:nth-child(2) {color:#ffc17b}
+#viewer .legend label:nth-child(3) {color:#61f5c5}
+#viewer .transport {margin-top:15px}
+#viewer #time {min-width:100px;flex:1}
+#viewer #ends div,#viewer #lengths {white-space:pre-line;padding:10px 12px;margin:6px 0 12px;background:#183740;border-radius:8px}
+#viewer .ready {color:#61f5c5}
+#viewer .pending {color:#ffc17b}
+#viewer #jumps button {margin:4px 4px 0 0;padding:5px 9px}
+@media(max-width:760px) {#viewer .workbench {grid-template-columns:1fr} #viewer .transport {position:sticky;bottom:0;background:#102930;padding:8px 0}}
+#viewer #tape {width:76px;padding:5px;border:1px solid #466069;border-radius:6px;background:#102930}
+
+#viewer .scroll {overflow:auto}
+#viewer table {width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+#viewer th,#viewer td {padding:7px 10px;border-bottom:1px solid #355059}
+#viewer th:first-child,#viewer td:first-child {text-align:left}
+#viewer td:nth-child(2) {color:#ffc17b}
+#viewer td:nth-child(3),#viewer td:nth-child(4) {color:#61f5c5}
+#viewer summary {cursor:pointer;font-weight:650}

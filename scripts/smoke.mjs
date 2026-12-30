@@ -79,6 +79,8 @@ try {
     check('persistent MCP reads match live CLI ECS and UI observations', parity, timing);
   }
   if (startedHere) {
+    cli(['browser', 'run', 'scripts/check-wall-replay.mjs'], undefined, { timeout: 45000 });
+    check('wall lab ZIP replay and timeline', true);
     cli(['browser', 'run', 'scripts/check-companion.mjs'], undefined, { timeout: 45000 });
     check('desktop canvas is reachable and Enter mixed reality starts the session', true);
   } else {
