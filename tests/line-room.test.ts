@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LineRoom, type LockedLine, type RoomWall } from '../src/lab/line-room';
+import { endAt, refineEnds, setEnd, LineRoom, type LockedLine, type RoomWall } from '../src/lab/line-room';
 
 const len = (w: RoomWall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
 /** A 4 by 3 room, each line stopping short of its corners by `s`. */
@@ -57,4 +57,74 @@ describe('a room from locked lines', () => {
     r.undo();
     expect(r.count).toBe(0);
   });
+});
+
+it('previews exactly the joined result, including a rescan, without changing undo history', () => {
+  const r = new LineRoom(), l = box(0.25);
+  r.add(l.back); r.add(l.right);
+  const before = r.walls(), candidate = box(0.1).back, preview = r.preview(candidate);
+  expect(preview.a[0]).toBeCloseTo(2, 6);
+  expect(preview.a[1]).toBeCloseTo(-1.5, 6);
+  expect(r.walls()).toEqual(before);
+  r.add(candidate);
+  expect(r.count).toBe(2);
+  expect(r.walls()[1]).toEqual(preview);
+  r.undo();
+  expect(r.count).toBe(1);
+});
+
+it('does not collapse a short return onto its single shared corner', () => {
+  const r = new LineRoom();
+  r.add(box(0).back);
+  const w = r.preview({ a: [2, -0.7], b: [2, -1.4], n: [-1, 0] });
+  expect(w.corners).toEqual([false, true]);
+  expect(len(w)).toBeCloseTo(0.8);
+});
+
+it('sets either end on the selected face and preserves it when a nearby wall is added', () => {
+  const r = new LineRoom(), l = box(0);
+  expect(endAt(l.back, 0, -1.2)).toBeNull();
+  expect(endAt(l.back, 1.7, -1.2)).toBe(0);
+  expect(endAt(l.back, -2.4, -1.2)).toBe(1);
+  const manual = setEnd(setEnd(l.back, 0, 1.7, -1.2), 1, -2.4, -1.2);
+  r.add(manual); r.add(l.right);
+  expect(r.walls()[0].a).toEqual([1.7, -1.5]);
+  expect(r.walls()[0].b).toEqual([-2.4, -1.5]);
+  expect(r.walls()[1].corners).toEqual([false, false]);
+});
+
+it('keeps all four shared corners when one end is set at the intersection', () => {
+  const l = box(0.25), r = new LineRoom();
+  r.add(setEnd(l.back, 0, 2, -1.5));
+  r.add(l.left); r.add(l.front); r.add(l.right);
+  const walls = r.walls();
+  for (const [i, w] of walls.entries()) {
+    expect(w.corners).toEqual([true, true]);
+    expect(w.b).toEqual(walls[(i + 1) % 4].a);
+  }
+});
+
+it('leaves only the intentional gap open on both sides of a join', () => {
+  const l = box(0.2), r = new LineRoom();
+  r.add(l.left); r.add(l.right); r.add(l.front);
+  const wall = setEnd(l.back, 0, 1.75, -1.5);
+  const preview = r.preview(wall);
+  r.add(wall);
+  const [left, right, front, back] = r.walls();
+  expect(preview).toEqual(back);
+  expect(back.corners).toEqual([false, true]);
+  expect(right.corners).toEqual([true, false]);
+  expect(left.corners).toEqual([true, true]);
+  expect(front.corners).toEqual([true, true]);
+});
+
+it('keeps the pin while the free end extends, then retains both explicit edits', () => {
+  for (const i of [0, 1] as const) {
+    const pinned = setEnd(box(0.8).back, i, i ? -1.4 : 1.4, -1.5);
+    const extended = refineEnds(box(0).back, pinned);
+    expect(extended.a[0]).toBe(i ? 2 : 1.4);
+    expect(extended.b[0]).toBe(i ? -1.4 : -2);
+    const both = setEnd(extended, i ? 0 : 1, i ? 1.8 : -1.8, -1.5);
+    expect(refineEnds(box(0.5).back, both)).toEqual(both);
+  }
 });

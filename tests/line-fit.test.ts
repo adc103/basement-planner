@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LineFit } from '../src/lab/line-fit';
+import { DepthHistory, LineFit } from '../src/lab/line-fit';
 
 // A wall turned 1.5 degrees, about 2 m ahead (z = -2 at x = 0), with a couch whose front is at z = -1.3 up to 0.9 m.
 const tilt = (1.5 * Math.PI) / 180, nx = Math.sin(tilt), nz = Math.cos(tilt), off = -2 * nz;
@@ -105,4 +105,87 @@ describe('a wall followed along one height', () => {
     expect(f.corners()[0]).toBe(false);
     expect(f.h).toBe(2.36);
   });
+});
+
+it('keeps a genuinely angled return when the seam itself has no depth', () => {
+  const f = new LineFit([0, 1.9, -2], [0, 1]);
+  for (const yaw of [0, -0.45, -0.7]) {
+    const v = look(yaw);
+    for (let col = 0; col < w; col++) {
+      const dx = ((col + 0.5) / 80 - 1 + projection[8]) / projection[0];
+      const x = v.pose[0] * dx - v.pose[8], z = v.pose[2] * dx - v.pose[10];
+      // Front z = -2, side x = 1.5 + 0.25 (z + 2). Mask 10 cm at the joint.
+      const d = Math.min(z < 0 ? -2 / z : Infinity, x > 0.25 * z ? 2 / (x - 0.25 * z) : Infinity);
+      for (let row = 0; row < h; row++) v.depth[row * w + col] = Math.hypot(x * d - 1.5, z * d + 2) < 0.1 ? 0 : d;
+    }
+    f.add(v);
+  }
+  expect(f.corners()).toEqual([true, false]);
+  expect(Math.abs(f.line().a[0] - 1.5)).toBeLessThan(0.03);
+  expect(f.line().next[0]![0]).toBeGreaterThan(1.7);
+});
+
+// A flat wall at z=-2. The right side can turn, end at a doorway, or disappear behind clutter.
+function surface(side: boolean, clutter = false, stripOnly = false) {
+  const v = look(0);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const x = ((c + 0.5) / 80 - 1 + projection[8]) / projection[0];
+    const y = (1 - (r + 0.5) / 80 + projection[9]) / projection[5];
+    let d = x <= 0.5 ? 2 : side ? 1 / x : 4;
+    if (clutter && 1.6 + 1.5 * y < 1.82) d = 1.5;
+    if (stripOnly && Math.abs(1.6 + d * y - 2) > 0.08) d = 0;
+    v.depth[r * w + c] = d;
+  }
+  return v;
+}
+
+it('does not move to a cabinet below the selected strip or invent a corner across a doorway', () => {
+  const f = new LineFit([0, 2, -2], [0, 1], 2.4);
+  const v = surface(false, true);
+  for (let i = 0; i < 12; i++) f.add(v);
+  expect(f.line().at[1]).toBeCloseTo(-2, 2);
+  expect(f.line().a[0]).toBeCloseTo(1, 1);
+  expect(f.confirmed()).toEqual([false, false]);
+});
+
+it('requires a return at another height and in multiple pictures', () => {
+  const f = new LineFit([0, 2, -2], [0, 1], 2.4);
+  const strip = surface(true, false, true);
+  for (let i = 0; i < 5; i++) f.add(strip);
+  expect(f.confirmed()[0]).toBe(false);
+  const full = new LineFit([0, 2, -2], [0, 1], 2.4);
+  full.add(surface(true));
+  expect(full.confirmed()[0]).toBe(false);
+  full.add(surface(true));
+  expect(full.confirmed()).toEqual([true, false]);
+  expect(full.line().a[0]).toBeCloseTo(1, 1);
+});
+
+it('bounds history, excludes the current frame, and reuses a previously visible corner', () => {
+  const history = new DepthHistory(), now = surface(true);
+  for (let c = 0; c < w; c++) if (c >= 128) {
+    for (let r = 0; r < h; r++) now.depth[r * w + c] = 0;
+  }
+  for (let t = 0; t < 15000; t += 500) history.remember(surface(true), t);
+  history.remember(now, 15000);
+  const recent = history.recent(now, 15000);
+  expect(recent).toHaveLength(23);
+  expect(recent).not.toContain(now);
+  expect(history.recent(now, 28000)).toHaveLength(0);
+  const f = new LineFit([0, 2, -2], [0, 1], 2.4, true, recent);
+  f.add(now);
+  expect(f.corners()[0]).toBe(false);
+  for (let i = 0; i < 6; i++) f.add(now);
+  expect(f.confirmed()[0]).toBe(true);
+  expect(f.pictures).toBe(7);
+});
+
+it('leaves a fully hidden end unconfirmed even with repeated views of the obstruction', () => {
+  const v = surface(true);
+  for (let row = 0; row < h; row++) for (let col = 120; col < w; col++) v.depth[row * w + col] = 1.3;
+  const f = new LineFit([0, 2, -2], [0, 1], 2.4);
+  for (let i = 0; i < 6; i++) f.add(v);
+  expect(f.confirmed()).toEqual([false, false]);
+  expect(f.line().a[0]).toBeLessThan(0.9);
+  expect(f.line().at[1]).toBeCloseTo(-2, 2);
 });
