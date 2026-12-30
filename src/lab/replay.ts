@@ -2,11 +2,11 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { decode, wallAt, type RawDepth, type DepthView } from './depth-decode.js';
 import type { Display, SnapshotMode } from './depth-inspection.js';
 import { EndWatch } from './end-watch.js';
-import { LineFit, DepthHistory } from './line-fit.js';
-import { LineRoom, refineEnds, setEnd, type LockedLine, type P2 } from './line-room.js';
+import { LineFit } from './line-fit.js';
+import { SHORTEST, LineRoom, refineEnds, setEnd, type LockedLine, type P2 } from './line-room.js';
 import { confirmations, PlaneSurvey, WallCloud, type Evidence } from './plane-survey.js';
 
-type Frame = Omit<RawDepth,'rgba'|'far'> & { at: number; start: number; head: number[]; far: string };
+type Frame = Omit<RawDepth,'rgba'|'far'> & { at: number; start: number; head: number[]; editing?: boolean; blocked?: boolean; far: string };
 type Start = { o: number[]; d: number[]; p?: [number,number,number]; h: number; n?: P2; roof?: number };
 interface Event { at: number; display?: Display; mode?: SnapshotMode; frameAt?: number; start?: Start; lock?: LockedLine & { by: string }; undo?: string; reset?: number; pin?: { i: 0|1; p: P2 }; refinement?: LockedLine }
 export interface Recording {
@@ -42,7 +42,6 @@ export function unpack(input: Uint8Array) {
 /** Replay in capture order. The recorded lock and final room are comparison
  * data only. Simulated automatic locks can occur later or remain unresolved. */
 export class Replay {
-  private readonly history = new DepthHistory();
   private readonly room = new LineRoom();
   private readonly recorded = new LineRoom();
   private readonly cloud = new WallCloud();
@@ -79,19 +78,25 @@ export class Replay {
     if (!e.start && !e.undo && !e.reset) return;
     if (e.undo === 'wall') this.recorded.undo();
     if (e.undo && this.placements.pop()) this.room.undo();
-    if (e.reset) { if (this.fit) this.placements.pop(); this.history.clear(); this.previous = undefined; }
+    if (e.reset) { if (this.fit) this.placements.pop(); this.previous = undefined; }
     if (e.start?.h) this.placements.push(false);
     this.current = this.locked = this.survey = this.fit = undefined;
     this.stage = 'Exploring';
     const s = e.start;
     this.recordedLock = undefined;
     if (s) this.attempt++;
-    if (!s?.h || !this.previous) return;
+    if (!s?.h) return;
+    // GPU readback may finish after a newer capture has already been requested.
+    if (e.frameAt !== undefined) {
+      const index = this.meta.pictures.findIndex(f => f.at === e.frameAt);
+      this.previous = index < 0 ? undefined : this.view(index);
+    }
+    if (!this.previous) { this.stage = 'Missing seed'; return; }
     const p = s.p ?? s.o.map((x,i) => x+s.d[i]*(s.h-s.o[1])/s.d[1]) as [number,number,number];
     const n = s.n ?? wallAt(this.previous,p,s.o)?.n;
     if (!n) { this.stage = 'Missing seed'; return; }
     const roof = s.roof ?? this.meta.ceiling ?? 2.4;
-    this.fit = new LineFit(p,n,roof,true,this.history.recent(this.previous,e.at), true);
+    this.fit = new LineFit(p,n,roof,true,[],true);
     this.fit.add(this.previous);
 
     this.survey = new PlaneSurvey(roof);
@@ -100,19 +105,18 @@ export class Replay {
   }
 
   step(i: number): Snapshot {
-    const { at, head } = this.meta.pictures[i], v = this.view(i), events = this.meta.events;
+    const { at, head, editing, blocked } = this.meta.pictures[i], v = this.view(i), events = this.meta.events;
     while (this.event < events.length && events[this.event].at <= at) this.handle(events[this.event++]);
     this.previous = v;
-    if (!this.raw) this.history.remember(v,at);
     const s = this.survey, f = this.fit;
     if (!this.raw && s && f) {
       f.add(v);
-      if (f.span() >= .6) {
+      if (f.span() >= SHORTEST) {
         this.cloud.fill(v,s.roof);
         const seed = refineEnds(f.line(),this.current ?? null), line = this.current = s.solve(seed,this.cloud,at);
         const shown = this.room.preview(line), ok = confirmations(line,shown,f.confirmed(),s);
-        this.watch.observe([shown.a,shown.b],ok,at,head);
-        if (this.watch.both && !line.fixed) {
+        if (!editing) this.watch.observe([shown.a,shown.b],ok,at,head);
+        if (!blocked && !editing && this.watch.both && !line.fixed) {
           this.room.add(line); this.placements[this.placements.length-1] = true; this.locked = { at, line }; this.fit = undefined;
           this.stage = 'Auto lock';
         }

@@ -7,6 +7,8 @@ export type P2 = [number, number];
 export interface LockedLine {
   a: P2;
   b: P2;
+  /** Keep the face measured from depth when adjoining walls are added. */
+  surveyed?: boolean;
   /** User-set ends stay on the exact line they confirmed. */
   fixed?: [boolean, boolean];
   /** Level, into the room. */
@@ -15,6 +17,7 @@ export interface LockedLine {
   next?: [P2 | null, P2 | null];
 }
 export interface RoomWall extends LockedLine {
+  conflict?: [boolean, boolean];
   /** Which ends meet another wall. */
   corners: [boolean, boolean];
 }
@@ -23,6 +26,8 @@ export interface RoomWall extends LockedLine {
 const SQUARE = (7 * Math.PI) / 180;
 /** An end is carried this far, at most, to meet another wall. */
 const MEET = 1;
+// A measured corner can join a close neighbor, never stretch to fill a gap.
+export const JOIN = .04;
 
 const len = (l: LockedLine) => Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]);
 const dot = (p: P2, q: P2) => p[0] * q[0] + p[1] * q[1];
@@ -40,7 +45,7 @@ export function setEnd(l: LockedLine, i: 0 | 1, x: number, z: number): LockedLin
   const d = (x - l.a[0]) * l.n[0] + (z - l.a[1]) * l.n[1];
   const p: P2 = [x - d * l.n[0], z - d * l.n[1]];
   const fixed: [boolean, boolean] = [i === 0 || !!l.fixed?.[0], i === 1 || !!l.fixed?.[1]];
-  return { a: i ? l.a : p, b: i ? p : l.b, n: l.n, fixed,
+  return { surveyed: l.surveyed, a: i ? l.a : p, b: i ? p : l.b, n: l.n, fixed,
     next: [fixed[0] ? null : l.next?.[0] ?? null, fixed[1] ? null : l.next?.[1] ?? null] };
 }
 
@@ -95,6 +100,7 @@ export class LineRoom {
   private solve(lines: LockedLine[]): RoomWall[] {
     const ls = this.squared(lines);
     return ls.map((l, i) => {
+      const conflict: [boolean, boolean] = [false,false];
       const ends = [l.a, l.b].map((end, index) => {
         let best: P2 | null = null, cost = Infinity;
         ls.forEach((k, j) => {
@@ -107,11 +113,15 @@ export class LineRoom {
           // Both walls must agree on a join. A pin only limits its own end.
           if ((l.fixed?.[index] && mine > 0.02) || (k.fixed?.[otherEnd] && theirs > 0.02)) return;
           if (mine > MEET || theirs > MEET || mine + theirs >= cost) return;
+          if ((l.surveyed || k.surveyed) && Math.max(mine, theirs) > JOIN) {
+            if (Math.max(mine, theirs) < .3) conflict[index] = true;
+            return;
+          }
           best = x; cost = mine + theirs;
         });
         return best as P2 | null;
       });
-      return { fixed: l.fixed, a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
+      return { conflict, fixed: l.fixed, a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
     });
   }
 
@@ -125,7 +135,7 @@ export class LineRoom {
     base += turn / weight;
     return lines.map((l) => {
       const d = offSquare(angle(l), base);
-      if (l.fixed || Math.abs(d) >= SQUARE) return l;
+      if (l.surveyed || l.fixed || Math.abs(d) >= SQUARE) return l;
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
       let u: P2 = [-n[1], n[0]];
       if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];

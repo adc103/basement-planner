@@ -1,5 +1,5 @@
 import type { DepthView } from './depth-decode.js';
-import type { LockedLine, P2 } from './line-room.js';
+import { JOIN, type LockedLine, type P2, type RoomWall } from './line-room.js';
 
 /** One upright patch of the room cloud. Keep the acquisition pose so a
  * stationary headset can't build confidence just by waiting. */
@@ -29,6 +29,7 @@ export class WallCloud {
         const d = depth[r * width + c];
         if (!(d > .1 && d < 8)) continue;
         const dx = ((c + .5) * 2 / width - 1 + p[8]) / p[0];
+        if (Math.abs(dx) > 1) continue;
         const y = m[13] + d * (m[1] * dx + m[5] * dy - m[9]);
         if (y < Math.min(1.45, roof - .85) || y > roof - .13) continue;
         this.xyz[k++] = m[12] + d * (m[0] * dx + m[4] * dy - m[8]);
@@ -63,7 +64,10 @@ class ReturnPlane {
     const [nx, nz] = n, ux = -nz, uz = nx;
     const run = (far[0] - p[0]) * nx + (far[1] - p[1]) * nz;
     if (run < .3) { state.ready = false; state.reason = 'Short side wall'; return p; }
-    const slope = ((far[0] - p[0]) * ux + (far[1] - p[1]) * uz) / run;
+    // A tiny tilt in the distant seed can move the intersection by many
+    // centimeters. Use the nearest meter and preserve clearly angled walls.
+    const measured = ((far[0] - p[0]) * ux + (far[1] - p[1]) * uz) / run;
+    const slope = Math.abs(measured) < .12 ? 0 : measured;
     const { xyz, x, z, yaw } = cloud;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     const side = Math.sign((x - p[0]) * ux + (z - p[1]) * uz);
@@ -73,7 +77,7 @@ class ReturnPlane {
     let through = 0, hits = 0;
     for (let i = 0; i < cloud.size; i += 3) {
       const dx = xyz[i] - p[0], dz = xyz[i+2] - p[1], s = dx * nx + dz * nz;
-      if (s < .2 || s >= Math.min(2.2, run + .35)) continue;
+      if (s < .2 || s >= Math.min(1.2, run + .35)) continue;
       const t = dx * ux + dz * uz - slope * s;
       if (Math.abs(t) > .2) continue;
       // Rays ending beyond the proposed surface contradict a nearer patch.
@@ -124,10 +128,12 @@ class ReturnPlane {
     state.spread = Math.max(median.spread, Math.sqrt(good.reduce((sum,q) => sum+(along(q)-delta)**2,0) / good.length)*2);
     // A few near-identical peripheral views must not certify each other.
     // Ask for a more central look, or translation giving real parallax.
-    const diverse = good.some(q => good.some(r => Math.hypot(q.x-r.x,q.z-r.z) >= .12));
+    const moved = (meters: number) => good.some(q => good.some(r => Math.hypot(q.x-r.x,q.z-r.z) >= meters));
     const central = good.some(q => q.facing >= .91);
-    state.reason = at-this.conflict < 600 || support < total*.55 || state.spread > .06
-      ? 'Views disagree' : good.length < 2 || (!central && !diverse) ? 'Look past the corner' : 'Verified';
+    if (at-this.conflict < 600 || support < total*.55 || state.spread > .06) state.reason = 'Views disagree';
+    else if (good.length < 3) state.reason = 'Look past the corner';
+    else if (!moved(central ? .02 : .12)) state.reason = 'Step sideways';
+    else state.reason = 'Verified';
     state.ready = state.reason === 'Verified';
     // Keep the original intersection while the independent estimate is uncertain.
     return state.ready
@@ -148,16 +154,20 @@ export class PlaneSurvey {
       for (const e of this.ends) { e.ready = false; e.reason = 'Short wall'; }
       return line;
     }
-    return { ...line, a, b };
+    return { ...line, a, b, surveyed: true };
   }
 }
 
 /** The same criterion drives the headset, the corner colors and replay.
  * A snap to a distant intersection must never validate unseen geometry. */
-export function confirmations(raw: LockedLine, shown: LockedLine, seen: [boolean, boolean], survey?: PlaneSurvey | null) {
+export function confirmations(raw: LockedLine, shown: RoomWall, seen: [boolean, boolean], survey?: PlaneSurvey | null) {
   for (const i of [0,1] as const) {
     const key = i ? 'b' : 'a';
-    seen[i] &&= (!survey || survey.ends[i].ready) && distance(shown[key],raw[key]) <= .15;
+    if (survey && shown.conflict?.[i] && !shown.corners[i]) {
+      survey.ends[i].ready = false;
+      survey.ends[i].reason = 'Corner mismatch';
+    }
+    seen[i] &&= (!survey || survey.ends[i].ready) && distance(shown[key],raw[key]) <= (survey ? JOIN : .15);
   }
   return seen;
 }

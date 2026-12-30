@@ -39,7 +39,7 @@ const DASH = 0.05, GAP = 0.03;
 /** How far the dashes run on past an end still to be looked at. */
 const LEAD = 0.9;
 
-interface Taken extends RawDepth { at: number; head: number[]; roomFromBase: number[]; tracking: WallOrigin['tracking'] }
+interface Taken extends RawDepth { editing?: boolean; blocked?: boolean; at: number; head: number[]; roomFromBase: number[]; tracking: WallOrigin['tracking'] }
 const taken: Taken[] = [];
 const events: Record<string, unknown>[] = [];
 const room = new LineRoom();
@@ -206,9 +206,14 @@ async function start(): Promise<void> {
   const progress = [0, 0];
   const preview = (fit: LineFit, at: number, pose?: number[]) => {
     const seed = refineEnds(fit.line(), draft);
+    if (fit.span() < SHORTEST) {
+      draft = null;
+      verified = evidence = [false,false];
+      return seed;
+    }
     const raw = pose && survey ? survey.solve(seed, cloud, at) : seed;
-    draft = fit.span() >= SHORTEST ? raw : null;
-    const l = draft ? room.preview(raw) : raw;
+    draft = raw;
+    const l = room.preview(raw);
     runNext = l.next ?? [null, null];
     evidence = fit.corners();
     verified = confirmations(raw,l,fit.confirmed(),survey);
@@ -216,6 +221,7 @@ async function start(): Promise<void> {
     return l;
   };
   const pointedEnd = () => draft && spot.on === 'wall' ? endAt(run, spot.p.x, spot.p.z) : null;
+  const hasReason = (reason: string) => survey?.ends[0].reason === reason || survey?.ends[1].reason === reason;
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -360,14 +366,15 @@ async function start(): Promise<void> {
       }
       // What was showing is what you get.
       if (!newest || flip === null) return;
+      if (lastCapture) retain(lastCapture);
       survey = engine === 'planes' ? new PlaneSurvey(top()) : null;
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, history.recent(newest, at), survey !== null);
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, survey ? [] : history.recent(newest, at), survey !== null);
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
       draft = null; evidence = [false, false]; runNext = [null, null];
       going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
       hint = '';
-      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray(), roof: top() } });
+      events.push({ at, frameAt: latestAt, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray(), roof: top() } });
       feedback.emit('tap', side);
     });
   }
@@ -384,14 +391,16 @@ async function start(): Promise<void> {
     latestAt = at;
     if (inspection.display === 'raw') return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
-    history.remember(newest, at);
+    if (engine === 'strip') history.remember(newest, at);
     if (!going || at <= startedAt) return;
     if (survey) cloud.fill(newest, survey.roof);
     const before = going.pictures;
     going.add(newest);
     if ((!survey && going.pictures === before) || !going.span()) return;
     run.aim(preview(going, at, pose));
-    if (aligned && watch.both && draft && !draft.fixed && !editing && !pressing && spot.on !== 'dock') lock('corners');
+    const blocked = !aligned || editing || pressing || spot.on === 'dock';
+    if (lastCapture) { lastCapture.editing = editing; lastCapture.blocked = blocked; }
+    if (!blocked && watch.both && draft && !draft.fixed) lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -586,8 +595,9 @@ async function start(): Promise<void> {
       : raw ? (dock.isOpen ? '' : inspection.mode === 'live' ? 'Pull to freeze depth' : inspection.mode === 'frozen' ? 'Pull to compare' : 'Pull to clear comparison')
       : going && editing ? (setting === null ? 'Aim at an end or cancel on wrist' : settingLength < SHORTEST ? 'Wall too short' : 'Line up the blue post and pull')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
+      : going && draft && hasReason('Corner mismatch') ? 'Corners disagree. Step sideways and rescan the amber end'
       : going && draft && survey && watch.held.includes(1) && (!verified[0] || !verified[1])
-        ? (survey.ends[0].reason === 'Views disagree' || survey.ends[1].reason === 'Views disagree'
+        ? (hasReason('Views disagree') || hasReason('Step sideways')
           ? 'Shift sideways to check amber ends' : 'Look past amber ends or pull to finish')
       : going && draft && watch.held.includes(1) ? 'Look toward dashes or pull to finish'
       : going && draft ? 'Look at both ends or pull to finish'

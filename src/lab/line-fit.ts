@@ -112,7 +112,11 @@ export class LineFit {
         if (!(dd > 0.3 && dd < 6)) continue;
         const up = dd * (m1 * across[c]! + base) + m13;
         const band = Math.round(up / STRIDE);
-        if (Math.abs(up - band * STRIDE) > BAND || Math.abs(band) > 2) continue;
+        const strip = Math.abs(up - band * STRIDE) <= BAND && Math.abs(band) <= 2;
+        // Fill the gaps between strips for the face fit only. A surface
+        // outside the chosen strip cannot extend the measured span.
+        const upper = sample && up + this.read >= 1.45 && up + this.read <= this.roof - .13;
+        if (!strip && !upper) continue;
         if (band && (!this.grid || up + this.read < 0.15 || up + this.read > this.roof - ROOF)) continue;
         // During the sweep, use the central +/-45 degrees horizontally. Outer rays
         // distorted the fitted angle in Quest captures. Keep full coverage for aiming.
@@ -122,7 +126,7 @@ export class LineFit {
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
         const k = Math.floor((t + REACH) / BIN), out = s - this.a - this.b * t;
         if (k < 0 || k >= this.counts.length) continue;
-        if (this.grid && out > 0.08) {
+        if (strip && this.grid && out > 0.08) {
           const j = Math.floor((s - LOW_S) / FINE_S), i = Math.floor((t + REACH) / FINE_T) * GRID_S + j;
           if (j >= 0 && j < GRID_S) {
             if (this.seen![i] && this.seen![i] !== this.frame) this.heights![i]! |= REPEATED;
@@ -131,7 +135,7 @@ export class LineFit {
             this.grid[i] = Math.min(65535, this.grid[i]! + (band ? 1 : 3));
           }
         }
-        if (band) {
+        if (!strip || band) {
           // Only near-coplanar points, weighted by incidence. Neither a large
           // cabinet nor many frames can outvote the selected strip.
           if (Math.abs(out) > 0.03) continue;
