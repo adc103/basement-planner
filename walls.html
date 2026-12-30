@@ -12,6 +12,7 @@
       main { max-width: 720px; margin: 0 auto; padding: 36px 20px 60px; }
       h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
       h2 { font-size: 21px; margin: 32px 0 8px; }
+      select { font: inherit; padding: 8px; border: 1px solid #9aafa4; border-radius: 8px; }
       button { font: 600 19px system-ui, sans-serif; padding: 14px 26px; border: 1px solid #245c46; border-radius: 9px; background: #245c46; color: #fff; cursor: pointer; }
       button:hover:not(:disabled) { background: #1c4a38; }
       button:disabled { opacity: .5; cursor: default; }
@@ -33,6 +34,10 @@
         <li>Raise your left wrist for <b>Undo</b> and <b>Done</b>.</li>
       </ol>
       <p class="quiet">This page is on its own: it cannot change your plans.</p>
+      <label>Tracking space <select id="space">
+        <option value="unbounded">Unbounded (default)</option>
+        <option value="local-floor">Local floor</option>
+      </select></label>
       <p><button id="start" type="button">Start</button></p>
       <p id="status" role="status" class="quiet"></p>
       <section id="result" hidden>
