@@ -7,7 +7,7 @@
 import type { DepthView } from './depth-decode.js';
 
 /** Half the band's height. */
-const BAND = 0.08;
+const BAND = 0.08, SUPPORT = 0.38;
 /** The ceiling's own points spread this far down from it. */
 const ROOF = 0.1;
 /** Points further than this from the line so far are something else. */
@@ -27,6 +27,10 @@ export class LineFit {
   readonly h: number;
   /** Height the wall is read at: the same, or a little lower under the ceiling. */
   private readonly read: number;
+  private readonly upper: number;
+  // Nearby heights fill holes without outvoting the strip the user picked.
+  private readonly fill = new Uint16Array(Math.round(2 * REACH / BIN));
+  private readonly sumT: Float32Array | null;
   private readonly ax: number;
   private readonly az: number;
   /** The facing it started with, into the room; the line is measured from it. */
@@ -39,15 +43,19 @@ export class LineFit {
   a = 0;
   b = 0;
   pictures = 0;
+  /** True when this depth image contributed wall or corner samples. */
+  observed = false;
 
   /** `roof` is how high the ceiling is: the band stays clear of it, as ceiling points look like a wall across this one. Without `sides`, corners are not looked for. */
   constructor(at: [number, number, number], n: [number, number], roof = Infinity, sides = true) {
     this.read = Math.min(at[1], roof - ROOF - BAND);
+    this.upper = roof - ROOF;
     this.ax = at[0]; this.h = at[1]; this.az = at[2];
     const l = Math.hypot(n[0], n[1]) || 1;
     this.n0 = [n[0] / l, n[1] / l];
     const count = Math.round((2 * REACH) / BIN);
     this.counts = new Uint16Array(count);
+    this.sumT = sides ? new Float32Array(GRID_T * GRID_S) : null;
     this.grid = sides ? new Uint16Array(GRID_T * GRID_S) : null;
     for (let i = 0; i < count; i++) this.bins.push(new Float32Array(KEEP));
   }
@@ -56,7 +64,8 @@ export class LineFit {
   add(v: DepthView, step = 1): void {
     const { width: w, height: hh, projection: p, pose: m, depth } = v;
     const [nx, nz] = this.n0, ux = -nz, uz = nx;
-    let any = false;
+    this.observed = false;
+    let any = false, sideSeen = false;
     // Height first, from numbers worked out once per row and column: nearly every point is out of the band.
     const across = new Float32Array(w);
     for (let c = 0; c < w; c += step) across[c] = (((c + 0.5) / w) * 2 - 1 + p[8]!) / p[0]!;
@@ -67,7 +76,9 @@ export class LineFit {
         const dd = depth[r * w + c]!;
         if (!(dd > 0.3 && dd < 6)) continue;
         const up = dd * (m1 * across[c]! + base) + m13;
-        if (up > BAND || up < -BAND) continue;
+        if (Math.abs(up) > SUPPORT || up + this.read > this.upper || up + this.read < 0.15) continue;
+        const extra = Math.abs(up) > BAND;
+        if (extra && !this.grid) continue;
         const x = dd * across[c]!, y = dd * rise, z = -dd;
         const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]! - this.ax, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]! - this.az;
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
@@ -75,7 +86,11 @@ export class LineFit {
         if (k < 0 || k >= this.counts.length) continue;
         if (this.grid && out > 0.08) {
           const j = Math.floor((s - LOW_S) / FINE_S), i = Math.floor((t + REACH) / FINE_T) * GRID_S + j;
-          if (j >= 0 && j < GRID_S && this.grid[i]! < 65535) this.grid[i]!++;
+          if (j >= 0 && j < GRID_S && this.grid[i]! < 65535) { sideSeen = true; this.grid[i]!++; this.sumT![i]! += t; }
+        }
+        if (extra) {
+          if (Math.abs(out) < 0.03 && this.fill[k]! < 65535) this.fill[k]!++;
+          continue;
         }
         if (Math.abs(out) > NEAR) continue;
         const n = this.counts[k]!;
@@ -85,16 +100,17 @@ export class LineFit {
         any = true;
       }
     }
-    if (!any) return;
-    this.pictures++;
-    this.refit();
+    if (!any && (!sideSeen || !this.pictures)) return;
+    this.observed = true;
+    if (any) { this.pictures++; this.refit(); }
+    // Even a view of only the return wall can finish a corner.
     const [lo, hi] = this.run();
     this.side = [this.across(lo * BIN - REACH), this.across((hi + 1) * BIN - REACH)];
   }
 
   /** Bins seen, from the start spot outward until a gap. */
   private run(): [number, number] {
-    const mid = Math.floor(REACH / BIN), gap = Math.round(GAP / BIN), ok = (k: number) => this.counts[k]! >= SEEN;
+    const mid = Math.floor(REACH / BIN), gap = Math.round(GAP / BIN), ok = (k: number) => this.counts[k]! >= SEEN || this.fill[k]! >= 2 * SEEN;
     let lo = mid, hi = mid, miss = 0;
     for (let k = mid; k >= 0; k--) { if (ok(k)) { lo = k; miss = 0; } else if (++miss > gap) break; }
     miss = 0;
@@ -123,7 +139,7 @@ export class LineFit {
       b = (n * sts - st * ss) / den; a = (ss - b * st) / n; tol = Math.max(0.02, tol * 0.6);
     }
     // A short stretch can't say much about the angle.
-    if (this.span() < 0.8) b = 0;
+    if (T[T.length - 1]! - T[0]! < 0.75) b = 0;
     this.a = a; this.b = b;
   }
 
@@ -138,13 +154,13 @@ export class LineFit {
     for (let k = Math.max(0, Math.floor((end - AROUND + REACH) / FINE_T)); k < Math.min(GRID_T, (end + AROUND + REACH) / FINE_T); k++)
       for (let j = 0; j < GRID_S; j++) {
         if (grid[k * GRID_S + j]! < 2) continue;
-        const t = (k + 0.5) * FINE_T - REACH, s = (j + 0.5) * FINE_S + LOW_S;
+        const t = this.sumT![k * GRID_S + j]! / grid[k * GRID_S + j]!, s = (j + 0.5) * FINE_S + LOW_S;
         if (s - this.a - this.b * t > 0.12) pts.push([t, s, j]);
       }
     if (pts.length < 12) return null;
     const rows = new Uint8Array(GRID_S);
     let c = 0, k = 0, best = 0, seed = 12345;
-    const pick = () => pts[(seed = (seed * 1103515245 + 12345) & 0x7fffffff) % pts.length]!;
+    const pick = () => pts[(seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) % pts.length]!;
     const tally = (c0: number, k0: number) => {
       rows.fill(0);
       for (const [t, s, j] of pts) if (Math.abs(t - c0 - k0 * s) < THIN) rows[j] = 1;
@@ -173,6 +189,22 @@ export class LineFit {
     let first = -1, last = -1;
     for (let j = 0; j < GRID_S; j++) if (rows[j]) { if (first < 0) { if (j - from > 0.4 / FINE_S) return null; first = j; } else if (j - last > 0.2 / FINE_S) break; last = j; }
     if (first < 0 || (last - first + 1) * FINE_S < LONG) return null;
+    // For nearly square corners, use the median perpendicular position
+    // instead of extrapolating a noisy slope through the unseen corner.
+    if (Math.abs(k + this.b) < 0.035) {
+      const intercepts: number[] = [];
+      const sums = new Float64Array(GRID_S);
+      const counts = new Uint16Array(GRID_S);
+      for (const [t, s, j] of pts)
+        if (j >= first && j <= last && Math.abs(t - c - k * s) < THIN) {
+          sums[j]! += t + this.b * s; counts[j]!++;
+        }
+      for (let j = first; j <= last; j++) if (counts[j]) intercepts.push(sums[j]! / counts[j]!);
+      intercepts.sort((x, y) => x - y);
+      const mid = intercepts.length >> 1;
+      c = (intercepts[mid]! + intercepts[(intercepts.length - 1) >> 1]!) / 2;
+      k = -this.b;
+    }
     const t = (c + k * this.a) / (1 - k * this.b), out = (last + 1) * FINE_S + LOW_S;
     return Math.abs(t - end) < AROUND ? { t, far: [c + k * out, out] } : null;
   }
@@ -183,7 +215,7 @@ export class LineFit {
   /** How long the stretch seen is. */
   span(): number {
     const [lo, hi] = this.run();
-    return this.counts[lo]! >= SEEN ? (hi - lo + 1) * BIN : 0;
+    return this.pictures && (this.counts[lo]! >= SEEN || this.fill[lo]! >= 2 * SEEN) ? (hi - lo + 1) * BIN : 0;
   }
 
   /** The line's ends in x, z (at the corner where there is one), the way it faces, a spot on it, and how far the walls across go. */

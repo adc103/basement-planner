@@ -7,9 +7,9 @@ import type { P2 } from './line-room.js';
 /** Facing an end: heads stop short of what the eyes are on, by up to about 15 degrees in recordings. */
 const FACING = (17 * Math.PI) / 180;
 /** How long an end is held, seconds, and how far it may still move while it is, meters. */
-const HOLD = 0.4, STILL = 0.08;
+const HOLD = 0.32, STILL = 0.045;
 /** An end that later turns out to be further on than this has to be looked at again. */
-const MOVED = 0.15;
+const MOVED = 0.07;
 
 export class EndWatch {
   /** How far along each end is, 0 to 1. */
@@ -27,11 +27,12 @@ export class EndWatch {
     let finished = false;
     for (const i of [0, 1] as const) {
       const end = ends[i], from = this.from[i], moved = from ? Math.hypot(end[0] - from[0], end[1] - from[1]) : 0;
-      if (this.done(i)) { if (moved > MOVED) this.reset(i); continue; }
+      if (this.done(i)) { if (!corners[i] || moved > MOVED) this.reset(i); continue; }
       const x = end[0] - head[0], z = end[1] - head[1], cos = (x * forward[0] + z * forward[1]) / ((Math.hypot(x, z) || 1) * (Math.hypot(...forward) || 1));
+      if (dt > 0.3) this.reset(i);
       if (!corners[i] || cos < Math.cos(FACING) || moved > STILL) { this.reset(i); continue; }
       if (!from) this.from[i] = [...end];
-      this.held[i] = Math.min(1, this.held[i] + dt / HOLD);
+      this.held[i] = Math.min(1, this.held[i] + Math.min(dt, 0.11) / HOLD);
       if (this.done(i)) finished = true;
     }
     return finished;

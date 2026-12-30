@@ -72,12 +72,11 @@ class WallView {
     this.age += dt;
     this.line.step(dt, 9);
     const { a, b, n } = this.line, k = reducedMotion() ? 1 : 1 - (1 - Math.min(1, this.age / 0.45)) ** 3;
-    const low = this.from * (1 - k), high = this.from + (top() - this.from) * k, lift = 0.012;
+    const low = this.from * (1 - k), high = this.from + (top() - this.from) * k;
     this.n.set(n[0], 0, n[1]);
     const [p, q, r, s] = this.v as [Vector3, Vector3, Vector3, Vector3];
-    // Pulled in at the ends as much as off the wall, so two walls' outlines meet in one line at their corner.
-    const l = this.line.length || 1, ux = (b[0] - a[0]) / l * lift, uz = (b[1] - a[1]) / l * lift;
-    p.set(a[0] + n[0] * lift + ux, low, a[1] + n[1] * lift + uz); q.set(b[0] + n[0] * lift - ux, low, b[1] + n[1] * lift - uz);
+    // Depth testing is off. Draw directly on the measured plane, corner to corner.
+    p.set(a[0], low, a[1]); q.set(b[0], low, b[1]);
     r.copy(q).setY(high); s.copy(p).setY(high);
     this.x.subVectors(q, p); this.y.set(0, high - low, 0);
     this.pane.matrix.copy(this.m.makeBasis(this.x, this.y, this.n).setPosition((p.x + q.x) / 2, (low + high) / 2, (p.z + q.z) / 2));
@@ -88,10 +87,10 @@ class WallView {
     this.sides[0]!.place(p, q, this.n, half); this.sides[1]!.place(s, r, this.n, half);
     this.sides[2]!.place(p, s, this.n, half); this.sides[3]!.place(q, r, this.n, half);
     for (const i of [0, 1] as const) {
-      const to = this.next[i], end = i ? b : a, way = i ? -1 : 1;
+      const to = this.next[i], end = i ? b : a;
       if (!to) { this.hints[i]!.hide(); continue; }
-      p.set(end[0] + ux * way + n[0] * lift, this.from, end[1] + uz * way + n[1] * lift); q.set(to[0] + ux * way, this.from, to[1] + uz * way);
-      this.x.set(ux * way, 0, uz * way).normalize();
+      p.set(end[0], this.from, end[1]); q.set(to[0], this.from, to[1]);
+      this.x.set(b[0] - a[0], 0, b[1] - a[1]).normalize();
       this.hints[i]!.set('dash', DASH).set('gap', GAP).set('opacity', 0.8 * k).set('fadeB', 0.5).place(p, q, this.x, half * 1.1);
     }
   }
@@ -164,7 +163,7 @@ async function start(): Promise<void> {
   let over: DockButton | null = null, pressedButton: DockButton | null = null;
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
-  let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
+  let lastLook = 0, watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -265,16 +264,16 @@ async function start(): Promise<void> {
       going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top());
       if (newest) going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
-      watch = new EndWatch(); runNext = [null, null];
+      lastLook = at; watch = new EndWatch(); runNext = [null, null];
       hint = '';
-      events.push({ at, start: { o: [...oa], d: [...da], h: going.h } });
+      events.push({ at, start: { o: [...oa], d: [...da], seed: spot.p.toArray(), normal: [...aim.n], roof: top(), h: going.h } });
       feedback.emit('tap', side);
     });
   }
 
   /** Which way up the headset sends its pictures: settled by the first few, by which way puts the floor underfoot. */
   let flip: boolean | null = null, up = 0, down = 0, votes = 0;
-  const arrived = (f: RawDepth) => {
+  const arrived = (f: RawDepth, at: number, pose: number[]) => {
     if (flip === null) {
       up += floorFit(decode(f, false)); down += floorFit(decode(f, true));
       if (++votes >= 4 && (Math.abs(up - down) >= 0.4 || votes >= 20)) { flip = down > up; depthReport.flip = flip; }
@@ -282,11 +281,17 @@ async function start(): Promise<void> {
     newest = decode(f, flip ?? true);
     if (flip === null) return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
-    if (!going) return;
+    if (!going || at <= lastLook) return;
     going.add(newest);
-    if (!(going.span() > 0)) return;
+    if (!going.observed || !(going.span() > 0)) return;
     const l = going.line();
     run.aim(l); runNext = l.next;
+    // Use the head pose at capture time. One stale picture must never fill a post.
+    const elapsed = (at - lastLook) / 1000;
+    lastLook = at;
+    if (watch.look([pose[12]!, pose[14]!], [-pose[8]!, -pose[10]!], [l.a, l.b], going.corners(), elapsed))
+      feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+    if (watch.both && going.span() >= SHORTEST) lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -315,7 +320,7 @@ async function start(): Promise<void> {
         else {
           busy = true;
           if (keep) kept = now;
-          job.then((f) => { if (ended) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f); })
+          job.then((f) => { if (ended) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f, at, pose); })
             .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
         }
       }
@@ -335,13 +340,6 @@ async function start(): Promise<void> {
     aim.step(dt); run.step(dt, 11);
     point(now, dt);
     feedback.edge('hover', over, aiming ? sideOf(aiming) : 'right');
-
-    // An end is done once it has been looked at, not just seen in passing; both, and the wall locks.
-    if (going && run.shown) {
-      const l = going.line();
-      if (watch.look([head.x, head.z], [forward.x, forward.z], [l.a, l.b], going.corners(), dt)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
-      if (watch.both && going.span() >= SHORTEST) lock('corners');
-    }
 
     // The beam and where it lands.
     const onWall = spot.on === 'wall', lands = spot.on !== 'none', far = widen(spot.t);
@@ -372,7 +370,7 @@ async function start(): Promise<void> {
     if (!going && onWall) lockedHeight = spot.p.y;
     if (aim.shown) {
       n3.set(aim.n[0], 0, aim.n[1]);
-      a3.set(aim.a[0] + aim.n[0] * 0.012, lockedHeight, aim.a[1] + aim.n[1] * 0.012); b3.set(aim.b[0] + aim.n[0] * 0.012, lockedHeight, aim.b[1] + aim.n[1] * 0.012);
+      a3.set(aim.a[0], lockedHeight, aim.a[1]); b3.set(aim.b[0], lockedHeight, aim.b[1]);
       dashes(guide, a3, b3, far).set('opacity', aimAlpha).set('fadeA', 0.35).set('fadeB', 0.35).place(a3, b3, n3, 0.0035 * far);
     } else guide.hide();
     if (!onWall && now - foundAt > 600 && aimAlpha < 0.02) aim.clear();
@@ -381,7 +379,7 @@ async function start(): Promise<void> {
     if (going && run.shown) {
       const h = going.h, wide = widen(head.distanceTo(c3.set((run.a[0] + run.b[0]) / 2, h, (run.a[1] + run.b[1]) / 2)));
       n3.set(run.n[0], 0, run.n[1]);
-      a3.set(run.a[0] + run.n[0] * 0.012, h, run.a[1] + run.n[1] * 0.012); b3.set(run.b[0] + run.n[0] * 0.012, h, run.b[1] + run.n[1] * 0.012);
+      a3.set(run.a[0], h, run.a[1]); b3.set(run.b[0], h, run.b[1]);
       solid.place(a3, b3, n3, 0.0055 * wide);
       const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
       [a3, b3].forEach((end, i) => {
@@ -392,7 +390,7 @@ async function start(): Promise<void> {
           // The dashes turn the corner, along the wall that was found there.
           const to = runNext[i];
           if (to) {
-            label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0] + label.x * 0.012, h, to[1] + label.z * 0.012);
+            label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0], h, to[1]);
             leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', 0).set('fadeB', 0.5).set('opacity', held).place(end, c3, label, 0.0035 * wide);
           } else leads[i]!.hide();
           const w = wide * 1.0;
@@ -412,7 +410,7 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
-      : going ? (watch.done(0) || watch.done(1) ? 'Now look to the other end' : 'Look to one end of the wall, then the other')
+      : going ? (watch.done(0) ? 'Look left to the other corner' : watch.done(1) ? 'Look right to the other corner' : 'Look at either corner until the post fills')
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
     let slots = 0;
     if (going && run.shown) {
@@ -422,7 +420,7 @@ async function start(): Promise<void> {
       c3.set(run.a[0] + ux * k + run.n[0] * 0.05, going.h - 0.13, run.a[1] + uz * k + run.n[1] * 0.05);
       if (labelled) label2.lerp(c3, ease(dt, 10)); else label2.copy(c3);
       labelled = true;
-      hud.show(slots++, feet(run.length), label2, 0.085);
+      hud.show(slots++, (runNext[0] && runNext[1] ? '' : '≈ ') + feet(run.length), label2, 0.085);
       hud.show(slots++, tell, c3.copy(label2).setY(label2.y - 0.115 * widen(label2.distanceTo(head)) ** 0.7), 0.065);
     } else {
       labelled = false;
