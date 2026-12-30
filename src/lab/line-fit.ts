@@ -56,6 +56,8 @@ export class LineFit {
   private readonly seen: Uint16Array | null;
   private frame = 0;
   private readonly heights: Uint8Array | null;
+  // Track the actual position within each cell, not just its 2 cm index.
+  private readonly meanT: Float32Array | null;
   private readonly grid: Uint16Array | null;
   private side: [Side | null, Side | null] = [null, null];
   /** s = a + b t, s out from the start spot along n0, t along the wall. */
@@ -75,6 +77,7 @@ export class LineFit {
     this.counts = new Uint16Array(count);
     this.seen = sides ? new Uint16Array(GRID_T * GRID_S) : null;
     this.heights = sides ? new Uint8Array(GRID_T * GRID_S) : null;
+    this.meanT = sides ? new Float32Array(GRID_T * GRID_S) : null;
     this.grid = sides ? new Uint16Array(GRID_T * GRID_S) : null;
     for (let i = 0; i < count; i++) this.bins.push(new Float32Array(KEEP));
   }
@@ -124,7 +127,9 @@ export class LineFit {
             if (this.seen![i] && this.seen![i] !== this.frame) this.heights![i]! |= REPEATED;
             this.seen![i] = this.frame;
             this.heights![i]! |= band ? SECONDARY : PRIMARY;
-            this.grid[i] = Math.min(65535, this.grid[i]! + (band ? 1 : 3));
+            const w = band ? 1 : 3;
+            this.meanT![i]! += (t - this.meanT![i]!) * w / (this.grid[i]! + w);
+            this.grid[i] = Math.min(65535, this.grid[i]! + w);
           }
         }
         if (band) {
@@ -153,13 +158,20 @@ export class LineFit {
     this.side = [this.across(lo * BIN - REACH), this.across((hi + 1) * BIN - REACH)];
   }
 
+  // Adjacent heights may bridge an obstruction, but never start or
+  // extend a wall alone. Recheck against the current fit after each turn.
+  private supported(k: number): boolean {
+    const w = this.weight[k]!;
+    return w >= 4 && Math.abs(this.extra[k]! / w - this.a - this.b * ((k + 0.5) * BIN - REACH)) < 0.025;
+  }
+
   /** Bins seen, from the start spot outward until a gap. */
   private run(): [number, number] {
     const mid = Math.floor(REACH / BIN), gap = Math.round(GAP / BIN), ok = (k: number) => this.counts[k]! >= SEEN;
     let lo = mid, hi = mid, miss = 0;
-    for (let k = mid; k >= 0; k--) { if (ok(k)) { lo = k; miss = 0; } else if (++miss > gap) break; }
+    for (let k = mid; k >= 0; k--) { if (ok(k)) { lo = k; miss = 0; } else if (!this.supported(k) && ++miss > gap) break; }
     miss = 0;
-    for (let k = mid; k < this.counts.length; k++) { if (ok(k)) { hi = k; miss = 0; } else if (++miss > gap) break; }
+    for (let k = mid; k < this.counts.length; k++) { if (ok(k)) { hi = k; miss = 0; } else if (!this.supported(k) && ++miss > gap) break; }
     return [lo, hi];
   }
 
@@ -191,7 +203,7 @@ export class LineFit {
       b = (n * sts - st * ss) / den; a = (ss - b * st) / n; tol = Math.max(0.02, tol * 0.6);
     }
     // A short stretch can't say much about the angle.
-    if (this.span() < 0.8) b = 0;
+    if (T[T.length - 1]! - T[0]! < 0.75) b = 0;
     this.a = a; this.b = b;
   }
 
@@ -206,7 +218,7 @@ export class LineFit {
     for (let k = Math.max(0, Math.floor((end - AROUND + REACH) / FINE_T)); k < Math.min(GRID_T, (end + AROUND + REACH) / FINE_T); k++)
       for (let j = 0; j < GRID_S; j++) {
         if (grid[k * GRID_S + j]! < 4) continue;
-        const t = (k + 0.5) * FINE_T - REACH, s = (j + 0.5) * FINE_S + LOW_S;
+        const t = this.meanT![k * GRID_S + j]!, s = (j + 0.5) * FINE_S + LOW_S;
         if (s - this.a - this.b * t > 0.12) pts.push([t, s, j, Math.min(16, grid[k * GRID_S + j]! / 3), this.heights![k * GRID_S + j]!]);
       }
     if (pts.length < 12) return null;

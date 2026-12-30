@@ -20,7 +20,7 @@ export interface RoomWall extends LockedLine {
 }
 
 /** Nearer square than this is taken to be square. */
-const SQUARE = (7 * Math.PI) / 180;
+const SQUARE = (2.5 * Math.PI) / 180;
 /** An end is carried this far, at most, to meet another wall. */
 const MEET = 1;
 
@@ -89,23 +89,27 @@ export class LineRoom {
 
   private solve(lines: LockedLine[]): RoomWall[] {
     const ls = this.squared(lines);
+    // Match endpoint pairs once. Independent searches can collapse a short
+    // wall onto one corner or claim the same end twice.
+    const pairs: { i: number; j: number; x: P2; cost: number }[] = [];
+    const joined = new Map<number, P2>();
+    for (let i = 0; i < ls.length; i++) for (let j = 0; j < i; j++) {
+      const p = ls[i]!, q = ls[j]!, x = cross(p, q);
+      if (!x) continue;
+      const side = (w: LockedLine) => dist(x, w.a) <= dist(x, w.b) ? 0 : 1;
+      const a = side(p), b = side(q);
+      const da = dist(x, a ? p.b : p.a), db = dist(x, b ? q.b : q.a);
+      if ((p.fixed?.[a] && da > 0.02) || (q.fixed?.[b] && db > 0.02)) continue;
+      // Don't discard a measured return to reach a different wall.
+      if (da > (p.next?.[a] ? 0.16 : MEET) || db > (q.next?.[b] ? 0.16 : MEET)) continue;
+      pairs.push({ i: 2 * i + a, j: 2 * j + b, x, cost: da + db });
+    }
+    for (const { i, j, x } of pairs.sort((a, b) => a.cost - b.cost)) {
+      if (joined.has(i) || joined.has(j)) continue;
+      joined.set(i, x); joined.set(j, x);
+    }
     return ls.map((l, i) => {
-      const ends = [l.a, l.b].map((end, index) => {
-        let best: P2 | null = null, cost = Infinity;
-        ls.forEach((k, j) => {
-          const x = i === j ? null : cross(l, k);
-          if (!x) return;
-          const mine = dist(x, end), theirs = Math.min(dist(x, k.a), dist(x, k.b));
-          // A short segment must never spend both ends on the same intersection.
-          if (mine >= dist(x, index ? l.a : l.b)) return;
-          const otherEnd = dist(x, k.a) <= dist(x, k.b) ? 0 : 1;
-          // Both walls must agree on a join. A pin only limits its own end.
-          if ((l.fixed?.[index] && mine > 0.02) || (k.fixed?.[otherEnd] && theirs > 0.02)) return;
-          if (mine > MEET || theirs > MEET || mine + theirs >= cost) return;
-          best = x; cost = mine + theirs;
-        });
-        return best as P2 | null;
-      });
+      const ends = [joined.get(2 * i), joined.get(2 * i + 1)];
       return { fixed: l.fixed, a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
     });
   }
@@ -120,7 +124,8 @@ export class LineRoom {
     base += turn / weight;
     return lines.map((l) => {
       const d = offSquare(angle(l), base);
-      if (l.fixed || Math.abs(d) >= SQUARE) return l;
+      // Bound rotation-induced displacement at both ends of long runs.
+      if (l.fixed || Math.abs(d) >= SQUARE || Math.abs(Math.sin(d)) * len(l) / 2 > 0.035) return l;
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
       let u: P2 = [-n[1], n[0]];
       if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];

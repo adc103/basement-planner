@@ -305,7 +305,7 @@ async function start(): Promise<void> {
       going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
       hint = '';
-      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray() } });
+      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, roof: top(), n: [...aim.n], p: spot.p.toArray() } });
       feedback.emit('tap', side);
     });
   }
@@ -455,7 +455,9 @@ async function start(): Promise<void> {
       : slow ? 'Turn a little slower' : hint ? hint
       : going && editing ? (pointedEnd() === null ? 'Aim at an end or cancel on wrist' : 'Pull to set this end')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
-      : going && draft && watch.held.includes(1) ? 'Look toward dashes or pull to finish'
+      : going && draft && watch.held[0] === 1 && watch.held[1] < 1 ? 'Look left or pull to finish'
+      : going && draft && watch.held[1] === 1 && watch.held[0] < 1 ? 'Look right or pull to finish'
+      : going && draft && watch.held.includes(1) ? 'Hold steady or pull to finish'
       : going && draft ? 'Look at both ends or pull to finish'
       : going ? 'Look along the wall'
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
@@ -467,7 +469,7 @@ async function start(): Promise<void> {
       c3.set(run.a[0] + ux * k + run.n[0] * 0.05, going.h - 0.13, run.a[1] + uz * k + run.n[1] * 0.05);
       if (labelled) label2.lerp(c3, ease(dt, 10)); else label2.copy(c3);
       labelled = true;
-      hud.show(slots++, feet(run.length), label2, 0.085);
+      hud.show(slots++, (watch.both || (draft?.fixed?.[0] && draft.fixed[1]) ? '' : '≈ ') + feet(run.length), label2, 0.085);
       hud.show(slots++, tell, c3.copy(label2).setY(label2.y - 0.115 * widen(label2.distanceTo(head)) ** 0.7), 0.065);
     } else {
       labelled = false;
