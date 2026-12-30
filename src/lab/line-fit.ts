@@ -8,6 +8,8 @@ import type { DepthView } from './depth-decode.js';
 
 /** Half the band's height. */
 const BAND = 0.08;
+/** The ceiling's own points spread this far down from it. */
+const ROOF = 0.1;
 /** Points further than this from the line so far are something else. */
 const NEAR = 0.1;
 const BIN = 0.05, REACH = 8, KEEP = 64;
@@ -19,6 +21,8 @@ const SIDE = 12;
 export class LineFit {
   /** Height of the band. */
   readonly h: number;
+  /** Height the wall is read at: the same, or a little lower under the ceiling. */
+  private readonly read: number;
   private readonly ax: number;
   private readonly az: number;
   /** The facing it started with, into the room; the line is measured from it. */
@@ -33,7 +37,9 @@ export class LineFit {
   b = 0;
   pictures = 0;
 
-  constructor(at: [number, number, number], n: [number, number]) {
+  /** `roof` is how high the ceiling is: the band stays clear of it, as ceiling points look like a wall across this one. */
+  constructor(at: [number, number, number], n: [number, number], roof = Infinity) {
+    this.read = Math.min(at[1], roof - ROOF - BAND);
     this.ax = at[0]; this.h = at[1]; this.az = at[2];
     const l = Math.hypot(n[0], n[1]) || 1;
     this.n0 = [n[0] / l, n[1] / l];
@@ -52,7 +58,7 @@ export class LineFit {
     // Height first, from numbers worked out once per row and column: nearly every point is out of the band.
     const across = new Float32Array(w);
     for (let c = 0; c < w; c += step) across[c] = (((c + 0.5) / w) * 2 - 1 + p[8]!) / p[0]!;
-    const m1 = m[1]!, m5 = m[5]!, m9 = m[9]!, m13 = m[13]! - this.h;
+    const m1 = m[1]!, m5 = m[5]!, m9 = m[9]!, m13 = m[13]! - this.read;
     for (let r = 0; r < hh; r += step) {
       const rise = (1 - ((r + 0.5) / hh) * 2 + p[9]!) / p[5]!, base = m5 * rise - m9;
       for (let c = 0; c < w; c += step) {

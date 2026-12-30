@@ -16,6 +16,7 @@ import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
+import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
 import { LineFit } from './line-fit.js';
 import { LineRoom, type P2, type RoomWall } from './line-room.js';
@@ -153,7 +154,7 @@ async function start(): Promise<void> {
   let over: DockButton | null = null, pressedButton: DockButton | null = null;
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
-  let reached: [boolean, boolean] = [false, false], locks = 0;
+  let watch = new EndWatch(), locks = 0;
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -176,7 +177,7 @@ async function start(): Promise<void> {
     if (!t) return;
     const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t], wall = wallAt(newest, at, oa);
     if (!wall) return;
-    const f = new LineFit(at, wall.n);
+    const f = new LineFit(at, wall.n, top());
     f.add(newest);
     if (f.span() < 0.3) return;
     foundAt = now;
@@ -216,7 +217,7 @@ async function start(): Promise<void> {
     if (!going) return;
     const l = going.line();
     room.add({ a: l.a, b: l.b, n: l.n });
-    events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures } });
+    events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
     lockedAt = going.h; going = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
     refresh(true);
     feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
@@ -251,10 +252,10 @@ async function start(): Promise<void> {
         return say('No flat wall there. Aim at a bare part.');
       }
       // What was showing is what you get.
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]]);
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top());
       if (newest) going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
-      reached = [false, false];
+      watch = new EndWatch();
       hint = '';
       events.push({ at, start: { o: [...oa], d: [...da], h: going.h } });
       feedback.emit('tap', side);
@@ -275,10 +276,6 @@ async function start(): Promise<void> {
     going.add(newest);
     if (!(going.span() > 0)) return;
     run.aim(going.line());
-    const now = going.corners();
-    if (now.some((c, i) => c && !reached[i])) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
-    reached = now;
-    if (going.span() >= SHORTEST && now[0] && now[1]) lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -328,6 +325,13 @@ async function start(): Promise<void> {
     point(now, dt);
     feedback.edge('hover', over, aiming ? sideOf(aiming) : 'right');
 
+    // An end is done once it has been looked at, not just seen in passing; both, and the wall locks.
+    if (going && run.shown) {
+      const l = going.line();
+      if (watch.look([head.x, head.z], [forward.x, forward.z], [l.a, l.b], going.corners(), dt)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+      if (watch.both && going.span() >= SHORTEST) lock('corners');
+    }
+
     // The beam and where it lands.
     const onWall = spot.on === 'wall', lands = spot.on !== 'none', far = widen(spot.t);
     spotAlpha += ((lands ? 1 : 0) - spotAlpha) * ease(dt, 20);
@@ -371,10 +375,12 @@ async function start(): Promise<void> {
       const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
       [a3, b3].forEach((end, i) => {
         const way = i ? 1 : -1;
-        if (reached[i]) {
+        // The post at a corner grows from the line while you look at it, and stands full height when it is done.
+        const held = watch.held[i as 0 | 1];
+        if (held > 0) {
           leads[i]!.hide();
           const w = wide * 1.0;
-          label.copy(end).setY(0); c3.copy(end).setY(top());
+          label.copy(end).setY(h * (1 - held)); c3.copy(end).setY(h + (top() - h) * held);
           posts[i]!.set('dash', DASH * w).set('gap', GAP * w).set('fadeA', 0.3).set('fadeB', 0.1).place(label, c3, n3, 0.004 * w);
         } else {
           posts[i]!.hide();
@@ -390,7 +396,7 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
-      : going ? (reached[0] || reached[1] ? 'Now look to the other end' : 'Look to both ends of the wall')
+      : going ? (watch.done(0) || watch.done(1) ? 'Now look to the other end' : 'Look to one end of the wall, then the other')
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
     let slots = 0;
     if (going && run.shown) {

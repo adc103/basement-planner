@@ -62,4 +62,25 @@ describe('a wall followed along one height', () => {
     expect(f.corners()).toEqual([true, false]);
     expect(Math.max(f.line().a[0], f.line().b[0])).toBeCloseTo(1.5, 0);
   });
+
+  it('does not take the ceiling for wall when aimed right under it', () => {
+    // A wall at z = -2 that stops at x = 0.6 and opens to more room behind, all under one ceiling at 2.4 m.
+    const roofed = (yaw: number) => {
+      const v = look(yaw), depth = new Float32Array(w * h), p = v.pose;
+      for (let r = 0; r < h; r++) for (let k = 0; k < w; k++) {
+        const dx = (((k + 0.5) / w) * 2 - 1 + projection[8]!) / projection[0]!, dy = (1 - ((r + 0.5) / h) * 2 + projection[9]!) / projection[5]!;
+        const X = p[0]! * dx + p[4]! * dy - p[8]!, Y = p[1]! * dx + p[5]! * dy - p[9]!, Z = p[2]! * dx + p[6]! * dy - p[10]!;
+        const wall = Z < 0 ? (X * (-2 / Z) < 0.6 ? -2 / Z : -4 / Z) : 8;
+        depth[r * w + k] = Math.min(wall, Y > 0.01 ? 0.8 / Y : 8);
+      }
+      return { ...v, depth };
+    };
+    const at: [number, number, number] = [0, 2.36, -2], careless = new LineFit(at, [0, 1]), f = new LineFit(at, [0, 1], 2.4);
+    for (const y of [0, 0.2, -0.2]) { careless.add(roofed(y)); f.add(roofed(y)); }
+    // End a is the open one, on the right; with the ceiling counted, the line runs on past it.
+    expect(careless.line().a[0]).toBeGreaterThan(0.8);
+    expect(Math.abs(f.line().a[0] - 0.6)).toBeLessThan(0.1);
+    expect(f.corners()[0]).toBe(false);
+    expect(f.h).toBe(2.36);
+  });
 });

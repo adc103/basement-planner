@@ -46,15 +46,15 @@ describe('a room from locked lines', () => {
     expect(Math.atan2(c!.n[1], c!.n[0])).toBeCloseTo(Math.PI / 6, 6);
   });
 
-  it('replaces a wall locked again, and undo brings the old one back', () => {
+  it('replaces a wall locked again, and undo takes it away', () => {
     const l = box(0.2), r = new LineRoom();
     r.add(l.back);
     r.add({ a: [1.5, -1.42], b: [-1.9, -1.42], n: [0, 1] });
     expect(r.count).toBe(1);
     expect(r.walls()[0]!.a[1]).toBeCloseTo(-1.42, 6);
     r.undo();
-    expect(r.walls()[0]!.a[1]).toBeCloseTo(-1.5, 6);
-    r.undo(); r.undo();
+    expect(r.count).toBe(0);
+    r.undo();
     expect(r.count).toBe(0);
   });
 });

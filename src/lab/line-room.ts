@@ -26,18 +26,17 @@ const offSquare = (angle: number, base: number) => { const q = Math.PI / 2, d = 
 
 export class LineRoom {
   private lines: LockedLine[] = [];
-  private readonly before: LockedLine[][] = [];
 
   get count(): number { return this.lines.length; }
 
   /** Adds a wall. Locked again on a wall already there, it takes that one's place. */
   add(l: LockedLine): void {
-    this.before.push(this.lines);
     this.lines = [...this.lines.filter((k) => !same(k, l)), l];
   }
 
+  /** Takes away the wall locked last. One it had replaced stays gone. */
   undo(): void {
-    this.lines = this.before.pop() ?? this.lines;
+    this.lines = this.lines.slice(0, -1);
   }
 
   walls(): RoomWall[] {
