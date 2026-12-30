@@ -1,6 +1,6 @@
 /**
  * A test on its own page (walls.html), apart from the app: aim at a wall and a dashed line shows where it is. Pull the
- * trigger (or pinch), look to both ends, and the wall locks. It looks and feels like the app: same colors, wrist menu,
+ * trigger (or pinch), let supported corners settle or set the ends by hand. It looks and feels like the app: same colors, wrist menu,
  * labels and ticks. It keeps a recording, so it can be worked on without the headset.
  */
 import {
@@ -18,8 +18,8 @@ import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, t
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
-import { LineFit } from './line-fit.js';
-import { LineRoom, type P2, type RoomWall } from './line-room.js';
+import { DepthHistory, LineFit } from './line-fit.js';
+import { endAt, setEnd, LineRoom, type LockedLine, type P2, type RoomWall } from './line-room.js';
 import { Beam, Stroke } from './stroke.js';
 import { WristDock, type DockButton } from './wrist-dock.js';
 
@@ -75,7 +75,7 @@ class WallView {
     const low = this.from * (1 - k), high = this.from + (top() - this.from) * k;
     this.n.set(n[0], 0, n[1]);
     const [p, q, r, s] = this.v as [Vector3, Vector3, Vector3, Vector3];
-    // Depth testing is off. Draw directly on the measured plane, corner to corner.
+    // These overlays have depth testing disabled. Keep every edge on the measured face.
     p.set(a[0], low, a[1]); q.set(b[0], low, b[1]);
     r.copy(q).setY(high); s.copy(p).setY(high);
     this.x.subVectors(q, p); this.y.set(0, high - low, 0);
@@ -87,10 +87,10 @@ class WallView {
     this.sides[0]!.place(p, q, this.n, half); this.sides[1]!.place(s, r, this.n, half);
     this.sides[2]!.place(p, s, this.n, half); this.sides[3]!.place(q, r, this.n, half);
     for (const i of [0, 1] as const) {
-      const to = this.next[i], end = i ? b : a;
+      const to = this.next[i], end = i ? b : a, way = i ? -1 : 1;
       if (!to) { this.hints[i]!.hide(); continue; }
       p.set(end[0], this.from, end[1]); q.set(to[0], this.from, to[1]);
-      this.x.set(b[0] - a[0], 0, b[1] - a[1]).normalize();
+      this.x.set((b[0] - a[0]) * way, 0, (b[1] - a[1]) * way).normalize();
       this.hints[i]!.set('dash', DASH).set('gap', GAP).set('opacity', 0.8 * k).set('fadeB', 0.5).place(p, q, this.x, half * 1.1);
     }
   }
@@ -163,7 +163,25 @@ async function start(): Promise<void> {
   let over: DockButton | null = null, pressedButton: DockButton | null = null;
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
-  let lastLook = 0, watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
+  let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
+  const history = new DepthHistory();
+  let resets = level.resets;
+  let draft: LockedLine | null = null, evidence: [boolean, boolean] = [false, false];
+  const progress = [0, 0];
+  const preview = (fit: LineFit, at: number) => {
+    const raw = fit.line();
+    draft = fit.span() >= SHORTEST ? room.preview(raw) : null;
+    const l = draft ?? raw;
+    runNext = l.next ?? [null, null];
+    evidence = fit.corners();
+    const confirmed = fit.confirmed();
+    // Snapping to a previously placed wall must not certify an unobserved gap.
+    if (Math.hypot(l.a[0] - raw.a[0], l.a[1] - raw.a[1]) > 0.15) confirmed[0] = false;
+    if (Math.hypot(l.b[0] - raw.b[0], l.b[1] - raw.b[1]) > 0.15) confirmed[1] = false;
+    if (watch.observe([l.a, l.b], confirmed, at)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+    return l;
+  };
+  const pointedEnd = () => draft && spot.on === 'wall' ? endAt(draft, spot.p.x, spot.p.z) : null;
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -223,11 +241,11 @@ async function start(): Promise<void> {
   };
   let lockedAt = 1.2;
   const lock = (by: 'corners' | 'trigger') => {
-    if (!going) return;
-    const l = going.line();
-    room.add({ a: l.a, b: l.b, n: l.n, next: l.next });
+    if (!going || !draft) return;
+    const l = draft.manual ? draft : going.line();
+    room.add(l);
     events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
-    lockedAt = going.h; going = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
+    lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
     refresh(true);
     feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
     const all = room.walls();
@@ -235,9 +253,10 @@ async function start(): Promise<void> {
     else say(locks === 1 ? 'Locked. Now the next wall.' : 'Locked');
   };
 
+  let pressing = false;
   for (const hand of hands) {
-    hand.addEventListener('selectstart' as never, () => { if (hand === aiming) pressedButton = over; pulled = performance.now(); });
-    hand.addEventListener('selectend' as never, () => { pressedButton = null; });
+    hand.addEventListener('selectstart' as never, () => { pressing = true; if (hand === aiming) pressedButton = over; pulled = performance.now(); });
+    hand.addEventListener('selectend' as never, () => { pressing = false; pressedButton = null; });
     hand.addEventListener('select' as never, () => {
       const at = since(), side = sideOf(hand);
       if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
@@ -247,11 +266,21 @@ async function start(): Promise<void> {
         if (over !== 'undo' || !(going || room.count)) return;
         events.push({ at, undo: going ? 'line' : 'wall' });
         feedback.emit('delete', side);
-        if (going) { going = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
+        if (going) { going = null; draft = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
         return;
       }
       if (going) {
-        if (going.span() >= SHORTEST) return lock('trigger');
+        if (draft && spot.on === 'wall') {
+          const i = pointedEnd();
+          if (i === null) return lock('trigger');
+          const adjusted = setEnd(draft, i, spot.p.x, spot.p.z);
+          if (Math.hypot(adjusted.a[0] - adjusted.b[0], adjusted.a[1] - adjusted.b[1]) < SHORTEST) return say('Wall too short');
+          draft = adjusted;
+          run.aim(draft);
+          feedback.emit('snap', side);
+          return say('End set. Pull in the middle to finish.');
+        }
+        if (draft) return say('Aim at the line to set an end or finish.');
         feedback.emit('error', side);
         return say('Look along the wall a little more');
       }
@@ -261,19 +290,21 @@ async function start(): Promise<void> {
         return say('No flat wall there. Aim at a bare part.');
       }
       // What was showing is what you get.
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top());
-      if (newest) going.add(newest);
-      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
-      lastLook = at; watch = new EndWatch(); runNext = [null, null];
+      if (!newest || flip === null) return;
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, history.recent(newest, at));
+      watch = new EndWatch(); progress.fill(0);
+      draft = null; evidence = [false, false]; runNext = [null, null];
+      going.add(newest);
+      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
       hint = '';
-      events.push({ at, start: { o: [...oa], d: [...da], seed: spot.p.toArray(), normal: [...aim.n], roof: top(), h: going.h } });
+      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, roof: top(), n: [...aim.n], p: spot.p.toArray() } });
       feedback.emit('tap', side);
     });
   }
 
   /** Which way up the headset sends its pictures: settled by the first few, by which way puts the floor underfoot. */
   let flip: boolean | null = null, up = 0, down = 0, votes = 0;
-  const arrived = (f: RawDepth, at: number, pose: number[]) => {
+  const arrived = (f: RawDepth, at: number) => {
     if (flip === null) {
       up += floorFit(decode(f, false)); down += floorFit(decode(f, true));
       if (++votes >= 4 && (Math.abs(up - down) >= 0.4 || votes >= 20)) { flip = down > up; depthReport.flip = flip; }
@@ -281,17 +312,13 @@ async function start(): Promise<void> {
     newest = decode(f, flip ?? true);
     if (flip === null) return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
-    if (!going || at <= lastLook) return;
+    history.remember(newest, at);
+    if (!going || draft?.manual) return;
+    const before = going.pictures;
     going.add(newest);
-    if (!going.observed || !(going.span() > 0)) return;
-    const l = going.line();
-    run.aim(l); runNext = l.next;
-    // Use the head pose at capture time. One stale picture must never fill a post.
-    const elapsed = (at - lastLook) / 1000;
-    lastLook = at;
-    if (watch.look([pose[12]!, pose[14]!], [-pose[8]!, -pose[10]!], [l.a, l.b], going.corners(), elapsed))
-      feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
-    if (watch.both && going.span() >= SHORTEST) lock('corners');
+    if (going.pictures === before || !going.span()) return;
+    run.aim(preview(going, at));
+    if (watch.both && draft && !pressing && spot.on !== 'dock') lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -304,6 +331,11 @@ async function start(): Promise<void> {
     const dt = Math.min(0.1, Math.max(0.001, (now - before) / 1000));
     before = now;
     leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
+    if (resets !== level.resets) {
+      resets = level.resets;
+      history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
+      say('Tracking reset. Aim again.');
+    }
     const viewer = frame.getViewerPose(renderer.xr.getReferenceSpace()!), view = viewer?.views[0];
     if (viewer && view) {
       // Turning fast, the picture and the head's place no longer go together.
@@ -315,12 +347,12 @@ async function start(): Promise<void> {
       if (steady && level.ready && !busy && now - last > EVERY_MS) {
         last = now;
         const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding());
-        const at = since(), pose = Array.from(viewer.transform.matrix), keep = now - kept > KEEP_MS || going !== null;
+        const epoch = resets, at = since(), pose = Array.from(viewer.transform.matrix), keep = now - kept > KEEP_MS || going !== null;
         if (!job) none++;
         else {
           busy = true;
           if (keep) kept = now;
-          job.then((f) => { if (ended) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f, at, pose); })
+          job.then((f) => { if (ended || epoch !== level.resets) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f, at); })
             .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
         }
       }
@@ -359,7 +391,7 @@ async function start(): Promise<void> {
     ring.visible = dot.visible && flat > 0.02 && onWall;
     if (ring.visible) {
       const w = going ? run : aim;
-      ring.position.set(spot.p.x + w.n[0] * 0.01, spot.p.y, spot.p.z + w.n[1] * 0.01);
+      ring.position.copy(spot.p);
       ring.rotation.set(0, Math.atan2(w.n[0], w.n[1]), 0);
       ring.scale.setScalar(far * (0.7 + 0.3 * flat) * (1 + 0.7 * punch * punch));
       ring.material.opacity = 0.9 * flat * (1 - 0.5 * punch); ring.material.color.copy(dot.material.color);
@@ -382,18 +414,21 @@ async function start(): Promise<void> {
       a3.set(run.a[0], h, run.a[1]); b3.set(run.b[0], h, run.b[1]);
       solid.place(a3, b3, n3, 0.0055 * wide);
       const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
-      [a3, b3].forEach((end, i) => {
+      for (let i = 0; i < 2; i++) {
+        const end = i ? b3 : a3;
         const way = i ? 1 : -1;
-        // The post at a corner grows from the line while you look at it, and stands full height when it is done.
-        const held = watch.held[i as 0 | 1];
-        if (held > 0) {
-          // The dashes turn the corner, along the wall that was found there.
-          const to = runNext[i];
+        // A short mark grows into a full post as repeated measurements agree.
+        const target = draft?.manual ? 1 : Math.max(evidence[i] ? 0.1 : 0, watch.held[i]!);
+        const held = progress[i] = reducedMotion() ? target : progress[i]! + (target - progress[i]!) * ease(dt, 18);
+        if (draft?.manual || evidence[i]) {
+          // Turn the dashes as soon as the corner is measured. Never point through it.
+          const to = draft?.manual ? null : runNext[i];
           if (to) {
             label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0], h, to[1]);
-            leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', 0).set('fadeB', 0.5).set('opacity', held).place(end, c3, label, 0.0035 * wide);
+            leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', target < 1 ? march : 0).set('fadeB', 0.5).set('opacity', 0.4 + 0.6 * held).place(end, c3, label, 0.0035 * wide);
           } else leads[i]!.hide();
-          const w = wide * 1.0;
+          if (held < 0.01) { posts[i]!.hide(); continue; }
+          const w = wide;
           label.copy(end).setY(h * (1 - held)); c3.copy(end).setY(h + (top() - h) * held);
           posts[i]!.set('dash', DASH * w).set('gap', GAP * w).set('fadeA', 0.3).set('fadeB', 0.1).place(label, c3, n3, 0.004 * w);
         } else {
@@ -401,7 +436,7 @@ async function start(): Promise<void> {
           c3.set(end.x + (b3.x - a3.x) / l * LEAD * way, h, end.z + (b3.z - a3.z) / l * LEAD * way);
           leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', march).set('fadeB', LEAD).set('opacity', 1).place(end, c3, n3, 0.0035 * wide);
         }
-      });
+      }
     } else for (const x of [solid, ...leads, ...posts]) x.hide();
     for (const w of walls) w.update(dt, head);
 
@@ -410,7 +445,12 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
-      : going ? (watch.done(0) ? 'Look left to the other corner' : watch.done(1) ? 'Look right to the other corner' : 'Look at either corner until the post fills')
+      : going && draft && pointedEnd() !== null ? 'Pull to set this end'
+      : going && draft?.manual ? 'Pull in the middle to finish'
+      : going && watch.done(0) && !watch.done(1) ? 'Look left to the other corner'
+      : going && watch.done(1) && !watch.done(0) ? 'Look right to the other corner'
+      : going && draft && onWall ? 'Look to dashes or pull here to finish'
+      : going ? 'Look along the wall'
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
     let slots = 0;
     if (going && run.shown) {
@@ -420,7 +460,7 @@ async function start(): Promise<void> {
       c3.set(run.a[0] + ux * k + run.n[0] * 0.05, going.h - 0.13, run.a[1] + uz * k + run.n[1] * 0.05);
       if (labelled) label2.lerp(c3, ease(dt, 10)); else label2.copy(c3);
       labelled = true;
-      hud.show(slots++, (runNext[0] && runNext[1] ? '' : '≈ ') + feet(run.length), label2, 0.085);
+      hud.show(slots++, (draft?.manual || watch.both ? '' : '≈ ') + feet(run.length), label2, 0.085);
       hud.show(slots++, tell, c3.copy(label2).setY(label2.y - 0.115 * widen(label2.distanceTo(head)) ** 0.7), 0.065);
     } else {
       labelled = false;
@@ -440,7 +480,7 @@ async function start(): Promise<void> {
     const count = room.count;
     dock.draw({
       title: 'Walls', count: count ? `${count} locked` : '', over, pressed: pressedButton, undo: going ? 'Drop line' : 'Undo', canUndo: going !== null || count > 0,
-      status: going ? 'Look to both ends of the wall' : count ? 'Aim at the next wall, or finish' : 'Aim at a wall and pull the trigger',
+      status: going ? 'Set an end or pull in the middle' : count ? 'Aim at the next wall, or finish' : 'Aim at a wall and pull the trigger',
     });
     renderer.render(scene, camera);
   });

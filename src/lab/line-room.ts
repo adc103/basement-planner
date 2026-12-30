@@ -6,6 +6,8 @@ export type P2 = [number, number];
 export interface LockedLine {
   a: P2;
   b: P2;
+  /** User-set ends stay on the exact line they confirmed. */
+  manual?: boolean;
   /** Level, into the room. */
   n: P2;
   /** The walls seen across it at a and b, not locked yet: a spot further along each. */
@@ -26,6 +28,20 @@ const dot = (p: P2, q: P2) => p[0] * q[0] + p[1] * q[1];
 /** An angle taken to the nearest quarter turn from `base`: how far off it is. */
 const offSquare = (angle: number, base: number) => { const q = Math.PI / 2, d = angle - base; return d - Math.round(d / q) * q; };
 
+/** The middle half confirms the wall. Either outer quarter sets that end,
+ * projected along the face so pointing through clutter cannot shift the wall. */
+export function endAt(l: LockedLine, x: number, z: number): 0 | 1 | null {
+  const dx = l.b[0] - l.a[0], dz = l.b[1] - l.a[1];
+  const t = ((x - l.a[0]) * dx + (z - l.a[1]) * dz) / (dx * dx + dz * dz);
+  return t < 0.25 ? 0 : t > 0.75 ? 1 : null;
+}
+
+export function setEnd(l: LockedLine, i: 0 | 1, x: number, z: number): LockedLine {
+  const d = (x - l.a[0]) * l.n[0] + (z - l.a[1]) * l.n[1];
+  const p: P2 = [x - d * l.n[0], z - d * l.n[1]];
+  return { a: i ? l.a : p, b: i ? p : l.b, n: l.n, manual: true };
+}
+
 export class LineRoom {
   private lines: LockedLine[] = [];
 
@@ -33,7 +49,16 @@ export class LineRoom {
 
   /** Adds a wall. Locked again on a wall already there, it takes that one's place. */
   add(l: LockedLine): void {
-    this.lines = [...this.lines.filter((k) => !same(k, l)), l];
+    this.lines = this.withLine(l);
+  }
+
+  private withLine(l: LockedLine): LockedLine[] {
+    return [...this.lines.filter((k) => !same(k, l)), l];
+  }
+
+  /** Solve the candidate exactly as add would, without touching the locked measurements. */
+  preview(l: LockedLine): RoomWall {
+    return this.solve(this.withLine(l)).at(-1)!;
   }
 
   /** Takes away the wall locked last. One it had replaced stays gone. */
@@ -42,7 +67,11 @@ export class LineRoom {
   }
 
   walls(): RoomWall[] {
-    const ls = this.squared();
+    return this.solve(this.lines);
+  }
+
+  private solve(lines: LockedLine[]): RoomWall[] {
+    const ls = this.squared(lines);
     // Match endpoint pairs once. Independent searches can collapse a short
     // wall onto one corner or claim the same end twice.
     const pairs: { i: number; j: number; x: P2; cost: number }[] = [];
@@ -53,6 +82,7 @@ export class LineRoom {
       const side = (w: LockedLine) => dist(x, w.a) <= dist(x, w.b) ? 0 : 1;
       const a = side(p), b = side(q);
       const da = dist(x, a ? p.b : p.a), db = dist(x, b ? q.b : q.a);
+      if ((p.manual && da > 1e-6) || (q.manual && db > 1e-6)) continue;
       // Don't discard a measured return to reach a different wall.
       if (da > (p.next?.[a] ? 0.16 : MEET) || db > (q.next?.[b] ? 0.16 : MEET)) continue;
       pairs.push({ i: 2 * i + a, j: 2 * j + b, x, cost: da + db });
@@ -68,17 +98,17 @@ export class LineRoom {
   }
 
   /** Each line turned about its middle to the room's own direction, when it is nearly along or across it. */
-  private squared(): LockedLine[] {
-    if (!this.lines.length) return [];
+  private squared(lines: LockedLine[]): LockedLine[] {
+    if (!lines.length) return [];
     const angle = (l: LockedLine) => Math.atan2(l.n[1], l.n[0]);
-    const longest = this.lines.reduce((p, q) => (len(q) > len(p) ? q : p));
+    const longest = lines.reduce((p, q) => (len(q) > len(p) ? q : p));
     let base = angle(longest), turn = 0, weight = 0;
-    for (const l of this.lines) { const d = offSquare(angle(l), base); if (Math.abs(d) < SQUARE) { turn += d * len(l); weight += len(l); } }
+    for (const l of lines) { const d = offSquare(angle(l), base); if (Math.abs(d) < SQUARE) { turn += d * len(l); weight += len(l); } }
     base += turn / weight;
-    return this.lines.map((l) => {
+    return lines.map((l) => {
       const d = offSquare(angle(l), base);
-      // Bound the displacement at either end, even on a long run.
-      if (Math.abs(d) >= SQUARE || Math.abs(Math.sin(d)) * len(l) / 2 > 0.035) return l;
+      // Bound rotation-induced displacement at both ends of long runs.
+      if (l.manual || Math.abs(d) >= SQUARE || Math.abs(Math.sin(d)) * len(l) / 2 > 0.035) return l;
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
       let u: P2 = [-n[1], n[0]];
       if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];

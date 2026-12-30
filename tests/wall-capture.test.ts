@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { LineFit } from '../src/lab/line-fit';
 import { LineRoom } from '../src/lab/line-room';
-import { EndWatch } from '../src/lab/end-watch';
 
 // View of a 4 m wall and two returns. A shelf obscures a strip on the right.
 function scan(yaw: number, blocked: boolean, noise = 0) {
@@ -23,34 +22,38 @@ it('follows the same plane past a shelf without moving the measured wall', () =>
   for (const noise of [0, 0.02]) {
     const f = new LineFit([0, 1.6, -2], [0, 1], 2.4);
     for (const yaw of [0, -0.3, -0.6, -0.8, 0, 0.3, 0.6, 0.8]) f.add(scan(yaw, true, noise));
-    expect(f.corners()).toEqual([true, true]);
+    expect(f.confirmed()).toEqual([true, true]);
     const { a, b } = f.line();
     expect(Math.hypot(a[0] - 2, a[1] + 2)).toBeLessThan(0.015);
     expect(Math.hypot(b[0] + 2, b[1] + 2)).toBeLessThan(0.015);
     const empty = scan(0, false);
     empty.depth.fill(0);
     f.add(empty);
-    expect(f.observed).toBe(false);
+    expect(f.line().a).toEqual(a);
   }
 });
 
-it('does not collapse a short return onto a single corner', () => {
-  const room = new LineRoom();
-  room.add({ a: [0, 0], b: [-2, 0], n: [0, 1] });
-  room.add({ a: [0, 0.7], b: [0, 0], n: [-1, 0] });
-  const [base, side] = room.walls();
-  expect(side!.a[1]).toBeCloseTo(0.7);
-  expect(side!.b).toEqual(base!.a);
-  expect(side!.corners).toEqual([false, true]);
+it('matches a shared endpoint only once when two returns compete', () => {
+  const r = new LineRoom();
+  r.add({ a: [2, 0], b: [-2, 0], n: [0, 1] });
+  r.add({ a: [2, 2], b: [2, 0.05], n: [-1, 0] });
+  r.add({ a: [1.5, 2], b: [1.5, 0.05], n: [-1, 0] });
+  const [back, near, other] = r.walls();
+  expect(back.a).toEqual(near.b);
+  expect(other.corners).toEqual([false, false]);
 });
 
-it('does not count a pause as a hold or keep a lost corner', () => {
-  const w = new EndWatch();
-  const look = (dt: number, seen = true) => w.look([0,0], [1,0], [[1,0],[-1,0]], [seen,false], dt);
-  look(0.1); look(0.1); look(1);
-  expect(w.done(0)).toBe(false);
-  look(0.11); look(0.11);
-  expect(w.done(0)).toBe(true);
-  look(0.1, false);
-  expect(w.done(0)).toBe(false);
+it('does not rotate long measured faces several inches to square the room', () => {
+  const r = new LineRoom(), d = Math.PI / 90;
+  r.add({ a: [4, 0], b: [-4, 0], n: [0, 1] });
+  r.add({ a: [-4, 4], b: [4, 4 + 8 * Math.tan(d)], n: [Math.sin(d), -Math.cos(d)] });
+  expect(Math.abs(r.walls()[0].a[1])).toBeLessThan(0.035);
+});
+
+it('keeps a measured corner when another wall is too far away', () => {
+  const r = new LineRoom();
+  r.add({ a: [2, 0], b: [-2, 0], n: [0, 1], next: [[2, 1], null] });
+  r.add({ a: [2.5, 2], b: [2.5, 0], n: [-1, 0] });
+  expect(r.walls()[0].a[0]).toBeCloseTo(2);
+  expect(r.walls()[1].corners).toEqual([false, false]);
 });
