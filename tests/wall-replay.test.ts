@@ -3,10 +3,10 @@ import { Replay, type Recording } from '../src/lab/replay';
 
 // Synthetic 4 m wall. A cabinet blocks the lower left. A short movement
 // changes the viewpoint at both ends. Outer rays have correlated bias.
-function sweep(size: number, move: boolean) {
+function sweep(size: number, move: boolean, blocked = false, frameAt = 100) {
   const pictures: Recording['pictures'] = [];
   const poses = [0,0,0,...[1,-1].flatMap(side =>
-    Array.from({ length:16 }, (_,i) => side*(move && i>=7 ? 1.02 : .79)))];
+    Array.from({ length:16 }, (_,i) => side*(move && i>=7 ? (i>=10 ? 1.15 : 1.02) : .79)))];
   const data = new Uint8Array(size*size*4*poses.length);
   const projection = [1,0,0,0,0,1,0,0,0,0,-1,-1,0,0,-.2,0];
   for (const [index, yaw] of poses.entries()) {
@@ -14,7 +14,7 @@ function sweep(size: number, move: boolean) {
     const x = move && Math.abs(yaw)>1 ? Math.sign(yaw)*.17 : 0;
     const pose = [c,0,s,0,0,1,0,0,-s,0,c,0,x,1.6,0,1];
     const start = index*size*size*4;
-    pictures.push({ at:index*100, start, projection, pose, head:pose, width:size,height:size,buffer:false,near:.1,far:'Infinity' });
+    pictures.push({ blocked, at:index*100, start, projection, pose, head:pose, width:size,height:size,buffer:false,near:.1,far:'Infinity' });
     for (let row=0;row<size;row++) for (let col=0;col<size;col++) {
       const u=(col+.5)*2/size-1, v=1-(row+.5)*2/size;
       const dx=s+c*u, dz=s*u-c;
@@ -25,7 +25,7 @@ function sweep(size: number, move: boolean) {
       data[p]=mm&255; data[p+1]=mm>>8;
     }
   }
-  const meta: Recording = { pictures, events:[{at:150,start:{p:[0,2.1,-2],n:[0,1],h:2.1,o:[],d:[]}}],
+  const meta: Recording = { pictures, events:[{at:150,frameAt,start:{p:[0,2.1,-2],n:[0,1],h:2.1,o:[],d:[]}}],
     report:{flip:false}, walls:[], ceiling:2.4 };
   const replay = new Replay(meta,data);
   return pictures.map((_,i) => replay.step(i));
@@ -58,4 +58,16 @@ it('keeps both ends and length unchanged after an automatic lock without any oth
     expect(f.candidate).toEqual(frames[lock].candidate);
     expect(f.trial).toBe(frames[lock].trial);
   }
+});
+
+it('honors the recorded lock block even after both corners settle', () => {
+  const frames = sweep(160,true,true);
+  expect(frames.at(-1)?.held).toEqual([1,1]);
+  expect(frames.some(f => f.lockAt !== undefined)).toBe(false);
+});
+
+it('reports a missing selection frame instead of substituting another pose', () => {
+  const frames = sweep(160,true,false,75);
+  expect(frames.at(-1)?.stage).toBe('Missing seed');
+  expect(frames.at(-1)?.candidate).toHaveLength(0);
 });
