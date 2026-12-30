@@ -335,12 +335,14 @@ async function start(): Promise<void> {
     beam.mesh.visible = false;
     if (aiming) {
       beam.mesh.position.copy(o); beam.mesh.quaternion.setFromRotationMatrix(aiming.matrixWorld);
+      // Under the labels out in the room, over the menu it points at.
+      beam.mesh.renderOrder = spot.on === 'dock' ? 29 : 24;
       beam.show(Math.max(0.2, lands ? spot.t - 0.01 : 1.2), lands ? 0.95 : 0.45, now - pulled < 160 ? ROOM_COLOR.selected : 0xffffff);
     }
     const punch = Math.max(0, 1 - (now - pulled) / 220);
     dot.visible = spotAlpha > 0.02 && aiming !== null;
-    dot.position.copy(spot.p); dot.scale.setScalar((spot.on === 'dock' ? 0.35 : far * 0.8) * (1 - 0.25 * punch));
-    dot.material.opacity = spotAlpha; dot.material.color.setHex(spot.on === 'dock' ? 0xffffff : going ? YELLOW : BLUE);
+    dot.position.copy(spot.p); dot.scale.setScalar((spot.on === 'dock' ? 0.45 : far * 0.8) * (1 - 0.25 * punch));
+    dot.material.opacity = spotAlpha; dot.material.color.setHex(going && spot.on !== 'dock' ? YELLOW : BLUE);
     ring.visible = dot.visible && flat > 0.02 && onWall;
     if (ring.visible) {
       const w = going ? run : aim;
