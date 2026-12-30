@@ -49,6 +49,8 @@ import {
 } from '../core/ops.js';
 import { produce } from 'immer';
 import { noteClosedRooms, openClosedRoom } from './closed-room.js';
+import { ROUND_HINT, RoundTracer } from './round-tracer.js';
+import { readWall, type WallPick } from '../core/wall-round.js';
 import { detectWall, doorwayAt, wallBetween } from '../core/wallDetect.js';
 import { scanWalls, spaceSetupSegments } from '../capture/room-walls.js';
 import type { Plan } from '../core/plan.js';
@@ -64,6 +66,10 @@ import { setPositions, reservePositions } from '../ui/dynamic-geometry.js';
 import { layerShown, reportDrawn } from '../app/show-layers.js';
 import { DOOR_HEIGHT } from '../core/openings.js';
 
+const FAN_DEG = [-18, -11, -5, 5, 11, 18];
+const UP = new Vector3(0, 1, 0);
+const AHEAD_UP = new Vector3(1, 0, 0);
+
 class DoorError extends Error {}
 
 const DOOR_BY_HAND = 'Pinch the wall just beside the doorway, then just past its other side.';
@@ -73,6 +79,8 @@ interface SurfaceHit {
   p: Vector3;
   /** Surface normal, room space. */
   n: Vector3;
+  /** The wall there on the plan, read across several spots. */
+  read?: WallPick;
 }
 
 /** Real-wall ends within this distance of an existing corner join it, inches. */
@@ -118,6 +126,20 @@ export class RealToolsSystem extends createSystem({
   private pending: SurfaceHit | null = null;
   /** One pinch through this doorway found nothing: its two sides are being pinched instead. */
   private doorByHand = false;
+  /** Real walls with nothing known about the room: pinch each once, going around. */
+  private readonly round = new RoundTracer();
+  private around = false;
+  /** The last few spots aimed at, so one shaky reading of which way a wall faces does not count for much. */
+  private readonly recent = Array.from({ length: 10 }, () => ({ p: new Vector3(Infinity), n: new Vector3() }));
+  private recentAt = 0;
+  private readonly steady = new Vector3();
+  /** Rays either side of the one you point, to read which way a wall runs from more than one spot. */
+  private readonly fan: Entity[] = [];
+  private fanOn = false;
+  /** A ray up and ahead of the head, and the ceiling heights it has read, inches: no need to point up at it. */
+  private overhead!: Entity;
+  private readonly ceilings: number[] = [];
+  private readonly drawnFor = new Vector3(Infinity);
   private targeting = false;
   private dots!: Group;
   private dotGeo!: SphereGeometry;
@@ -152,6 +174,8 @@ export class RealToolsSystem extends createSystem({
     mesh.visible = false;
     this.reticle = this.world.createTransformEntity(mesh);
 
+    for (const _ of FAN_DEG) this.fan.push(this.world.createTransformEntity(new Group()));
+    this.overhead = this.world.createTransformEntity(new Group());
     this.wallDot = new Mesh(
       new SphereGeometry(0.014, 16, 12),
       new MeshBasicMaterial({ color: ROOM_COLOR.held, depthTest: false, transparent: true }),
@@ -169,7 +193,7 @@ export class RealToolsSystem extends createSystem({
 
     const lineMat = new LineBasicMaterial({ color: ROOM_COLOR.held, depthTest: false, transparent: true });
     this.live = new LineSegments(new BufferGeometry(), lineMat);
-    reservePositions(this.live, 8);
+    reservePositions(this.live, 256);
     this.live.frustumCulled = false;
     this.live.renderOrder = RENDER_ORDER.measureLine;
     this.live.visible = false;
@@ -195,10 +219,17 @@ export class RealToolsSystem extends createSystem({
         },
       }),
     );
+    this.cleanupFuncs.push(appContext().session.store.subscribe((_plan, reason, source) => {
+      this.round.changed(reason, source);
+      this.drawnFor.setScalar(Infinity);
+    }));
     this.cleanupFuncs.push(registerSurfaceProbe(this.world, (ctx) => this.syncProbe(ctx)));
     this.cleanupFuncs.push(() => {
       this.setTargeting(false);
       this.clearPicks();
+      this.spreadRays(false);
+      for (const e of this.fan) e.dispose();
+      this.overhead.dispose();
       this.reticle.dispose();
       this.wallDot.geometry.dispose();
       (this.wallDot.material as MeshBasicMaterial).dispose();
@@ -227,10 +258,13 @@ export class RealToolsSystem extends createSystem({
 
   /** With no Quest room and no scan there is nothing to look a wall or doorway up in: say how it goes by hand. */
   private onEnter({ app, tool }: ToolContext): void {
-    this.doorByHand = false;
+    this.doorByHand = this.around = false;
+    this.round.reset();
     if ((tool !== Tool.RealWall && tool !== Tool.RealDoor) || this.hasRoomModel(app)) return;
     this.doorByHand = tool === Tool.RealDoor;
-    say(app, tool === Tool.RealWall ? 'Pinch a real wall near one end, then near its other end.' : DOOR_BY_HAND);
+    this.around = tool === Tool.RealWall;
+    this.spreadRays(this.around);
+    say(app, this.around ? ROUND_HINT : DOOR_BY_HAND);
   }
 
   private onExit(): void {
@@ -238,6 +272,8 @@ export class RealToolsSystem extends createSystem({
     this.pending = this.wallPoint = null;
     this.pendingMeasure = null;
     this.clearPicks();
+    this.spreadRays(false);
+    this.round.reset();
     this.reticleMat.visible = false;
     this.wallDot.visible = false;
     this.setTargeting(false);
@@ -279,14 +315,93 @@ export class RealToolsSystem extends createSystem({
     this.wallDot.visible = this.wallPoint !== null && !onPanel;
     if (this.wallPoint) this.wallDot.position.copy(this.wallPoint.p);
     const hitting = (envHit || this.wallPoint !== null) && !onPanel;
+    if (this.around) this.noteCeiling();
+    if (this.around && envHit) this.noteAim();
     const ev = this.select.update(this.input.xr, this.world.renderer.xr.getSession(), () => {
       const hit = this.wallPoint ?? (envHit ? this.currentHit() : null);
       // A pick must own its snapshot; the live probe is reused every frame.
-      this.pending = hit ? { p: hit.p.clone(), n: hit.n.clone() } : null;
+      this.pending = hit ? { p: hit.p.clone(), n: hit.n.clone(), read: this.around ? this.wallPick(hit.p, this.steadyNormal(hit)) : undefined } : null;
       this.pendingMeasure = tool === Tool.Measure && !this.picks.length ? this.measureUnderRay() : null;
     });
     if (ev && !ev.pressedUi) this.pick(app, tool);
-    this.drawLive(hitting, tool);
+    if (this.around) this.drawRound(app, hitting);
+    else this.drawLive(hitting, tool);
+  }
+
+  private spreadRays(on: boolean): void {
+    if (on === this.fanOn) return;
+    this.fanOn = on;
+    this.ceilings.length = 0;
+    if (on) this.overhead.addComponent(EnvironmentRaycastTarget, { space: RaycastSpace.Viewer, offsetQuaternion: new Quaternion().setFromAxisAngle(AHEAD_UP, (35 * Math.PI) / 180) });
+    else if (this.overhead.hasComponent(EnvironmentRaycastTarget)) this.overhead.removeComponent(EnvironmentRaycastTarget);
+    this.fan.forEach((e, i) => {
+      if (on) e.addComponent(EnvironmentRaycastTarget, { space: RaycastSpace.Right, offsetQuaternion: new Quaternion().setFromAxisAngle(UP, (FAN_DEG[i]! * Math.PI) / 180) });
+      else if (e.hasComponent(EnvironmentRaycastTarget)) e.removeComponent(EnvironmentRaycastTarget);
+    });
+  }
+
+  private noteCeiling(): void {
+    if (this.overhead.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') == null) return;
+    const o = this.overhead.object3D!;
+    if (this.tmp.set(0, 1, 0).applyQuaternion(o.getWorldQuaternion(this.hitRotation)).y > -0.9) return;
+    const h = mToIn(o.getWorldPosition(this.tmp).y);
+    if (h < 72 || h > 240) return;
+    if (this.ceilings.length >= 240) this.ceilings.shift();
+    this.ceilings.push(h);
+  }
+
+  /** The middle reading, so a lamp or a beam passed over does not count. Null until there are enough. */
+  private ceilingSeen(): number | null {
+    if (this.ceilings.length < 12) return null;
+    return Math.round([...this.ceilings].sort((a, b) => a - b)[this.ceilings.length >> 1]!);
+  }
+
+  private noteAim(): void {
+    const h = this.currentHit(), slot = this.recent[this.recentAt = (this.recentAt + 1) % this.recent.length]!;
+    slot.p.copy(h.p);
+    slot.n.copy(h.n);
+  }
+
+  private steadyNormal(hit: SurfaceHit): Vector3 {
+    this.steady.copy(hit.n);
+    for (const r of this.recent) if (r.p.distanceTo(hit.p) < 0.1 && r.n.dot(hit.n) > 0.7) this.steady.add(r.n);
+    return this.steady.normalize();
+  }
+
+  private wallPick(p: Vector3, n: Vector3): WallPick {
+    const { transform } = appContext();
+    const a = worldToPlan(transform, { x: p.x, z: p.z }), b = worldToPlan(transform, { x: p.x + n.x, z: p.z + n.z });
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const spots: Vec2[] = [];
+    for (const e of this.fan) {
+      if (e.getValue(EnvironmentRaycastTarget, 'xrHitTestResult') == null) continue;
+      const q = e.object3D!.getWorldPosition(this.tmp);
+      spots.push(worldToPlan(transform, { x: q.x, z: q.z }));
+    }
+    return readWall({ p: a, n: { x: (b.x - a.x) / l, y: (b.y - a.y) / l } }, spots);
+  }
+
+  private pointedFrom(): Vec2 {
+    return worldToPlan(appContext().transform, this.ray.origin);
+  }
+
+  /** The room so far, and what a pinch here would make of it. */
+  private drawRound(app: Entity, hitting: boolean): void {
+    const hit = hitting ? this.currentHit() : null;
+    if (!hit || Math.abs(hit.n.y) >= 0.5) {
+      this.live.visible = false;
+      this.drawnFor.setScalar(Infinity);
+      this.hud.clearFrom(0);
+      return;
+    }
+    // Worked out again only when the aim has moved.
+    if (this.drawnFor.distanceTo(hit.p) < 0.01) return;
+    this.drawnFor.copy(hit.p);
+    const shown = this.round.preview(app, this.wallPick(hit.p, this.steadyNormal(hit)), this.pointedFrom());
+    this.live.visible = !!shown?.points.length;
+    if (shown?.points.length) setPositions(this.live, shown.points);
+    if (shown?.label) this.hud.show(0, shown.label, this.labelPos.set(shown.at.x, hit.p.y - 0.08, shown.at.z));
+    else this.hud.clearFrom(0);
   }
 
   private setTargeting(on: boolean): void {
@@ -376,6 +491,15 @@ export class RealToolsSystem extends createSystem({
     const vertical = Math.abs(hit.n.y) < 0.5;
     if (tool !== Tool.Measure && tool !== Placing.soffit && !vertical)
       return say(app, 'That is a floor or ceiling. Aim at the wall itself.');
+    // Quest's room can arrive a moment after the tool was picked.
+    if (this.around && !this.round.now && this.hasRoomModel(app)) {
+      this.around = false;
+      this.spreadRays(false);
+    }
+    if (tool === Tool.RealWall && this.around) {
+      this.drawnFor.setScalar(Infinity);
+      return this.round.pinch(app, hit.read ?? this.wallPick(hit.p, hit.n), this.pointedFrom(), this.ceilingSeen());
+    }
     // Real wall: one pinch finds the whole wall from Space Setup or the scan.
     if (tool === Tool.RealWall && this.picks.length <= 1 && this.autoWall(app, hit)) {
       this.clearPicks();

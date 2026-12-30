@@ -120,8 +120,8 @@ for (let i = 0; i < 20; i++) {
   await sleep(150);
 }
 await clickUi('start-draw');
-s = await waitFor(app, v => v.tool === 'walls' && v.roomSetup === 'done');
-check('drawing manually closes setup without importing', s.tool === 'walls' && s.roomSetup === 'done' && s.walls === 0, `${s.tool}; ${s.roomSetup}; ${s.walls}`);
+s = await waitFor(app, v => v.tool === 'realwall' && v.roomSetup === 'done');
+check('with no room, it traces the real walls without importing', s.tool === 'realwall' && s.roomSetup === 'done' && s.walls === 0, `${s.tool}; ${s.roomSetup}; ${s.walls}`);
 setState(app, 'spaceSetupHidden', false);
 setState(app, 'roomCaptureEmulated', false);
 

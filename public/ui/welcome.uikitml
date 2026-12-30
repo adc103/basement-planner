@@ -82,7 +82,7 @@
     <ButtonLabel class="button-label">Scan room</ButtonLabel>
   </Button>
   <Button id="start-draw" class="button tactile" variant="secondary" style="display: none">
-    <ButtonLabel class="button-label">Draw walls manually</ButtonLabel>
+    <ButtonLabel id="start-draw-label" class="button-label">Draw walls manually</ButtonLabel>
   </Button>
   <Button id="start-ok" class="button tactile" variant="secondary" style="display: none">
     <ButtonLabel id="start-ok-label" class="button-label">Got it</ButtonLabel>

@@ -20,7 +20,8 @@ recording (distances only, no photos) so the code in `src/lab/` can be worked on
 
 Open the site in the Quest Browser and select **Enter mixed reality**.
 Check the room outlines and choose **Use this room**, or choose **Draw walls manually**
-to start a planned wall without importing a room. If Quest offers **Scan room**,
+to start a planned wall without importing a room. With no room saved, **Trace my walls**
+pinches the room in, one pinch a wall. If Quest offers **Scan room**,
 you can also capture the room first.
 
 ### The wrist dock
@@ -93,8 +94,10 @@ carries it to the corner. Pinch near both ends of a wall neither of them saw. At
 opening is found under its header. It counts only when it is clear from the floor to head height. **Done** opens
 it, to name it and pick its floor and ceiling. If the ceiling has not been
 measured, **Measure the ceiling** is right there.
-With neither, trace by hand: pinch a wall near each end, and the wall on each side of a
-doorway. Walls a few inches off square are straightened to the ones already traced.
+With neither, go around the room and pinch each wall once, anywhere clear: the corners are worked out where
+the walls meet, and the last wall closes the room. A second pinch on a wall makes it more exact. The
+ceiling height is read on the way. For a doorway,
+pinch the wall on each side of it.
 
 **Add → Door** puts a door in a wall and opens its panel: **Panel**, **Flat** or
 **Glass**, and a **Finish** (paint or wood), for this door or every door. A door in
