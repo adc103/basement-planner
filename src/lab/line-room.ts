@@ -8,6 +8,8 @@ export interface LockedLine {
   b: P2;
   /** Level, into the room. */
   n: P2;
+  /** The walls seen across it at a and b, not locked yet: a spot further along each. */
+  next?: [P2 | null, P2 | null];
 }
 export interface RoomWall extends LockedLine {
   /** Which ends meet another wall. */
@@ -53,7 +55,7 @@ export class LineRoom {
         });
         return best as P2 | null;
       });
-      return { a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]] };
+      return { a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
     });
   }
 
@@ -71,7 +73,7 @@ export class LineRoom {
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
       let u: P2 = [-n[1], n[0]];
       if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];
-      return { a: [mx - u[0] * h, mz - u[1] * h], b: [mx + u[0] * h, mz + u[1] * h], n };
+      return { a: [mx - u[0] * h, mz - u[1] * h], b: [mx + u[0] * h, mz + u[1] * h], n, next: l.next };
     });
   }
 }

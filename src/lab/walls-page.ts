@@ -54,6 +54,9 @@ class WallView {
   readonly line = new GlideLine();
   private readonly pane = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: MINT, transparent: true, opacity: 0.14, depthTest: false, depthWrite: false, side: DoubleSide }));
   private readonly sides = [0, 1, 2, 3].map(() => new Stroke(MINT, 3));
+  /** The walls seen beside it and not locked yet: dashes round the corner, to say which come next. */
+  readonly hints = [0, 1].map(() => new Stroke(GRAY, 4));
+  next: [P2 | null, P2 | null] = [null, null];
   private age = 0;
   private readonly v = [0, 1, 2, 3].map(() => new Vector3());
   private readonly n = new Vector3();
@@ -62,8 +65,8 @@ class WallView {
   private readonly y = new Vector3();
   constructor(private readonly scene: Scene, w: RoomWall, private readonly from: number) {
     this.pane.renderOrder = 1; this.pane.matrixAutoUpdate = false; this.pane.frustumCulled = false;
-    scene.add(this.pane, ...this.sides.map((s) => s.mesh));
-    this.line.aim(w);
+    scene.add(this.pane, ...this.sides.map((s) => s.mesh), ...this.hints.map((s) => s.mesh));
+    this.line.aim(w); this.next = w.next ?? [null, null];
   }
   update(dt: number, head: Vector3): void {
     this.age += dt;
@@ -84,10 +87,17 @@ class WallView {
     const half = 0.003 * widen(Math.abs((head.x - a[0]) * n[0] + (head.z - a[1]) * n[1]));
     this.sides[0]!.place(p, q, this.n, half); this.sides[1]!.place(s, r, this.n, half);
     this.sides[2]!.place(p, s, this.n, half); this.sides[3]!.place(q, r, this.n, half);
+    for (const i of [0, 1] as const) {
+      const to = this.next[i], end = i ? b : a, way = i ? -1 : 1;
+      if (!to) { this.hints[i]!.hide(); continue; }
+      p.set(end[0] + ux * way + n[0] * lift, this.from, end[1] + uz * way + n[1] * lift); q.set(to[0] + ux * way, this.from, to[1] + uz * way);
+      this.x.set(ux * way, 0, uz * way).normalize();
+      this.hints[i]!.set('dash', DASH).set('gap', GAP).set('opacity', 0.8 * k).set('fadeB', 0.5).place(p, q, this.x, half * 1.1);
+    }
   }
   dispose(): void {
     this.scene.remove(this.pane); this.pane.geometry.dispose(); this.pane.material.dispose();
-    for (const s of this.sides) s.dispose();
+    for (const s of [...this.sides, ...this.hints]) s.dispose();
   }
 }
 
@@ -154,7 +164,7 @@ async function start(): Promise<void> {
   let over: DockButton | null = null, pressedButton: DockButton | null = null;
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
-  let watch = new EndWatch(), locks = 0;
+  let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -177,7 +187,7 @@ async function start(): Promise<void> {
     if (!t) return;
     const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t], wall = wallAt(newest, at, oa);
     if (!wall) return;
-    const f = new LineFit(at, wall.n, top());
+    const f = new LineFit(at, wall.n, top(), false);
     f.add(newest);
     if (f.span() < 0.3) return;
     foundAt = now;
@@ -207,7 +217,7 @@ async function start(): Promise<void> {
         const mx = (w.a[0] + w.b[0] - v.line.a[0] - v.line.b[0]) / 2, mz = (w.a[1] + w.b[1] - v.line.a[1] - v.line.b[1]) / 2;
         return w.n[0] * v.line.n[0] + w.n[1] * v.line.n[1] > 0.9 && Math.abs(mx * w.n[0] + mz * w.n[1]) < 0.35 && Math.hypot(mx, mz) < 1.5;
       });
-      if (mine >= 0) { const v = old.splice(mine, 1)[0]!; v.line.aim(w); walls.push(v); }
+      if (mine >= 0) { const v = old.splice(mine, 1)[0]!; v.line.aim(w); v.next = w.next ?? [null, null]; walls.push(v); }
       else walls.push(new WallView(scene, w, lockedAt));
     }
     for (const v of old) v.dispose();
@@ -216,7 +226,7 @@ async function start(): Promise<void> {
   const lock = (by: 'corners' | 'trigger') => {
     if (!going) return;
     const l = going.line();
-    room.add({ a: l.a, b: l.b, n: l.n });
+    room.add({ a: l.a, b: l.b, n: l.n, next: l.next });
     events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
     lockedAt = going.h; going = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
     refresh(true);
@@ -255,7 +265,7 @@ async function start(): Promise<void> {
       going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top());
       if (newest) going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
-      watch = new EndWatch();
+      watch = new EndWatch(); runNext = [null, null];
       hint = '';
       events.push({ at, start: { o: [...oa], d: [...da], h: going.h } });
       feedback.emit('tap', side);
@@ -275,7 +285,8 @@ async function start(): Promise<void> {
     if (!going) return;
     going.add(newest);
     if (!(going.span() > 0)) return;
-    run.aim(going.line());
+    const l = going.line();
+    run.aim(l); runNext = l.next;
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -378,14 +389,19 @@ async function start(): Promise<void> {
         // The post at a corner grows from the line while you look at it, and stands full height when it is done.
         const held = watch.held[i as 0 | 1];
         if (held > 0) {
-          leads[i]!.hide();
+          // The dashes turn the corner, along the wall that was found there.
+          const to = runNext[i];
+          if (to) {
+            label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0] + label.x * 0.012, h, to[1] + label.z * 0.012);
+            leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', 0).set('fadeB', 0.5).set('opacity', held).place(end, c3, label, 0.0035 * wide);
+          } else leads[i]!.hide();
           const w = wide * 1.0;
           label.copy(end).setY(h * (1 - held)); c3.copy(end).setY(h + (top() - h) * held);
           posts[i]!.set('dash', DASH * w).set('gap', GAP * w).set('fadeA', 0.3).set('fadeB', 0.1).place(label, c3, n3, 0.004 * w);
         } else {
           posts[i]!.hide();
           c3.set(end.x + (b3.x - a3.x) / l * LEAD * way, h, end.z + (b3.z - a3.z) / l * LEAD * way);
-          leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', march).set('fadeB', LEAD).place(end, c3, n3, 0.0035 * wide);
+          leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', march).set('fadeB', LEAD).set('opacity', 1).place(end, c3, n3, 0.0035 * wide);
         }
       });
     } else for (const x of [solid, ...leads, ...posts]) x.hide();

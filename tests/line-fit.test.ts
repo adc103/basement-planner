@@ -60,7 +60,29 @@ describe('a wall followed along one height', () => {
     f.add(inCorner(-0.7));
     // Seen from the room, facing the wall, end a is the one on the right.
     expect(f.corners()).toEqual([true, false]);
-    expect(Math.max(f.line().a[0], f.line().b[0])).toBeCloseTo(1.5, 0);
+    // The corner is where the two walls cross, good to 2 cm, and the wall across is followed from there.
+    const l = f.line();
+    expect(Math.abs(l.a[0] - 1.5)).toBeLessThan(0.02);
+    expect(Math.abs(l.next[0]![0] - 1.5)).toBeLessThan(0.03);
+    expect(l.next[0]![1]).toBeGreaterThan(-1.5);
+    expect(l.next[1]).toBeNull();
+  });
+
+  it('does not call something short standing out from the wall a corner', () => {
+    // The wall stops at x = 0.8, with only a 30 cm fold there, like a curtain's; beyond it, nothing.
+    const fold = (yaw: number) => {
+      const v = look(yaw), depth = new Float32Array(w * h), p = v.pose;
+      for (let r = 0; r < h; r++) for (let k = 0; k < w; k++) {
+        const dx = (((k + 0.5) / w) * 2 - 1 + projection[8]!) / projection[0]!, dy = (1 - ((r + 0.5) / h) * 2 + projection[9]!) / projection[5]!;
+        const X = p[0]! * dx + p[4]! * dy - p[8]!, Z = p[2]! * dx + p[6]! * dy - p[10]!;
+        const wall = Z < 0 && X * (-2 / Z) < 0.8 ? -2 / Z : 0, side = X > 0 ? 0.8 / X : 0;
+        depth[r * w + k] = side && Z * side > -2 && Z * side < -1.7 ? side : wall;
+      }
+      return { ...v, depth };
+    };
+    const f = new LineFit([0, 1.9, -2], [0, 1]);
+    for (const y of [0, -0.4, 0.3]) f.add(fold(y));
+    expect(f.corners()).toEqual([false, false]);
   });
 
   it('does not take the ceiling for wall when aimed right under it', () => {
