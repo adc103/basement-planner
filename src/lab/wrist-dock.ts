@@ -12,7 +12,7 @@ const BUTTONS: { id: DockButton; x: number; icon: string[] }[] = [
 ];
 const BW = 205, BH = 48, BY = H - 12 - BH;
 
-export interface DockLook { title: string; count: string; status: string; undo: string; canUndo: boolean; over: DockButton | null; pressed: DockButton | null }
+export interface DockLook { action: 'Set end' | 'Cancel' | 'Done'; title: string; count: string; status: string; undo: string; canUndo: boolean; over: DockButton | null; pressed: DockButton | null }
 
 export class WristDock {
   readonly mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
@@ -85,7 +85,7 @@ export class WristDock {
     for (const b of BUTTONS) {
       const main = b.id === 'done', off = b.id === 'undo' && !s.canUndo, over = s.over === b.id, down = s.pressed === b.id;
       const back = off ? P.off : main ? (down ? P.primaryPressed : over ? P.primaryHover : '#e9e9e9') : down ? P.pressed : over ? P.line : P.button;
-      const ink = off ? P.offText : main ? P.onPrimary : P.ink, label = main ? 'Done' : s.undo;
+      const ink = off ? P.offText : main ? P.onPrimary : P.ink, label = main ? s.action : s.undo;
       box(b.x, BY, BW, BH, BH / 2, back);
       c.font = `600 ${TEXT.body}px system-ui, sans-serif`;
       const w = c.measureText(label).width, x = b.x + (BW - w - 30) / 2;

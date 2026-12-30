@@ -2,12 +2,13 @@
  * The walls of a room from lines locked on them, in any order: walls nearly square to each other are made square, and
  * ends that come close to another wall meet it in a corner. Meters, x and z.
  */
+export const SHORTEST = 0.6;
 export type P2 = [number, number];
 export interface LockedLine {
   a: P2;
   b: P2;
   /** User-set ends stay on the exact line they confirmed. */
-  manual?: boolean;
+  fixed?: [boolean, boolean];
   /** Level, into the room. */
   n: P2;
   /** The walls seen across it at a and b, not locked yet: a spot further along each. */
@@ -28,8 +29,7 @@ const dot = (p: P2, q: P2) => p[0] * q[0] + p[1] * q[1];
 /** An angle taken to the nearest quarter turn from `base`: how far off it is. */
 const offSquare = (angle: number, base: number) => { const q = Math.PI / 2, d = angle - base; return d - Math.round(d / q) * q; };
 
-/** The middle half confirms the wall. Either outer quarter sets that end,
- * projected along the face so pointing through clutter cannot shift the wall. */
+/** Only used during explicit endpoint editing. The middle is ambiguous. */
 export function endAt(l: LockedLine, x: number, z: number): 0 | 1 | null {
   const dx = l.b[0] - l.a[0], dz = l.b[1] - l.a[1];
   const t = ((x - l.a[0]) * dx + (z - l.a[1]) * dz) / (dx * dx + dz * dz);
@@ -39,7 +39,24 @@ export function endAt(l: LockedLine, x: number, z: number): 0 | 1 | null {
 export function setEnd(l: LockedLine, i: 0 | 1, x: number, z: number): LockedLine {
   const d = (x - l.a[0]) * l.n[0] + (z - l.a[1]) * l.n[1];
   const p: P2 = [x - d * l.n[0], z - d * l.n[1]];
-  return { a: i ? l.a : p, b: i ? p : l.b, n: l.n, manual: true };
+  const fixed: [boolean, boolean] = [i === 0 || !!l.fixed?.[0], i === 1 || !!l.fixed?.[1]];
+  return { a: i ? l.a : p, b: i ? p : l.b, n: l.n, fixed,
+    next: [fixed[0] ? null : l.next?.[0] ?? null, fixed[1] ? null : l.next?.[1] ?? null] };
+}
+
+/** Keep a pinned point in world space. Project the newly measured free end
+ * along the updated wall direction through that point. */
+export function refineEnds(measured: LockedLine, previous: LockedLine | null): LockedLine {
+  if (!previous?.fixed) return measured;
+  const { fixed, a, b } = previous;
+  if (fixed[0] && fixed[1]) return previous;
+  const anchor = fixed[0] ? a : b, free = fixed[0] ? measured.b : measured.a;
+  const { n } = measured;
+  const along = (free[1] - anchor[1]) * n[0] - (free[0] - anchor[0]) * n[1];
+  if ((fixed[0] ? along : -along) < SHORTEST) return previous;
+  const p: P2 = [anchor[0] - along * n[1], anchor[1] + along * n[0]];
+  return { a: fixed[0] ? a : p, b: fixed[1] ? b : p, n, fixed,
+    next: [fixed[0] ? null : measured.next?.[0] ?? null, fixed[1] ? null : measured.next?.[1] ?? null] };
 }
 
 export class LineRoom {
@@ -81,13 +98,15 @@ export class LineRoom {
           const mine = dist(x, end), theirs = Math.min(dist(x, k.a), dist(x, k.b));
           // A short segment must never spend both ends on the same intersection.
           if (mine >= dist(x, index ? l.a : l.b)) return;
-          if ((l.manual && mine > 1e-6) || (k.manual && theirs > 0.02)) return;
+          const otherEnd = dist(x, k.a) <= dist(x, k.b) ? 0 : 1;
+          // Both walls must agree on a join. A pin only limits its own end.
+          if ((l.fixed?.[index] && mine > 0.02) || (k.fixed?.[otherEnd] && theirs > 0.02)) return;
           if (mine > MEET || theirs > MEET || mine + theirs >= cost) return;
           best = x; cost = mine + theirs;
         });
         return best as P2 | null;
       });
-      return { a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
+      return { fixed: l.fixed, a: ends[0] ?? l.a, b: ends[1] ?? l.b, n: l.n, corners: [!!ends[0], !!ends[1]], next: [ends[0] ? null : l.next?.[0] ?? null, ends[1] ? null : l.next?.[1] ?? null] };
     });
   }
 
@@ -101,7 +120,7 @@ export class LineRoom {
     base += turn / weight;
     return lines.map((l) => {
       const d = offSquare(angle(l), base);
-      if (l.manual || Math.abs(d) >= SQUARE) return l;
+      if (l.fixed || Math.abs(d) >= SQUARE) return l;
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
       let u: P2 = [-n[1], n[0]];
       if (dot(u, [l.b[0] - l.a[0], l.b[1] - l.a[1]]) < 0) u = [-u[0], -u[1]];
