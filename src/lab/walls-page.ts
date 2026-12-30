@@ -4,7 +4,7 @@
  * labels and ticks. It keeps a recording, so it can be worked on without the headset.
  */
 import {
-  DoubleSide, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RingGeometry, Scene, SphereGeometry,
+  DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RingGeometry, Scene, SphereGeometry,
   Vector3, WebGLRenderer, type Object3D,
 } from '@iwsdk/core';
 import { strToU8, zipSync } from 'fflate';
@@ -21,6 +21,7 @@ import { ease, GlideLine } from './glide.js';
 import { DepthHistory, LineFit } from './line-fit.js';
 import { endAt, refineEnds, setEnd, SHORTEST, LineRoom, type LockedLine, type P2, type RoomWall } from './line-room.js';
 import { Beam, Stroke } from './stroke.js';
+import { WallOrigin } from './wall-origin.js';
 import { WristDock, type DockButton } from './wrist-dock.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,7 +36,7 @@ const DASH = 0.05, GAP = 0.03;
 /** How far the dashes run on past an end still to be looked at. */
 const LEAD = 0.9;
 
-interface Taken extends RawDepth { at: number; head: number[] }
+interface Taken extends RawDepth { at: number; head: number[]; roomFromBase: number[]; tracking: WallOrigin['tracking'] }
 const taken: Taken[] = [];
 const events: Record<string, unknown>[] = [];
 const room = new LineRoom();
@@ -107,14 +108,18 @@ async function start(): Promise<void> {
   const renderer = new WebGLRenderer({ canvas, context: g, alpha: true, antialias: true });
   renderer.setClearAlpha(0);
   renderer.xr.enabled = true;
-  // Like the app: an unbounded space, so Quest draws no boundary.
+  const requested = el<HTMLSelectElement>('space').value;
+  el<HTMLSelectElement>('space').disabled = true;
+  const optionalFeatures = ['anchors', 'depth-sensing', 'hand-tracking', 'layers'];
+  if (requested === 'unbounded') optionalFeatures.push('unbounded');
   const session = await xr.requestSession('immersive-ar', {
     requiredFeatures: ['local-floor'],
-    optionalFeatures: ['unbounded', 'depth-sensing', 'hand-tracking', 'layers'],
+    optionalFeatures,
     depthSensing: { usagePreference: ['gpu-optimized', 'cpu-optimized'], dataFormatPreference: ['float32', 'unsigned-short', 'luminance-alpha'] },
   } as unknown as XRSessionInit);
   const features = (session as unknown as { enabledFeatures?: string[] }).enabledFeatures;
   depthReport.space = features?.includes('unbounded') ? 'unbounded' : 'local-floor';
+  Object.assign(depthReport, { requested, active: depthReport.space });
   renderer.xr.setReferenceSpaceType(depthReport.space as XRReferenceSpaceType);
   // That space starts at the head, not the floor: the app's leveller shifts it so y = 0 is the floor.
   const level: FloorSpaceState = { session: null, ready: false, resets: 0, localFloor: null };
@@ -131,6 +136,12 @@ async function start(): Promise<void> {
   feedback.attach(session);
   session.addEventListener('selectstart', feedback.unlock);
   const scene = new Scene(), camera = new PerspectiveCamera();
+  // Inverting the anchor pose on the tracking rig is equivalent to parenting
+  // the room to the anchor. This keeps the solver and every visual in room units.
+  const rig = new Group(), eye = new Group(), capture = new Matrix4(), sensor = new Matrix4();
+  rig.matrixAutoUpdate = false;
+  rig.add(camera, eye);
+  scene.add(rig);
   const beam = new Beam(24), dock = new WristDock(28), hud = new DimensionHUD(14), chip = new DimensionHUD(1);
   // The wall you aim at; the part of it seen so far; what is left to look at either way; and the corners reached.
   const guide = new Stroke(GRAY, 20).set('dash', DASH).set('gap', GAP), solid = new Stroke(YELLOW, 22);
@@ -147,7 +158,7 @@ async function start(): Promise<void> {
     const c = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
     c.visible = grip.visible = false;
     c.addEventListener('connected' as never, (e: { data: XRInputSource }) => { if (e.data.handedness !== 'none') sides[i] = e.data.handedness; });
-    scene.add(c, grip);
+    rig.add(c, grip);
     return c;
   });
   const sideOf = (hand: Object3D): Side => sides[hands.indexOf(hand as never)]!;
@@ -163,7 +174,8 @@ async function start(): Promise<void> {
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
   let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
   const history = new DepthHistory();
-  let resets = level.resets;
+  let resets = level.resets, origin: WallOrigin | null = null;
+  let restoring = false, resetAt = 0, aligned = false, lostAt = 0;
   let editing = false, startedAt = 0;
   let draft: LockedLine | null = null, evidence: [boolean, boolean] = [false, false];
   const progress = [0, 0];
@@ -184,7 +196,7 @@ async function start(): Promise<void> {
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
-  const cast = (hand: Object3D) => { o.setFromMatrixPosition(hand.matrixWorld); d.set(0, 0, -1).applyQuaternion(hand.getWorldQuaternion(q)); ray.set(o, d); };
+  const cast = (hand: Object3D) => { hand.getWorldPosition(o); d.set(0, 0, -1).applyQuaternion(hand.getWorldQuaternion(q)); ray.set(o, d); };
   const oa = [0, 0, 0], da = [0, 0, 0];
 
   let aimAlpha = 0, lockedHeight = 1.8;
@@ -257,6 +269,7 @@ async function start(): Promise<void> {
     hand.addEventListener('selectstart' as never, () => { pressing = true; if (hand === aiming) pressedButton = over; pulled = performance.now(); });
     hand.addEventListener('selectend' as never, () => { pressing = false; pressedButton = null; });
     hand.addEventListener('select' as never, () => {
+      if (!aligned || level.resets !== resets) return;
       const at = since(), side = sideOf(hand);
       if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
       point(performance.now(), 0);
@@ -326,7 +339,7 @@ async function start(): Promise<void> {
     going.add(newest);
     if (going.pictures === before || !going.span()) return;
     run.aim(preview(going, at, pose));
-    if (watch.both && draft && !draft.fixed && !editing && !pressing && spot.on !== 'dock') lock('corners');
+    if (aligned && watch.both && draft && !draft.fixed && !editing && !pressing && spot.on !== 'dock') lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -342,30 +355,67 @@ async function start(): Promise<void> {
     if (resets !== level.resets) {
       resets = level.resets;
       history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
+      aligned = false; lostAt = 0; resetAt = now; restoring = room.count > 0;
+      spot.on = 'none'; over = null; pressedButton = null; pressing = false;
+      events.push({ at: since(), reset: resets });
+      if (!restoring) { origin?.dispose(); origin = null; }
       say('Tracking reset. Aim again.');
     }
-    const viewer = frame.getViewerPose(renderer.xr.getReferenceSpace()!), view = viewer?.views[0];
-    if (viewer && view) {
+    // Never overlay stale coordinates or mix them into the next measurement.
+    if ((restoring && now - resetAt > 10000) || (lostAt && now - lostAt > 10000)) {
+      trouble = 'Tracking could not be restored. Your locked walls are available below.';
+      renderer.setAnimationLoop(null);
+      void session.end();
+      return;
+    }
+    if (!level.ready) return;
+    const base = renderer.xr.getReferenceSpace()!;
+    if (!origin) {
+      origin = new WallOrigin();
+      origin.start(frame, (level.localFloor as unknown as XRReferenceSpace | null) ?? base);
+    }
+    if (!origin.update(frame, base, restoring)) return;
+    if (restoring) {
+      restoring = false;
+      events.push({ at: since(), restored: resets, roomFromBase: origin.roomFromBase.toArray() });
+      say('Walls realigned. Aim again.');
+      // The renderer already sampled the cameras in the previous base this frame.
+      return;
+    }
+    const viewer = frame.getViewerPose(base), view = viewer?.views[0];
+    lostAt = origin.tracking === 'lost' ? lostAt || now : 0;
+    aligned = !!viewer && !lostAt;
+    if (!viewer || !view) return;
+    rig.matrix.copy(origin.roomFromBase);
+    eye.matrix.fromArray(viewer.transform.matrix).decompose(eye.position, eye.quaternion, eye.scale);
+    rig.updateMatrixWorld(true);
+    if (aligned) {
       // Turning fast, the picture and the head's place no longer go together.
-      const { orientation: r, position: s } = viewer.transform;
-      is.set(r.x, r.y, r.z, r.w); isAt.set(s.x, s.y, s.z);
+      is.setFromRotationMatrix(eye.matrixWorld); isAt.setFromMatrixPosition(eye.matrixWorld);
       const steady = is.angleTo(was) / dt < 1.3 && isAt.distanceTo(wasAt) / dt < 1.3;
       was.copy(is); wasAt.copy(isAt);
       if (!steady) hurried = now;
-      if (steady && level.ready && !busy && now - last > EVERY_MS) {
+      if (steady && !busy && now - last > EVERY_MS) {
         last = now;
         const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding());
-        const epoch = resets, at = since(), pose = Array.from(viewer.transform.matrix), keep = now - kept > KEEP_MS || going !== null;
+        const epoch = resets, at = since(), tracking = origin.tracking, pose = eye.matrixWorld.toArray(), keep = now - kept > KEEP_MS || going !== null;
         if (!job) none++;
         else {
+          // One readback at a time. Save the capture transform before the next
+          // frame updates the anchor, including when the GPU responds late.
+          capture.copy(rig.matrix);
           busy = true;
           if (keep) kept = now;
-          job.then((f) => { if (ended || epoch !== level.resets) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f, at, pose); })
+          job.then((f) => {
+            if (ended || epoch !== level.resets) return;
+            sensor.fromArray(f.pose).premultiply(capture).toArray(f.pose);
+            if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose, tracking, roomFromBase: capture.toArray() });
+            arrived(f, at, pose);
+          })
             .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
         }
       }
     }
-    const eye = renderer.xr.getCamera();
     head.setFromMatrixPosition(eye.matrixWorld);
     forward.set(0, 0, -1).applyQuaternion(eye.getWorldQuaternion(q));
 
@@ -451,7 +501,7 @@ async function start(): Promise<void> {
     // Labels: at most one message, where you are looking or pointing; and each wall's length.
     if (now > hintUntil) hint = '';
     const slow = now - hurried < 500 && now - last > 600;
-    const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
+    const tell = !aligned ? 'Waiting for room tracking' : trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
       : going && editing ? (pointedEnd() === null ? 'Aim at an end or cancel on wrist' : 'Pull to set this end')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
@@ -496,9 +546,12 @@ async function start(): Promise<void> {
     ended = true;
     renderer.setAnimationLoop(null);
     Object.assign(depthReport, { trouble, none, upVotes: up, downVotes: down, ua: navigator.userAgent, features });
+    origin?.dispose();
+    leveller.update(null, null);
     feedback.dispose();
     renderer.dispose();
     finish();
+    if (trouble) status(trouble);
   });
   await renderer.xr.setSession(session);
   status('');
@@ -517,7 +570,7 @@ function finish(): void {
       `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke="#245c46" stroke-width=".07" stroke-linecap="round"/><text x="${(w.a[0] + w.b[0]) / 2 + w.n[0] * 0.48}" y="${(w.a[1] + w.b[1]) / 2 + w.n[1] * 0.3}" font-size=".2" text-anchor="middle" dominant-baseline="middle" fill="#19382d">${feet(long(w))}</text>`).join('')}</svg>`;
   }
   const h = ceiling.height();
-  el('summary').textContent = `${walls.length} wall${walls.length === 1 ? '' : 's'}${h ? `, ceiling ${feet(h)}` : ''}.`;
+  el('summary').textContent = `${depthReport.active} · ${taken.filter(p => p.tracking === 'tracked').length}/${taken.length} frames anchored · ${walls.length} wall${walls.length === 1 ? '' : 's'}${h ? `, ceiling ${feet(h)}` : ''}.`;
   el('download').onclick = save;
 }
 
