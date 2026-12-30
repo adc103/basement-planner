@@ -7,7 +7,7 @@ interface GpuDepth {
 }
 export interface DepthBinding { getDepthInformation?: (view: XRView) => GpuDepth | null }
 
-const SIZE = 160;
+
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const good = (m: ArrayLike<number> | undefined) => m?.length === 16 && Array.from(m).every(Number.isFinite);
 
@@ -22,7 +22,7 @@ function beyondOne(rgba: Uint8Array): boolean {
 export const depthReport: Record<string, unknown> = {};
 
 /** Copy this frame's depth out. Call inside the frame; the pixels arrive a moment later. Null when there is none. */
-export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: XRFrame, view: XRView, binding: DepthBinding | null): Promise<RawDepth> | null {
+export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: XRFrame, view: XRView, binding: DepthBinding | null, size = 160): Promise<RawDepth> | null {
   const mode = session.depthUsage, format = session.depthDataFormat as string;
   const base = { projection: Array.from(view.projectionMatrix), pose: Array.from(view.transform.matrix) };
   if (mode === 'cpu-optimized') {
@@ -30,7 +30,7 @@ export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: 
     if (!info) return null;
     Object.assign(depthReport, { mode, format, width: info.width, height: info.height, scale: info.rawValueToMeters });
     const src = format === 'float32' ? new Float32Array(info.data) : new Uint16Array(info.data);
-    const m = info.normDepthBufferFromNormView.matrix, w = Math.min(SIZE, info.width), h = Math.min(SIZE, info.height), rgba = new Uint8Array(w * h * 4);
+    const m = info.normDepthBufferFromNormView.matrix, w = Math.min(size, info.width), h = Math.min(size, info.height), rgba = new Uint8Array(w * h * 4);
     for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
       const u = (c + 0.5) / w, v = (r + 0.5) / h;
       const x = Math.floor((m[0]! * u + m[4]! * v + m[12]!) * info.width), y = Math.floor((m[1]! * u + m[5]! * v + m[13]!) * info.height);
@@ -50,7 +50,7 @@ export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: 
   const near = info.depthNear || session.renderState.depthNear, far = info.depthFar || session.renderState.depthFar;
   Object.assign(depthReport, { mode, format, textureType: info.textureType, layer: info.imageIndex, width: info.width, height: info.height, scale: info.rawValueToMeters,
     near, far: String(far), own, unscaled, bufferFromView: Array.from(info.normDepthBufferFromNormView.matrix) });
-  const w = Math.min(SIZE, info.width), h = Math.min(SIZE, info.height);
+  const w = Math.min(size, info.width), h = Math.min(size, info.height);
   // XR data belongs to the capture frame. Snapshot it before async GPU readback.
   const geometry = own ? { projection: Array.from(info.projectionMatrix!), pose: Array.from(info.transform!.matrix) } : base;
   return readTexture(g, info.texture, w, h, new AbortController().signal, {

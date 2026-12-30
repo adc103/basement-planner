@@ -16,6 +16,7 @@ import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
+import { PlaneSurvey, WallCloud, refineLocked } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
 import { DepthHistory, LineFit } from './line-fit.js';
@@ -100,6 +101,13 @@ class WallView {
 }
 
 async function start(): Promise<void> {
+  const engine = el<HTMLSelectElement>('engine').value;
+  const size = Number(el<HTMLSelectElement>('resolution').value);
+  Object.assign(depthReport, { engine, size });
+  const cloud = new WallCloud();
+  let survey: PlaneSurvey | null = null;
+  let recent: { survey: PlaneSurvey; seed: LockedLine; line: LockedLine; at: number } | null = null;
+  let bytesKept = 0;
   el<HTMLButtonElement>('start').disabled = true;
   const xr = navigator.xr;
   if (!xr || !(await xr.isSessionSupported('immersive-ar').catch(() => false))) return status('Open this page in the browser on your Quest.');
@@ -180,12 +188,14 @@ async function start(): Promise<void> {
   let draft: LockedLine | null = null, evidence: [boolean, boolean] = [false, false];
   const progress = [0, 0];
   const preview = (fit: LineFit, at: number, pose?: number[]) => {
-    const raw = refineEnds(fit.line(), draft);
+    const seed = refineEnds(fit.line(), draft);
+    const raw = pose && survey ? survey.solve(seed, cloud, at) : seed;
     draft = fit.span() >= SHORTEST ? raw : null;
     const l = draft ? room.preview(raw) : raw;
     runNext = l.next ?? [null, null];
     evidence = fit.corners();
     const confirmed = fit.confirmed();
+    if (survey) for (const i of [0,1]) confirmed[i] &&= survey.ends[i].ready;
     // Snapping to a previously placed wall must not certify an unobserved gap.
     if (Math.hypot(l.a[0] - raw.a[0], l.a[1] - raw.a[1]) > 0.15) confirmed[0] = false;
     if (Math.hypot(l.b[0] - raw.b[0], l.b[1] - raw.b[1]) > 0.15) confirmed[1] = false;
@@ -255,7 +265,8 @@ async function start(): Promise<void> {
     if (!going || !draft) return;
     const l = draft;
     room.add(l);
-    events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
+    recent = survey && by === 'corners' ? { survey, seed: going.line(), line: l, at: since() } : null;
+    events.push({ at: since(), lock: { by, ...l, evidence: survey?.ends.map(q => ({ ...q })), h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
     lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
     refresh(true);
     feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
@@ -283,6 +294,7 @@ async function start(): Promise<void> {
           return;
         }
         if (over !== 'undo' || !(going || room.count)) return;
+        recent = null;
         events.push({ at, undo: going ? 'line' : 'wall' });
         feedback.emit('delete', side);
         if (going) { going = null; draft = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
@@ -296,6 +308,7 @@ async function start(): Promise<void> {
           const adjusted = setEnd(draft, i, spot.p.x, spot.p.z);
           if (Math.hypot(adjusted.a[0] - adjusted.b[0], adjusted.a[1] - adjusted.b[1]) < SHORTEST) return say('Wall too short');
           draft = adjusted;
+          events.push({ at, pin: { i, p: i ? adjusted.b : adjusted.a } });
           editing = false;
           run.aim(room.preview(draft));
           feedback.emit('snap', side);
@@ -312,13 +325,15 @@ async function start(): Promise<void> {
       }
       // What was showing is what you get.
       if (!newest || flip === null) return;
+      recent = null;
+      survey = engine === 'planes' ? new PlaneSurvey(top()) : null;
       going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, history.recent(newest, at));
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
       draft = null; evidence = [false, false]; runNext = [null, null];
       going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
       hint = '';
-      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray() } });
+      events.push({ at, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray(), roof: top() } });
       feedback.emit('tap', side);
     });
   }
@@ -334,7 +349,20 @@ async function start(): Promise<void> {
     if (flip === null) return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     history.remember(newest, at);
+    if (recent && at - recent.at > 12000) recent = null;
+    if (recent && at > recent.at) {
+      const { survey: saved, seed, line } = recent;
+      cloud.fill(newest, saved.roof);
+      const next = refineLocked(seed, line, saved.solve(seed, cloud, at), saved.ends);
+      if (next !== line) {
+        room.replaceLast(next);
+        recent.line = next;
+        refresh();
+        events.push({ at, refinement: next });
+      }
+    }
     if (!going || at <= startedAt) return;
+    if (survey) cloud.fill(newest, survey.roof);
     const before = going.pictures;
     going.add(newest);
     if (going.pictures === before || !going.span()) return;
@@ -354,7 +382,7 @@ async function start(): Promise<void> {
     leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
     if (resets !== level.resets) {
       resets = level.resets;
-      history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
+      recent = null; history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
       aligned = false; lostAt = 0; resetAt = now; restoring = room.count > 0;
       spot.on = 'none'; over = null; pressedButton = null; pressing = false;
       events.push({ at: since(), reset: resets });
@@ -397,8 +425,8 @@ async function start(): Promise<void> {
       if (!steady) hurried = now;
       if (steady && !busy && now - last > EVERY_MS) {
         last = now;
-        const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding());
-        const epoch = resets, at = since(), tracking = origin.tracking, pose = eye.matrixWorld.toArray(), keep = now - kept > KEEP_MS || going !== null;
+        const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding(), size);
+        const epoch = resets, at = since(), tracking = origin.tracking, pose = eye.matrixWorld.toArray(), keep = now - kept > KEEP_MS || going !== null || recent !== null;
         if (!job) none++;
         else {
           // One readback at a time. Save the capture transform before the next
@@ -409,7 +437,10 @@ async function start(): Promise<void> {
           job.then((f) => {
             if (ended || epoch !== level.resets) return;
             sensor.fromArray(f.pose).premultiply(capture).toArray(f.pose);
-            if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose, tracking, roomFromBase: capture.toArray() });
+            if (keep && taken.length < MOST && bytesKept + f.rgba.length <= 96 * 1024 * 1024) {
+              bytesKept += f.rgba.length;
+              taken.push({ ...f, at, head: pose, tracking, roomFromBase: capture.toArray() });
+            } else if (keep) depthReport.truncated = true;
             arrived(f, at, pose);
           })
             .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
@@ -476,7 +507,9 @@ async function start(): Promise<void> {
         const end = i ? b3 : a3;
         const way = i ? 1 : -1;
         // A short mark grows into a full post as repeated measurements agree.
-        const target = draft?.fixed?.[i] ? 1 : Math.max(evidence[i] ? 0.1 : 0, watch.held[i]!);
+        const pending = survey && !survey.ends[i].ready && !draft?.fixed?.[i];
+        posts[i].mesh.material.uniforms.color.value.set(pending ? YELLOW : MINT);
+        const target = draft?.fixed?.[i] ? 1 : Math.max(evidence[i] ? 0.1 : 0, Math.min(pending ? .46 : 1, watch.held[i]!));
         const held = progress[i] = reducedMotion() ? target : progress[i]! + (target - progress[i]!) * ease(dt, 18);
         if (draft?.fixed?.[i] || evidence[i]) {
           // Turn the dashes as soon as the corner is measured. Never point through it.
@@ -505,6 +538,8 @@ async function start(): Promise<void> {
       : slow ? 'Turn a little slower' : hint ? hint
       : going && editing ? (pointedEnd() === null ? 'Aim at an end or cancel on wrist' : 'Pull to set this end')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
+      : going && draft && survey && watch.held.includes(1) && (!survey.ends[0].ready || !survey.ends[1].ready)
+        ? 'Look past amber ends or pull to finish'
       : going && draft && watch.held.includes(1) ? 'Look toward dashes or pull to finish'
       : going && draft ? 'Look at both ends or pull to finish'
       : going ? 'Look along the wall'
@@ -570,7 +605,7 @@ function finish(): void {
       `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke="#245c46" stroke-width=".07" stroke-linecap="round"/><text x="${(w.a[0] + w.b[0]) / 2 + w.n[0] * 0.48}" y="${(w.a[1] + w.b[1]) / 2 + w.n[1] * 0.3}" font-size=".2" text-anchor="middle" dominant-baseline="middle" fill="#19382d">${feet(long(w))}</text>`).join('')}</svg>`;
   }
   const h = ceiling.height();
-  el('summary').textContent = `${depthReport.active} · ${taken.filter(p => p.tracking === 'tracked').length}/${taken.length} frames anchored · ${walls.length} wall${walls.length === 1 ? '' : 's'}${h ? `, ceiling ${feet(h)}` : ''}.`;
+  el('summary').textContent = `${depthReport.active} · ${taken.filter(p => p.tracking === 'tracked').length}/${taken.length} frames anchored${depthReport.truncated ? " (recording limit reached)" : ""} · ${walls.length} wall${walls.length === 1 ? '' : 's'}${h ? `, ceiling ${feet(h)}` : ''}.`;
   el('download').onclick = save;
 }
 
@@ -587,4 +622,8 @@ function save(): void {
   status('Saved to your downloads.');
 }
 
+el('replay').addEventListener('click', async () => {
+  const { openReplay } = await import('./replay-page.js');
+  openReplay();
+});
 el('start').addEventListener('click', () => void start().catch((e: Error) => { status(`It could not start: ${e.message}`); el<HTMLButtonElement>('start').disabled = false; }));

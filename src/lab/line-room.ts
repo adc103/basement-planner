@@ -78,6 +78,11 @@ export class LineRoom {
     return this.solve(this.withLine(l)).at(-1)!;
   }
 
+  /** Same placement and undo slot, only its measured extent changed. */
+  replaceLast(line: LockedLine): void {
+    if (this.lines.length) this.lines[this.lines.length-1] = line;
+  }
+
   /** Takes away the wall locked last. One it had replaced stays gone. */
   undo(): void {
     this.lines = this.lines.slice(0, -1);
