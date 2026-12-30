@@ -21,6 +21,7 @@ import { ease, GlideLine } from './glide.js';
 import { DepthHistory, LineFit } from './line-fit.js';
 import { endAt, refineEnds, setEnd, SHORTEST, LineRoom, type LockedLine, type P2, type RoomWall } from './line-room.js';
 import { Beam, Stroke } from './stroke.js';
+import { WallOrigin } from './wall-origin.js';
 import { WristDock, type DockButton } from './wrist-dock.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -110,7 +111,7 @@ async function start(): Promise<void> {
   // Like the app: an unbounded space, so Quest draws no boundary.
   const session = await xr.requestSession('immersive-ar', {
     requiredFeatures: ['local-floor'],
-    optionalFeatures: ['unbounded', 'depth-sensing', 'hand-tracking', 'layers'],
+    optionalFeatures: ['unbounded', 'anchors', 'depth-sensing', 'hand-tracking', 'layers'],
     depthSensing: { usagePreference: ['gpu-optimized', 'cpu-optimized'], dataFormatPreference: ['float32', 'unsigned-short', 'luminance-alpha'] },
   } as unknown as XRSessionInit);
   const features = (session as unknown as { enabledFeatures?: string[] }).enabledFeatures;
@@ -163,7 +164,8 @@ async function start(): Promise<void> {
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
   let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
   const history = new DepthHistory();
-  let resets = level.resets;
+  let resets = level.resets, origin: WallOrigin | null = null;
+  let restoring = false, resetAt = 0, aligned = false;
   let editing = false, startedAt = 0;
   let draft: LockedLine | null = null, evidence: [boolean, boolean] = [false, false];
   const progress = [0, 0];
@@ -257,6 +259,7 @@ async function start(): Promise<void> {
     hand.addEventListener('selectstart' as never, () => { pressing = true; if (hand === aiming) pressedButton = over; pulled = performance.now(); });
     hand.addEventListener('selectend' as never, () => { pressing = false; pressedButton = null; });
     hand.addEventListener('select' as never, () => {
+      if (!aligned || level.resets !== resets) return;
       const at = since(), side = sideOf(hand);
       if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
       point(performance.now(), 0);
@@ -342,9 +345,38 @@ async function start(): Promise<void> {
     if (resets !== level.resets) {
       resets = level.resets;
       history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
+      aligned = false; resetAt = now; restoring = room.count > 0;
+      spot.on = 'none'; over = null; pressedButton = null; pressing = false;
+      events.push({ at: since(), reset: resets });
+      if (!restoring) { origin?.dispose(); origin = null; }
       say('Tracking reset. Aim again.');
     }
-    const viewer = frame.getViewerPose(renderer.xr.getReferenceSpace()!), view = viewer?.views[0];
+    // Never overlay stale coordinates or mix them into the next measurement.
+    if (restoring && now - resetAt > 10000) {
+      trouble = 'Tracking could not be restored. Your locked walls are available below.';
+      renderer.setAnimationLoop(null);
+      void session.end();
+      return;
+    }
+    if (!level.ready) return;
+    const base = renderer.xr.getReferenceSpace()!;
+    if (!origin) {
+      origin = new WallOrigin();
+      origin.start(frame, (level.localFloor as unknown as XRReferenceSpace | null) ?? base);
+    }
+    if (restoring) {
+      const space = origin.restore(frame, base);
+      if (!space) return;
+      renderer.xr.setReferenceSpace(space);
+      restoring = false;
+      events.push({ at: since(), restored: resets, correction: origin.correction });
+      say('Walls realigned. Aim again.');
+      // Three already sampled the cameras and controllers in the old space this frame.
+      return;
+    }
+    origin.calibrate(frame);
+    aligned = true;
+    const viewer = frame.getViewerPose(base), view = viewer?.views[0];
     if (viewer && view) {
       // Turning fast, the picture and the head's place no longer go together.
       const { orientation: r, position: s } = viewer.transform;
@@ -496,9 +528,12 @@ async function start(): Promise<void> {
     ended = true;
     renderer.setAnimationLoop(null);
     Object.assign(depthReport, { trouble, none, upVotes: up, downVotes: down, ua: navigator.userAgent, features });
+    origin?.dispose();
+    leveller.update(null, null);
     feedback.dispose();
     renderer.dispose();
     finish();
+    if (trouble) status(trouble);
   });
   await renderer.xr.setSession(session);
   status('');
