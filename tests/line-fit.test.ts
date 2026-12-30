@@ -106,3 +106,21 @@ describe('a wall followed along one height', () => {
     expect(f.h).toBe(2.36);
   });
 });
+
+it('keeps a genuinely angled return when the seam itself has no depth', () => {
+  const f = new LineFit([0, 1.9, -2], [0, 1]);
+  for (const yaw of [0, -0.45, -0.7]) {
+    const v = look(yaw);
+    for (let col = 0; col < w; col++) {
+      const dx = ((col + 0.5) / 80 - 1 + projection[8]) / projection[0];
+      const x = v.pose[0] * dx - v.pose[8], z = v.pose[2] * dx - v.pose[10];
+      // Front z = -2, side x = 1.5 + 0.25 (z + 2). Mask 10 cm at the joint.
+      const d = Math.min(z < 0 ? -2 / z : Infinity, x > 0.25 * z ? 2 / (x - 0.25 * z) : Infinity);
+      for (let row = 0; row < h; row++) v.depth[row * w + col] = Math.hypot(x * d - 1.5, z * d + 2) < 0.1 ? 0 : d;
+    }
+    f.add(v);
+  }
+  expect(f.corners()).toEqual([true, false]);
+  expect(Math.abs(f.line().a[0] - 1.5)).toBeLessThan(0.03);
+  expect(f.line().next[0]![0]).toBeGreaterThan(1.7);
+});

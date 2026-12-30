@@ -31,6 +31,7 @@ export class LineFit {
   private readonly az: number;
   /** The facing it started with, into the room; the line is measured from it. */
   private readonly n0: [number, number];
+  private readonly scratch = new Float32Array(KEEP);
   private readonly bins: Float32Array[] = [];
   private readonly counts: Uint16Array;
   private readonly grid: Uint16Array | null;
@@ -68,6 +69,9 @@ export class LineFit {
         if (!(dd > 0.3 && dd < 6)) continue;
         const up = dd * (m1 * across[c]! + base) + m13;
         if (up > BAND || up < -BAND) continue;
+        // During the sweep, use the central +/-45 degrees horizontally. Outer rays
+        // distorted the fitted angle in Quest captures. Keep full coverage for aiming.
+        if (this.grid && Math.abs(across[c]!) > 1) continue;
         const x = dd * across[c]!, y = dd * rise, z = -dd;
         const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]! - this.ax, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]! - this.az;
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
@@ -107,7 +111,11 @@ export class LineFit {
     for (let k = lo; k <= hi; k++) {
       const n = Math.min(this.counts[k]!, KEEP);
       if (n < SEEN) continue;
-      const s = Array.from(this.bins[k]!.subarray(0, n)).sort((x, y) => x - y);
+      // Sort a copy so the rolling history stays in capture order.
+      const s = this.scratch;
+      s.set(this.bins[k]!);
+      if (n < KEEP) s.fill(Infinity, n);
+      s.sort();
       T.push((k + 0.5) * BIN - REACH); S.push(s[n >> 1]!);
     }
     if (T.length < 3) { if (T.length) this.a = S.reduce((x, y) => x + y, 0) / S.length; return; }
@@ -133,24 +141,39 @@ export class LineFit {
    * fold or a lamp is not one. The corner is where the two lines cross, not where this wall's points ran out.
    */
   private across(end: number): Side | null {
-    const grid = this.grid, pts: [number, number, number][] = [];
+    const grid = this.grid, pts: [number, number, number, number][] = [];
     if (!grid) return null;
     for (let k = Math.max(0, Math.floor((end - AROUND + REACH) / FINE_T)); k < Math.min(GRID_T, (end + AROUND + REACH) / FINE_T); k++)
       for (let j = 0; j < GRID_S; j++) {
         if (grid[k * GRID_S + j]! < 2) continue;
         const t = (k + 0.5) * FINE_T - REACH, s = (j + 0.5) * FINE_S + LOW_S;
-        if (s - this.a - this.b * t > 0.12) pts.push([t, s, j]);
+        if (s - this.a - this.b * t > 0.12) pts.push([t, s, j, Math.min(16, grid[k * GRID_S + j]!)]);
       }
     if (pts.length < 12) return null;
     const rows = new Uint8Array(GRID_S);
     let c = 0, k = 0, best = 0, seed = 12345;
-    const pick = () => pts[(seed = (seed * 1103515245 + 12345) & 0x7fffffff) % pts.length]!;
+    const pick = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return pts[Math.floor((seed / 0x100000000) * pts.length)]!;
+    };
+    // Score by distinct 3 cm rows. Repeated support breaks ties without letting one dense patch win.
     const tally = (c0: number, k0: number) => {
       rows.fill(0);
-      for (const [t, s, j] of pts) if (Math.abs(t - c0 - k0 * s) < THIN) rows[j] = 1;
-      let n = 0; for (const r of rows) n += r;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i]!;
+        if (Math.abs(p[0] - c0 - k0 * p[1]) < THIN) rows[p[2]] = Math.max(rows[p[2]]!, p[3]);
+      }
+      let n = 0;
+      for (let i = 0; i < rows.length; i++) if (rows[i]) n += 1 + rows[i]! / 16;
       return n;
     };
+    // Test square returns at fixed intervals before sampling arbitrary slopes. An angled
+    // wall still wins when it explains substantially more of the measured surface.
+    for (let t = end - AROUND; t <= end + AROUND; t += FINE_T / 2) {
+      const c0 = t + this.b * (this.a + this.b * t), n = tally(c0, -this.b);
+      if (n > best) { best = n; c = c0; k = -this.b; }
+    }
+    best *= 1.15;
     for (let tries = 0; tries < 120; tries++) {
       const p = pick(), q = pick();
       if (Math.abs(p[1] - q[1]) < 0.2) continue;
@@ -162,12 +185,18 @@ export class LineFit {
     if (best * FINE_S < LONG) return null;
     for (let it = 0; it < 3; it++) {
       let n = 0, st = 0, ss = 0, sts = 0, sss = 0;
-      for (const [t, s] of pts) if (Math.abs(t - c - k * s) < THIN) { n++; st += t; ss += s; sts += t * s; sss += s * s; }
+      for (const [t, s, , w] of pts) if (Math.abs(t - c - k * s) < THIN) {
+        n += w; st += w * t; ss += w * s; sts += w * t * s; sss += w * s * s;
+      }
+      if (k === -this.b && n) { c = (st - k * ss) / n; continue; }
       const den = n * sss - ss * ss;
       if (den < 1e-6) break;
       k = (n * sts - st * ss) / den; c = (st - k * ss) / n;
     }
     tally(c, k);
+    let support = 0;
+    for (const row of rows) if (row) support++;
+    if (support * FINE_S < LONG) return null;
     // From this wall outward, up to the first real break.
     const from = (this.a + this.b * end - LOW_S) / FINE_S;
     let first = -1, last = -1;

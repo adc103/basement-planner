@@ -72,12 +72,11 @@ class WallView {
     this.age += dt;
     this.line.step(dt, 9);
     const { a, b, n } = this.line, k = reducedMotion() ? 1 : 1 - (1 - Math.min(1, this.age / 0.45)) ** 3;
-    const low = this.from * (1 - k), high = this.from + (top() - this.from) * k, lift = 0.012;
+    const low = this.from * (1 - k), high = this.from + (top() - this.from) * k;
     this.n.set(n[0], 0, n[1]);
     const [p, q, r, s] = this.v as [Vector3, Vector3, Vector3, Vector3];
-    // Pulled in at the ends as much as off the wall, so two walls' outlines meet in one line at their corner.
-    const l = this.line.length || 1, ux = (b[0] - a[0]) / l * lift, uz = (b[1] - a[1]) / l * lift;
-    p.set(a[0] + n[0] * lift + ux, low, a[1] + n[1] * lift + uz); q.set(b[0] + n[0] * lift - ux, low, b[1] + n[1] * lift - uz);
+    // These overlays have depth testing disabled. Keep every edge on the measured face.
+    p.set(a[0], low, a[1]); q.set(b[0], low, b[1]);
     r.copy(q).setY(high); s.copy(p).setY(high);
     this.x.subVectors(q, p); this.y.set(0, high - low, 0);
     this.pane.matrix.copy(this.m.makeBasis(this.x, this.y, this.n).setPosition((p.x + q.x) / 2, (low + high) / 2, (p.z + q.z) / 2));
@@ -90,8 +89,8 @@ class WallView {
     for (const i of [0, 1] as const) {
       const to = this.next[i], end = i ? b : a, way = i ? -1 : 1;
       if (!to) { this.hints[i]!.hide(); continue; }
-      p.set(end[0] + ux * way + n[0] * lift, this.from, end[1] + uz * way + n[1] * lift); q.set(to[0] + ux * way, this.from, to[1] + uz * way);
-      this.x.set(ux * way, 0, uz * way).normalize();
+      p.set(end[0], this.from, end[1]); q.set(to[0], this.from, to[1]);
+      this.x.set((b[0] - a[0]) * way, 0, (b[1] - a[1]) * way).normalize();
       this.hints[i]!.set('dash', DASH).set('gap', GAP).set('opacity', 0.8 * k).set('fadeB', 0.5).place(p, q, this.x, half * 1.1);
     }
   }
@@ -165,6 +164,24 @@ async function start(): Promise<void> {
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
   let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
+  const ends: [P2, P2] = [[0, 0], [0, 0]], here: P2 = [0, 0], facing: P2 = [0, 0];
+  let canLock = false, evidence: [boolean, boolean] = [false, false], measuredAt = -Infinity;
+  const preview = (fit: LineFit) => {
+    const raw = fit.line();
+    canLock = fit.span() >= SHORTEST;
+    const l = canLock ? room.preview(raw) : raw;
+    ends[0] = l.a; ends[1] = l.b;
+    // Joining the room can extend a line across an unseen gap. Only a measured
+    // return close to the displayed end is evidence for hands-free locking.
+    evidence = fit.corners();
+    for (const i of [0, 1] as const) {
+      const p = i ? raw.b : raw.a;
+      if (Math.hypot(p[0] - ends[i][0], p[1] - ends[i][1]) > 0.15) evidence[i] = false;
+    }
+    runNext = l.next ?? [null, null];
+    measuredAt = performance.now();
+    return l;
+  };
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
@@ -252,7 +269,7 @@ async function start(): Promise<void> {
         return;
       }
       if (going) {
-        if (going.span() >= SHORTEST) return lock('trigger');
+        if (canLock) return lock('trigger');
         feedback.emit('error', side);
         return say('Look along the wall a little more');
       }
@@ -263,9 +280,10 @@ async function start(): Promise<void> {
       }
       // What was showing is what you get.
       going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top());
+      canLock = false; evidence = [false, false]; measuredAt = -Infinity; runNext = [null, null];
       if (newest) going.add(newest);
-      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
-      watch = new EndWatch(); runNext = [null, null];
+      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
+      watch = new EndWatch();
       hint = '';
       events.push({ at, start: { o: [...oa], d: [...da], h: going.h } });
       feedback.emit('tap', side);
@@ -283,10 +301,9 @@ async function start(): Promise<void> {
     if (flip === null) return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     if (!going) return;
+    const before = going.pictures;
     going.add(newest);
-    if (!(going.span() > 0)) return;
-    const l = going.line();
-    run.aim(l); runNext = l.next;
+    if (going.pictures > before && going.span() > 0) run.aim(preview(going));
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
@@ -338,9 +355,9 @@ async function start(): Promise<void> {
 
     // An end is done once it has been looked at, not just seen in passing; both, and the wall locks.
     if (going && run.shown) {
-      const l = going.line();
-      if (watch.look([head.x, head.z], [forward.x, forward.z], [l.a, l.b], going.corners(), dt)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
-      if (watch.both && going.span() >= SHORTEST) lock('corners');
+      here[0] = head.x; here[1] = head.z; facing[0] = forward.x; facing[1] = forward.z;
+      if (watch.look(here, facing, ends, evidence, dt, performance.now() - measuredAt < 250)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+      if (watch.both && canLock) lock('corners');
     }
 
     // The beam and where it lands.
@@ -361,7 +378,7 @@ async function start(): Promise<void> {
     ring.visible = dot.visible && flat > 0.02 && onWall;
     if (ring.visible) {
       const w = going ? run : aim;
-      ring.position.set(spot.p.x + w.n[0] * 0.01, spot.p.y, spot.p.z + w.n[1] * 0.01);
+      ring.position.copy(spot.p);
       ring.rotation.set(0, Math.atan2(w.n[0], w.n[1]), 0);
       ring.scale.setScalar(far * (0.7 + 0.3 * flat) * (1 + 0.7 * punch * punch));
       ring.material.opacity = 0.9 * flat * (1 - 0.5 * punch); ring.material.color.copy(dot.material.color);
@@ -372,7 +389,7 @@ async function start(): Promise<void> {
     if (!going && onWall) lockedHeight = spot.p.y;
     if (aim.shown) {
       n3.set(aim.n[0], 0, aim.n[1]);
-      a3.set(aim.a[0] + aim.n[0] * 0.012, lockedHeight, aim.a[1] + aim.n[1] * 0.012); b3.set(aim.b[0] + aim.n[0] * 0.012, lockedHeight, aim.b[1] + aim.n[1] * 0.012);
+      a3.set(aim.a[0], lockedHeight, aim.a[1]); b3.set(aim.b[0], lockedHeight, aim.b[1]);
       dashes(guide, a3, b3, far).set('opacity', aimAlpha).set('fadeA', 0.35).set('fadeB', 0.35).place(a3, b3, n3, 0.0035 * far);
     } else guide.hide();
     if (!onWall && now - foundAt > 600 && aimAlpha < 0.02) aim.clear();
@@ -381,21 +398,23 @@ async function start(): Promise<void> {
     if (going && run.shown) {
       const h = going.h, wide = widen(head.distanceTo(c3.set((run.a[0] + run.b[0]) / 2, h, (run.a[1] + run.b[1]) / 2)));
       n3.set(run.n[0], 0, run.n[1]);
-      a3.set(run.a[0] + run.n[0] * 0.012, h, run.a[1] + run.n[1] * 0.012); b3.set(run.b[0] + run.n[0] * 0.012, h, run.b[1] + run.n[1] * 0.012);
+      a3.set(run.a[0], h, run.a[1]); b3.set(run.b[0], h, run.b[1]);
       solid.place(a3, b3, n3, 0.0055 * wide);
       const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
-      [a3, b3].forEach((end, i) => {
+      for (let i = 0; i < 2; i++) {
+        const end = i ? b3 : a3;
         const way = i ? 1 : -1;
         // The post at a corner grows from the line while you look at it, and stands full height when it is done.
         const held = watch.held[i as 0 | 1];
-        if (held > 0) {
-          // The dashes turn the corner, along the wall that was found there.
+        if (evidence[i]) {
+          // Turn the dashes as soon as the corner is measured. Never point through it.
           const to = runNext[i];
           if (to) {
-            label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0] + label.x * 0.012, h, to[1] + label.z * 0.012);
-            leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', 0).set('fadeB', 0.5).set('opacity', held).place(end, c3, label, 0.0035 * wide);
+            label.set((a3.x - b3.x) * way, 0, (a3.z - b3.z) * way).normalize(); c3.set(to[0], h, to[1]);
+            leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', 0).set('fadeB', 0.5).set('opacity', 0.4 + 0.6 * held).place(end, c3, label, 0.0035 * wide);
           } else leads[i]!.hide();
-          const w = wide * 1.0;
+          if (!held) { posts[i]!.hide(); continue; }
+          const w = wide;
           label.copy(end).setY(h * (1 - held)); c3.copy(end).setY(h + (top() - h) * held);
           posts[i]!.set('dash', DASH * w).set('gap', GAP * w).set('fadeA', 0.3).set('fadeB', 0.1).place(label, c3, n3, 0.004 * w);
         } else {
@@ -403,7 +422,7 @@ async function start(): Promise<void> {
           c3.set(end.x + (b3.x - a3.x) / l * LEAD * way, h, end.z + (b3.z - a3.z) / l * LEAD * way);
           leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', march).set('fadeB', LEAD).set('opacity', 1).place(end, c3, n3, 0.0035 * wide);
         }
-      });
+      }
     } else for (const x of [solid, ...leads, ...posts]) x.hide();
     for (const w of walls) w.update(dt, head);
 
@@ -412,6 +431,8 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
+      : going && run.shown && canLock && (watch.done(0) || watch.done(1)) && !evidence[watch.done(0) ? 1 : 0]
+        ? 'Look to the other end. No corner? Pull to finish.'
       : going ? (watch.done(0) || watch.done(1) ? 'Now look to the other end' : 'Look to one end of the wall, then the other')
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
     let slots = 0;

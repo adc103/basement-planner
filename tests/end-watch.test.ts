@@ -35,3 +35,14 @@ describe('looking to the ends of a wall', () => {
     expect(w.done(0)).toBe(false);
   });
 });
+
+it('cannot complete on stale depth or retain a corner that disappeared', () => {
+  const w = new EndWatch();
+  run(w, to(ends[0]), 0.2);
+  w.look([0, 0], to(ends[0]), ends, [true, true], 0.2, false);
+  expect(w.held[0]).toBe(0);
+  run(w, to(ends[0]), 0.5);
+  expect(w.done(0)).toBe(true);
+  run(w, to(ends[1]), 0.5, ends, [false, true]);
+  expect(w.both).toBe(false);
+});

@@ -33,7 +33,16 @@ export class LineRoom {
 
   /** Adds a wall. Locked again on a wall already there, it takes that one's place. */
   add(l: LockedLine): void {
-    this.lines = [...this.lines.filter((k) => !same(k, l)), l];
+    this.lines = this.withLine(l);
+  }
+
+  private withLine(l: LockedLine): LockedLine[] {
+    return [...this.lines.filter((k) => !same(k, l)), l];
+  }
+
+  /** Solve the candidate exactly as add would, without touching the locked measurements. */
+  preview(l: LockedLine): RoomWall {
+    return this.solve(this.withLine(l)).at(-1)!;
   }
 
   /** Takes away the wall locked last. One it had replaced stays gone. */
@@ -42,14 +51,20 @@ export class LineRoom {
   }
 
   walls(): RoomWall[] {
-    const ls = this.squared();
+    return this.solve(this.lines);
+  }
+
+  private solve(lines: LockedLine[]): RoomWall[] {
+    const ls = this.squared(lines);
     return ls.map((l, i) => {
-      const ends = [l.a, l.b].map((end) => {
+      const ends = [l.a, l.b].map((end, index) => {
         let best: P2 | null = null, cost = Infinity;
         ls.forEach((k, j) => {
           const x = i === j ? null : cross(l, k);
           if (!x) return;
           const mine = dist(x, end), theirs = Math.min(dist(x, k.a), dist(x, k.b));
+          // A short segment must never spend both ends on the same intersection.
+          if (mine >= dist(x, index ? l.a : l.b)) return;
           if (mine > MEET || theirs > MEET || mine + theirs >= cost) return;
           best = x; cost = mine + theirs;
         });
@@ -60,14 +75,14 @@ export class LineRoom {
   }
 
   /** Each line turned about its middle to the room's own direction, when it is nearly along or across it. */
-  private squared(): LockedLine[] {
-    if (!this.lines.length) return [];
+  private squared(lines: LockedLine[]): LockedLine[] {
+    if (!lines.length) return [];
     const angle = (l: LockedLine) => Math.atan2(l.n[1], l.n[0]);
-    const longest = this.lines.reduce((p, q) => (len(q) > len(p) ? q : p));
+    const longest = lines.reduce((p, q) => (len(q) > len(p) ? q : p));
     let base = angle(longest), turn = 0, weight = 0;
-    for (const l of this.lines) { const d = offSquare(angle(l), base); if (Math.abs(d) < SQUARE) { turn += d * len(l); weight += len(l); } }
+    for (const l of lines) { const d = offSquare(angle(l), base); if (Math.abs(d) < SQUARE) { turn += d * len(l); weight += len(l); } }
     base += turn / weight;
-    return this.lines.map((l) => {
+    return lines.map((l) => {
       const d = offSquare(angle(l), base);
       if (Math.abs(d) >= SQUARE) return l;
       const t = angle(l) - d, n: P2 = [Math.cos(t), Math.sin(t)], h = len(l) / 2, mx = (l.a[0] + l.b[0]) / 2, mz = (l.a[1] + l.b[1]) / 2;
