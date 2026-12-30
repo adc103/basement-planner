@@ -7,25 +7,29 @@
     <link rel="icon" href="data:," />
     <title>Wall line test</title>
     <style>
-      body { margin: 0; background: #17191c; color: #e9ebee; font: 18px/1.5 system-ui, sans-serif; }
-      main { max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; }
-      h1 { font-size: 30px; margin: 0 0 8px; }
+      :root { color-scheme: light; }
+      body { margin: 0; background: #edf1eb; color: #19382d; font: 18px/1.5 system-ui, sans-serif; }
+      main { max-width: 720px; margin: 0 auto; padding: 36px 20px 60px; }
+      h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
       h2 { font-size: 21px; margin: 32px 0 8px; }
-      button { font: 600 19px system-ui; padding: 14px 26px; border: 0; border-radius: 28px; background: #2f9f83; color: #fff; }
-      button:disabled { background: #44484d; color: #9da2a8; }
-      textarea { width: 100%; box-sizing: border-box; min-height: 90px; font: inherit; border-radius: 12px; padding: 12px; background: #24272b; color: inherit; border: 1px solid #44484d; }
-      .quiet { color: #a9aeb5; }
-      #map svg { width: 100%; height: auto; background: #202327; border-radius: 12px; }
+      button { font: 600 19px system-ui, sans-serif; padding: 14px 26px; border: 1px solid #245c46; border-radius: 9px; background: #245c46; color: #fff; cursor: pointer; }
+      button:hover:not(:disabled) { background: #1c4a38; }
+      button:disabled { opacity: .5; cursor: default; }
+      textarea { width: 100%; box-sizing: border-box; min-height: 90px; font: inherit; border-radius: 9px; padding: 12px; background: #fff; color: inherit; border: 1px solid #c4d2c6; }
+      .quiet { color: #52695f; }
+      #map svg { width: 100%; height: auto; background: #fff; border: 1px solid #c4d2c6; border-radius: 9px; box-sizing: border-box; }
       ol { padding-left: 24px; }
+      li { margin-bottom: 6px; }
     </style>
   </head>
   <body>
     <main>
       <h1>Wall line test</h1>
       <ol>
-        <li><b>Aim</b> high on a wall, above curtains and furniture. A white line shows where the wall is.</li>
+        <li><b>Aim</b> high on a wall, above curtains and furniture. A dashed line shows where the wall is.</li>
         <li><b>Pull the trigger</b> (or pinch), then look to both ends of the wall. It locks by itself at the corners. If it doesn't, pull again.</li>
         <li>Do the same for each wall, in any order. The corners join up. To redo a wall, lock it again.</li>
+        <li>Raise your left wrist for <b>Undo</b> and <b>Done</b>.</li>
       </ol>
       <p class="quiet">This page is on its own: it cannot change your plans.</p>
       <p><button id="start" type="button">Start</button></p>

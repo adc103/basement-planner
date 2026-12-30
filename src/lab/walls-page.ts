@@ -1,28 +1,40 @@
 /**
- * A test on its own page (walls.html), apart from the app: aim at a wall and a level line shows where it is. Pull the
- * trigger (or pinch), look to both ends, and the wall locks. It keeps a recording, so it can be worked on without the
- * headset.
+ * A test on its own page (walls.html), apart from the app: aim at a wall and a dashed line shows where it is. Pull the
+ * trigger (or pinch), look to both ends, and the wall locks. It looks and feels like the app: same colors, wrist menu,
+ * labels and ticks. It keeps a recording, so it can be worked on without the headset.
  */
 import {
-  BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera,
-  PlaneGeometry, Quaternion, Raycaster, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Object3D,
+  DoubleSide, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RingGeometry, Scene, SphereGeometry,
+  Vector3, WebGLRenderer, type Object3D,
 } from '@iwsdk/core';
 import { strToU8, zipSync } from 'fflate';
 import { FloorLeveller, type FloorSpaceState, type LevelFrame, type LevelSession, type LevelSpace } from '../app/floor-level.js';
+import { formatLength } from '../core/units.js';
+import { feedback } from '../input/feedback.js';
+import { DimensionHUD } from '../ui/dimension-hud.js';
+import { reducedMotion } from '../ui/motion-preference.js';
+import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
+import { ease, GlideLine } from './glide.js';
 import { LineFit } from './line-fit.js';
-import { LineRoom, type RoomWall } from './line-room.js';
+import { LineRoom, type P2, type RoomWall } from './line-room.js';
+import { Beam, Stroke } from './stroke.js';
+import { WristDock, type DockButton } from './wrist-dock.js';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = (t: string) => { el('status').textContent = t; };
-const feet = (m: number) => { const i = Math.round(m / 0.0254); return `${Math.floor(i / 12)}' ${i % 12}"`; };
+const feet = (m: number) => formatLength(m / 0.0254, 2);
 const long = (w: RoomWall) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
 
-const EVERY_MS = 200, MOST = 900;
+/** Depth is looked at this often, and kept for the recording this often, ms. */
+const EVERY_MS = 90, KEEP_MS = 200, MOST = 900;
 /** A line shorter than this can't be locked. */
 const SHORTEST = 0.6;
-const WHITE = 0xffffff, YELLOW = 0xffe14a, GREEN = 0x46e2bc;
+/** Dashes as the app draws its guides. */
+const DASH = 0.05, GAP = 0.03;
+/** How far the dashes run on past an end still to be looked at. */
+const LEAD = 0.9;
 
 interface Taken extends RawDepth { at: number; head: number[] }
 const taken: Taken[] = [];
@@ -31,55 +43,52 @@ const room = new LineRoom();
 const ceiling = new CeilingFinder();
 const top = () => ceiling.height() ?? 2.4;
 
-/** Text on a dark card, painted again only when it changes. */
-class Card {
-  readonly mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  private readonly canvas = document.createElement('canvas');
-  private readonly texture: CanvasTexture;
-  private drawn = '';
-  constructor(readonly w: number, readonly h: number, meters: number, order: number) {
-    this.canvas.width = w; this.canvas.height = h;
-    this.texture = new CanvasTexture(this.canvas);
-    this.texture.colorSpace = SRGBColorSpace;
-    this.mesh = new Mesh(new PlaneGeometry(meters, (meters * h) / w), new MeshBasicMaterial({ map: this.texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
-    this.mesh.renderOrder = order;
-  }
-  draw(key: string, paint: (c: CanvasRenderingContext2D) => void): void {
-    if (key === this.drawn) return;
-    this.drawn = key;
-    const c = this.canvas.getContext('2d')!;
-    c.clearRect(0, 0, this.w, this.h);
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    paint(c);
-    this.texture.needsUpdate = true;
-  }
-}
-const pill = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = fill; c.fill(); };
+const MINT = ROOM_COLOR.aligned, YELLOW = ROOM_COLOR.held, BLUE = ROOM_COLOR.pick, GRAY = ROOM_COLOR.neutral;
 
-/** Flat shapes in one color, seen from both sides and through things. */
-class Shape {
-  readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
-  constructor(color: number, opacity: number, order: number) {
-    this.mesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color, transparent: true, opacity, side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }));
-    this.mesh.renderOrder = order; this.mesh.frustumCulled = false; this.mesh.visible = false;
-  }
-  set(points: number[], color?: number): void {
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = new BufferGeometry();
-    this.mesh.geometry.setAttribute('position', new Float32BufferAttribute(points, 3));
-    this.mesh.visible = points.length > 0;
-    if (color !== undefined) this.mesh.material.color.setHex(color);
-  }
-}
-/** An upright rectangle on a wall, from one spot along it to another, between two heights. */
-function upright(out: number[], w: { a: [number, number]; b: [number, number]; n: [number, number] }, t0: number, t1: number, y0: number, y1: number): void {
-  const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, ux = (w.b[0] - w.a[0]) / l, uz = (w.b[1] - w.a[1]) / l;
-  const ox = w.a[0] + w.n[0] * 0.015, oz = w.a[1] + w.n[1] * 0.015;
-  const ax = ox + ux * t0, az = oz + uz * t0, bx = ox + ux * t1, bz = oz + uz * t1;
-  out.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y0, az, bx, y1, bz, ax, y1, az);
-}
+/** Lines keep about the same width to the eye from across the room. */
+const widen = (distance: number) => Math.min(2.6, Math.max(1, distance / 1.6));
 
-const BUTTONS = [{ id: 'undo', x: 40, w: 460, text: 'Undo' }, { id: 'done', x: 524, w: 460, text: 'Done' }] as const;
+/** A locked wall: a mint pane with its outline, opening up and down from the line it was locked on. */
+class WallView {
+  readonly line = new GlideLine();
+  private readonly pane = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: MINT, transparent: true, opacity: 0.14, depthTest: false, depthWrite: false, side: DoubleSide }));
+  private readonly sides = [0, 1, 2, 3].map(() => new Stroke(MINT, 3));
+  private age = 0;
+  private readonly v = [0, 1, 2, 3].map(() => new Vector3());
+  private readonly n = new Vector3();
+  private readonly m = new Matrix4();
+  private readonly x = new Vector3();
+  private readonly y = new Vector3();
+  constructor(private readonly scene: Scene, w: RoomWall, private readonly from: number) {
+    this.pane.renderOrder = 1; this.pane.matrixAutoUpdate = false; this.pane.frustumCulled = false;
+    scene.add(this.pane, ...this.sides.map((s) => s.mesh));
+    this.line.aim(w);
+  }
+  update(dt: number, head: Vector3): void {
+    this.age += dt;
+    this.line.step(dt, 9);
+    const { a, b, n } = this.line, k = reducedMotion() ? 1 : 1 - (1 - Math.min(1, this.age / 0.45)) ** 3;
+    const low = this.from * (1 - k), high = this.from + (top() - this.from) * k, lift = 0.012;
+    this.n.set(n[0], 0, n[1]);
+    const [p, q, r, s] = this.v as [Vector3, Vector3, Vector3, Vector3];
+    // Pulled in at the ends as much as off the wall, so two walls' outlines meet in one line at their corner.
+    const l = this.line.length || 1, ux = (b[0] - a[0]) / l * lift, uz = (b[1] - a[1]) / l * lift;
+    p.set(a[0] + n[0] * lift + ux, low, a[1] + n[1] * lift + uz); q.set(b[0] + n[0] * lift - ux, low, b[1] + n[1] * lift - uz);
+    r.copy(q).setY(high); s.copy(p).setY(high);
+    this.x.subVectors(q, p); this.y.set(0, high - low, 0);
+    this.pane.matrix.copy(this.m.makeBasis(this.x, this.y, this.n).setPosition((p.x + q.x) / 2, (low + high) / 2, (p.z + q.z) / 2));
+    this.pane.matrixWorldNeedsUpdate = true;
+    // A brighter moment as it lands.
+    this.pane.material.opacity = 0.14 + 0.26 * Math.max(0, 1 - this.age / 0.7);
+    const half = 0.003 * widen(Math.abs((head.x - a[0]) * n[0] + (head.z - a[1]) * n[1]));
+    this.sides[0]!.place(p, q, this.n, half); this.sides[1]!.place(s, r, this.n, half);
+    this.sides[2]!.place(p, s, this.n, half); this.sides[3]!.place(q, r, this.n, half);
+  }
+  dispose(): void {
+    this.scene.remove(this.pane); this.pane.geometry.dispose(); this.pane.material.dispose();
+    for (const s of this.sides) s.dispose();
+  }
+}
 
 async function start(): Promise<void> {
   el<HTMLButtonElement>('start').disabled = true;
@@ -109,119 +118,148 @@ async function start(): Promise<void> {
     log: (message) => console.info(message),
   }, level);
 
+  feedback.unlock();
   const began = performance.now(), since = () => Math.round(performance.now() - began);
+  feedback.attach(session);
+  session.addEventListener('selectstart', feedback.unlock);
   const scene = new Scene(), camera = new PerspectiveCamera();
-  const lineShape = new Shape(WHITE, 0.95, 7), fill = new Shape(GREEN, 0.18, 1), edges = new Shape(GREEN, 0.95, 2);
-  scene.add(lineShape.mesh, fill.mesh, edges.mesh);
-  const labels = Array.from({ length: 16 }, () => { const c = new Card(384, 112, 0.34, 5); c.mesh.visible = false; scene.add(c.mesh); return c; });
-  const lineLabel = new Card(384, 112, 0.34, 8);
-  lineLabel.mesh.visible = false; scene.add(lineLabel.mesh);
-  const panel = new Card(1024, 340, 0.5, 10);
-  scene.add(panel.mesh);
-  const tip = new Mesh(new SphereGeometry(0.009), new MeshBasicMaterial({ color: WHITE, depthTest: false }));
-  tip.renderOrder = 12; tip.visible = false; scene.add(tip);
+  const beam = new Beam(24), dock = new WristDock(28), hud = new DimensionHUD(14), chip = new DimensionHUD(1);
+  // The wall you aim at; the part of it seen so far; what is left to look at either way; and the corners reached.
+  const guide = new Stroke(GRAY, 20).set('dash', DASH).set('gap', GAP), solid = new Stroke(YELLOW, 22);
+  const leads = [0, 1].map(() => new Stroke(GRAY, 20).set('dash', DASH).set('gap', GAP));
+  const posts = [0, 1].map(() => new Stroke(MINT, 21).set('dash', DASH).set('gap', GAP));
+  const dot = new Mesh(new SphereGeometry(0.012, 20, 14), new MeshBasicMaterial({ color: BLUE, depthTest: false, transparent: true, toneMapped: false }));
+  const ring = new Mesh(new RingGeometry(0.03, 0.036, 48), new MeshBasicMaterial({ color: BLUE, depthTest: false, transparent: true, toneMapped: false, side: DoubleSide }));
+  dot.renderOrder = 32; ring.renderOrder = 31;
+  for (const x of [dot, ring]) { x.visible = false; x.frustumCulled = false; }
+  scene.add(beam.mesh, guide.mesh, solid.mesh, ...leads.map((x) => x.mesh), ...posts.map((x) => x.mesh), dot, ring, dock.mesh, hud.root, chip.root);
+  type Side = 'left' | 'right';
+  const sides: Side[] = ['left', 'right'];
   const hands = [0, 1].map((i) => {
-    const c = renderer.xr.getController(i);
-    const beam = new Line(new BufferGeometry().setFromPoints([new Vector3(), new Vector3(0, 0, -1)]), new LineBasicMaterial({ color: WHITE, transparent: true, opacity: 0.6, depthTest: false }));
-    beam.renderOrder = 11; beam.scale.z = 0.6;
-    c.add(beam); c.visible = false; scene.add(c);
+    const c = renderer.xr.getController(i), grip = renderer.xr.getControllerGrip(i);
+    c.visible = grip.visible = false;
+    c.addEventListener('connected' as never, (e: { data: XRInputSource }) => { if (e.data.handedness !== 'none') sides[i] = e.data.handedness; });
+    scene.add(c, grip);
     return c;
   });
+  const sideOf = (hand: Object3D): Side => sides[hands.indexOf(hand as never)]!;
 
-  /** The newest depth picture; the line under way, being looked along; and the one shown where you aim before that. */
-  let newest: DepthView | null = null, going: LineFit | null = null, aimed: LineFit | null = null;
-  let aimedAt = 0, triedAt = 0, turned = false, ended = false, trouble = '', aiming = hands[1]!;
-  let said: { text: string; until: number } | null = null;
-  const say = (text: string) => { said = { text, until: performance.now() + 3000 }; };
+  /** The newest depth picture, and the line being looked along. */
+  let newest: DepthView | null = null, going: LineFit | null = null;
+  /** What is drawn: the wall aimed at, and the line under way. */
+  const aim = new GlideLine(), run = new GlideLine();
+  const walls: WallView[] = [];
+  let ended = false, trouble = '', aiming: Object3D | null = null, hint = '', hintUntil = 0, pulled = -1e9;
+  let over: DockButton | null = null, pressedButton: DockButton | null = null;
+  /** Where the hand points now. */
+  const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
+  let reached: [boolean, boolean] = [false, false], locks = 0;
+  const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
   const ray = new Raycaster(), o = new Vector3(), d = new Vector3(), q = new Quaternion();
   const cast = (hand: Object3D) => { o.setFromMatrixPosition(hand.matrixWorld); d.set(0, 0, -1).applyQuaternion(hand.getWorldQuaternion(q)); ray.set(o, d); };
-  /** Where the ray meets the card, and the button there. */
-  const onPanel = () => {
-    const hit = ray.intersectObject(panel.mesh)[0];
-    if (!hit?.uv) return null;
-    const x = hit.uv.x * 1024, y = (1 - hit.uv.y) * 340;
-    return { point: hit.point, id: y > 190 && y < 320 ? BUTTONS.find((b) => x > b.x && x < b.x + b.w)?.id ?? null : null };
+  const oa = [0, 0, 0], da = [0, 0, 0];
+
+  let aimAlpha = 0, lockedHeight = 1.8;
+  const label2 = new Vector3();
+  const dashes = (s: Stroke, a: Vector3, b: Vector3, k: number) => {
+    // Dashes stay put on the wall while the ends move.
+    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, along = (a.x * (b.x - a.x) + a.z * (b.z - a.z)) / l, every = (DASH + GAP) * k;
+    return s.set('dash', DASH * k).set('gap', GAP * k).set('shift', ((-along % every) + every) % every);
   };
-  /** A line on the wall the ray meets, at that height. */
-  const lineAt = (): LineFit | null => {
-    const t = newest && rayHitDepth(newest, o.toArray(), d.toArray());
-    if (!newest || !t) return null;
-    const spot = o.clone().addScaledVector(d, t).toArray(), wall = wallAt(newest, spot, o.toArray());
-    if (!wall) return null;
-    const f = new LineFit(spot, wall.n);
+  /** Finds the wall the ray meets in the newest picture, for the line at that height. */
+  let triedAt = 0, foundAt = -1e9, triedOn: DepthView | null = null;
+  const findWall = (now: number) => {
+    triedAt = now; triedOn = newest;
+    if (!newest) return;
+    const t = rayHitDepth(newest, oa, da);
+    if (!t) return;
+    const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t], wall = wallAt(newest, at, oa);
+    if (!wall) return;
+    const f = new LineFit(at, wall.n);
     f.add(newest);
-    return f.span() > 0 ? f : null;
+    if (f.span() < 0.3) return;
+    foundAt = now;
+    if (aim.aim(f.line())) aimAlpha = 0;
   };
-  const showLine = (f: LineFit | null, color: number) => {
-    const out: number[] = [];
-    lineLabel.mesh.visible = !!f && f === going;
-    if (f) {
-      const l = f.line(), s = f.span(), [ca, cb] = f.corners();
-      upright(out, l, 0, s, f.h - 0.02, f.h + 0.02);
-      // An end that has reached its corner gets a tall mark.
-      if (f === going && ca) upright(out, l, 0, 0.04, f.h - 0.2, f.h + 0.2);
-      if (f === going && cb) upright(out, l, s - 0.04, s, f.h - 0.2, f.h + 0.2);
-      if (f === going) {
-        write(lineLabel, feet(s), 'rgba(80,66,8,.93)');
-        lineLabel.mesh.position.set(l.at[0] + l.n[0] * 0.05, f.h - 0.2, l.at[1] + l.n[1] * 0.05);
-        lineLabel.mesh.rotation.y = Math.atan2(l.n[0], l.n[1]);
-      }
+  /** Where the hand points this very frame: on the wall's drawn line when it lands there, else on whatever is there. */
+  const point = (now: number, dt: number) => {
+    if (!aiming) { spot.on = 'none'; return; }
+    cast(aiming); o.toArray(oa); d.toArray(da);
+    const menu = dock.hit(ray);
+    over = menu?.id ?? null;
+    if (menu) { spot.on = 'dock'; spot.t = menu.t; return void spot.p.copy(o).addScaledVector(d, menu.t); }
+    const line = going ? run : aim, on = line.hit(oa, da), depth = newest && rayHitDepth(newest, oa, da);
+    if (on && (going ? on.past < 1.2 : on.past < 0.12) && (going || !depth || Math.abs(depth - on.t) < 0.12 + 0.03 * on.t)) { spot.on = 'wall'; spot.t = on.t; }
+    else if (depth) { spot.t += (depth - spot.t) * (spot.on === 'thing' ? ease(dt, 25) : 1); spot.on = 'thing'; }
+    else if (spot.on !== 'none') spot.on = 'none';
+    if (!going && (spot.on === 'wall' ? newest !== triedOn : now - triedAt > 60)) findWall(now);
+    spot.p.copy(o).addScaledVector(d, spot.t);
+  };
+
+  const refresh = (fresh = false) => {
+    // Each wall keeps its own picture, so ends glide to their new corners.
+    const now = room.walls(), old = [...walls];
+    walls.length = 0;
+    for (const [i, w] of now.entries()) {
+      const mine = fresh && i === now.length - 1 ? -1 : old.findIndex((v) => {
+        const mx = (w.a[0] + w.b[0] - v.line.a[0] - v.line.b[0]) / 2, mz = (w.a[1] + w.b[1] - v.line.a[1] - v.line.b[1]) / 2;
+        return w.n[0] * v.line.n[0] + w.n[1] * v.line.n[1] > 0.9 && Math.abs(mx * w.n[0] + mz * w.n[1]) < 0.35 && Math.hypot(mx, mz) < 1.5;
+      });
+      if (mine >= 0) { const v = old.splice(mine, 1)[0]!; v.line.aim(w); walls.push(v); }
+      else walls.push(new WallView(scene, w, lockedAt));
     }
-    lineShape.set(out, color);
+    for (const v of old) v.dispose();
   };
-  const write = (card: Card, text: string, back: string) => card.draw(text, (c) => {
-    c.font = '600 60px system-ui, sans-serif';
-    const w = Math.min(380, c.measureText(text).width + 56);
-    pill(c, (384 - w) / 2, 6, w, 100, 34, back);
-    c.fillStyle = '#fff'; c.fillText(text, 192, 58, 350);
-  });
-  const showRoom = () => {
-    const f: number[] = [], e: number[] = [], h = top(), walls = room.walls(), k = 0.025;
-    walls.forEach((w) => {
-      const l = long(w);
-      upright(f, w, 0, l, 0, h);
-      upright(e, w, 0, l, 0, k); upright(e, w, 0, l, h - k, h);
-      upright(e, w, 0, k, 0, h); upright(e, w, l - k, l, 0, h);
-    });
-    fill.set(f); edges.set(e);
-    labels.forEach((c, i) => {
-      const w = walls[i];
-      c.mesh.visible = !!w;
-      if (!w) return;
-      write(c, feet(long(w)), 'rgba(12,60,50,.93)');
-      c.mesh.position.set((w.a[0] + w.b[0]) / 2 + w.n[0] * 0.05, 1.5, (w.a[1] + w.b[1]) / 2 + w.n[1] * 0.05);
-      c.mesh.rotation.y = Math.atan2(w.n[0], w.n[1]);
-    });
-  };
+  let lockedAt = 1.2;
   const lock = (by: 'corners' | 'trigger') => {
     if (!going) return;
     const l = going.line();
     room.add({ a: l.a, b: l.b, n: l.n });
     events.push({ at: since(), lock: { by, ...l, h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures } });
-    going = null; aimed = null;
-    showLine(null, WHITE); showRoom();
-    say(`Locked. ${room.count} wall${room.count === 1 ? '' : 's'} so far.`);
+    lockedAt = going.h; going = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
+    refresh(true);
+    feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
+    const all = room.walls();
+    if (all.length > 2 && all.every((w) => w.corners[0] && w.corners[1])) say('All corners joined. Raise your left wrist for Done.', 5000);
+    else say(locks === 1 ? 'Locked. Now the next wall.' : 'Locked');
   };
 
-  for (const hand of hands) hand.addEventListener('select' as never, () => {
-    aiming = hand;
-    cast(hand);
-    const at = since(), card = onPanel();
-    if (card?.id === 'done') return void session.end();
-    if (card?.id === 'undo') {
-      events.push({ at, undo: going ? 'line' : 'wall' });
-      if (going) { going = null; showLine(null, WHITE); say('Line dropped'); } else { room.undo(); showRoom(); }
-      return;
-    }
-    if (card) return;
-    if (going) return going.span() < SHORTEST ? say('Look along the wall a bit more') : lock('trigger');
-    // What was showing is what you get, even if the hand moved a little on the pull.
-    going = lineAt() ?? aimed;
-    events.push({ at, start: { o: o.toArray(), d: d.toArray(), h: going?.h ?? null } });
-    if (!going) return say('No flat wall there. Aim at a bare part.');
-    showLine(going, YELLOW);
-  });
+  for (const hand of hands) {
+    hand.addEventListener('selectstart' as never, () => { if (hand === aiming) pressedButton = over; pulled = performance.now(); });
+    hand.addEventListener('selectend' as never, () => { pressedButton = null; });
+    hand.addEventListener('select' as never, () => {
+      const at = since(), side = sideOf(hand);
+      if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
+      point(performance.now(), 0);
+      if (spot.on === 'dock') {
+        if (over === 'done') { feedback.emit('tap', side); return void session.end(); }
+        if (over !== 'undo' || !(going || room.count)) return;
+        events.push({ at, undo: going ? 'line' : 'wall' });
+        feedback.emit('delete', side);
+        if (going) { going = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
+        return;
+      }
+      if (going) {
+        if (going.span() >= SHORTEST) return lock('trigger');
+        feedback.emit('error', side);
+        return say('Look along the wall a little more');
+      }
+      if (spot.on !== 'wall') {
+        events.push({ at, start: { o: [...oa], d: [...da], h: null } });
+        feedback.emit('error', side);
+        return say('No flat wall there. Aim at a bare part.');
+      }
+      // What was showing is what you get.
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]]);
+      if (newest) going.add(newest);
+      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? going.line() : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
+      reached = [false, false];
+      hint = '';
+      events.push({ at, start: { o: [...oa], d: [...da], h: going.h } });
+      feedback.emit('tap', side);
+    });
+  }
 
   /** Which way up the headset sends its pictures: settled by the first few, by which way puts the floor underfoot. */
   let flip: boolean | null = null, up = 0, down = 0, votes = 0;
@@ -232,79 +270,157 @@ async function start(): Promise<void> {
     }
     newest = decode(f, flip ?? true);
     if (flip === null) return;
-    const h = top();
-    ceiling.add(newest);
-    if (room.count && Math.abs(top() - h) > 0.01) showRoom();
+    if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     if (!going) return;
     going.add(newest);
-    showLine(going, YELLOW);
-    if (going.span() >= SHORTEST && going.corners().every(Boolean)) lock('corners');
+    if (!(going.span() > 0)) return;
+    run.aim(going.line());
+    const now = going.corners();
+    if (now.some((c, i) => c && !reached[i])) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+    reached = now;
+    if (going.span() >= SHORTEST && now[0] && now[1]) lock('corners');
   };
 
   const was = new Quaternion(), wasAt = new Vector3(), is = new Quaternion(), isAt = new Vector3();
-  const head = new Vector3(), want = new Vector3(), look = new Vector3(), aside = new Vector3();
-  let before = 0, last = -1e9, none = 0, placed = false, coming = false, hurried = -1e9;
+  const head = new Vector3(), forward = new Vector3(), wrist = new Vector3(), n3 = new Vector3(), a3 = new Vector3(), b3 = new Vector3(), c3 = new Vector3(), label = new Vector3();
+  let before = 0, last = -1e9, kept = -1e9, none = 0, hurried = -1e9, busy = false, spotAlpha = 0, flat = 0, labelled = false;
+  const mid = (w: GlideLine, out: Vector3) => out.set((w.a[0] + w.b[0]) / 2 + w.n[0] * 0.04, 1.45, (w.a[1] + w.b[1]) / 2 + w.n[1] * 0.04);
+
   renderer.setAnimationLoop((now, frame) => {
     if (!frame || ended) return;
+    const dt = Math.min(0.1, Math.max(0.001, (now - before) / 1000));
+    before = now;
     leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
     const viewer = frame.getViewerPose(renderer.xr.getReferenceSpace()!), view = viewer?.views[0];
     if (viewer && view) {
       // Turning fast, the picture and the head's place no longer go together.
-      const { orientation: r, position: s } = viewer.transform, dt = Math.max(0.001, (now - before) / 1000);
+      const { orientation: r, position: s } = viewer.transform;
       is.set(r.x, r.y, r.z, r.w); isAt.set(s.x, s.y, s.z);
       const steady = is.angleTo(was) / dt < 1.3 && isAt.distanceTo(wasAt) / dt < 1.3;
-      was.copy(is); wasAt.copy(isAt); before = now;
+      was.copy(is); wasAt.copy(isAt);
       if (!steady) hurried = now;
-      if (steady && level.ready && now - last > EVERY_MS) {
+      if (steady && level.ready && !busy && now - last > EVERY_MS) {
         last = now;
         const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding());
-        const at = since(), pose = Array.from(viewer.transform.matrix);
+        const at = since(), pose = Array.from(viewer.transform.matrix), keep = now - kept > KEEP_MS || going !== null;
         if (!job) none++;
-        else job.then((f) => { if (ended) return; if (taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f); }).catch((e: Error) => { trouble = e.message; });
+        else {
+          busy = true;
+          if (keep) kept = now;
+          job.then((f) => { if (ended) return; if (keep && taken.length < MOST) taken.push({ ...f, at, head: pose }); arrived(f); })
+            .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
+        }
       }
     }
-    turned = now - hurried < 600 && now - last > 700;
-
-    // The card stays put until you turn away from it, then comes along.
     const eye = renderer.xr.getCamera();
     head.setFromMatrixPosition(eye.matrixWorld);
-    look.set(0, 0, -1).applyQuaternion(eye.getWorldQuaternion(q)); look.y = 0; look.normalize();
-    want.copy(head).addScaledVector(look, 0.95); want.y = head.y - 0.45;
-    aside.copy(panel.mesh.position).sub(head); aside.y = 0; aside.normalize();
-    if (!placed) { panel.mesh.position.copy(want); placed = true; }
-    if (aside.dot(look) < 0.72 || panel.mesh.position.distanceTo(want) > 1.2) coming = true;
-    if (coming) { panel.mesh.position.lerp(want, 0.12); coming = panel.mesh.position.distanceTo(want) > 0.03; }
-    panel.mesh.lookAt(head);
+    forward.set(0, 0, -1).applyQuaternion(eye.getWorldQuaternion(q));
 
-    // The hand that last pulled does the aiming, or the other one when that is put down.
-    if (!aiming.visible) aiming = hands.find((h) => h.visible) ?? aiming;
-    let over: string | null = null;
-    tip.visible = false;
-    if (aiming.visible) {
-      cast(aiming);
-      const card = onPanel();
-      if (card) { over = card.id; tip.position.copy(card.point); tip.visible = true; }
-      if (!going && now - triedAt > 120) {
-        triedAt = now;
-        const f = card ? null : lineAt();
-        if (f) { aimed = f; aimedAt = now; showLine(f, WHITE); }
-        else if (card || now - aimedAt > 400) { aimed = null; showLine(null, WHITE); }
-      }
-    } else if (!going && aimed) { aimed = null; showLine(null, WHITE); }
-    for (const c of [...labels, lineLabel]) if (c.mesh.visible) c.mesh.scale.setScalar(Math.max(1, c.mesh.position.distanceTo(head) / 1.5));
+    // The hand that last pulled does the aiming; to begin with the right one.
+    if (!aiming?.visible) aiming = hands.find((h) => h.visible && sideOf(h) === 'right') ?? hands.find((h) => h.visible) ?? null;
+    const left = hands.findIndex((h, i) => h.visible && sides[i] === 'left' && h !== aiming);
+    if (left >= 0) {
+      const grip = renderer.xr.getControllerGrip(left);
+      wrist.setFromMatrixPosition((grip.visible ? grip : hands[left]!).matrixWorld);
+    }
+    dock.place(left >= 0 ? wrist : null, head, forward, dt, pressedButton !== null || (spot.on === 'dock' && now - pulled < 200));
+    aim.step(dt); run.step(dt, 11);
+    point(now, dt);
+    feedback.edge('hover', over, aiming ? sideOf(aiming) : 'right');
 
-    if (said && performance.now() > said.until) said = null;
-    const text = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Starting...')
-      : turned ? 'Turn a little slower' : said ? said.text
-      : going ? 'Look to both ends of the wall' : aimed ? 'Pull the trigger to start this wall' : 'Aim high on a bare wall';
-    panel.draw(`${text}|${over}|${!!going}`, (c) => {
-      pill(c, 0, 0, 1024, 340, 44, 'rgba(24,27,31,.94)');
-      c.fillStyle = '#fff'; c.font = '600 54px system-ui, sans-serif'; c.fillText(text, 512, 98, 940);
-      c.font = '600 46px system-ui, sans-serif';
-      for (const b of BUTTONS) {
-        pill(c, b.x, 190, b.w, 118, 58, over === b.id ? '#5b6570' : b.id === 'done' ? '#2f9f83' : '#3b4148');
-        c.fillStyle = '#fff'; c.fillText(b.id === 'undo' && going ? 'Drop line' : b.text, b.x + b.w / 2, 250);
+    // The beam and where it lands.
+    const onWall = spot.on === 'wall', lands = spot.on !== 'none', far = widen(spot.t);
+    spotAlpha += ((lands ? 1 : 0) - spotAlpha) * ease(dt, 20);
+    flat += ((onWall ? 1 : 0) - flat) * ease(dt, 16);
+    beam.mesh.visible = false;
+    if (aiming) {
+      beam.mesh.position.copy(o); beam.mesh.quaternion.setFromRotationMatrix(aiming.matrixWorld);
+      // Under the labels out in the room, over the menu it points at.
+      beam.mesh.renderOrder = spot.on === 'dock' ? 29 : 24;
+      beam.show(Math.max(0.2, lands ? spot.t - 0.01 : 1.2), lands ? 0.95 : 0.45, now - pulled < 160 ? ROOM_COLOR.selected : 0xffffff);
+    }
+    const punch = Math.max(0, 1 - (now - pulled) / 220);
+    dot.visible = spotAlpha > 0.02 && aiming !== null;
+    dot.position.copy(spot.p); dot.scale.setScalar((spot.on === 'dock' ? 0.45 : far * 0.8) * (1 - 0.25 * punch));
+    dot.material.opacity = spotAlpha; dot.material.color.setHex(going && spot.on !== 'dock' ? YELLOW : BLUE);
+    ring.visible = dot.visible && flat > 0.02 && onWall;
+    if (ring.visible) {
+      const w = going ? run : aim;
+      ring.position.set(spot.p.x + w.n[0] * 0.01, spot.p.y, spot.p.z + w.n[1] * 0.01);
+      ring.rotation.set(0, Math.atan2(w.n[0], w.n[1]), 0);
+      ring.scale.setScalar(far * (0.7 + 0.3 * flat) * (1 + 0.7 * punch * punch));
+      ring.material.opacity = 0.9 * flat * (1 - 0.5 * punch); ring.material.color.copy(dot.material.color);
+    }
+
+    // Aiming: dashes across the whole wall, at the very height of the hand.
+    aimAlpha += ((!going && onWall ? 1 : 0) - aimAlpha) * ease(dt, 14);
+    if (!going && onWall) lockedHeight = spot.p.y;
+    if (aim.shown) {
+      n3.set(aim.n[0], 0, aim.n[1]);
+      a3.set(aim.a[0] + aim.n[0] * 0.012, lockedHeight, aim.a[1] + aim.n[1] * 0.012); b3.set(aim.b[0] + aim.n[0] * 0.012, lockedHeight, aim.b[1] + aim.n[1] * 0.012);
+      dashes(guide, a3, b3, far).set('opacity', aimAlpha).set('fadeA', 0.35).set('fadeB', 0.35).place(a3, b3, n3, 0.0035 * far);
+    } else guide.hide();
+    if (!onWall && now - foundAt > 600 && aimAlpha < 0.02) aim.clear();
+
+    // Under way: solid where it has been seen, dashes on toward the ends still to look at, a post at each corner reached.
+    if (going && run.shown) {
+      const h = going.h, wide = widen(head.distanceTo(c3.set((run.a[0] + run.b[0]) / 2, h, (run.a[1] + run.b[1]) / 2)));
+      n3.set(run.n[0], 0, run.n[1]);
+      a3.set(run.a[0] + run.n[0] * 0.012, h, run.a[1] + run.n[1] * 0.012); b3.set(run.b[0] + run.n[0] * 0.012, h, run.b[1] + run.n[1] * 0.012);
+      solid.place(a3, b3, n3, 0.0055 * wide);
+      const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
+      [a3, b3].forEach((end, i) => {
+        const way = i ? 1 : -1;
+        if (reached[i]) {
+          leads[i]!.hide();
+          const w = wide * 1.0;
+          label.copy(end).setY(0); c3.copy(end).setY(top());
+          posts[i]!.set('dash', DASH * w).set('gap', GAP * w).set('fadeA', 0.3).set('fadeB', 0.1).place(label, c3, n3, 0.004 * w);
+        } else {
+          posts[i]!.hide();
+          c3.set(end.x + (b3.x - a3.x) / l * LEAD * way, h, end.z + (b3.z - a3.z) / l * LEAD * way);
+          leads[i]!.set('dash', DASH * wide).set('gap', GAP * wide).set('shift', march).set('fadeB', LEAD).place(end, c3, n3, 0.0035 * wide);
+        }
+      });
+    } else for (const x of [solid, ...leads, ...posts]) x.hide();
+    for (const w of walls) w.update(dt, head);
+
+    // Labels: at most one message, where you are looking or pointing; and each wall's length.
+    if (now > hintUntil) hint = '';
+    const slow = now - hurried < 500 && now - last > 600;
+    const tell = trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
+      : slow ? 'Turn a little slower' : hint ? hint
+      : going ? (reached[0] || reached[1] ? 'Now look to the other end' : 'Look to both ends of the wall')
+      : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
+    let slots = 0;
+    if (going && run.shown) {
+      // The length rides along the line under your eyes.
+      const on = run.hit(head.toArray(oa), forward.toArray(da)), l = run.length || 1, ux = (run.b[0] - run.a[0]) / l, uz = (run.b[1] - run.a[1]) / l;
+      const t = on ? (head.x + forward.x * on.t - run.a[0]) * ux + (head.z + forward.z * on.t - run.a[1]) * uz : l / 2, k = Math.min(Math.max(t, 0.25), Math.max(l - 0.25, 0.25));
+      c3.set(run.a[0] + ux * k + run.n[0] * 0.05, going.h - 0.13, run.a[1] + uz * k + run.n[1] * 0.05);
+      if (labelled) label2.lerp(c3, ease(dt, 10)); else label2.copy(c3);
+      labelled = true;
+      hud.show(slots++, feet(run.length), label2, 0.085);
+      hud.show(slots++, tell, c3.copy(label2).setY(label2.y - 0.115 * widen(label2.distanceTo(head)) ** 0.7), 0.065);
+    } else {
+      labelled = false;
+      if (tell && spot.on !== 'dock') {
+        if (lands) c3.copy(spot.p).addScaledVector(d, -0.06).setY(spot.p.y - 0.1 * far); else c3.copy(head).addScaledVector(forward, 1.4).setY(head.y + forward.y * 1.4 - 0.15);
+        hud.show(slots++, tell, c3, 0.065);
       }
+    }
+    for (const w of walls) if (slots < hud.capacity) hud.show(slots++, feet(w.line.length), mid(w.line, c3), 0.075);
+    hud.clearFrom(slots);
+    hud.updateScale(eye, dt);
+    // Under the left hand while the menu is down, as in the app.
+    if (left >= 0 && !dock.isOpen && level.ready) chip.show(0, going ? 'Raise wrist to drop the line' : room.count ? 'Raise wrist for Undo and Done' : 'Raise wrist for the menu', c3.copy(wrist).setY(wrist.y - 0.07), 0.022);
+    else chip.clearFrom(0);
+    chip.updateScale(eye, dt);
+
+    const count = room.count;
+    dock.draw({
+      title: 'Walls', count: count ? `${count} locked` : '', over, pressed: pressedButton, undo: going ? 'Drop line' : 'Undo', canUndo: going !== null || count > 0,
+      status: going ? 'Look to both ends of the wall' : count ? 'Aim at the next wall, or finish' : 'Aim at a wall and pull the trigger',
     });
     renderer.render(scene, camera);
   });
@@ -312,6 +428,7 @@ async function start(): Promise<void> {
     ended = true;
     renderer.setAnimationLoop(null);
     Object.assign(depthReport, { trouble, none, upVotes: up, downVotes: down, ua: navigator.userAgent, features });
+    feedback.dispose();
     renderer.dispose();
     finish();
   });
@@ -329,7 +446,7 @@ function finish(): void {
   else {
     const xs = all.map((p) => p[0]), zs = all.map((p) => p[1]), x0 = Math.min(...xs) - 0.6, z0 = Math.min(...zs) - 0.6;
     el('map').innerHTML = `<svg viewBox="${x0} ${z0} ${Math.max(...xs) + 0.6 - x0} ${Math.max(...zs) + 0.6 - z0}" role="img" aria-label="Your walls, from above">${walls.map((w) =>
-      `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke="#46e2bc" stroke-width=".06" stroke-linecap="round"/><text x="${(w.a[0] + w.b[0]) / 2 + w.n[0] * 0.3}" y="${(w.a[1] + w.b[1]) / 2 + w.n[1] * 0.3}" font-size=".2" text-anchor="middle" dominant-baseline="middle" fill="#e9ebee">${feet(long(w))}</text>`).join('')}</svg>`;
+      `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" stroke="#245c46" stroke-width=".07" stroke-linecap="round"/><text x="${(w.a[0] + w.b[0]) / 2 + w.n[0] * 0.48}" y="${(w.a[1] + w.b[1]) / 2 + w.n[1] * 0.3}" font-size=".2" text-anchor="middle" dominant-baseline="middle" fill="#19382d">${feet(long(w))}</text>`).join('')}</svg>`;
   }
   const h = ceiling.height();
   el('summary').textContent = `${walls.length} wall${walls.length === 1 ? '' : 's'}${h ? `, ceiling ${feet(h)}` : ''}.`;
