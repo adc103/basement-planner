@@ -97,7 +97,7 @@ class ReturnPlane {
     }
     if (hi >= 4 && lo >= 4 && longest >= 5) {
       const sorted = offsets.subarray(0, k).sort();
-      const t = sorted[Math.floor(k * (side > 0 ? .25 : .75))], spread = sorted[Math.floor(.75 * k)] - sorted[Math.floor(.25 * k)];
+      const t = (sorted[(k-1) >> 1] + sorted[k >> 1]) / 2, spread = sorted[Math.floor(.75 * k)] - sorted[Math.floor(.25 * k)];
       if (through > hits * .3 && Math.abs(t) < .06) this.conflict = at;
       if (spread < .085 && Math.abs(t) < .16) {
         const quality = Math.min(1, k / 20) * Math.max(0, alignment / k) ** 6 / (.025 + spread);
@@ -113,8 +113,9 @@ class ReturnPlane {
     votes.sort((b,c) => along(b)-along(c));
     const total = votes.reduce((s,q) => s+q.quality,0);
     let weight = 0;
-    // Prefer the farther quartile within each view, then a consensus across views.
-    const median = votes.find(q => (weight += q.quality) >= total * (side > 0 ? .35 : .65));
+    // Use the center of the observed surface in both directions. Selecting
+    // the far tail twice systematically pushes an end outward in noisy views.
+    const median = votes.find(q => (weight += q.quality) >= total * .5);
     if (!median) { Object.assign(state, empty()); return p; }
     const good = votes.filter(q => Math.abs(along(q)-along(median)) < .045);
     const support = good.reduce((s,q) => s+q.quality,0);
@@ -149,19 +150,6 @@ export class PlaneSurvey {
     }
     return { ...line, a, b };
   }
-}
-
-/** Refine a free end against its original seed, never against the last
- * correction. Only commit a change if the newer views agree. */
-export function refineLocked(seed: LockedLine, current: LockedLine, measured: LockedLine, ends: Evidence[]): LockedLine {
-  const move = (key: 'a'|'b', i: number) => {
-    const before = current[key], after = measured[key];
-    if (seed.fixed?.[i] || !ends[i].ready || distance(before,after) < .012 ||
-        distance(seed[key],after) > .16) return before;
-    return after;
-  };
-  const a = move('a',0), b = move('b',1);
-  return (a === current.a && b === current.b) || distance(a,b) < .6 ? current : { ...current, a, b };
 }
 
 /** The same criterion drives the headset, the corner colors and replay.

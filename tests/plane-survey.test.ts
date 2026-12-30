@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PlaneSurvey, WallCloud, refineLocked } from '../src/lab/plane-survey';
+import { PlaneSurvey, WallCloud } from '../src/lab/plane-survey';
 import { LineRoom, type LockedLine } from '../src/lab/line-room';
 import { unpack } from '../src/lab/replay';
 import { strToU8, zipSync } from 'fflate';
@@ -43,17 +43,14 @@ it('rejects single-height evidence and incompatible depth at a second pose', () 
   expect(s.ends[0].ready).toBe(false);
 });
 
-it('preserves an exact pin, bounds refinement and keeps the undo slot', () => {
+it('preserves an exact pin as the independent end is measured', () => {
   const s = new PlaneSurvey(2.4), room = new LineRoom();
   const pinned: LockedLine = {...seed,fixed:[false,true]};
   s.solve(pinned,view(0,0),0);
   const next=s.solve(pinned,view(.25,0),100);
-  room.add(pinned);
-  const updated=refineLocked(pinned,pinned,next,s.ends);
-  expect(updated.a[0]).toBeCloseTo(2,2);
-  expect(updated.b).toBe(pinned.b);
-  expect(refineLocked(pinned,updated,{...next,a:[2.3,-2]},s.ends)).toBe(updated);
-  room.replaceLast(updated);
+  expect(next.a[0]).toBeCloseTo(2,2);
+  expect(next.b).toBe(pinned.b);
+  room.add(next);
   room.undo();
   expect(room.count).toBe(0);
 });

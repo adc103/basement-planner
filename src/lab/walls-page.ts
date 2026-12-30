@@ -16,7 +16,7 @@ import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
-import { confirmations, PlaneSurvey, WallCloud, refineLocked } from './plane-survey.js';
+import { confirmations, PlaneSurvey, WallCloud } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
 import { DepthHistory, LineFit } from './line-fit.js';
@@ -106,7 +106,6 @@ async function start(): Promise<void> {
   Object.assign(depthReport, { engine, size });
   const cloud = new WallCloud();
   let survey: PlaneSurvey | null = null;
-  let recent: { survey: PlaneSurvey; seed: LockedLine; line: LockedLine; at: number } | null = null;
   let bytesKept = 0;
   let verified: [boolean,boolean] = [false,false];
   el<HTMLButtonElement>('start').disabled = true;
@@ -181,7 +180,7 @@ async function start(): Promise<void> {
   let over: DockButton | null = null, pressedButton: DockButton | null = null;
   /** Where the hand points now. */
   const spot = { on: 'none' as 'none' | 'dock' | 'wall' | 'thing', t: 2, p: new Vector3() };
-  let watch = new EndWatch(), locks = 0, runNext: [P2 | null, P2 | null] = [null, null];
+  let watch = new EndWatch(), runNext: [P2 | null, P2 | null] = [null, null];
   const history = new DepthHistory();
   let resets = level.resets, origin: WallOrigin | null = null;
   let restoring = false, resetAt = 0, aligned = false, lostAt = 0;
@@ -262,14 +261,13 @@ async function start(): Promise<void> {
     if (!going || !draft) return;
     const l = draft;
     room.add(l);
-    recent = survey && by === 'corners' ? { survey, seed: going.line(), line: l, at: since() } : null;
     events.push({ at: since(), lock: { by, ...l, evidence: survey?.ends.map(q => ({ ...q })), h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
-    lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); aimAlpha = 0; locks++;
+    lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); aimAlpha = 0;
     refresh(true);
     feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
     const all = room.walls();
     if (all.length > 2 && all.every((w) => w.corners[0] && w.corners[1])) say('All corners joined. Raise your left wrist for Done.', 5000);
-    else say(locks === 1 ? 'Locked. Now the next wall.' : 'Locked');
+    else say('Wall locked. Raise wrist for Done.');
   };
 
   let pressing = false;
@@ -291,7 +289,6 @@ async function start(): Promise<void> {
           return;
         }
         if (over !== 'undo' || !(going || room.count)) return;
-        recent = null;
         events.push({ at, undo: going ? 'line' : 'wall' });
         feedback.emit('delete', side);
         if (going) { going = null; draft = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
@@ -322,9 +319,8 @@ async function start(): Promise<void> {
       }
       // What was showing is what you get.
       if (!newest || flip === null) return;
-      recent = null;
       survey = engine === 'planes' ? new PlaneSurvey(top()) : null;
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, history.recent(newest, at));
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, history.recent(newest, at), survey !== null);
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
       draft = null; evidence = [false, false]; runNext = [null, null];
       going.add(newest);
@@ -346,18 +342,6 @@ async function start(): Promise<void> {
     if (flip === null) return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     history.remember(newest, at);
-    if (recent && at - recent.at > 12000) recent = null;
-    if (recent && at > recent.at) {
-      const { survey: saved, seed, line } = recent;
-      cloud.fill(newest, saved.roof);
-      const next = refineLocked(seed, line, saved.solve(seed, cloud, at), saved.ends);
-      if (next !== line) {
-        room.replaceLast(next);
-        recent.line = next;
-        refresh();
-        events.push({ at, refinement: next });
-      }
-    }
     if (!going || at <= startedAt) return;
     if (survey) cloud.fill(newest, survey.roof);
     const before = going.pictures;
@@ -379,7 +363,7 @@ async function start(): Promise<void> {
     leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
     if (resets !== level.resets) {
       resets = level.resets;
-      recent = null; history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
+      history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
       aligned = false; lostAt = 0; resetAt = now; restoring = room.count > 0;
       spot.on = 'none'; over = null; pressedButton = null; pressing = false;
       events.push({ at: since(), reset: resets });
@@ -423,7 +407,7 @@ async function start(): Promise<void> {
       if (steady && !busy && now - last > EVERY_MS) {
         last = now;
         const job = takeDepth(g, session, frame, view, (renderer.xr as unknown as { getBinding(): DepthBinding | null }).getBinding(), size);
-        const epoch = resets, at = since(), tracking = origin.tracking, pose = eye.matrixWorld.toArray(), keep = now - kept > KEEP_MS || going !== null || recent !== null;
+        const epoch = resets, at = since(), tracking = origin.tracking, pose = eye.matrixWorld.toArray(), keep = now - kept > KEEP_MS || going !== null;
         if (!job) none++;
         else {
           // One readback at a time. Save the capture transform before the next
@@ -493,19 +477,38 @@ async function start(): Promise<void> {
     } else guide.hide();
     if (!onWall && now - foundAt > 600 && aimAlpha < 0.02) aim.clear();
 
+    // In Set end mode, show the exact projection the trigger will commit.
+    // Reuse the existing post so the old endpoint cannot look selected.
+    const setting = editing ? pointedEnd() : null;
+    let settingLength = 0;
     // Under way: solid where it has been seen, dashes on toward the ends still to look at, a post at each corner reached.
     if (going && run.shown) {
       const h = going.h, wide = widen(head.distanceTo(c3.set((run.a[0] + run.b[0]) / 2, h, (run.a[1] + run.b[1]) / 2)));
       n3.set(run.n[0], 0, run.n[1]);
       a3.set(run.a[0], h, run.a[1]); b3.set(run.b[0], h, run.b[1]);
+      if (draft && setting !== null) {
+        const end = setting ? b3 : a3, other = setting ? draft.a : draft.b;
+        const [nx, nz] = draft.n;
+        const dx = spot.p.x - other[0], dz = spot.p.z - other[1];
+        const along = dz * nx - dx * nz;
+        end.set(other[0] - nz * along, h, other[1] + nx * along);
+        settingLength = Math.abs(along);
+      }
       solid.place(a3, b3, n3, 0.0055 * wide);
       const l = run.length || 1, march = reducedMotion() ? 0 : (now / 1000 * 0.16) % ((DASH + GAP) * wide);
       for (let i = 0; i < 2; i++) {
         const end = i ? b3 : a3;
+        if (setting === i) {
+          leads[i].hide();
+          posts[i].color(settingLength < SHORTEST ? ROOM_COLOR.warn : BLUE);
+          posts[i].set('dash', 0).set('fadeA', 0).set('fadeB', 0)
+            .place(label.copy(end).setY(0), c3.copy(end).setY(top()), n3, .003 * wide);
+          continue;
+        }
         const way = i ? 1 : -1;
         // A short mark grows into a full post as repeated measurements agree.
         const pending = survey && !verified[i] && !draft?.fixed?.[i];
-        posts[i].mesh.material.uniforms.color.value.set(pending ? ROOM_COLOR.warn : MINT);
+        posts[i].color(pending ? ROOM_COLOR.warn : MINT);
         const target = draft?.fixed?.[i] ? 1 : Math.max(evidence[i] ? 0.1 : 0, Math.min(pending ? .46 : 1, watch.held[i]!));
         const held = progress[i] = reducedMotion() ? target : progress[i]! + (target - progress[i]!) * ease(dt, 18);
         if (draft?.fixed?.[i] || evidence[i]) {
@@ -533,7 +536,7 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = !aligned ? 'Waiting for room tracking' : trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
-      : going && editing ? (pointedEnd() === null ? 'Aim at an end or cancel on wrist' : 'Pull to set this end')
+      : going && editing ? (setting === null ? 'Aim at an end or cancel on wrist' : settingLength < SHORTEST ? 'Wall too short' : 'Line up the blue post and pull')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
       : going && draft && survey && watch.held.includes(1) && (!verified[0] || !verified[1])
         ? (survey.ends[0].reason === 'Views disagree' || survey.ends[1].reason === 'Views disagree'
@@ -550,7 +553,7 @@ async function start(): Promise<void> {
       c3.set(run.a[0] + ux * k + run.n[0] * 0.05, going.h - 0.13, run.a[1] + uz * k + run.n[1] * 0.05);
       if (labelled) label2.lerp(c3, ease(dt, 10)); else label2.copy(c3);
       labelled = true;
-      hud.show(slots++, feet(run.length), label2, 0.085);
+      hud.show(slots++, feet(setting === null ? run.length : settingLength), label2, 0.085);
       hud.show(slots++, tell, c3.copy(label2).setY(label2.y - 0.115 * widen(label2.distanceTo(head)) ** 0.7), 0.065);
     } else {
       labelled = false;
