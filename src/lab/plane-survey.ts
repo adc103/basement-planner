@@ -89,7 +89,13 @@ class ReturnPlane {
       alignment += centre[i] / count[i];
       if (i < 20) lo++; else hi++;
     }
-    if (hi >= 4 && lo >= 4) {
+    // A broad gap should not be mistaken for one continuous wall.
+    let consecutive = 0, longest = 0;
+    for (let i=0; i<20; i++) {
+      consecutive = count[i] >= 3 || count[i+20] >= 3 ? consecutive+1 : 0;
+      longest = Math.max(longest, consecutive);
+    }
+    if (hi >= 4 && lo >= 4 && longest >= 5) {
       const sorted = offsets.subarray(0, k).sort();
       const t = sorted[Math.floor(k * (side > 0 ? .25 : .75))], spread = sorted[Math.floor(.75 * k)] - sorted[Math.floor(.25 * k)];
       if (through > hits * .3 && Math.abs(t) < .06) this.conflict = at;
@@ -122,8 +128,8 @@ class ReturnPlane {
     state.reason = at-this.conflict < 600 || support < total*.55 || state.spread > .06
       ? 'Views disagree' : good.length < 2 || (!central && !diverse) ? 'Look past the corner' : 'Verified';
     state.ready = state.reason === 'Verified';
-    // Preview the consensus even if the viewing angle still needs work.
-    return good.length > 1 && state.reason !== 'Views disagree'
+    // Keep the original intersection while the independent estimate is uncertain.
+    return state.ready
       ? [p[0]+ux*delta,p[1]+uz*delta] : p;
   }
 }
@@ -156,4 +162,14 @@ export function refineLocked(seed: LockedLine, current: LockedLine, measured: Lo
   };
   const a = move('a',0), b = move('b',1);
   return (a === current.a && b === current.b) || distance(a,b) < .6 ? current : { ...current, a, b };
+}
+
+/** The same criterion drives the headset, the corner colors and replay.
+ * A snap to a distant intersection must never validate unseen geometry. */
+export function confirmations(raw: LockedLine, shown: LockedLine, seen: [boolean, boolean], survey?: PlaneSurvey | null) {
+  for (const i of [0,1] as const) {
+    const key = i ? 'b' : 'a';
+    seen[i] &&= (!survey || survey.ends[i].ready) && distance(shown[key],raw[key]) <= .15;
+  }
+  return seen;
 }

@@ -16,7 +16,7 @@ import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
-import { PlaneSurvey, WallCloud, refineLocked } from './plane-survey.js';
+import { confirmations, PlaneSurvey, WallCloud, refineLocked } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
 import { DepthHistory, LineFit } from './line-fit.js';
@@ -108,6 +108,7 @@ async function start(): Promise<void> {
   let survey: PlaneSurvey | null = null;
   let recent: { survey: PlaneSurvey; seed: LockedLine; line: LockedLine; at: number } | null = null;
   let bytesKept = 0;
+  let verified: [boolean,boolean] = [false,false];
   el<HTMLButtonElement>('start').disabled = true;
   const xr = navigator.xr;
   if (!xr || !(await xr.isSessionSupported('immersive-ar').catch(() => false))) return status('Open this page in the browser on your Quest.');
@@ -194,12 +195,8 @@ async function start(): Promise<void> {
     const l = draft ? room.preview(raw) : raw;
     runNext = l.next ?? [null, null];
     evidence = fit.corners();
-    const confirmed = fit.confirmed();
-    if (survey) for (const i of [0,1]) confirmed[i] &&= survey.ends[i].ready;
-    // Snapping to a previously placed wall must not certify an unobserved gap.
-    if (Math.hypot(l.a[0] - raw.a[0], l.a[1] - raw.a[1]) > 0.15) confirmed[0] = false;
-    if (Math.hypot(l.b[0] - raw.b[0], l.b[1] - raw.b[1]) > 0.15) confirmed[1] = false;
-    if (pose && !editing && watch.observe([l.a, l.b], confirmed, at, pose) && evidence.some(Boolean)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+    verified = confirmations(raw,l,fit.confirmed(),survey);
+    if (pose && !editing && watch.observe([l.a, l.b], verified, at, pose) && evidence.some(Boolean)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
     return l;
   };
   const pointedEnd = () => draft && spot.on === 'wall' ? endAt(run, spot.p.x, spot.p.z) : null;
@@ -365,7 +362,7 @@ async function start(): Promise<void> {
     if (survey) cloud.fill(newest, survey.roof);
     const before = going.pictures;
     going.add(newest);
-    if (going.pictures === before || !going.span()) return;
+    if ((!survey && going.pictures === before) || !going.span()) return;
     run.aim(preview(going, at, pose));
     if (aligned && watch.both && draft && !draft.fixed && !editing && !pressing && spot.on !== 'dock') lock('corners');
   };
@@ -507,8 +504,8 @@ async function start(): Promise<void> {
         const end = i ? b3 : a3;
         const way = i ? 1 : -1;
         // A short mark grows into a full post as repeated measurements agree.
-        const pending = survey && !survey.ends[i].ready && !draft?.fixed?.[i];
-        posts[i].mesh.material.uniforms.color.value.set(pending ? YELLOW : MINT);
+        const pending = survey && !verified[i] && !draft?.fixed?.[i];
+        posts[i].mesh.material.uniforms.color.value.set(pending ? ROOM_COLOR.warn : MINT);
         const target = draft?.fixed?.[i] ? 1 : Math.max(evidence[i] ? 0.1 : 0, Math.min(pending ? .46 : 1, watch.held[i]!));
         const held = progress[i] = reducedMotion() ? target : progress[i]! + (target - progress[i]!) * ease(dt, 18);
         if (draft?.fixed?.[i] || evidence[i]) {
@@ -538,8 +535,9 @@ async function start(): Promise<void> {
       : slow ? 'Turn a little slower' : hint ? hint
       : going && editing ? (pointedEnd() === null ? 'Aim at an end or cancel on wrist' : 'Pull to set this end')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
-      : going && draft && survey && watch.held.includes(1) && (!survey.ends[0].ready || !survey.ends[1].ready)
-        ? 'Look past amber ends or pull to finish'
+      : going && draft && survey && watch.held.includes(1) && (!verified[0] || !verified[1])
+        ? (survey.ends[0].reason === 'Views disagree' || survey.ends[1].reason === 'Views disagree'
+          ? 'Shift sideways to check amber ends' : 'Look past amber ends or pull to finish')
       : going && draft && watch.held.includes(1) ? 'Look toward dashes or pull to finish'
       : going && draft ? 'Look at both ends or pull to finish'
       : going ? 'Look along the wall'

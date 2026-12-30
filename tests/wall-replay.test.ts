@@ -1,0 +1,50 @@
+import { expect, it } from 'vitest';
+import { Replay, type Recording } from '../src/lab/replay';
+
+// Synthetic 4 m wall. A cabinet blocks the lower left. A short movement
+// changes the viewpoint at both ends. Outer rays have correlated bias.
+function sweep(size: number, move: boolean) {
+  const pictures: Recording['pictures'] = [];
+  const poses = [0,0,0,...[1,-1].flatMap(side =>
+    Array.from({ length:16 }, (_,i) => side*(move && i>=7 ? 1.02 : .79)))];
+  const data = new Uint8Array(size*size*4*poses.length);
+  const projection = [1,0,0,0,0,1,0,0,0,0,-1,-1,0,0,-.2,0];
+  for (const [index, yaw] of poses.entries()) {
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    const x = move && Math.abs(yaw)>1 ? Math.sign(yaw)*.17 : 0;
+    const pose = [c,0,s,0,0,1,0,0,-s,0,c,0,x,1.6,0,1];
+    const start = index*size*size*4;
+    pictures.push({ at:index*100, start, projection, pose, head:pose, width:size,height:size,buffer:false,near:.1,far:'Infinity' });
+    for (let row=0;row<size;row++) for (let col=0;col<size;col++) {
+      const u=(col+.5)*2/size-1, v=1-(row+.5)*2/size;
+      const dx=s+c*u, dz=s*u-c;
+      let depth=Math.min(dz<0?-2/dz:8,((dx>0?2:-2)-x)/dx,v>0?.8/v:-1.6/v);
+      if (dz<0 && x-dx/dz < -.3 && 1.6-v/dz < 1.35) depth=Math.min(depth,-1/dz);
+      const mm = Math.round(1000*depth - (Math.abs(u)>.8 ? 45 : 0) + 4*Math.sin(row+index));
+      const p=start+(row*size+col)*4;
+      data[p]=mm&255; data[p+1]=mm>>8;
+    }
+  }
+  const meta: Recording = { pictures, events:[{at:150,start:{p:[0,2.1,-2],n:[0,1],h:2.1,o:[],d:[]}}],
+    report:{flip:false}, walls:[], ceiling:2.4 };
+  const replay = new Replay(meta,data);
+  return pictures.map((_,i) => replay.step(i));
+}
+
+it.each([160,320])('recovers a single selected wall without adding either neighbor at %i px', size => {
+  const frames=sweep(size,true);
+  const lock=frames.find(f=>f.lockAt!==undefined);
+  expect(lock).toBeDefined();
+  expect(lock!.candidate).toHaveLength(1);
+  const l=lock!.candidate[0];
+  expect(Math.abs(l.a[0]-2)).toBeLessThan(.025);
+  expect(Math.abs(l.b[0]+2)).toBeLessThan(.025);
+  expect(Math.abs(l.a[1]+2)).toBeLessThan(.025);
+  expect(lock!.recorded).toHaveLength(0);
+});
+
+it('withholds automatic lock for a static view at each corner', () => {
+  const frames=sweep(160,false);
+  expect(frames.at(-1)?.held).toEqual([1,1]);
+  expect(frames.some(f=>f.lockAt!==undefined)).toBe(false);
+});

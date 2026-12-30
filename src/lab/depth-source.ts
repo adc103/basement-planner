@@ -7,7 +7,6 @@ interface GpuDepth {
 }
 export interface DepthBinding { getDepthInformation?: (view: XRView) => GpuDepth | null }
 
-
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const good = (m: ArrayLike<number> | undefined) => m?.length === 16 && Array.from(m).every(Number.isFinite);
 

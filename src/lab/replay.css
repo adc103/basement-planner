@@ -24,3 +24,11 @@
 #viewer #jumps button {margin:4px 4px 0 0;padding:5px 9px}
 @media(max-width:760px) {#viewer .workbench {grid-template-columns:1fr} #viewer .transport {position:sticky;bottom:0;background:#102930;padding:8px 0}}
 #viewer #tape {width:76px;padding:5px;border:1px solid #466069;border-radius:6px;background:#102930}
+
+#viewer .scroll {overflow:auto}
+#viewer table {width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+#viewer th,#viewer td {padding:7px 10px;border-bottom:1px solid #355059}
+#viewer th:first-child,#viewer td:first-child {text-align:left}
+#viewer td:nth-child(2) {color:#ffc17b}
+#viewer td:nth-child(3),#viewer td:nth-child(4) {color:#61f5c5}
+#viewer summary {cursor:pointer;font-weight:650}

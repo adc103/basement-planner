@@ -3,7 +3,7 @@ import { decode, wallAt, type RawDepth, type DepthView } from './depth-decode.js
 import { EndWatch } from './end-watch.js';
 import { LineFit, DepthHistory } from './line-fit.js';
 import { LineRoom, refineEnds, setEnd, type LockedLine, type P2 } from './line-room.js';
-import { PlaneSurvey, WallCloud, refineLocked, type Evidence } from './plane-survey.js';
+import { confirmations, PlaneSurvey, WallCloud, refineLocked, type Evidence } from './plane-survey.js';
 
 type Frame = Omit<RawDepth,'rgba'|'far'> & { at: number; start: number; head: number[]; far: string };
 type Start = { o: number[]; d: number[]; p?: [number,number,number]; h: number; n?: P2; roof?: number };
@@ -53,7 +53,7 @@ export class Replay {
   private locked?: { at: number; seed: LockedLine; line: LockedLine };
   private stage = 'Exploring';
   private event = 0;
-  private added = false;
+  private placements: boolean[] = [];
   private attempt = 0;
   private recordedLock?: LockedLine;
   constructor(readonly meta: Recording, private readonly data: Uint8Array) {}
@@ -67,15 +67,15 @@ export class Replay {
     if (e.lock) {
       this.recorded.add(e.lock); this.recordedLock = e.lock;
       if (e.lock.by === 'trigger' && this.fit && this.current) {
-        this.room.add(this.current); this.added = true; this.fit = undefined; this.stage = 'Manual finish';
+        this.room.add(this.current); this.placements[this.placements.length-1] = true; this.fit = undefined; this.stage = 'Manual finish';
       }
     }
     if (e.refinement) this.recorded.replaceLast(e.refinement);
     if (!e.start && !e.undo && !e.reset) return;
     if (e.undo === 'wall') this.recorded.undo();
-    if (e.undo && this.added) this.room.undo();
-    if (e.reset) { this.history.clear(); this.previous = undefined; }
-    this.added = false;
+    if (e.undo && this.placements.pop()) this.room.undo();
+    if (e.reset) { if (this.fit) this.placements.pop(); this.history.clear(); this.previous = undefined; }
+    if (e.start?.h) this.placements.push(false);
     this.current = this.locked = this.survey = this.fit = undefined;
     this.stage = 'Exploring';
     const s = e.start;
@@ -101,19 +101,14 @@ export class Replay {
     this.history.remember(v,at);
     const s = this.survey, f = this.fit, lock = this.locked;
     if (s && f) {
-      const before = f.pictures;
       f.add(v);
-      if (before !== f.pictures && f.span() >= .6) {
+      if (f.span() >= .6) {
         this.cloud.fill(v,s.roof);
         const seed = refineEnds(f.line(),this.current ?? null), line = this.current = s.solve(seed,this.cloud,at);
-        const shown = this.room.preview(line), ok = f.confirmed();
-        for (const k of [0,1]) {
-          const key = k ? 'b':'a';
-          ok[k] &&= s.ends[k].ready && Math.hypot(shown[key][0]-line[key][0],shown[key][1]-line[key][1]) <= .15;
-        }
+        const shown = this.room.preview(line), ok = confirmations(line,shown,f.confirmed(),s);
         this.watch.observe([shown.a,shown.b],ok,at,head);
         if (this.watch.both && !line.fixed) {
-          this.room.add(line); this.added = true; this.locked = { at, seed, line }; this.fit = undefined;
+          this.room.add(line); this.placements[this.placements.length-1] = true; this.locked = { at, seed, line }; this.fit = undefined;
           this.stage = 'Auto lock';
         }
       }

@@ -5,7 +5,7 @@ import { WallCloud } from './plane-survey.js';
 
 const inches = (m: number) => (m / .0254).toFixed(1) + '″';
 const seconds = (ms: number) => (ms / 1000).toFixed(2) + ' s';
-export function openReplay(): void {
+export function openReplay(initialFile?: File): void {
   const panel = document.querySelector<HTMLDialogElement>('#viewer')!;
   panel.innerHTML = `
     <header><div><small>WALL LAB &nbsp; / &nbsp; REPLAY</small><h2>Corner inspection</h2></div>
@@ -30,9 +30,13 @@ export function openReplay(): void {
         <div id="jumps"></div>
         <p>Dashed lines show neighboring surfaces. Spread measures agreement between observations. The final room is an estimate.</p>
       </aside></div>
-      <div class="transport"><button id="back" aria-label="Previous frame">‹</button><button id="play">Play</button>
-        <button id="forward" aria-label="Next frame">›</button><input id="time" aria-label="Frame" type="range" min="0" value="0"></div>
+      <div class="transport"><button id="back" aria-label="Previous frame">Prev</button><button id="play">Play</button>
+        <button id="forward" aria-label="Next frame">Next</button><input id="time" aria-label="Frame" type="range" min="0" value="0"></div>
       <p id="hint"></p>
+      <details open><summary>Placement comparison</summary>
+        <p>Each row compares the original lock with the plane preview from the last frame at or before it. A preview can still be waiting for confirmation. Select a row to inspect the next second.</p>
+        <div class="scroll"><table><thead><tr><th>Wall</th><th>Recorded</th><th>Preview</th><th>+1 second</th><th>Auto lock</th></tr></thead><tbody id="results"></tbody></table></div>
+      </details>
     </section>`;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#'+id)!;
   const input = (id: string) => get<HTMLInputElement>(id);
@@ -48,6 +52,7 @@ export function openReplay(): void {
     pause();
     const id = ++generation;
     get('inspect').hidden = true;
+    panel.scrollTop = 0;
     message.textContent = 'Reading depth frames…';
     try {
       if (file.size > 110 * 1024 * 1024) throw Error('File is too large');
@@ -149,6 +154,28 @@ export function openReplay(): void {
         button.onclick = () => { pause(); draw(i); };
         get('jumps').append(button);
       }
+      const results = get('results');
+      results.replaceChildren();
+      let wall = 0;
+      for (const e of meta.events) {
+        if (!e.lock) continue;
+        let before = frames.length-1;
+        while (before >= 0 && frames[before].at > e.at) before--;
+        if (before < 0) continue;
+        const f = frames[before];
+        let later = before;
+        while (later+1 < count && frames[later+1].at <= e.at+1000 && frames[later+1].attempt === f.attempt) later++;
+        const after = later > before && frames[later].at >= e.at+650 ? frames[later].trial : undefined;
+        const locked = frames.find(g => g.attempt === f.attempt && g.lockAt !== undefined);
+        const row = document.createElement('tr');
+        const jump = document.createElement('button');
+        jump.textContent = 'Wall '+(++wall);
+        jump.onclick = () => { pause(); draw(after ? later : before); };
+        row.insertCell().append(jump);
+        for (const line of [e.lock,f.trial,after]) row.insertCell().textContent = line ? inches(lengthOf(line)) : '—';
+        row.insertCell().textContent = locked ? seconds(locked.lockAt!) : 'Held';
+        results.append(row);
+      }
       time.max = String(count-1);
       time.oninput = () => { pause(); draw(+time.value); };
       for (const key of ['points','actual','newFit','final']) input(key).onchange = () => draw(+time.value);
@@ -175,6 +202,7 @@ export function openReplay(): void {
     }
   }
   input('archive').onchange = () => { const file = input('archive').files?.[0]; if (file) void load(file); };
+  if (initialFile) void load(initialFile);
   panel.ondragover = e => e.preventDefault();
   panel.ondrop = e => { e.preventDefault(); const file = e.dataTransfer?.files[0]; if (file) void load(file); };
 }
