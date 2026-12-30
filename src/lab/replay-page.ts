@@ -1,4 +1,5 @@
 import './replay.css';
+import { difference, unproject } from './depth-inspection.js';
 import { Replay, lengthOf, unpack, type Snapshot } from './replay.js';
 import type { LockedLine, P2 } from './line-room.js';
 import { WallCloud } from './plane-survey.js';
@@ -19,6 +20,8 @@ export function openReplay(initialFile?: File): void {
           <label><input type="checkbox" id="actual" checked> Recorded</label>
           <label><input type="checkbox" id="newFit" checked> Planes</label>
           <label><input type="checkbox" id="final"> Final room</label></div>
+        <p><button id="freeze">Freeze slice</button> <label><input type="checkbox" id="slice"> Raw slice at 1.60 m</label></p>
+        <p id="compareKey"></p>
       </div><aside>
         <small id="clock"></small><h2 id="phase"></h2>
         <div id="ends"></div>
@@ -90,6 +93,22 @@ export function openReplay(initialFile?: File): void {
         ctx.beginPath(); ctx.moveTo(x(a[0]),z(a[1])); ctx.lineTo(x(b[0]),z(b[1])); ctx.stroke();
       };
       const mint = '#61f5c5', gold = '#ffc17b';
+      const xyz = new Float32Array(320*320*3);
+      let frozen = -1;
+      function drawSlice(i: number) {
+        const ref = frozen >= 0 ? replay.view(frozen) : null;
+        const paint = (index: number, saved: boolean) => {
+          const end = unproject(replay.view(index),xyz)*3;
+          for (let j=0; j<end; j+=3) {
+            if (Math.abs(xyz[j+1]-1.6) > .05) continue;
+            const gap = ref && !saved ? difference(ref,xyz[j],xyz[j+1],xyz[j+2]) : NaN;
+            ctx.fillStyle = saved ? '#facc15' : gap <= .02 ? mint : gap <= .05 ? '#ff994e' : gap > .05 ? '#ef4444' : '#87ccff';
+            ctx.fillRect(x(xyz[j]),z(xyz[j+2]),saved ? 6 : 3,saved ? 6 : 3);
+          }
+        };
+        if (ref) paint(frozen,true);
+        paint(i,false);
+      }
       function draw(index: number) {
         const i = Math.min(count-1,Math.max(0,index)), f = frames[i];
         time.value = String(i);
@@ -98,7 +117,10 @@ export function openReplay(initialFile?: File): void {
           path([j,-radius*2],[j,radius*2],'#20373e',1);
           path([-radius*2,j],[radius*2,j],'#20373e',1);
         }
-        if (input('points').checked) {
+        get('freeze').textContent = frozen < 0 ? 'Freeze slice' : 'Clear reference';
+        get('compareKey').textContent = frozen < 0 ? '' : 'Yellow reference at '+seconds(frames[frozen].at)+' · green within 2 cm · orange within 5 cm · red over 5 cm · blue outside overlap';
+        if (input('slice').checked && input('points').checked) drawSlice(i);
+        else if (input('points').checked) {
           for (let b = Math.max(0,i-12); b <= i; b++) {
             cloud.fill(replay.view(b),meta.ceiling ?? 2.4);
             ctx.fillStyle = b === i ? '#b6dfff9c' : '#8dbec423';
@@ -145,6 +167,15 @@ export function openReplay(initialFile?: File): void {
       get('jumps').replaceChildren();
       let initial = 0, number = 0;
       for (const e of meta.events) {
+        if (e.mode === 'frozen' && e.frameAt !== undefined) {
+          const saved = frames.findIndex(f => f.at === e.frameAt);
+          if (saved >= 0) {
+            const mark = document.createElement('button');
+            mark.textContent = 'Freeze '+seconds(e.frameAt);
+            mark.onclick = () => { pause(); frozen=saved; input('slice').checked=input('points').checked=true; draw(saved); };
+            get('jumps').append(mark);
+          }
+        }
         if (!e.start && !e.lock && !e.undo && !e.reset) continue;
         const i = frames.findIndex(f => f.at >= e.at);
         if (i<0) continue;
@@ -176,6 +207,19 @@ export function openReplay(initialFile?: File): void {
         row.insertCell().textContent = locked ? seconds(locked.lockAt!) : 'Held';
         results.append(row);
       }
+      input('slice').checked = meta.report.display === 'raw';
+      input('points').checked = true;
+      input('slice').onchange = () => {
+        if (!input('slice').checked) frozen=-1;
+        else input('points').checked=true;
+        draw(+time.value);
+      };
+      get('freeze').onclick = () => {
+        pause();
+        frozen = frozen < 0 ? +time.value : -1;
+        input('points').checked = input('slice').checked = true;
+        draw(+time.value);
+      };
       time.max = String(count-1);
       time.oninput = () => { pause(); draw(+time.value); };
       for (const key of ['points','actual','newFit','final']) input(key).onchange = () => draw(+time.value);

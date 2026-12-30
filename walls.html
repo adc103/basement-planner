@@ -29,6 +29,17 @@
       <p><button id="replay" type="button">Replay a recording</button></p>
       <dialog id="viewer" aria-label="Wall replay"></dialog>
       <h2>Measure on Quest</h2>
+      <p><label>View <select id="display">
+        <option value="both">Both · depth and walls</option>
+        <option value="raw">Raw depth</option>
+        <option value="walls">Walls only</option>
+      </select></label></p>
+      <details>
+        <summary>Check depth alignment</summary>
+        <p>Switch views on your wrist. <b>Raw</b> pauses wall measurement. Look at a corner and pull once to freeze the yellow dots. Move sideways, then pull again to compare live depth. Pull a third time to clear. You can also use the wrist buttons.</p>
+        <p><b>Both</b> keeps the usual wall controls. Live dots compare with the current or last wall, or with the frozen frame during Compare. Green is within 2 cm, orange within 5 cm, red farther apart. Blue has no comparison. A moving object or a newly visible surface can also cause red dots.</p>
+        <p>The wrist map shows a 10 cm slice at 1.60 m above the floor. Each square is 50 cm. White is live depth, yellow is frozen and green is the fitted wall.</p>
+      </details>
       <ol>
         <li><b>Aim</b> high on a wall, above curtains and furniture. A dashed line shows where the wall is.</li>
         <li><b>Pull the trigger</b> or pinch to start. Look just past each corner. If a post stays amber, shift sideways for another view. The wall locks when both corners are verified. Pull again anywhere to finish early.</li>

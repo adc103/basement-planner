@@ -15,6 +15,8 @@ import { DimensionHUD } from '../ui/dimension-hud.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
 import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
+import { DepthDots } from './depth-dots.js';
+import { Inspection, type Display } from './depth-inspection.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { confirmations, PlaneSurvey, WallCloud } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
@@ -63,7 +65,7 @@ class WallView {
   private readonly m = new Matrix4();
   private readonly x = new Vector3();
   private readonly y = new Vector3();
-  constructor(private readonly scene: Scene, w: RoomWall, private readonly from: number) {
+  constructor(private readonly scene: Group, w: RoomWall, private readonly from: number) {
     this.pane.renderOrder = 1; this.pane.matrixAutoUpdate = false; this.pane.frustumCulled = false;
     scene.add(this.pane, ...this.sides.map((s) => s.mesh), ...this.hints.map((s) => s.mesh));
     this.line.aim(w); this.next = w.next ?? [null, null];
@@ -103,7 +105,8 @@ class WallView {
 async function start(): Promise<void> {
   const engine = el<HTMLSelectElement>('engine').value;
   const size = Number(el<HTMLSelectElement>('resolution').value);
-  Object.assign(depthReport, { engine, size });
+  const inspection = new Inspection(el<HTMLSelectElement>('display').value as Display);
+  Object.assign(depthReport, { engine, size, display: inspection.display });
   const cloud = new WallCloud();
   let survey: PlaneSurvey | null = null;
   let bytesKept = 0;
@@ -149,7 +152,20 @@ async function start(): Promise<void> {
   const rig = new Group(), eye = new Group(), capture = new Matrix4(), sensor = new Matrix4();
   rig.matrixAutoUpdate = false;
   rig.add(camera, eye);
-  scene.add(rig);
+  const wallLayer = new Group();
+  scene.add(rig, wallLayer);
+  let dots: DepthDots | null = inspection.display === 'walls' ? null : new DepthDots(scene,size);
+  let latestAt = -Infinity;
+  let lastCapture: Taken | null = null;
+  const retain = (f: Taken) => {
+    if (taken.at(-1)?.at === f.at) return;
+    if (taken.length >= MOST || bytesKept + f.rgba.length > 96 * 1024 * 1024) {
+      depthReport.truncated = true;
+      return;
+    }
+    bytesKept += f.rgba.length;
+    taken.push(f);
+  };
   const beam = new Beam(24), dock = new WristDock(28), hud = new DimensionHUD(14), chip = new DimensionHUD(1);
   // The wall you aim at; the part of it seen so far; what is left to look at either way; and the corners reached.
   const guide = new Stroke(GRAY, 20).set('dash', DASH).set('gap', GAP), solid = new Stroke(YELLOW, 22);
@@ -159,7 +175,8 @@ async function start(): Promise<void> {
   const ring = new Mesh(new RingGeometry(0.03, 0.036, 48), new MeshBasicMaterial({ color: BLUE, depthTest: false, transparent: true, toneMapped: false, side: DoubleSide }));
   dot.renderOrder = 32; ring.renderOrder = 31;
   for (const x of [dot, ring]) { x.visible = false; x.frustumCulled = false; }
-  scene.add(beam.mesh, guide.mesh, solid.mesh, ...leads.map((x) => x.mesh), ...posts.map((x) => x.mesh), dot, ring, dock.mesh, hud.root, chip.root);
+  wallLayer.add(guide.mesh, solid.mesh, ...leads.map((x) => x.mesh), ...posts.map((x) => x.mesh), ring);
+  scene.add(beam.mesh, dot, dock.mesh, hud.root, chip.root);
   type Side = 'left' | 'right';
   const sides: Side[] = ['left', 'right'];
   const hands = [0, 1].map((i) => {
@@ -234,6 +251,7 @@ async function start(): Promise<void> {
     const menu = dock.hit(ray);
     over = menu?.id ?? null;
     if (menu) { spot.on = 'dock'; spot.t = menu.t; return void spot.p.copy(o).addScaledVector(d, menu.t); }
+    if (inspection.display === 'raw') { spot.on = 'none'; return; }
     const line = going ? run : aim, on = line.hit(oa, da), depth = newest && rayHitDepth(newest, oa, da);
     if (on && (going ? on.past < 1.2 : on.past < 0.12) && (going || !depth || Math.abs(depth - on.t) < 0.12 + 0.03 * on.t)) { spot.on = 'wall'; spot.t = on.t; }
     else if (depth) { spot.t += (depth - spot.t) * (spot.on === 'thing' ? ease(dt, 25) : 1); spot.on = 'thing'; }
@@ -252,7 +270,7 @@ async function start(): Promise<void> {
         return w.n[0] * v.line.n[0] + w.n[1] * v.line.n[1] > 0.9 && Math.abs(mx * w.n[0] + mz * w.n[1]) < 0.35 && Math.hypot(mx, mz) < 1.5;
       });
       if (mine >= 0) { const v = old.splice(mine, 1)[0]!; v.line.aim(w); v.next = w.next ?? [null, null]; walls.push(v); }
-      else walls.push(new WallView(scene, w, lockedAt));
+      else walls.push(new WallView(wallLayer, w, lockedAt));
     }
     for (const v of old) v.dispose();
   };
@@ -270,6 +288,23 @@ async function start(): Promise<void> {
     else say('Wall locked. Raise wrist for Done.');
   };
 
+  const inspectedWall = () => going ? (run.shown ? run : null) : walls.at(-1)?.line ?? (aim.shown ? aim : null);
+  const inspect = (at: number, button: Display | 'snapshot') => {
+    if (button === 'snapshot') {
+      if (!inspection.advance(at - latestAt < 450 ? newest : null)) return say('Hold still for a live depth frame');
+      if (inspection.mode === 'frozen' && lastCapture) retain(lastCapture);
+    } else {
+      inspection.display = button;
+      if (button === 'walls') inspection.clear();
+      else dots ??= new DepthDots(scene,size);
+      if (button === 'raw') { aim.clear(); editing = false; }
+    }
+    dots?.refresh(inspection,newest,inspectedWall());
+    events.push({ at, display: inspection.display, mode: inspection.mode, frameAt: latestAt });
+    say(inspection.display === 'walls' ? 'Walls' : inspection.mode === 'frozen' ? 'Frozen in yellow. Compare for live dots'
+      : inspection.mode === 'compare' ? 'Green within 2 cm. Red over 5 cm' : inspection.display === 'raw' ? 'Raw depth. Pull to freeze' : 'Depth and walls');
+  };
+
   let pressing = false;
   for (const hand of hands) {
     hand.addEventListener('selectstart' as never, () => { pressing = true; if (hand === aiming) pressedButton = over; pulled = performance.now(); });
@@ -280,9 +315,14 @@ async function start(): Promise<void> {
       if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
       point(performance.now(), 0);
       if (spot.on === 'dock') {
+        if (over === 'snapshot' || over === 'raw' || over === 'both' || over === 'walls') {
+          feedback.emit('tap', side);
+          return inspect(at,over);
+        }
         if (over === 'done') {
           feedback.emit('tap', side);
           if (!going) return void session.end();
+          if (inspection.display === 'raw') return inspect(at,'both');
           if (!draft) return say('Look along the wall a little more');
           editing = !editing;
           hint = '';
@@ -294,6 +334,7 @@ async function start(): Promise<void> {
         if (going) { going = null; draft = null; run.clear(); say('Line dropped'); } else { room.undo(); refresh(); say('Wall removed'); }
         return;
       }
+      if (inspection.display === 'raw') return inspect(at,'snapshot');
       if (going) {
         if (draft && !editing) return lock('trigger');
         if (draft && spot.on === 'wall') {
@@ -340,6 +381,8 @@ async function start(): Promise<void> {
     }
     newest = decode(f, flip ?? true);
     if (flip === null) return;
+    latestAt = at;
+    if (inspection.display === 'raw') return;
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     history.remember(newest, at);
     if (!going || at <= startedAt) return;
@@ -363,6 +406,8 @@ async function start(): Promise<void> {
     leveller.update(session as unknown as LevelSession, frame as unknown as LevelFrame);
     if (resets !== level.resets) {
       resets = level.resets;
+      inspection.clear(); latestAt = -Infinity; lastCapture = null;
+      dots?.refresh(inspection,null,null);
       history.clear(); newest = null; aim.clear(); run.clear(); going = null; draft = null;
       aligned = false; lostAt = 0; resetAt = now; restoring = room.count > 0;
       spot.on = 'none'; over = null; pressedButton = null; pressing = false;
@@ -418,11 +463,10 @@ async function start(): Promise<void> {
           job.then((f) => {
             if (ended || epoch !== level.resets) return;
             sensor.fromArray(f.pose).premultiply(capture).toArray(f.pose);
-            if (keep && taken.length < MOST && bytesKept + f.rgba.length <= 96 * 1024 * 1024) {
-              bytesKept += f.rgba.length;
-              taken.push({ ...f, at, head: pose, tracking, roomFromBase: capture.toArray() });
-            } else if (keep) depthReport.truncated = true;
+            lastCapture = { ...f, at, head: pose, tracking, roomFromBase: capture.toArray() };
+            if (keep) retain(lastCapture);
             arrived(f, at, pose);
+            if (flip !== null) dots?.refresh(inspection,newest,inspectedWall());
           })
             .catch((e: Error) => { trouble = e.message; }).finally(() => { busy = false; });
         }
@@ -439,6 +483,9 @@ async function start(): Promise<void> {
       wrist.setFromMatrixPosition((grip.visible ? grip : hands[left]!).matrixWorld);
     }
     dock.place(left >= 0 ? wrist : null, head, forward, dt, pressedButton !== null || (spot.on === 'dock' && now - pulled < 200));
+    const raw = inspection.display === 'raw', fresh = since() - latestAt < 450;
+    wallLayer.visible = !raw;
+    dots?.show(inspection,aligned,fresh);
     aim.step(dt); run.step(dt, 11);
     point(now, dt);
     feedback.edge('hover', over, aiming ? sideOf(aiming) : 'right');
@@ -448,7 +495,7 @@ async function start(): Promise<void> {
     spotAlpha += ((lands ? 1 : 0) - spotAlpha) * ease(dt, 20);
     flat += ((onWall ? 1 : 0) - flat) * ease(dt, 16);
     beam.mesh.visible = false;
-    if (aiming) {
+    if (aiming && (!raw || spot.on === 'dock')) {
       beam.mesh.position.copy(o); beam.mesh.quaternion.setFromRotationMatrix(aiming.matrixWorld);
       // Under the labels out in the room, over the menu it points at.
       beam.mesh.renderOrder = spot.on === 'dock' ? 29 : 24;
@@ -470,7 +517,7 @@ async function start(): Promise<void> {
     // Aiming: dashes across the whole wall, at the very height of the hand.
     aimAlpha += ((!going && onWall ? 1 : 0) - aimAlpha) * ease(dt, 14);
     if (!going && onWall) lockedHeight = spot.p.y;
-    if (aim.shown) {
+    if (!raw && aim.shown) {
       n3.set(aim.n[0], 0, aim.n[1]);
       a3.set(aim.a[0], lockedHeight, aim.a[1]); b3.set(aim.b[0], lockedHeight, aim.b[1]);
       dashes(guide, a3, b3, far).set('opacity', aimAlpha).set('fadeA', 0.35).set('fadeB', 0.35).place(a3, b3, n3, 0.0035 * far);
@@ -482,7 +529,7 @@ async function start(): Promise<void> {
     const setting = editing ? pointedEnd() : null;
     let settingLength = 0;
     // Under way: solid where it has been seen, dashes on toward the ends still to look at, a post at each corner reached.
-    if (going && run.shown) {
+    if (!raw && going && run.shown) {
       const h = going.h, wide = widen(head.distanceTo(c3.set((run.a[0] + run.b[0]) / 2, h, (run.a[1] + run.b[1]) / 2)));
       n3.set(run.n[0], 0, run.n[1]);
       a3.set(run.a[0], h, run.a[1]); b3.set(run.b[0], h, run.b[1]);
@@ -536,6 +583,7 @@ async function start(): Promise<void> {
     const slow = now - hurried < 500 && now - last > 600;
     const tell = !aligned ? 'Waiting for room tracking' : trouble ? `Trouble: ${trouble}` : !taken.length ? (none > 12 ? 'This headset gives no depth here' : 'Look around for a moment')
       : slow ? 'Turn a little slower' : hint ? hint
+      : raw ? (dock.isOpen ? '' : inspection.mode === 'live' ? 'Pull to freeze depth' : inspection.mode === 'frozen' ? 'Pull to compare' : 'Pull to clear comparison')
       : going && editing ? (setting === null ? 'Aim at an end or cancel on wrist' : settingLength < SHORTEST ? 'Wall too short' : 'Line up the blue post and pull')
       : going && draft?.fixed ? 'Pull to finish or set another end on wrist'
       : going && draft && survey && watch.held.includes(1) && (!verified[0] || !verified[1])
@@ -546,7 +594,7 @@ async function start(): Promise<void> {
       : going ? 'Look along the wall'
       : !room.count ? (onWall ? 'Pull the trigger to start this wall' : spot.on === 'thing' ? 'Aim at a bare part of a wall, up high' : 'Aim at a wall, up high') : '';
     let slots = 0;
-    if (going && run.shown) {
+    if (!raw && going && run.shown) {
       // The length rides along the line under your eyes.
       const on = run.hit(head.toArray(oa), forward.toArray(da)), l = run.length || 1, ux = (run.b[0] - run.a[0]) / l, uz = (run.b[1] - run.a[1]) / l;
       const t = on ? (head.x + forward.x * on.t - run.a[0]) * ux + (head.z + forward.z * on.t - run.a[1]) * uz : l / 2, k = Math.min(Math.max(t, 0.25), Math.max(l - 0.25, 0.25));
@@ -562,7 +610,7 @@ async function start(): Promise<void> {
         hud.show(slots++, tell, c3, 0.065);
       }
     }
-    for (const w of walls) if (slots < hud.capacity) hud.show(slots++, feet(w.line.length), mid(w.line, c3), 0.075);
+    if (!raw) for (const w of walls) if (slots < hud.capacity) hud.show(slots++, feet(w.line.length), mid(w.line, c3), 0.075);
     hud.clearFrom(slots);
     hud.updateScale(eye, dt);
     // Under the left hand while the menu is down, as in the app.
@@ -572,10 +620,12 @@ async function start(): Promise<void> {
 
     const count = room.count;
     dock.draw({
-      title: 'Walls', count: count ? `${count} locked` : '', over, pressed: pressedButton, undo: going ? 'Drop line' : 'Undo', canUndo: going !== null || count > 0,
-      action: going ? (editing ? 'Cancel' : 'Set end') : 'Done',
-      status: going ? (editing ? 'Aim at an end and pull' : 'Pull again to finish the wall') : count ? 'Aim at the next wall, or finish' : 'Aim at a wall and pull the trigger',
-    });
+      title: raw ? 'Raw depth' : inspection.display === 'both' ? 'Depth + walls' : 'Walls', count: count ? `${count} locked` : '', over, pressed: pressedButton, undo: going ? 'Drop line' : 'Undo', canUndo: going !== null || count > 0,
+      action: going ? (raw ? 'Resume' : editing ? 'Cancel' : 'Set end') : 'Done',
+      status: inspection.display !== 'walls' && inspection.mode === 'compare' ? 'Green to 2 cm / orange to 5 cm / red above'
+        : raw ? (going ? 'Wall paused. Choose Both to resume' : 'Trigger outside menu to ' + inspection.action.toLowerCase())
+        : going ? (editing ? 'Aim at an end and pull' : 'Pull again to finish the wall') : count ? 'Aim at the next wall, or finish' : 'Aim at a wall and pull the trigger',
+    }, inspection,dots,fresh ? newest : null,inspectedWall(),now);
     renderer.render(scene, camera);
   });
   session.addEventListener('end', () => {
@@ -583,6 +633,14 @@ async function start(): Promise<void> {
     renderer.setAnimationLoop(null);
     Object.assign(depthReport, { trouble, none, upVotes: up, downVotes: down, ua: navigator.userAgent, features });
     origin?.dispose();
+    inspection.clear(); lastCapture = newest = null;
+    dots?.dispose();
+    dock.dispose();
+    hud.dispose(); chip.dispose(); beam.mesh.material.dispose();
+    session.removeEventListener('selectstart', feedback.unlock);
+    for (const w of walls) w.dispose();
+    for (const stroke of [guide,solid,...leads,...posts]) stroke.dispose();
+    for (const marker of [dot,ring]) { marker.geometry.dispose(); marker.material.dispose(); }
     leveller.update(null, null);
     feedback.dispose();
     renderer.dispose();
