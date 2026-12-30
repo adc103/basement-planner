@@ -12,7 +12,7 @@ lives on the `archive/v0` branch.
 
 ## Wall line test
 
-`walls.html` (https://adc103.github.io/basement-planner/walls.html) is a test on its own page: aim at a wall and a level line shows where
+`walls.html` (https://adc103.github.io/basement-planner/walls.html) is a test on its own page: aim at a wall and a dashed line shows where
 the headset's depth says it is, pull the trigger, look to both ends, and the wall locks. It cannot change a plan. It saves a
 recording (distances only, no photos) so the code in `src/lab/` can be worked on without the headset.
 

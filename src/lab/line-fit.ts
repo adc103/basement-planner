@@ -49,13 +49,18 @@ export class LineFit {
     const { width: w, height: hh, projection: p, pose: m, depth } = v;
     const [nx, nz] = this.n0, ux = -nz, uz = nx;
     let any = false;
-    for (let r = 0; r < hh; r += step)
+    // Height first, from numbers worked out once per row and column: nearly every point is out of the band.
+    const across = new Float32Array(w);
+    for (let c = 0; c < w; c += step) across[c] = (((c + 0.5) / w) * 2 - 1 + p[8]!) / p[0]!;
+    const m1 = m[1]!, m5 = m[5]!, m9 = m[9]!, m13 = m[13]! - this.h;
+    for (let r = 0; r < hh; r += step) {
+      const rise = (1 - ((r + 0.5) / hh) * 2 + p[9]!) / p[5]!, base = m5 * rise - m9;
       for (let c = 0; c < w; c += step) {
         const dd = depth[r * w + c]!;
         if (!(dd > 0.3 && dd < 6)) continue;
-        const x = (dd * (((c + 0.5) / w) * 2 - 1 + p[8]!)) / p[0]!, y = (dd * (1 - ((r + 0.5) / hh) * 2 + p[9]!)) / p[5]!, z = -dd;
-        const Y = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
-        if (Math.abs(Y - this.h) > BAND) continue;
+        const up = dd * (m1 * across[c]! + base) + m13;
+        if (up > BAND || up < -BAND) continue;
+        const x = dd * across[c]!, y = dd * rise, z = -dd;
         const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]! - this.ax, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]! - this.az;
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
         const k = Math.floor((t + REACH) / BIN), out = s - this.a - this.b * t;
@@ -68,6 +73,7 @@ export class LineFit {
         if (n < 65535) this.counts[k] = n + 1;
         any = true;
       }
+    }
     if (!any) return;
     this.pictures++;
     this.refit();
