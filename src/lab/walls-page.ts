@@ -14,14 +14,14 @@ import { feedback } from '../input/feedback.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 import { reducedMotion } from '../ui/motion-preference.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
-import { CeilingFinder, decode, floorFit, rayHitDepth, wallAt, type DepthView, type RawDepth } from './depth-decode.js';
+import { CeilingFinder, decode, floorFit, rayHitDepth, type DepthView, type RawDepth } from './depth-decode.js';
 import { DepthDots } from './depth-dots.js';
 import { Inspection, type Display } from './depth-inspection.js';
 import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { confirmations, PlaneSurvey, WallCloud } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
-import { DepthHistory, LineFit, selectedBand } from './line-fit.js';
+import { DepthHistory, LineFit, fitWallAt } from './line-fit.js';
 import { endAt, refineEnds, setEnd, SHORTEST, LineRoom, type LockedLine, type P2, type RoomWall } from './line-room.js';
 import { Beam, Stroke } from './stroke.js';
 import { WallOrigin } from './wall-origin.js';
@@ -221,7 +221,7 @@ async function start(): Promise<void> {
     if (pose && !editing && watch.observe([l.a, l.b], verified, at, pose) && evidence.some(Boolean)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
     return l;
   };
-  const pointedEnd = () => draft && spot.on === 'wall' ? endAt(run, spot.p.x, spot.p.z) : null;
+  const pointedEnd = () => draft && spot.on === 'thing' ? endAt(draft, spot.p.x, spot.p.z) : null;
   const hasReason = (reason: string) => survey?.ends[0].reason === reason || survey?.ends[1].reason === reason;
   const say = (text: string, ms = 2200) => { hint = text; hintUntil = performance.now() + ms; };
 
@@ -236,36 +236,37 @@ async function start(): Promise<void> {
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, along = (a.x * (b.x - a.x) + a.z * (b.z - a.z)) / l, every = (DASH + GAP) * k;
     return s.set('dash', DASH * k).set('gap', GAP * k).set('shift', ((-along % every) + every) % every);
   };
-  /** Finds the wall the ray meets in the newest picture, for the line at that height. */
-  let triedAt = 0, foundAt = -1e9, triedOn: DepthView | null = null;
-  const findWall = (now: number) => {
-    triedAt = now; triedOn = newest;
-    if (!newest) return;
-    const t = rayHitDepth(newest, oa, da);
-    if (!t) return;
-    const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t];
-    const wall = wallAt(newest, at, oa, .25, planes ? selectedBand(at[1],top()) : undefined);
-    if (!wall) return;
-    const f = new LineFit(at, wall.n, top(), false, [], planes);
-    f.add(newest);
-    if (f.span() < 0.3) return;
-    foundAt = now;
-    if (aim.aim(f.line())) aimAlpha = 0;
-  };
-  /** Where the hand points this very frame: on the wall's drawn line when it lands there, else on whatever is there. */
-  const point = (now: number, dt: number) => {
-    if (!aiming) { spot.on = 'none'; return; }
+  let triedAt = -Infinity, target: LockedLine | null = null;
+  /** The pointer always uses depth. The guide is a separate, slower fit. */
+  const point = (now: number, select = false) => {
+    spot.on = 'none'; over = null;
+    if (!aiming) return;
     cast(aiming); o.toArray(oa); d.toArray(da);
     const menu = dock.hit(ray);
     over = menu?.id ?? null;
     if (menu) { spot.on = 'dock'; spot.t = menu.t; return void spot.p.copy(o).addScaledVector(d, menu.t); }
-    if (inspection.display === 'raw') { spot.on = 'none'; return; }
-    const line = going ? run : aim, on = line.hit(oa, da), depth = newest && rayHitDepth(newest, oa, da);
-    if (on && (going ? on.past < 1.2 : on.past < 0.12) && (going || !depth || Math.abs(depth - on.t) < 0.12 + 0.03 * on.t)) { spot.on = 'wall'; spot.t = on.t; }
-    else if (depth) { spot.t += (depth - spot.t) * (spot.on === 'thing' ? ease(dt, 25) : 1); spot.on = 'thing'; }
-    else if (spot.on !== 'none') spot.on = 'none';
-    if (!going && (spot.on === 'wall' ? newest !== triedOn : now - triedAt > 60)) findWall(now);
-    spot.p.copy(o).addScaledVector(d, spot.t);
+    if (inspection.display === 'raw') return;
+    const view = aligned && since() - latestAt < 450 ? newest : null;
+    const depth = view && rayHitDepth(view, oa, da);
+    if (!view || depth === null) {
+      target = null; aim.clear();
+      return;
+    }
+    spot.t = depth;
+    spot.p.copy(o).addScaledVector(d, depth);
+    spot.on = 'thing';
+    if (going) return;
+    // On trigger, estimate from precisely the same frame and point as
+    // the pointer, independent of the visually smoothed guide.
+    if (select || now - triedAt >= EVERY_MS) {
+      triedAt = now;
+      target = fitWallAt(view, spot.p.toArray(), oa, top(), planes);
+      if (target) {
+        lockedHeight = spot.p.y;
+        if (aim.aim(target)) aimAlpha = 0;
+      } else aim.clear();
+    }
+    if (target && aim.shown) spot.on = 'wall';
   };
 
   const refresh = (fresh = false) => {
@@ -288,7 +289,7 @@ async function start(): Promise<void> {
     const l = draft;
     room.add(l);
     events.push({ at: since(), lock: { by, ...l, evidence: survey?.ends.map(q => ({ ...q })), h: going.h, span: going.span(), corners: going.corners(), pictures: going.pictures, held: [...watch.held] } });
-    lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); aimAlpha = 0;
+    lockedAt = going.h; going = null; draft = null; run.clear(); aim.clear(); target = null; aimAlpha = 0;
     refresh(true);
     feedback.emit('commit', aiming ? sideOf(aiming) : 'right');
     const all = room.walls();
@@ -321,7 +322,7 @@ async function start(): Promise<void> {
       if (!aligned || level.resets !== resets) return;
       const at = since(), side = sideOf(hand);
       if (aiming !== hand) { aiming = hand; spot.on = 'none'; }
-      point(performance.now(), 0);
+      point(performance.now(), true);
       if (spot.on === 'dock') {
         if (over === 'snapshot' || over === 'raw' || over === 'both' || over === 'walls') {
           feedback.emit('tap', side);
@@ -345,7 +346,7 @@ async function start(): Promise<void> {
       if (inspection.display === 'raw') return inspect(at,'snapshot');
       if (going) {
         if (draft && !editing) return lock('trigger');
-        if (draft && spot.on === 'wall') {
+        if (draft && spot.on === 'thing') {
           const i = pointedEnd();
           if (i === null) return say('Aim closer to the end you want to set');
           const adjusted = setEnd(draft, i, spot.p.x, spot.p.z);
@@ -361,22 +362,22 @@ async function start(): Promise<void> {
         feedback.emit('error', side);
         return say('Look along the wall a little more');
       }
-      if (spot.on !== 'wall') {
+      if (spot.on !== 'wall' || !target) {
         events.push({ at, start: { o: [...oa], d: [...da], h: null } });
         feedback.emit('error', side);
-        return say('No flat wall there. Aim at a bare part.');
+        return say(spot.on === 'none' ? 'No live depth. Look at the wall.' : 'No flat wall there. Aim at a bare part.');
       }
-      // What was showing is what you get.
+      // Seed the fit at the exact measured depth hit and fresh normal.
       if (!newest || flip === null) return;
       if (lastCapture) retain(lastCapture);
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, planes ? [] : history.recent(newest, at), planes);
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], target.n, top(), true, planes ? [] : history.recent(newest, at), planes);
       survey = planes ? new PlaneSurvey(going.read) : null;
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
       draft = null; evidence = [false, false]; runNext = [null, null];
       going.add(newest);
-      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: aim.n });
+      run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: target.n });
       hint = '';
-      events.push({ at, frameAt: latestAt, start: { o: [...oa], d: [...da], h: going.h, n: [...aim.n], p: spot.p.toArray(), roof: top() } });
+      events.push({ at, frameAt: latestAt, start: { o: [...oa], d: [...da], h: going.h, n: [...target.n], p: spot.p.toArray(), roof: top() } });
       feedback.emit('tap', side);
     });
   }
@@ -498,7 +499,7 @@ async function start(): Promise<void> {
     wallLayer.visible = !raw;
     dots?.show(inspection,aligned,fresh);
     aim.step(dt); run.step(dt, 11);
-    point(now, dt);
+    point(now);
     feedback.edge('hover', over, aiming ? sideOf(aiming) : 'right');
 
     // The beam and where it lands.
@@ -513,7 +514,7 @@ async function start(): Promise<void> {
       beam.show(Math.max(0.2, lands ? spot.t - 0.01 : 1.2), lands ? 0.95 : 0.45, now - pulled < 160 ? ROOM_COLOR.selected : 0xffffff);
     }
     const punch = Math.max(0, 1 - (now - pulled) / 220);
-    dot.visible = spotAlpha > 0.02 && aiming !== null;
+    dot.visible = lands && aiming !== null;
     dot.position.copy(spot.p); dot.scale.setScalar((spot.on === 'dock' ? 0.45 : far * 0.8) * (1 - 0.25 * punch));
     dot.material.opacity = spotAlpha; dot.material.color.setHex(going && spot.on !== 'dock' ? YELLOW : BLUE);
     ring.visible = dot.visible && flat > 0.02 && onWall;
@@ -527,13 +528,11 @@ async function start(): Promise<void> {
 
     // Aiming: dashes across the whole wall, at the very height of the hand.
     aimAlpha += ((!going && onWall ? 1 : 0) - aimAlpha) * ease(dt, 14);
-    if (!going && onWall) lockedHeight = spot.p.y;
-    if (!raw && aim.shown) {
+    if (!raw && !going && aim.shown && onWall) {
       n3.set(aim.n[0], 0, aim.n[1]);
       a3.set(aim.a[0], lockedHeight, aim.a[1]); b3.set(aim.b[0], lockedHeight, aim.b[1]);
       dashes(guide, a3, b3, far).set('opacity', aimAlpha).set('fadeA', 0.35).set('fadeB', 0.35).place(a3, b3, n3, 0.0035 * far);
     } else guide.hide();
-    if (!onWall && now - foundAt > 600 && aimAlpha < 0.02) aim.clear();
 
     // In Set end mode, show the exact projection the trigger will commit.
     // Reuse the existing post so the old endpoint cannot look selected.
