@@ -120,6 +120,8 @@ async function start(){
     for(const p of finalScene.mesh){xyz.push(...p);colors.push(.15,.51,.9);}
     for(const h of result.horizontal)if(h.ceiling)for(const p of h.points){xyz.push(...p);colors.push(.92,.69,.15);}
     for(const s of finalScene.planes)for(let i=0;i<s.points.length;i++)seg.push(...s.points[i],...s.points[(i+1)%s.points.length]);
+    // Release previous GPU attributes before rebinding a new diagnostic snapshot.
+    cloudGeo.dispose();lineGeo.dispose();
     cloudGeo.setAttribute('position',new BufferAttribute(new Float32Array(xyz),3));cloudGeo.setAttribute('color',new BufferAttribute(new Float32Array(colors),3));cloudGeo.computeBoundingSphere();
     lineGeo.setAttribute('position',new BufferAttribute(new Float32Array(seg),3));lineGeo.computeBoundingSphere();
   };
