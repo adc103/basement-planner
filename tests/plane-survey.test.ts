@@ -101,3 +101,14 @@ it('does not treat turning in place as a second camera position', () => {
   expect(s.ends[0].reason).toBe('Step sideways');
   expect(s.ends[0].ready).toBe(false);
 });
+
+it('treats a geometrically joined end as confirmed without another return survey', () => {
+  const r = new LineRoom(), s = new PlaneSurvey(2.05);
+  r.add({a:[2,1],b:[2,-2],n:[-1,0],surveyed:true,next:[null,[0,-2]]});
+  const raw: LockedLine = {a:[1,-2],b:[-1,-2],n:[0,1],surveyed:true};
+  const complete = r.complete(raw), shown = r.preview(complete);
+  expect(shown.corners).toEqual([true,false]);
+  expect(confirmations(complete,shown,[false,false],s)).toEqual([true,false]);
+  expect(s.ends[0].reason).toBe('Joined wall');
+  expect(s.ends[1].ready).toBe(false);
+});

@@ -163,6 +163,11 @@ export class PlaneSurvey {
 export function confirmations(raw: LockedLine, shown: RoomWall, seen: [boolean, boolean], survey?: PlaneSurvey | null) {
   for (const i of [0,1] as const) {
     const key = i ? 'b' : 'a';
+    if (survey && raw.surveyed && shown.corners[i]) {
+      survey.ends[i].ready = seen[i] = true;
+      survey.ends[i].reason = 'Joined wall';
+      continue;
+    }
     if (survey && shown.conflict?.[i] && !shown.corners[i]) {
       survey.ends[i].ready = false;
       survey.ends[i].reason = 'Corner mismatch';

@@ -78,6 +78,12 @@ export class LineRoom {
     return [...this.lines.filter((k) => !same(k, l)), l];
   }
 
+  /** Complete only the ends supported by the previously measured returns.
+   * Keep this explicit so archived locks are never reinterpreted. */
+  complete(l: LockedLine): LockedLine {
+    return l.surveyed ? extendToKnown(l,this.lines.filter(k => !same(k,l))) : l;
+  }
+
   /** Solve the candidate exactly as add would, without touching the locked measurements. */
   preview(l: LockedLine): RoomWall {
     return this.solve(this.withLine(l)).at(-1)!;
@@ -151,6 +157,35 @@ function cross(p: LockedLine, q: LockedLine): P2 | null {
   if (Math.abs(det) < 0.25) return null;
   const po = dot(p.a, p.n), qo = dot(q.a, q.n);
   return [(po * q.n[1] - qo * p.n[1]) / det, (p.n[0] * qo - q.n[0] * po) / det];
+}
+
+/** A previously measured return can cover an end outside the current
+ * view. The locked endpoint and its return must agree with the new face,
+ * and the return must overlap the newly observed run. Never bridge a gap. */
+function extendToKnown(l: LockedLine, others: LockedLine[]): LockedLine {
+  const span = len(l);
+  if (span < SHORTEST || !others.length) return l;
+  const u: P2 = [(l.b[0]-l.a[0])/span,(l.b[1]-l.a[1])/span];
+  const along = (p: P2) => dot([p[0]-l.a[0],p[1]-l.a[1]],u);
+  const ends = [l.a,l.b] as [P2,P2];
+  for (const k of others) {
+    if (!k.surveyed) continue;
+    const x = cross(l,k);
+    if (!x) continue;
+    const t = along(x), i = t < 0 ? 0 : t > span ? 1 : -1;
+    if (i === -1 || l.fixed?.[i] || l.next?.[i]) continue;
+    const j = dist(x,k.a) <= dist(x,k.b) ? 0 : 1;
+    const endpoint = j ? k.b : k.a, far = k.next?.[j];
+    if (!far || dist(x,endpoint) > (k.fixed?.[j] ? .02 : JOIN)) continue;
+    if (Math.abs(dot([far[0]-x[0],far[1]-x[1]],l.n)) > JOIN) continue;
+    const f = along(far);
+    if (i === 0 ? f < 0 : f > span) continue;
+    // With multiple candidates, keep the nearest proven corner.
+    const original = i ? l.b : l.a;
+    if (ends[i] !== original && dist(x,original) >= dist(ends[i],original)) continue;
+    ends[i] = x;
+  }
+  return ends[0] === l.a && ends[1] === l.b ? l : {...l,a:ends[0],b:ends[1]};
 }
 
 /** Two lines on one wall: facing the same way, close, and side by side for some of their length. */

@@ -204,21 +204,23 @@ async function start(): Promise<void> {
   let restoring = false, resetAt = 0, aligned = false, lostAt = 0;
   let editing = false, startedAt = 0;
   let draft: LockedLine | null = null, evidence: [boolean, boolean] = [false, false];
+  let joined: [boolean,boolean] = [false,false];
   const progress = [0, 0];
   const preview = (fit: LineFit, at: number, pose?: number[]) => {
     const seed = refineEnds(fit.line(), draft);
     if (fit.span() < SHORTEST) {
       draft = null;
-      verified = evidence = [false,false];
+      verified = evidence = joined = [false,false];
       return seed;
     }
-    const raw = pose && survey ? survey.solve(seed, cloud, at) : seed;
+    const raw = room.complete(pose && survey ? survey.solve(seed, cloud, at) : seed);
     draft = raw;
     const l = room.preview(raw);
     runNext = l.next ?? [null, null];
+    joined = raw.surveyed ? l.corners : [false,false];
     evidence = fit.corners();
     verified = confirmations(raw,l,fit.confirmed(),survey);
-    if (pose && !editing && watch.observe([l.a, l.b], verified, at, pose) && evidence.some(Boolean)) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
+    if (pose && !editing && watch.observe([l.a, l.b], verified, at, pose, joined) && (evidence[0] || evidence[1] || joined[0] || joined[1])) feedback.emit('snap', aiming ? sideOf(aiming) : 'right');
     return l;
   };
   const pointedEnd = () => draft && spot.on === 'thing' ? endAt(draft, spot.p.x, spot.p.z) : null;
@@ -354,7 +356,9 @@ async function start(): Promise<void> {
           draft = adjusted;
           events.push({ at, pin: { i, p: i ? adjusted.b : adjusted.a } });
           editing = false;
-          run.aim(room.preview(draft));
+          const shown = room.preview(draft);
+          joined = draft.surveyed ? shown.corners : [false,false];
+          run.aim(shown);
           feedback.emit('snap', side);
           return say('End set. Pull again to finish.');
         }
@@ -373,7 +377,7 @@ async function start(): Promise<void> {
       going = new LineFit([spot.p.x, spot.p.y, spot.p.z], target.n, top(), true, planes ? [] : history.recent(newest, at), planes);
       survey = planes ? new PlaneSurvey(going.read) : null;
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
-      draft = null; evidence = [false, false]; runNext = [null, null];
+      draft = null; evidence = joined = [false, false]; runNext = [null, null];
       going.add(newest);
       run.openFrom([spot.p.x, spot.p.z], going.span() > 0 ? preview(going, at) : { a: [spot.p.x, spot.p.z], b: [spot.p.x, spot.p.z], n: target.n });
       hint = '';
@@ -564,6 +568,14 @@ async function start(): Promise<void> {
         }
         const way = i ? 1 : -1;
         // A short mark grows into a full post as repeated measurements agree.
+        if (joined[i]) {
+          leads[i].hide();
+          posts[i].color(MINT);
+          posts[i].set('dash',0).set('fadeA',0).set('fadeB',0)
+            .place(label.copy(end).setY(0),c3.copy(end).setY(top()),n3,.004*wide);
+          progress[i] = 1;
+          continue;
+        }
         const pending = survey && !verified[i] && !draft?.fixed?.[i];
         posts[i].color(pending ? ROOM_COLOR.warn : MINT);
         const target = draft?.fixed?.[i] ? 1 : Math.max(evidence[i] ? 0.1 : 0, Math.min(pending ? .46 : 1, watch.held[i]!));
@@ -599,7 +611,9 @@ async function start(): Promise<void> {
       : going && draft && hasReason('Corner mismatch') ? 'Corners disagree. Step sideways and rescan the amber end'
       : going && draft && survey && watch.held.includes(1) && (!verified[0] || !verified[1])
         ? (hasReason('Views disagree') || hasReason('Step sideways')
-          ? 'Shift sideways to check amber ends' : 'Look past amber ends or pull to finish')
+          ? 'Shift sideways to check amber ends' : 'Look past the remaining end or pull to finish')
+      : going && draft && joined[0] && joined[1] ? 'Both corners joined'
+      : going && draft && (joined[0] || joined[1]) ? 'Look toward the remaining end or pull to finish'
       : going && draft && watch.held.includes(1) ? 'Look toward dashes or pull to finish'
       : going && draft ? 'Look at both ends or pull to finish'
       : going ? 'Look along the wall'

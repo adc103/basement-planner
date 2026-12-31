@@ -128,3 +128,44 @@ it('keeps the pin while the free end extends, then retains both explicit edits',
     expect(refineEnds(box(0.5).back, both)).toEqual(both);
   }
 });
+
+const selected = {a:[1,-1.5],b:[-1,-1.5],n:[0,1],surveyed:true} satisfies LockedLine;
+const knownRight = {...box(0).right,surveyed:true,next:[null,[0,-1.5]]} satisfies LockedLine;
+const knownLeft = {...box(0).left,surveyed:true,next:[[0,-1.5],null]} satisfies LockedLine;
+
+it('uses measured returns to intersect a partially visible new wall at either or both ends', () => {
+  const r = new LineRoom();
+  r.add(knownRight);
+  const first = r.preview(r.complete(selected));
+  expect(first.a).toEqual([2,-1.5]);
+  expect(first.b).toEqual(selected.b);
+  expect(first.corners).toEqual([true,false]);
+  r.add(knownLeft);
+  const before = r.walls(), next = r.preview(r.complete(selected));
+  expect(next.corners).toEqual([true,true]);
+  expect(len(next)).toBe(4);
+  expect(r.walls()).toEqual(before);
+  r.add(r.complete(selected));
+  expect(r.walls().at(-1)).toEqual(next);
+  r.undo();
+  expect(r.walls()).toEqual(before);
+});
+
+it('does not bridge a gap or a return offset from the selected face', () => {
+  for (const far of [[1.3,-1.5],[0,-1.4],null] as ([number,number] | null)[]) {
+    const r = new LineRoom();
+    r.add({...knownRight,next:[null,far]});
+    const next = r.preview(r.complete(selected));
+    expect(next.a).toEqual(selected.a);
+    expect(next.corners).toEqual([false,false]);
+  }
+});
+
+it('does not extend a deliberately set or independently measured end', () => {
+  const r = new LineRoom();
+  r.add(knownRight);
+  for (const candidate of [setEnd(selected,0,1,-1.5), {...selected,next:[[1,-1],null] as LockedLine['next']}]) {
+    expect(r.preview(r.complete(candidate)).a).toEqual(selected.a);
+    expect(r.preview(r.complete(candidate)).corners[0]).toBe(false);
+  }
+});
