@@ -20,12 +20,13 @@ function near(h: Horizontal, x: number, z: number): boolean {
 }
 
 /** Only a substantial live horizontal patch near the aim can set the height.
- * Prefer the highest supported surface, not furniture or a curtain rail. */
+ * Prefer the broadest spatial support, not a small higher depth artifact. */
 export function ceilingAt(map: RoomSnapshot, origin: Point, direction: Point, out: Point): Horizontal | null {
   if (direction[1] < .15) return null;
   let best: Horizontal | null = null;
   for (const h of map.horizontal) {
-    if (!h.ceiling || h.points.length < 20 || (best && h.y <= best.y)) continue;
+    if (!h.ceiling || h.points.length < 20 || (best && (h.points.length < best.points.length ||
+      (h.points.length === best.points.length && h.views <= best.views)))) continue;
     const t = (h.y - origin[1]) / direction[1];
     if (!(t >= .15 && t <= 6) || !near(h, origin[0] + direction[0] * t, origin[2] + direction[2] * t)) continue;
     best = h;

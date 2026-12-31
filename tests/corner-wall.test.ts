@@ -36,6 +36,13 @@ describe('two-corner wall placement',()=>{
     expect(wall.ends.map(e=>e.kind)).toEqual(['confirmed','confirmed']);
     expect(controller.first).toBeNull();
   });
+  it('prefers the broadly observed ceiling to a small higher artifact, as in a real Quest recording',()=>{
+    const actual={...patch(2.4),views:34,points:Array.from({length: 100},(_,i):Point=>[-2+(i%10)*.12,2.4,-2+Math.floor(i/10)*.12])};
+    const artifact={...patch(2.475),views:1};
+    const controller=new CornerPlacement();
+    expect(controller.aim({...map,horizontal:[artifact,actual]},origin,aimAt(first),hit)).not.toBeNull();
+    expect(hit).toEqual(first);
+  });
   it('a wrong automatic corner can be shown without changing the selected endpoint',()=>{
     const wrong=wallFromCorners([-1.8,2.4,-1.9],[1.7,2.4,-1.9],{y:0,measured:true},origin,99)!;
     wrong.views=2;
