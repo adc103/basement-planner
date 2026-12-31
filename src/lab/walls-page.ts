@@ -231,7 +231,7 @@ async function start(){
       aim:rayT!==null&&!panelHit?[...hit]:null,marker:cornerReady?[...ghost]:null,measuredCorner,activeCorner,first:placement.first,
       ready:cornerReady,mismatch:cornerMismatch,reused:reusing,preview:shown,panel:over,walls:finalWalls};
     events.push(click);
-    if(lastCapture)retain(lastCapture,true);
+    if(lastCapture)retain(lastCapture);
     if(panelHit){click.outcome=over;action(over);return;}
     if(!aligned){click.outcome='tracking';notice('Wait for room tracking');return;}
     if(rayT===null){click.outcome='no-ceiling-hit';notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
@@ -303,7 +303,7 @@ async function start(){
       }catch(e){trouble='Depth: '+String(e);depthEvent.outcome='error';depthEvent.error=trouble;}
       if(job){
         depthEvent.outcome='reading';
-        const token=epoch,pose=eye.matrixWorld.toArray(),tracking=origin!.tracking;
+        const token=epoch,pose=eye.matrixWorld.toArray(),tracking=origin!.tracking,clickShutter=pendingClicks.length>0;
         depthShutter=at;
         capture.copy(rig.matrix);reading=true;
         job.then(f=>{
@@ -311,6 +311,7 @@ async function start(){
           sensor.fromArray(f.pose).premultiply(capture).toArray(f.pose);
           lastCapture={...f,at,head:pose,tracking,roomFromBase:capture.toArray()};captureCount++;
           Object.assign(depthEvent,{pose:f.pose,projection:f.projection,calibration:f.calibration});
+          if(clickShutter)retain(lastCapture);
           // CPU readback is packed top-first; actual Quest GPU captures
           // are bottom-first. Check initial frames against the physical floor.
           if(flip===null){
@@ -399,8 +400,8 @@ async function start(){
     }
   });
   session.addEventListener('end',async()=>{
-    ended=true;renderer.setAnimationLoop(null);worker.terminate();rgbCamera.stop();
-    await rgbPending;
+    ended=true;renderer.setAnimationLoop(null);worker.terminate();
+    await rgbPending;rgbCamera.stop();
     origin?.dispose();leveller.update(null,null);
     session.removeEventListener('selectstart',feedback.unlock);feedback.dispose();
     for(const c of controllers)c.removeFromParent();
@@ -408,7 +409,7 @@ async function start(){
     panel.dispose();hud.dispose();dots.dispose();beam.mesh.material.dispose();dot.geometry.dispose();dot.material.dispose();
     for(const m of [suggested,confirmed]){m.geometry.dispose();m.material.dispose();}
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
-    Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:pendingClicks},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
+    Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:events.filter(e=>typeof e.click==='number'&&e.outcome&&!rgb.some(p=>p.clicks.includes(e.click as number))).map(e=>e.click)},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
     showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
     reviewPhotos(rgb,rgbFiles,history,flip??false,events);
   },{once:true});
@@ -494,20 +495,21 @@ async function replay(file:File){
   });
   let i=0,last=new RoomMap().snapshot,traceStatus='';
   try{
-    if(native.models?.length){
+    if(native.models){
       const frames=new Map(meta.pictures.map(f=>[f.at,f]));
-      let checked=0,changed=0,missing=0;
+      let checked=0,changed=0,missing=0,queryOnly=0;
       for(const trace of native.models){
         const f=frames.get(trace.request.at);
         if(trace.response.accepted&&!f){missing++;continue;}
         const frame=f?decode({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)},meta.report.flip??true):null;
+        if(!frame)queryOnly++;
         const replayed=await request(frame?{...trace.request,frame}:trace.request);
         last=replayed.snapshot;checked++;
         const delta=cornerDifference(trace.response.corner,replayed.corner);
         if(delta===null||delta>1e-5||last.frames!==trace.response.frames)changed++;
         if(checked%10===0)status('Replaying model queries '+checked+' / '+native.models.length);
       }
-      traceStatus=' Chronological replay: '+checked+' queries, '+changed+' changed results, '+missing+' missing accepted frames.';
+      traceStatus=' Chronological replay: '+checked+' queries, '+changed+' changed results, '+missing+' missing accepted frames. '+queryOnly+' query-only (duplicate depth not retained).';
     }else while(i<meta.pictures.length){
       const f=meta.pictures[i++];
       const view=decode({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)},meta.report.flip??true);
