@@ -21,8 +21,10 @@ import { CornerPlacement, sameWall, selectCorner, wallFromCorners } from './reco
 import { SceneReader, type SceneData } from './reconstruction/scene-data.js';
 import { RoomPanel, WallOutline, length, type Action } from './reconstruction/visuals.js';
 import type { FrameMessage, QueryMessage, ModelResponse } from './reconstruction/worker.js';
-import type { MeasuredCorner } from './reconstruction/local-corner.js';
+import type { CornerFitTrace, MeasuredCorner } from './reconstruction/local-corner.js';
+import type { VisualRequest, VisualResponse } from './rgb-worker.js';
 import { DiagnosticCamera } from './diagnostic-camera.js';
+import { questCameraView, rgbJunction, luma, faceDirections, VisualCornerTrack } from './rgb-junction.js';
 import { cornerDifference, project, type ImageContext, type ModelTrace, type RGBRecord } from './wall-diagnostics.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -101,7 +103,7 @@ async function start(){
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
   for(const key of Object.keys(depthReport))delete depthReport[key];
-  Object.assign(depthReport,{engine:'room-map',placement:'measured-three-plane-corners',schema:3,build:'wall-lab-rgb-diagnostics-v1',clockOrigin:performance.timeOrigin,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  Object.assign(depthReport,{engine:'room-map',placement:'measured-three-plane-corners',schema:3,build:'wall-lab-visual-junction-v1',clockOrigin:performance.timeOrigin,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
   history=[];events=[];bytes=0;auxiliaryBytes=0;models=[];rgb=[];rgbFiles={};rgbBytes=0;rgbPending=null;
   el('photo-review').hidden=true;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
@@ -156,6 +158,27 @@ async function start(){
   };
 
   const worker=new Worker(new URL('./reconstruction/worker.ts',import.meta.url),{type:'module'});
+  const visionWorker=new Worker(new URL('./rgb-worker.ts',import.meta.url),{type:'module'});
+  const visualTrack=new VisualCornerTrack();
+  let visionAvailable=true,visionEnabled=false,visionBusy=false,visionPhoto:RGBRecord|null=null,visionFit:CornerFitTrace|null=null,latestFit:CornerFitTrace|null=null;
+  // Small fixed pose ring at display rate, for the observed Quest video delay.
+  const poseHistory=new Float64Array(32*16),poseTimes=new Float64Array(32);let poseCursor=0,poseCount=0;
+  const exposurePose=(time:number)=>{
+    let closest=Infinity,index=-1;
+    for(let i=0;i<poseCount;i++){const d=Math.abs(poseTimes[i]-time);if(d<closest){closest=d;index=i;}}
+    return index<0?eye.matrixWorld.toArray():Array.from(poseHistory.subarray(index*16,index*16+16));
+  };
+  visionWorker.onmessage=(e:MessageEvent<VisualResponse>)=>{
+    visionBusy=false;const shot=visionPhoto,fit=visionFit;visionPhoto=null;visionFit=null;
+    if(!shot||ended||e.data.epoch!==epoch)return;
+    const {observation,error}=e.data;shot.vision=observation;shot.visionIssue=error;shot.visionAppliedAt=since();
+    if(observation){
+      const normals=faceDirections(fit,observation.point);
+      if(normals)shot.visionCorner=visualTrack.add(shot.at,observation.point,normals);
+      else shot.visionIssue='No observed depth face pair near the RGB junction';
+    }
+  };
+  visionWorker.onerror=e=>{visionAvailable=visionEnabled=visionBusy=false;depthReport.visionIssue=e.message;if(visionPhoto)visionPhoto.visionIssue=e.message;};
   let modelBusy=false,modelFrame:Taken|null=null,lastModelCapture:Taken|null=null,newest:DepthView|null=null,lastCapture:Taken|null=null,latestAt=-Infinity;
   const placement=new CornerPlacement();
   let proposal:Wall|null=null,shown:Wall|null=null;
@@ -217,7 +240,7 @@ async function start(){
       const p=activeCorner.point;
       rayT=(p[0]-a[0])*b[0]+(p[1]-a[1])*b[1]+(p[2]-a[2])*b[2];
       hit[0]=a[0]+b[0]*rayT;hit[1]=a[1]+b[1]*rayT;hit[2]=a[2]+b[2]*rayT;
-    }else if(rayT!==null)activeCorner=measuredCorner;
+    }else if(rayT!==null)activeCorner=visionEnabled?visualTrack.get(since()):measuredCorner;
     if(activeCorner&&selectCorner(activeCorner.point,a,b,ghost)){
       cornerReady=placement.canSelect(activeCorner);cornerMismatch=!cornerReady;
     }
@@ -235,7 +258,7 @@ async function start(){
     if(panelHit){click.outcome=over;action(over);return;}
     if(!aligned){click.outcome='tracking';notice('Wait for room tracking');return;}
     if(rayT===null){click.outcome='no-ceiling-hit';notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
-    if(!cornerReady||!activeCorner){click.outcome=cornerMismatch?'wrong-wall':'no-measured-corner';notice(cornerMismatch?'Choose the other end of this wall':'Move slightly · show both walls and ceiling');return;}
+    if(!cornerReady||!activeCorner){click.outcome=cornerMismatch?'wrong-wall':'no-measured-corner';notice(cornerMismatch?'Choose the other end of this wall':visionEnabled?'Look at the upper corner · hold steady':'Move slightly · show both walls and ceiling');return;}
     if(lastModelCapture)retain(lastModelCapture);
     head.toArray(eyePoint);
     const second=!!placement.first;
@@ -253,7 +276,7 @@ async function start(){
     if(request)models.push({request,response:{...response,frames:snapshot.frames},applied});
     if(f)retain(f,!response.accepted);
     if(!applied)return;
-    modelMs=response.ms;modelAt=response.at;lastModelCapture=f;result=snapshot;measuredCorner=response.corner;
+    modelMs=response.ms;modelAt=response.at;lastModelCapture=f;result=snapshot;measuredCorner=response.corner;latestFit=response.fit;
     if(mode===3)syncDiagnostics();
   };
   worker.onerror=e=>{trouble='Reconstruction: '+e.message;modelBusy=false;modelFrame=null;};
@@ -263,7 +286,7 @@ async function start(){
     const dt=Math.max(.001,Math.min(.1,(now-lastTime)/1000));lastTime=now;
     leveller.update(session as unknown as LevelSession,frame as unknown as LevelFrame);
     if(level.resets!==epoch){
-      epoch=level.resets;restoring=true;aligned=false;newest=null;latestAt=-Infinity;proposal=null;measuredCorner=null;cornerReady=false;
+      epoch=level.resets;visualTrack.reset();poseCount=poseCursor=0;latestFit=null;restoring=true;aligned=false;newest=null;latestAt=-Infinity;proposal=null;measuredCorner=null;cornerReady=false;
       show(null);sceneDirty=true;sceneAt=-Infinity;
       events.push({at:since(),reset:epoch});
     }
@@ -284,7 +307,10 @@ async function start(){
     eye.matrix.fromArray(viewer.transform.matrix).decompose(eye.position,eye.quaternion,eye.scale);rig.updateMatrixWorld(true);
     eye.getWorldPosition(head);eye.getWorldQuaternion(headQ);
     panel.place(head,headQ);
-    const steady=pastQ.angleTo(headQ)/dt<1.45&&pastPos.distanceTo(head)/dt<1.2;
+    const angularRate=pastQ.angleTo(headQ)/dt,linearRate=pastPos.distanceTo(head)/dt;
+    const steady=angularRate<1.45&&linearRate<1.2,visualSteady=angularRate<.35&&linearRate<.35;
+    poseTimes[poseCursor]=since();poseHistory.set(eye.matrixWorld.elements,poseCursor*16);
+    poseCursor=(poseCursor+1)%32;poseCount=Math.min(32,poseCount+1);
     pastQ.copy(headQ);pastPos.copy(head);
     if(aligned&&now-sceneAt>1400){
       sceneAt=now;
@@ -373,13 +399,22 @@ async function start(){
           views:viewer.views.map(v=>({eye:v.eye,pose:sensor.fromArray(v.transform.matrix).premultiply(rig.matrix).toArray(),projection:Array.from(v.projectionMatrix)})),
           epoch,tracking:origin?.tracking??'starting',aligned,depthAt:depthShutter,modelAt:Number.isFinite(modelAt)?modelAt:null,
           clicks,marker:cornerReady&&aimed?[...ghost]:null,first:placement.first,preview:shown,walls:finalWalls};
+        const visualAim:Point|null=aligned&&aimed&&!reusing?[...hit]:null;
+        const delayedHead=exposurePose(context.at-70),fit=latestFit;
         const job=rgbCamera.take(gl,view,cameraBinding());
         if(job){
           lastRGB=now;
           rgbPending=job.then(({bytes:jpeg,...info})=>{
             if(rgbBytes+jpeg.length>RGB_LIMIT){depthReport.rgbTruncated=true;return;}
             const file='rgb/'+String(rgb.length+1).padStart(6,'0')+'.jpg';
-            rgbFiles[file]=jpeg;rgbBytes+=jpeg.length;rgb.push({...context,...info,file});
+            const shot:RGBRecord={...context,...info,file};
+            const cameraView=info.registration==='xr-view'?context.views.find(v=>v.eye===info.eye):questCameraView(rgbCamera.settings,delayedHead,info.width,info.height);
+            if(cameraView){shot.cameraView=cameraView;visionEnabled=visionAvailable;}
+            if(visionAvailable&&cameraView&&visualAim&&visualSteady&&!visionBusy&&!ended){
+              shot.visionAim=visualAim;visionPhoto=shot;visionFit=fit;visionBusy=true;
+              visionWorker.postMessage({at:shot.at,epoch:shot.epoch,jpeg,view:cameraView,aim:visualAim} satisfies VisualRequest);
+            }
+            rgbFiles[file]=jpeg;rgbBytes+=jpeg.length;rgb.push(shot);
           }).catch(e=>{rgbErrors++;events.push({at:context.at,rgbError:String(e),clicks});}).finally(()=>{rgbPending=null;});
         }else pendingClicks.unshift(...clicks);
       }
@@ -392,7 +427,7 @@ async function start(){
       const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble&&!measured?'Measurement error · download a recording':placement.first
         ?cornerReady?'Select second corner':cornerMismatch?'Choose the other end of this wall':'Measure second corner'
         :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):cornerReady?'Select first ceiling corner':'Aim at an upper corner';
-      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?(reusing?'Existing corner · pull trigger':'Measured corner · pull trigger'):measured?'Move slightly · show both walls and ceiling':'Look toward an exposed ceiling';
+      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?(reusing?'Existing corner · pull trigger':'Measured corner · pull trigger'):measured?(visionEnabled?'Hold steady · RGB and ceiling depth':'Move slightly · show both walls and ceiling'):'Look toward an exposed ceiling';
       panel.draw('Wall Lab   ·   '+committed.length+' added   ·   '+(rgb.length?'RGB '+rgb.length:rgbCamera.state.startsWith('RGB unavailable')||rgbCamera.state.startsWith('RGB capture error')?'RGB off':'RGB …'),mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
       viewCount=result.frames;
     }
@@ -407,7 +442,7 @@ async function start(){
     }
   });
   session.addEventListener('end',async()=>{
-    ended=true;renderer.setAnimationLoop(null);worker.terminate();
+    ended=true;renderer.setAnimationLoop(null);worker.terminate();visionWorker.terminate();
     await rgbPending;rgbCamera.stop();
     origin?.dispose();leveller.update(null,null);
     session.removeEventListener('selectstart',feedback.unlock);feedback.dispose();
@@ -418,26 +453,43 @@ async function start(){
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
     Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:events.filter(e=>typeof e.click==='number'&&e.outcome&&!rgb.some(p=>p.clicks.includes(e.click as number))).map(e=>e.click)},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
     showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
-    reviewPhotos(rgb,rgbFiles,history,flip??false,events);
+    reviewPhotos(rgb,rgbFiles,history,flip??false,events,rgbCamera.settings,models);
   },{once:true});
   await renderer.xr.setSession(session);status('');
 }
 
 type ReviewDepth=RawDepth&{at:number};
-function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:ReviewDepth[],flip:boolean,clickEvents:Record<string,unknown>[]){
+function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:ReviewDepth[],flip:boolean,clickEvents:Record<string,unknown>[],cameraSettings?:Record<string,unknown>|null,traces:ModelTrace[]=[]){
   const review=el('photo-review'),slider=el<HTMLInputElement>('photo-index'),canvas=el<HTMLCanvasElement>('photo'),caption=el('photo-caption');
   const depthCanvas=el<HTMLCanvasElement>('photo-depth'),depthCaption=el('photo-depth-caption');
   if(photoURL.value){URL.revokeObjectURL(photoURL.value);photoURL.value='';}
   review.hidden=!photos.length;
   if(!photos.length)return;
   const frames=new Map(depth.map(f=>[f.at,f]));
+  const queries=new Map(traces.map(t=>[t.request.at,t.request]));
+  // Quest video frames arrive after the actual exposure: the recording's
+  // visual consistency is best around 60–80 ms. This is an approximate
+  // replay alignment, explicitly not a hardware exposure timestamp.
+  const headAt=(shot:RGBRecord)=>{
+    const at=shot.at-70,index=photos.findIndex(p=>p.at>=at);
+    if(index<1)return shot.head;
+    const a=photos[index-1],b=photos[index];
+    if(a.epoch!==shot.epoch||b.epoch!==shot.epoch||b.at-a.at>400)return shot.head;
+    const t=Math.max(0,Math.min(1,(at-a.at)/(b.at-a.at)));
+    const ma=new Matrix4().fromArray(a.head),mb=new Matrix4().fromArray(b.head);
+    const qa=new Quaternion().setFromRotationMatrix(ma).slerp(new Quaternion().setFromRotationMatrix(mb),t);
+    const pa=new Vector3().setFromMatrixPosition(ma).lerp(new Vector3().setFromMatrixPosition(mb),t);
+    return new Matrix4().compose(pa,qa,new Vector3(1,1,1)).toArray();
+  };
+  const small=document.createElement('canvas');
   slider.max=String(photos.length-1);slider.value=String(Math.max(0,photos.findIndex(p=>p.clicks.length>0)));
   const draw=()=>{
     const shot=photos[Number(slider.value)],jpeg=files[shot.file];if(!jpeg)return;
     if(photoURL.value)URL.revokeObjectURL(photoURL.value);
     const url=URL.createObjectURL(new Blob([new Uint8Array(jpeg)],{type:'image/jpeg'}));photoURL.value=url;
     const image=new Image();
-    const view=shot.registration==='xr-view'?shot.views.find(v=>v.eye===shot.eye):undefined;
+    const questView=shot.source==='media-camera'?(shot.cameraView??questCameraView(cameraSettings,headAt(shot),shot.width,shot.height)):null;
+    const view=shot.registration==='xr-view'?shot.views.find(v=>v.eye===shot.eye):questView??undefined;
     const clickMarkers=clickEvents.filter(e=>shot.clicks.includes(e.click as number)&&e.epoch===shot.epoch&&Array.isArray(e.marker)).map(e=>e.marker as Point);
     const drawOverlay=(target:HTMLCanvasElement,view:{eye:string;pose:number[];projection:number[]})=>{
       if(!shot.aligned)return;
@@ -454,12 +506,24 @@ function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:R
         const p=project(marker,view,target.width,target.height);if(!p)continue;c.beginPath();c.arc(p[0],p[1],Math.max(4,target.width/150),0,2*Math.PI);c.stroke();
       }
     };
-    caption.textContent='Image '+(Number(slider.value)+1)+' / '+photos.length+' · '+(shot.at/1000).toFixed(2)+' s'+(shot.clicks.length?' · trigger '+shot.clicks.join(', '):'')+' · '+(view?'Calibrated RGB · cyan: predicted marker/walls':'RGB only · sensor pose unavailable; no pixel overlay');
+    caption.textContent='Image '+(Number(slider.value)+1)+' / '+photos.length+' · '+(shot.at/1000).toFixed(2)+' s'+(shot.clicks.length?' · trigger '+shot.clicks.join(', '):'')+' · '+(questView?'Quest calibrated RGB · estimated 70 ms exposure delay · cyan: depth marker/walls':view?'Calibrated RGB · cyan: predicted marker/walls':'RGB only · sensor pose unavailable; no pixel overlay');
     image.onload=()=>{
       if(photoURL.value!==url)return;
       canvas.width=shot.width;canvas.height=shot.height;
       canvas.getContext('2d')!.drawImage(image,0,0,canvas.width,canvas.height);
       if(view)drawOverlay(canvas,view);
+      const aim=shot.visionAim??(shot.modelAt!==null?queries.get(shot.modelAt)?.aim??shot.marker:shot.marker);
+      if(!view||!shot.aligned||!aim)return;
+      small.width=Math.min(640,shot.width);small.height=Math.round(small.width*shot.height/shot.width);
+      const sc=small.getContext('2d',{willReadFrequently:true})!;
+      sc.drawImage(image,0,0,small.width,small.height);
+      const hit=rgbJunction(luma(sc.getImageData(0,0,small.width,small.height).data,small.width,small.height),view,aim);
+      if(hit){
+        const x=hit.pixel[0]*shot.width/small.width,y=hit.pixel[1]*shot.height/small.height,c=canvas.getContext('2d')!;
+        c.strokeStyle='#ff9d22';c.lineWidth=3;c.beginPath();c.arc(x,y,10,0,2*Math.PI);c.moveTo(x-15,y);c.lineTo(x+15,y);c.moveTo(x,y-15);c.lineTo(x,y+15);c.stroke();
+        const delta=shot.marker?Math.hypot(...hit.point.map((p,i)=>p-shot.marker![i])):null;
+        caption.textContent+=' · orange: detected RGB junction'+(delta!==null?' · separation '+Math.round(delta*100)+' cm (estimated)':'');
+      }
     };
     image.src=url;
     const f=frames.get(shot.depthAt??NaN)??frames.get(shot.modelAt??NaN);
@@ -523,11 +587,39 @@ async function replay(file:File){
       last=(await request({epoch:0,frame:view,at:f.at,scene:i===1?native.map?.scene:undefined,meshCount:native.map?.meshCount})).snapshot;
       if(i%10===0)status('Reconstructing '+i+' / '+meta.pictures.length+' frames');
     }
+    let imageBytes=0;
+    const photos=unzipSync(input,{filter(f){if(!/^rgb\/\d+\.jpg$/.test(f.name))return false;imageBytes+=f.originalSize;if(imageBytes>RGB_LIMIT)throw Error('RGB recording too large');return true;}});
+    const visualShots=(native.rgb??[]).filter(shot=>shot.cameraView&&shot.visionAim&&shot.visionAppliedAt!==undefined);
+    if(visualShots.length){
+      const visualWorker=new Worker(new URL('./rgb-worker.ts',import.meta.url),{type:'module'});
+      const track=new VisualCornerTrack(),fits=new Map(native.models?.filter(t=>t.applied).map(t=>[t.request.at,t.response.fit]));
+      let checked=0,changed=0,missing=0,epoch=-1;
+      try{
+        for(const shot of visualShots){
+          const jpeg=photos[shot.file];
+          if(!jpeg){missing++;continue;}
+          if(shot.epoch!==epoch){epoch=shot.epoch;track.reset();}
+          const result=await new Promise<VisualResponse>((resolve,reject)=>{
+            visualWorker.onmessage=e=>resolve(e.data);visualWorker.onerror=e=>reject(Error(e.message));
+            visualWorker.postMessage({at:shot.at,epoch,jpeg,view:shot.cameraView!,aim:shot.visionAim!} satisfies VisualRequest);
+          });
+          const observation=result.observation,expected=shot.vision??null;
+          const delta=observation&&expected?Math.hypot(...observation.point.map((p,i)=>p-expected.point[i])):observation===expected?0:Infinity;
+          const normals=observation?faceDirections(fits.get(shot.modelAt??NaN)??null,observation.point):null;
+          const measured=observation&&normals?track.add(shot.at,observation.point,normals):null;
+          const cornerDelta=cornerDifference(shot.visionCorner??null,measured);
+          if(delta>1e-5||cornerDelta===null||cornerDelta>1e-5||Boolean(result.error)!==Boolean(shot.visionIssue&&shot.visionIssue!=='No observed depth face pair near the RGB junction'))changed++;
+          checked++;
+          if(checked%10===0)status('Replaying RGB junctions '+checked+' / '+visualShots.length);
+        }
+      }finally{visualWorker.terminate();}
+      traceStatus+=' RGB replay: '+checked+' shutters, '+changed+' changed results, '+missing+' missing images.';
+    }
     // Re-measure saved endpoints as search regions only. The original lines
     // remain a separate dashed comparison; unsupported walls stay unsolved.
     const originals=meta.walls??[], walls:Wall[]=[];
     const ceiling=last.horizontal.filter(h=>h.ceiling).sort((a,b)=>b.points.length-a.points.length)[0];
-    if(ceiling&&meta.pictures.length){
+    if(!visualShots.length&&ceiling&&meta.pictures.length){
       const corners=new Map<string,MeasuredCorner|null>(),pose=meta.pictures.at(-1)!.pose,eye:Point=[pose[12],pose[13],pose[14]];
       const at=meta.pictures.at(-1)!.at,corner=async(p:[number,number])=>{
         const key=p.join(',');
@@ -541,12 +633,10 @@ async function replay(file:File){
         if(w)walls.push(w);
       }
     }
-    showResults(last,walls,originals);
+    showResults(last,visualShots.length?(native.walls??[]):walls,visualShots.length?[]:originals);
     el<HTMLButtonElement>('download').disabled=true;
-    status((originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
-    let imageBytes=0;
-    const photos=unzipSync(input,{filter(f){if(!/^rgb\/\d+\.jpg$/.test(f.name))return false;imageBytes+=f.originalSize;if(imageBytes>RGB_LIMIT)throw Error('RGB recording too large');return true;}});
-    reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[]);
+    status((visualShots.length?'Replayed calibrated RGB and depth. Saved wall lines are the original placements, not independently measured ground truth.':originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
+    reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[],(meta.report as {rgb?:{settings?:Record<string,unknown>}}).rgb?.settings,native.models??[]);
 
   }finally{worker.terminate();}
 }

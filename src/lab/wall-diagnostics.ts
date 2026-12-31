@@ -1,6 +1,7 @@
 import type { Point, Wall } from './reconstruction/room-map.js';
 import type { MeasuredCorner } from './reconstruction/local-corner.js';
 import type { ModelResponse, QueryMessage } from './reconstruction/worker.js';
+import type { RGBJunction } from './rgb-junction.js';
 import type { RGBImage } from './diagnostic-camera.js';
 
 export interface ImageView { eye:string; pose:number[]; projection:number[] }
@@ -9,7 +10,7 @@ export interface ImageContext {
   epoch:number; tracking:string; aligned:boolean; depthAt:number|null; modelAt:number|null;
   clicks:number[]; marker:Point|null; first:Point|null; preview:Wall|null; walls:Wall[];
 }
-export type RGBRecord=ImageContext&Omit<RGBImage,'bytes'>&{file:string};
+export type RGBRecord=ImageContext&Omit<RGBImage,'bytes'>&{file:string;cameraView?:ImageView;visionAim?:Point;vision?:RGBJunction|null;visionCorner?:MeasuredCorner|null;visionIssue?:string;visionAppliedAt?:number};
 export interface ModelTrace {
   request:QueryMessage;
   response:Omit<ModelResponse,'snapshot'>&{frames:number};

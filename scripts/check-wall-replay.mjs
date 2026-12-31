@@ -185,6 +185,31 @@ async function checkImmersiveRendering(lab) {
   assert.match(await lab.locator('#status').innerText(),/0 changed results, 0 missing accepted frames/);
   await lab.locator('#photo-review').waitFor({state:'visible'});
   assert.match(await lab.locator('#photo-caption').innerText(),/no pixel overlay/);
+  // Replay independent calibrated JPEGs through the production RGB worker.
+  // A blank frame has no junction; a deliberately unrecorded real junction
+  // must be flagged as a changed result rather than silently passing.
+  const images=await lab.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
+    const c=canvas.getContext('2d');
+    c.fillStyle='#808080';c.fillRect(0,0,640,480);
+    const blank=canvas.toDataURL('image/jpeg',.95).split(',')[1];
+    c.fillStyle='#555';c.fillRect(320,0,320,480);
+    c.fillStyle='#7d7d7d';c.fillRect(0,0,320,480);
+    c.fillStyle='#a5a5a5';c.beginPath();c.moveTo(-1,-26);c.lineTo(641,-26);c.lineTo(320,102);c.closePath();c.fill();
+    return [blank,canvas.toDataURL('image/jpeg',.95).split(',')[1]];
+  });
+  const fixture=saved.rgb.slice(0,2);
+  assert.equal(fixture.length,2);
+  for(let i=0;i<fixture.length;i++){
+    const shot=fixture[i];
+    shot.cameraView={eye:'rgb',pose:[1,0,0,0,0,1,0,0,0,0,1,0,0,1.6,0,1],projection:[1.35,0,0,0,0,1.8,0,0,0,0,-1,-1,0,0,-.2,0]};
+    shot.width=640;shot.height=480;shot.visionAim=[0,2.4,-2.5];shot.vision=null;shot.visionCorner=null;shot.visionAppliedAt=shot.at;
+    files[shot.file]=Buffer.from(images[i],'base64');
+  }
+  saved.rgb=fixture;files['walls.json']=strToU8(JSON.stringify(saved));
+  await lab.locator('#recording').setInputFiles({name:'calibrated.zip',mimeType:'application/zip',buffer:Buffer.from(zipSync(files))});
+  await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('RGB replay:'),{},{timeout:30000});
+  assert.match(await lab.locator('#status').innerText(),/RGB replay: 2 shutters, 1 changed results, 0 missing images/);
 }
 
 export default async function checkWallReplay({page,frame}) {

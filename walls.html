@@ -19,7 +19,7 @@
     <ol>
       <li>Look toward a clear patch of ceiling until the headset measures its height.</li>
       <li>Look at the two walls and ceiling near the first corner. Aim at it until a measured marker appears, then pull the trigger.</li>
-      <li>Look at the other upper corner of the same wall. When its measured marker appears, check the outline and pull the trigger again. The markers are calculated from the measured surfaces, not your pointer position.</li>
+      <li>Look at the other upper corner of the same wall. When its measured marker appears, check the outline and pull the trigger again. Calibrated RGB locates visible junctions when available; depth measures ceiling height and wall directions.</li>
       <li>Add only the walls you want. Click an existing measured corner to reuse it. Use Undo or Cancel to correct a selection and Done to finish. The Walls button cycles diagnostic views.</li>
     </ol>
     <p class="row"><button id="start">Enter mixed reality</button><label>Tracking <select id="space"><option value="unbounded">Unbounded</option><option value="local-floor">Local floor</option></select></label></p>
@@ -34,7 +34,7 @@
     <button id="download">Download diagnostic recording</button>
   </section>
   <section class="panel">
-    <h2>Replay a recording</h2><p class="muted">Re-measure the saved walls from their captured depth and compare against the original estimates. All processing stays on this device.</p>
+    <h2>Replay a recording</h2><p class="muted">Replay the captured sensor data and inspect predicted corners against RGB photos. All processing stays on this device.</p>
     <input type="file" id="recording" accept=".zip,application/zip">
   </section>
   <p id="status" role="status" class="muted"></p>
