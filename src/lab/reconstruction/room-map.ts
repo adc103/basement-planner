@@ -6,7 +6,7 @@ export type Point = [number, number, number];
 type Vec2 = [number, number];
 type Sample = { p: Point; n: Vec2; w: number };
 type View = { image: DepthView; at: number };
-export type Boundary = 'intersection' | 'open edge' | 'observed';
+export type Boundary = 'intersection' | 'open edge' | 'observed' | 'confirmed';
 export interface Edge { kind: Boundary; at: number; neighbor?: number }
 export interface Height { y: number; measured: boolean }
 export interface Wall {

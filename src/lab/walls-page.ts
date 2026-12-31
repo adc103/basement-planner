@@ -1,8 +1,7 @@
-/** Wall Lab: observe continuously, select a measured surface, and add only
- * that wall. No previous per-wall strip sweep or simulated room closure. */
+/** Wall Lab: live ceiling measurements, two deliberately selected corners. */
 import {
   BufferAttribute, BufferGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, Mesh,
-  MeshBasicMaterial, PerspectiveCamera, Points, PointsMaterial, Quaternion, Scene, SphereGeometry,
+  MeshBasicMaterial, PerspectiveCamera, Points, PointsMaterial, Quaternion, RingGeometry, Scene, SphereGeometry, DoubleSide,
   Vector3, WebGLRenderer,
 } from '@iwsdk/core';
 import { strToU8, zipSync } from 'fflate';
@@ -11,13 +10,14 @@ import { formatLength } from '../core/units.js';
 import { feedback } from '../input/feedback.js';
 import { DimensionHUD } from '../ui/dimension-hud.js';
 import { ROOM_COLOR } from '../ui/room-colors.js';
-import { decode, floorFit, rayHitDepth, type DepthView, type RawDepth } from './depth-decode.js';
+import { decode, floorFit, type DepthView, type RawDepth } from './depth-decode.js';
 import { DepthDots } from './depth-dots.js';
 import { Inspection } from './depth-inspection.js';
 import { takeDepth, depthReport, type DepthBinding } from './depth-source.js';
 import { Beam } from './stroke.js';
 import { WallOrigin } from './wall-origin.js';
-import { RoomMap, pickWall, selectedWall, type Point, type RoomSnapshot, type Wall } from './reconstruction/room-map.js';
+import { RoomMap, type Point, type RoomSnapshot, type Wall } from './reconstruction/room-map.js';
+import { CornerPlacement, cornerHint } from './reconstruction/corner-wall.js';
 import { SceneReader, type SceneData } from './reconstruction/scene-data.js';
 import { RoomPanel, WallOutline, length, type Action } from './reconstruction/visuals.js';
 import type { FrameMessage } from './reconstruction/worker.js';
@@ -89,7 +89,7 @@ async function start(){
     } as unknown as XRSessionInit);
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
-  Object.assign(depthReport,{engine:'room-map',schema:1,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  Object.assign(depthReport,{engine:'room-map',placement:'two-ceiling-corners',schema:1,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
   history=[];events=[];bytes=0;delete depthReport.truncated;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
   const level:FloorSpaceState={ready:false,resets:0,session:null,localFloor:null};
@@ -109,6 +109,11 @@ async function start(){
   const hud=new DimensionHUD(1);scene.add(hud.root);
   const dot=new Mesh(new SphereGeometry(.011,16,10),new MeshBasicMaterial({color:ROOM_COLOR.pick,depthTest:false,depthWrite:false,toneMapped:false}));
   const beam=new Beam(32);dot.renderOrder=34;dot.visible=false;scene.add(dot,beam.mesh);
+  const marker=(color:number,opacity:number)=>{
+    const mesh=new Mesh(new RingGeometry(.021,.029,32),new MeshBasicMaterial({color,opacity,transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:DoubleSide}));
+    mesh.renderOrder=33;mesh.visible=false;scene.add(mesh);return mesh;
+  };
+  const suggested=marker(ROOM_COLOR.warn,.65), confirmed=marker(ROOM_COLOR.aligned,1);
   const inspect=new Inspection('walls'),dots=new DepthDots(scene,SIZE);
   const cloudGeo=new BufferGeometry(),cloud=new Points(cloudGeo,new PointsMaterial({vertexColors:true,size:.016,sizeAttenuation:true,depthTest:false,transparent:true,opacity:.65}));
   const lineGeo=new BufferGeometry(),lines=new LineSegments(lineGeo,new LineBasicMaterial({color:0x97c7ff,transparent:true,opacity:.7,depthTest:false}));
@@ -136,14 +141,15 @@ async function start(){
 
   const worker=new Worker(new URL('./reconstruction/worker.ts',import.meta.url),{type:'module'});
   let modelBusy=false,modelFrame:Taken|null=null,newest:DepthView|null=null,lastCapture:Taken|null=null,latestAt=-Infinity;
-  let active:{plane:number;seed:Point}|null=null,proposal:Wall|null=null,shown:Wall|null=null,hover:Wall|null=null;
+  const placement=new CornerPlacement();
+  let proposal:Wall|null=null,shown:Wall|null=null;
   let renderAt=-Infinity,viewCount=0,modelMs=0;
   let origin:WallOrigin|null=null,epoch=0,restoring=false,aligned=false,reading=false;
   let flip:boolean|null=null,flipVotes=0,up=0,down=0,last=-1e9,sceneAt=-Infinity,sceneDirty=true;
   let pickedHand:'left'|'right'='right';
   const p=new Vector3(),o=new Vector3(),d=new Vector3(),q=new Quaternion(),head=new Vector3();
   const headQ=new Quaternion(),pastQ=new Quaternion(),pastPos=new Vector3(),capture=new Matrix4(),sensor=new Matrix4();
-  const a:Point=[0,0,0],b:Point=[0,0,0],hit:Point=[0,0,0];
+  const a:Point=[0,0,0],b:Point=[0,0,0],hit:Point=[0,0,0],eyePoint:Point=[0,0,0],ghost:Point=[0,0,0];
   const handSides:('left'|'right')[]=['left','right'];
   const controllers=[0,1].map(i=>{
     const c=renderer.xr.getController(i),grip=renderer.xr.getControllerGrip(i);c.visible=grip.visible=false;
@@ -162,52 +168,46 @@ async function start(){
       hud.show(0,(w.ready?'':'~ ')+feet(length(w)),p,.065);
     }else hud.hide(0);
   }
-  function add(w:Wall,by:'measured'|'visible'){
-    if(!aligned||w.conflict)return;
-    const old=committed.findIndex(k=>(k.wall.plane===w.plane||w.aliases.includes(k.wall.plane)) &&
-      Math.hypot((k.wall.a[0]+k.wall.b[0]-w.a[0]-w.b[0])/2,(k.wall.a[1]+k.wall.b[1]-w.a[1]-w.b[1])/2)<.8);
-    if(old>=0){committed[old].visual.dispose();committed.splice(old,1);}
+  function add(w:Wall){
     const visual=new WallOutline();visual.set(w,true);walls.add(visual.root);committed.push({wall:w,visual});
-    finalWalls=committed.map(k=>k.wall);events.push({at:since(),commit:w,by});
-    active=null;proposal=null;show(null);
-    feedback.emit('commit',pickedHand);notice(by==='visible'?'Visible segment added · amber edges unresolved':'Wall added');
+    finalWalls=committed.map(k=>k.wall);events.push({at:since(),commit:w,by:'corners'});
+    proposal=null;show(null);
+    feedback.emit('commit',pickedHand);notice('Wall added');
   }
   function action(id:Action|null){
     if(id==='done'){void session.end();return;}
     if(id==='view'){changeView();return;}
     if(id==='undo'){
-      if(active){active=null;proposal=null;show(null);events.push({at:since(),cancel:true});}
+      if(placement.cancel()){proposal=null;show(null);events.push({at:since(),cancel:true});}
       else {const previous=committed.pop();previous?.visual.dispose();finalWalls=committed.map(k=>k.wall);if(previous)events.push({at:since(),undo:true});}
-      feedback.emit('tap',pickedHand);return;
+      hintUntil=0;feedback.emit('tap',pickedHand);
     }
-    if(id==='partial'&&active&&proposal)add(proposal,'visible');
   }
-  /** The ray always ends at this frame's measured depth; the passive map
-   * merely identifies the surface there. The status panel is a separate interaction. */
+  /** A suggestion is only a visual cue. The controller ray intersects the
+   * live measured ceiling, without ever snapping to a candidate wall. */
   function point(){
-    over=null;panelHit=false;rayT=null;hover=null;
+    over=null;panelHit=false;rayT=null;
     if(!hand?.visible)return;
     hand.getWorldPosition(o);d.set(0,0,-1).applyQuaternion(hand.getWorldQuaternion(q));
     const menu=panel.hit(o,d);
-    if(menu){over=menu.action;panelHit=true;rayT=menu.t;return;}
-    if(!aligned||!newest||since()-latestAt>550)return;
-    o.toArray(a);d.toArray(b);rayT=rayHitDepth(newest,a,b);
-    if(rayT===null)return;
-    hit[0]=a[0]+b[0]*rayT;hit[1]=a[1]+b[1]*rayT;hit[2]=a[2]+b[2]*rayT;
-    hover=pickWall(result.walls,hit);
+    // Text is informational; only actual buttons intercept the corner ray.
+    if(menu?.action){over=menu.action;panelHit=true;rayT=menu.t;return;}
+    if(!aligned)return;
+    o.toArray(a);d.toArray(b);rayT=placement.aim(result,a,b,hit);
   }
   const trigger=(i:number)=>{
     pickedHand=handSides[i];hand=controllers[i];point();
     if(panelHit){action(over);return;}
-    if(!aligned||!newest||rayT===null){notice('Hold still for live depth');return;}
-    if(active){notice('Look toward amber edges or choose Add visible');return;}
-    if(!hover){notice('Aim at a clear, measured vertical surface');return;}
+    if(!aligned){notice('Wait for room tracking');return;}
+    if(rayT===null){notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
     if(lastCapture)retain(lastCapture);
-    active={plane:hover.plane,seed:[...hit]};proposal=hover;
-    events.push({at:since(),frameAt:latestAt,pick:active.seed,proposal});
-    feedback.emit('tap',pickedHand);show(proposal);
-    if(proposal.ready)add(proposal,'measured');
-    else notice('Selected · scan any missing edges');
+    head.toArray(eyePoint);
+    const second=!!placement.first;
+    const wall=placement.confirm(hit,result,eyePoint);
+    if(second&&!wall){notice('Choose a different corner');return;}
+    events.push({at:since(),frameAt:latestAt,corner:second?2:1,point:[...hit],rayOrigin:[...a],rayDirection:[...b]});
+    if(wall)add(wall);
+    else {hintUntil=0;feedback.emit('tap',pickedHand);}
   };
   controllers.forEach((c,i)=>c.addEventListener('select' as never,()=>trigger(i)));
   worker.onmessage=(e:MessageEvent<{epoch:number;at:number;snapshot:RoomSnapshot;ms:number}>)=>{
@@ -216,13 +216,6 @@ async function start(){
     modelMs=e.data.ms;const old=result.frames;result=e.data.snapshot;
     if(f&&result.frames!==old)retain(f);
     if(mode===3)syncDiagnostics();
-    if(active){
-      proposal=selectedWall(result.walls,active.plane,active.seed);
-      show(proposal);
-      // The solver has already checked independent views and both boundaries.
-      // Do not require another sweep just because the user has selected it.
-      if(proposal?.ready&&aligned)add(proposal,'measured');
-    }
   };
   worker.onerror=e=>{trouble='Reconstruction: '+e.message;modelBusy=false;modelFrame=null;};
   const reader=new SceneReader();
@@ -231,7 +224,7 @@ async function start(){
     const dt=Math.max(.001,Math.min(.1,(now-lastTime)/1000));lastTime=now;
     leveller.update(session as unknown as LevelSession,frame as unknown as LevelFrame);
     if(level.resets!==epoch){
-      epoch=level.resets;restoring=true;aligned=false;newest=null;latestAt=-Infinity;hover=null;proposal=null;
+      epoch=level.resets;restoring=true;aligned=false;newest=null;latestAt=-Infinity;proposal=null;
       show(null);sceneDirty=true;sceneAt=-Infinity;
       events.push({at:since(),reset:epoch});
     }
@@ -246,7 +239,7 @@ async function start(){
     const viewer=frame.getViewerPose(base),view=viewer?.views[0];
     aligned=located&&!!viewer&&origin?.tracking!=='lost'&&!viewer?.emulatedPosition;
     walls.visible=aligned;diagnostics.visible=aligned&&mode===3;
-    if(!viewer||!view)return;
+    if(!viewer||!view){dot.visible=false;beam.mesh.visible=false;suggested.visible=false;confirmed.visible=false;return;}
     if(origin)rig.matrix.copy(origin.roomFromBase);
     eye.matrix.fromArray(viewer.transform.matrix).decompose(eye.position,eye.quaternion,eye.scale);rig.updateMatrixWorld(true);
     eye.getWorldPosition(head);eye.getWorldQuaternion(headQ);
@@ -280,9 +273,9 @@ async function start(){
           }
           if(flip===null)return;
           newest=decode(f,flip);latestAt=at;
-          if(mode===1||mode===2)dots.refresh(inspect,newest,proposal??hover??finalWalls.at(-1)??null);
-          // Pointer freshness must not wait for reconstruction. Drop map jobs
-          // while the worker is busy; the live hit still uses the newest depth.
+          if(mode===1||mode===2)dots.refresh(inspect,newest,proposal??finalWalls.at(-1)??null);
+          // Drop redundant reconstruction jobs while the worker is busy.
+          // The last measured ceiling remains in the anchored room frame.
           if(!modelBusy){
             modelBusy=true;modelFrame=lastCapture;
             const message:FrameMessage={epoch,frame:newest,at};
@@ -295,23 +288,35 @@ async function start(){
     if(!hand.visible){const i=selectedIndex();hand=controllers[i]?.visible?controllers[i]:controllers.find(c=>c.visible)??hand;}
     point();
     const fresh=since()-latestAt<550;
-    beam.mesh.visible=false;dot.visible=false;
+    beam.mesh.visible=false;dot.visible=false;suggested.visible=false;confirmed.visible=false;
+    const aimed=rayT!==null&&!panelHit;
     if(hand.visible){
-      beam.mesh.position.copy(o);beam.mesh.quaternion.copy(q);beam.show(rayT??1.3,.82,panelHit?0xffffff:hover?ROOM_COLOR.aligned:0xffffff);
-      if(rayT!==null&&!panelHit){dot.position.set(hit[0],hit[1],hit[2]);dot.material.color.setHex(hover?ROOM_COLOR.aligned:ROOM_COLOR.pick);dot.visible=true;}
+      beam.mesh.position.copy(o);beam.mesh.quaternion.copy(q);beam.show(rayT??1.3,.82,aimed?ROOM_COLOR.pick:0xffffff);
+      if(aimed){
+        dot.position.set(hit[0],hit[1],hit[2]);dot.visible=true;
+        if(cornerHint(result,hit,ghost)){
+          suggested.position.set(ghost[0],ghost[1],ghost[2]);suggested.quaternion.copy(headQ);suggested.visible=true;
+        }
+      }
     }
-    if(!active&&now-renderAt>100){renderAt=now;show(hover);}
+    if(aligned&&placement.first){
+      confirmed.position.set(...placement.first);confirmed.quaternion.copy(headQ);confirmed.visible=true;
+    }
+    if(now-renderAt>100){
+      renderAt=now;head.toArray(eyePoint);
+      proposal=aligned&&aimed?placement.preview(hit,eyePoint):null;
+      show(proposal);
+    }
     if(!aligned)hud.hide(0);else hud.updateScale(eye,dt);
     dots.show(inspect,aligned,fresh);
     if(now-labelAt>180){
       labelAt=now;
-      const w=active?proposal:hover;
-      const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble?'Measurement error · download a recording':!fresh?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Waiting for live depth'):active
-        ?w?.ready?'Measured · adding wall':w?'Look toward amber edges':'Selected surface needs a clear view'
-        :w?w.ready?'Pull to add measured wall':'Pull to select this surface':'Look around · aim at a clear wall';
-      const detail=w?feet(length(w))+' · '+w.ends.filter(e=>e.kind!=='observed').length+'/2 ends · '+w.views+' views · '+Math.round(w.rms*1000)+' mm spread'+(w.scene?' · scene agrees':'')
-        :result.frames+' observations · '+result.walls.length+' surfaces · '+finalScene.planes.length+' scene planes';
-      panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!active,committed.length>0,over);
+      const measured=result.horizontal.some(h=>h.ceiling&&h.points.length>=20);
+      const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble&&!measured?'Measurement error · download a recording':placement.first
+        ?'Select second corner'
+        :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):'Select first ceiling corner';
+      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':placement.first?'Aim at the other end of this wall':measured?'Aim where the two walls meet the ceiling':'Look toward an exposed ceiling';
+      panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
       viewCount=result.frames;
     }
   }
@@ -330,6 +335,7 @@ async function start(){
     for(const c of controllers)c.removeFromParent();
     outline.dispose();for(const w of committed)w.visual.dispose();
     panel.dispose();hud.dispose();dots.dispose();beam.mesh.material.dispose();dot.geometry.dispose();dot.material.dispose();
+    for(const m of [suggested,confirmed]){m.geometry.dispose();m.material.dispose();}
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
     Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble});
     showResults(result,finalWalls);startButton.disabled=false;status(trouble||'Session finished. Download a capture to investigate alignment.');

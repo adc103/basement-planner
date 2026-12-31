@@ -47,8 +47,8 @@ export class WallOutline {
   dispose(){this.root.removeFromParent();this.fill.geometry.dispose();this.fill.material.dispose();for(const s of this.edges)s.dispose();}
 }
 
-export type Action='undo'|'partial'|'view'|'done';
-const actions:Action[]=['undo','partial','view','done'];
+export type Action='undo'|'view'|'done';
+const actions:Action[]=['undo','view','done'];
 const WIDTH=.36,HEIGHT=.18;
 export class RoomPanel {
   readonly canvas=document.createElement('canvas');
@@ -86,8 +86,8 @@ export class RoomPanel {
     if(t<0||t>2)return null;
     const x=(this.origin.x+t*this.localRay.x)/WIDTH+.5,y=.5-(this.origin.y+t*this.localRay.y)/HEIGHT;
     if(x<0||x>1||y<0||y>1)return null;
-    const i=Math.floor(x*4);
-    this.result.t=t;this.result.action=y>.70&&y<.955?actions[Math.min(3,i)]:null;return this.result;
+    const i=Math.floor(x*3);
+    this.result.t=t;this.result.action=y>.70&&y<.955?actions[Math.min(2,i)]:null;return this.result;
   }
   draw(title:string,status:string,detail:string,view:string,selected:boolean,canUndo:boolean,over:Action|null){
     const key=[title,status,detail,view,selected,canUndo,over].join('|');
@@ -100,12 +100,12 @@ export class RoomPanel {
     };
     text(title,44,62,56,'#eafff7',650);text(status,44,163,44,'#bfeee2',550);text(detail,44,257,36,'#a5b9b8');
     c.strokeStyle='#314549';c.beginPath();c.moveTo(44,350);c.lineTo(1156,350);c.stroke();
-    const names=[selected?'Cancel':'Undo','Add visible',view,'Done'];
-    for(let i=0;i<4;i++){
-      const x=i*300+12,disabled=i===0&&!selected&&!canUndo||i===1&&!selected;
-      c.beginPath();c.roundRect(x,422,276,146,35);
-      c.fillStyle=disabled?'#263538':over===actions[i]?'#356960':i===3?'#b9f6e5':'#2a4144';c.fill();
-      c.textAlign='center';text(names[i],x+138,495,37,disabled?'#6e8685':i===3&&over!==actions[i]?'#142c28':'#f1fff9',600,250);c.textAlign='left';
+    const names=[selected?'Cancel':'Undo',view,'Done'];
+    for(let i=0;i<3;i++){
+      const x=i*400+12,disabled=i===0&&!selected&&!canUndo;
+      c.beginPath();c.roundRect(x,422,376,146,35);
+      c.fillStyle=disabled?'#263538':over===actions[i]?'#356960':i===2?'#b9f6e5':'#2a4144';c.fill();
+      c.textAlign='center';text(names[i],x+188,495,37,disabled?'#6e8685':i===2&&over!==actions[i]?'#142c28':'#f1fff9',600,350);c.textAlign='left';
     }
     this.texture.needsUpdate=true;
   }
