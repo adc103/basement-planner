@@ -1,77 +1,41 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <link rel="icon" href="data:," />
-    <title>Wall line test</title>
-    <style>
-      :root { color-scheme: light; }
-      body { margin: 0; background: #edf1eb; color: #19382d; font: 18px/1.5 system-ui, sans-serif; }
-      main { max-width: 720px; margin: 0 auto; padding: 36px 20px 60px; }
-      h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
-      h2 { font-size: 21px; margin: 32px 0 8px; }
-      select { font: inherit; padding: 8px; border: 1px solid #9aafa4; border-radius: 8px; }
-      button { font: 600 19px system-ui, sans-serif; padding: 14px 26px; border: 1px solid #245c46; border-radius: 9px; background: #245c46; color: #fff; cursor: pointer; }
-      button:hover:not(:disabled) { background: #1c4a38; }
-      button:disabled { opacity: .5; cursor: default; }
-      textarea { width: 100%; box-sizing: border-box; min-height: 90px; font: inherit; border-radius: 9px; padding: 12px; background: #fff; color: inherit; border: 1px solid #c4d2c6; }
-      .quiet { color: #52695f; }
-      #map svg { width: 100%; height: auto; background: #fff; border: 1px solid #c4d2c6; border-radius: 9px; box-sizing: border-box; }
-      ol { padding-left: 24px; }
-      li { margin-bottom: 6px; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>Wall lab</h1>
-      <p><button id="replay" type="button">Replay a recording</button></p>
-      <dialog id="viewer" aria-label="Wall replay"></dialog>
-      <h2>Measure on Quest</h2>
-      <p><label>View <select id="display">
-        <option value="both">Both · depth and walls</option>
-        <option value="raw">Raw depth</option>
-        <option value="walls">Walls only</option>
-      </select></label></p>
-      <details>
-        <summary>Check depth alignment</summary>
-        <p>Switch views on your wrist. <b>Raw</b> pauses wall measurement. Look at a corner and pull once to freeze the yellow dots. Move sideways, then pull again to compare live depth. Pull a third time to clear. You can also use the wrist buttons.</p>
-        <p><b>Both</b> keeps the usual wall controls. Live dots compare with the current or last wall, or with the frozen frame during Compare. Green is within 2 cm, orange within 5 cm, red farther apart. Blue has no comparison. A moving object or a newly visible surface can also cause red dots.</p>
-        <p>The wrist map shows a 10 cm slice at 1.60 m above the floor. Each square is 50 cm. White is live depth, yellow is frozen and green is the fitted wall.</p>
-      </details>
-      <ol>
-        <li><b>Aim</b> at a clear strip that continues around both corners, above curtains and furniture. The app checks both corners at the height you choose. The dot shows live depth. The dashed line shows the estimated wall.</li>
-        <li><b>Pull the trigger</b> or pinch to start. Existing corners join automatically. Look just past each end that is still unmeasured. If a post stays amber, shift sideways for another view. The wall locks when both corners are verified. Pull again anywhere to finish early.</li>
-        <li>To adjust one end, choose <b>Set end</b> on your wrist, aim near that end, line up the blue post with the real edge, and pull. The other end keeps measuring. Pull again to finish.</li>
-        <li>Stop after one wall or add more in any order. The corners join up. To redo a wall, lock it again.</li>
-        <li>Raise your left wrist for <b>Undo</b> and <b>Done</b>.</li>
-      </ol>
-      <p class="quiet">This page is on its own: it cannot change your plans.</p>
-      <p><label>Method <select id="engine">
-        <option value="planes">Multi-view planes</option>
-        <option value="strip">Original strips</option>
-      </select></label></p>
-      <p><label>Depth <select id="resolution">
-        <option value="160">160 px</option>
-        <option value="320">320 px · experimental</option>
-      </select></label></p>
-      <label>Tracking space <select id="space">
-        <option value="unbounded">Unbounded (default)</option>
-        <option value="local-floor">Local floor</option>
-      </select></label>
-      <p><button id="start" type="button">Start</button></p>
-      <p id="status" role="status" class="quiet"></p>
-      <section id="result" hidden>
-        <h2>Your walls</h2>
-        <div id="map"></div>
-        <p id="summary"></p>
-        <h2>How was it?</h2>
-        <textarea id="notes" placeholder="Tape measurements, what was right, what was wrong"></textarea>
-        <p><button id="download" type="button">Download recording</button></p>
-        <p class="quiet">The recording holds distances, your head position and your hand rays. It has no photos or sound, and it is only saved to this device.</p>
-      </section>
-    </main>
-    <script type="module" src="/src/lab/walls-page.ts"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:,">
+  <title>Wall Lab · Room reconstruction</title>
+  <style>
+    :root{color-scheme:light;font:16px/1.5 system-ui,sans-serif;background:#edf3f0;color:#152e29}
+    *{box-sizing:border-box}body{margin:0}main{max-width:740px;margin:auto;padding:36px 22px 65px}h1{font-size:34px;line-height:1.1;margin:0 0 10px}h2{font-size:21px;margin:0 0 12px}p{margin:8px 0 16px}.muted{color:#536c66}.panel{background:#fff;border:1px solid #d2dfd9;border-radius:18px;padding:22px;margin:20px 0}.primary,button{font:600 16px system-ui,sans-serif;padding:13px 20px;border-radius:10px;border:0;background:#14694f;color:white;cursor:pointer}button:disabled{opacity:.5}a{color:#14694f}label,select,input{font:inherit}select{padding:7px 10px;border:1px solid #c0d1c9;border-radius:8px;background:white}ol{padding-left:22px;margin:0}li{padding:5px 0}input[type=file]{width:100%;max-width:100%}button{max-width:100%;overflow-wrap:anywhere}textarea{font:inherit;width:100%;height:88px;border:1px solid #c0d1c9;border-radius:8px;padding:10px;resize:vertical}canvas{width:100%;height:auto;border-radius:10px;border:1px solid #dee7e1}#status{min-height:24px}.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:#536c66}.legend span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--color)}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  </style>
+</head>
+<body><main>
+  <h1>Wall Lab</h1>
+  <p class="muted">Live architectural reconstruction on Quest. Look around to measure surfaces, then add only the walls you need.</p>
+  <section class="panel">
+    <h2>Measure a room</h2>
+    <ol>
+      <li>Look around naturally, including the ceiling and floor. No walls are added yet.</li>
+      <li>Point at exposed wall material and pull the trigger. A measured wall adds immediately; if an edge is still unknown, it stays selected while you look around.</li>
+      <li>Green edges are measured, amber edges unresolved. Use <b>Add visible</b> on your wrist to save a partial measurement, or <b>Cancel</b> to start over.</li>
+      <li>Raise the other wrist for Undo, Depth, Compare, and Scene diagnostics, or Done.</li>
+    </ol>
+    <p class="row"><button id="start">Enter mixed reality</button><label>Tracking <select id="space"><option value="unbounded">Unbounded</option><option value="local-floor">Local floor</option></select></label></p>
+    <p class="muted">Your floor plan is not modified. Native scene permissions are optional; live depth is used for measurements.</p>
+  </section>
+  <section id="result" class="panel" hidden>
+    <h2>Reconstructed room</h2><p id="summary" class="muted"></p>
+    <canvas id="map" width="760" height="500" aria-label="Top-down reconstruction"></canvas>
+    <p class="legend"><span style="--color:#9caaa5">Observed candidates</span><span style="--color:#08785d">Added walls</span><span style="--color:#d07818">Unresolved ends</span></p>
+    <label for="notes">Measurement notes (optional)</label><textarea id="notes" placeholder="Actual dimensions, alignment issues, or observations"></textarea>
+    <button id="download">Download diagnostic recording</button>
+  </section>
+  <section class="panel">
+    <h2>Replay a recording</h2><p class="muted">Reconstruct an existing Wall Lab capture with the new algorithm. All processing stays on this device.</p>
+    <input type="file" id="recording" accept=".zip,application/zip">
+  </section>
+  <p id="status" role="status" class="muted"></p>
+</main><script type="module" src="/src/lab/walls-page.ts"></script></body>
 </html>
