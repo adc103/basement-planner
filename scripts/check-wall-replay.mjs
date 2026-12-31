@@ -114,7 +114,7 @@ async function checkImmersiveRendering(lab) {
   await scanCorner(-2);
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
   await clickCorner();
-  await lab.waitForFunction(()=>/Measure second corner|Select second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await lab.waitForFunction(()=>/Measure second corner|Select second corner|Choose the other end/.test(window.wallLabProbe.status),{},{timeout:5000});
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
   await scanCorner(2);
   await clickCorner();
@@ -176,6 +176,13 @@ export default async function checkWallReplay({page,frame}) {
     await lab.setViewportSize({width:390,height:850});
     assert.ok(await lab.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await lab.setViewportSize({width:1100,height:800});
-    await checkImmersiveRendering(lab);
+    try{await checkImmersiveRendering(lab);}
+    catch(error){
+      const state=await lab.evaluate(()=>({
+        title:window.wallLabProbe?.title,status:window.wallLabProbe?.status,
+        depthFrames:window.wallLabProbe?.depthFrames,draws:window.wallLabProbe?.draws,
+      })).catch(()=>null);
+      throw Error(String(error)+'; Wall Lab state: '+JSON.stringify(state),{cause:error});
+    }
   } finally {await lab.close();}
 }
