@@ -87,7 +87,7 @@ export function rayHitDepth(v: DepthView, o: ArrayLike<number>, d: ArrayLike<num
  * next to the spot does not tip it). Its middle, the way it faces (level, towards `eye`), and how many points lie on
  * it. Null when no upright plane holds enough of them.
  */
-export function wallAt(v: DepthView, p: ArrayLike<number>, eye: ArrayLike<number>, radius = 0.25): { n: [number, number]; at: [number, number, number]; on: number; of: number } | null {
+export function wallAt(v: DepthView, p: ArrayLike<number>, eye: ArrayLike<number>, radius = 0.25, strip?: [number, number]): { n: [number, number]; at: [number, number, number]; on: number; of: number } | null {
   const { width: w, height: h, projection: q, pose: m } = v;
   const xs: number[] = [];
   const r2 = radius * radius;
@@ -97,6 +97,7 @@ export function wallAt(v: DepthView, p: ArrayLike<number>, eye: ArrayLike<number
       if (!(d > 0.1)) continue;
       const x = (d * (((c + 0.5) / w) * 2 - 1 + q[8]!)) / q[0]!, y = (d * (1 - ((r + 0.5) / h) * 2 + q[9]!)) / q[5]!, z = -d;
       const X = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, Y = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!, Z = m[2]! * x + m[6]! * y + m[10]! * z + m[14]!;
+      if (strip && (Y < strip[0] || Y > strip[1])) continue;
       if ((X - p[0]!) ** 2 + (Y - p[1]!) ** 2 + (Z - p[2]!) ** 2 < r2) xs.push(X, Y, Z);
     }
   const n = xs.length / 3;

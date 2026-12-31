@@ -3,7 +3,8 @@
 import type { DepthView } from './depth-decode.js';
 
 /** Half the band's height. */
-const BAND = 0.08, STRIDE = 0.4;
+const BAND = 0.08;
+const STRIDE = 0.4;
 // Evidence for one grid cell, independent of pixel count.
 const PRIMARY = 1, SECONDARY = 2, REPEATED = 4;
 /** The ceiling's own points spread this far down from it. */
@@ -37,11 +38,19 @@ export class DepthHistory {
   }
 }
 
+/** Clip a high selection at the ceiling instead of moving the strip down
+ * onto the top of a curtain. The same limits govern aim, face and corners. */
+export function selectedBand(y: number, roof: number): [number, number] {
+  const center = Math.max(.2, Math.min(y, roof - ROOF));
+  return [center - BAND, Math.min(center + BAND, roof - ROOF)];
+}
+
 export class LineFit {
   /** Height of the band. */
   readonly h: number;
   /** Height the wall is read at: the same, or a little lower under the ceiling. */
-  private readonly read: number;
+  readonly read: number;
+  readonly strip: [number, number];
   private readonly roof: number;
   private readonly ax: number;
   private readonly az: number;
@@ -68,7 +77,9 @@ export class LineFit {
   constructor(at: [number, number, number], n: [number, number], roof = Infinity, sides = true, history: DepthView[] = [], balanced = false) {
     this.pending = history.slice();
     this.roof = roof;
-    this.read = Math.max(0.2, Math.min(at[1], roof - ROOF - BAND));
+    const center = Math.max(.2, Math.min(at[1], roof - ROOF - BAND));
+    this.strip = balanced ? selectedBand(at[1],roof) : [center - BAND, center + BAND];
+    this.read = (this.strip[0] + this.strip[1]) / 2;
     this.ax = at[0]; this.h = at[1]; this.az = at[2];
     const l = Math.hypot(n[0], n[1]) || 1;
     this.n0 = [n[0] / l, n[1] / l];
@@ -98,6 +109,7 @@ export class LineFit {
     const [nx, nz] = this.n0, ux = -nz, uz = nx;
     this.frame++;
     const sample = this.sample;
+    const halfBand = (this.strip[1] - this.strip[0]) / 2;
     if (sample) { sample.sums.fill(0); sample.hits.fill(0); }
     let any = false;
     // Height first, from numbers worked out once per row and column: nearly every point is out of the band.
@@ -112,11 +124,10 @@ export class LineFit {
         if (!(dd > 0.3 && dd < 6)) continue;
         const up = dd * (m1 * across[c]! + base) + m13;
         const band = Math.round(up / STRIDE);
-        const strip = Math.abs(up - band * STRIDE) <= BAND && Math.abs(band) <= 2;
-        // Fill the gaps between strips for the face fit only. A surface
-        // outside the chosen strip cannot extend the measured span.
-        const upper = sample && up + this.read >= 1.45 && up + this.read <= this.roof - .13;
-        if (!strip && !upper) continue;
+        // In plane mode the face and both return lines use the same
+        // selected strip. Lower curtains must not seed a nearer corner.
+        if (sample && Math.abs(up) > halfBand) continue;
+        if (Math.abs(up - band * STRIDE) > BAND || Math.abs(band) > 2) continue;
         if (band && (!this.grid || up + this.read < 0.15 || up + this.read > this.roof - ROOF)) continue;
         // During the sweep, use the central +/-45 degrees horizontally. Outer rays
         // distorted the fitted angle in Quest captures. Keep full coverage for aiming.
@@ -126,7 +137,7 @@ export class LineFit {
         const t = X * ux + Z * uz, s = X * nx + Z * nz;
         const k = Math.floor((t + REACH) / BIN), out = s - this.a - this.b * t;
         if (k < 0 || k >= this.counts.length) continue;
-        if (strip && this.grid && out > 0.08) {
+        if (this.grid && out > 0.08) {
           const j = Math.floor((s - LOW_S) / FINE_S), i = Math.floor((t + REACH) / FINE_T) * GRID_S + j;
           if (j >= 0 && j < GRID_S) {
             if (this.seen![i] && this.seen![i] !== this.frame) this.heights![i]! |= REPEATED;
@@ -135,7 +146,7 @@ export class LineFit {
             this.grid[i] = Math.min(65535, this.grid[i]! + (band ? 1 : 3));
           }
         }
-        if (!strip || band) {
+        if (band) {
           // Only near-coplanar points, weighted by incidence. Neither a large
           // cabinet nor many frames can outvote the selected strip.
           if (Math.abs(out) > 0.03) continue;
@@ -284,7 +295,7 @@ export class LineFit {
     if (first < 0 || (last - first + 1) * FINE_S < LONG) return null;
     const t = (c + k * this.a) / (1 - k * this.b), out = (last + 1) * FINE_S + LOW_S;
     // Count actual along-wall coverage per height, not the number of pixels.
-    // Require the aimed strip and another height before allowing automatic lock.
+    // PlaneSurvey checks vertical coverage within the selected strip.
     rows.fill(0);
     for (const [u, s, j, , mask] of pts) if (j >= first && j <= last && Math.abs(u - c - k * s) < THIN) rows[j]! |= mask;
     let primary = 0, other = 0, repeated = 0;
@@ -294,7 +305,7 @@ export class LineFit {
       if (mask & REPEATED) repeated++;
     }
     if (primary < 4) return null;
-    const confirmed = primary * FINE_S >= 0.3 && other * FINE_S >= 0.3 && repeated * FINE_S >= 0.24;
+    const confirmed = primary * FINE_S >= 0.3 && (this.sample !== undefined || other * FINE_S >= 0.3) && repeated * FINE_S >= 0.24;
     return Math.abs(t - end) < AROUND ? { confirmed, t, far: [c + k * out, out] } : null;
   }
 

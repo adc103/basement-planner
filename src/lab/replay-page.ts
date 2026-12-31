@@ -122,7 +122,8 @@ export function openReplay(initialFile?: File): void {
         if (input('slice').checked && input('points').checked) drawSlice(i);
         else if (input('points').checked) {
           for (let b = Math.max(0,i-12); b <= i; b++) {
-            cloud.fill(replay.view(b),meta.ceiling ?? 2.4);
+            const roof = meta.ceiling ?? 2.4;
+            cloud.fill(replay.view(b),Math.min(1.45,roof-.85),roof-.13);
             ctx.fillStyle = b === i ? '#b6dfff9c' : '#8dbec423';
             for (let k=0;k<cloud.size;k+=3) ctx.fillRect(x(cloud.xyz[k]),z(cloud.xyz[k+2]),3,3);
           }
