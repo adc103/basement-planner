@@ -142,6 +142,11 @@ async function checkImmersiveRendering(lab) {
   await scanCorner(2,2,true);
   await clickCorner();
   await lab.waitForFunction(()=>/2 added/.test(window.wallLabProbe.title),{},{timeout:5000});
+  // Let the asynchronous camera encoder drain after the last selection.
+  // A diagnostic session can also end without a camera, so this is a
+  // bounded wait, not a change to the in-headset placement behavior.
+  const photosAtEnd=await lab.evaluate(()=>Number(window.wallLabProbe.title.match(/RGB (\d+)/)?.[1]??0));
+  await lab.waitForFunction(n=>Number(window.wallLabProbe.title.match(/RGB (\d+)/)?.[1]??0)>n,photosAtEnd,{timeout:5000});
   await lab.waitForTimeout(350);
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});

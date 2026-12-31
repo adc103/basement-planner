@@ -291,8 +291,14 @@ async function start(){
       try{finalScene=reader.read(frame,base,origin!.roomFromBase);sceneDirty=true;if(mode===3)syncDiagnostics();}catch(e){depthReport.sceneIssue=String(e);}
     }
     if(!rgbCamera.source)rgbCamera.initialize(view,cameraBinding());
-    if(aligned&&steady&&!reading&&now-last>CAPTURE_MS){
-      last=now;
+    const canPhotograph=!rgbPending&&rgbCamera.ready&&rgbBytes<RGB_LIMIT;
+    const photoDue=canPhotograph&&(pendingClicks.length>0||now-lastRGB>1000);
+    const measure=aligned&&steady&&!reading&&now-last>CAPTURE_MS;
+    // When the camera needs a shutter outside the normal steady-depth cadence,
+    // copy the current depth for the ZIP only. Never add diagnostic-only
+    // frames to the estimator or let them bypass its steady-view gate.
+    if(measure||photoDue&&aligned&&!reading){
+      if(measure)last=now;
       const at=since(),depthEvent:Record<string,unknown>={at,depthFrame:true,epoch,tracking:origin!.tracking,head:eye.matrixWorld.toArray(),roomFromBase:rig.matrix.toArray(),outcome:'no-depth'};
       events.push(depthEvent);
       let job:Promise<RawDepth>|null=null;
@@ -312,6 +318,7 @@ async function start(){
           lastCapture={...f,at,head:pose,tracking,roomFromBase:capture.toArray()};captureCount++;
           Object.assign(depthEvent,{pose:f.pose,projection:f.projection,calibration:f.calibration});
           if(clickShutter)retain(lastCapture);
+          if(!measure){depthEvent.outcome='rgb-pair';retain(lastCapture,!clickShutter);return;}
           // CPU readback is packed top-first; actual Quest GPU captures
           // are bottom-first. Check initial frames against the physical floor.
           if(flip===null){
