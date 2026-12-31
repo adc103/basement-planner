@@ -102,23 +102,28 @@ export function luma(rgba:Uint8ClampedArray,width:number,height:number):Luma{
   return {width,height,data};
 }
 
-/** A recent cluster, not the latest noisy photo. Require several agreeing
- * calibrated shutters and keep the result only while it is fresh. */
+/** Require several agreeing calibrated shutters before publishing a room
+ * corner. Keep the last corroborated static junction while aiming nearby,
+ * even when it leaves the camera image. New evidence can replace it and
+ * a tracking-frame reset clears it. The user still confirms the visible dot. */
 export class VisualCornerTrack {
   private samples:{at:number;point:Point}[]=[];
-  private held:{at:number;corner:MeasuredCorner}|null=null;
+  private held:MeasuredCorner|null=null;
   reset(){this.samples=[];this.held=null;}
   add(at:number,point:Point):MeasuredCorner|null{
     this.samples=this.samples.filter(s=>at-s.at<1600);
     this.samples.push({at,point});
     const group=this.samples.filter(s=>Math.hypot(s.point[0]-point[0],s.point[1]-point[1],s.point[2]-point[2])<.10);
-    if(group.length<3)return this.get(at);
+    if(group.length<3)return this.get(point);
     const med=(a:number[])=>a.sort((a,b)=>a-b)[Math.floor(a.length/2)];
     const center:Point=[med(group.map(s=>s.point[0])),med(group.map(s=>s.point[1])),med(group.map(s=>s.point[2]))];
     const distances=group.map(s=>Math.hypot(s.point[0]-center[0],s.point[1]-center[1],s.point[2]-center[2]));
-    const spread=med(distances);if(spread>.035)return this.get(at);
-    const corner:MeasuredCorner={point:center,spread,views:group.length,normals:null,source:'rgb'};
-    this.held={at,corner};return corner;
+    const spread=med(distances);if(spread>.035)return this.get(point);
+    const corner:MeasuredCorner={point:center,spread,views:group.length,normals:null,source:'rgb',observedAt:at};
+    this.held=corner;return corner;
   }
-  get(at:number){return this.held&&at-this.held.at<1200?this.held.corner:null;}
+  get(aim:Point):MeasuredCorner|null{
+    const p=this.held?.point;
+    return p&&Math.hypot(p[0]-aim[0],p[1]-aim[1],p[2]-aim[2])<.40?this.held:null;
+  }
 }

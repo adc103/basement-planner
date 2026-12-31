@@ -25,7 +25,7 @@ import type { MeasuredCorner } from './reconstruction/local-corner.js';
 import type { VisualRequest, VisualResponse } from './rgb-worker.js';
 import { DiagnosticCamera } from './diagnostic-camera.js';
 import { questCameraView, rgbJunction, luma, VisualCornerTrack } from './rgb-junction.js';
-import { cornerDifference, project, type ImageContext, type ModelTrace, type RGBRecord } from './wall-diagnostics.js';
+import { cornerDifference, project, projectSegment, type ImageContext, type ModelTrace, type RGBRecord } from './wall-diagnostics.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=(s:string)=>{el('status').textContent=s;};
@@ -103,7 +103,7 @@ async function start(){
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
   for(const key of Object.keys(depthReport))delete depthReport[key];
-  Object.assign(depthReport,{engine:'room-map',placement:'user-confirmed-ceiling-corners',schema:3,build:'wall-lab-visual-junction-v2',clockOrigin:performance.timeOrigin,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  Object.assign(depthReport,{engine:'room-map',placement:'user-confirmed-ceiling-corners',schema:3,build:'wall-lab-visual-junction-v3',clockOrigin:performance.timeOrigin,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
   history=[];events=[];bytes=0;auxiliaryBytes=0;models=[];rgb=[];rgbFiles={};rgbBytes=0;rgbPending=null;
   el('photo-review').hidden=true;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
@@ -239,7 +239,7 @@ async function start(){
       hit[0]=a[0]+b[0]*rayT;hit[1]=a[1]+b[1]*rayT;hit[2]=a[2]+b[2]*rayT;
     }else if(rayT!==null){
       aimCorner.point[0]=hit[0];aimCorner.point[1]=hit[1];aimCorner.point[2]=hit[2];
-      activeCorner=cornerAtAim(placement,aimCorner,visionEnabled?visualTrack.get(since()):measuredCorner,a,b,ghost);
+      activeCorner=cornerAtAim(placement,aimCorner,visionEnabled?visualTrack.get(hit):measuredCorner,a,b,ghost);
     }
     if(activeCorner&&selectCorner(activeCorner.point,a,b,ghost)){
       cornerReady=placement.canSelect(activeCorner);cornerMismatch=!cornerReady;
@@ -400,7 +400,7 @@ async function start(){
         const context:ImageContext={at:depthShutter??since(),xrTime:now,head:eye.matrixWorld.toArray(),roomFromBase:rig.matrix.toArray(),
           views:viewer.views.map(v=>({eye:v.eye,pose:sensor.fromArray(v.transform.matrix).premultiply(rig.matrix).toArray(),projection:Array.from(v.projectionMatrix)})),
           epoch,tracking:origin?.tracking??'starting',aligned,depthAt:depthShutter,modelAt:Number.isFinite(modelAt)?modelAt:null,
-          clicks,aim:aligned&&aimed&&!reusing?[...hit]:null,marker:cornerReady&&aimed?[...ghost]:null,markerSource:cornerReady&&aimed?(reusing?'existing':activeCorner?.source??'depth'):null,first:placement.first,preview:shown,walls:finalWalls};
+          clicks,aim:aligned&&aimed&&!reusing?[...hit]:null,marker:cornerReady&&aimed?[...ghost]:null,markerSource:cornerReady&&aimed?(reusing?'existing':activeCorner?.source??'depth'):null,markerAt:cornerReady&&aimed?activeCorner?.observedAt??null:null,first:placement.first,preview:shown,walls:finalWalls};
         const visualAim=context.aim??null;
         const delayedHead=exposurePose(context.at-70);
         const job=rgbCamera.take(gl,view,cameraBinding());
@@ -457,13 +457,13 @@ async function start(){
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
     Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:events.filter(e=>typeof e.click==='number'&&e.outcome&&!rgb.some(p=>p.clicks.includes(e.click as number))).map(e=>e.click)},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
     showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
-    reviewPhotos(rgb,rgbFiles,history,flip??false,events,rgbCamera.settings,models);
+    reviewPhotos(rgb,rgbFiles,history,flip??false,events,rgbCamera.settings,models,finalWalls);
   },{once:true});
   await renderer.xr.setSession(session);status('');
 }
 
 type ReviewDepth=RawDepth&{at:number};
-function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:ReviewDepth[],flip:boolean,clickEvents:Record<string,unknown>[],cameraSettings?:Record<string,unknown>|null,traces:ModelTrace[]=[]){
+function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:ReviewDepth[],flip:boolean,clickEvents:Record<string,unknown>[],cameraSettings?:Record<string,unknown>|null,traces:ModelTrace[]=[],completedWalls:Wall[]=[]){
   const review=el('photo-review'),slider=el<HTMLInputElement>('photo-index'),canvas=el<HTMLCanvasElement>('photo'),caption=el('photo-caption');
   const depthCanvas=el<HTMLCanvasElement>('photo-depth'),depthCaption=el('photo-depth-caption');
   if(photoURL.value){URL.revokeObjectURL(photoURL.value);photoURL.value='';}
@@ -486,6 +486,9 @@ function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:R
     return new Matrix4().compose(pa,qa,new Vector3(1,1,1)).toArray();
   };
   const small=document.createElement('canvas');
+  const finalToggle=el<HTMLInputElement>('photo-final-walls');
+  const finalWallList=completedWalls.filter(w=>w.top&&w.bottom&&w.a&&w.b);
+  el('photo-final-label').hidden=!finalWallList.length;finalToggle.checked=!!finalWallList.length;
   slider.max=String(photos.length-1);slider.value=String(Math.max(0,photos.findIndex(p=>p.clicks.length>0)));
   const draw=()=>{
     const shot=photos[Number(slider.value)],jpeg=files[shot.file];if(!jpeg)return;
@@ -498,19 +501,19 @@ function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:R
     const drawOverlay=(target:HTMLCanvasElement,view:{eye:string;pose:number[];projection:number[]})=>{
       if(!shot.aligned)return;
       const c=target.getContext('2d')!;c.strokeStyle='#00ffe0';c.lineWidth=Math.max(2,target.width/480);
-      for(const wall of [...shot.walls,...(shot.preview?[shot.preview]:[])]){
+      for(const wall of finalToggle.checked?finalWallList:[...shot.walls,...(shot.preview?[shot.preview]:[])]){
         const a:Point=[wall.a[0],wall.topEnds?.[0]??wall.top.y,wall.a[1]],b:Point=[wall.b[0],wall.topEnds?.[1]??wall.top.y,wall.b[1]];
         const corners:Point[]=[a,b,[b[0],wall.bottom.y,b[2]],[a[0],wall.bottom.y,a[2]]];
         for(let i=0;i<4;i++){
-          const p=project(corners[i],view,target.width,target.height),q=project(corners[(i+1)%4],view,target.width,target.height);
-          if(p&&q){c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();}
+          const segment=projectSegment(corners[i],corners[(i+1)%4],view,target.width,target.height);
+          if(segment){c.beginPath();c.moveTo(...segment[0]);c.lineTo(...segment[1]);c.stroke();}
         }
       }
       for(const marker of [shot.marker,shot.first,...clickMarkers])if(marker){
         const p=project(marker,view,target.width,target.height);if(!p)continue;c.beginPath();c.arc(p[0],p[1],Math.max(4,target.width/150),0,2*Math.PI);c.stroke();
       }
     };
-    caption.textContent='Image '+(Number(slider.value)+1)+' / '+photos.length+' · '+(shot.at/1000).toFixed(2)+' s'+(shot.clicks.length?' · trigger '+shot.clicks.join(', '):'')+(shot.markerSource?' · '+shot.markerSource+' marker':'')+' · '+(questView?'Quest calibrated RGB · estimated 70 ms exposure delay · cyan: selected marker/walls':view?'Calibrated RGB · cyan: predicted marker/walls':'RGB only · sensor pose unavailable; no pixel overlay');
+    caption.textContent='Image '+(Number(slider.value)+1)+' / '+photos.length+' · '+(shot.at/1000).toFixed(2)+' s'+(shot.clicks.length?' · trigger '+shot.clicks.join(', '):'')+(shot.markerSource?' · '+shot.markerSource+' marker':'')+(shot.markerSource==='rgb'&&shot.markerAt!=null?' · observed '+Math.max(0,(shot.at-shot.markerAt)/1000).toFixed(1)+' s ago':'')+(finalToggle.checked?' · final walls':' · at capture')+' · '+(questView?'Quest calibrated RGB · estimated 70 ms exposure delay · cyan: selected marker/walls':view?'Calibrated RGB · cyan: predicted marker/walls':'RGB only · sensor pose unavailable; no pixel overlay');
     image.onload=()=>{
       if(photoURL.value!==url)return;
       canvas.width=shot.width;canvas.height=shot.height;
@@ -544,7 +547,7 @@ function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:R
       dc.putImageData(pixels,0,0);drawOverlay(depthCanvas,{eye:'depth',pose:f.pose,projection:f.projection});
     }
   };
-  slider.oninput=draw;draw();
+  slider.oninput=draw;finalToggle.onchange=draw;draw();
 }
 function save(){
   history.sort((a,b)=>a.at-b.at);
@@ -640,7 +643,7 @@ async function replay(file:File){
     showResults(last,confirmedPlacement?(native.walls??[]):walls,confirmedPlacement?[]:originals);
     el<HTMLButtonElement>('download').disabled=true;
     status((confirmedPlacement?(visualShots.length?'Replayed calibrated RGB and depth. ':'Replayed depth. ')+'Saved wall lines are the user-confirmed placements, not independently measured ground truth.':originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
-    reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[],(meta.report as {rgb?:{settings?:Record<string,unknown>}}).rgb?.settings,native.models??[]);
+    reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[],(meta.report as {rgb?:{settings?:Record<string,unknown>}}).rgb?.settings,native.models??[],native.walls??[]);
 
   }finally{worker.terminate();}
 }

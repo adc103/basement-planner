@@ -202,6 +202,12 @@ async function checkImmersiveRendering(lab) {
   assert.match(await lab.locator('#status').innerText(),/0 changed results, 0 missing accepted frames/);
   await lab.locator('#photo-review').waitFor({state:'visible'});
   assert.match(await lab.locator('#photo-caption').innerText(),/no pixel overlay/);
+  const finalOverlay=lab.locator('#photo-final-walls');
+  assert.equal(await finalOverlay.isChecked(),true);
+  assert.match(await lab.locator('#photo-caption').innerText(),/final walls/);
+  await finalOverlay.uncheck();
+  assert.match(await lab.locator('#photo-caption').innerText(),/at capture/);
+  await finalOverlay.check();
   // Replay independent calibrated JPEGs through the production RGB worker.
   // A blank frame has no junction; a deliberately unrecorded real junction
   // must be flagged as a changed result rather than silently passing.
