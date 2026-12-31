@@ -131,7 +131,7 @@ describe('local three-plane corners',()=>{
     const measured=room.cornerAt([1.88,2.4,-1.9]);
     expect(measured).not.toBeNull();
     expect(pointError(measured!.point,[2,2.4,-2])).toBeLessThan(.025);
-    const [a,b]=measured!.normals;
+    const [a,b]=measured!.normals!;
     expect(Math.abs(a[0]*b[0]+a[1]*b[1])).toBeGreaterThan(.12);
   });
 });

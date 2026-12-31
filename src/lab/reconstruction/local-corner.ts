@@ -13,7 +13,10 @@ export interface MeasuredCorner {
   /** Independent fits to disjoint sets of views, not an absolute accuracy guarantee. */
   spread: number;
   views: number;
-  normals: [Normal, Normal];
+  // Depth intersections have local face normals. RGB and directly aimed
+  // endpoints do not need an estimated wall plane; two confirmed points define it.
+  normals: [Normal, Normal] | null;
+  source?: 'rgb' | 'aim';
 }
 export interface CornerFitTrace {
   attempts: {aim:Point; counts:Record<string,number>; planes?:{normal:Normal;offset:number;support:number}[]; rejected:Record<string,number>; winner?:{offsets:number[];residuals:number[];support:number[];split:Point[];outside:number;score:number}}[];
