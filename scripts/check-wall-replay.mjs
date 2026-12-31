@@ -1,6 +1,8 @@
 // Exercise the replacement lab page and worker with synthetic depth only.
 // The known 4 m room must be detected before any walls are added.
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 
 function roomRecording() {
@@ -25,6 +27,46 @@ function roomRecording() {
   return Buffer.from(zipSync({'walls.json':strToU8(json),'depth.bin':depth}));
 }
 
+// This page owns a standalone WebXR renderer, not the main app's SDK world.
+// Boot a real emulated immersive session and observe both the panel's canvas
+// text and WebGL draw calls. A flat ZIP replay alone cannot catch blank XR.
+async function checkImmersiveRendering(lab) {
+  const require=createRequire(import.meta.url);
+  await lab.addScriptTag({path:resolve(dirname(require.resolve('iwer')),'../build/iwer.js')});
+  await lab.evaluate(()=>{
+    const device=new IWER.XRDevice(IWER.metaQuest3);
+    device.installRuntime({forceInstall:true});
+    device.position.set(0,1.6,0);
+    device.quaternion.set(0,0,0,1);
+    const probe=window.wallLabProbe={device,draws:0,status:''};
+    const draw=WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements=function(...args){
+      probe.draws++;
+      return draw.apply(this,args);
+    };
+    const text=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(value,...args){
+      if(this.canvas.width===1200&&this.canvas.height===600&&args[1]===163)probe.status=String(value);
+      return text.call(this,value,...args);
+    };
+  });
+  await lab.locator('#start').click();
+  await lab.waitForFunction(()=>{
+    const p=window.wallLabProbe;
+    return p.device.activeSession&&p.draws>0&&/depth|tracking|spatial data/i.test(p.status);
+  },{},{timeout:12000});
+  // Turn the user substantially while they have no depth. The HUD must keep
+  // rendering instead of disappearing with a wrist or the map's readiness.
+  const before=await lab.evaluate(()=>{
+    const p=window.wallLabProbe;
+    p.device.quaternion.set(0,Math.sin(.65),0,Math.cos(.65));
+    return p.draws;
+  });
+  await lab.waitForFunction(n=>window.wallLabProbe.draws>n+2,before,{timeout:5000});
+  await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
+  await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
+}
+
 export default async function checkWallReplay({page,frame}) {
   const runtime=frame??page;
   const lab=await page.context().newPage();
@@ -47,5 +89,7 @@ export default async function checkWallReplay({page,frame}) {
     }),'Observed wall segments must actually appear on the map');
     await lab.setViewportSize({width:390,height:850});
     assert.ok(await lab.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await lab.setViewportSize({width:1100,height:800});
+    await checkImmersiveRendering(lab);
   } finally {await lab.close();}
 }

@@ -56,34 +56,23 @@ export class RoomPanel {
   readonly mesh=new Mesh(new PlaneGeometry(WIDTH,HEIGHT),new MeshBasicMaterial({
     map:this.texture,transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
   }));
-  private readonly position=new Vector3();
-  private readonly direction=new Vector3();
   private readonly inv=new Quaternion();
   private readonly origin=new Vector3();
   private readonly localRay=new Vector3();
   private readonly result:{t:number;action:Action|null}={t:0,action:null};
   private key='';
-  private open=false;
   constructor(){
     this.canvas.width=1200;this.canvas.height=600;
     this.texture.colorSpace=SRGBColorSpace;this.texture.anisotropy=4;
     this.mesh.renderOrder=35;this.mesh.frustumCulled=false;
     this.mesh.visible=false;
   }
-  place(head:Vector3,forward:Vector3,wrist:Vector3|null,dt:number,hold:boolean){
-    const target=this.position;
-    if(wrist){
-      this.direction.copy(wrist).sub(head).normalize();
-      this.open=forward.dot(this.direction)>(this.open?.53:.73);
-      target.copy(wrist).setY(wrist.y+.13);
-    }else{
-      this.open=true;
-      target.copy(head).addScaledVector(this.direction.set(forward.x,0,forward.z).normalize(),.70).setY(head.y-.34);
-    }
-    if(!this.mesh.visible)this.mesh.position.copy(target);
-    else if(!hold)this.mesh.position.lerp(target,1-Math.exp(-dt*15));
-    this.mesh.lookAt(head);
-    this.mesh.visible=this.open;
+  /** A compact, always-present status panel in the lower field of view.
+   * It follows the viewer, not wrist visibility or room tracking. */
+  place(head:Vector3,orientation:Quaternion){
+    this.mesh.position.set(0,-.23,-.72).applyQuaternion(orientation).add(head);
+    this.mesh.quaternion.copy(orientation);
+    this.mesh.visible=true;
   }
   /** Analytic plane hit, independent of model or depth; buttons have separate
    * actions. No per-frame raycaster result allocations. */

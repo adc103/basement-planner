@@ -141,7 +141,7 @@ async function start(){
   let origin:WallOrigin|null=null,epoch=0,restoring=false,aligned=false,reading=false;
   let flip:boolean|null=null,flipVotes=0,up=0,down=0,last=-1e9,sceneAt=-Infinity,sceneDirty=true;
   let pickedHand:'left'|'right'='right';
-  const p=new Vector3(),o=new Vector3(),d=new Vector3(),q=new Quaternion(),head=new Vector3(),forward=new Vector3(),wrist=new Vector3();
+  const p=new Vector3(),o=new Vector3(),d=new Vector3(),q=new Quaternion(),head=new Vector3();
   const headQ=new Quaternion(),pastQ=new Quaternion(),pastPos=new Vector3(),capture=new Matrix4(),sensor=new Matrix4();
   const a:Point=[0,0,0],b:Point=[0,0,0],hit:Point=[0,0,0];
   const handSides:('left'|'right')[]=['left','right'];
@@ -183,14 +183,14 @@ async function start(){
     if(id==='partial'&&active&&proposal)add(proposal,'visible');
   }
   /** The ray always ends at this frame's measured depth; the passive map
-   * merely identifies the surface there. The wrist is a separate interaction. */
+   * merely identifies the surface there. The status panel is a separate interaction. */
   function point(){
     over=null;panelHit=false;rayT=null;hover=null;
-    if(!hand?.visible||!aligned)return;
+    if(!hand?.visible)return;
     hand.getWorldPosition(o);d.set(0,0,-1).applyQuaternion(hand.getWorldQuaternion(q));
     const menu=panel.hit(o,d);
     if(menu){over=menu.action;panelHit=true;rayT=menu.t;return;}
-    if(!newest||since()-latestAt>550)return;
+    if(!aligned||!newest||since()-latestAt>550)return;
     o.toArray(a);d.toArray(b);rayT=rayHitDepth(newest,a,b);
     if(rayT===null)return;
     hit[0]=a[0]+b[0]*rayT;hit[1]=a[1]+b[1]*rayT;hit[2]=a[2]+b[2]*rayT;
@@ -227,8 +227,7 @@ async function start(){
   worker.onerror=e=>{trouble='Reconstruction: '+e.message;modelBusy=false;modelFrame=null;};
   const reader=new SceneReader();
   let lastTime=performance.now(), labelAt=-Infinity, captureCount=0;
-  renderer.setAnimationLoop((now,frame)=>{
-    if(!frame||ended)return;
+  function update(now:number,frame:XRFrame){
     const dt=Math.max(.001,Math.min(.1,(now-lastTime)/1000));lastTime=now;
     leveller.update(session as unknown as LevelSession,frame as unknown as LevelFrame);
     if(level.resets!==epoch){
@@ -236,29 +235,38 @@ async function start(){
       show(null);sceneDirty=true;sceneAt=-Infinity;
       events.push({at:since(),reset:epoch});
     }
-    if(!level.ready){walls.visible=false;return;}
-    const base=renderer.xr.getReferenceSpace()!;
-    if(!origin){origin=new WallOrigin();origin.start(frame,(level.localFloor as unknown as XRReferenceSpace|null)??base);}
-    if(!origin.update(frame,base,restoring)){walls.visible=false;diagnostics.visible=false;return;}
-    if(restoring){restoring=false;events.push({at:since(),restored:epoch,roomFromBase:origin.roomFromBase.toArray()});return;}
+    const base=renderer.xr.getReferenceSpace();
+    if(!base)return;
+    if(level.ready&&!origin){origin=new WallOrigin();origin.start(frame,(level.localFloor as unknown as XRReferenceSpace|null)??base);}
+    const located=level.ready&&!!origin?.update(frame,base,restoring);
+    if(located&&restoring){
+      restoring=false;
+      events.push({at:since(),restored:epoch,roomFromBase:origin!.roomFromBase.toArray()});
+    }
     const viewer=frame.getViewerPose(base),view=viewer?.views[0];
-    aligned=!!viewer&&origin.tracking!=='lost'&&!viewer?.emulatedPosition;
+    aligned=located&&!!viewer&&origin?.tracking!=='lost'&&!viewer?.emulatedPosition;
     walls.visible=aligned;diagnostics.visible=aligned&&mode===3;
     if(!viewer||!view)return;
-    rig.matrix.copy(origin.roomFromBase);
+    if(origin)rig.matrix.copy(origin.roomFromBase);
     eye.matrix.fromArray(viewer.transform.matrix).decompose(eye.position,eye.quaternion,eye.scale);rig.updateMatrixWorld(true);
-    eye.getWorldPosition(head);eye.getWorldQuaternion(headQ);forward.set(0,0,-1).applyQuaternion(headQ);
+    eye.getWorldPosition(head);eye.getWorldQuaternion(headQ);
+    panel.place(head,headQ);
     const steady=pastQ.angleTo(headQ)/dt<1.45&&pastPos.distanceTo(head)/dt<1.2;
     pastQ.copy(headQ);pastPos.copy(head);
     if(aligned&&now-sceneAt>1400){
       sceneAt=now;
-      try{finalScene=reader.read(frame,base,origin.roomFromBase);sceneDirty=true;if(mode===3)syncDiagnostics();}catch(e){depthReport.sceneIssue=String(e);}
+      try{finalScene=reader.read(frame,base,origin!.roomFromBase);sceneDirty=true;if(mode===3)syncDiagnostics();}catch(e){depthReport.sceneIssue=String(e);}
     }
     if(aligned&&steady&&!reading&&now-last>CAPTURE_MS){
       last=now;
-      const job=takeDepth(gl,session,frame,view,(renderer.xr as unknown as {getBinding():DepthBinding|null}).getBinding(),SIZE);
+      let job:Promise<RawDepth>|null=null;
+      // A denied/unavailable depth feature must not stop drawing feedback.
+      try{
+        if(!features.length||features.includes('depth-sensing'))
+          job=takeDepth(gl,session,frame,view,(renderer.xr as unknown as {getBinding():DepthBinding|null}).getBinding(),SIZE);
+      }catch(e){trouble='Depth: '+String(e);}
       if(job){
-        const token=epoch,at=since(),pose=eye.matrixWorld.toArray(),tracking=origin.tracking;
+        const token=epoch,at=since(),pose=eye.matrixWorld.toArray(),tracking=origin!.tracking;
         capture.copy(rig.matrix);reading=true;
         job.then(f=>{
           if(ended||token!==epoch)return;
@@ -285,14 +293,10 @@ async function start(){
       }
     }
     if(!hand.visible){const i=selectedIndex();hand=controllers[i]?.visible?controllers[i]:controllers.find(c=>c.visible)??hand;}
-    const other=controllers.findIndex((c,i)=>c!==hand&&handSides[i]!==pickedHand&&c.visible);
-    let wristAt:Vector3|null=null;
-    if(other>=0){const grip=renderer.xr.getControllerGrip(other);wristAt=(grip.visible?grip:controllers[other]).getWorldPosition(wrist);}
-    panel.place(head,forward,wristAt,dt,panelHit);
     point();
     const fresh=since()-latestAt<550;
     beam.mesh.visible=false;dot.visible=false;
-    if(hand.visible&&aligned){
+    if(hand.visible){
       beam.mesh.position.copy(o);beam.mesh.quaternion.copy(q);beam.show(rayT??1.3,.82,panelHit?0xffffff:hover?ROOM_COLOR.aligned:0xffffff);
       if(rayT!==null&&!panelHit){dot.position.set(hit[0],hit[1],hit[2]);dot.material.color.setHex(hover?ROOM_COLOR.aligned:ROOM_COLOR.pick);dot.visible=true;}
     }
@@ -302,13 +306,22 @@ async function start(){
     if(now-labelAt>180){
       labelAt=now;
       const w=active?proposal:hover;
-      const label=now<hintUntil?hint:!aligned?'Tracking unavailable':!fresh?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Waiting for live depth'):active
+      const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble?'Measurement error · download a recording':!fresh?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Waiting for live depth'):active
         ?w?.ready?'Measured · adding wall':w?'Look toward amber edges':'Selected surface needs a clear view'
         :w?w.ready?'Pull to add measured wall':'Pull to select this surface':'Look around · aim at a clear wall';
       const detail=w?feet(length(w))+' · '+w.ends.filter(e=>e.kind!=='observed').length+'/2 ends · '+w.views+' views · '+Math.round(w.rms*1000)+' mm spread'+(w.scene?' · scene agrees':'')
         :result.frames+' observations · '+result.walls.length+' surfaces · '+finalScene.planes.length+' scene planes';
       panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!active,committed.length>0,over);
       viewCount=result.frames;
+    }
+  }
+  panel.draw('Wall Lab · 0 added','Starting mixed reality','Waiting for headset tracking','Walls',false,false,null);
+  renderer.setAnimationLoop((now,frame)=>{
+    if(!frame||ended)return;
+    try{update(now,frame);}
+    finally{
+      // Render every XR frame, including while depth/room tracking initializes.
+      renderer.render(scene,camera);
     }
   });
   session.addEventListener('end',()=>{
