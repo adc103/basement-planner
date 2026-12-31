@@ -142,6 +142,20 @@ async function checkImmersiveRendering(lab) {
   await scanCorner(2,2,true);
   await clickCorner();
   await lab.waitForFunction(()=>/2 added/.test(window.wallLabProbe.title),{},{timeout:5000});
+  // Deliberately place two points on an observed ceiling edge with no local
+  // three-plane intersection. The amber aim dot must be selectable without
+  // another depth fit or waiting for an RGB corner.
+  await lab.evaluate(()=>{
+    const p=window.wallLabProbe;p.depth=false;
+    p.device.quaternion.set(Math.sin(.14),0,0,Math.cos(.14));
+    p.device.position.set(0,1.6,0);p.aim(-.45,2.4,-2);
+  });
+  await lab.waitForFunction(()=>/Set first corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await clickCorner();
+  await lab.evaluate(()=>window.wallLabProbe.aim(.45,2.4,-2));
+  await lab.waitForFunction(()=>/Set second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await clickCorner();
+  await lab.waitForFunction(()=>/3 added/.test(window.wallLabProbe.title),{},{timeout:5000});
   // Let the asynchronous camera encoder drain after the last selection.
   // A diagnostic session can also end without a camera, so this is a
   // bounded wait, not a change to the in-headset placement behavior.
@@ -150,7 +164,7 @@ async function checkImmersiveRendering(lab) {
   await lab.waitForTimeout(350);
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
-  assert.match(await lab.locator('#summary').innerText(),/2 added walls/);
+  assert.match(await lab.locator('#summary').innerText(),/3 added walls/);
   const pending=lab.waitForEvent('download',{timeout:5000});
   await lab.locator('#download').click();
   const stream=await (await pending).createReadStream(),chunks=[];
@@ -167,18 +181,21 @@ async function checkImmersiveRendering(lab) {
   assert.ok(saved.models.some(q=>!q.response.accepted));
   assert.ok(saved.events.some(e=>e.outcome==='no-ceiling-hit'||e.outcome==='no-measured-corner'||e.outcome==='tracking'));
   assert.ok(saved.events.filter(e=>e.outcome==='first-corner'||e.outcome==='wall-added').every(e=>saved.rgb.some(p=>p.clicks.includes(e.click))),'Each selected corner needs an image');
-  assert.equal(saved.walls.length,2);
+  assert.equal(saved.walls.length,3);
   const wall=saved.walls[0], corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
   assert.ok(Math.abs(corners[0][0]+2)<.035 && Math.abs(corners[1][0]-2)<.035,JSON.stringify(wall));
   assert.ok(corners.every(p=>Math.abs(p[1]+2)<.035),JSON.stringify(wall));
   assert.ok(Math.abs(wall.top.y-2.4)<.015,JSON.stringify(wall));
   assert.deepEqual(wall.ends.map(e=>e.kind),['confirmed','confirmed']);
   const selections=saved.events.filter(e=>e.corner);
-  assert.equal(selections.length,4);
+  assert.equal(selections.length,6);
   assert.equal(selections[2].reused,true);
   assert.deepEqual(selections[2].point,selections[1].point);
   assert.ok([saved.walls[1].a,saved.walls[1].b].some(p=>p[0]===selections[1].point[0]&&p[1]===selections[1].point[2]));
-  assert.ok(selections.every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
+  assert.ok(selections.slice(0,4).every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
+  assert.ok(selections.slice(4).every(e=>e.measurement.source==='aim'&&e.measurement.views===0));
+  assert.ok(selections.slice(4).every(e=>Math.hypot(...e.point.map((v,i)=>v-e.aim[i]))<1e-7));
+  assert.ok(saved.rgb.some(p=>p.markerSource==='aim'));
   assert.ok(selections.slice(0,2).every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
   await lab.locator('#recording').setInputFiles({name:'diagnostic.zip',mimeType:'application/zip',buffer:archive});
   await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('Chronological replay:'),{},{timeout:30000});

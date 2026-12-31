@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CornerPlacement, ceilingRay, selectCorner, wallFromCorners } from '../src/lab/reconstruction/corner-wall.js';
+import { CornerPlacement, cornerAtAim, ceilingRay, selectCorner, wallFromCorners } from '../src/lab/reconstruction/corner-wall.js';
 import type { MeasuredCorner } from '../src/lab/reconstruction/local-corner.js';
 import type { Point, RoomSnapshot } from '../src/lab/reconstruction/room-map.js';
 
@@ -61,6 +61,31 @@ describe('two-corner wall placement',()=>{
     const different=measurement(second,[[.707,.707],[-.707,.707]]);
     expect(controller.canSelect(different)).toBe(false);
     expect(controller.confirm(measurement(second),map,origin)).not.toBeNull();
+  });
+  it('always permits a deliberate ceiling aim without a depth face or visible junction',()=>{
+    const controller=new CornerPlacement(),out:Point=[0,0,0];
+    const aim:MeasuredCorner={point:[...first],normals:null,source:'aim',views:0,spread:0};
+    expect(cornerAtAim(controller,aim,null,origin,aimAt(first),out)).toBe(aim);
+    controller.confirm(aim,map,origin);
+    // The live aim object is reused each XR frame. A confirmed endpoint must
+    // remain immutable while it moves, even across a different wall.
+    aim.point[0]=second[0];aim.point[2]=second[2];
+    expect(controller.first).toEqual(first);
+    const incompatible=measurement(second,[[.707,.707],[-.707,.707]]);
+    const rgb:MeasuredCorner={point:[...second],normals:null,source:'rgb',views:3,spread:.01};
+    expect(cornerAtAim(controller,aim,rgb,origin,aimAt(second),out)).toBe(rgb);
+    expect(controller.preview(rgb,origin)?.ready).toBe(false);
+    const wall=controller.confirm(rgb,map,origin)!;
+    expect([wall.a,wall.b]).toContainEqual([-2,-2]);
+    expect([wall.a,wall.b]).toContainEqual([2,-2]);
+    // With two depth-only measurements the contradictory auto-fit is not
+    // used; the user's own aimed dot stays available.
+    controller.confirm(measurement(first),map,origin);
+    expect(cornerAtAim(controller,aim,incompatible,origin,aimAt(second),out)).toBe(aim);
+    const direct=controller.confirm(aim,map,origin)!;
+    expect([direct.a,direct.b]).toContainEqual([2,-2]);
+    aim.point[0]=7;
+    expect(controller.pickConfirmed(origin,aimAt(second))?.point).toEqual(second);
   });
   it('allows small local normal differences without moving the measured endpoints',()=>{
     const controller=new CornerPlacement(),a=measurement([-2,2.4,-2],[[0,1],[1,0]]);

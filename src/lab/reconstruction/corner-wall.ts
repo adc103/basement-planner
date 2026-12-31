@@ -72,17 +72,19 @@ function rayDistance(point:Point, origin:Point, direction:Point):number {
 
 /** Select by distance to the controller ray itself, not distance to an
  * intersection with the rough search-height plane. */
-export function selectCorner(measurement: Point | undefined, origin: Point, direction: Point, out: Point): boolean {
-  if(!measurement||rayDistance(measurement,origin,direction)>.30)return false;
+export function selectCorner(measurement: Point | undefined, origin: Point, direction: Point, out: Point, radius=.30): boolean {
+  if(!measurement||rayDistance(measurement,origin,direction)>radius)return false;
   out[0]=measurement[0];out[1]=measurement[1];out[2]=measurement[2];
   return true;
 }
 
-/** A line joining two verified corners must lie along an observed face at
- * both ends. Never create a diagonal across a room from two valid corners. */
+/** A depth-only auto-fit can reject a contradictory pair of depth faces.
+ * Explicitly chosen RGB/aimed corners have no such plane veto: the visible
+ * preview and the second deliberate trigger define the wall. */
 export function sameWall(a:MeasuredCorner,b:MeasuredCorner):boolean {
   const dx=b.point[0]-a.point[0],dz=b.point[2]-a.point[2],len=Math.hypot(dx,dz);
   if(len<.25)return false;
+  if(!a.normals||!b.normals)return true;
   // A local fit can have angular noise even when the junction position is
   // repeatable. This is a topology check, not a second plane estimator.
   // Allow about seven degrees, but require the same observed face at both ends.
@@ -91,6 +93,15 @@ export function sameWall(a:MeasuredCorner,b:MeasuredCorner):boolean {
       Math.abs(n[0]*dx+n[1]*dz)<.12*len&&Math.abs(m[0]*dx+m[1]*dz)<.12*len)return true;
   }
   return false;
+}
+
+/** A corner selection is always the visible ceiling aim, optionally snapped
+ * to a nearby measured corner. An unavailable or incompatible fit cannot
+ * block the user's deliberate selection. Reuse the supplied aim object. */
+export function cornerAtAim(placement:CornerPlacement,aim:MeasuredCorner,measured:MeasuredCorner|null,origin:Point,direction:Point,out:Point):MeasuredCorner {
+  if(measured&&placement.canSelect(measured)&&selectCorner(measured.point,origin,direction,out,measured.source==='rgb'?.18:.30))return measured;
+  out[0]=aim.point[0];out[1]=aim.point[1];out[2]=aim.point[2];
+  return aim;
 }
 
 /** Two confirmed measured corners are the only placement state.
@@ -126,7 +137,7 @@ export class CornerPlacement {
 
   confirm(corner: MeasuredCorner, map: RoomSnapshot, eye: Point): Wall | null {
     if (!this.selected) {
-      this.selected = corner;
+      this.selected = corner.source==='aim'?{...corner,point:[...corner.point]}:corner;
       this.floor = floorAt(map);
       return null;
     }
@@ -134,7 +145,7 @@ export class CornerPlacement {
     const wall=wallFromCorners(this.selected.point,corner.point,this.floor,eye,this.nextId);
     if(wall){
       wall.views=Math.min(this.selected.views,corner.views);
-      this.committed.push([this.selected,corner]);this.nextId++;this.selected=null;
+      this.committed.push([this.selected,corner.source==='aim'?{...corner,point:[...corner.point]}:corner]);this.nextId++;this.selected=null;
     }
     return wall;
   }

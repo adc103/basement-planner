@@ -1,4 +1,4 @@
-import type { CornerFitTrace, MeasuredCorner } from './reconstruction/local-corner.js';
+import type { MeasuredCorner } from './reconstruction/local-corner.js';
 import type { Point } from './reconstruction/room-map.js';
 import { project, type ImageView } from './wall-diagnostics.js';
 
@@ -40,11 +40,10 @@ export function onCeiling(view:ImageView,width:number,height:number,u:number,v:n
 }
 export interface Luma {width:number;height:number;data:Float32Array}
 export interface RGBJunction {pixel:[number,number];point:Point;score:number;edges:[number,number,number,number]}
-/** A small, aim-guided junction search. Three coherent image edges meet:
- * gravity-down through the wall-wall crease and two ceiling edges on opposite
- * sides. Reject the same line continuing upward. The measured ceiling gates
- * search distance in meters, so the top of a door cannot steal the corner.
- * Image is top-first grayscale at 640×480 (or proportional dimensions). */
+/** Search for a corner near the ceiling aim. A visible corner may have
+ * two ceiling edges but almost no wall-wall contrast, or a visible vertical
+ * seam and just one ceiling edge. Score the strongest non-collinear pair;
+ * require a bend for the two ceiling edges, and favor the user's aim. */
 export function rgbJunction(image:Luma,view:ImageView,aim:Point):RGBJunction|null{
   const {width:w,height:h,data}=image;
   const p=project(aim,view,w,h),below=project([aim[0],aim[1]-.25,aim[2]],view,w,h);
@@ -62,27 +61,31 @@ export function rgbJunction(image:Luma,view:ImageView,aim:Point):RGBJunction|nul
     return (data[k]*(1-u)+data[k+1]*u)*(1-v)+(data[k+w]*(1-u)+data[k+w+1]*u)*v;
   };
   const scale=w/640,step=Math.max(1,2*scale),radius=55*scale;
-  const line=(x:number,y:number,v:[number,number])=>{
-    let sum=0;const nx=v[1]*2.5*scale,ny=-v[0]*2.5*scale;
-    for(let d=8;d<45;d+=5){
+  const line=(x:number,y:number,v:[number,number],length=65)=>{
+    let near=0,far=0,n1=0,n2=0;const nx=v[1]*2.5*scale,ny=-v[0]*2.5*scale;
+    for(let d=7;d<length;d+=5){
       const a=x+d*scale*v[0],b=y+d*scale*v[1];
-      sum+=Math.max(-35,Math.min(35,sample(a+nx,b+ny)-sample(a-nx,b-ny)));
+      if(a<4*scale||a>w-4*scale||b<4*scale||b>h-4*scale)break;
+      const contrast=Math.max(-35,Math.min(35,sample(a+nx,b+ny)-sample(a-nx,b-ny)));
+      if(d<(length+7)/2){near+=contrast;n1++;}else{far+=contrast;n2++;}
     }
-    return Math.abs(sum/8);
+    return n1>=2&&n2>=2&&near*far>0?Math.min(Math.abs(near/n1),Math.abs(far/n2)):0;
   };
   let best:RGBJunction|null=null;
   for(let y=Math.max(15*scale,p[1]-radius);y<Math.min(h-15*scale,p[1]+radius);y+=step)
     for(let x=Math.max(15*scale,p[0]-radius);x<Math.min(w-15*scale,p[0]+radius);x+=step){
       const point=onCeiling(view,w,h,x,y,aim[1]);if(!point)continue;
-      const distance=Math.hypot(point[0]-aim[0],point[2]-aim[2]);if(distance>.40)continue;
-      const down=line(x,y,directions[0]),up=line(x,y,directions[1]);if(down<3||up>down*.6)continue;
-      let left=0,right=0;
-      for(let i=2;i<10;i++)left=Math.max(left,line(x,y,directions[i]));
-      for(let i=10;i<18;i++)right=Math.max(right,line(x,y,directions[i]));
+      const distance=Math.hypot(point[0]-aim[0],point[2]-aim[2]);if(distance>.25)continue;
+      const down=line(x,y,directions[0],45),up=line(x,y,directions[1],45);
+      let left=0,right=0,leftIndex=0,rightIndex=0;
+      for(let i=2;i<10;i++){const v=line(x,y,directions[i]);if(v>left){left=v;leftIndex=i-2;}}
+      for(let i=10;i<18;i++){const v=line(x,y,directions[i]);if(v>right){right=v;rightIndex=i-10;}}
       const strong=Math.max(left,right),weak=Math.min(left,right);
-      if(strong<3||weak<.6)continue;
-      const score=2*Math.min(down,strong)+.4*(down+strong)+.6*weak-.9*up-5*distance-.006*Math.hypot(x-p[0],y-p[1])/scale;
-      if(score>=10&&(!best||score>best.score))best={pixel:[x,y],point,score,edges:[down,strong,weak,up]};
+      const vEvidence=Math.min(down,strong),roofEvidence=leftIndex+rightIndex>=5&&weak>=4?weak:0;
+      const pair=Math.max(vEvidence,roofEvidence);
+      if(pair<1.6||Math.max(strong,down)<3)continue;
+      const score=2.2*pair+.45*strong+.3*Math.min(down,12)+.35*weak-.7*up-20*distance-.01*Math.hypot(x-p[0],y-p[1])/scale;
+      if(score>=5&&(!best||score>best.score))best={pixel:[x,y],point,score,edges:[down,strong,weak,up]};
     }
   return best;
 }
@@ -99,37 +102,22 @@ export function luma(rgba:Uint8ClampedArray,width:number,height:number):Luma{
   return {width,height,data};
 }
 
-/** Depth supplies the two observed face directions, but their biased fitted
- * offsets cannot move the optically observed junction. */
-export function faceDirections(fit:CornerFitTrace|null,point:Point):MeasuredCorner['normals']|null{
-  if(!fit)return null;
-  const planes=fit.attempts.flatMap(a=>a.planes??[]).filter(p=>p.support>=35&&Math.abs(p.normal[0]*point[0]+p.normal[1]*point[2]-p.offset)<.24);
-  let best:MeasuredCorner['normals']|null=null,score=0;
-  for(let i=0;i<planes.length;i++)for(let j=i+1;j<planes.length;j++){
-    const a=planes[i],b=planes[j];
-    if(Math.abs(a.normal[0]*b.normal[0]+a.normal[1]*b.normal[1])>.7)continue;
-    const residual=(p:typeof a)=>Math.abs(p.normal[0]*point[0]+p.normal[1]*point[2]-p.offset);
-    const s=Math.min(a.support,b.support)/(1+5*(residual(a)+residual(b)));
-    if(s>score){score=s;best=[a.normal,b.normal];}
-  }
-  return best;
-}
 /** A recent cluster, not the latest noisy photo. Require several agreeing
  * calibrated shutters and keep the result only while it is fresh. */
 export class VisualCornerTrack {
-  private samples:{at:number;point:Point;normals:MeasuredCorner['normals']}[]=[];
+  private samples:{at:number;point:Point}[]=[];
   private held:{at:number;corner:MeasuredCorner}|null=null;
   reset(){this.samples=[];this.held=null;}
-  add(at:number,point:Point,normals:MeasuredCorner['normals']):MeasuredCorner|null{
+  add(at:number,point:Point):MeasuredCorner|null{
     this.samples=this.samples.filter(s=>at-s.at<1600);
-    this.samples.push({at,point,normals});
+    this.samples.push({at,point});
     const group=this.samples.filter(s=>Math.hypot(s.point[0]-point[0],s.point[1]-point[1],s.point[2]-point[2])<.10);
     if(group.length<3)return this.get(at);
     const med=(a:number[])=>a.sort((a,b)=>a-b)[Math.floor(a.length/2)];
     const center:Point=[med(group.map(s=>s.point[0])),med(group.map(s=>s.point[1])),med(group.map(s=>s.point[2]))];
     const distances=group.map(s=>Math.hypot(s.point[0]-center[0],s.point[1]-center[1],s.point[2]-center[2]));
     const spread=med(distances);if(spread>.035)return this.get(at);
-    const corner:MeasuredCorner={point:center,spread,views:group.length,normals};
+    const corner:MeasuredCorner={point:center,spread,views:group.length,normals:null,source:'rgb'};
     this.held={at,corner};return corner;
   }
   get(at:number){return this.held&&at-this.held.at<1200?this.held.corner:null;}
