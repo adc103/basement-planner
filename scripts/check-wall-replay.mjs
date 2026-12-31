@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 function roomRecording() {
   const size=160, fov=.82, yaw=[0,.55,-.55,.85,-.85,0];
@@ -34,11 +34,34 @@ async function checkImmersiveRendering(lab) {
   const require=createRequire(import.meta.url);
   await lab.addScriptTag({path:resolve(dirname(require.resolve('iwer')),'../build/iwer.js')});
   await lab.evaluate(()=>{
-    const device=new IWER.XRDevice(IWER.metaQuest3);
+    const config=IWER.metaQuest3;
+    const device=new IWER.XRDevice({...config,supportedFeatures:[...new Set([...config.supportedFeatures,'depth-sensing'])]});
     device.installRuntime({forceInstall:true});
     device.position.set(0,1.6,0);
     device.quaternion.set(0,0,0,1);
-    const probe=window.wallLabProbe={device,draws:0,status:''};
+    device.primaryInputMode='controller';
+    const probe=window.wallLabProbe={device,draws:0,status:'',title:'',depth:false};
+    // Feed actual CPU depth through the same XRFrame path used on a headset,
+    // including the projection and view pose (not a precomputed wall).
+    Object.defineProperty(IWER.XRSession.prototype,'depthUsage',{configurable:true,get:()=> 'cpu-optimized'});
+    Object.defineProperty(IWER.XRSession.prototype,'depthDataFormat',{configurable:true,get:()=> 'float32'});
+    IWER.XRFrame.prototype.getDepthInformation=function(view){
+      if(!probe.depth)return null;
+      const size=160, data=new Float32Array(size*size), m=view.transform.matrix, q=view.projectionMatrix;
+      for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+        const u=((c+.5)*2/size-1+q[8])/q[0],v=(1-(r+.5)*2/size+q[9])/q[5];
+        const dx=m[0]*u+m[4]*v-m[8],dy=m[1]*u+m[5]*v-m[9],dz=m[2]*u+m[6]*v-m[10];
+        data[r*size+c]=Math.min(((dx>0?2:-2)-m[12])/dx,((dy>0?2.4:0)-m[13])/dy,((dz>0?2:-2)-m[14])/dz);
+      }
+      return {width:size,height:size,data:data.buffer,rawValueToMeters:1,normDepthBufferFromNormView:new XRRigidTransform()};
+    };
+    probe.aim=(x,y,z)=>{
+      const controller=device.controllers.right;
+      controller.position.set(0,1.4,0);
+      const l=Math.hypot(x,y-1.4,z),dx=x/l,dy=(y-1.4)/l,dz=z/l;
+      const n=Math.hypot(dy,dx,1-dz);
+      controller.quaternion.set(dy/n,-dx/n,0,(1-dz)/n);
+    };
     const draw=WebGL2RenderingContext.prototype.drawElements;
     WebGL2RenderingContext.prototype.drawElements=function(...args){
       probe.draws++;
@@ -46,7 +69,10 @@ async function checkImmersiveRendering(lab) {
     };
     const text=CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText=function(value,...args){
-      if(this.canvas.width===1200&&this.canvas.height===600&&args[1]===163)probe.status=String(value);
+      if(this.canvas.width===1200&&this.canvas.height===600){
+        if(args[1]===163)probe.status=String(value);
+        if(args[1]===62)probe.title=String(value);
+      }
       return text.call(this,value,...args);
     };
   });
@@ -63,8 +89,44 @@ async function checkImmersiveRendering(lab) {
     return p.draws;
   });
   await lab.waitForFunction(n=>window.wallLabProbe.draws>n+2,before,{timeout:5000});
+  // Turn toward a real upper corner and supply depth. The head pose and
+  // pointer are independent, as on Quest. No automatic wall may be added.
+  await lab.evaluate(()=>{
+    const p=window.wallLabProbe, yaw=.72, pitch=.28;
+    p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
+    p.aim(-2,2.4,-2);p.depth=true;
+  });
+  await lab.waitForFunction(()=>/Select first ceiling corner/.test(window.wallLabProbe.status),{},{timeout:12000});
+  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
+  async function clickCorner(x){
+    const draws=await lab.evaluate(x=>{
+      const p=window.wallLabProbe;p.aim(x,2.4,-2);return p.draws;
+    },x);
+    await lab.waitForFunction(n=>window.wallLabProbe.draws>n+8,draws,{timeout:3000});
+    await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',1));
+    await lab.waitForTimeout(180);
+    await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',0));
+  }
+  await clickCorner(-2);
+  await lab.waitForFunction(()=>/Select second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
+  await clickCorner(2);
+  await lab.waitForFunction(()=>/1 added/.test(window.wallLabProbe.title),{},{timeout:5000});
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
+  assert.match(await lab.locator('#summary').innerText(),/1 added walls/);
+  const pending=lab.waitForEvent('download',{timeout:5000});
+  await lab.locator('#download').click();
+  const stream=await (await pending).createReadStream(),chunks=[];
+  for await(const bytes of stream)chunks.push(bytes);
+  const saved=JSON.parse(strFromU8(unzipSync(Buffer.concat(chunks))['walls.json']));
+  assert.equal(saved.walls.length,1);
+  const wall=saved.walls[0], corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
+  assert.ok(Math.abs(corners[0][0]+2)<.035 && Math.abs(corners[1][0]-2)<.035,JSON.stringify(wall));
+  assert.ok(corners.every(p=>Math.abs(p[1]+2)<.035),JSON.stringify(wall));
+  assert.ok(Math.abs(wall.top.y-2.4)<.015,JSON.stringify(wall));
+  assert.deepEqual(wall.ends.map(e=>e.kind),['confirmed','confirmed']);
+  assert.equal(saved.events.filter(e=>e.corner).length,2);
 }
 
 export default async function checkWallReplay({page,frame}) {
