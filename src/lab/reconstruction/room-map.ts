@@ -1,7 +1,7 @@
 /** Bounded, anchored measurements. The room stores observations, not an
  * estimated room polygon: only a verified local corner can define a wall. */
 import type { DepthView } from '../depth-decode.js';
-import { cornerFrame, measureCorner, type CornerFrame, type MeasuredCorner } from './local-corner.js';
+import { cornerFrame, measureCorner, type CornerFrame, type CornerFitTrace, type MeasuredCorner } from './local-corner.js';
 
 export type Point = [number, number, number];
 type Vec2 = [number, number];
@@ -79,7 +79,7 @@ export class RoomMap {
   private meshCount=0;
   private latest: RoomSnapshot={frames:0,observed:[],horizontal:[],scene:[],meshCount:0};
   get snapshot(){return this.latest;}
-  cornerAt(aim:Point):MeasuredCorner|null{return measureCorner(this.cornerFrames,aim);}
+  cornerAt(aim:Point,trace?:CornerFitTrace):MeasuredCorner|null{return measureCorner(this.cornerFrames,aim,trace);}
   setScene(scene: SceneSurface[], meshCount:number){
     this.scene=scene;this.meshCount=meshCount;this.latest={...this.latest,scene,meshCount};
   }

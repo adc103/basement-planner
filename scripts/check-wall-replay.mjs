@@ -1,4 +1,4 @@
-// Exercise the replacement lab page and worker with synthetic depth only.
+// Exercise the lab with synthetic depth and a real browser video stream.
 // The known 4 m room must be measured before any walls are added.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -34,6 +34,14 @@ async function checkImmersiveRendering(lab) {
   const require=createRequire(import.meta.url);
   await lab.addScriptTag({path:resolve(dirname(require.resolve('iwer')),'../build/iwer.js')});
   await lab.evaluate(()=>{
+    // A controllable RGB camera stream exercises the real browser shutter and
+    // ZIP encoder without assuming access to camera hardware in CI.
+    const rgb=document.createElement('canvas');rgb.width=320;rgb.height=240;
+    const ctx=rgb.getContext('2d');ctx.fillStyle='#c8a985';ctx.fillRect(0,0,320,240);
+    ctx.fillStyle='#624b37';ctx.fillRect(160,0,160,240);ctx.fillStyle='#f2ddbc';ctx.fillRect(0,0,320,45);
+    const cameraStream=rgb.captureStream(12);
+    const timer=setInterval(()=>{if(cameraStream.getVideoTracks()[0].readyState==='ended'){clearInterval(timer);return;}ctx.fillStyle='#d7bf9d';ctx.fillRect(10,10,5,5);},100);
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>cameraStream});
     const config=IWER.metaQuest3;
     const device=new IWER.XRDevice({...config,supportedFeatures:[...new Set([...config.supportedFeatures,'depth-sensing'])]});
     device.installRuntime({forceInstall:true});
@@ -111,6 +119,10 @@ async function checkImmersiveRendering(lab) {
     await lab.waitForTimeout(180);
     await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',0));
   }
+  // A failed trigger must be recorded too, even before depth appears.
+  await lab.evaluate(()=>window.wallLabProbe.aim(-2,2.4,-2));
+  await clickCorner();
+  await lab.waitForTimeout(450);
   await scanCorner(-2);
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
   await clickCorner();
@@ -130,6 +142,12 @@ async function checkImmersiveRendering(lab) {
   await scanCorner(2,2,true);
   await clickCorner();
   await lab.waitForFunction(()=>/2 added/.test(window.wallLabProbe.title),{},{timeout:5000});
+  // Let the asynchronous camera encoder drain after the last selection.
+  // A diagnostic session can also end without a camera, so this is a
+  // bounded wait, not a change to the in-headset placement behavior.
+  const photosAtEnd=await lab.evaluate(()=>Number(window.wallLabProbe.title.match(/RGB (\d+)/)?.[1]??0));
+  await lab.waitForFunction(n=>Number(window.wallLabProbe.title.match(/RGB (\d+)/)?.[1]??0)>n,photosAtEnd,{timeout:5000});
+  await lab.waitForTimeout(350);
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
   assert.match(await lab.locator('#summary').innerText(),/2 added walls/);
@@ -137,7 +155,18 @@ async function checkImmersiveRendering(lab) {
   await lab.locator('#download').click();
   const stream=await (await pending).createReadStream(),chunks=[];
   for await(const bytes of stream)chunks.push(bytes);
-  const saved=JSON.parse(strFromU8(unzipSync(Buffer.concat(chunks))['walls.json']));
+  const archive=Buffer.concat(chunks),files=unzipSync(archive),saved=JSON.parse(strFromU8(files['walls.json']));
+  assert.equal(saved.schema,'room-map-3-rgb');
+  assert.ok(saved.rgb.length>0,JSON.stringify(saved.report.rgb));
+  assert.ok(saved.rgb.some(p=>p.registration==='unknown'&&p.source==='media-camera'));
+  assert.ok(saved.rgb.every(p=>p.views.length&&p.views[0].projection.length===16&&p.views[0].pose.length===16));
+  assert.ok(saved.rgb.some(p=>p.depthAt!==null&&saved.pictures.some(f=>f.at===p.depthAt)));
+  assert.ok(saved.rgb.every(p=>files[p.file]?.[0]===255&&files[p.file]?.[1]===216),'JPEG images must be present');
+  assert.ok(saved.pictures.every(f=>f.calibration?.bufferFromView.length===16));
+  assert.ok(saved.models.some(q=>q.response.accepted&&q.response.fit?.outcome==='measured'));
+  assert.ok(saved.models.some(q=>!q.response.accepted));
+  assert.ok(saved.events.some(e=>e.outcome==='no-ceiling-hit'||e.outcome==='no-measured-corner'||e.outcome==='tracking'));
+  assert.ok(saved.events.filter(e=>e.outcome==='first-corner'||e.outcome==='wall-added').every(e=>saved.rgb.some(p=>p.clicks.includes(e.click))),'Each selected corner needs an image');
   assert.equal(saved.walls.length,2);
   const wall=saved.walls[0], corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
   assert.ok(Math.abs(corners[0][0]+2)<.035 && Math.abs(corners[1][0]-2)<.035,JSON.stringify(wall));
@@ -151,6 +180,11 @@ async function checkImmersiveRendering(lab) {
   assert.ok([saved.walls[1].a,saved.walls[1].b].some(p=>p[0]===selections[1].point[0]&&p[1]===selections[1].point[2]));
   assert.ok(selections.every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
   assert.ok(selections.slice(0,2).every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
+  await lab.locator('#recording').setInputFiles({name:'diagnostic.zip',mimeType:'application/zip',buffer:archive});
+  await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('Chronological replay:'),{},{timeout:30000});
+  assert.match(await lab.locator('#status').innerText(),/0 changed results, 0 missing accepted frames/);
+  await lab.locator('#photo-review').waitFor({state:'visible'});
+  assert.match(await lab.locator('#photo-caption').innerText(),/no pixel overlay/);
 }
 
 export default async function checkWallReplay({page,frame}) {

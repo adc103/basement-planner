@@ -18,6 +18,7 @@ export interface RawDepth {
   projection: number[];
   pose: number[];
   /** A depth-buffer value to be undone with the clip planes, not a distance. */
+  calibration?: Record<string, unknown>;
   buffer: boolean;
   near: number;
   far: number;

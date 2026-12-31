@@ -4,7 +4,7 @@ import {
   MeshBasicMaterial, PerspectiveCamera, Points, PointsMaterial, Quaternion, RingGeometry, Scene, SphereGeometry, DoubleSide,
   Vector3, WebGLRenderer,
 } from '@iwsdk/core';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, zipSync, unzipSync } from 'fflate';
 import { FloorLeveller, type FloorSpaceState, type LevelFrame, type LevelSession, type LevelSpace } from '../app/floor-level.js';
 import { formatLength } from '../core/units.js';
 import { feedback } from '../input/feedback.js';
@@ -20,8 +20,10 @@ import { RoomMap, type Point, type RoomSnapshot, type Wall } from './reconstruct
 import { CornerPlacement, sameWall, selectCorner, wallFromCorners } from './reconstruction/corner-wall.js';
 import { SceneReader, type SceneData } from './reconstruction/scene-data.js';
 import { RoomPanel, WallOutline, length, type Action } from './reconstruction/visuals.js';
-import type { FrameMessage, QueryMessage } from './reconstruction/worker.js';
+import type { FrameMessage, QueryMessage, ModelResponse } from './reconstruction/worker.js';
 import type { MeasuredCorner } from './reconstruction/local-corner.js';
+import { DiagnosticCamera } from './diagnostic-camera.js';
+import { cornerDifference, project, type ImageContext, type ModelTrace, type RGBRecord } from './wall-diagnostics.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=(s:string)=>{el('status').textContent=s;};
@@ -29,15 +31,20 @@ const feet=(m:number)=>formatLength(m/.0254,2);
 const SIZE=320, CAPTURE_MS=160;
 const modes=['Walls','Depth','Compare','Scene'] as const;
 type Taken=RawDepth&{at:number;head:number[];tracking:WallOrigin['tracking'];roomFromBase:number[]};
-type CaptureMeta={pictures:(Omit<Taken,'rgba'|'far'>&{start:number;far:string})[];report:{flip:boolean};walls?:Wall[];map?:RoomSnapshot};
+type CaptureMeta={models?:ModelTrace[];rgb?:RGBRecord[];pictures:(Omit<Taken,'rgba'|'far'>&{start:number;far:string})[];report:{flip:boolean};walls?:Wall[];map?:RoomSnapshot};
 let history:Taken[]=[], events:Record<string,unknown>[]=[], bytes=0;
+let models:ModelTrace[]=[], rgb:RGBRecord[]=[], rgbFiles:Record<string,Uint8Array>={}, rgbBytes=0, rgbPending:Promise<void>|null=null;
+let auxiliaryBytes=0;
+const RGB_LIMIT=40*1024*1024;
+const photoURL={value:''};
 let finalWalls:Wall[]=[], result:RoomSnapshot=new RoomMap().snapshot;
 let finalScene:SceneData={planes:[],mesh:[],meshCount:0};
 let ended=false, trouble='';
-const retain=(f:Taken)=>{
+const retain=(f:Taken,auxiliary=false)=>{
   if(history.some(q=>q.at===f.at))return;
+  if(auxiliary&&auxiliaryBytes+f.rgba.length>20*1024*1024){depthReport.auxiliaryTruncated=true;return;}
   if(bytes+f.rgba.length>94*1024*1024){depthReport.truncated=true;return;}
-  bytes+=f.rgba.length;history.push(f);
+  bytes+=f.rgba.length;if(auxiliary)auxiliaryBytes+=f.rgba.length;history.push(f);
 };
 
 function showResults(map:RoomSnapshot,walls:Wall[],recorded:Pick<Wall,'a'|'b'>[]=[]){
@@ -83,7 +90,7 @@ async function start(){
   const canvas=document.createElement('canvas');
   const gl=canvas.getContext('webgl2',{xrCompatible:true,alpha:true,antialias:true})!;
   const renderer=new WebGLRenderer({canvas,context:gl,alpha:true,antialias:true});renderer.xr.enabled=true;renderer.setClearAlpha(0);
-  const optionalFeatures=['anchors','depth-sensing','hand-tracking','layers','plane-detection','mesh-detection'];
+  const optionalFeatures=['anchors','depth-sensing','hand-tracking','layers','plane-detection','mesh-detection','camera-access'];
   if(requested==='unbounded')optionalFeatures.push('unbounded');
   let session:XRSession;
   try{
@@ -93,9 +100,11 @@ async function start(){
     } as unknown as XRSessionInit);
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
-  Object.assign(depthReport,{engine:'room-map',placement:'measured-three-plane-corners',schema:2,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  for(const key of Object.keys(depthReport))delete depthReport[key];
+  Object.assign(depthReport,{engine:'room-map',placement:'measured-three-plane-corners',schema:3,build:'wall-lab-rgb-diagnostics-v1',clockOrigin:performance.timeOrigin,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
-  history=[];events=[];bytes=0;delete depthReport.truncated;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
+  history=[];events=[];bytes=0;auxiliaryBytes=0;models=[];rgb=[];rgbFiles={};rgbBytes=0;rgbPending=null;
+  el('photo-review').hidden=true;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
   const level:FloorSpaceState={ready:false,resets:0,session:null,localFloor:null};
   const leveller=new FloorLeveller({
     getReferenceSpace:()=>renderer.xr.getReferenceSpace() as unknown as LevelSpace|null,
@@ -105,6 +114,9 @@ async function start(){
   },level);
   feedback.attach(session);feedback.unlock();session.addEventListener('selectstart',feedback.unlock);
   const began=performance.now(),since=()=>Math.round(performance.now()-began);
+  const rgbCamera=new DiagnosticCamera(),pendingClicks:number[]=[];
+  let lastRGB=-Infinity,clickId=0,modelRequest:QueryMessage|null=null,rgbErrors=0;
+  const cameraBinding=()=> (renderer.xr as unknown as {getBinding():DepthBinding&{getCameraImage?(camera:{width:number;height:number}):WebGLTexture|null}|null}).getBinding();
   const scene=new Scene(),rig=new Group(),eye=new Group(),camera=new PerspectiveCamera(),walls=new Group(),diagnostics=new Group();
   rig.matrixAutoUpdate=false;rig.add(eye,camera);scene.add(rig,walls,diagnostics);
   const outline=new WallOutline();walls.add(outline.root);
@@ -212,25 +224,36 @@ async function start(){
   }
   const trigger=(i:number)=>{
     pickedHand=handSides[i];hand=controllers[i];point();
-    if(panelHit){action(over);return;}
-    if(!aligned){notice('Wait for room tracking');return;}
-    if(rayT===null){notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
-    if(!cornerReady||!activeCorner){notice(cornerMismatch?'Choose the other end of this wall':'Move slightly · show both walls and ceiling');return;}
+    const id=++clickId;
+    pendingClicks.push(id);
+    const click:Record<string,unknown>={at:since(),click:id,hand:pickedHand,epoch,aligned,tracking:origin?.tracking,modelAt,latestAt,
+      head:eye.matrixWorld.toArray(),roomFromBase:rig.matrix.toArray(),rayOrigin:o.toArray(),rayDirection:d.toArray(),rayT,
+      aim:rayT!==null&&!panelHit?[...hit]:null,marker:cornerReady?[...ghost]:null,measuredCorner,activeCorner,first:placement.first,
+      ready:cornerReady,mismatch:cornerMismatch,reused:reusing,preview:shown,panel:over,walls:finalWalls};
+    events.push(click);
+    if(lastCapture)retain(lastCapture);
+    if(panelHit){click.outcome=over;action(over);return;}
+    if(!aligned){click.outcome='tracking';notice('Wait for room tracking');return;}
+    if(rayT===null){click.outcome='no-ceiling-hit';notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
+    if(!cornerReady||!activeCorner){click.outcome=cornerMismatch?'wrong-wall':'no-measured-corner';notice(cornerMismatch?'Choose the other end of this wall':'Move slightly · show both walls and ceiling');return;}
     if(lastModelCapture)retain(lastModelCapture);
     head.toArray(eyePoint);
     const second=!!placement.first;
     const wall=placement.confirm(activeCorner,result,eyePoint);
-    if(second&&!wall){notice('Choose a different corner');return;}
-    events.push({at:since(),frameAt:modelAt,corner:second?2:1,point:[...ghost],aim:[...hit],measurement:activeCorner,reused:reusing,rayOrigin:[...a],rayDirection:[...b]});
+    if(second&&!wall){click.outcome='invalid-second-corner';notice('Choose a different corner');return;}
+    click.outcome=second?'wall-added':'first-corner';
+    events.push({at:since(),click:id,frameAt:modelAt,corner:second?2:1,point:[...ghost],aim:[...hit],measurement:activeCorner,reused:reusing,rayOrigin:[...a],rayDirection:[...b]});
     if(wall)add(wall);
     else {hintUntil=0;feedback.emit('tap',pickedHand);}
   };
   controllers.forEach((c,i)=>c.addEventListener('select' as never,()=>trigger(i)));
-  worker.onmessage=(e:MessageEvent<{epoch:number;at:number;snapshot:RoomSnapshot;corner:MeasuredCorner|null;ms:number}>)=>{
-    const f=modelFrame;modelBusy=false;modelFrame=null;
-    if(ended||e.data.epoch!==epoch)return;
-    modelMs=e.data.ms;modelAt=e.data.at;lastModelCapture=f;const old=result.frames;result=e.data.snapshot;measuredCorner=e.data.corner;
-    if(f&&result.frames!==old)retain(f);
+  worker.onmessage=(e:MessageEvent<ModelResponse>)=>{
+    const f=modelFrame,request=modelRequest;modelBusy=false;modelFrame=null;modelRequest=null;
+    const {snapshot,...response}=e.data,applied=!ended&&response.epoch===epoch;
+    if(request)models.push({request,response:{...response,frames:snapshot.frames},applied});
+    if(f)retain(f,!response.accepted);
+    if(!applied)return;
+    modelMs=response.ms;modelAt=response.at;lastModelCapture=f;result=snapshot;measuredCorner=response.corner;
     if(mode===3)syncDiagnostics();
   };
   worker.onerror=e=>{trouble='Reconstruction: '+e.message;modelBusy=false;modelFrame=null;};
@@ -253,6 +276,7 @@ async function start(){
       events.push({at:since(),restored:epoch,roomFromBase:origin!.roomFromBase.toArray()});
     }
     const viewer=frame.getViewerPose(base),view=viewer?.views[0];
+    let depthShutter:number|null=null;
     aligned=located&&!!viewer&&origin?.tracking!=='lost'&&!viewer?.emulatedPosition;
     walls.visible=aligned;diagnostics.visible=aligned&&mode===3;
     if(!viewer||!view){dot.visible=false;beam.mesh.visible=false;suggested.visible=false;confirmed.visible=false;return;}
@@ -266,40 +290,57 @@ async function start(){
       sceneAt=now;
       try{finalScene=reader.read(frame,base,origin!.roomFromBase);sceneDirty=true;if(mode===3)syncDiagnostics();}catch(e){depthReport.sceneIssue=String(e);}
     }
-    if(aligned&&steady&&!reading&&now-last>CAPTURE_MS){
-      last=now;
+    if(!rgbCamera.source)rgbCamera.initialize(view,cameraBinding());
+    const canPhotograph=!rgbPending&&rgbCamera.ready&&rgbBytes<RGB_LIMIT;
+    const photoDue=canPhotograph&&(pendingClicks.length>0||now-lastRGB>1000);
+    const measure=aligned&&steady&&!reading&&now-last>CAPTURE_MS;
+    // When the camera needs a shutter outside the normal steady-depth cadence,
+    // copy the current depth for the ZIP only. Never add diagnostic-only
+    // frames to the estimator or let them bypass its steady-view gate.
+    if(measure||photoDue&&aligned&&!reading){
+      if(measure)last=now;
+      const at=since(),depthEvent:Record<string,unknown>={at,depthFrame:true,epoch,tracking:origin!.tracking,head:eye.matrixWorld.toArray(),roomFromBase:rig.matrix.toArray(),outcome:'no-depth'};
+      events.push(depthEvent);
       let job:Promise<RawDepth>|null=null;
       // A denied/unavailable depth feature must not stop drawing feedback.
       try{
         if(!features.length||features.includes('depth-sensing'))
           job=takeDepth(gl,session,frame,view,(renderer.xr as unknown as {getBinding():DepthBinding|null}).getBinding(),SIZE);
-      }catch(e){trouble='Depth: '+String(e);}
+      }catch(e){trouble='Depth: '+String(e);depthEvent.outcome='error';depthEvent.error=trouble;}
       if(job){
-        const token=epoch,at=since(),pose=eye.matrixWorld.toArray(),tracking=origin!.tracking;
+        depthEvent.outcome='reading';
+        const token=epoch,pose=eye.matrixWorld.toArray(),tracking=origin!.tracking,clickShutter=pendingClicks.length>0;
+        depthShutter=at;
         capture.copy(rig.matrix);reading=true;
         job.then(f=>{
-          if(ended||token!==epoch)return;
+          if(ended||token!==epoch){depthEvent.outcome='discarded-tracking';return;}
           sensor.fromArray(f.pose).premultiply(capture).toArray(f.pose);
           lastCapture={...f,at,head:pose,tracking,roomFromBase:capture.toArray()};captureCount++;
+          Object.assign(depthEvent,{pose:f.pose,projection:f.projection,calibration:f.calibration});
+          if(clickShutter)retain(lastCapture);
+          if(!measure){depthEvent.outcome='rgb-pair';retain(lastCapture,!clickShutter);return;}
           // CPU readback is packed top-first; actual Quest GPU captures
           // are bottom-first. Check initial frames against the physical floor.
           if(flip===null){
+            retain(lastCapture,true);
             up+=floorFit(decode(f,false));down+=floorFit(decode(f,true));flipVotes++;
             if(flipVotes>=3){flip=Math.abs(up-down)>.12?down>up:session.depthUsage==='gpu-optimized';depthReport.flip=flip;depthReport.upVotes=up;depthReport.downVotes=down;}
           }
-          if(flip===null)return;
+          if(flip===null){depthEvent.outcome='orientation-calibration';return;}
           newest=decode(f,flip);latestAt=at;
           if(mode===1||mode===2)dots.refresh(inspect,newest,proposal??finalWalls.at(-1)??null);
           // Drop redundant reconstruction jobs while the worker is busy.
           // The last measured ceiling remains in the anchored room frame.
           if(!modelBusy){
+            depthEvent.outcome='worker-query';
             modelBusy=true;modelFrame=lastCapture;
             const message:FrameMessage={epoch,frame:newest,at};
             if(aligned&&!panelHit&&!reusing&&rayT!==null)message.aim=[...hit];
             if(sceneDirty){message.scene=finalScene.planes;message.meshCount=finalScene.meshCount;sceneDirty=false;}
+            const {frame:_frame,...request}=message;modelRequest=request;
             worker.postMessage(message);
-          }
-        }).catch(e=>{trouble=String(e);}).finally(()=>{reading=false;});
+          }else {depthEvent.outcome='worker-busy';retain(lastCapture,true);}
+        }).catch(e=>{trouble=String(e);depthEvent.outcome='error';depthEvent.error=trouble;}).finally(()=>{reading=false;});
       }
     }
     if(!hand.visible){const i=selectedIndex();hand=controllers[i]?.visible?controllers[i]:controllers.find(c=>c.visible)??hand;}
@@ -322,6 +363,27 @@ async function start(){
       proposal=aligned&&aimed&&cornerReady&&activeCorner?placement.preview(activeCorner,eyePoint):null;
       show(proposal);
     }
+    // Take the RGB shutter during the same XR animation frame as depth, plus
+    // every click and occasional frames even when depth/worker is unavailable.
+    if(!rgbPending&&rgbCamera.ready&&(depthShutter!==null||pendingClicks.length||now-lastRGB>1000)){
+      if(rgbBytes>=RGB_LIMIT)depthReport.rgbTruncated=true;
+      else {
+        const clicks=pendingClicks.splice(0);
+        const context:ImageContext={at:depthShutter??since(),xrTime:now,head:eye.matrixWorld.toArray(),roomFromBase:rig.matrix.toArray(),
+          views:viewer.views.map(v=>({eye:v.eye,pose:sensor.fromArray(v.transform.matrix).premultiply(rig.matrix).toArray(),projection:Array.from(v.projectionMatrix)})),
+          epoch,tracking:origin?.tracking??'starting',aligned,depthAt:depthShutter,modelAt:Number.isFinite(modelAt)?modelAt:null,
+          clicks,marker:cornerReady&&aimed?[...ghost]:null,first:placement.first,preview:shown,walls:finalWalls};
+        const job=rgbCamera.take(gl,view,cameraBinding());
+        if(job){
+          lastRGB=now;
+          rgbPending=job.then(({bytes:jpeg,...info})=>{
+            if(rgbBytes+jpeg.length>RGB_LIMIT){depthReport.rgbTruncated=true;return;}
+            const file='rgb/'+String(rgb.length+1).padStart(6,'0')+'.jpg';
+            rgbFiles[file]=jpeg;rgbBytes+=jpeg.length;rgb.push({...context,...info,file});
+          }).catch(e=>{rgbErrors++;events.push({at:context.at,rgbError:String(e),clicks});}).finally(()=>{rgbPending=null;});
+        }else pendingClicks.unshift(...clicks);
+      }
+    }
     if(!aligned)hud.hide(0);else hud.updateScale(eye,dt);
     dots.show(inspect,aligned,fresh);
     if(now-labelAt>180){
@@ -331,7 +393,7 @@ async function start(){
         ?cornerReady?'Select second corner':cornerMismatch?'Choose the other end of this wall':'Measure second corner'
         :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):cornerReady?'Select first ceiling corner':'Aim at an upper corner';
       const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?(reusing?'Existing corner · pull trigger':'Measured corner · pull trigger'):measured?'Move slightly · show both walls and ceiling':'Look toward an exposed ceiling';
-      panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
+      panel.draw('Wall Lab   ·   '+committed.length+' added   ·   '+(rgb.length?'RGB '+rgb.length:rgbCamera.state.startsWith('RGB unavailable')||rgbCamera.state.startsWith('RGB capture error')?'RGB off':'RGB …'),mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
       viewCount=result.frames;
     }
   }
@@ -344,45 +406,118 @@ async function start(){
       renderer.render(scene,camera);
     }
   });
-  session.addEventListener('end',()=>{
-    ended=true;renderer.setAnimationLoop(null);worker.terminate();origin?.dispose();leveller.update(null,null);
+  session.addEventListener('end',async()=>{
+    ended=true;renderer.setAnimationLoop(null);worker.terminate();
+    await rgbPending;rgbCamera.stop();
+    origin?.dispose();leveller.update(null,null);
     session.removeEventListener('selectstart',feedback.unlock);feedback.dispose();
     for(const c of controllers)c.removeFromParent();
     outline.dispose();for(const w of committed)w.visual.dispose();
     panel.dispose();hud.dispose();dots.dispose();beam.mesh.material.dispose();dot.geometry.dispose();dot.material.dispose();
     for(const m of [suggested,confirmed]){m.geometry.dispose();m.material.dispose();}
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
-    Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble});
-    showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=!history.length;startButton.disabled=false;status(trouble||'Session finished. Download a capture to investigate alignment.');
+    Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:events.filter(e=>typeof e.click==='number'&&e.outcome&&!rgb.some(p=>p.clicks.includes(e.click as number))).map(e=>e.click)},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
+    showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
+    reviewPhotos(rgb,rgbFiles,history,flip??false,events);
   },{once:true});
   await renderer.xr.setSession(session);status('');
 }
 
+type ReviewDepth=RawDepth&{at:number};
+function reviewPhotos(photos:RGBRecord[],files:Record<string,Uint8Array>,depth:ReviewDepth[],flip:boolean,clickEvents:Record<string,unknown>[]){
+  const review=el('photo-review'),slider=el<HTMLInputElement>('photo-index'),canvas=el<HTMLCanvasElement>('photo'),caption=el('photo-caption');
+  const depthCanvas=el<HTMLCanvasElement>('photo-depth'),depthCaption=el('photo-depth-caption');
+  if(photoURL.value){URL.revokeObjectURL(photoURL.value);photoURL.value='';}
+  review.hidden=!photos.length;
+  if(!photos.length)return;
+  const frames=new Map(depth.map(f=>[f.at,f]));
+  slider.max=String(photos.length-1);slider.value=String(Math.max(0,photos.findIndex(p=>p.clicks.length>0)));
+  const draw=()=>{
+    const shot=photos[Number(slider.value)],jpeg=files[shot.file];if(!jpeg)return;
+    if(photoURL.value)URL.revokeObjectURL(photoURL.value);
+    const url=URL.createObjectURL(new Blob([new Uint8Array(jpeg)],{type:'image/jpeg'}));photoURL.value=url;
+    const image=new Image();
+    const view=shot.registration==='xr-view'?shot.views.find(v=>v.eye===shot.eye):undefined;
+    const clickMarkers=clickEvents.filter(e=>shot.clicks.includes(e.click as number)&&e.epoch===shot.epoch&&Array.isArray(e.marker)).map(e=>e.marker as Point);
+    const drawOverlay=(target:HTMLCanvasElement,view:{eye:string;pose:number[];projection:number[]})=>{
+      if(!shot.aligned)return;
+      const c=target.getContext('2d')!;c.strokeStyle='#00ffe0';c.lineWidth=Math.max(2,target.width/480);
+      for(const wall of [...shot.walls,...(shot.preview?[shot.preview]:[])]){
+        const a:Point=[wall.a[0],wall.topEnds?.[0]??wall.top.y,wall.a[1]],b:Point=[wall.b[0],wall.topEnds?.[1]??wall.top.y,wall.b[1]];
+        const corners:Point[]=[a,b,[b[0],wall.bottom.y,b[2]],[a[0],wall.bottom.y,a[2]]];
+        for(let i=0;i<4;i++){
+          const p=project(corners[i],view,target.width,target.height),q=project(corners[(i+1)%4],view,target.width,target.height);
+          if(p&&q){c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();}
+        }
+      }
+      for(const marker of [shot.marker,shot.first,...clickMarkers])if(marker){
+        const p=project(marker,view,target.width,target.height);if(!p)continue;c.beginPath();c.arc(p[0],p[1],Math.max(4,target.width/150),0,2*Math.PI);c.stroke();
+      }
+    };
+    caption.textContent='Image '+(Number(slider.value)+1)+' / '+photos.length+' · '+(shot.at/1000).toFixed(2)+' s'+(shot.clicks.length?' · trigger '+shot.clicks.join(', '):'')+' · '+(view?'Calibrated RGB · cyan: predicted marker/walls':'RGB only · sensor pose unavailable; no pixel overlay');
+    image.onload=()=>{
+      if(photoURL.value!==url)return;
+      canvas.width=shot.width;canvas.height=shot.height;
+      canvas.getContext('2d')!.drawImage(image,0,0,canvas.width,canvas.height);
+      if(view)drawOverlay(canvas,view);
+    };
+    image.src=url;
+    const f=frames.get(shot.depthAt??NaN)??frames.get(shot.modelAt??NaN);
+    depthCanvas.hidden=!f;
+    depthCaption.textContent=f?(f.at===shot.depthAt?'Same XR frame':'Last model frame')+' · depth '+(f.at/1000).toFixed(2)+' s · cyan: predicted marker/walls':'No retained depth for this image';
+    if(f){
+      const decoded=decode(f,flip),w=f.width,h=f.height;
+      depthCanvas.width=w;depthCanvas.height=h;
+      const dc=depthCanvas.getContext('2d')!,pixels=dc.createImageData(w,h);
+      for(let i=0;i<decoded.depth.length;i++){
+        const d=decoded.depth[i],value=d?Math.round(255*(1-Math.min(d/6,1))):0;
+        const k=i*4;pixels.data[k]=pixels.data[k+1]=pixels.data[k+2]=value;pixels.data[k+3]=255;
+      }
+      dc.putImageData(pixels,0,0);drawOverlay(depthCanvas,{eye:'depth',pose:f.pose,projection:f.projection});
+    }
+  };
+  slider.oninput=draw;draw();
+}
 function save(){
-  if(!history.length){status('No depth frames captured yet.');return;}
   history.sort((a,b)=>a.at-b.at);
   const data=new Uint8Array(bytes);
   let offset=0;const pictures=history.map(({rgba,far,...rest})=>{const start=offset;data.set(rgba,offset);offset+=rgba.length;return {...rest,start,far:String(far)};});
-  const meta={schema:'room-map-2',made:new Date().toISOString(),report:depthReport,notes:el<HTMLTextAreaElement>('notes').value,walls:finalWalls,map:result,scene:finalScene,events,pictures};
-  const url=URL.createObjectURL(new Blob([zipSync({'walls.json':strToU8(JSON.stringify(meta)),'depth.bin':data},{level:4}) as Uint8Array<ArrayBuffer>],{type:'application/zip'}));
+  const meta={schema:'room-map-3-rgb',made:new Date().toISOString(),report:depthReport,notes:el<HTMLTextAreaElement>('notes').value,walls:finalWalls,map:result,scene:finalScene,events,pictures,models,rgb};
+  const url=URL.createObjectURL(new Blob([zipSync({'walls.json':strToU8(JSON.stringify(meta)),'depth.bin':data,...rgbFiles},{level:4}) as Uint8Array<ArrayBuffer>],{type:'application/zip'}));
   const a=document.createElement('a');a.href=url;a.download='wall-test-'+new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')+'.zip';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
-  status('Saved recording with depth, poses, scene geometry, selections and reconstructed walls.');
+  status('Saved recording with '+rgb.length+' RGB images, depth, calibration, selections, model queries and reconstructed walls.');
 }
 
 /** Re-run the new model on recorded depth, including old Wall Lab recordings.
  * The saved result is only a comparison, never training/ground truth. */
 async function replay(file:File){
   const {unpack}=await import('./replay.js');
-  const {meta,data}=unpack(new Uint8Array(await file.arrayBuffer()));
+  const input=new Uint8Array(await file.arrayBuffer());
+  const {meta,data}=unpack(input);
   const native=meta as unknown as CaptureMeta;
   const worker=new Worker(new URL('./reconstruction/worker.ts',import.meta.url),{type:'module'});
   const request=(message:FrameMessage|QueryMessage)=>new Promise<{snapshot:RoomSnapshot;corner:MeasuredCorner|null}>((resolve,reject)=>{
     worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage(message);
   });
-  let i=0,last=new RoomMap().snapshot;
+  let i=0,last=new RoomMap().snapshot,traceStatus='';
   try{
-    while(i<meta.pictures.length){
+    if(native.models){
+      const frames=new Map(meta.pictures.map(f=>[f.at,f]));
+      let checked=0,changed=0,missing=0,queryOnly=0;
+      for(const trace of native.models){
+        const f=frames.get(trace.request.at);
+        if(trace.response.accepted&&!f){missing++;continue;}
+        const frame=f?decode({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)},meta.report.flip??true):null;
+        if(!frame)queryOnly++;
+        const replayed=await request(frame?{...trace.request,frame}:trace.request);
+        last=replayed.snapshot;checked++;
+        const delta=cornerDifference(trace.response.corner,replayed.corner);
+        if(delta===null||delta>1e-5||last.frames!==trace.response.frames)changed++;
+        if(checked%10===0)status('Replaying model queries '+checked+' / '+native.models.length);
+      }
+      traceStatus=' Chronological replay: '+checked+' queries, '+changed+' changed results, '+missing+' missing accepted frames. '+queryOnly+' query-only (duplicate depth not retained).';
+    }else while(i<meta.pictures.length){
       const f=meta.pictures[i++];
       const view=decode({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)},meta.report.flip??true);
       last=(await request({epoch:0,frame:view,at:f.at,scene:i===1?native.map?.scene:undefined,meshCount:native.map?.meshCount})).snapshot;
@@ -392,11 +527,11 @@ async function replay(file:File){
     // remain a separate dashed comparison; unsupported walls stay unsolved.
     const originals=meta.walls??[], walls:Wall[]=[];
     const ceiling=last.horizontal.filter(h=>h.ceiling).sort((a,b)=>b.points.length-a.points.length)[0];
-    if(ceiling){
+    if(ceiling&&meta.pictures.length){
       const corners=new Map<string,MeasuredCorner|null>(),pose=meta.pictures.at(-1)!.pose,eye:Point=[pose[12],pose[13],pose[14]];
       const at=meta.pictures.at(-1)!.at,corner=async(p:[number,number])=>{
         const key=p.join(',');
-        if(!corners.has(key))corners.set(key,(await request({epoch:0,at,aim:[p[0],ceiling.y,p[1]]})).corner);
+        if(!corners.has(key))corners.set(key,(await request({epoch:native.models?.at(-1)?.request.epoch??0,at,aim:[p[0],ceiling.y,p[1]]})).corner);
         return corners.get(key)??null;
       };
       for(const original of originals){
@@ -408,7 +543,10 @@ async function replay(file:File){
     }
     showResults(last,walls,originals);
     el<HTMLButtonElement>('download').disabled=true;
-    status(originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.');
+    status((originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
+    let imageBytes=0;
+    const photos=unzipSync(input,{filter(f){if(!/^rgb\/\d+\.jpg$/.test(f.name))return false;imageBytes+=f.originalSize;if(imageBytes>RGB_LIMIT)throw Error('RGB recording too large');return true;}});
+    reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[]);
 
   }finally{worker.terminate();}
 }
