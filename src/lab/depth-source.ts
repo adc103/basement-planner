@@ -37,7 +37,7 @@ export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: 
       const mm = Math.round(src[y * info.width + x]! * info.rawValueToMeters * 1000), k = (r * w + c) * 4;
       if (mm > 0 && mm < 15000) { rgba[k] = mm & 255; rgba[k + 1] = mm >> 8; }
     }
-    return Promise.resolve({ width: w, height: h, rgba, ...base, buffer: false, near: 0, far: 0 });
+    return Promise.resolve({ width: w, height: h, rgba, ...base, calibration: { mode, format, nativeWidth:info.width, nativeHeight:info.height, scale:info.rawValueToMeters, bufferFromView:Array.from(m), view:base, eye:view.eye }, buffer: false, near: 0, far: 0 });
   }
   const info = binding?.getDepthInformation?.(view);
   if (!info) return null;
@@ -52,12 +52,13 @@ export function takeDepth(g: WebGL2RenderingContext, session: XRSession, frame: 
   const w = Math.min(size, info.width), h = Math.min(size, info.height);
   // XR data belongs to the capture frame. Snapshot it before async GPU readback.
   const geometry = own ? { projection: Array.from(info.projectionMatrix!), pose: Array.from(info.transform!.matrix) } : base;
+  const calibration={mode,format,nativeWidth:info.width,nativeHeight:info.height,scale:info.rawValueToMeters,textureType:info.textureType,layer:info.imageIndex,own,unscaled,bufferFromView:Array.from(info.normDepthBufferFromNormView.matrix),view:base,eye:view.eye};
   return readTexture(g, info.texture, w, h, new AbortController().signal, {
     matrix: own ? IDENTITY : info.normDepthBufferFromNormView.matrix as Float32Array, scale: info.rawValueToMeters,
     integer: format === 'unsigned-short' && !unscaled, normalized: unscaled, array, layer: info.imageIndex ?? 0,
   }).then((rgba) => {
     const buffer = unscaled && !beyondOne(rgba);
     depthReport.buffer = buffer;
-    return { width: w, height: h, rgba, ...geometry, buffer, near, far };
+    return { width: w, height: h, rgba, ...geometry, calibration, buffer, near, far };
   });
 }

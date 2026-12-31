@@ -15,6 +15,11 @@ export interface MeasuredCorner {
   views: number;
   normals: [Normal, Normal];
 }
+export interface CornerFitTrace {
+  attempts: {aim:Point; counts:Record<string,number>; planes?:{normal:Normal;offset:number;support:number}[]; rejected:Record<string,number>; winner?:{offsets:number[];residuals:number[];support:number[];split:Point[];outside:number;score:number}}[];
+  outcome?:string;
+}
+type Attempt=CornerFitTrace['attempts'][number];
 type Sample = { x: number; y: number; z: number; nx: number; nz: number; w: number; view: number };
 type Plane = { nx: number; nz: number; d: number; points: Sample[] };
 type RoofSample = {y:number;view:number;x:number;z:number};
@@ -158,7 +163,7 @@ function roofHeight(points:RoofSample[]):number|null {
   return median(points.map(p=>Math.abs(p.y-y)))<=.018?y:null;
 }
 
-function validate(a:Plane,b:Plane,roof:RoofSample[]):MeasuredCorner|null{
+function validate(a:Plane,b:Plane,roof:RoofSample[],evidence?:{value?:NonNullable<Attempt['winner']>}):MeasuredCorner|null{
   // The first two planes are constrained vertical by gravity, not to 90°
   // relative to one another. Evaluate the fitted third plane at their join.
   const junction=(pa:Plane|null,pb:Plane|null,levels:RoofSample[]):Point|null=>{
@@ -183,37 +188,44 @@ function validate(a:Plane,b:Plane,roof:RoofSample[]):MeasuredCorner|null{
   if(!first||!second)return null;
   const spread=Math.hypot(first[0]-second[0],first[1]-second[1],first[2]-second[2]);
   if(spread>.035)return null;
-  for(const p of [a,b]){
-    if(median(p.points.map(s=>Math.abs(distance(s,p))))>.018)return null;
-  }
+  const residuals=[a,b].map(p=>median(p.points.map(s=>Math.abs(distance(s,p)))));
+  if(residuals.some(r=>r>.018))return null;
+  if(evidence)evidence.value={offsets:[a.d,b.d,point[1]],residuals:[...residuals,median(roof.map(p=>Math.abs(p.y-point[1])))],support:[a.points.length,b.points.length,roof.length],split:[first,second],outside:0,score:0};
   return {point,spread,views:Math.min(new Set(a.points.map(p=>p.view)).size,new Set(b.points.map(p=>p.view)).size,new Set(roof.map(p=>p.view)).size),normals:[[a.nx,a.nz],[b.nx,b.nz]]};
 }
 
 /** The aim only limits where to search. No global wall candidates, saved
  * corners, inferred bounds or pointer coordinates enter the result. */
-function solveLocal(frames:readonly CornerFrame[], aim:Point):MeasuredCorner|null {
-  if(frames.length<2)return null;
+function solveLocal(frames:readonly CornerFrame[], aim:Point,trace?:CornerFitTrace):MeasuredCorner|null {
+  const attempt:Attempt|undefined=trace?{aim,counts:{frames:frames.length},rejected:{}}:undefined;
+  if(attempt)trace!.attempts.push(attempt);
+  const reject=(reason:string)=>{if(attempt)attempt.rejected[reason]=(attempt.rejected[reason]??0)+1;};
+  if(frames.length<2){reject('views');return null;}
   const {walls,roof}=local(frames,aim);
-  if(walls.length<40||roof.length<30)return null;
+  if(attempt)Object.assign(attempt.counts,{walls:walls.length,roof:roof.length});
+  if(walls.length<40||roof.length<30){reject('samples');return null;}
   // Select a locally supported horizontal layer before fitting vertical faces.
   const h=median(roof.map(p=>p.y));
   const ceiling=roof.filter(p=>Math.abs(p.y-h)<.025);
-  if(ceiling.length<30)return null;
+  if(attempt)attempt.counts.ceiling=ceiling.length;
+  if(ceiling.length<30){reject('ceiling');return null;}
   const y=median(ceiling.map(p=>p.y));
   const ps=planes(walls,y);
+  if(attempt)attempt.planes=ps.map(p=>({normal:[p.nx,p.nz],offset:p.d,support:p.points.length}));
   let best:MeasuredCorner|null=null,score=Infinity;
   for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
     const a=ps[i],b=ps[j],rough=intersect(a,b);
-    if(!rough||Math.hypot(rough[0]-aim[0],rough[1]-aim[2])>.40)continue;
+    if(!rough||Math.hypot(rough[0]-aim[0],rough[1]-aim[2])>.40){reject('junction');continue;}
     const aa=arm(a,b,rough[0],rough[1],y),bb=arm(b,a,rough[0],rough[1],y);
-    if(!aa||!bb)continue;
+    if(!aa||!bb){reject('arms');continue;}
     const v=intersect(aa,bb);
-    if(!v||Math.hypot(v[0]-rough[0],v[1]-rough[1])>.08)continue;
+    if(!v||Math.hypot(v[0]-rough[0],v[1]-rough[1])>.08){reject('refit');continue;}
     const localRoof=ceiling.filter(p=>Math.abs(p.x*aa.nx+p.z*aa.nz-aa.d)>.085&&
       Math.abs(p.x*bb.nx+p.z*bb.nz-bb.d)>.085&&Math.hypot(p.x-v[0],p.z-v[1])<ROOF_RANGE);
-    if(localRoof.length<20)continue;
-    const result=validate(aa,bb,localRoof);
-    if(!result||Math.abs(result.point[1]-aim[1])>.10)continue;
+    if(localRoof.length<20){reject('local-roof');continue;}
+    const evidence=attempt?{} as {value?:NonNullable<Attempt['winner']>}:undefined;
+    const result=validate(aa,bb,localRoof,evidence);
+    if(!result||Math.abs(result.point[1]-aim[1])>.10){reject('validation');continue;}
     // A real ceiling-to-wall junction cannot have observed ceiling
     // extending *through* the wall. This separates curtains/foreground
     // planes from the structural face, even if both fit extremely well.
@@ -225,24 +237,25 @@ function solveLocal(frames:readonly CornerFrame[], aim:Point):MeasuredCorner|nul
       return cells.size;
     };
     const outside=beyond(aa)+beyond(bb);
-    if(outside>12)continue;
+    if(outside>12){reject('ceiling-through-wall');continue;}
     const support=Math.min(aa.points.length,bb.points.length);
     const s=outside*.012+result.spread*1.5+.10/Math.sqrt(support/40) +
       .02*Math.hypot(result.point[0]-aim[0],result.point[2]-aim[2]);
-    if(s<score){score=s;best=result;}
+    if(s<score){score=s;best=result;if(attempt&&evidence?.value)attempt.winner={...evidence.value,outside,score:s};}
   }
   return best;
 }
 
 /** Re-centre the fit on the measured junction once, so moving the pointer
  * within a corner's selection region doesn't change the measurement window. */
-export function measureCorner(frames:readonly CornerFrame[], aim:Point):MeasuredCorner|null {
+export function measureCorner(frames:readonly CornerFrame[], aim:Point,trace?:CornerFitTrace):MeasuredCorner|null {
   const seed:Point=[Math.round(aim[0]/.25)*.25,Math.round(aim[1]/.025)*.025,Math.round(aim[2]/.25)*.25];
-  const first=solveLocal(frames,seed);
-  if(!first)return null;
+  const first=solveLocal(frames,seed,trace);
+  if(!first){if(trace)trace.outcome='no-local-fit';return null;}
   const center:Point=[Math.round(first.point[0]/.25)*.25,seed[1],Math.round(first.point[2]/.25)*.25];
-  const measured=center[0]===seed[0]&&center[2]===seed[2]?first:solveLocal(frames,center);
+  const measured=center[0]===seed[0]&&center[2]===seed[2]?first:solveLocal(frames,center,trace);
   if(!measured||Math.hypot(measured.point[0]-first.point[0],measured.point[2]-first.point[2])>.15||
-    Math.hypot(measured.point[0]-aim[0],measured.point[2]-aim[2])>.40)return null;
+    Math.hypot(measured.point[0]-aim[0],measured.point[2]-aim[2])>.40){if(trace)trace.outcome='unstable-refit';return null;}
+  if(trace)trace.outcome='measured';
   return measured;
 }
