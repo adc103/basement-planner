@@ -1,6 +1,7 @@
 /** A room model, independent of rendering, input and saved plans. All coordinates
  * are measured meters in the anchored, gravity-aligned room frame. */
 import type { DepthView } from '../depth-decode.js';
+import { cornerFrame, measureCorner, type CornerFrame, type MeasuredCorner } from './local-corner.js';
 
 export type Point = [number, number, number];
 type Vec2 = [number, number];
@@ -146,12 +147,14 @@ export class RoomMap {
   private planes: Plane[]=[];
   private horizontal: Horizontal[]=[];
   private frames: View[]=[];
+  private cornerFrames:CornerFrame[]=[];
   private nextId=1;
   private count=0;
   private scene:SceneSurface[]=[];
   private meshCount=0;
   private latest: RoomSnapshot={frames:0,walls:[],horizontal:[],scene:[],meshCount:0};
   get snapshot(){return this.latest;}
+  cornerAt(aim:Point):MeasuredCorner|null{return measureCorner(this.cornerFrames,aim);}
   setScene(scene: SceneSurface[], meshCount:number){this.scene=scene;this.meshCount=meshCount;this.latest={...this.latest,scene,meshCount};}
   /** Keyframes must add coverage/parallax. Repeated stationary views do not
    * inflate confidence. A rotated view may add surfaces, but is correlated. */
@@ -166,6 +169,8 @@ export class RoomMap {
     this.frames.push({image,at:atMs});
     if(this.frames.length>MAX_VIEWS)this.frames.shift();
     const s=samples(image);
+    this.cornerFrames.push(cornerFrame(view,s.vertical,s.level,m[13]));
+    if(this.cornerFrames.length>MAX_VIEWS)this.cornerFrames.shift();
     for(const p of patches(s.vertical,view))this.merge(p);
     this.addHorizontal(s.level,m[13],view);
     this.latest=this.solve();

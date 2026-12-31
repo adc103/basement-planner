@@ -40,13 +40,14 @@ async function checkImmersiveRendering(lab) {
     device.position.set(0,1.6,0);
     device.quaternion.set(0,0,0,1);
     device.primaryInputMode='controller';
-    const probe=window.wallLabProbe={device,draws:0,status:'',title:'',depth:false};
+    const probe=window.wallLabProbe={device,draws:0,status:'',title:'',depth:false,depthFrames:0};
     // Feed actual CPU depth through the same XRFrame path used on a headset,
     // including the projection and view pose (not a precomputed wall).
     Object.defineProperty(IWER.XRSession.prototype,'depthUsage',{configurable:true,get:()=> 'cpu-optimized'});
     Object.defineProperty(IWER.XRSession.prototype,'depthDataFormat',{configurable:true,get:()=> 'float32'});
     IWER.XRFrame.prototype.getDepthInformation=function(view){
       if(!probe.depth)return null;
+      probe.depthFrames++;
       const size=160, data=new Float32Array(size*size), m=view.transform.matrix, q=view.projectionMatrix;
       for(let r=0;r<size;r++)for(let c=0;c<size;c++){
         const u=((c+.5)*2/size-1+q[8])/q[0],v=(1-(r+.5)*2/size+q[9])/q[5];
@@ -89,28 +90,34 @@ async function checkImmersiveRendering(lab) {
     return p.draws;
   });
   await lab.waitForFunction(n=>window.wallLabProbe.draws>n+2,before,{timeout:5000});
-  // Turn toward a real upper corner and supply depth. The head pose and
-  // pointer are independent, as on Quest. No automatic wall may be added.
-  await lab.evaluate(()=>{
-    const p=window.wallLabProbe, yaw=.72, pitch=.28;
-    p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
-    p.aim(-2,2.4,-2);p.depth=true;
-  });
-  await lab.waitForFunction(()=>/Select first ceiling corner/.test(window.wallLabProbe.status),{},{timeout:12000});
-  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
-  async function clickCorner(x){
-    const draws=await lab.evaluate(x=>{
-      const p=window.wallLabProbe;p.aim(x,2.4,-2);return p.draws;
+  // Scan each corner from two distinct views. Intentionally aim 10 cm away
+  // from the true intersection: the marker, not the controller ray, must
+  // determine the actual stored geometry.
+  async function scanCorner(x){
+    const first=await lab.evaluate(x=>{
+      const p=window.wallLabProbe, yaw=x<0?.72:-.72,pitch=.28;
+      p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
+      p.device.position.set(x<0?-.10:.10,1.6,.12);
+      p.aim(x+(x<0?.10:-.10),2.4,-1.95);p.depth=true;
+      return p.depthFrames;
     },x);
-    await lab.waitForFunction(n=>window.wallLabProbe.draws>n+8,draws,{timeout:3000});
+    await lab.waitForFunction(n=>window.wallLabProbe.depthFrames>n+3,first,{timeout:8000});
+    await lab.evaluate(x=>window.wallLabProbe.device.position.set(x<0?-.27:.27,1.6,.12),x);
+    const expected=x<0?/Select first ceiling corner/:/Select second corner/;
+    await lab.waitForFunction(source=>new RegExp(source).test(window.wallLabProbe.status),expected.source,{timeout:12000});
+  }
+  async function clickCorner(){
     await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',1));
     await lab.waitForTimeout(180);
     await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',0));
   }
-  await clickCorner(-2);
-  await lab.waitForFunction(()=>/Select second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await scanCorner(-2);
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
-  await clickCorner(2);
+  await clickCorner();
+  await lab.waitForFunction(()=>/Measure second corner|Select second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
+  await scanCorner(2);
+  await clickCorner();
   await lab.waitForFunction(()=>/1 added/.test(window.wallLabProbe.title),{},{timeout:5000});
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
@@ -126,7 +133,10 @@ async function checkImmersiveRendering(lab) {
   assert.ok(corners.every(p=>Math.abs(p[1]+2)<.035),JSON.stringify(wall));
   assert.ok(Math.abs(wall.top.y-2.4)<.015,JSON.stringify(wall));
   assert.deepEqual(wall.ends.map(e=>e.kind),['confirmed','confirmed']);
-  assert.equal(saved.events.filter(e=>e.corner).length,2);
+  const selections=saved.events.filter(e=>e.corner);
+  assert.equal(selections.length,2);
+  assert.ok(selections.every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
+  assert.ok(selections.every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
 }
 
 export default async function checkWallReplay({page,frame}) {
