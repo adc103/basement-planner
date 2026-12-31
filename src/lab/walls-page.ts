@@ -17,10 +17,11 @@ import { takeDepth, depthReport, type DepthBinding } from './depth-source.js';
 import { Beam } from './stroke.js';
 import { WallOrigin } from './wall-origin.js';
 import { RoomMap, type Point, type RoomSnapshot, type Wall } from './reconstruction/room-map.js';
-import { CornerPlacement, cornerHint } from './reconstruction/corner-wall.js';
+import { CornerPlacement, selectCorner } from './reconstruction/corner-wall.js';
 import { SceneReader, type SceneData } from './reconstruction/scene-data.js';
 import { RoomPanel, WallOutline, length, type Action } from './reconstruction/visuals.js';
 import type { FrameMessage } from './reconstruction/worker.js';
+import type { MeasuredCorner } from './reconstruction/local-corner.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=(s:string)=>{el('status').textContent=s;};
@@ -89,7 +90,7 @@ async function start(){
     } as unknown as XRSessionInit);
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
-  Object.assign(depthReport,{engine:'room-map',placement:'two-ceiling-corners',schema:1,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  Object.assign(depthReport,{engine:'room-map',placement:'local-three-plane-corners',schema:1,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
   history=[];events=[];bytes=0;delete depthReport.truncated;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
   const level:FloorSpaceState={ready:false,resets:0,session:null,localFloor:null};
@@ -113,7 +114,7 @@ async function start(){
     const mesh=new Mesh(new RingGeometry(.021,.029,32),new MeshBasicMaterial({color,opacity,transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:DoubleSide}));
     mesh.renderOrder=33;mesh.visible=false;scene.add(mesh);return mesh;
   };
-  const suggested=marker(ROOM_COLOR.warn,.65), confirmed=marker(ROOM_COLOR.aligned,1);
+  const suggested=marker(ROOM_COLOR.aligned,1), confirmed=marker(ROOM_COLOR.aligned,1);
   const inspect=new Inspection('walls'),dots=new DepthDots(scene,SIZE);
   const cloudGeo=new BufferGeometry(),cloud=new Points(cloudGeo,new PointsMaterial({vertexColors:true,size:.016,sizeAttenuation:true,depthTest:false,transparent:true,opacity:.65}));
   const lineGeo=new BufferGeometry(),lines=new LineSegments(lineGeo,new LineBasicMaterial({color:0x97c7ff,transparent:true,opacity:.7,depthTest:false}));
@@ -143,6 +144,7 @@ async function start(){
   let modelBusy=false,modelFrame:Taken|null=null,newest:DepthView|null=null,lastCapture:Taken|null=null,latestAt=-Infinity;
   const placement=new CornerPlacement();
   let proposal:Wall|null=null,shown:Wall|null=null;
+  let measuredCorner:MeasuredCorner|null=null,cornerReady=false;
   let renderAt=-Infinity,viewCount=0,modelMs=0;
   let origin:WallOrigin|null=null,epoch=0,restoring=false,aligned=false,reading=false;
   let flip:boolean|null=null,flipVotes=0,up=0,down=0,last=-1e9,sceneAt=-Infinity,sceneDirty=true;
@@ -183,10 +185,10 @@ async function start(){
       hintUntil=0;feedback.emit('tap',pickedHand);
     }
   }
-  /** A suggestion is only a visual cue. The controller ray intersects the
-   * live measured ceiling, without ever snapping to a candidate wall. */
+  /** Ray/ceiling hit is only the search region; the independently measured
+   * three-plane intersection is the sole selectable endpoint. */
   function point(){
-    over=null;panelHit=false;rayT=null;
+    over=null;panelHit=false;rayT=null;cornerReady=false;
     if(!hand?.visible)return;
     hand.getWorldPosition(o);d.set(0,0,-1).applyQuaternion(hand.getWorldQuaternion(q));
     const menu=panel.hit(o,d);
@@ -194,26 +196,28 @@ async function start(){
     if(menu?.action){over=menu.action;panelHit=true;rayT=menu.t;return;}
     if(!aligned)return;
     o.toArray(a);d.toArray(b);rayT=placement.aim(result,a,b,hit);
+    if(rayT!==null)cornerReady=selectCorner(measuredCorner?.point,hit,ghost);
   }
   const trigger=(i:number)=>{
     pickedHand=handSides[i];hand=controllers[i];point();
     if(panelHit){action(over);return;}
     if(!aligned){notice('Wait for room tracking');return;}
     if(rayT===null){notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
+    if(!cornerReady){notice('Look at both walls and the ceiling');return;}
     if(lastCapture)retain(lastCapture);
     head.toArray(eyePoint);
     const second=!!placement.first;
-    const wall=placement.confirm(hit,result,eyePoint);
+    const wall=placement.confirm(ghost,result,eyePoint);
     if(second&&!wall){notice('Choose a different corner');return;}
-    events.push({at:since(),frameAt:latestAt,corner:second?2:1,point:[...hit],rayOrigin:[...a],rayDirection:[...b]});
+    events.push({at:since(),frameAt:latestAt,corner:second?2:1,point:[...ghost],aim:[...hit],measurement:measuredCorner,rayOrigin:[...a],rayDirection:[...b]});
     if(wall)add(wall);
     else {hintUntil=0;feedback.emit('tap',pickedHand);}
   };
   controllers.forEach((c,i)=>c.addEventListener('select' as never,()=>trigger(i)));
-  worker.onmessage=(e:MessageEvent<{epoch:number;at:number;snapshot:RoomSnapshot;ms:number}>)=>{
+  worker.onmessage=(e:MessageEvent<{epoch:number;at:number;snapshot:RoomSnapshot;corner:MeasuredCorner|null;ms:number}>)=>{
     const f=modelFrame;modelBusy=false;modelFrame=null;
     if(ended||e.data.epoch!==epoch)return;
-    modelMs=e.data.ms;const old=result.frames;result=e.data.snapshot;
+    modelMs=e.data.ms;const old=result.frames;result=e.data.snapshot;measuredCorner=e.data.corner;
     if(f&&result.frames!==old)retain(f);
     if(mode===3)syncDiagnostics();
   };
@@ -224,7 +228,7 @@ async function start(){
     const dt=Math.max(.001,Math.min(.1,(now-lastTime)/1000));lastTime=now;
     leveller.update(session as unknown as LevelSession,frame as unknown as LevelFrame);
     if(level.resets!==epoch){
-      epoch=level.resets;restoring=true;aligned=false;newest=null;latestAt=-Infinity;proposal=null;
+      epoch=level.resets;restoring=true;aligned=false;newest=null;latestAt=-Infinity;proposal=null;measuredCorner=null;cornerReady=false;
       show(null);sceneDirty=true;sceneAt=-Infinity;
       events.push({at:since(),reset:epoch});
     }
@@ -279,6 +283,7 @@ async function start(){
           if(!modelBusy){
             modelBusy=true;modelFrame=lastCapture;
             const message:FrameMessage={epoch,frame:newest,at};
+            if(aligned&&!panelHit&&rayT!==null)message.aim=[...hit];
             if(sceneDirty){message.scene=finalScene.planes;message.meshCount=finalScene.meshCount;sceneDirty=false;}
             worker.postMessage(message);
           }
@@ -292,11 +297,9 @@ async function start(){
     const aimed=rayT!==null&&!panelHit;
     if(hand.visible){
       beam.mesh.position.copy(o);beam.mesh.quaternion.copy(q);beam.show(rayT??1.3,.82,aimed?ROOM_COLOR.pick:0xffffff);
-      if(aimed){
-        dot.position.set(hit[0],hit[1],hit[2]);dot.visible=true;
-        if(cornerHint(result,hit,ghost)){
-          suggested.position.set(ghost[0],ghost[1],ghost[2]);suggested.quaternion.copy(headQ);suggested.visible=true;
-        }
+      if(aimed&&cornerReady){
+        dot.position.set(ghost[0],ghost[1],ghost[2]);dot.visible=true;
+        suggested.position.copy(dot.position);suggested.quaternion.copy(headQ);suggested.visible=true;
       }
     }
     if(aligned&&placement.first){
@@ -304,7 +307,7 @@ async function start(){
     }
     if(now-renderAt>100){
       renderAt=now;head.toArray(eyePoint);
-      proposal=aligned&&aimed?placement.preview(hit,eyePoint):null;
+      proposal=aligned&&aimed&&cornerReady?placement.preview(ghost,eyePoint):null;
       show(proposal);
     }
     if(!aligned)hud.hide(0);else hud.updateScale(eye,dt);
@@ -313,9 +316,9 @@ async function start(){
       labelAt=now;
       const measured=result.horizontal.some(h=>h.ceiling&&h.points.length>=20);
       const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble&&!measured?'Measurement error · download a recording':placement.first
-        ?'Select second corner'
-        :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):'Select first ceiling corner';
-      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':placement.first?'Aim at the other end of this wall':measured?'Aim where the two walls meet the ceiling':'Look toward an exposed ceiling';
+        ?cornerReady?'Select second corner':'Measure second corner'
+        :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):cornerReady?'Select first ceiling corner':'Aim at an upper corner';
+      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?'Measured corner · pull trigger':measured?'Look at both walls and ceiling':'Look toward an exposed ceiling';
       panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
       viewCount=result.frames;
     }

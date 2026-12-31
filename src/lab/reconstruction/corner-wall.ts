@@ -44,7 +44,7 @@ function floorAt(map: RoomSnapshot): Height {
   return best ? {y: best.y, measured: true} : {y: 0, measured: false};
 }
 
-/** User-confirmed endpoints define the wall. No fitted wall, adjacent wall,
+/** User-confirmed measured endpoints define the wall. No other wall,
  * orthogonality constraint, or estimated boundary may change either point. */
 export function wallFromCorners(first: Point, second: Point, floor: Height, eye: Point, id: number, preview = false): Wall | null {
   const dx = second[0] - first[0], dz = second[2] - first[2], len = Math.hypot(dx, dz);
@@ -63,23 +63,13 @@ export function wallFromCorners(first: Point, second: Point, floor: Height, eye:
   };
 }
 
-/** A ghost marker near the aim. Deliberately separate from ceilingRay and
- * confirmation: the suggestion is never used as a measured endpoint. */
-export function cornerHint(map: RoomSnapshot, aim: Point, out: Point): boolean {
-  let best = .35 ** 2;
-  let found = false;
-  for (const w of map.walls) {
-    if (w.conflict || !w.top.measured || Math.abs(w.top.y - aim[1]) > .12 || w.views < 2) continue;
-    for (let i = 0; i < 2; i++) {
-      if (w.ends[i].kind !== 'intersection') continue;
-      const p = i === 0 ? w.a : w.b;
-      const distance = (p[0] - aim[0]) ** 2 + (p[1] - aim[2]) ** 2;
-      if (distance >= best) continue;
-      best = distance; found = true;
-      out[0] = p[0]; out[1] = aim[1]; out[2] = p[1];
-    }
-  }
-  return found;
+/** The pointer selects a verified measurement; its own position never
+ * becomes an endpoint. No result means the corner is still unmeasured. */
+export function selectCorner(measurement: Point | undefined, aim: Point, out: Point): boolean {
+  if(!measurement || Math.abs(measurement[1]-aim[1])>.035 ||
+    Math.hypot(measurement[0]-aim[0],measurement[2]-aim[2])>.30)return false;
+  out[0]=measurement[0];out[1]=measurement[1];out[2]=measurement[2];
+  return true;
 }
 
 /** The only placement state: no trigger can add a wall until two corners

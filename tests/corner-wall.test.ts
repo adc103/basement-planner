@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CornerPlacement, ceilingRay, cornerHint, wallFromCorners } from '../src/lab/reconstruction/corner-wall.js';
+import { CornerPlacement, ceilingRay, selectCorner, wallFromCorners } from '../src/lab/reconstruction/corner-wall.js';
 import type { Point, RoomSnapshot } from '../src/lab/reconstruction/room-map.js';
 
 const patch = (y: number, ceiling=true) => ({
@@ -43,18 +43,17 @@ describe('two-corner wall placement',()=>{
     expect(controller.aim({...map,horizontal:[artifact,actual]},origin,aimAt(first),hit)).not.toBeNull();
     expect(hit).toEqual(first);
   });
-  it('a wrong automatic corner can be shown without changing the selected endpoint',()=>{
-    const wrong=wallFromCorners([-1.8,2.4,-1.9],[1.7,2.4,-1.9],{y:0,measured:true},origin,99)!;
-    wrong.views=2;
-    wrong.ends[0].kind=wrong.ends[1].kind='intersection';
-    const m={...map,walls:[wrong]}, controller=new CornerPlacement(), ghost:Point=[0,0,0];
-    controller.aim(m,origin,aimAt(first),hit);
-    expect(cornerHint(m,hit,ghost)).toBe(true);
-    expect(ghost).toEqual([-1.8,2.4,-1.9]);
-    controller.confirm(hit,m,origin);
+  it('selects only the measured intersection, never the raw pointer',()=>{
+    const controller=new CornerPlacement(), selected:Point=[0,0,0];
+    const aim:Point=[-1.8,2.4,-1.9];
+    expect(selectCorner(undefined,aim,selected)).toBe(false);
+    expect(selectCorner([-.8,2.4,-1.9],aim,selected)).toBe(false);
+    expect(selectCorner(first,aim,selected)).toBe(true);
+    expect(selected).toEqual(first);
+    controller.confirm(selected,map,origin);
     expect(controller.first).toEqual(first);
-    controller.aim(m,origin,aimAt(second),hit);
-    const w=controller.confirm(hit,m,origin)!;
+    expect(selectCorner(second,[1.8,2.4,-1.9],selected)).toBe(true);
+    const w=controller.confirm(selected,map,origin)!;
     expect([w.a,w.b]).toEqual([[2,-2],[-2,-2]]);
   });
   it('rejects grazing rays and very short walls; a bad second click does not lose the first',()=>{
