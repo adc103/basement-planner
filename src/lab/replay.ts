@@ -99,7 +99,7 @@ export class Replay {
     this.fit = new LineFit(p,n,roof,true,[],true);
     this.fit.add(this.previous);
 
-    this.survey = new PlaneSurvey(roof);
+    this.survey = new PlaneSurvey(this.fit.read);
     this.watch = new EndWatch();
     this.stage = 'Measuring';
   }
@@ -112,7 +112,7 @@ export class Replay {
     if (!this.raw && s && f) {
       f.add(v);
       if (f.span() >= SHORTEST) {
-        this.cloud.fill(v,s.roof);
+        this.cloud.fill(v,...f.strip);
         const seed = refineEnds(f.line(),this.current ?? null), line = this.current = s.solve(seed,this.cloud,at);
         const shown = this.room.preview(line), ok = confirmations(line,shown,f.confirmed(),s);
         if (!editing) this.watch.observe([shown.a,shown.b],ok,at,head);

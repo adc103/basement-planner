@@ -13,13 +13,13 @@ export interface Evidence {
 const empty = (): Evidence => ({ views: 0, spread: 0, ready: false, reason: 'Find the side wall' });
 const distance = (p: P2, q: P2) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
-/** A small, reusable point cloud. The full image is decoded once, then
- * only the upper wall is retained. The ceiling and low furniture have no vote. */
+/** Restrict measurements to the chosen height. The replay overview
+ * can also request the broad upper-wall cloud for display. */
 export class WallCloud {
   readonly xyz = new Float32Array(320 * 320 * 3);
   size = 0;
   x = 0; z = 0; yaw = 0;
-  fill(v: DepthView, roof: number): void {
+  fill(v: DepthView, low: number, high: number): void {
     const { width, height, pose: m, projection: p, depth } = v;
     this.x = m[12]; this.z = m[14]; this.yaw = Math.atan2(-m[8], -m[10]);
     let k = 0;
@@ -31,7 +31,7 @@ export class WallCloud {
         const dx = ((c + .5) * 2 / width - 1 + p[8]) / p[0];
         if (Math.abs(dx) > 1) continue;
         const y = m[13] + d * (m[1] * dx + m[5] * dy - m[9]);
-        if (y < Math.min(1.45, roof - .85) || y > roof - .13) continue;
+        if (y < low || y > high) continue;
         this.xyz[k++] = m[12] + d * (m[0] * dx + m[4] * dy - m[8]);
         this.xyz[k++] = y;
         this.xyz[k++] = m[14] + d * (m[2] * dx + m[6] * dy - m[10]);
@@ -45,15 +45,15 @@ export class WallCloud {
 // seeded by the selected strip. This also works for non-square returns.
 class ReturnPlane {
   private readonly patches: Patch[] = [];
-  private readonly sum = new Float64Array(40);
-  private readonly count = new Uint16Array(40);
-  private readonly offsets = new Float64Array(40);
-  private readonly centre = new Float64Array(40);
+  private readonly sum = new Float64Array(20);
+  private readonly count = new Uint16Array(20);
+  private readonly offsets = new Float64Array(20);
+  private readonly centre = new Float64Array(20);
   readonly status = empty();
   private seed?: P2;
   private conflict = -Infinity;
 
-  measure(cloud: WallCloud, p: P2, far: P2 | null, n: P2, roof: number, at: number): P2 {
+  measure(cloud: WallCloud, p: P2, far: P2 | null, n: P2, height: number, at: number): P2 {
     const a = this.patches, state = this.status;
     if (!far || (this.seed && distance(p, this.seed) > .23)) {
       a.length = 0; this.seed = undefined; this.conflict = -Infinity;
@@ -82,21 +82,21 @@ class ReturnPlane {
       if (Math.abs(t) > .2) continue;
       // Rays ending beyond the proposed surface contradict a nearer patch.
       if (t * side < -.09) through++;
-      const bin = Math.floor((s - .2) * 10) + (xyz[i+1] > roof - .49 ? 20 : 0);
+      const bin = Math.floor((s - .2) * 10) + (xyz[i+1] > height ? 10 : 0);
       count[bin]++; sum[bin] += t; hits++;
       const rx = xyz[i] - x, rz = xyz[i+2] - z;
       centre[bin] += (rx * sin + rz * cos) / (Math.hypot(rx, rz) || 1);
     }
     let lo = 0, hi = 0, k = 0, alignment = 0;
-    for (let i = 0; i < 40; i++) if (count[i] >= 3) {
+    for (let i = 0; i < 20; i++) if (count[i] >= 3) {
       offsets[k++] = sum[i] / count[i];
       alignment += centre[i] / count[i];
-      if (i < 20) lo++; else hi++;
+      if (i < 10) lo++; else hi++;
     }
     // A broad gap should not be mistaken for one continuous wall.
     let consecutive = 0, longest = 0;
-    for (let i=0; i<20; i++) {
-      consecutive = count[i] >= 3 || count[i+20] >= 3 ? consecutive+1 : 0;
+    for (let i=0; i<10; i++) {
+      consecutive = count[i] >= 3 || count[i+10] >= 3 ? consecutive+1 : 0;
       longest = Math.max(longest, consecutive);
     }
     if (hi >= 4 && lo >= 4 && longest >= 5) {
@@ -144,11 +144,11 @@ class ReturnPlane {
 export class PlaneSurvey {
   private readonly planes = [new ReturnPlane(), new ReturnPlane()];
   readonly ends = this.planes.map(q => q.status);
-  constructor(readonly roof: number) {}
+  constructor(readonly height: number) {}
 
   solve(line: LockedLine, cloud: WallCloud, at: number): LockedLine {
     const end = (p: P2, i: number) => line.fixed?.[i] ? p :
-      this.planes[i].measure(cloud,p,line.next?.[i] ?? null,line.n,this.roof,at);
+      this.planes[i].measure(cloud,p,line.next?.[i] ?? null,line.n,this.height,at);
     const a = end(line.a,0), b = end(line.b,1);
     if ((b[1]-a[1])*line.n[0] - (b[0]-a[0])*line.n[1] < .6) {
       for (const e of this.ends) { e.ready = false; e.reason = 'Short wall'; }

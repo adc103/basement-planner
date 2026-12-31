@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DepthHistory, LineFit } from '../src/lab/line-fit';
+import { wallAt } from '../src/lab/depth-decode';
+import { DepthHistory, LineFit, selectedBand } from '../src/lab/line-fit';
 
 // A wall turned 1.5 degrees, about 2 m ahead (z = -2 at x = 0), with a couch whose front is at z = -1.3 up to 0.9 m.
 const tilt = (1.5 * Math.PI) / 180, nx = Math.sin(tilt), nz = Math.cos(tilt), off = -2 * nz;
@@ -202,4 +203,26 @@ it('does not let one dense depth frame replace the selected face in a single-wal
   for (let i=0;i<6;i++) plane.add(normal);
   plane.add(face(320,1.93));
   expect(plane.line().at[1]).toBeCloseTo(-2,2);
+});
+
+it('clips a near-ceiling pick and ignores a closer surface below it from aim through fit', () => {
+  const at: [number,number,number] = [0,2.29,-2];
+  const band = selectedBand(at[1],2.4);
+  expect(band[0]).toBeCloseTo(2.21);
+  expect(band[1]).toBeCloseTo(2.30);
+  const v = look(0);
+  const aim = () => wallAt(v,at,[0,1.6,0],.25,band);
+  const fit = () => {
+    const f = new LineFit(at,[0,1],2.4,true,[],true);
+    f.add(v);
+    return f.line();
+  };
+  const original = aim(), clear = fit();
+  expect(original).toBeTruthy();
+  for (let r=0; r<h; r++) for (let c=0; c<w; c++) {
+    const dy = (1-2*(r+.5)/h+projection[9])/projection[5];
+    if (1.6 + dy*v.depth[r*w+c] < 2.2) v.depth[r*w+c] = 1.98;
+  }
+  expect(aim()).toEqual(original);
+  expect(fit()).toEqual(clear);
 });

@@ -21,7 +21,7 @@ import { depthReport, takeDepth, type DepthBinding } from './depth-source.js';
 import { confirmations, PlaneSurvey, WallCloud } from './plane-survey.js';
 import { EndWatch } from './end-watch.js';
 import { ease, GlideLine } from './glide.js';
-import { DepthHistory, LineFit } from './line-fit.js';
+import { DepthHistory, LineFit, selectedBand } from './line-fit.js';
 import { endAt, refineEnds, setEnd, SHORTEST, LineRoom, type LockedLine, type P2, type RoomWall } from './line-room.js';
 import { Beam, Stroke } from './stroke.js';
 import { WallOrigin } from './wall-origin.js';
@@ -104,6 +104,7 @@ class WallView {
 
 async function start(): Promise<void> {
   const engine = el<HTMLSelectElement>('engine').value;
+  const planes = engine === 'planes';
   const size = Number(el<HTMLSelectElement>('resolution').value);
   const inspection = new Inspection(el<HTMLSelectElement>('display').value as Display);
   Object.assign(depthReport, { engine, size, display: inspection.display });
@@ -242,9 +243,10 @@ async function start(): Promise<void> {
     if (!newest) return;
     const t = rayHitDepth(newest, oa, da);
     if (!t) return;
-    const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t], wall = wallAt(newest, at, oa);
+    const at: [number, number, number] = [oa[0]! + da[0]! * t, oa[1]! + da[1]! * t, oa[2]! + da[2]! * t];
+    const wall = wallAt(newest, at, oa, .25, planes ? selectedBand(at[1],top()) : undefined);
     if (!wall) return;
-    const f = new LineFit(at, wall.n, top(), false);
+    const f = new LineFit(at, wall.n, top(), false, [], planes);
     f.add(newest);
     if (f.span() < 0.3) return;
     foundAt = now;
@@ -367,8 +369,8 @@ async function start(): Promise<void> {
       // What was showing is what you get.
       if (!newest || flip === null) return;
       if (lastCapture) retain(lastCapture);
-      survey = engine === 'planes' ? new PlaneSurvey(top()) : null;
-      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, survey ? [] : history.recent(newest, at), survey !== null);
+      going = new LineFit([spot.p.x, spot.p.y, spot.p.z], [aim.n[0], aim.n[1]], top(), true, planes ? [] : history.recent(newest, at), planes);
+      survey = planes ? new PlaneSurvey(going.read) : null;
       editing = false; startedAt = at; watch = new EndWatch(); progress.fill(0);
       draft = null; evidence = [false, false]; runNext = [null, null];
       going.add(newest);
@@ -393,7 +395,7 @@ async function start(): Promise<void> {
     if (votes++ < 60 || votes % 8 === 0) ceiling.add(newest);
     if (engine === 'strip') history.remember(newest, at);
     if (!going || at <= startedAt) return;
-    if (survey) cloud.fill(newest, survey.roof);
+    if (survey) cloud.fill(newest, ...going.strip);
     const before = going.pictures;
     going.add(newest);
     if ((!survey && going.pictures === before) || !going.span()) return;
