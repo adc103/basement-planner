@@ -622,7 +622,8 @@ async function replay(file:File){
     // remain a separate dashed comparison; unsupported walls stay unsolved.
     const originals=meta.walls??[], walls:Wall[]=[];
     const ceiling=last.horizontal.filter(h=>h.ceiling).sort((a,b)=>b.points.length-a.points.length)[0];
-    if(!visualShots.length&&ceiling&&meta.pictures.length){
+    const confirmedPlacement=(native.report as {placement?:string}).placement==='user-confirmed-ceiling-corners'||visualShots.length>0;
+    if(!confirmedPlacement&&ceiling&&meta.pictures.length){
       const corners=new Map<string,MeasuredCorner|null>(),pose=meta.pictures.at(-1)!.pose,eye:Point=[pose[12],pose[13],pose[14]];
       const at=meta.pictures.at(-1)!.at,corner=async(p:[number,number])=>{
         const key=p.join(',');
@@ -636,9 +637,9 @@ async function replay(file:File){
         if(w)walls.push(w);
       }
     }
-    showResults(last,visualShots.length?(native.walls??[]):walls,visualShots.length?[]:originals);
+    showResults(last,confirmedPlacement?(native.walls??[]):walls,confirmedPlacement?[]:originals);
     el<HTMLButtonElement>('download').disabled=true;
-    status((visualShots.length?'Replayed calibrated RGB and depth. Saved wall lines are the original placements, not independently measured ground truth.':originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
+    status((confirmedPlacement?(visualShots.length?'Replayed calibrated RGB and depth. ':'Replayed depth. ')+'Saved wall lines are the user-confirmed placements, not independently measured ground truth.':originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.')+traceStatus);
     reviewPhotos(native.rgb??[],photos,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[],(meta.report as {rgb?:{settings?:Record<string,unknown>}}).rgb?.settings,native.models??[]);
 
   }finally{worker.terminate();}
