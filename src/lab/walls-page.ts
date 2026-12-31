@@ -190,7 +190,8 @@ async function start(){
     if(!hand?.visible)return;
     hand.getWorldPosition(o);d.set(0,0,-1).applyQuaternion(hand.getWorldQuaternion(q));
     const menu=panel.hit(o,d);
-    if(menu){over=menu.action;panelHit=true;rayT=menu.t;return;}
+    // Text is informational; only actual buttons intercept the corner ray.
+    if(menu?.action){over=menu.action;panelHit=true;rayT=menu.t;return;}
     if(!aligned)return;
     o.toArray(a);d.toArray(b);rayT=placement.aim(result,a,b,hit);
   }

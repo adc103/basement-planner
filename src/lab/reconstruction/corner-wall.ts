@@ -15,7 +15,8 @@ export function ceilingRay(origin: Point, direction: Point, y: number, out: Poin
 }
 
 function near(h: Horizontal, x: number, z: number): boolean {
-  return h.points.some(p => (p[0] - x) ** 2 + (p[2] - z) ** 2 <= .75 ** 2);
+  for (const p of h.points) if ((p[0] - x) ** 2 + (p[2] - z) ** 2 <= .75 ** 2) return true;
+  return false;
 }
 
 /** Only a substantial live horizontal patch near the aim can set the height.
