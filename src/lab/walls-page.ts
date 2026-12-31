@@ -17,10 +17,10 @@ import { takeDepth, depthReport, type DepthBinding } from './depth-source.js';
 import { Beam } from './stroke.js';
 import { WallOrigin } from './wall-origin.js';
 import { RoomMap, type Point, type RoomSnapshot, type Wall } from './reconstruction/room-map.js';
-import { CornerPlacement, selectCorner } from './reconstruction/corner-wall.js';
+import { CornerPlacement, sameWall, selectCorner, wallFromCorners } from './reconstruction/corner-wall.js';
 import { SceneReader, type SceneData } from './reconstruction/scene-data.js';
 import { RoomPanel, WallOutline, length, type Action } from './reconstruction/visuals.js';
-import type { FrameMessage } from './reconstruction/worker.js';
+import type { FrameMessage, QueryMessage } from './reconstruction/worker.js';
 import type { MeasuredCorner } from './reconstruction/local-corner.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -40,15 +40,14 @@ const retain=(f:Taken)=>{
   bytes+=f.rgba.length;history.push(f);
 };
 
-function showResults(map:RoomSnapshot,walls:Wall[]){
-  el('result').hidden=false;
-  el('summary').textContent=map.frames+' distinct observations · '+map.walls.length+' measured surfaces · '+walls.length+' added walls · '+map.scene.length+' scene planes · '+map.meshCount+' meshes';
+function showResults(map:RoomSnapshot,walls:Wall[],recorded:Pick<Wall,'a'|'b'>[]=[]){
+  el('result').hidden=false;el('recorded-legend').hidden=!recorded.length;
+  el('summary').textContent=map.frames+' distinct observations · '+map.observed.length+' observed depth cells · '+walls.length+(recorded.length?' remeasured walls / '+recorded.length+' saved':' added walls')+' · '+map.scene.length+' scene planes · '+map.meshCount+' meshes';
   const canvas=el<HTMLCanvasElement>('map'),c=canvas.getContext('2d')!;
   const width=canvas.width,height=canvas.height;
   c.clearRect(0,0,width,height);c.fillStyle='#f3f7f5';c.fillRect(0,0,width,height);
-  const measured=map.walls.filter(w=>w.top.measured&&w.views>=2&&!w.conflict);
-  const points=measured.concat(walls).flatMap(w=>[w.a,w.b]);
-  if(!points.length){c.fillStyle='#56706b';c.font='24px system-ui';c.fillText('No measured wall boundaries yet.',30,45);return;}
+  const points=map.observed.concat([...walls,...recorded].flatMap(w=>[w.a,w.b]));
+  if(!points.length){c.fillStyle='#56706b';c.font='24px system-ui';c.fillText('No observed depth yet.',30,45);return;}
   const minX=Math.min(...points.map(p=>p[0]))-.45,minZ=Math.min(...points.map(p=>p[1]))-.45;
   const maxX=Math.max(...points.map(p=>p[0]))+.45,maxZ=Math.max(...points.map(p=>p[1]))+.45;
   const scale=Math.min((width-36)/(maxX-minX),(height-36)/(maxZ-minZ));
@@ -57,10 +56,9 @@ function showResults(map:RoomSnapshot,walls:Wall[]){
     c.fillStyle='#cfddd9';
     for(const p of h.points)c.fillRect(X(p[0])-1,Z(p[2])-1,2,2);
   }
-  const draw=(w:Wall,locked:boolean)=>{
-    c.strokeStyle=locked?'#08785d':'#9caaa5';c.lineWidth=locked?5:2;c.setLineDash(locked?[]:[5,5]);
-    c.beginPath();c.moveTo(X(w.a[0]),Z(w.a[1]));c.lineTo(X(w.b[0]),Z(w.b[1]));c.stroke();c.setLineDash([]);
-    if(!locked)return;
+  const draw=(w:Wall)=>{
+    c.strokeStyle='#08785d';c.lineWidth=5;
+    c.beginPath();c.moveTo(X(w.a[0]),Z(w.a[1]));c.lineTo(X(w.b[0]),Z(w.b[1]));c.stroke();
     for(const [i,p] of [w.a,w.b].entries()){
       c.fillStyle=w.ends[i].kind==='observed'?'#d07818':'#08785d';
       c.beginPath();c.arc(X(p[0]),Z(p[1]),5,0,Math.PI*2);c.fill();
@@ -68,7 +66,12 @@ function showResults(map:RoomSnapshot,walls:Wall[]){
     c.font='600 18px system-ui';c.fillStyle='#193d36';c.textAlign='center';
     c.fillText(feet(length(w)),X((w.a[0]+w.b[0])/2+w.n[0]*.18),Z((w.a[1]+w.b[1])/2+w.n[1]*.18));
   };
-  for(const w of measured)draw(w,false);for(const w of walls)draw(w,true);
+  c.fillStyle='#9caaa5';
+  for(const [x,z] of map.observed)c.fillRect(X(x)-1,Z(z)-1,3,3);
+  c.strokeStyle='#56706b';c.lineWidth=2;c.setLineDash([6,5]);
+  for(const w of recorded){c.beginPath();c.moveTo(X(w.a[0]),Z(w.a[1]));c.lineTo(X(w.b[0]),Z(w.b[1]));c.stroke();}
+  c.setLineDash([]);
+  for(const w of walls)draw(w);
   c.textAlign='left';
 }
 
@@ -90,7 +93,7 @@ async function start(){
     } as unknown as XRSessionInit);
   }catch(e){renderer.dispose();throw e;}
   const features=(session as unknown as {enabledFeatures?:string[]}).enabledFeatures??[];
-  Object.assign(depthReport,{engine:'room-map',placement:'local-three-plane-corners',schema:1,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
+  Object.assign(depthReport,{engine:'room-map',placement:'measured-three-plane-corners',schema:2,features,requested,active:features.includes('unbounded')?'unbounded':'local-floor',ua:navigator.userAgent,size:SIZE});
   renderer.xr.setReferenceSpaceType(depthReport.active as XRReferenceSpaceType);
   history=[];events=[];bytes=0;delete depthReport.truncated;finalWalls=[];result=new RoomMap().snapshot;finalScene={planes:[],mesh:[],meshCount:0};ended=false;trouble='';
   const level:FloorSpaceState={ready:false,resets:0,session:null,localFloor:null};
@@ -141,11 +144,11 @@ async function start(){
   };
 
   const worker=new Worker(new URL('./reconstruction/worker.ts',import.meta.url),{type:'module'});
-  let modelBusy=false,modelFrame:Taken|null=null,newest:DepthView|null=null,lastCapture:Taken|null=null,latestAt=-Infinity;
+  let modelBusy=false,modelFrame:Taken|null=null,lastModelCapture:Taken|null=null,newest:DepthView|null=null,lastCapture:Taken|null=null,latestAt=-Infinity;
   const placement=new CornerPlacement();
   let proposal:Wall|null=null,shown:Wall|null=null;
-  let measuredCorner:MeasuredCorner|null=null,cornerReady=false;
-  let renderAt=-Infinity,viewCount=0,modelMs=0;
+  let measuredCorner:MeasuredCorner|null=null,activeCorner:MeasuredCorner|null=null,cornerReady=false,cornerMismatch=false,reusing=false;
+  let renderAt=-Infinity,viewCount=0,modelMs=0,modelAt=-Infinity;
   let origin:WallOrigin|null=null,epoch=0,restoring=false,aligned=false,reading=false;
   let flip:boolean|null=null,flipVotes=0,up=0,down=0,last=-1e9,sceneAt=-Infinity,sceneDirty=true;
   let pickedHand:'left'|'right'='right';
@@ -181,14 +184,14 @@ async function start(){
     if(id==='view'){changeView();return;}
     if(id==='undo'){
       if(placement.cancel()){proposal=null;show(null);events.push({at:since(),cancel:true});}
-      else {const previous=committed.pop();previous?.visual.dispose();finalWalls=committed.map(k=>k.wall);if(previous)events.push({at:since(),undo:true});}
+      else {const previous=committed.pop();previous?.visual.dispose();finalWalls=committed.map(k=>k.wall);if(previous){placement.undo();events.push({at:since(),undo:true});}}
       hintUntil=0;feedback.emit('tap',pickedHand);
     }
   }
   /** Ray/ceiling hit is only the search region; the independently measured
    * three-plane intersection is the sole selectable endpoint. */
   function point(){
-    over=null;panelHit=false;rayT=null;cornerReady=false;
+    over=null;panelHit=false;rayT=null;cornerReady=false;cornerMismatch=false;activeCorner=null;reusing=false;
     if(!hand?.visible)return;
     hand.getWorldPosition(o);d.set(0,0,-1).applyQuaternion(hand.getWorldQuaternion(q));
     const menu=panel.hit(o,d);
@@ -196,20 +199,29 @@ async function start(){
     if(menu?.action){over=menu.action;panelHit=true;rayT=menu.t;return;}
     if(!aligned)return;
     o.toArray(a);d.toArray(b);rayT=placement.aim(result,a,b,hit);
-    if(rayT!==null)cornerReady=selectCorner(measuredCorner?.point,hit,ghost);
+    activeCorner=placement.pickConfirmed(a,b);
+    if(activeCorner){
+      reusing=true;
+      const p=activeCorner.point;
+      rayT=(p[0]-a[0])*b[0]+(p[1]-a[1])*b[1]+(p[2]-a[2])*b[2];
+      hit[0]=a[0]+b[0]*rayT;hit[1]=a[1]+b[1]*rayT;hit[2]=a[2]+b[2]*rayT;
+    }else if(rayT!==null)activeCorner=measuredCorner;
+    if(activeCorner&&selectCorner(activeCorner.point,a,b,ghost)){
+      cornerReady=placement.canSelect(activeCorner);cornerMismatch=!cornerReady;
+    }
   }
   const trigger=(i:number)=>{
     pickedHand=handSides[i];hand=controllers[i];point();
     if(panelHit){action(over);return;}
     if(!aligned){notice('Wait for room tracking');return;}
     if(rayT===null){notice(placement.first?'Aim up at the second corner':'Look up to measure the ceiling');return;}
-    if(!cornerReady){notice('Look at both walls and the ceiling');return;}
-    if(lastCapture)retain(lastCapture);
+    if(!cornerReady||!activeCorner){notice(cornerMismatch?'Choose the other end of this wall':'Move slightly · show both walls and ceiling');return;}
+    if(lastModelCapture)retain(lastModelCapture);
     head.toArray(eyePoint);
     const second=!!placement.first;
-    const wall=placement.confirm(ghost,result,eyePoint);
+    const wall=placement.confirm(activeCorner,result,eyePoint);
     if(second&&!wall){notice('Choose a different corner');return;}
-    events.push({at:since(),frameAt:latestAt,corner:second?2:1,point:[...ghost],aim:[...hit],measurement:measuredCorner,rayOrigin:[...a],rayDirection:[...b]});
+    events.push({at:since(),frameAt:modelAt,corner:second?2:1,point:[...ghost],aim:[...hit],measurement:activeCorner,reused:reusing,rayOrigin:[...a],rayDirection:[...b]});
     if(wall)add(wall);
     else {hintUntil=0;feedback.emit('tap',pickedHand);}
   };
@@ -217,7 +229,7 @@ async function start(){
   worker.onmessage=(e:MessageEvent<{epoch:number;at:number;snapshot:RoomSnapshot;corner:MeasuredCorner|null;ms:number}>)=>{
     const f=modelFrame;modelBusy=false;modelFrame=null;
     if(ended||e.data.epoch!==epoch)return;
-    modelMs=e.data.ms;const old=result.frames;result=e.data.snapshot;measuredCorner=e.data.corner;
+    modelMs=e.data.ms;modelAt=e.data.at;lastModelCapture=f;const old=result.frames;result=e.data.snapshot;measuredCorner=e.data.corner;
     if(f&&result.frames!==old)retain(f);
     if(mode===3)syncDiagnostics();
   };
@@ -283,7 +295,7 @@ async function start(){
           if(!modelBusy){
             modelBusy=true;modelFrame=lastCapture;
             const message:FrameMessage={epoch,frame:newest,at};
-            if(aligned&&!panelHit&&rayT!==null)message.aim=[...hit];
+            if(aligned&&!panelHit&&!reusing&&rayT!==null)message.aim=[...hit];
             if(sceneDirty){message.scene=finalScene.planes;message.meshCount=finalScene.meshCount;sceneDirty=false;}
             worker.postMessage(message);
           }
@@ -307,7 +319,7 @@ async function start(){
     }
     if(now-renderAt>100){
       renderAt=now;head.toArray(eyePoint);
-      proposal=aligned&&aimed&&cornerReady?placement.preview(ghost,eyePoint):null;
+      proposal=aligned&&aimed&&cornerReady&&activeCorner?placement.preview(activeCorner,eyePoint):null;
       show(proposal);
     }
     if(!aligned)hud.hide(0);else hud.updateScale(eye,dt);
@@ -316,9 +328,9 @@ async function start(){
       labelAt=now;
       const measured=result.horizontal.some(h=>h.ceiling&&h.points.length>=20);
       const label=now<hintUntil?hint:!level.ready?'Establishing floor tracking':!aligned?'Restoring room tracking':trouble&&!measured?'Measurement error · download a recording':placement.first
-        ?cornerReady?'Select second corner':'Measure second corner'
+        ?cornerReady?'Select second corner':cornerMismatch?'Choose the other end of this wall':'Measure second corner'
         :!measured?(features.length&&!features.includes('depth-sensing')?'Allow spatial data and restart':'Look up · measuring ceiling depth'):cornerReady?'Select first ceiling corner':'Aim at an upper corner';
-      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?'Measured corner · pull trigger':measured?'Look at both walls and ceiling':'Look toward an exposed ceiling';
+      const detail=proposal?feet(length(proposal))+' · pull trigger to confirm':cornerReady?(reusing?'Existing corner · pull trigger':'Measured corner · pull trigger'):measured?'Move slightly · show both walls and ceiling':'Look toward an exposed ceiling';
       panel.draw('Wall Lab   ·   '+committed.length+' added',mode===2?'Compare · move and check the frozen points':label,mode===3?'Gold · live ceiling   /   Blue · saved scene':detail,modes[mode],!!placement.first,committed.length>0,over);
       viewCount=result.frames;
     }
@@ -341,7 +353,7 @@ async function start(){
     for(const m of [suggested,confirmed]){m.geometry.dispose();m.material.dispose();}
     cloudGeo.dispose();cloud.material.dispose();lineGeo.dispose();lines.material.dispose();renderer.dispose();
     Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble});
-    showResults(result,finalWalls);startButton.disabled=false;status(trouble||'Session finished. Download a capture to investigate alignment.');
+    showResults(result,finalWalls);el<HTMLButtonElement>('download').disabled=!history.length;startButton.disabled=false;status(trouble||'Session finished. Download a capture to investigate alignment.');
   },{once:true});
   await renderer.xr.setSession(session);status('');
 }
@@ -351,7 +363,7 @@ function save(){
   history.sort((a,b)=>a.at-b.at);
   const data=new Uint8Array(bytes);
   let offset=0;const pictures=history.map(({rgba,far,...rest})=>{const start=offset;data.set(rgba,offset);offset+=rgba.length;return {...rest,start,far:String(far)};});
-  const meta={schema:'room-map-1',made:new Date().toISOString(),report:depthReport,notes:el<HTMLTextAreaElement>('notes').value,walls:finalWalls,map:result,scene:finalScene,events,pictures};
+  const meta={schema:'room-map-2',made:new Date().toISOString(),report:depthReport,notes:el<HTMLTextAreaElement>('notes').value,walls:finalWalls,map:result,scene:finalScene,events,pictures};
   const url=URL.createObjectURL(new Blob([zipSync({'walls.json':strToU8(JSON.stringify(meta)),'depth.bin':data},{level:4}) as Uint8Array<ArrayBuffer>],{type:'application/zip'}));
   const a=document.createElement('a');a.href=url;a.download='wall-test-'+new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')+'.zip';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -363,22 +375,41 @@ function save(){
 async function replay(file:File){
   const {unpack}=await import('./replay.js');
   const {meta,data}=unpack(new Uint8Array(await file.arrayBuffer()));
-  const room=new RoomMap();
   const native=meta as unknown as CaptureMeta;
   const worker=new Worker(new URL('./reconstruction/worker.ts',import.meta.url),{type:'module'});
-  let i=0, last:RoomSnapshot=room.snapshot;
+  const request=(message:FrameMessage|QueryMessage)=>new Promise<{snapshot:RoomSnapshot;corner:MeasuredCorner|null}>((resolve,reject)=>{
+    worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage(message);
+  });
+  let i=0,last=new RoomMap().snapshot;
   try{
     while(i<meta.pictures.length){
       const f=meta.pictures[i++];
       const view=decode({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)},meta.report.flip??true);
-      last=await new Promise<RoomSnapshot>((resolve,reject)=>{
-        worker.onmessage=e=>resolve(e.data.snapshot);worker.onerror=e=>reject(Error(e.message));
-        worker.postMessage({epoch:0,frame:view,at:f.at,scene:i===1?native.map?.scene:undefined,meshCount:native.map?.meshCount});
-      });
+      last=(await request({epoch:0,frame:view,at:f.at,scene:i===1?native.map?.scene:undefined,meshCount:native.map?.meshCount})).snapshot;
       if(i%10===0)status('Reconstructing '+i+' / '+meta.pictures.length+' frames');
     }
-    showResults(last,native.map?native.walls??[]:[]);
-    status('Replayed with the new model. Grey lines are observed wall candidates; green lines are walls you added in a new-model recording.');
+    // Re-measure saved endpoints as search regions only. The original lines
+    // remain a separate dashed comparison; unsupported walls stay unsolved.
+    const originals=meta.walls??[], walls:Wall[]=[];
+    const ceiling=last.horizontal.filter(h=>h.ceiling).sort((a,b)=>b.points.length-a.points.length)[0];
+    if(ceiling){
+      const corners=new Map<string,MeasuredCorner|null>(),pose=meta.pictures.at(-1)!.pose,eye:Point=[pose[12],pose[13],pose[14]];
+      const at=meta.pictures.at(-1)!.at,corner=async(p:[number,number])=>{
+        const key=p.join(',');
+        if(!corners.has(key))corners.set(key,(await request({epoch:0,at,aim:[p[0],ceiling.y,p[1]]})).corner);
+        return corners.get(key)??null;
+      };
+      for(const original of originals){
+        const a=await corner(original.a),b=await corner(original.b);
+        if(!a||!b||!sameWall(a,b))continue;
+        const w=wallFromCorners(a.point,b.point,{y:0,measured:false},eye,walls.length+1);
+        if(w)walls.push(w);
+      }
+    }
+    showResults(last,walls,originals);
+    el<HTMLButtonElement>('download').disabled=true;
+    status(originals.length?'Replayed with the new model. '+walls.length+' of '+originals.length+' saved walls verified from the retained depth. Dashed lines are the original estimates, not ground truth.':'Replayed with the new model. Grey points are observed depth.');
+
   }finally{worker.terminate();}
 }
 el('start').addEventListener('click',()=>void start().catch(e=>{status('Could not start: '+String(e));el<HTMLButtonElement>('start').disabled=false;}));

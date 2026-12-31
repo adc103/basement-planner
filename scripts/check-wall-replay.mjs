@@ -1,5 +1,5 @@
 // Exercise the replacement lab page and worker with synthetic depth only.
-// The known 4 m room must be detected before any walls are added.
+// The known 4 m room must be measured before any walls are added.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -93,17 +93,17 @@ async function checkImmersiveRendering(lab) {
   // Scan each corner from two distinct views. Intentionally aim 10 cm away
   // from the true intersection: the marker, not the controller ray, must
   // determine the actual stored geometry.
-  async function scanCorner(x){
-    const first=await lab.evaluate(x=>{
-      const p=window.wallLabProbe, yaw=x<0?.72:-.72,pitch=.28;
+  async function scanCorner(x,z=-2,second=x>0){
+    const first=await lab.evaluate(({x,z})=>{
+      const p=window.wallLabProbe, yaw=Math.atan2(-x,-z),pitch=.28;
       p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
       p.device.position.set(x<0?-.10:.10,1.6,.12);
-      p.aim(x+(x<0?.10:-.10),2.4,-1.95);p.depth=true;
+      p.aim(x+(x<0?.10:-.10),2.4,z+(z<0?.05:-.05));p.depth=true;
       return p.depthFrames;
-    },x);
+    },{x,z});
     await lab.waitForFunction(n=>window.wallLabProbe.depthFrames>n+3,first,{timeout:8000});
     await lab.evaluate(x=>window.wallLabProbe.device.position.set(x<0?-.27:.27,1.6,.12),x);
-    const expected=x<0?/Select first ceiling corner/:/Select second corner/;
+    const expected=second?/Select second corner/:/Select first ceiling corner/;
     await lab.waitForFunction(source=>new RegExp(source).test(window.wallLabProbe.status),expected.source,{timeout:12000});
   }
   async function clickCorner(){
@@ -114,29 +114,43 @@ async function checkImmersiveRendering(lab) {
   await scanCorner(-2);
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
   await clickCorner();
-  await lab.waitForFunction(()=>/Measure second corner|Select second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await lab.waitForFunction(()=>/Measure second corner|Select second corner|Choose the other end/.test(window.wallLabProbe.status),{},{timeout:5000});
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
   await scanCorner(2);
   await clickCorner();
   await lab.waitForFunction(()=>/1 added/.test(window.wallLabProbe.title),{},{timeout:5000});
+  // An explicitly confirmed corner is selectable without a second scan.
+  // Add the adjacent wall and require the shared coordinates to be identical.
+  await lab.evaluate(()=>{
+    const p=window.wallLabProbe;p.depth=false;p.aim(2,2.4,-2);
+  });
+  await lab.waitForFunction(()=>/Select first ceiling corner/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await clickCorner();
+  await lab.waitForFunction(()=>/Measure second corner|Choose the other end/.test(window.wallLabProbe.status),{},{timeout:5000});
+  await scanCorner(2,2,true);
+  await clickCorner();
+  await lab.waitForFunction(()=>/2 added/.test(window.wallLabProbe.title),{},{timeout:5000});
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
-  assert.match(await lab.locator('#summary').innerText(),/1 added walls/);
+  assert.match(await lab.locator('#summary').innerText(),/2 added walls/);
   const pending=lab.waitForEvent('download',{timeout:5000});
   await lab.locator('#download').click();
   const stream=await (await pending).createReadStream(),chunks=[];
   for await(const bytes of stream)chunks.push(bytes);
   const saved=JSON.parse(strFromU8(unzipSync(Buffer.concat(chunks))['walls.json']));
-  assert.equal(saved.walls.length,1);
+  assert.equal(saved.walls.length,2);
   const wall=saved.walls[0], corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
   assert.ok(Math.abs(corners[0][0]+2)<.035 && Math.abs(corners[1][0]-2)<.035,JSON.stringify(wall));
   assert.ok(corners.every(p=>Math.abs(p[1]+2)<.035),JSON.stringify(wall));
   assert.ok(Math.abs(wall.top.y-2.4)<.015,JSON.stringify(wall));
   assert.deepEqual(wall.ends.map(e=>e.kind),['confirmed','confirmed']);
   const selections=saved.events.filter(e=>e.corner);
-  assert.equal(selections.length,2);
+  assert.equal(selections.length,4);
+  assert.equal(selections[2].reused,true);
+  assert.deepEqual(selections[2].point,selections[1].point);
+  assert.ok([saved.walls[1].a,saved.walls[1].b].some(p=>p[0]===selections[1].point[0]&&p[1]===selections[1].point[2]));
   assert.ok(selections.every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
-  assert.ok(selections.every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
+  assert.ok(selections.slice(0,2).every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
 }
 
 export default async function checkWallReplay({page,frame}) {
@@ -151,17 +165,24 @@ export default async function checkWallReplay({page,frame}) {
     assert.match(await lab.locator('#status').innerText(),/Replayed with the new model/);
     const summary=await lab.locator('#summary').innerText();
     assert.match(summary,/6 distinct observations/);
-    assert.ok(Number(summary.match(/(\d+) measured surfaces/)?.[1])>=3,summary);
+    assert.ok(Number(summary.match(/(\d+) observed depth cells/)?.[1])>=30,summary);
     assert.match(summary,/0 added walls/);
     assert.ok(await lab.locator('#map').evaluate(canvas=>{
       const rgba=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
       let seen=0;
       for(let i=0;i<rgba.length;i+=4)if(rgba[i]===156&&rgba[i+1]===170&&rgba[i+2]===165)seen++;
       return seen>30;
-    }),'Observed wall segments must actually appear on the map');
+    }),'Observed depth cells must actually appear on the map');
     await lab.setViewportSize({width:390,height:850});
     assert.ok(await lab.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await lab.setViewportSize({width:1100,height:800});
-    await checkImmersiveRendering(lab);
+    try{await checkImmersiveRendering(lab);}
+    catch(error){
+      const state=await lab.evaluate(()=>({
+        title:window.wallLabProbe?.title,status:window.wallLabProbe?.status,
+        depthFrames:window.wallLabProbe?.depthFrames,draws:window.wallLabProbe?.draws,
+      })).catch(()=>null);
+      throw Error(String(error)+'; Wall Lab state: '+JSON.stringify(state),{cause:error});
+    }
   } finally {await lab.close();}
 }

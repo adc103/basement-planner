@@ -1,4 +1,5 @@
 import type { Height, Point, RoomSnapshot, Wall } from './room-map.js';
+import type { MeasuredCorner } from './local-corner.js';
 
 type Horizontal = RoomSnapshot['horizontal'][number];
 
@@ -48,7 +49,7 @@ function floorAt(map: RoomSnapshot): Height {
  * orthogonality constraint, or estimated boundary may change either point. */
 export function wallFromCorners(first: Point, second: Point, floor: Height, eye: Point, id: number, preview = false): Wall | null {
   const dx = second[0] - first[0], dz = second[2] - first[2], len = Math.hypot(dx, dz);
-  if (!(len >= .25) || !(first[1] - floor.y > .25)) return null;
+  if (!(len >= .25) || !(Math.min(first[1],second[1]) - floor.y > .25)) return null;
   let nx = dz / len, nz = -dx / len;
   const reverse = nx * (eye[0] - first[0]) + nz * (eye[2] - first[2]) < 0;
   if (reverse) { nx = -nx; nz = -nz; }
@@ -56,52 +57,96 @@ export function wallFromCorners(first: Point, second: Point, floor: Height, eye:
   const t = (p: Point) => -nz * p[0] + nx * p[2];
   return {
     id: 'corners:' + id, plane: -id, aliases: [], n: [nx, nz], d: nx * first[0] + nz * first[2],
-    a: [a[0], a[2]], b: [b[0], b[2]], bottom: {...floor}, top: {y: first[1], measured: true},
+    a: [a[0], a[2]], b: [b[0], b[2]], bottom: {...floor}, top: {y: (first[1]+second[1])/2, measured: true}, topEnds:[a[1],b[1]],
     ends: [{kind: preview && a === second ? 'observed' : 'confirmed', at: t(a)},
       {kind: preview && b === second ? 'observed' : 'confirmed', at: t(b)}],
     views: 0, rms: 0, ready: !preview, scene: false, conflict: false,
   };
 }
 
-/** The pointer selects a verified measurement; its own position never
- * becomes an endpoint. No result means the corner is still unmeasured. */
-export function selectCorner(measurement: Point | undefined, aim: Point, out: Point): boolean {
-  if(!measurement || Math.abs(measurement[1]-aim[1])>.035 ||
-    Math.hypot(measurement[0]-aim[0],measurement[2]-aim[2])>.30)return false;
+function rayDistance(point:Point, origin:Point, direction:Point):number {
+  const x=point[0]-origin[0],y=point[1]-origin[1],z=point[2]-origin[2];
+  const t=x*direction[0]+y*direction[1]+z*direction[2];
+  return t>=.15&&t<=6?Math.hypot(x-t*direction[0],y-t*direction[1],z-t*direction[2]):Infinity;
+}
+
+/** Select by distance to the controller ray itself, not distance to an
+ * intersection with the rough search-height plane. */
+export function selectCorner(measurement: Point | undefined, origin: Point, direction: Point, out: Point): boolean {
+  if(!measurement||rayDistance(measurement,origin,direction)>.30)return false;
   out[0]=measurement[0];out[1]=measurement[1];out[2]=measurement[2];
   return true;
 }
 
-/** The only placement state: no trigger can add a wall until two corners
- * have been deliberately selected. Freeze the measured height at click one. */
+/** A line joining two verified corners must lie along an observed face at
+ * both ends. Never create a diagonal across a room from two valid corners. */
+export function sameWall(a:MeasuredCorner,b:MeasuredCorner):boolean {
+  const dx=b.point[0]-a.point[0],dz=b.point[2]-a.point[2],len=Math.hypot(dx,dz);
+  if(len<.25)return false;
+  // A local fit can have angular noise even when the junction position is
+  // repeatable. This is a topology check, not a second plane estimator.
+  // Allow about seven degrees, but require the same observed face at both ends.
+  for(const n of a.normals)for(const m of b.normals){
+    if(Math.abs(n[0]*m[0]+n[1]*m[1])>.97&&
+      Math.abs(n[0]*dx+n[1]*dz)<.12*len&&Math.abs(m[0]*dx+m[1]*dz)<.12*len)return true;
+  }
+  return false;
+}
+
+/** Two confirmed measured corners are the only placement state.
+ * The search-height plane never constrains either measured endpoint. */
 export class CornerPlacement {
-  first: Point | null = null;
+  private selected: MeasuredCorner | null = null;
+  private readonly committed:[MeasuredCorner,MeasuredCorner][]=[];
+  get first():Point|null { return this.selected?.point??null; }
   private floor: Height = {y: 0, measured: false};
   private nextId = 1;
 
   aim(map: RoomSnapshot, origin: Point, direction: Point, out: Point): number | null {
-    const height = this.first?.[1] ?? ceilingAt(map, origin, direction, out)?.y;
+    const height = ceilingAt(map, origin, direction, out)?.y;
     return height === undefined ? null : ceilingRay(origin, direction, height, out);
   }
 
-  confirm(point: Point, map: RoomSnapshot, eye: Point): Wall | null {
-    if (!this.first) {
-      this.first = [...point];
+  /** Explicitly pointing at an already confirmed, visible junction reuses
+   * that exact corner. No snapping a fresh depth hit to an estimated wall. */
+  pickConfirmed(origin:Point,direction:Point):MeasuredCorner|null {
+    let best:MeasuredCorner|null=null, distance=.10;
+    for(const pair of this.committed)for(const corner of pair){
+      const d=rayDistance(corner.point,origin,direction);
+      if(d<distance){distance=d;best=corner;}
+    }
+    return best;
+  }
+
+  undo():void { this.committed.pop(); }
+
+  canSelect(corner:MeasuredCorner):boolean {
+    return !this.selected||sameWall(this.selected,corner);
+  }
+
+  confirm(corner: MeasuredCorner, map: RoomSnapshot, eye: Point): Wall | null {
+    if (!this.selected) {
+      this.selected = corner;
       this.floor = floorAt(map);
       return null;
     }
-    const wall = wallFromCorners(this.first, point, this.floor, eye, this.nextId);
-    if (wall) { this.nextId++; this.first = null; }
+    if(!this.canSelect(corner))return null;
+    const wall=wallFromCorners(this.selected.point,corner.point,this.floor,eye,this.nextId);
+    if(wall){
+      wall.views=Math.min(this.selected.views,corner.views);
+      this.committed.push([this.selected,corner]);this.nextId++;this.selected=null;
+    }
     return wall;
   }
 
-  preview(point: Point, eye: Point): Wall | null {
-    return this.first ? wallFromCorners(this.first, point, this.floor, eye, this.nextId, true) : null;
+  preview(corner: MeasuredCorner, eye: Point): Wall | null {
+    if(!this.selected||!this.canSelect(corner))return null;
+    return wallFromCorners(this.selected.point,corner.point,this.floor,eye,this.nextId,true);
   }
 
   cancel(): boolean {
-    if (!this.first) return false;
-    this.first = null;
+    if (!this.selected) return false;
+    this.selected = null;
     return true;
   }
 }

@@ -19,8 +19,8 @@
     <ol>
       <li>Look toward a clear patch of ceiling until the headset measures its height.</li>
       <li>Look at the two walls and ceiling near the first corner. Aim at it until a measured marker appears, then pull the trigger.</li>
-      <li>Look at the second upper corner. When its measured marker appears, check the outline and pull the trigger again. The markers are calculated from the measured surfaces, not your pointer position.</li>
-      <li>Add only the walls you want. Use Undo or Cancel to correct a selection and Done to finish. The Walls button cycles diagnostic views.</li>
+      <li>Look at the other upper corner of the same wall. When its measured marker appears, check the outline and pull the trigger again. The markers are calculated from the measured surfaces, not your pointer position.</li>
+      <li>Add only the walls you want. Click an existing measured corner to reuse it. Use Undo or Cancel to correct a selection and Done to finish. The Walls button cycles diagnostic views.</li>
     </ol>
     <p class="row"><button id="start">Enter mixed reality</button><label>Tracking <select id="space"><option value="unbounded">Unbounded</option><option value="local-floor">Local floor</option></select></label></p>
     <p class="muted">Your floor plan is not modified. Native scene permissions are optional; live depth is used for measurements.</p>
@@ -28,12 +28,12 @@
   <section id="result" class="panel" hidden>
     <h2>Reconstructed room</h2><p id="summary" class="muted"></p>
     <canvas id="map" width="760" height="500" aria-label="Top-down reconstruction"></canvas>
-    <p class="legend"><span style="--color:#9caaa5">Observed candidates</span><span style="--color:#08785d">Added walls</span><span style="--color:#d07818">Unresolved ends</span></p>
+    <p class="legend"><span style="--color:#9caaa5">Observed depth</span><span style="--color:#08785d">Measured walls</span><span id="recorded-legend" hidden style="--color:#56706b">Saved originals (dashed)</span><span style="--color:#d07818">Unresolved ends</span></p>
     <label for="notes">Measurement notes (optional)</label><textarea id="notes" placeholder="Alignment issues or observations"></textarea>
     <button id="download">Download diagnostic recording</button>
   </section>
   <section class="panel">
-    <h2>Replay a recording</h2><p class="muted">Reconstruct an existing Wall Lab capture with the new algorithm. All processing stays on this device.</p>
+    <h2>Replay a recording</h2><p class="muted">Re-measure the saved walls from their captured depth and compare against the original estimates. All processing stays on this device.</p>
     <input type="file" id="recording" accept=".zip,application/zip">
   </section>
   <p id="status" role="status" class="muted"></p>
