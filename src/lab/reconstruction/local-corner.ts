@@ -17,6 +17,8 @@ export interface MeasuredCorner {
   // endpoints do not need an estimated wall plane; two confirmed points define it.
   normals: [Normal, Normal] | null;
   source?: 'rgb' | 'aim';
+  /** Session-relative shutter time of the last corroborated RGB junction. */
+  observedAt?: number;
 }
 export interface CornerFitTrace {
   attempts: {aim:Point; counts:Record<string,number>; planes?:{normal:Normal;offset:number;support:number}[]; rejected:Record<string,number>; winner?:{offsets:number[];residuals:number[];support:number[];split:Point[];outside:number;score:number}}[];

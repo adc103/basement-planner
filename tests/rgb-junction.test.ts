@@ -50,13 +50,22 @@ describe('RGB ceiling junction',()=>{
     }
     expect(rgbJunction(luma(rgba,w,h),view,corner)).toBeNull();
   });
-  it('requires corroborating shutters, rejects distant jumps and expires evidence',()=>{
+  it('requires corroborating shutters and keeps the last measured corner through loss of camera coverage',()=>{
     const track=new VisualCornerTrack();
     expect(track.add(0,[1,2.4,2])).toBeNull();
     expect(track.add(150,[1.02,2.4,1.98])).toBeNull();
     expect(track.add(300,[.98,2.4,2.01])).toMatchObject({point:[1,2.4,2],normals:null,source:'rgb'});
-    expect(track.add(450,[1.8,2.4,1.7])?.point).toEqual([1,2.4,2]);
-    expect(track.get(1600)).toBeNull();
-    track.reset();expect(track.get(301)).toBeNull();
+    expect(track.add(450,[1.8,2.4,1.7])).toBeNull();
+    // A corner near the top of the camera image can disappear for seconds,
+    // even as the controller keeps pointing at that physical junction.
+    expect(track.get([1.05,2.4,2.08])).toMatchObject({point:[1,2.4,2],observedAt:300});
+    expect(track.get([1.8,2.4,1.7])).toBeNull();
+    expect(track.add(7500,[1.02,2.4,2.01])?.point).toEqual([1,2.4,2]);
+    // Only a corroborated new corner can replace the last one.
+    expect(track.add(8000,[3,2.4,2])).toBeNull();
+    expect(track.add(8150,[3,2.4,2])).toBeNull();
+    expect(track.add(8300,[3,2.4,2])?.point).toEqual([3,2.4,2]);
+    expect(track.get([1,2.4,2])).toBeNull();
+    track.reset();expect(track.get([3,2.4,2])).toBeNull();
   });
 });
