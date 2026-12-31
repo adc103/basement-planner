@@ -1,7 +1,6 @@
 /**
  * What is drawn of a wall's line, kept apart from what is measured. Depth pictures arrive a few times a second and each
- * moves the measured line a little; the drawn one glides there, so nothing on the wall jumps. Where the hand points on
- * it is worked out from the drawn line every frame, so it never waits for a picture. Meters, x and z.
+ * moves the measured line a little; the drawn one glides there, so nothing on the wall jumps. Ray intersections with this drawn line are used for label placement. Meters, x and z.
  */
 import type { P2 } from './line-room.js';
 

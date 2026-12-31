@@ -1,6 +1,6 @@
 /** The selected strip owns the wall. Parallel strips can corroborate it and
  * see around obstacles, but never vote a different face into place. Meters, Y up. */
-import type { DepthView } from './depth-decode.js';
+import { wallAt, type DepthView } from './depth-decode.js';
 
 /** Half the band's height. */
 const BAND = 0.08;
@@ -334,4 +334,14 @@ export class LineFit {
     const l = Math.hypot(1, this.b), n: [number, number] = [(nx - this.b * ux) / l, (nz - this.b * uz) / l];
     return { a: p(t0), b: p(t1), n, at: p((t0 + t1) / 2), next: [far(this.side[0]), far(this.side[1])] };
   }
+}
+
+/** Estimate a guide at the actual depth point. No previously fitted wall
+ * or room geometry participates in picking the next face. */
+export function fitWallAt(v: DepthView, at: [number,number,number], eye: ArrayLike<number>, roof: number, planes: boolean) {
+  const wall = wallAt(v,at,eye,.25,planes ? selectedBand(at[1],roof) : undefined);
+  if (!wall) return null;
+  const fit = new LineFit(at,wall.n,roof,false,[],planes);
+  fit.add(v);
+  return fit.span() >= .3 ? fit.line() : null;
 }

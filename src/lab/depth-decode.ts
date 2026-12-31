@@ -56,27 +56,33 @@ export function floorFit(v: DepthView): number {
   return all ? (floor - under) / all : 0;
 }
 
-/**
- * How far along a ray (meters) it meets the real surface in a depth picture, stepping 1 cm at a time; null when the
- * picture has nothing there. The picture should be from the same moment, the head held still.
- */
+/** Intersect the controller ray with the latest measured depth image.
+ * The march finds pixels; the returned distance is the actual depth
+ * intersection in that pixel. Occluded space is not a surface. */
 export function rayHitDepth(v: DepthView, o: ArrayLike<number>, d: ArrayLike<number>, maxT = 6): number | null {
-  const { width: w, height: h, projection: p, pose: m } = v;
-  // The picture's camera from the room: the inverse of a rigid pose.
-  const cam = (x: number, y: number, z: number) => {
-    const X = x - m[12]!, Y = y - m[13]!, Z = z - m[14]!;
-    return [m[0]! * X + m[1]! * Y + m[2]! * Z, m[4]! * X + m[5]! * Y + m[6]! * Z, m[8]! * X + m[9]! * Y + m[10]! * Z] as const;
-  };
-  let inView = false;
-  for (let t = 0.15; t <= maxT; t += 0.01) {
-    const [x, y, z] = cam(o[0]! + d[0]! * t, o[1]! + d[1]! * t, o[2]! + d[2]! * t);
-    const ahead = -z;
-    if (ahead < 0.1) continue;
-    const c = Math.floor((((p[0]! * x) / ahead - p[8]!) + 1) / 2 * w), r = Math.floor((1 - ((p[5]! * y) / ahead - p[9]!)) / 2 * h);
-    if (c < 0 || r < 0 || c >= w || r >= h) { if (inView) return null; continue; }
-    inView = true;
-    const s = v.depth[r * w + c]!;
-    if (s > 0 && ahead >= s) return t;
+  const { width: w, height: h, projection: p, pose: m, depth } = v;
+  const X = o[0] - m[12], Y = o[1] - m[13], Z = o[2] - m[14];
+  const ox = m[0]*X + m[1]*Y + m[2]*Z, oy = m[4]*X + m[5]*Y + m[6]*Z;
+  const oz = -(m[8]*X + m[9]*Y + m[10]*Z);
+  const dx = m[0]*d[0] + m[1]*d[1] + m[2]*d[2], dy = m[4]*d[0] + m[5]*d[1] + m[6]*d[2];
+  const dz = -(m[8]*d[0] + m[9]*d[1] + m[10]*d[2]);
+  if (dz <= 0) return null;
+  let previous = -1;
+  for (let t = .15; t <= maxT; t += .01) {
+    const ahead = oz + dz*t;
+    if (ahead < .1) continue;
+    const c = Math.floor((1 - p[8] + p[0]*(ox + dx*t)/ahead)*w/2);
+    const r = Math.floor((1 + p[9] - p[5]*(oy + dy*t)/ahead)*h/2);
+    if (c < 0 || r < 0 || c >= w || r >= h) continue;
+    const index = r*w + c;
+    if (index === previous) continue;
+    previous = index;
+    const s = depth[index], hit = (s - oz)/dz;
+    if (!(s > 0 && hit >= .15 && hit <= maxT)) continue;
+    // The ray must meet this pixel at its measured distance, not merely
+    // pass behind it when the view ray crosses another object's edge.
+    if (Math.floor((1 - p[8] + p[0]*(ox + dx*hit)/s)*w/2) === c &&
+        Math.floor((1 + p[9] - p[5]*(oy + dy*hit)/s)*h/2) === r) return hit;
   }
   return null;
 }
