@@ -113,9 +113,9 @@ export class Replay {
       f.add(v);
       if (f.span() >= SHORTEST) {
         this.cloud.fill(v,...f.strip);
-        const seed = refineEnds(f.line(),this.current ?? null), line = this.current = s.solve(seed,this.cloud,at);
+        const seed = refineEnds(f.line(),this.current ?? null), line = this.current = this.room.complete(s.solve(seed,this.cloud,at));
         const shown = this.room.preview(line), ok = confirmations(line,shown,f.confirmed(),s);
-        if (!editing) this.watch.observe([shown.a,shown.b],ok,at,head);
+        if (!editing) this.watch.observe([shown.a,shown.b],ok,at,head,line.surveyed ? shown.corners : undefined);
         if (!blocked && !editing && this.watch.both && !line.fixed) {
           this.room.add(line); this.placements[this.placements.length-1] = true; this.locked = { at, line }; this.fit = undefined;
           this.stage = 'Auto lock';

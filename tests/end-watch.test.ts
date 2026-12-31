@@ -57,3 +57,22 @@ it('does not count a single direction for both ends of a narrow wall', () => {
   expect(w.held).toEqual([1, 0]);
   expect(w.both).toBe(false);
 });
+
+it('looks only at the unknown end when a locked wall establishes its neighbor', () => {
+  const w = new EndWatch();
+  for (let t=0;t<400;t+=100) w.observe(ends,[true,true],t,head(-45),[true,false]);
+  expect(w.held).toEqual([1,1]);
+  expect(w.both).toBe(true);
+});
+
+it('locks after four stable frames when both intersections are known', () => {
+  const w = new EndWatch();
+  for (let t=0;t<300;t+=100) w.observe(ends,[true,true],t,head(0),[true,true]);
+  expect(w.held).toEqual([1,1]);
+  expect(w.both).toBe(false);
+  w.observe(ends,[true,true],300,head(0),[true,true]);
+  expect(w.both).toBe(true);
+  w.observe(ends,[true,true],400,head(0),[false,true]);
+  expect(w.held).toEqual([0,1]);
+  expect(w.both).toBe(false);
+});
