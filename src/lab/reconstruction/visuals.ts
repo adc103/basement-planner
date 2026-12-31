@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial,
+  BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial,
   PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from '@iwsdk/core';
 import { Stroke } from '../stroke.js';
@@ -13,17 +13,16 @@ export const length=(w:Wall)=>Math.hypot(w.a[0]-w.b[0],w.a[1]-w.b[1]);
  * explicitly unresolved, including the height of a partially seen wall. */
 export class WallOutline {
   readonly root=new Group();
-  private readonly fill=new Mesh(new PlaneGeometry(1,1),new MeshBasicMaterial({
+  private readonly fill=new Mesh(new BufferGeometry(),new MeshBasicMaterial({
     color:MINT,transparent:true,opacity:.07,depthTest:false,depthWrite:false,side:DoubleSide,toneMapped:false,
   }));
   private readonly edges=Array.from({length:4},()=>new Stroke(MINT,21));
   private readonly n=new Vector3();
   private readonly corners=Array.from({length:4},()=>new Vector3());
-  private readonly m=new Matrix4();
-  private readonly x=new Vector3();
-  private readonly y=new Vector3();
+  private readonly positions=new BufferAttribute(new Float32Array(12),3);
   constructor(){
-    this.fill.matrixAutoUpdate=false;this.fill.frustumCulled=false;this.fill.renderOrder=5;
+    this.fill.geometry.setAttribute('position',this.positions);this.fill.geometry.setIndex([0,1,2,0,2,3]);
+    this.fill.frustumCulled=false;this.fill.renderOrder=5;
     this.root.add(this.fill,...this.edges.map(s=>s.mesh));this.root.visible=false;
   }
   set(w:Wall|null, locked=false){
@@ -31,17 +30,16 @@ export class WallOutline {
     if(!w)return;
     const [a,b,c,d]=this.corners;
     a.set(w.a[0],w.bottom.y,w.a[1]); b.set(w.b[0],w.bottom.y,w.b[1]);
-    c.set(w.b[0],w.top.y,w.b[1]); d.set(w.a[0],w.top.y,w.a[1]);
-    this.n.set(w.n[0],0,w.n[1]);this.x.subVectors(b,a);this.y.subVectors(d,a);
-    this.fill.matrix.copy(this.m.makeBasis(this.x,this.y,this.n).setPosition((a.x+c.x)/2,(a.y+c.y)/2,(a.z+c.z)/2));
-    this.fill.matrixWorldNeedsUpdate=true;this.fill.material.color.setHex(locked?MINT:BLUE);
+    c.set(w.b[0],w.topEnds?.[1]??w.top.y,w.b[1]); d.set(w.a[0],w.topEnds?.[0]??w.top.y,w.a[1]);
+    this.n.set(w.n[0],0,w.n[1]);
+    for(let i=0;i<4;i++){const p=this.corners[i];this.positions.setXYZ(i,p.x,p.y,p.z);}
+    this.positions.needsUpdate=true;this.fill.material.color.setHex(locked?MINT:BLUE);
     this.fill.material.opacity=locked?.10:.055;
-    const points=[a,b,c,d],known=[w.bottom.measured,w.ends[1].kind!=='observed',w.top.measured,w.ends[0].kind!=='observed'];
     for(let i=0;i<4;i++){
-      const s=this.edges[i],verified=known[i];
+      const s=this.edges[i],verified=i===0?w.bottom.measured:i===2?w.top.measured:w.ends[i===1?1:0].kind!=='observed';
       s.color(verified?MINT:AMBER)
         .set('dash',verified?0:.055).set('gap',verified?0:.035)
-        .place(points[i],points[(i+1)%4],this.n,locked?.0035:.004);
+        .place(this.corners[i],this.corners[(i+1)%4],this.n,locked?.0035:.004);
     }
   }
   dispose(){this.root.removeFromParent();this.fill.geometry.dispose();this.fill.material.dispose();for(const s of this.edges)s.dispose();}

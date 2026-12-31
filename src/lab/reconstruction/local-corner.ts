@@ -17,6 +17,7 @@ export interface MeasuredCorner {
 }
 type Sample = { x: number; y: number; z: number; nx: number; nz: number; w: number; view: number };
 type Plane = { nx: number; nz: number; d: number; points: Sample[] };
+type RoofSample = {y:number;view:number;x:number;z:number};
 const RANGE = 1.10, ROOF_RANGE = 1.6, CELL = .045, BAND = .38, INLIER = .026;
 const median = (v: number[]) => (v.sort((a,b)=>a-b), v[Math.floor(v.length/2)]);
 const distance = (p: Sample, q: Plane) => p.x*q.nx+p.z*q.nz-q.d;
@@ -38,7 +39,7 @@ export function cornerFrame(id:number, vertical:SurfaceSample[], horizontal:Poin
 /** Equal spatial cells per independent view. Do not let a single dense
  * near-camera patch or a noisy curtain dominate the local wall fit. */
 function local(frames:readonly CornerFrame[], aim:Point) {
-  const walls:Sample[]=[], roof:{y:number;view:number;x:number;z:number}[]=[];
+  const walls:Sample[]=[], roof:RoofSample[]=[];
   for(const f of frames){
     const cells=new Map<string,Sample>();
     for(let k=0;k<f.walls.length;k+=6){
@@ -148,40 +149,49 @@ function arm(p:Plane, other:Plane, x:number,z:number,y:number):Plane|null{
   return fit(clean,p);
 }
 
-function validate(a:Plane,b:Plane, roof:{y:number;view:number;x:number;z:number}[], y:number):MeasuredCorner|null{
-  const point=intersect(a,b);
+/** Fit the third (level ceiling) plane to the actual local observations.
+ * Gravity supplies its normal; the measured median supplies its offset.
+ * Neither the pointer nor the broad room height supplies the result. */
+function roofHeight(points:RoofSample[]):number|null {
+  if(points.length<10)return null;
+  const y=median(points.map(p=>p.y));
+  return median(points.map(p=>Math.abs(p.y-y)))<=.018?y:null;
+}
+
+function validate(a:Plane,b:Plane,roof:RoofSample[]):MeasuredCorner|null{
+  // The first two planes are constrained vertical by gravity, not to 90°
+  // relative to one another. Evaluate the fitted third plane at their join.
+  const junction=(pa:Plane|null,pb:Plane|null,levels:RoofSample[]):Point|null=>{
+    if(!pa||!pb)return null;
+    const v=intersect(pa,pb);
+    if(!v)return null;
+    const y=roofHeight(levels);
+    return y===null?null:[v[0],y,v[1]];
+  };
+  const point=junction(a,b,roof);
   if(!point)return null;
-  const [x,z]=point;
-  // Fit both planes and the ceiling again on disjoint sets of actual views.
-  // Confidence comes from their agreement, not from how many pixels a fit used.
-  // Each surface can be visible in different keyframes. Split its own
-  // observations rather than requiring the same two frames to see all three.
+  // Repeat fits on different observed keyframes of each surface.
+  // This measures repeatability, not absolute sensor accuracy.
   const split=<T extends {view:number}>(points:T[]):[T[],T[]]=>{
     const ids=[...new Set(points.map(p=>p.view))].sort((a,b)=>a-b);
     const even=new Set(ids.filter((_,i)=>i%2===0));
     return [points.filter(p=>even.has(p.view)),points.filter(p=>!even.has(p.view))];
   };
   const as=split(a.points),bs=split(b.points),rs=split(roof);
-  const independent=(group:0|1):Point|null=>{
-    const pa=fit(as[group],a),pb=fit(bs[group],b),levels=rs[group];
-    if(!pa||!pb||levels.length<10)return null;
-    const v=intersect(pa,pb);
-    if(!v)return null;
-    return [v[0],median(levels.map(p=>p.y)),v[1]];
-  };
-  const first=independent(0),second=independent(1);
+  const first=junction(fit(as[0],a),fit(bs[0],b),rs[0]);
+  const second=junction(fit(as[1],a),fit(bs[1],b),rs[1]);
   if(!first||!second)return null;
   const spread=Math.hypot(first[0]-second[0],first[1]-second[1],first[2]-second[2]);
   if(spread>.035)return null;
   for(const p of [a,b]){
     if(median(p.points.map(s=>Math.abs(distance(s,p))))>.018)return null;
   }
-  return {point:[x,y,z],spread,views:Math.min(new Set(a.points.map(p=>p.view)).size,new Set(b.points.map(p=>p.view)).size,new Set(roof.map(p=>p.view)).size),normals:[[a.nx,a.nz],[b.nx,b.nz]]};
+  return {point,spread,views:Math.min(new Set(a.points.map(p=>p.view)).size,new Set(b.points.map(p=>p.view)).size,new Set(roof.map(p=>p.view)).size),normals:[[a.nx,a.nz],[b.nx,b.nz]]};
 }
 
 /** The aim only limits where to search. No global wall candidates, saved
  * corners, inferred bounds or pointer coordinates enter the result. */
-function solveLocal(frames:readonly CornerFrame[], aim:Point, prior?:MeasuredCorner):MeasuredCorner|null {
+function solveLocal(frames:readonly CornerFrame[], aim:Point):MeasuredCorner|null {
   if(frames.length<2)return null;
   const {walls,roof}=local(frames,aim);
   if(walls.length<40||roof.length<30)return null;
@@ -190,11 +200,7 @@ function solveLocal(frames:readonly CornerFrame[], aim:Point, prior?:MeasuredCor
   const ceiling=roof.filter(p=>Math.abs(p.y-h)<.025);
   if(ceiling.length<30)return null;
   const y=median(ceiling.map(p=>p.y));
-  const ps:Plane[]=prior?prior.normals.flatMap(([nx,nz])=>{
-    const seed:Plane={nx,nz,d:nx*prior.point[0]+nz*prior.point[2],points:[]};
-    const p=fit(walls.filter(s=>matches(s,seed)),seed);
-    return p?[p]:[];
-  }):planes(walls,y);
+  const ps=planes(walls,y);
   let best:MeasuredCorner|null=null,score=Infinity;
   for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
     const a=ps[i],b=ps[j],rough=intersect(a,b);
@@ -206,13 +212,8 @@ function solveLocal(frames:readonly CornerFrame[], aim:Point, prior?:MeasuredCor
     const localRoof=ceiling.filter(p=>Math.abs(p.x*aa.nx+p.z*aa.nz-aa.d)>.085&&
       Math.abs(p.x*bb.nx+p.z*bb.nz-bb.d)>.085&&Math.hypot(p.x-v[0],p.z-v[1])<ROOF_RANGE);
     if(localRoof.length<20)continue;
-    const height=median(localRoof.map(p=>p.y));
-    // Use the already measured, broadly supported ceiling plane. The
-    // local ceiling samples must corroborate it; mixed pixels by a seam
-    // must not pull the height of the whole wall up or down.
-    if(Math.abs(height-aim[1])>.035)continue;
-    const result=validate(aa,bb,localRoof,aim[1]);
-    if(!result)continue;
+    const result=validate(aa,bb,localRoof);
+    if(!result||Math.abs(result.point[1]-aim[1])>.10)continue;
     // A real ceiling-to-wall junction cannot have observed ceiling
     // extending *through* the wall. This separates curtains/foreground
     // planes from the structural face, even if both fit extremely well.
@@ -236,11 +237,12 @@ function solveLocal(frames:readonly CornerFrame[], aim:Point, prior?:MeasuredCor
 /** Re-centre the fit on the measured junction once, so moving the pointer
  * within a corner's selection region doesn't change the measurement window. */
 export function measureCorner(frames:readonly CornerFrame[], aim:Point):MeasuredCorner|null {
-  const seed:Point=[Math.round(aim[0]/.20)*.20,aim[1],Math.round(aim[2]/.20)*.20];
+  const seed:Point=[Math.round(aim[0]/.25)*.25,Math.round(aim[1]/.025)*.025,Math.round(aim[2]/.25)*.25];
   const first=solveLocal(frames,seed);
   if(!first)return null;
-  const refined=solveLocal(frames,first.point,first);
-  if(!refined||Math.hypot(refined.point[0]-first.point[0],refined.point[2]-first.point[2])>.045||
-    Math.hypot(refined.point[0]-aim[0],refined.point[2]-aim[2])>.40)return null;
-  return refined;
+  const center:Point=[Math.round(first.point[0]/.25)*.25,seed[1],Math.round(first.point[2]/.25)*.25];
+  const measured=center[0]===seed[0]&&center[2]===seed[2]?first:solveLocal(frames,center);
+  if(!measured||Math.hypot(measured.point[0]-first.point[0],measured.point[2]-first.point[2])>.15||
+    Math.hypot(measured.point[0]-aim[0],measured.point[2]-aim[2])>.40)return null;
+  return measured;
 }

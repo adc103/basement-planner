@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RoomMap, pickWall, selectedWall, type Point } from '../src/lab/reconstruction/room-map.js';
+import { RoomMap, type Point } from '../src/lab/reconstruction/room-map.js';
 import type { DepthView } from '../src/lab/depth-decode.js';
 
 type P2=[number,number];
@@ -31,63 +31,27 @@ function frame(yaw:number,x=0,z=0,pitch=.12,fov=.95,curtain=false,polygon=box,cu
   }
   return {width:size,height:size,projection,pose,depth};
 }
-const sweep=(curtain=false,polygon=box)=>{
-  const room=new RoomMap();
-  // Nobody has selected or added a wall. Look along both existing returns
-  // and at the exposed upper surface from several viewpoints.
-  const views=[0,.55,-.55,.85,-.85,0];
-  for(let i=0;i<views.length;i++)room.add(frame(views[i],i%2?.12:-.12,0,.17,.82,curtain,polygon),i*200);
-  return room;
-};
-
-describe('passive architectural reconstruction',()=>{
-  it('discovers the wall and both return planes before any wall is added',()=>{
-    const room=sweep(),w=pickWall(room.snapshot.walls,[0,2.05,-2]);
-    expect(w).not.toBeNull();
-    expect(w!.ready).toBe(true);
-    expect(w!.ends.map(e=>e.kind)).toEqual(['intersection','intersection']);
-    expect(Math.hypot(w!.a[0]-w!.b[0],w!.a[1]-w!.b[1])).toBeCloseTo(4,1);
-    expect(w!.d).toBeCloseTo(-2,2);
-    expect(w!.bottom.y).toBeCloseTo(0,1);
-    expect(w!.top.y).toBeCloseTo(2.4,2);
-    expect(w!.top.measured).toBe(true);
+describe('bounded depth observations',()=>{
+  it('records observed depth and actual ceiling/floor without inventing wall boundaries',()=>{
+    const room=new RoomMap();
+    for(const [i,yaw] of [0,.55,-.55,.85,-.85,0].entries())
+      room.add(frame(yaw,i%2?.12:-.12,0,.17,.82),i*200);
+    expect(room.snapshot.frames).toBe(6);
+    expect(room.snapshot.observed.length).toBeGreaterThan(30);
+    expect(room.snapshot.horizontal.find(h=>h.ceiling&&h.views>=2)?.y).toBeCloseTo(2.4,2);
+    expect(room.snapshot.horizontal.find(h=>!h.ceiling&&h.views>=2)?.y).toBeCloseTo(0,2);
   });
-  it('does not complete an unobserved end or turn repeated stationary images into independent views',()=>{
-    const room=new RoomMap(), v=frame(0,0,0,0,2.2);
+  it('does not turn stationary images into separate observations',()=>{
+    const room=new RoomMap(),v=frame(0,0,0,0,2.2);
     for(let i=0;i<12;i++)room.add(v,i*200);
     expect(room.snapshot.frames).toBe(1);
-    const w=pickWall(room.snapshot.walls,[0,1.6,-2]);
-    expect(w).not.toBeNull();
-    expect(w!.ready).toBe(false);
-    expect(w!.ends.every(e=>e.kind==='observed')).toBe(true);
+    expect(room.cornerAt([-2,2.4,-2])).toBeNull();
   });
-  it('preserves a real upper-wall hit above a foreground curtain without snapping a curtain hit through it',()=>{
-    const room=sweep(true);
-    const wall=pickWall(room.snapshot.walls,[0,2.15,-2]);
-    expect(wall).not.toBeNull();
-    expect(wall!.d).toBeCloseTo(-2,1);
-    expect(wall!.top.y).toBeCloseTo(2.4,1);
-    expect(wall!.top.measured).toBe(true);
-    expect(Math.hypot(wall!.a[0]-wall!.b[0],wall!.a[1]-wall!.b[1])).toBeGreaterThan(3.7);
-    const curtain=pickWall(room.snapshot.walls,[0,1.4,-1.7]);
-    expect(curtain?.plane).not.toBe(wall!.plane);
-    expect(selectedWall(room.snapshot.walls,wall!.plane,[0,1.4,-1.7])).toBeNull();
-  });
-  it('does not invent a right angle in a trapezoid room',()=>{
-    const room=sweep(false,[[-2,-2],[2,-2],[2.8,2],[-2,2]]);
-    const w=pickWall(room.snapshot.walls,[0,2.1,-2]);
-    expect(w).not.toBeNull();
-    expect(w!.ends.every(e=>e.kind==='intersection')).toBe(true);
-    const side=room.snapshot.walls.find(q=>q.plane===w!.ends[0].neighbor);
-    expect(side).toBeDefined();
-    expect(Math.abs(side!.n[0])).toBeGreaterThan(.9);
-    expect(Math.abs(side!.n[1])).toBeGreaterThan(.1);
-  });
-  it('does not use a saved scene plane to create a wall in the absence of live evidence',()=>{
+  it('saved scene data is strictly diagnostic, not a source of corners',()=>{
     const room=new RoomMap();
     room.setScene([{label:'wall',points:[[-2,0,-2],[-2,2.4,-2],[2,2.4,-2],[2,0,-2]]}],1);
     room.add(frame(0,0,0,0,2.5),0);
-    expect(pickWall(room.snapshot.walls,[1.9,1.6,-2])).toBeNull();
+    expect(room.cornerAt([-2,2.4,-2])).toBeNull();
     expect(room.snapshot.scene).toHaveLength(1);
   });
 });
@@ -123,6 +87,24 @@ describe('local three-plane corners',()=>{
       expect(measured).not.toBeNull();
       expect(pointError(measured!.point,expected)).toBeLessThan(.015);
       expect(measured!.views).toBeGreaterThanOrEqual(2);
+    }
+  });
+  it('keeps the fitted junction stable under small changes in the aim',()=>{
+    const room=scan(true,true), corner:Point=[-2,2.4,-2];
+    const first=room.cornerAt(corner);
+    expect(first).not.toBeNull();
+    for(const [x,z] of [[.14,0],[-.14,0],[0,.14],[0,-.14]]){
+      const measured=room.cornerAt([corner[0]+x,corner[1]+.003,corner[2]+z]);
+      expect(measured).not.toBeNull();
+      expect(pointError(measured!.point,first!.point)).toBeLessThan(.015);
+    }
+  });
+  it('fits the local ceiling rather than returning the rough search height',()=>{
+    const room=scan();
+    for(const y of [2.35,2.43]){
+      const measured=room.cornerAt([-1.9,y,-1.9]);
+      expect(measured).not.toBeNull();
+      expect(measured!.point[1]).toBeCloseTo(2.4,2);
     }
   });
   it('rejects foreground curtain depth and stays within 2 cm under noisy multi-view depth',()=>{
