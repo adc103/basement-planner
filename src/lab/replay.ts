@@ -24,12 +24,12 @@ export function unpack(input: Uint8Array) {
   const files = unzipSync(input, { filter(f) {
     if (!['walls.json','depth.bin'].includes(f.name)) return false;
     size += f.originalSize;
-    if (size > 110 * 1024 * 1024) throw Error('Recording too large');
+    if (size > 150 * 1024 * 1024) throw Error('Recording too large');
     return true;
   } });
   const meta: Recording = JSON.parse(strFromU8(files['walls.json']));
   const data = files['depth.bin'];
-  if (!data || !Array.isArray(meta.pictures) || (!meta.pictures.length && (meta as Recording&{schema?:string}).schema!=='room-map-3-rgb') || meta.pictures.length > 900 || !Array.isArray(meta.events))
+  if (!data || !Array.isArray(meta.pictures) || (!meta.pictures.length && !['room-map-3-rgb','mesh-wall-1-rgb'].includes((meta as Recording&{schema?:string}).schema??'')) || meta.pictures.length > 900 || !Array.isArray(meta.events))
     throw Error('Missing wall frames');
   for (const f of meta.pictures) {
     if (![f.width,f.height,f.start].every(Number.isInteger) || f.width < 1 || f.height < 1 ||

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex">
   <link rel="icon" href="data:,">
-  <title>Wall Lab · Corner placement</title>
+  <title>Wall Lab · Mesh reconstruction</title>
   <style>
     :root{color-scheme:light;font:16px/1.5 system-ui,sans-serif;background:#edf3f0;color:#152e29}
     *{box-sizing:border-box}body{margin:0}main{max-width:740px;margin:auto;padding:36px 22px 65px}h1{font-size:34px;line-height:1.1;margin:0 0 10px}h2{font-size:21px;margin:0 0 12px}p{margin:8px 0 16px}.muted{color:#536c66}.panel{background:#fff;border:1px solid #d2dfd9;border-radius:18px;padding:22px;margin:20px 0}.primary,button{font:600 16px system-ui,sans-serif;padding:13px 20px;border-radius:10px;border:0;background:#14694f;color:white;cursor:pointer}button:disabled{opacity:.5}a{color:#14694f}label,select,input{font:inherit}select{padding:7px 10px;border:1px solid #c0d1c9;border-radius:8px;background:white}ol{padding-left:22px;margin:0}li{padding:5px 0}input[type=file]{width:100%;max-width:100%}button{max-width:100%;overflow-wrap:anywhere}textarea{font:inherit;width:100%;height:88px;border:1px solid #c0d1c9;border-radius:8px;padding:10px;resize:vertical}canvas{width:100%;height:auto;border-radius:10px;border:1px solid #dee7e1}#status{min-height:24px}.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:#536c66}.legend span:before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--color)}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -13,14 +13,14 @@
 </head>
 <body><main>
   <h1>Wall Lab</h1>
-  <p class="muted">Measure individual walls on Quest by confirming their two upper corners.</p>
+  <p class="muted">Build a mesh of the space and choose the walls you want to add.</p>
   <section class="panel">
     <h2>Add a wall</h2>
     <ol>
-      <li>Look toward a clear patch of ceiling until the headset measures its height.</li>
-      <li>Aim the dot at the first upper corner and pull the trigger. Mint means it has snapped to a measured corner; orange means you are aiming directly.</li>
-      <li>Look at the other upper corner of the same wall. Check the outline and pull the trigger again. RGB assists the aim where a junction is visible; depth provides the ceiling height.</li>
-      <li>Add only the walls you want. Click an existing measured corner to reuse it. Use Undo or Cancel to correct a selection and Done to finish. The Walls button cycles diagnostic views.</li>
+      <li>Look at an exposed section of a wall, preferably above furniture. Live depth builds a mesh; matching saved Meta room mesh geometry can extend its measured face.</li>
+      <li>Aim at the wall and check the proposed outline. Solid ends meet another measured face; dashed ends are the observed extent, not a confirmed corner.</li>
+      <li>Pull the trigger to add the visible wall. Look around to gather more geometry if the outline is incomplete; you do not need to scan an entire room.</li>
+      <li>Use Undo to remove a wall, Walls to cycle the diagnostic views, or Done to finish. Mesh view shows live (gold) and saved Meta mesh (blue).</li>
     </ol>
     <p class="row"><button id="start">Enter mixed reality</button><label>Tracking <select id="space"><option value="unbounded">Unbounded</option><option value="local-floor">Local floor</option></select></label></p>
     <p class="muted">Your floor plan is not modified. Allow camera access to record RGB alongside depth for alignment diagnostics. Images stay on your device and are included only when you download the recording.</p>
@@ -29,12 +29,12 @@
     <h2>Reconstructed room</h2><p id="summary" class="muted"></p>
     <canvas id="map" width="760" height="500" aria-label="Top-down reconstruction"></canvas>
     <p class="legend"><span style="--color:#9caaa5">Observed depth</span><span style="--color:#08785d">Measured walls</span><span id="recorded-legend" hidden style="--color:#56706b">Saved originals (dashed)</span><span style="--color:#d07818">Unresolved ends</span></p>
-    <section id="photo-review" hidden><h2>RGB alignment review</h2><p id="photo-final-label" hidden><label><input type="checkbox" id="photo-final-walls"> Show final walls on every recorded image</label></p><canvas id="photo" width="640" height="480"></canvas><p id="photo-caption" class="muted"></p><canvas id="photo-depth" width="320" height="320" style="max-width:320px" aria-label="Calibrated depth and predicted corner"></canvas><p id="photo-depth-caption" class="muted"></p><label for="photo-index">Recorded image</label> <input id="photo-index" type="range" min="0" max="0" step="1" style="width:100%"></section>
+    <section id="photo-review" hidden><h2>RGB alignment review</h2><p id="photo-final-label" hidden><label><input type="checkbox" id="photo-final-walls"> Show final walls on every recorded image</label></p><p id="photo-mesh-label" hidden><label><input type="checkbox" id="photo-mesh-candidates"> Show measured mesh candidates (gold)</label></p><p id="photo-native-label" hidden><label><input type="checkbox" id="photo-native-mesh"> Show saved scene triangles (blue, sampled display)</label></p><canvas id="photo" width="640" height="480"></canvas><p id="photo-caption" class="muted"></p><canvas id="photo-depth" width="320" height="320" style="max-width:320px" aria-label="Calibrated depth and predicted corner"></canvas><p id="photo-depth-caption" class="muted"></p><label for="photo-index">Recorded image</label> <input id="photo-index" type="range" min="0" max="0" step="1" style="width:100%"></section>
     <label for="notes">Measurement notes (optional)</label><textarea id="notes" placeholder="Alignment issues or observations"></textarea>
     <button id="download">Download diagnostic recording</button>
   </section>
   <section class="panel">
-    <h2>Replay a recording</h2><p class="muted">Replay the captured sensor data and inspect predicted corners against RGB photos. All processing stays on this device.</p>
+    <h2>Replay a recording</h2><p class="muted">Replay captured mesh and depth observations and inspect wall outlines against RGB photos. All processing stays on this device.</p>
     <input type="file" id="recording" accept=".zip,application/zip">
   </section>
   <p id="status" role="status" class="muted"></p>

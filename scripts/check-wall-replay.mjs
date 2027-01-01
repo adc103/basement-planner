@@ -43,12 +43,13 @@ async function checkImmersiveRendering(lab) {
     const timer=setInterval(()=>{if(cameraStream.getVideoTracks()[0].readyState==='ended'){clearInterval(timer);return;}ctx.fillStyle='#d7bf9d';ctx.fillRect(10,10,5,5);},100);
     Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>cameraStream});
     const config=IWER.metaQuest3;
-    const device=new IWER.XRDevice({...config,supportedFeatures:[...new Set([...config.supportedFeatures,'depth-sensing'])]});
+    const device=new IWER.XRDevice({...config,supportedFeatures:[...new Set([...config.supportedFeatures,'depth-sensing','mesh-detection'])]});
     device.installRuntime({forceInstall:true});
     device.position.set(0,1.6,0);
     device.quaternion.set(0,0,0,1);
     device.primaryInputMode='controller';
-    const probe=window.wallLabProbe={device,draws:0,status:'',title:'',depth:false,depthFrames:0};
+    const probe=window.wallLabProbe={device,draws:0,status:'',title:'',detail:'',depth:false,depthFrames:0,meshes:new Set()};
+    Object.defineProperty(IWER.XRFrame.prototype,'detectedMeshes',{configurable:true,get:()=>probe.meshes});
     // Feed actual CPU depth through the same XRFrame path used on a headset,
     // including the projection and view pose (not a precomputed wall).
     Object.defineProperty(IWER.XRSession.prototype,'depthUsage',{configurable:true,get:()=> 'cpu-optimized'});
@@ -81,6 +82,7 @@ async function checkImmersiveRendering(lab) {
       if(this.canvas.width===1200&&this.canvas.height===600){
         if(args[1]===163)probe.status=String(value);
         if(args[1]===62)probe.title=String(value);
+        if(args[1]===257)probe.detail=String(value);
       }
       return text.call(this,value,...args);
     };
@@ -88,7 +90,7 @@ async function checkImmersiveRendering(lab) {
   await lab.locator('#start').click();
   await lab.waitForFunction(()=>{
     const p=window.wallLabProbe;
-    return p.device.activeSession&&p.draws>0&&/depth|tracking|spatial data/i.test(p.status);
+    return p.device.activeSession&&p.draws>0&&/depth|tracking|mesh|spatial data/i.test(p.status);
   },{},{timeout:12000});
   // Turn the user substantially while they have no depth. The HUD must keep
   // rendering instead of disappearing with a wrist or the map's readiness.
@@ -98,64 +100,46 @@ async function checkImmersiveRendering(lab) {
     return p.draws;
   });
   await lab.waitForFunction(n=>window.wallLabProbe.draws>n+2,before,{timeout:5000});
-  // Scan each corner from two distinct views. Intentionally aim 10 cm away
-  // from the true intersection: the marker, not the controller ray, must
-  // determine the actual stored geometry.
-  async function scanCorner(x,z=-2,second=x>0){
-    const first=await lab.evaluate(({x,z})=>{
-      const p=window.wallLabProbe, yaw=Math.atan2(-x,-z),pitch=.28;
-      p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
-      p.device.position.set(x<0?-.10:.10,1.6,.12);
-      p.aim(x+(x<0?.10:-.10),2.4,z+(z<0?.05:-.05));p.depth=true;
-      return p.depthFrames;
-    },{x,z});
-    await lab.waitForFunction(n=>window.wallLabProbe.depthFrames>n+3,first,{timeout:8000});
-    await lab.evaluate(x=>window.wallLabProbe.device.position.set(x<0?-.27:.27,1.6,.12),x);
-    const expected=second?/Select second corner/:/Select first ceiling corner/;
-    await lab.waitForFunction(source=>new RegExp(source).test(window.wallLabProbe.status),expected.source,{timeout:12000});
-  }
-  async function clickCorner(){
+  async function trigger(){
     await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',1));
     await lab.waitForTimeout(180);
     await lab.evaluate(()=>window.wallLabProbe.device.controllers.right.updateButtonValue('trigger',0));
   }
-  // A failed trigger must be recorded too, even before depth appears.
-  await lab.evaluate(()=>window.wallLabProbe.aim(-2,2.4,-2));
-  await clickCorner();
-  await lab.waitForTimeout(450);
-  await scanCorner(-2);
+  // With no live observation, a saved mesh must never steal the pointer.
+  await lab.evaluate(()=>window.wallLabProbe.aim(0,2,-2));
+  await trigger();
+  await lab.waitForTimeout(400);
+  await lab.evaluate(async()=>{
+    const p=window.wallLabProbe,space=await p.device.activeSession.requestReferenceSpace('local-floor');
+    // Exact indexed room mesh, not a predetermined wall fit. A second
+    // deliberately stale parallel mesh must not override the live face.
+    const vertices=new Float32Array([-2,0,-2,2,0,-2,2,2.4,-2,-2,2.4,-2,
+      -2,0,2,2,0,2,2,2.4,2,-2,2.4,2]);
+    const indices=new Uint32Array([0,1,2,0,2,3,1,5,6,1,6,2,5,4,7,5,7,6,4,0,3,4,3,7,0,4,5,0,5,1,3,2,6,3,6,7]);
+    p.meshes.add({meshSpace:space,vertices,indices,semanticLabel:'global mesh',lastChangedTime:0});
+    p.meshes.add({meshSpace:space,vertices:new Float32Array([-2,0,-2.25,2,0,-2.25,2,2.4,-2.25,-2,2.4,-2.25]),indices:new Uint32Array([0,1,2,0,2,3]),semanticLabel:'global mesh',lastChangedTime:0});
+    p.device.quaternion.set(Math.sin(.10),0,0,Math.cos(.10));
+    p.device.position.set(0,1.6,0);
+    p.aim(0,2,-2);p.depth=true;
+  });
+  await lab.waitForFunction(()=>/Pull trigger to add wall/.test(window.wallLabProbe.status)&&/Scene \+ live mesh/.test(window.wallLabProbe.detail),{},{timeout:15000});
   assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
-  await clickCorner();
-  await lab.waitForFunction(()=>/Measure second corner|Select second corner|Choose the other end/.test(window.wallLabProbe.status),{},{timeout:5000});
-  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/0 added/);
-  await scanCorner(2);
-  await clickCorner();
+  await trigger();
   await lab.waitForFunction(()=>/1 added/.test(window.wallLabProbe.title),{},{timeout:5000});
-  // An explicitly confirmed corner is selectable without a second scan.
-  // Add the adjacent wall and require the shared coordinates to be identical.
+  // The same wall cannot be added twice; no second trigger interpretation.
+  await lab.waitForFunction(()=>/Wall already added/.test(window.wallLabProbe.status),{},{timeout:8000});
+  await trigger();
+  assert.match(await lab.evaluate(()=>window.wallLabProbe.title),/1 added/);
+  // Select another wall directly rather than requiring both ends or
+  // a closed room. Wait until the user-selected face is actually visible.
   await lab.evaluate(()=>{
-    const p=window.wallLabProbe;p.depth=false;p.aim(2,2.4,-2);
+    const p=window.wallLabProbe,pitch=.1,yaw=-Math.PI/2;
+    p.device.quaternion.set(Math.cos(yaw/2)*Math.sin(pitch/2),Math.sin(yaw/2)*Math.cos(pitch/2),-Math.sin(yaw/2)*Math.sin(pitch/2),Math.cos(yaw/2)*Math.cos(pitch/2));
+    p.device.position.set(.14,1.6,.12);p.aim(2,2,0);
   });
-  await lab.waitForFunction(()=>/Select first ceiling corner/.test(window.wallLabProbe.status),{},{timeout:5000});
-  await clickCorner();
-  await lab.waitForFunction(()=>/Measure second corner|Choose the other end/.test(window.wallLabProbe.status),{},{timeout:5000});
-  await scanCorner(2,2,true);
-  await clickCorner();
+  await lab.waitForFunction(()=>/Pull trigger to add wall/.test(window.wallLabProbe.status)&&/Scene \+ live mesh/.test(window.wallLabProbe.detail),{},{timeout:15000});
+  await trigger();
   await lab.waitForFunction(()=>/2 added/.test(window.wallLabProbe.title),{},{timeout:5000});
-  // Deliberately place two points on an observed ceiling edge with no local
-  // three-plane intersection. The amber aim dot must be selectable without
-  // another depth fit or waiting for an RGB corner.
-  await lab.evaluate(()=>{
-    const p=window.wallLabProbe;p.depth=false;
-    p.device.quaternion.set(Math.sin(.14),0,0,Math.cos(.14));
-    p.device.position.set(0,1.6,0);p.aim(-.45,2.4,-2);
-  });
-  await lab.waitForFunction(()=>/Set first corner/.test(window.wallLabProbe.status),{},{timeout:5000});
-  await clickCorner();
-  await lab.evaluate(()=>window.wallLabProbe.aim(.45,2.4,-2));
-  await lab.waitForFunction(()=>/Set second corner/.test(window.wallLabProbe.status),{},{timeout:5000});
-  await clickCorner();
-  await lab.waitForFunction(()=>/3 added/.test(window.wallLabProbe.title),{},{timeout:5000});
   // Let the asynchronous camera encoder drain after the last selection.
   // A diagnostic session can also end without a camera, so this is a
   // bounded wait, not a change to the in-headset placement behavior.
@@ -164,42 +148,39 @@ async function checkImmersiveRendering(lab) {
   await lab.waitForTimeout(350);
   await lab.evaluate(()=>window.wallLabProbe.device.activeSession.end());
   await lab.waitForFunction(()=>!document.querySelector('#start').disabled,{},{timeout:5000});
-  assert.match(await lab.locator('#summary').innerText(),/3 added walls/);
+  assert.match(await lab.locator('#summary').innerText(),/2 added walls/);
   const pending=lab.waitForEvent('download',{timeout:5000});
   await lab.locator('#download').click();
   const stream=await (await pending).createReadStream(),chunks=[];
   for await(const bytes of stream)chunks.push(bytes);
   const archive=Buffer.concat(chunks),files=unzipSync(archive),saved=JSON.parse(strFromU8(files['walls.json']));
-  assert.equal(saved.schema,'room-map-3-rgb');
+  assert.equal(saved.schema,'mesh-wall-1-rgb');
   assert.ok(saved.rgb.length>0,JSON.stringify(saved.report.rgb));
   assert.ok(saved.rgb.some(p=>p.registration==='unknown'&&p.source==='media-camera'));
   assert.ok(saved.rgb.every(p=>p.views.length&&p.views[0].projection.length===16&&p.views[0].pose.length===16));
   assert.ok(saved.rgb.some(p=>p.depthAt!==null&&saved.pictures.some(f=>f.at===p.depthAt)));
   assert.ok(saved.rgb.every(p=>files[p.file]?.[0]===255&&files[p.file]?.[1]===216),'JPEG images must be present');
   assert.ok(saved.pictures.every(f=>f.calibration?.bufferFromView.length===16));
-  assert.ok(saved.models.some(q=>q.response.accepted&&q.response.fit?.outcome==='measured'));
-  assert.ok(saved.models.some(q=>!q.response.accepted));
-  assert.ok(saved.events.some(e=>e.outcome==='no-ceiling-hit'||e.outcome==='no-measured-corner'||e.outcome==='tracking'));
-  assert.ok(saved.events.filter(e=>e.outcome==='first-corner'||e.outcome==='wall-added').every(e=>saved.rgb.some(p=>p.clicks.includes(e.click))),'Each selected corner needs an image');
-  assert.equal(saved.walls.length,3);
-  const wall=saved.walls[0], corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
-  assert.ok(Math.abs(corners[0][0]+2)<.035 && Math.abs(corners[1][0]-2)<.035,JSON.stringify(wall));
+  assert.ok(saved.meshModels.some(q=>q.response.accepted&&q.response.walls.some(w=>w.source==='scene+live-mesh')));
+  assert.ok(saved.meshModels.some(q=>q.response.nativeTriangles===14));
+  assert.ok(saved.sceneCaptures.some(s=>s.meshes.length===2&&s.meshes[0].indexCount===36));
+  for(const scene of saved.sceneCaptures)for(const m of scene.meshes){
+    assert.equal(files[m.vertices].length,m.vertexCount*12);
+    assert.equal(files[m.indices].length,m.indexCount*4);
+  }
+  assert.ok(saved.events.some(e=>e.outcome==='no-live-hit'||e.outcome==='tracking'));
+  const selections=saved.events.filter(e=>e.outcome==='wall-added');
+  assert.equal(selections.length,2);
+  assert.ok(selections.every(e=>saved.rgb.some(p=>p.clicks.includes(e.click))),'Each committed wall needs an image');
+  assert.equal(saved.walls.length,2);
+  const wall=saved.walls[0],corners=[wall.a,wall.b].sort((a,b)=>a[0]-b[0]);
+  assert.ok(Math.abs(corners[0][0]+2)<.08 && Math.abs(corners[1][0]-2)<.08,JSON.stringify(wall));
   assert.ok(corners.every(p=>Math.abs(p[1]+2)<.035),JSON.stringify(wall));
-  assert.ok(Math.abs(wall.top.y-2.4)<.015,JSON.stringify(wall));
-  assert.deepEqual(wall.ends.map(e=>e.kind),['confirmed','confirmed']);
-  const selections=saved.events.filter(e=>e.corner);
-  assert.equal(selections.length,6);
-  assert.equal(selections[2].reused,true);
-  assert.deepEqual(selections[2].point,selections[1].point);
-  assert.ok([saved.walls[1].a,saved.walls[1].b].some(p=>p[0]===selections[1].point[0]&&p[1]===selections[1].point[2]));
-  assert.ok(selections.slice(0,4).every(e=>e.measurement.views>=2&&e.measurement.spread<=.035));
-  assert.ok(selections.slice(4).every(e=>e.measurement.source==='aim'&&e.measurement.views===0));
-  assert.ok(selections.slice(4).every(e=>Math.hypot(...e.point.map((v,i)=>v-e.aim[i]))<1e-7));
-  assert.ok(saved.rgb.some(p=>p.markerSource==='aim'));
-  assert.ok(selections.slice(0,2).every(e=>Math.hypot(e.point[0]-e.aim[0],e.point[2]-e.aim[2])>.07));
+  assert.ok(selections.every(e=>e.candidate?.source==='scene+live-mesh'));
+  assert.ok(saved.events.some(e=>e.outcome==='already-added'));
   await lab.locator('#recording').setInputFiles({name:'diagnostic.zip',mimeType:'application/zip',buffer:archive});
-  await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('Chronological replay:'),{},{timeout:30000});
-  assert.match(await lab.locator('#status').innerText(),/0 changed results, 0 missing accepted frames/);
+  await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('Mesh replay:'),{},{timeout:30000});
+  assert.match(await lab.locator('#status').innerText(),/0 changed results, 0 missing inputs/);
   await lab.locator('#photo-review').waitFor({state:'visible'});
   assert.match(await lab.locator('#photo-caption').innerText(),/no pixel overlay/);
   const finalOverlay=lab.locator('#photo-final-walls');
@@ -229,7 +210,7 @@ async function checkImmersiveRendering(lab) {
     shot.width=640;shot.height=480;shot.visionAim=[0,2.4,-2.5];shot.vision=null;shot.visionCorner=null;shot.visionAppliedAt=shot.at;
     files[shot.file]=Buffer.from(images[i],'base64');
   }
-  saved.rgb=fixture;files['walls.json']=strToU8(JSON.stringify(saved));
+  saved.rgb=fixture;saved.schema='room-map-3-rgb';saved.report.placement='user-confirmed-ceiling-corners';saved.models=[];files['walls.json']=strToU8(JSON.stringify(saved));
   await lab.locator('#recording').setInputFiles({name:'calibrated.zip',mimeType:'application/zip',buffer:Buffer.from(zipSync(files))});
   await lab.waitForFunction(()=>document.querySelector('#status').textContent.includes('RGB replay:'),{},{timeout:30000});
   assert.match(await lab.locator('#status').innerText(),/RGB replay: 2 shutters, 1 changed results, 0 missing images/);
@@ -261,7 +242,7 @@ export default async function checkWallReplay({page,frame}) {
     try{await checkImmersiveRendering(lab);}
     catch(error){
       const state=await lab.evaluate(()=>({
-        title:window.wallLabProbe?.title,status:window.wallLabProbe?.status,
+        title:window.wallLabProbe?.title,status:window.wallLabProbe?.status,detail:window.wallLabProbe?.detail,
         depthFrames:window.wallLabProbe?.depthFrames,draws:window.wallLabProbe?.draws,
       })).catch(()=>null);
       throw Error(String(error)+'; Wall Lab state: '+JSON.stringify(state),{cause:error});
