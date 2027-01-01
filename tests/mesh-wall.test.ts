@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {depthMesh, MeshWallModel, pickMeshWall, sameMeshWall, type RoomMesh} from '../src/lab/reconstruction/mesh-wall';
+import {depthMesh, MeshWallModel, pickMeshWall, sameMeshWall, sameMeshPreview, type RoomMesh} from '../src/lab/reconstruction/mesh-wall';
 import {MeshModel,meshDifference} from '../src/lab/reconstruction/mesh-model';
 import {recordScene,restoreScene} from '../src/lab/reconstruction/mesh-recording';
 import type {DepthView} from '../src/lab/depth-decode';
@@ -94,13 +94,30 @@ describe('mesh driven wall placement',()=>{
     expect(fg).toBeTruthy();expect(fg.wall.d/fg.wall.n[1]).toBeCloseTo(-1.8,1);
     expect(sameMeshWall(bare.wall,fg.wall)).toBe(false);
   });
+  it('does not confirm a shortened preview when the current wall has a different corner',()=>{
+    // The headset capture showed a competing fit ~38 cm shorter than the
+    // active candidate. Its overlap is adequate for duplicate detection,
+    // but not for confirming the rendered outline.
+    const model=new MeshWallModel();model.add(picture(square,0,0,0));
+    const full=aim(model,0,0,0,-1,2)!.wall;
+    const shorter={...full,a:[full.a[0]+.38,full.a[1]] as P2};
+    expect(sameMeshWall(full,shorter)).toBe(true);
+    expect(sameMeshPreview(shorter,full)).toBe(false);
+    expect(sameMeshPreview(full,{...full,a:[full.a[0]+.01,full.a[1]]})).toBe(true);
+    expect(sameMeshPreview(full,{...full,a:full.b,b:full.a})).toBe(true);
+  });
   it('round-trips full native topology and replays the model deterministically',()=>{
     const mesh=savedWall(-2,2,-2),files:Record<string,Uint8Array>={};
     const rec=recordScene(1,0,1,[mesh],[],1,0,files), scene=restoreScene(rec,files);
     expect(scene.meshes[0]).toMatchObject(mesh);
     const a=new MeshModel(),b=new MeshModel(),request={epoch:1,at:10,frame:picture(square,0,0,0),scene,sceneId:1};
     const r=a.run(request),s=b.run(request);
-    expect(meshDifference({accepted:r.accepted,frames:r.snapshot.map.frames,triangles:r.snapshot.triangles,nativeTriangles:r.snapshot.nativeTriangles,walls:r.snapshot.walls,ms:r.ms},s)).toBe(false);
+    const trace={accepted:r.accepted,frames:r.snapshot.map.frames,triangles:r.snapshot.triangles,nativeTriangles:r.snapshot.nativeTriangles,walls:r.snapshot.walls,ms:r.ms};
+    expect(meshDifference(trace,s)).toBe(false);
+    const roundoff=structuredClone(s);roundoff.snapshot.walls[0].wall.d+=1e-10;
+    expect(meshDifference(trace,roundoff)).toBe(false);
+    roundoff.snapshot.walls[0].wall.d+=.001;
+    expect(meshDifference(trace,roundoff)).toBe(true);
     expect(b.run({epoch:2,at:20}).snapshot.walls).toEqual([]);
   });
 });

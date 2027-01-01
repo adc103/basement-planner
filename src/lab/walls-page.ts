@@ -24,7 +24,7 @@ import type { FrameMessage, QueryMessage, ModelResponse } from './reconstruction
 import type { MeasuredCorner } from './reconstruction/local-corner.js';
 import type { VisualRequest, VisualResponse } from './rgb-worker.js';
 import { MeshModel, meshDifference, type MeshQuery, type MeshRequest, type MeshResponse, type MeshTrace } from './reconstruction/mesh-model.js';
-import { depthMesh, pickMeshWall, sameMeshWall, type MeshWall, type MeshSnapshot } from './reconstruction/mesh-wall.js';
+import { depthMesh, pickMeshWall, sameMeshWall, sameMeshPreview, type MeshWall, type MeshSnapshot } from './reconstruction/mesh-wall.js';
 import { recordScene, restoreScene, type SceneCapture } from './reconstruction/mesh-recording.js';
 import { DiagnosticCamera } from './diagnostic-camera.js';
 import { questCameraView, rgbJunction, luma, VisualCornerTrack } from './rgb-junction.js';
@@ -248,7 +248,8 @@ async function start(){
     if(!aligned){click.outcome='tracking';notice('Wait for room tracking');return;}
     if(rayT===null){click.outcome='no-live-hit';notice('Aim at an exposed wall');return;}
     if(duplicate){click.outcome='already-added';notice('Wall already added');return;}
-    if(!active||!shown||!sameMeshWall(shown,active.wall)){click.outcome='no-mesh-wall';notice('Look at more of the wall');return;}
+    if(!active||!shown){click.outcome='no-mesh-wall';notice('Look at more of the wall');return;}
+    if(!sameMeshPreview(shown,active.wall)){click.outcome='preview-changed';show(active.wall);notice('Wall outline updated · pull trigger to add');return;}
     if(lastModelCapture)retain(lastModelCapture);
     click.outcome='wall-added';
     add(shown);
