@@ -205,9 +205,19 @@ function structuralPatches(mesh:MeshSurfaces):Patch[]{
   // but keep distinct offset planes (e.g. curtain vs wall) selectable.
   const unique:Patch[]=[];
   for(const p of out.sort((a,b)=>b.points.size-a.points.size)){
-    if(unique.some(q=>Math.abs(q.n[0]*p.n[0]+q.n[1]*p.n[1])>.995&&
-      Math.abs(q.n[0]*p.cx+q.n[1]*p.cz-q.d)<.035&&
-      Math.abs(p.n[0]*q.cx+p.n[1]*q.cz-p.d)<.035&&overlap([q.lo,q.hi],range(p,q.n))>.55*Math.min(q.hi-q.lo,p.hi-p.lo)))continue;
+    if(unique.some(q=>{
+      if(Math.abs(q.n[0]*p.n[0]+q.n[1]*p.n[1])<=.995)return false;
+      // Different fitted hypotheses can be derived from the same triangles.
+      // Keep the better-supported one, not two competing outlines. Compare
+      // actual sample positions, not mere occupancy of the same voxel.
+      let shared=0;
+      for(const [k,v] of p.points){
+        const u=q.points.get(k);
+        if(u&&(u===v||Math.hypot(u[0]-v[0],u[1]-v[1],u[2]-v[2])<.012)&&++shared>=.7*p.points.size)return true;
+      }
+      return Math.abs(q.n[0]*p.cx+q.n[1]*p.cz-q.d)<.035&&
+        Math.abs(p.n[0]*q.cx+p.n[1]*q.cz-p.d)<.035&&overlap([q.lo,q.hi],range(p,q.n))>.55*Math.min(q.hi-q.lo,p.hi-p.lo);
+    }))continue;
     unique.push(p);
   }
   return unique;
@@ -346,4 +356,12 @@ export function sameMeshWall(a:Wall,b:Wall){
   const t=(p:V2)=>-a.n[1]*p[0]+a.n[0]*p[1];
   const as=[t(a.a),t(a.b)].sort((x,y)=>x-y) as [number,number],bs=[t(b.a),t(b.b)].sort((x,y)=>x-y) as [number,number];
   return d(b.a)<.08&&d(b.b)<.08&&overlap(as,bs)>.75*Math.min(length(a),length(b));
+}
+
+/** Duplicate detection intentionally tolerates overlapping extents. A click
+ * instead confirms the outline the user actually saw, including both ends. */
+export function sameMeshPreview(a:Wall,b:Wall){
+  const close=(p:V2,q:V2)=>Math.hypot(p[0]-q[0],p[1]-q[1])<=.035;
+  return ((close(a.a,b.a)&&close(a.b,b.b))||(close(a.a,b.b)&&close(a.b,b.a)))&&
+    Math.abs(a.top.y-b.top.y)<=.035&&Math.abs(a.bottom.y-b.bottom.y)<=.035;
 }
