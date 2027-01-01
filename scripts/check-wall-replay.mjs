@@ -50,6 +50,14 @@ async function checkImmersiveRendering(lab) {
     device.primaryInputMode='controller';
     const probe=window.wallLabProbe={device,draws:0,status:'',title:'',detail:'',depth:false,depthFrames:0,meshes:new Set()};
     Object.defineProperty(IWER.XRFrame.prototype,'detectedMeshes',{configurable:true,get:()=>probe.meshes});
+    // IWER's synthetic reference spaces report emulatedPosition=true by
+    // default. The injected scene mesh represents a tracked physical mesh;
+    // preserve the actual relative transform but mark only its pose tracked.
+    const getPose=IWER.XRFrame.prototype.getPose;
+    IWER.XRFrame.prototype.getPose=function(space,base){
+      const pose=getPose.call(this,space,base);
+      return pose&&space===probe.meshSpace?new IWER.XRPose(pose.transform,false):pose;
+    };
     // Feed actual CPU depth through the same XRFrame path used on a headset,
     // including the projection and view pose (not a precomputed wall).
     Object.defineProperty(IWER.XRSession.prototype,'depthUsage',{configurable:true,get:()=> 'cpu-optimized'});
@@ -111,6 +119,7 @@ async function checkImmersiveRendering(lab) {
   await lab.waitForTimeout(400);
   await lab.evaluate(async()=>{
     const p=window.wallLabProbe,space=await p.device.activeSession.requestReferenceSpace('local-floor');
+    p.meshSpace=space;
     // Exact indexed room mesh, not a predetermined wall fit. A second
     // deliberately stale parallel mesh must not override the live face.
     const vertices=new Float32Array([-2,0,-2,2,0,-2,2,2.4,-2,-2,2.4,-2,
