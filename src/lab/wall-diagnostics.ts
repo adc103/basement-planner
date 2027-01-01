@@ -8,7 +8,7 @@ export interface ImageView { eye:string; pose:number[]; projection:number[] }
 export interface ImageContext {
   at:number; xrTime:number; head:number[]; roomFromBase:number[]; views:ImageView[];
   epoch:number; tracking:string; aligned:boolean; depthAt:number|null; modelAt:number|null;
-  clicks:number[]; aim?:Point|null; marker:Point|null; markerSource?:'aim'|'rgb'|'depth'|'existing'|null; markerAt?:number|null; first:Point|null; preview:Wall|null; walls:Wall[];
+  sceneId?:number; clicks:number[]; aim?:Point|null; marker:Point|null; markerSource?:'aim'|'rgb'|'depth'|'existing'|null; markerAt?:number|null; first:Point|null; preview:Wall|null; walls:Wall[];
 }
 export type RGBRecord=ImageContext&Omit<RGBImage,'bytes'>&{file:string;cameraView?:ImageView;visionAim?:Point;vision?:RGBJunction|null;visionCorner?:MeasuredCorner|null;visionIssue?:string;visionAppliedAt?:number;visionState?:'no-aim'|'moving'|'worker-busy'|'uncalibrated'|'submitted'};
 export interface ModelTrace {
