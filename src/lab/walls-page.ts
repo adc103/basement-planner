@@ -53,9 +53,10 @@ const retain=(f:Taken,auxiliary=false)=>{
   bytes+=f.rgba.length;if(auxiliary)auxiliaryBytes+=f.rgba.length;history.push(f);
 };
 
-function showResults(map:RoomSnapshot,walls:Wall[],recorded:Pick<Wall,'a'|'b'>[]=[],recordedLabel='Saved originals (dashed)'){
-  el('result').hidden=false;el('recorded-legend').hidden=!recorded.length;el('recorded-legend').textContent=recordedLabel;
-  el('summary').textContent=map.frames+' distinct observations · '+map.observed.length+' observed depth cells · '+walls.length+(recorded.length?' remeasured walls / '+recorded.length+' saved':' added walls')+' · '+map.scene.length+' scene planes · '+map.meshCount+' meshes';
+function showResults(map:RoomSnapshot,walls:Wall[],recorded:Pick<Wall,'a'|'b'>[]=[],comparison:'originals'|'candidates'='originals'){
+  el('result').hidden=false;el('recorded-legend').hidden=!recorded.length;el('recorded-legend').textContent=comparison==='candidates'?'Mesh candidates (dashed)':'Saved originals (dashed)';
+  const wallCount=walls.length+(comparison==='candidates'?' added walls · '+recorded.length+' mesh candidates':recorded.length?' remeasured walls / '+recorded.length+' saved':' added walls');
+  el('summary').textContent=map.frames+' distinct observations · '+map.observed.length+' observed depth cells · '+wallCount+' · '+map.scene.length+' scene planes · '+map.meshCount+' meshes';
   const canvas=el<HTMLCanvasElement>('map'),c=canvas.getContext('2d')!;
   const width=canvas.width,height=canvas.height;
   c.clearRect(0,0,width,height);c.fillStyle='#f3f7f5';c.fillRect(0,0,width,height);
@@ -432,7 +433,7 @@ async function start(){
     panel.dispose();hud.dispose();dots.dispose();beam.mesh.material.dispose();dot.geometry.dispose();dot.material.dispose();
     nativeGeo.dispose();nativeLines.material.dispose();liveGeo.dispose();liveLines.material.dispose();renderer.dispose();
     Object.assign(depthReport,{captureCount,viewCount,modelMs,trouble,rgb:{source:rgbCamera.source,status:rgbCamera.state,rawCameraIssue:rgbCamera.rawCameraIssue,settings:rgbCamera.settings,count:rgb.length,bytes:rgbBytes,errors:rgbErrors,unphotographedClicks:events.filter(e=>typeof e.click==='number'&&e.outcome&&!rgb.some(p=>p.clicks.includes(e.click as number))).map(e=>e.click)},discardedPendingModel:modelRequest,clock:'milliseconds since session start; XR time and video timestamps are separate clocks',depthEncoding:'RGBA8 millimeters (RG), raw 16-bit value where available (BA), resampled to at most 320×320'});
-    showResults(result,finalWalls,meshSnapshot?.walls.map(m=>m.wall)??[],'Mesh candidates (dashed)');el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
+    showResults(result,finalWalls,meshSnapshot?.walls.map(m=>m.wall)??[],'candidates');el<HTMLButtonElement>('download').disabled=false;startButton.disabled=false;status('Session finished · '+rgb.length+' RGB images · '+history.length+' depth frames. '+rgbCamera.state+'. '+(trouble?trouble+'. ':'')+'Download the recording.');
     reviewPhotos(rgb,rgbFiles,history,flip??false,events,rgbCamera.settings,[],finalWalls,meshModels,sceneCaptures,meshFiles);
   },{once:true});
   await renderer.xr.setSession(session);status('');
@@ -589,7 +590,7 @@ async function replay(file:File){
       checked++;
       if(checked%10===0){status('Replaying mesh observations '+checked+' / '+native.meshModels!.length);await new Promise(r=>setTimeout(r,0));}
     }
-    showResults(last?.map??new RoomMap().snapshot,native.walls??[],last?.walls.map(m=>m.wall)??[],'Mesh candidates (dashed)');
+    showResults(last?.map??new RoomMap().snapshot,native.walls??[],last?.walls.map(m=>m.wall)??[],'candidates');
     el<HTMLButtonElement>('download').disabled=true;
     status('Mesh replay: '+checked+' queries, '+changed+' changed results, '+missing+' missing inputs. Saved walls are user-confirmed, not survey ground truth.');
     reviewPhotos(native.rgb??[],images,meta.pictures.map(f=>({...f,far:Number(f.far),rgba:data.subarray(f.start,f.start+f.width*f.height*4)})),meta.report.flip??true,meta.events as unknown as Record<string,unknown>[],(meta.report as {rgb?:{settings?:Record<string,unknown>}}).rgb?.settings,[],native.walls??[],native.meshModels??[],native.sceneCaptures??[],images);
